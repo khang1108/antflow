@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "types": ["vite/client"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@/*": ["./*"],
+      "@domain/*": ["./packages/domain/*"],
+      "@contracts/*": ["./packages/contracts/*"]
+    }
+  },
+  "include": [
+    "./app/**/*.ts",
+    "./app/**/*.tsx",
+    "./features/**/*.ts",
+    "./features/**/*.tsx",
+    "./shared/**/*.ts",
+    "./shared/**/*.tsx",
+    "./store/**/*.ts",
+    "./types/**/*.ts",
+    "./main.tsx",
+    "./packages/**/*.ts"
+  ]
+}

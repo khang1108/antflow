@@ -1,0 +1,415 @@
+import { ConflictError, NotFoundError, ValidationError } from '../../core/errors';
+import type { Clock } from '../../core/security';
+import type { DatabaseClient } from '../../db/client';
+import type { AuditRepository } from '../../repositories/auditRepository';
+import type {
+  CapabilityGrantRecord,
+  CapabilityGrantRepository,
+  CreateCapabilityGrantInput,
+} from '../../repositories/capabilityGrantRepository';
+import type {
+  HumanPrincipalRecord,
+  OrganizationRepository,
+} from '../../repositories/organizationRepository';
+import type { RequestContext } from '../../repositories/types';
+import type {
+  JobDescriptionVersionRecord,
+  WorkerRecord,
+  WorkerRepository,
+} from '../../repositories/workerRepository';
+import {
+  CURRENT_CAPABILITY_POLICY_VERSION,
+  createDefaultConnectorCatalog,
+  validateAndNormalizeIamGrant,
+  type ConnectorCatalogPort,
+  type ConnectorCapabilityDescriptor,
+  type PlatformGuardrailRule,
+} from './workers.capabilities';
+import type {
+  CreateJdVersionBodyInput,
+  CreateWorkerInput,
+  GrantCapabilitiesBodyInput,
+  TransitionWorkerLifecycleInput,
+  UpdateWorkerProfileInput,
+} from './workers.schemas';
+import {
+  assertLifecyclePreconditions,
+  assertWorkerLifecycleTransition,
+} from './workers.stateMachine';
+
+export interface WorkerDetailResult {
+  worker: WorkerRecord;
+  activeJd: JobDescriptionVersionRecord | null;
+  jdVersions: JobDescriptionVersionRecord[];
+  grants: CapabilityGrantRecord[];
+  accountableHuman: Pick<HumanPrincipalRecord, 'id' | 'displayName' | 'email' | 'roles'> | null;
+}
+
+export interface CreateWorkerResult {
+  worker: WorkerRecord;
+  jdVersion: JobDescriptionVersionRecord;
+  grants: CapabilityGrantRecord[];
+}
+
+export interface WorkerService {
+  getCapabilityCatalog(ctx: RequestContext): Promise<{
+    policyVersion: string;
+    guardrails: readonly PlatformGuardrailRule[];
+    capabilities: ConnectorCapabilityDescriptor[];
+  }>;
+  listOrgPrincipals(
+    ctx: RequestContext,
+  ): Promise<Array<Pick<HumanPrincipalRecord, 'id' | 'displayName' | 'email' | 'roles'>>>;
+  listWorkers(ctx: RequestContext): Promise<WorkerRecord[]>;
+  getWorkerDetail(ctx: RequestContext, workerId: string): Promise<WorkerDetailResult>;
+  createWorker(ctx: RequestContext, input: CreateWorkerInput): Promise<CreateWorkerResult>;
+  updateWorkerProfile(
+    ctx: RequestContext,
+    workerId: string,
+    input: UpdateWorkerProfileInput,
+  ): Promise<WorkerRecord>;
+  transitionLifecycle(
+    ctx: RequestContext,
+    workerId: string,
+    input: TransitionWorkerLifecycleInput,
+  ): Promise<WorkerRecord>;
+  createJdVersion(
+    ctx: RequestContext,
+    workerId: string,
+    input: CreateJdVersionBodyInput,
+  ): Promise<JobDescriptionVersionRecord>;
+  grantCapabilities(
+    ctx: RequestContext,
+    workerId: string,
+    input: GrantCapabilitiesBodyInput,
+  ): Promise<CapabilityGrantRecord[]>;
+  revokeCapability(
+    ctx: RequestContext,
+    workerId: string,
+    grantId: string,
+  ): Promise<CapabilityGrantRecord>;
+}
+
+export interface WorkerServiceDependencies {
+  dbClient: DatabaseClient;
+  workerRepo: WorkerRepository;
+  grantRepo: CapabilityGrantRepository;
+  orgRepo: OrganizationRepository;
+  auditRepo: AuditRepository;
+  clock: Clock;
+  connectorCatalog?: ConnectorCatalogPort;
+}
+
+export function createWorkerService(deps: WorkerServiceDependencies): WorkerService {
+  const { dbClient, workerRepo, grantRepo, orgRepo, auditRepo, clock } = deps;
+  const connectorCatalog = deps.connectorCatalog ?? createDefaultConnectorCatalog();
+
+  async function requireActivePrincipalInOrg(
+    orgId: string,
+    principalId: string,
+  ): Promise<HumanPrincipalRecord> {
+    const principal = await orgRepo.getPrincipalById(orgId, principalId);
+    if (!principal || principal.isActive === false) {
+      throw new ValidationError(
+        `Accountable human '${principalId}' was not found or is inactive in this organization`,
+      );
+    }
+    return principal;
+  }
+
+  async function requireWorkerInOrg(orgId: string, workerId: string): Promise<WorkerRecord> {
+    const worker = await workerRepo.getById(orgId, workerId);
+    if (!worker) {
+      throw new NotFoundError(`Worker ${workerId} not found in organization`);
+    }
+    return worker;
+  }
+
+  function resolveValidatedGrants(
+    grants: CreateWorkerInput['initialGrants'],
+    nowIso: string,
+  ): CreateCapabilityGrantInput[] {
+    return grants.map((grant) =>
+      validateAndNormalizeIamGrant({
+        effect: grant.effect,
+        actionScope: grant.actionScope,
+        resourceScope: grant.resourceScope,
+        conditions: grant.conditions,
+        expiresAt: grant.expiresAt,
+        policyVersion: CURRENT_CAPABILITY_POLICY_VERSION,
+        nowIso,
+      }),
+    );
+  }
+
+  return {
+    async getCapabilityCatalog(ctx) {
+      return connectorCatalog.listCapabilities(ctx);
+    },
+
+    async listOrgPrincipals(ctx) {
+      const principals = await orgRepo.listPrincipalsByOrg(ctx.orgId);
+      return principals
+        .filter((p) => p.isActive !== false)
+        .map((p) => ({
+          id: p.id,
+          displayName: p.displayName,
+          email: p.email,
+          roles: p.roles,
+        }));
+    },
+
+    async listWorkers(ctx) {
+      return workerRepo.listByOrg(ctx.orgId);
+    },
+
+    async getWorkerDetail(ctx, workerId) {
+      const worker = await requireWorkerInOrg(ctx.orgId, workerId);
+      const [jdVersions, grants, principal] = await Promise.all([
+        workerRepo.listJdVersions(ctx.orgId, worker.id),
+        grantRepo.listByWorker(ctx.orgId, worker.id),
+        orgRepo.getPrincipalById(ctx.orgId, worker.accountableHumanId),
+      ]);
+
+      const activeJd =
+        jdVersions.find((jd) => jd.id === worker.activeJdVersionId) ??
+        jdVersions[0] ??
+        null;
+
+      return {
+        worker,
+        activeJd,
+        jdVersions,
+        grants,
+        accountableHuman: principal
+          ? {
+              id: principal.id,
+              displayName: principal.displayName,
+              email: principal.email,
+              roles: principal.roles,
+            }
+          : null,
+      };
+    },
+
+    async createWorker(ctx, input) {
+      const nowIso = clock.now().toISOString();
+      const accountableHumanId = input.accountableHumanId ?? ctx.actorId;
+      await requireActivePrincipalInOrg(ctx.orgId, accountableHumanId);
+      const validatedGrants = resolveValidatedGrants(input.initialGrants, nowIso);
+
+      return dbClient.withTransaction(async () => {
+        const { worker, jdVersion } = await workerRepo.createWithInitialJd(ctx, {
+          displayName: input.displayName,
+          roleTitle: input.roleTitle,
+          department: input.department,
+          summary: input.summary,
+          accentColor: input.accentColor,
+          accountableHumanId,
+          lifecycleState: 'draft',
+          runtimeBindingRef: input.runtimeBindingRef ?? null,
+          initialJd: input.initialJd,
+        });
+
+        const grants = await grantRepo.createMany(ctx, worker.id, validatedGrants);
+
+        await auditRepo.append(ctx, {
+          workerId: worker.id,
+          action: 'worker.created',
+          targetType: 'digital_worker',
+          targetId: worker.id,
+          outcome: 'success',
+          evidence: {
+            lifecycleState: worker.lifecycleState,
+            jdVersionNumber: jdVersion.versionNumber,
+            initialGrantCount: grants.length,
+            accountableHumanId,
+          },
+        });
+
+        return { worker, jdVersion, grants };
+      });
+    },
+
+    async updateWorkerProfile(ctx, workerId, input) {
+      const existing = await requireWorkerInOrg(ctx.orgId, workerId);
+      if (existing.lifecycleState === 'retired') {
+        throw new ConflictError(`Retired worker ${workerId} cannot be edited`);
+      }
+
+      if (input.accountableHumanId) {
+        await requireActivePrincipalInOrg(ctx.orgId, input.accountableHumanId);
+      }
+
+      return dbClient.withTransaction(async () => {
+        const updated = await workerRepo.updateProfile(ctx, {
+          workerId,
+          expectedVersion: input.expectedVersion,
+          displayName: input.displayName,
+          roleTitle: input.roleTitle,
+          department: input.department,
+          summary: input.summary,
+          accentColor: input.accentColor,
+          accountableHumanId: input.accountableHumanId,
+          runtimeBindingRef: input.runtimeBindingRef,
+        });
+
+        await auditRepo.append(ctx, {
+          workerId: updated.id,
+          action: 'worker.profile_updated',
+          targetType: 'digital_worker',
+          targetId: updated.id,
+          outcome: 'success',
+          evidence: {
+            previousVersion: existing.version,
+            nextVersion: updated.version,
+          },
+        });
+
+        return updated;
+      });
+    },
+
+    async transitionLifecycle(ctx, workerId, input) {
+      const existing = await requireWorkerInOrg(ctx.orgId, workerId);
+      if (existing.version !== input.expectedVersion) {
+        throw new ConflictError(
+          `Worker ${workerId} version mismatch (expected ${input.expectedVersion}, actual ${existing.version})`,
+        );
+      }
+      const targetState = assertWorkerLifecycleTransition(
+        existing.lifecycleState,
+        input.nextState,
+      );
+
+      if (targetState === 'qualifying' || targetState === 'active') {
+        const [jdVersions, principal, activeGrants] = await Promise.all([
+          workerRepo.listJdVersions(ctx.orgId, existing.id),
+          orgRepo.getPrincipalById(ctx.orgId, existing.accountableHumanId),
+          grantRepo.listActiveByWorker(ctx.orgId, existing.id, clock.now().toISOString()),
+        ]);
+
+        const activeJd =
+          jdVersions.find((jd) => jd.id === existing.activeJdVersionId) ?? null;
+
+        assertLifecyclePreconditions({
+          targetState,
+          activeJdMission: activeJd?.mission ?? null,
+          accountableHumanActive: Boolean(principal && principal.isActive !== false),
+          activeGrantCount: activeGrants.length,
+        });
+      }
+
+      return dbClient.withTransaction(async () => {
+        const updated = await workerRepo.updateLifecycleState(ctx, {
+          workerId,
+          nextState: targetState,
+          expectedVersion: input.expectedVersion,
+        });
+
+        await auditRepo.append(ctx, {
+          workerId: updated.id,
+          action: 'worker.lifecycle_changed',
+          targetType: 'digital_worker',
+          targetId: updated.id,
+          outcome: 'success',
+          evidence: {
+            fromState: existing.lifecycleState,
+            toState: updated.lifecycleState,
+            reason: input.reason ?? null,
+          },
+        });
+
+        return updated;
+      });
+    },
+
+    async createJdVersion(ctx, workerId, input) {
+      const existing = await requireWorkerInOrg(ctx.orgId, workerId);
+      if (existing.lifecycleState === 'retired') {
+        throw new ConflictError(`Cannot add JD version to retired worker ${workerId}`);
+      }
+
+      return dbClient.withTransaction(async () => {
+        const jdVersion = await workerRepo.createJdVersion(ctx, {
+          workerId,
+          mission: input.mission,
+          responsibilities: input.responsibilities,
+          permittedOutcomes: input.permittedOutcomes,
+          capabilities: input.capabilities,
+          escalationPolicy: input.escalationPolicy,
+          kpis: input.kpis,
+          policyRefs: input.policyRefs,
+        });
+
+        await auditRepo.append(ctx, {
+          workerId,
+          action: 'worker.jd_version_created',
+          targetType: 'job_description_version',
+          targetId: jdVersion.id,
+          outcome: 'success',
+          evidence: {
+            versionNumber: jdVersion.versionNumber,
+          },
+        });
+
+        return jdVersion;
+      });
+    },
+
+    async grantCapabilities(ctx, workerId, input) {
+      const existing = await requireWorkerInOrg(ctx.orgId, workerId);
+      if (existing.lifecycleState === 'retired') {
+        throw new ConflictError(`Cannot grant capabilities to retired worker ${workerId}`);
+      }
+
+      const validatedGrants = resolveValidatedGrants(input.grants, clock.now().toISOString());
+
+      return dbClient.withTransaction(async () => {
+        const created = await grantRepo.createMany(ctx, workerId, validatedGrants);
+
+        await auditRepo.append(ctx, {
+          workerId,
+          action: 'worker.grants_issued',
+          targetType: 'digital_worker',
+          targetId: workerId,
+          outcome: 'success',
+          evidence: {
+            grantIds: created.map((g) => g.id),
+            scopes: created.map((g) => `${g.actionScope}:${g.resourceScope}`),
+          },
+        });
+
+        return created;
+      });
+    },
+
+    async revokeCapability(ctx, workerId, grantId) {
+      await requireWorkerInOrg(ctx.orgId, workerId);
+      const revokedAt = clock.now().toISOString();
+
+      return dbClient.withTransaction(async () => {
+        const revoked = await grantRepo.revoke(ctx, {
+          workerId,
+          grantId,
+          revokedAt,
+        });
+
+        await auditRepo.append(ctx, {
+          workerId,
+          action: 'worker.grant_revoked',
+          targetType: 'worker_capability_grant',
+          targetId: revoked.id,
+          outcome: 'success',
+          evidence: {
+            actionScope: revoked.actionScope,
+            resourceScope: revoked.resourceScope,
+            revokedAt: revoked.revokedAt,
+          },
+        });
+
+        return revoked;
+      });
+    },
+  };
+}

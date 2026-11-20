@@ -1,0 +1,57 @@
+AntFlow — Enterprise Command Center for Digital Workers
+Copyright (c) 2026 Nguyen Phuc Khang. All rights reserved.
+
+This notice provides additional legal terms preserved under Sections 7(b) and 7(e)
+of the GNU Affero General Public License v3.0.
+
+================================================================================
+1. DUAL LICENSING
+================================================================================
+
+AntFlow is available under a dual-licensing model:
+
+(a) Open Source License — GNU AGPL v3.0 (AGPL-3.0-only)
+    You may use, study, modify, and distribute this software under the terms of
+    the GNU Affero General Public License, Version 3.0 only ("AGPL-3.0-only"),
+    as set forth in the accompanying LICENSE file.
+
+    In particular, if you modify this software and allow users to interact with
+    the modified version remotely over a computer network (including SaaS or
+    hosted offerings), Section 13 of AGPL-3.0 requires you to make the complete
+    corresponding source code publicly available to those users under the same
+    AGPL-3.0-only license.
+
+(b) Commercial License
+    If you wish to use, modify, embed, white-label, or operate AntFlow (or a
+    derivative work) in a proprietary product, internal closed-source service,
+    or commercial SaaS offering without fulfilling the copyleft and source-code
+    disclosure requirements of AGPL-3.0-only, you must obtain a separate written
+    Commercial License from the copyright holder:
+
+        Copyright Holder: Nguyen Phuc Khang
+
+================================================================================
+2. TRADEMARKS AND BRAND ASSETS
+================================================================================
+
+In accordance with Section 7(e) of AGPL-3.0, the license granted in LICENSE does
+not grant permission to use the trade names, trademarks, service marks, logos,
+or product names of the copyright holder or project, including "AntFlow",
+"Digital Workforce Studio", and the visual/brand assets located under `assets/`,
+except as required for reasonable and customary use in describing the origin of
+the work and reproducing the content of this NOTICE file.
+
+================================================================================
+3. CONTRIBUTIONS (CONTRIBUTOR LICENSE AGREEMENT)
+================================================================================
+
+External contributions to this repository require acceptance of a Contributor
+License Agreement (CLA) granting Nguyen Phuc Khang the right to license and
+distribute your contributions under both AGPL-3.0-only and Commercial Licenses.
+
+================================================================================
+4. THIRD-PARTY COMPONENTS
+================================================================================
+
+Third-party libraries, dependencies, and packages used by or bundled with this
+software remain subject to their respective open-source licenses.

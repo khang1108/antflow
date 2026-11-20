@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>From AI Agents and Harnesses to Enterprise Digital Workers — LNCS Paper</title>
+  <style>
+    :root {
+      --page-bg: #e5e7eb;
+      --paper-bg: #ffffff;
+      --ink: #111827;
+      --ink-muted: #4b5563;
+      --rule: #111827;
+      --rule-light: #d1d5db;
+      --accent: #1d4ed8;
+      --callout-bg: #f8fafc;
+      --serif: "Times New Roman", "Liberation Serif", Cambria, Georgia, serif;
+      --sans: "Helvetica Neue", Arial, system-ui, sans-serif;
+      --mono: "Liberation Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--page-bg);
+      color: var(--ink);
+      font-family: var(--serif);
+      font-size: 10.5pt;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: #1f2937;
+      color: #f9fafb;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      padding: 8px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; }
+    .toolbar-badge {
+      background: #374151;
+      border: 1px solid #4b5563;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tb-btn {
+      background: #374151;
+      color: #f9fafb;
+      border: 1px solid #4b5563;
+      border-radius: 5px;
+      padding: 5px 11px;
+      font-size: 12px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tb-btn:hover { background: #4b5563; }
+    .tb-btn.primary { background: #2563eb; border-color: #2563eb; font-weight: 600; }
+    .tb-btn.primary:hover { background: #1d4ed8; }
+
+    .lncs-sheet {
+      width: min(210mm, 96vw);
+      margin: 22px auto 44px;
+      background: var(--paper-bg);
+      padding: 24mm 25mm 26mm;
+      box-shadow: 0 6px 28px rgba(0, 0, 0, 0.14);
+    }
+
+    .running-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.5pt;
+      color: var(--ink-muted);
+      border-bottom: 0.5pt solid var(--rule-light);
+      padding-bottom: 4pt;
+      margin-bottom: 18pt;
+      font-style: italic;
+    }
+
+    .title-block { text-align: center; margin-bottom: 18pt; }
+    h1.lncs-title {
+      font-family: var(--sans);
+      font-size: 15pt;
+      font-weight: 700;
+      line-height: 1.28;
+      margin: 0 0 8pt;
+      color: var(--ink);
+    }
+    .lncs-subtitle {
+      font-family: var(--serif);
+      font-size: 10.5pt;
+      font-style: italic;
+      color: var(--ink-muted);
+      margin: 0 0 12pt;
+    }
+    .authors { font-size: 10.5pt; font-weight: 600; margin-bottom: 4pt; }
+    .affiliation { font-size: 9pt; color: var(--ink-muted); line-height: 1.35; }
+    .affiliation code { font-family: var(--mono); font-size: 8.5pt; background: none; padding: 0; }
+
+    .abstract-block {
+      margin: 14pt 10mm 16pt;
+      font-size: 9.2pt;
+      line-height: 1.42;
+      text-align: justify;
+    }
+    .abstract-block p { margin: 0 0 6pt; text-indent: 0 !important; }
+    .keywords { margin-top: 6pt; font-size: 9pt; }
+
+    h2 {
+      font-family: var(--sans);
+      font-size: 12pt;
+      font-weight: 700;
+      margin: 18pt 0 8pt;
+      color: var(--ink);
+      page-break-after: avoid;
+    }
+    h3 {
+      font-family: var(--sans);
+      font-size: 10.2pt;
+      font-weight: 700;
+      margin: 13pt 0 6pt;
+      color: var(--ink);
+      page-break-after: avoid;
+    }
+
+    p { margin: 0 0 6pt; text-align: justify; hyphens: auto; }
+    p.indent { text-indent: 1.4em; }
+    ul, ol { margin: 5pt 0 8pt; padding-left: 18pt; text-align: justify; }
+    li { margin-bottom: 3pt; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 8.6pt;
+      background: #f3f4f6;
+      padding: 0.5pt 3pt;
+      border-radius: 2pt;
+    }
+
+    .env-block {
+      margin: 9pt 0;
+      padding: 7pt 10pt;
+      background: var(--callout-bg);
+      border-left: 2.5pt solid #374151;
+      font-size: 9.6pt;
+      text-align: justify;
+    }
+    .env-head { font-weight: 700; }
+    .env-italic { font-style: italic; }
+
+    .formula {
+      font-family: var(--mono);
+      font-size: 8.9pt;
+      text-align: center;
+      background: #f9fafb;
+      border-top: 0.5pt solid var(--rule-light);
+      border-bottom: 0.5pt solid var(--rule-light);
+      padding: 7pt 10pt;
+      margin: 9pt 0;
+      overflow-x: auto;
+    }
+
+    .table-container { margin: 12pt 0 14pt; page-break-inside: avoid; }
+    .table-caption { font-size: 9pt; line-height: 1.35; margin-bottom: 5pt; text-align: left; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.5pt;
+      line-height: 1.35;
+      border-top: 1.2pt solid var(--rule);
+      border-bottom: 1.2pt solid var(--rule);
+    }
+    th, td { padding: 4.5pt 6pt; text-align: left; vertical-align: top; border: none; }
+    thead th { font-weight: 700; border-bottom: 0.8pt solid var(--rule); }
+    tbody tr + tr td { border-top: 0.4pt solid #e5e7eb; }
+    .num { text-align: center; font-family: var(--mono); }
+
+    figure { margin: 12pt 0 14pt; text-align: center; page-break-inside: avoid; }
+    .fig-frame { border: 0.6pt solid var(--rule-light); padding: 8pt; background: #ffffff; }
+    figcaption { font-size: 9pt; line-height: 1.35; margin-top: 6pt; text-align: justify; }
+
+    a.cite { color: var(--accent); text-decoration: none; }
+    a.cite:hover { text-decoration: underline; }
+    .ref-list { font-size: 8.6pt; line-height: 1.38; padding-left: 0; list-style: none; }
+    .ref-list li {
+      display: grid;
+      grid-template-columns: 26pt 1fr;
+      gap: 4pt;
+      margin-bottom: 4pt;
+      text-align: justify;
+    }
+    .ref-num { font-weight: 600; color: var(--ink); }
+
+    @page { size: A4; margin: 24mm 24mm 26mm; }
+    @media print {
+      body { background: #ffffff; }
+      .toolbar { display: none !important; }
+      .lncs-sheet { width: 100%; margin: 0; padding: 0; box-shadow: none; }
+      a.cite { color: #000000; }
+    }
+    @media (max-width: 820px) {
+      .lncs-sheet { padding: 18px 16px 28px; margin: 10px auto; }
+      .abstract-block { margin: 12pt 0 14pt; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-left">
+    <strong>LNCS Paper View</strong>
+    <span class="toolbar-badge">Springer LNCS Style · 33 Verified References</span>
+  </div>
+  <div class="toolbar-actions">
+    <a class="tb-btn" href="./edw-reference-model-v1.html">⚙ Mở bản Interactive Dashboard &amp; Validator</a>
+    <button class="tb-btn primary" onclick="window.print()" type="button">🖨️ In / Xuất PDF chuẩn LNCS</button>
+  </div>
+</div>
+
+<main class="lncs-sheet">
+  <div class="running-head">
+    <span>Enterprise Digital Worker Reference Model (EDW-RM v1.0)</span>
+    <span>Survey, Research Gaps &amp; Reference Architecture (2025–2026)</span>
+  </div>
+
+  <!-- TITLE & AUTHORS -->
+  <header class="title-block">
+    <h1 class="lncs-title">From AI Agents and Harnesses to Enterprise Digital Workers: A 2025–2026 Survey, Reference Architecture, and Open-Source Adaptation Strategy</h1>
+    <p class="lncs-subtitle">Từ AI Agent và Agent Harness đến Nhân sự Số Doanh nghiệp: Khảo sát Tài liệu 2025–2026, Kiến trúc Tham chiếu EDW-RM v1.0 và Chiến lược Chuyển đổi Mã nguồn mở</p>
+    <div class="authors">Digital Workforce Studio Research Initiative</div>
+    <div class="affiliation">
+      Enterprise Digital Workforce Architecture Group · Working Paper v1.0 (November 2026)<br/>
+      <code>docs/research/edw-reference-model-v1/</code>
+    </div>
+  </header>
+
+  <!-- ABSTRACT -->
+  <section class="abstract-block">
+    <p><strong>Abstract.</strong> Sự phát triển của các mô hình nền tảng kết hợp cùng <em>Agent Harness</em> (<code>AI Agent = Model + Harness</code>) trong giai đoạn 2025–2026 đã mở rộng đáng kể khả năng tự chủ của phần mềm. Tuy nhiên, dữ liệu khảo sát doanh nghiệp cho thấy một độ trễ lớn giữa năng lực thực thi và mức độ thể chế hóa: trong 132 tổ chức được MIT CISR khảo sát, 34% đang sử dụng đồng nghiệp số trong công việc lõi nhưng chỉ 9% tích hợp được vào chiến lược nhân sự chính thức, và dưới 20% tái thiết kế quy trình hoặc chỉ số đo lường tương ứng. Bài báo này tổng hợp 33 tài liệu học thuật, tiêu chuẩn kỹ thuật và báo cáo ngành (2025–2026 cùng các công trình phương pháp luận nền tảng), chỉ ra ba điểm đứt gãy giữa mô tả công việc (JD), định danh/phân quyền (IAM) và đo lường kinh tế thực (gồm chi phí nền tảng và nỗ lực giám sát con người). Trên cơ sở đó, chúng tôi đề xuất mô hình tham chiếu <strong>EDW-RM v1.0</strong> tách biệt <em>Trục Tổ chức</em> (Position, DJD, Accountable Human) khỏi <em>Trục Thực thi</em> (Execution Binding), định nghĩa 13 tiên đề kiểm chứng được, thang tuân thủ <code>L0–L4</code>, và chiến lược 5 bước chuyển đổi open-source agent harness sang cơ chế tự nhận việc chủ động có kiểm soát quyền hạn.</p>
+    <div class="keywords"><strong>Keywords:</strong> Enterprise Digital Worker · Agent Harness · Digital Job Description · Workforce Identity · Position-Anchored KPI · Autonomous Work-Intake · Design Science Research.</div>
+  </section>
+
+  <!-- 1. INTRODUCTION -->
+  <h2>1 Introduction</h2>
+  <p>Trong giai đoạn 2025–2026, kiến trúc hệ thống AI ứng dụng dịch chuyển rõ rệt từ giao diện hỏi–đáp sang các <em>AI Agent</em> có khả năng lập kế hoạch nhiều bước và gọi công cụ thông qua <em>Agent Harness</em> <a class="cite" href="#ref-21">[21]</a>. Tuy nhiên, các bằng chứng thực nghiệm về triển khai doanh nghiệp cho thấy một khoảng cách lớn giữa năng lực trình diễn trên benchmark và khả năng vận hành bền vững. Khảo sát của MIT CISR trên 132 tổ chức (tháng 9/2025, công bố 04/2026) <a class="cite" href="#ref-15">[15]</a> ghi nhận 34% doanh nghiệp đã dùng đồng nghiệp số trong công việc lõi và khoảng 33% đang thử nghiệm tính khả thi, nhưng chỉ 9% chính thức tích hợp vào chiến lược nhân sự và khoảng 22% thực hiện tái thiết kế quy trình ở mức rộng. Tương tự, Microsoft Work Trend Index 2026 <a class="cite" href="#ref-4">[4]</a> chỉ ra rằng dù 86% người dùng xem đầu ra AI là điểm khởi đầu cần kiểm chứng lại, 45% vẫn giữ các mục tiêu công việc cũ và chỉ 13% cảm thấy được tưởng thưởng cho việc tái cấu trúc quy trình.</p>
+  <p class="indent"><strong>Giới hạn cấu trúc của AI Agent và Agent Harness hiện hành.</strong> Khoảng cách trên bắt nguồn từ việc doanh nghiệp đang cố gắng sử dụng một <em>cơ chế thực thi theo phiên (session-scoped execution mechanism)</em> để đảm nhiệm vai trò của một <em>đơn vị lao động tổ chức</em>. Khi đặt vào quy trình vận hành thực tế, mô hình Agent/Harness thuần túy bộc lộ bốn giới hạn cốt lõi: (1) <em>Tính nhất thời và đứt gãy danh tính:</em> agent thường bị đồng nhất với một phiên chạy, một model hoặc một tài khoản dịch vụ dùng chung <a class="cite" href="#ref-8">[8, 9]</a>, khiến toàn bộ lịch sử tin cậy và hiệu suất bị đứt quãng khi thay đổi mô hình hay framework; (2) <em>Thiếu ranh giới quyền lực và trách nhiệm giải trình:</em> phần lớn harness chỉ kiểm soát qua prompt/rule cục bộ (ví dụ <code>CLAUDE.md</code>) hoặc hỏi Yes/No tại terminal, dễ phát sinh rủi ro kế thừa đặc quyền quá rộng (OWASP ASI03 <a class="cite" href="#ref-10">[10]</a>) và không chỉ rõ con người nào chịu trách nhiệm pháp lý/nghiệp vụ cuối cùng; (3) <em>Vận hành thụ động theo phiên:</em> agent harness thường đợi con người mở phiên và giao từng lệnh, thiếu một vòng lặp tự nhận việc chủ động (<em>autonomous work-intake loop</em>) gắn với danh mục trách nhiệm được giao và tuyến chuyển giao ngoại lệ; và (4) <em>Đo lường phiến diện về độ tin cậy và chi phí:</em> trên môi trường đa phòng ban như TheAgentCompany <a class="cite" href="#ref-19">[19]</a>, các agent hàng đầu mới hoàn thành tự chủ 24%–30% trong ~175 tác vụ, trong khi CLEAR <a class="cite" href="#ref-16">[16]</a> ghi nhận độ nhất quán tụt từ 60% (chạy đơn) xuống 25% (8 lần lặp) với chênh lệch chi phí tới 50×, còn chi phí thời gian con người phải bỏ ra để kiểm tra lại đầu ra (tới 86% trường hợp theo <a class="cite" href="#ref-4">[4]</a>) hầu như bị bỏ qua.</p>
+  <p class="indent"><strong>Động lực và lợi ích kỳ vọng của mô hình Enterprise Digital Worker (EDW).</strong> Khắc phục bốn giới hạn trên đòi hỏi tách rạch ròi <em>Trục Thực thi</em> (Model, Agent, Harness) khỏi <em>Trục Tổ chức</em> (Position, Job Description, Authority, KPI, Accountable Human). Việc xây dựng Digital Worker như một thực thể quản trị chuẩn hóa mang lại bốn lợi ích kiến trúc dự kiến (cần được kiểm chứng thực nghiệm): (a) <em>Độc lập trước biến động công nghệ</em> — doanh nghiệp có thể nâng cấp LLM hay thay Agent Harness mà vẫn giữ nguyên vị trí công việc, phạm vi quyền hạn và lịch sử KPI; (b) <em>Quản trị cưỡng chế và khả năng kiểm toán</em> — chuyển guardrails từ lời nhắc mềm sang kiểm soát cứng tại Control Plane (suy ra từ DJD), kèm phê duyệt đơn dụng và log 10 trường phục vụ tuân thủ NIST NCCoE <a class="cite" href="#ref-9">[9]</a> và EU AI Act <a class="cite" href="#ref-14">[14]</a>; (c) <em>Tự chủ có kiểm soát</em> — thông qua vòng lặp Work-Intake tự động nhận việc trong phạm vi JD và tự động leo thang (escalate) khi vượt ngưỡng rủi ro; và (d) <em>Minh bạch kinh tế thực</em> — cho phép so sánh công bằng giữa các nền tảng AI hoặc với nhân sự con người trên cùng một Position dựa trên chi phí toàn phần (<code>CPAO<sub>full</sub></code>) và công giám sát thực (<code>HSE</code>).</p>
+  <p class="indent">Bài báo này áp dụng định hướng Design Science Research (DSR) <a class="cite" href="#ref-29">[29]</a> để đóng góp bốn nội dung có tính chất đề xuất và kiểm chứng từng phần: (i) tổng hợp có hệ thống 33 nguồn tài liệu theo 4 dòng nghiên cứu và lập ma trận độ phủ trên 10 thành phần; (ii) phân tích 6 khoảng trống nghiên cứu (<code>G1–G6</code>) với dẫn chứng định lượng; (iii) hình thức hóa mô hình tham chiếu <strong>EDW-RM v1.0</strong> (tách <em>Trục Tổ chức</em> khỏi <em>Trục Thực thi</em>, 13 tiên đề, thang tuân thủ <code>L0–L4</code>, khung đo lường <code>CPAO<sub>full</sub></code> và <code>HSE</code>); và (iv) đề xuất quy trình 5 bước để chuyển đổi các open-source agent harness thành động cơ thực thi cho Digital Worker trên nền tảng <em>Digital Workforce Studio</em>.</p>
+
+  <!-- 2. LITERATURE SURVEY -->
+  <h2>2 Literature Survey (2025–2026)</h2>
+  <p>Tài liệu được rà soát tới tháng 11/2026 và phân hạng bằng chứng theo 6 mức: <code>E1</code> (peer-reviewed thực nghiệm), <code>E2</code> (peer-reviewed khái niệm/phương pháp), <code>E3</code> (preprint arXiv/SSRN), <code>E4</code> (tiêu chuẩn/tài liệu định hướng của cơ quan quản lý), <code>E5</code> (khảo sát/báo cáo ngành), và <code>E6</code> (tài liệu sản phẩm thương mại hoặc mã nguồn mở — chỉ dùng để chứng minh <em>sự tồn tại thực hành</em>, không dùng để suy ra hiệu quả). Ký hiệu <code>[V]</code> chỉ nguồn đã được xác minh qua tra cứu thư mục; <code>[U]</code> chỉ nguồn chưa xác minh được DOI và bị loại khỏi các lập luận chính.</p>
+
+  <h3>2.1 Organizational &amp; Workforce Management Stream</h3>
+  <p>Trong nghiên cứu học thuật thực nghiệm, Wang et al. (2025) trên <em>Information &amp; Management</em> <a class="cite" href="#ref-1">[1]</a> khảo sát nhân viên dịch vụ tuyến đầu và chỉ ra rằng nhận thức về tính tự chủ và khả năng học của <em>digital employees</em> liên hệ tích cực với sự đa dạng công việc, quyền kiểm soát công việc và <em>job identity</em> của nhân viên con người. Đây là bằng chứng quan trọng về tác động xã hội–kỹ thuật dựa trên nền tảng thiết kế công việc cổ điển của Hackman &amp; Oldham <a class="cite" href="#ref-32">[32]</a>, nhưng đối tượng đo lường vẫn là con người chứ chưa cung cấp cấu trúc JD/KPI cho thực thể số. Ở cấp độ tổ chức, KPMG (2025) <a class="cite" href="#ref-2">[2]</a> và McKinsey (2025) <a class="cite" href="#ref-3">[3]</a> đề xuất đưa AI agent vào sơ đồ tổ chức, thiết lập các vai trò quản lý mới và dùng hệ thống HCM làm hồ sơ trung tâm — hướng tiếp cận đã được thương mại hóa qua Workday Agent System of Record (ASOR) <a class="cite" href="#ref-5">[5]</a>. Dữ liệu từ Microsoft Work Trend Index 2026 <a class="cite" href="#ref-4">[4]</a> cho thấy sự hình thành của vai trò giám sát (<em>"agent boss"</em>): 49% phiên trò chuyện hỗ trợ công việc nhận thức, hai kỹ năng được coi trọng nhất là kiểm soát chất lượng đầu ra AI (50%) và tư duy phản biện (46%), và các yếu tố tổ chức (văn hóa, hỗ trợ quản lý, thực hành nhân sự) giải thích 67% tác động AI so với 32% từ thái độ cá nhân. Một nguồn khác được nhắc trong thảo luận ban đầu là <em>Wang &amp; Zhang (2026)</em> <a class="cite" href="#ref-6">[6]</a> hiện giữ trạng thái <code>[U]</code> do chưa tìm thấy DOI tương ứng.</p>
+
+  <h3>2.2 Identity, Security &amp; Governance Stream</h3>
+  <p>Ở góc độ an ninh định danh, NIST NCCoE (02/2026) <a class="cite" href="#ref-9">[9]</a> nhấn mạnh việc thay thế tài khoản dịch vụ dùng chung bằng định danh mật mã riêng cho từng agent, tách biệt xác thực, ủy quyền và chống chối bỏ, dựa trên nguyên tắc Zero Trust (NIST SP 800-207) <a class="cite" href="#ref-28">[28]</a>. OWASP Top 10 for Agentic Applications (2026) <a class="cite" href="#ref-10">[10]</a> định danh <em>ASI03: Identity and Privilege Abuse</em> như một rủi ro cốt lõi, gồm kế thừa token quá rộng từ agent cha, <em>confused deputy</em> liên tác nhân và lưu giữ credential trong bộ nhớ dài hạn. Các bản nháp IETF (OAuth OBO &amp; WIMSE) <a class="cite" href="#ref-11">[11]</a> đề xuất mở rộng OAuth Token Exchange (RFC 8693) <a class="cite" href="#ref-27">[27]</a> với claim <code>act</code> để giữ nguyên ngữ cảnh người ủy quyền.</p>
+  <p class="indent">Về mô hình hóa khái niệm, Otsuka, Toyoda &amp; Leung (04/2026) <a class="cite" href="#ref-8">[8]</a> lập luận rằng AI identity là mối quan hệ liên tục giữa điều hệ thống được khai báo và hành vi quan sát được thực tế, đồng thời chỉ ra 5 lỗ hổng cấu trúc (xác minh ý định ngữ nghĩa, trách nhiệm khi ủy quyền đệ quy, toàn vẹn danh tính, nghịch lý cưỡng chế quy tắc tất định lên mô hình xác suất, và chi phí giám sát). Joseph (2026) <a class="cite" href="#ref-7">[7]</a> đề xuất <em>Digital Employee Architecture (DEA)</em> gồm 8 lớp, 5 yếu tố lõi, 5 persona và ma trận RACI 24 giai đoạn — là công trình khái niệm gần nhất với nghiên cứu này nhưng vẫn ở dạng preprint chưa có kiểm chứng thực nghiệm và chưa tách thực thể Position. Trong thực hành công nghiệp và pháp lý, Microsoft Entra Agent ID <a class="cite" href="#ref-12">[12]</a> yêu cầu mỗi agent có ít nhất một <em>Sponsor</em> nghiệp vụ bắt buộc, ServiceNow AI Control Tower <a class="cite" href="#ref-13">[13]</a> quản lý vòng đời tài sản AI từ intake đến retirement dựa trên các chuẩn quản trị rủi ro như NIST AI RMF 1.0 <a class="cite" href="#ref-25">[25]</a> và ISO/IEC 42001:2023 <a class="cite" href="#ref-26">[26]</a>, còn EU AI Act <a class="cite" href="#ref-14">[14]</a> đặt nghĩa vụ logging (Art. 12), giám sát bởi con người (Art. 14) và nghĩa vụ bên triển khai (Art. 26) cho các hệ thống high-risk (mốc tuân thủ Annex III sau Digital Omnibus cần đối chiếu trực tiếp EUR-Lex).</p>
+
+  <h3>2.3 Performance, Job Alignment &amp; Economic Evaluation Stream</h3>
+  <p>Dữ liệu từ MIT CISR (2026) <a class="cite" href="#ref-15">[15]</a> cho thấy 75% tổ chức kỳ vọng tăng doanh thu/nhân viên trung bình 25% sau 3 năm (trung vị 15%), nhưng mức độ tạo giá trị quan sát được tương quan với tái thiết kế quy trình và định nghĩa lại vai trò/metrics (lưu ý đây là tương quan, không chứng minh nhân quả). Về đánh giá năng lực theo nghề, OpenAI GDPval (2025) <a class="cite" href="#ref-17">[17]</a> xây dựng 1.320 tác vụ từ 44 nghề thuộc 9 ngành GDP (cùng 220 tác vụ gold mở), trong khi TheAgentCompany <a class="cite" href="#ref-19">[19]</a> kiểm thử ~175 tác vụ liên phòng ban trong công ty phần mềm mô phỏng và ghi nhận các agent hàng đầu mới hoàn thành tự chủ 24%–30%. Để gắn công việc với mong muốn phân công của con người, Shao et al. (2025) <a class="cite" href="#ref-18">[18]</a> khảo sát 1.500 người lao động (&gt;7.000 lượt chấm) và 52 chuyên gia AI trên 844 tác vụ thuộc 104 nghề O*NET để đề xuất thang <em>Human Agency Scale (H1–H5)</em>; tương tự, JobBench <a class="cite" href="#ref-30">[30]</a> đối chiếu công việc agent với ý chí ủy thác của con người, còn Weber &amp; Taneja <a class="cite" href="#ref-31">[31]</a> đề xuất mô hình tự chủ tăng dần theo từng kỹ năng (<em>Digital Apprentice</em>).</p>
+  <p class="indent">Tuy nhiên, chỉ đo tỷ lệ hoàn thành đơn lẻ là không đủ. Yao et al. (2024) với <em>τ-bench</em> <a class="cite" href="#ref-24">[24]</a> đưa ra chỉ số <code>pass^k</code> đo độ ổn định qua <em>k</em> lần thử độc lập. Mở rộng sang bài toán doanh nghiệp, CLEAR Framework (Mehta, 2025) <a class="cite" href="#ref-16">[16]</a> báo cáo mức chênh lệch chi phí tới <strong>50×</strong> giữa các agent có cùng độ chính xác, việc tối ưu thuần accuracy làm chi phí tăng <strong>4.4×–10.8×</strong>, và một agent đạt 60% ở lần chạy đơn có thể giảm xuống <strong>25% độ nhất quán</strong> qua 8 lần chạy; đánh giá đa chiều CLEAR đạt tương quan <code>ρ = 0.83</code> với đánh giá sản xuất của chuyên gia (<code>N = 15</code>) so với <code>ρ = 0.41</code> của accuracy đơn thuần.</p>
+
+  <h3>2.4 Agent Harness, Ontologies &amp; Interoperability Protocols Stream</h3>
+  <p>Về kỹ thuật xây dựng agent, cộng đồng kỹ thuật (LangChain, Anthropic, Martin Fowler <em>Harness Engineering</em> <a class="cite" href="#ref-21">[21]</a>) phân tách rõ mô hình xác suất khỏi phần mềm bao quanh qua công thức <code>AI Agent = AI Model + Agent Harness</code>, nhấn mạnh các cơ chế tiền kiểm (<em>Guides</em>) và hậu kiểm tất định (<em>Sensors</em>: linter, compiler, test). Ở tầng ngữ nghĩa và giao thức, Le et al. (2026) <a class="cite" href="#ref-23">[23]</a> đề xuất ontology <em>CCAI</em> cho cộng tác người–AI; MCP và A2A (<em>Agent Card</em>) <a class="cite" href="#ref-20">[20]</a> chuẩn hóa việc kết nối công cụ và khám phá kỹ năng liên tác nhân; còn các open-source harness như OpenHands, Goose, OpenCode và Codex CLI <a class="cite" href="#ref-22">[22]</a> cung cấp hạ tầng thực thi client–server và sandbox. Dù vậy, trong phạm vi các nguồn đã khảo sát, <em>Agent Card</em> và các harness hiện hành mới mô tả năng lực kỹ thuật theo phiên, chưa liên kết với hợp đồng công việc hay quy trình tự nhận việc theo vai trò tổ chức.</p>
+
+  <div class="table-container">
+    <div class="table-caption"><strong>Table 1.</strong> Ma trận độ phủ sơ bộ trên 10 thành phần <code>DW = (I, R, J, A, C, M, P, K, L, H)</code> trong tập nguồn khảo sát (<code>0</code>: không đề cập; <code>1</code>: đề cập; <code>2</code>: mô hình hóa; <code>3</code>: kiểm chứng thực nghiệm ở cấp tổ chức).</div>
+    <table>
+      <thead>
+        <tr><th>Nghiên cứu / Nền tảng</th><th class="num">I</th><th class="num">R</th><th class="num">J</th><th class="num">A</th><th class="num">C</th><th class="num">M</th><th class="num">P</th><th class="num">K</th><th class="num">L</th><th class="num">H</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Wang et al. (2025) [1]</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+        <tr><td>KPMG (2025) [2]</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num">1</td></tr>
+        <tr><td>MIT CISR (2026) [15]</td><td class="num">0</td><td class="num">2</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">2</td><td class="num">0</td><td class="num">2</td></tr>
+        <tr><td>Joseph (2026) [7]</td><td class="num">2</td><td class="num">2</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">2</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">2</td></tr>
+        <tr><td>NIST NCCoE (2026) [9]</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">1</td></tr>
+        <tr><td>Otsuka et al. (2026) [8]</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">2</td></tr>
+        <tr><td>CLEAR (2025) [16]</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">2</td><td class="num">0</td><td class="num">0</td></tr>
+        <tr><td>Entra Agent ID [12] / Workday ASOR [5]</td><td class="num">2</td><td class="num">2</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num">2</td></tr>
+        <tr><td><strong>EDW-RM v1.0 (Proposed Target)</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>2</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 3. RESEARCH GAPS -->
+  <h2>3 Synthesis &amp; Research Gaps</h2>
+  <p>Đối chiếu Table 1 trong phạm vi các nguồn đã khảo sát cho thấy không có công trình đơn lẻ nào mô hình hóa đồng thời ở mức <code>2</code> cả <strong>J (Digital Job Description có cấu trúc)</strong> và <strong>K (KPI theo vị trí)</strong>, và chưa có công trình nào báo cáo kiểm chứng thực nghiệm ở mức <code>3</code> cho một khung quản trị tổng hợp. Theo lý thuyết <em>Principal–Agent</em> (Jensen &amp; Meckling <a class="cite" href="#ref-33">[33]</a>), việc ủy quyền thực thi mà thiếu hợp đồng phạm vi rõ ràng (<code>JD ≠ Policy</code>), thiếu danh tính liên tục qua các lần thay đổi tác nhân (<code>Worker ID = Model/Session</code>) và thiếu đo lường chi phí giám sát (<code>Task Accuracy ≠ Position Outcome</code>) tất yếu dẫn tới chi phí đại diện (agency cost) ẩn rất lớn. Bảng 2 tổng hợp sáu khoảng trống nghiên cứu được xếp hạng lại theo tiềm năng đóng góp và tính khả thi kiểm chứng.</p>
+
+  <div class="table-container">
+    <div class="table-caption"><strong>Table 2.</strong> Xếp hạng 6 khoảng trống nghiên cứu (<code>G1–G6</code>) rút ra từ tập nguồn 2025–2026.</div>
+    <table>
+      <thead><tr><th>Ưu tiên</th><th>Gap</th><th>Khoảng trống cần kiểm chứng thêm qua SLR có hệ thống</th><th>Khả năng kiểm chứng</th></tr></thead>
+      <tbody>
+        <tr><td><strong>#1</strong></td><td><strong>G2 · Digital Job Architecture</strong></td><td>Chưa có schema JD chuẩn hóa nối khép kín <code>Responsibility → Deliverable → Authority → KPI → Evidence</code> và biên dịch sang policy runtime.</td><td>Cao (JSON Schema + Expressiveness)</td></tr>
+        <tr><td><strong>#2</strong></td><td><strong>G4 · Position-Anchored KPI</strong></td><td>Thiếu KPI gắn với <em>Position</em> để so sánh đa nền tảng và giữa người–số, kết hợp cổng an toàn, chi phí toàn phần (<code>CPAO<sub>full</sub></code>) và công giám sát (<code>HSE</code>).</td><td>Cao (Dữ liệu vận hành)</td></tr>
+        <tr><td><strong>#3</strong></td><td><strong>G3 · Workforce Identity Continuity</strong></td><td>Thiếu quy tắc liên tục 3 lớp danh tính khi đổi model/harness và nguyên tắc không chuyển nhượng uy tín sang lĩnh vực khác.</td><td>Cao (Kịch bản đổi binding)</td></tr>
+        <tr><td><strong>#4</strong></td><td><strong>G5 · Multi-Worker Accountability</strong></td><td>Thiếu mô hình quy trách nhiệm không bắc cầu khi một DW ủy thác sub-task cho DW hoặc sub-agent khác.</td><td>Trung bình</td></tr>
+        <tr><td><strong>#5</strong></td><td><strong>G1 · Formal Ontology &amp; Harness Gap</strong></td><td>Cần chuẩn hóa ranh giới giữa Harness (thụ động, session-scoped) và DW (chủ động nhận việc + quyền lực tổ chức) qua thang <code>L0–L4</code>.</td><td>Trung bình (Delphi)</td></tr>
+        <tr><td><strong>#6</strong></td><td><strong>G6 · Workforce Operating Model</strong></td><td>Thể chế hóa quyền quyết định bất đối xứng ("hai khóa chạy, một khóa dừng") trong quy hoạch nhân lực hỗn hợp.</td><td>Thấp hơn ở quy mô một đơn vị</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 4. CONCEPTUAL MODEL -->
+  <h2>4 The EDW-RM v1.0 Conceptual Model</h2>
+  <div class="env-block">
+    <span class="env-head">Definition 1 (Enterprise Digital Worker — Proposed).</span> <span class="env-italic">An Enterprise Digital Worker is a persistent, role-bound, policy-governed digital work entity provisioned by an organization to execute an assigned portfolio of work within delegated authority under explicit human accountability, whose organizational identity (<code>I<sub>org</sub></code>), authority scope, and performance record are independent of the execution binding (<code>EB<sub>v</sub></code>) that implements it.</span>
+  </div>
+
+  <p>Để tách trục tổ chức khỏi trục thực thi, EDW-RM v1.0 mô hình hóa Digital Worker như một thực thể đảm nhiệm một <strong>Position (<code>Pos</code>)</strong> và được hiện thực bởi một cấu hình thực thi thay thế được (<code>EB<sub>v</sub></code>):</p>
+  <div class="formula">
+    DW = ( I<sub>org</sub>, Pos, JD<sub>v</sub>, A<sub>eff</sub>, C<sub>req</sub>, WR, P<sub>v</sub>, K<sub>pos</sub>, L, H ) &nbsp;&nbsp;⇐ implemented by ⇒&nbsp;&nbsp; EB<sub>v</sub> = ( C<sub>prov</sub>, I<sub>sec</sub>, agents, models, tools )
+  </div>
+  <p>Trong đó: <code>C<sub>req</sub></code> là năng lực vị trí đòi hỏi còn <code>C<sub>prov</sub></code> là năng lực binding cung cấp (<code>C<sub>req</sub> ⊆ C<sub>prov</sub></code> trước khi kích hoạt); <code>WR</code> (<em>WorkRecord</em>) lưu tri thức công việc sạch credential thuộc Worker (tách khỏi <code>RuntimeContext</code> tạm thời); và <code>K<sub>pos</sub></code> gắn KPI vào Position. Các bất biến cốt lõi được phát biểu dưới dạng 13 tiên đề (<code>A1–A13</code>):</p>
+
+  <div class="env-block">
+    <span class="env-head">Axioms A1–A13 (Proposed Invariants).</span>
+    <strong>A1 (Identity Separation):</strong> <code>id(w)</code> khác mọi ID của binding, runtime, credential, model.
+    <strong>A2–A3 (Human Accountability):</strong> Mọi DW <code>active/qualifying</code> có đúng một Accountable Human; vai trò <code>A</code> trong RACI chỉ thuộc <code>HumanPrincipal</code> (<code>HUM-*</code>), không bao giờ thuộc DW.
+    <strong>A4–A5 (Authority Closure &amp; Attenuation):</strong> <code>Permit(w,a,t) ⇒ a ∈ Scope(JD) ∧ ¬Prohibited(a) ∧ ∃ valid Grant(a)</code>; khi ủy quyền <code>x → y</code> thì <code>A<sub>eff</sub>(y) ⊆ A<sub>eff</sub>(x) ∩ Scope(JD(y))</code>.
+    <strong>A6 (Single-Use Approval):</strong> Phê duyệt gắn dấu vân tay hành động <code>fp = H(action, args, resource, w, s, pol<sub>v</sub>)</code>, có TTL và tiêu thụ tối đa một lần.
+    <strong>A7 (10-Field Attribution):</strong> Mọi <code>ActionRecord</code> mang đủ <code>⟨org, w, p, JD<sub>v</sub>, EB<sub>v</sub>, r, s, asg, auth, pol<sub>v</sub>⟩</code>.
+    <strong>A8–A9 (Lifecycle &amp; Requalification):</strong> Chỉ <code>active</code> nhận việc mới; <code>suspended</code> đóng băng mọi grant; DJD MAJOR hoặc đổi binding ảnh hưởng <code>C<sub>req</sub></code> buộc tái thẩm định.
+    <strong>A10–A11 (Evidence &amp; Dominant Gate):</strong> KPI chỉ <em>rated</em> khi tỷ lệ bao phủ bằng chứng hạng A/B <code>EC ≥ 0.80</code>; vi phạm gate <code>G=0 ⇒ fail</code> bất kể điểm tổng hợp.
+    <strong>A12 (Position-Anchored &amp; Non-Transitivity):</strong> KPI thuộc Position; khi <code>w<sub>1</sub></code> giao việc cho <code>w<sub>2</sub></code>, <code>H(w<sub>1</sub>)</code> vẫn chịu trách nhiệm kết quả gốc.
+    <strong>A13 (Tenant Boundary):</strong> Mọi thực thể bị cô lập theo <code>orgId</code>.
+  </div>
+
+  <div class="table-container">
+    <div class="table-caption"><strong>Table 3.</strong> Sáu tiêu chí kiểm thử (<code>C1–C6</code>) và thang trưởng thành 5 mức (<code>L0–L4</code>).</div>
+    <table>
+      <thead><tr><th>Mức</th><th>Tên phân loại</th><th>Điều kiện cần đạt (theo phép thử C1–C6)</th></tr></thead>
+      <tbody>
+        <tr><td><code>L0</code></td><td>Deployed Agent</td><td>Chạy trong doanh nghiệp nhưng chưa đạt C1 (dùng tài khoản chung, không có chủ sở hữu).</td></tr>
+        <tr><td><code>L1</code></td><td>Registered Agent</td><td>Đạt C1 (ID riêng + Accountable Human) + C6 một phần (có nút tắt khẩn cấp).</td></tr>
+        <tr><td><code>L2</code></td><td>Role-Bound Agent</td><td>L1 + C2 (Position &amp; DJD active) + C3 (cưỡng chế thẩm quyền vượt scope tại backend).</td></tr>
+        <tr><td><code>L3</code></td><td><strong>Measured EDW</strong></td><td><strong>Ngưỡng tối thiểu EDW:</strong> L2 + C4 (đổi binding giữ WorkRecord &amp; KPI) + C5 (KPI hạng A/B) + C6 hai khóa đầy đủ.</td></tr>
+        <tr><td><code>L4</code></td><td>Workforce-Integrated</td><td>L3 + quy hoạch Position hỗn hợp người–số &amp; phân định trách nhiệm đa worker (A12b).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 5. PROPOSED ARCHITECTURE & SOLUTIONS -->
+  <h2>5 Proposed Architecture &amp; Engineering Solutions</h2>
+
+  <h3>5.1 Four-Layer Digital Job Architecture (Addressing G2)</h3>
+  <p>Kiến trúc công việc số tách biệt bốn lớp: <strong>Position</strong> → <strong>Organizational Role</strong> (neo mã nghề O*NET/ESCO) → <strong>Digital Job Description (DJD)</strong> → <strong>Execution Architecture</strong>. Mỗi <code>Responsibility</code> trong DJD phải khép kín vòng truy vết <code>T1–T8</code> tới ít nhất một <code>Deliverable</code>, quy tắc <code>Authority</code> (không trỏ vào <code>Prohibited</code>), <code>KPI</code> (có nguồn bằng chứng <code>minEvidenceGrade ∈ {A, B}</code>), <code>Escalation</code> (SLA) và dòng RACI (đúng một <code>A</code> là <code>HUM-*</code>). Quy trình 7 bước chuyển đổi từ JD của con người sử dụng thang <em>Human Agency Scale (H1–H5)</em> <a class="cite" href="#ref-18">[18]</a>: các tác vụ <code>H1–H3</code> gộp thành Responsibility của DW, còn <code>H4–H5</code> trở thành Approval Gate hoặc tuyến Escalation. Quy tắc SemVer áp dụng bất đối xứng: <em>thu hẹp</em> quyền (MINOR) có hiệu lực ngay (fail-safe), còn <em>mở rộng</em> quyền (MAJOR) bắt buộc phê duyệt hai khóa và tái thẩm định.</p>
+
+  <h3>5.2 Three-Layer Identity &amp; Backend Authority Enforcement (Addressing G3)</h3>
+  <p>Danh tính được tách thành ba lớp: <strong>Organizational Identity (<code>I<sub>org</sub></code>)</strong> (bền vững nhiều năm), <strong>Security Identity (<code>I<sub>sec</sub></code>)</strong> (workload principal SPIFFE/SVID, capability grants ngắn hạn), và <strong>Operational Identity (<code>I<sub>op</sub></code>)</strong> (binding version, model/agent version, hành vi quan sát). Độ lệch giữa <code>I<sub>op</sub></code> và <code>I<sub>org</sub>+DJD</code> là tín hiệu drift kích hoạt tái thẩm định <a class="cite" href="#ref-8">[8]</a>. Khi thay đổi vận hành (ví dụ nâng cấp model cùng hãng thì giữ <code>I<sub>org</sub></code> nhưng thi lại <code>C<sub>req</sub></code>; chuyển sang <em>RoleFamily</em> khác hoặc nhân bản cho Position khác thì buộc tạo <code>I<sub>org</sub></code> mới để ngăn "rửa uy tín"). Tại Control Plane, mọi lệnh gọi công cụ đi qua hàm quyết định <code>Permit(w, a, t)</code>, sử dụng Token Exchange thu hẹp quyền (ngăn ASI03 <a class="cite" href="#ref-10">[10]</a>) và phê duyệt đơn dụng gắn fingerprint <code>fp(a)</code>.</p>
+
+  <h3>5.3 Position-Anchored Performance, Safety Gate &amp; Full-Cost Economics (Addressing G4)</h3>
+  <p>Thay vì đánh giá ở cấp telemetry kỹ thuật (<code>M0</code>) hay từng task rời (<code>M1</code>), EDW-RM đo ở cấp <strong>Position Outcome (<code>M2</code>)</strong> thông qua Scorecard 6 chiều (<em>Business Outcome, Quality, Productivity, Reliability, Governance, Collaboration</em>) kết hợp cổng an toàn và kinh tế thực:</p>
+  <div class="formula">
+    DWPI = G · ∑<sub>d=1..6</sub> w<sub>d</sub> s<sub>d</sub> &nbsp;&nbsp;|&nbsp;&nbsp; CPAO<sub>full</sub> = (C<sub>exec</sub> + C<sub>platform</sub> + C<sub>review</sub> + C<sub>rework</sub> + C<sub>incident</sub>) / N<sub>accepted</sub> &nbsp;&nbsp;|&nbsp;&nbsp; HSE = (T<sub>review</sub> + T<sub>escalation</sub> + T<sub>correction</sub>) / N<sub>accepted</sub>
+  </div>
+  <p>Nếu vi phạm hành động bị cấm thì <code>G = 0 ⇒ verdict = fail</code>; nếu tỷ lệ trọng số bằng chứng hạng A/B <code>EC &lt; 0.80 ⇒ unrated</code>. <em>Minh họa phân tích giả định [H]</em> trên hồ sơ mẫu <code>DW-FIN-AP-001</code> (giả sử 1.000 hóa đơn/tháng, 960 hợp lệ): nếu chỉ tính chi phí chạy AI $0.40/hóa đơn thì con số bề mặt là <code>CPAO<sub>naive</sub> ≈ $0.42</code>; nhưng khi cộng $300 chi phí nền tảng và 820 phút con người xử lý ngoại lệ/QA/rework (giả định $40/giờ), chi phí toàn phần trong kịch bản giả định này tăng lên <strong><code>CPAO<sub>full</sub> ≈ $1.30</code> (gấp ~3.1×)</strong> với <code>HSE ≈ 0.85 phút/kết quả</code> và <code>DWPI = 0.9145</code> (<code>EC = 0.90</code>). Ví dụ này minh họa vì sao việc bỏ qua <code>HSE</code> và chi phí nền tảng có thể làm sai lệch đáng kể đánh giá hiệu quả kinh tế trước khi đo đạc thực địa.</p>
+
+  <h3>5.4 Four-Tier Governance &amp; Two-Keys Lifecycle (Addressing G5, G6)</h3>
+  <p>Quyền quyết định tuân theo cơ chế <strong>"hai khóa để chạy, một khóa để dừng"</strong>: kích hoạt (<code>qualifying → active.full</code>), khôi phục (<code>suspended → active.full</code>) và phê duyệt DJD MAJOR cần cả <em>Business Owner</em> và <em>Control Owner</em>; trong khi đình chỉ khẩn cấp (<code>suspended</code>) chỉ cần <em>một trong hai bên</em> hoặc hệ thống tự động khi <code>G = 0</code> (đóng băng grant trong SLA đề xuất ≤ 5 phút). Với ủy thác đa worker (<code>DW-1 → DW-2</code>), hệ thống ghi <code>ResponsibilityHandoff</code> nhưng áp dụng tiên đề không bắc cầu <code>A12b</code>: <code>H(DW-1)</code> vẫn giữ trách nhiệm kết quả cuối cùng.</p>
+
+  <h3>5.5 From Open-Source Agent Harnesses to Digital Workers: Work-Intake Loop &amp; Fork Strategy</h3>
+  <p>Thay vì tái xây dựng vòng lặp suy luận hay trình gọi công cụ từ đầu, hướng tiếp cận thực dụng là sử dụng các open-source agent harness làm động cơ thực thi (<em>Execution Engine</em>) và cải biến kiến trúc ở phần vỏ bao quanh để bổ sung hai năng lực đặc thù của Digital Worker: <strong>guardrails/authorization theo DJD</strong> và <strong>vòng lặp tự nhận việc chủ động (Autonomous Work-Intake Loop)</strong>. Bảng 4 và Hình 1 tóm tắt sự chuyển dịch kiến trúc này.</p>
+
+  <div class="table-container">
+    <div class="table-caption"><strong>Table 4.</strong> So sánh Agent Harness thuần túy với Enterprise Digital Worker và khảo sát 4 open-source harness tiêu biểu.</div>
+    <table>
+      <thead><tr><th>Hệ thống / Mô hình</th><th>Cơ chế nhận việc</th><th>Guardrails &amp; Quyền lực</th><th>Khả năng fork / wrap thành EDW</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Harness thuần túy</strong> (chung)</td><td>Thụ động: đợi user mở CLI/chat giao từng prompt.</td><td>Rule cục bộ (<code>CLAUDE.md</code>) + hỏi Yes/No; thường dùng chung quyền user/OS.</td><td>Thiếu outer-loop nhận việc, thiếu JD &amp; RACI.</td></tr>
+        <tr><td><strong>OpenHands</strong> <a class="cite" href="#ref-22">[22]</a> (Python)</td><td>Hỗ trợ <code>--headless --json</code> (JSONL), WebSocket/REST, Docker sandbox.</td><td>Sandbox container, Agent-Client Protocol (ACP).</td><td>Phù hợp DW chạy nền 24/7: dễ cắm vào Work-Intake daemon &amp; webhook.</td></tr>
+        <tr><td><strong>Goose</strong> (Block/AAIF) <a class="cite" href="#ref-22">[22]</a></td><td>CLI flags &amp; declarative YAML recipes.</td><td><strong>MCP-native</strong> first-class extensions cô lập từng công cụ.</td><td>Phù hợp DW đa nghiệp vụ (AP, Ops): mỗi kết nối ERP/Mail là một MCP server bị policy chặn.</td></tr>
+        <tr><td><strong>OpenCode</strong> <a class="cite" href="#ref-22">[22]</a> (TS/Bun)</td><td>Client–Server + LSP tối ưu inner-loop terminal.</td><td>Chưa có policy engine cấp doanh nghiệp.</td><td>Thuận lợi fork code trực tiếp cùng stack TypeScript với Digital Workforce Studio.</td></tr>
+        <tr><td><strong>Codex CLI / App-Server</strong> <a class="cite" href="#ref-22">[22]</a></td><td>App-Server protocol cho background threads &amp; streaming.</td><td>Hỗ trợ approval policies qua client protocol.</td><td>Runtime mặc định cho Atlas (SWE) qua <code>RuntimeAdapter</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure>
+    <div class="fig-frame">
+      <svg viewBox="0 0 840 195" width="100%" style="max-height:195px; display:block;" role="img" aria-label="Outer Work-Intake Loop + Inner Policy-Intercepted Harness">
+        <rect x="8" y="14" width="168" height="166" rx="6" fill="#fffbeb" stroke="#b45309"/>
+        <text x="92" y="34" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#111827">1. Work Sources</text>
+        <text x="92" y="58" text-anchor="middle" font-size="9.5" fill="#4b5563">Inbox / ERP Queue</text>
+        <text x="92" y="78" text-anchor="middle" font-size="9.5" fill="#4b5563">GitHub / Jira Backlog</text>
+        <text x="92" y="98" text-anchor="middle" font-size="9.5" fill="#4b5563">Webhooks &amp; Cron SLA</text>
+        <text x="92" y="118" text-anchor="middle" font-size="9.5" fill="#4b5563">DW-to-DW Handoff</text>
+        <text x="92" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#b45309">Chủ động, không chờ chat</text>
+
+        <line x1="176" y1="97" x2="202" y2="97" stroke="#111827" stroke-width="1.5"/>
+        <rect x="202" y="14" width="202" height="166" rx="6" fill="#eff6ff" stroke="#1d4ed8"/>
+        <text x="303" y="34" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#111827">2. Work-Intake Daemon</text>
+        <text x="303" y="58" text-anchor="middle" font-size="9.5" fill="#4b5563">• Kiểm tra state == active.*</text>
+        <text x="303" y="78" text-anchor="middle" font-size="9.5" fill="#4b5563">• Khớp task ∈ DJD.Responsibility</text>
+        <text x="303" y="102" text-anchor="middle" font-size="9.5" font-weight="700" fill="#15803d">Khớp → Mở Assignment</text>
+        <text x="303" y="122" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">Ngoài JD → Escalate (SLA)</text>
+        <text x="303" y="152" text-anchor="middle" font-size="9" fill="#1d4ed8">Cấp I_sec token TTL ngắn (A5)</text>
+
+        <line x1="404" y1="97" x2="430" y2="97" stroke="#111827" stroke-width="1.5"/>
+        <rect x="430" y="14" width="206" height="166" rx="6" fill="#f5f3ff" stroke="#6d28d9"/>
+        <text x="533" y="34" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#111827">3. Forked Headless Harness</text>
+        <text x="533" y="58" text-anchor="middle" font-size="9.5" fill="#4b5563">• Inner Loop + Compaction</text>
+        <text x="533" y="78" text-anchor="middle" font-size="9.5" fill="#4b5563">• Guides &amp; Sensors (Test/Lint)</text>
+        <text x="533" y="98" text-anchor="middle" font-size="9.5" fill="#4b5563">• Isolated Worktree / Container</text>
+        <text x="533" y="126" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6d28d9">Mọi Tool Call đi qua</text>
+        <text x="533" y="144" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6d28d9">Policy Intercept Hook (A4–A6)</text>
+
+        <line x1="636" y1="97" x2="662" y2="97" stroke="#111827" stroke-width="1.5"/>
+        <rect x="662" y="14" width="170" height="166" rx="6" fill="#f0fdf4" stroke="#15803d"/>
+        <text x="747" y="34" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#111827">4. Output &amp; Audit</text>
+        <text x="747" y="58" text-anchor="middle" font-size="9.5" fill="#4b5563">• Deliverable + Checksum</text>
+        <text x="747" y="78" text-anchor="middle" font-size="9.5" fill="#4b5563">• ActionRecord 10 trường</text>
+        <text x="747" y="98" text-anchor="middle" font-size="9.5" fill="#4b5563">• Cập nhật WorkRecord</text>
+        <text x="747" y="118" text-anchor="middle" font-size="9.5" fill="#4b5563">• Tính CPAO_full &amp; HSE</text>
+        <text x="747" y="152" text-anchor="middle" font-size="9" font-weight="700" fill="#15803d">Single-Use Approval (A6)</text>
+      </svg>
+    </div>
+    <figcaption><strong>Fig. 1.</strong> Kiến trúc chuyển đổi Open-Source Harness thành Execution Plane của Digital Worker: kết hợp <em>Autonomous Work-Intake Daemon</em> (vòng ngoài) với <em>Policy-Intercepted Headless Harness</em> (vòng trong).</figcaption>
+  </figure>
+
+  <p>Quy trình <strong>5 bước cải biến kỹ thuật (Architectural Surgery)</strong> khi fork một open-source harness gồm: (1) <em>Headless Strip</em> — gỡ bỏ TUI/Web UI gốc và cấm harness đọc trực tiếp biến môi trường chứa API/SSH key của host; (2) <em>Policy Intercept Hook</em> — chặn mọi lời gọi tool ở ranh giới harness để đối chiếu <code>DJD.authority</code> và <code>I<sub>sec</sub></code> tại Control Plane; (3) <em>Autonomous Work-Intake Daemon</em> — đặt vòng lặp quét nguồn việc bên ngoài LLM loop để tự tạo <code>Assignment</code> theo DJD; (4) <em>WorkRecord Decoupling</em> — trích xuất quyết định nghiệp vụ sạch credential vào <code>WorkRecord</code> thay vì dùng transcript thô của harness; và (5) <em>10-Field Telemetry Injection</em> — gắn chuỗi truy vết <code>A7</code> vào mọi sự kiện phát ra.</p>
+
+  <!-- 6. PROTOTYPE, AGENDA & LIMITATIONS -->
+  <h2>6 Prototype Mapping, Research Agenda &amp; Limitations</h2>
+
+  <h3>6.1 Prototype Mapping (Atlas) &amp; Initial Static Verification</h3>
+  <p>Trên nền tảng <em>Digital Workforce Studio</em> (kiến trúc 3 tầng: <em>React/TS Renderer</em> không giữ secret → <em>Trusted Control Plane</em> Electron/Local API/SQLite → <em>Isolated Execution Plane</em> dùng Git worktrees), Digital Software Engineer <strong>Atlas (<code>DW-ENG-SWE-001</code>)</strong> hiện đã hiện thực định danh tách binding (<code>A1</code>), vòng đời 5 trạng thái và <code>actionFingerprint</code> (<code>A6</code>) — ước tính đạt mức <code>L1</code> hướng tới <code>L2</code>. Bảy bước nâng cấp tiếp theo (gắn <code>responsibilityId</code> vào assignments, đủ 10 trường A7 trong audit, cấu trúc hóa 3 nhóm authority, tách bảng <code>execution_bindings</code>, thêm thực thể <code>positions</code>, lưu <code>EC</code> và hai khóa lifecycle) dự kiến đưa Atlas lên chuẩn <strong>L3</strong>. Ở mức kiểm chứng tĩnh ban đầu, hai JSON Schema (Draft 2020-12) và hai bộ hồ sơ mẫu (<code>DW-FIN-AP-001</code> và <code>DW-ENG-SWE-001</code>) đã vượt qua kiểm tra schema và bộ 10 ca thử nghiệm đột biến (<em>mutation self-tests</em>) nhằm xác nhận bộ kiểm tra phát hiện đúng các vi phạm cài cắm đối với tiên đề <code>A1–A11</code> và quy tắc <code>T1–T8</code>.</p>
+
+  <h3>6.2 Three-Paper Empirical Research Agenda</h3>
+  <p>Chương trình nghiên cứu tiếp theo triển khai theo ba bài báo liên kết: <strong>Paper 01 (Conceptual)</strong> hoàn thiện SLR theo PRISMA 2020 và kiểm định Delphi (15–25 chuyên gia, đồng thuận ≥ 70%, IQR ≤ 1.5) trên ≥ 20 hệ thống thực (κ ≥ 0.7); <strong>Paper 02 (Design Science)</strong> kiểm chứng tính biểu đạt trên ≥ 10 DJD thuộc ≥ 5 chức năng; và <strong>Paper 03 (Empirical)</strong> thực hiện thí nghiệm đối chứng dùng cùng model và tool nhưng khác lớp quản trị (<strong><code>L1</code> Agent-based</strong> vs <strong><code>L3</code> Role-governed</strong>) để kiểm định 5 giả thuyết: giảm hành động trái thẩm quyền (<code>H1</code>), tăng độ đầy đủ kiểm toán 10 trường (<code>H2</code>), chất lượng không thua kém (<code>H3</code>), hội tụ <code>HSE</code> sau giai đoạn đầu (<code>H4</code>) và tối ưu <code>CPAO<sub>full</sub></code> khi tính chi phí sự cố (<code>H5</code>).</p>
+
+  <h3>6.3 Threats to Validity &amp; Limitations</h3>
+  <p>Nghiên cứu hiện tại có bốn giới hạn cần ghi nhận minh bạch: (1) <em>Chưa hoàn tất SLR toàn văn &amp; Delphi</em> — phân loại trong Table 1 dựa trên tổng hợp sơ bộ các nguồn <code>[V]</code> và một số preprint (<code>E3</code>) có thể thay đổi qua bình duyệt; (2) <em>Ví dụ định lượng mang tính minh họa</em> — các con số của <code>DW-FIN-AP-001</code> và <code>DW-ENG-SWE-001</code> là kịch bản thiết kế giả định (<code>[H]</code>), chưa phải kết quả đo thực địa; (3) <em>Rủi ro thiên lệch vendor</em> — các tài liệu <code>E6</code> (Workday, Entra, ServiceNow, OpenHands) chỉ được dùng để xác nhận sự tồn tại của tính năng kỹ thuật; và (4) <em>Khả năng khái quát hóa</em> — thí nghiệm sandbox trên kỹ thuật phần mềm (Atlas) cần được kiểm chứng chéo thêm ở các chức năng nghiệp vụ như tài chính kế toán trước khi tổng quát hóa.</p>
+
+  <!-- 7. CONCLUSION -->
+  <h2>7 Conclusion</h2>
+  <p>Enterprise Digital Worker không phải là một bước nâng cấp trí tuệ của AI Agent, mà là một <strong>cấp trừu tượng tổ chức – quản trị</strong> độc lập với công nghệ thực thi bên dưới. Bằng việc neo vào thực thể <code>Position</code>, liên kết khép kín <code>DJD → Thẩm quyền hiệu lực → ActionRecord 10 trường → KPI có cổng an toàn &amp; chi phí toàn phần</code>, đồng thời bổ sung vòng lặp tự nhận việc chủ động lên trên các open-source agent harness, EDW-RM v1.0 đề xuất một khung tham chiếu có thể kiểm chứng từng phần cho cả nghiên cứu hàn lâm và triển khai hệ thống thực tế — với điều kiện các giả thuyết về tính mới và hiệu quả kinh tế tiếp tục được kiểm định qua SLR, Delphi và thí nghiệm đối chứng.</p>
+
+  <!-- REFERENCES (33 VERIFIED / TAGGED SOURCES) -->
+  <h2>References</h2>
+  <ol class="ref-list">
+    <li id="ref-1"><span class="ref-num">[1]</span><span>Wang, W., Hackett, R.D., Archer, N., Xu, Z., Yuan, Y.: Will AI-enabled conversational agents acting as digital employees enhance employee job identity? Information &amp; Management 62(3), 104099 (2025). <code>[V, E1]</code></span></li>
+    <li id="ref-2"><span class="ref-num">[2]</span><span>KPMG: Agents of Change: New Organizational Roles in the Age of AI. Industry Report (2025). <code>[V, E5]</code></span></li>
+    <li id="ref-3"><span class="ref-num">[3]</span><span>McKinsey &amp; Company: The Agentic Organization: Contours of the Next Paradigm for the AI Era (2025). <code>[V, E5]</code></span></li>
+    <li id="ref-4"><span class="ref-num">[4]</span><span>Microsoft: 2026 Work Trend Index — Agents, Human Agency, and the Opportunity for Every Organization (2026). <code>[V, E5]</code></span></li>
+    <li id="ref-5"><span class="ref-num">[5]</span><span>Workday: Agent System of Record (ASOR) Architecture &amp; Lifecycle Documentation (2025–2026). <code>[V, E6]</code></span></li>
+    <li id="ref-6"><span class="ref-num">[6]</span><span>Wang, Zhang: When Machines Join the Team (2026). <code>[U — Unverified DOI; excluded from empirical claims]</code></span></li>
+    <li id="ref-7"><span class="ref-num">[7]</span><span>Joseph, A.: Digital Employee Architecture: A Governance Framework for Embedding Autonomous AI Agents in Enterprises. SSRN 7006979 (2026). <code>[V, E3]</code></span></li>
+    <li id="ref-8"><span class="ref-num">[8]</span><span>Otsuka, T., Toyoda, K., Leung, A.: AI Identity: Standards, Gaps, and Research Directions for AI Agents. arXiv:2604.23280 (2026). <code>[V, E3]</code></span></li>
+    <li id="ref-9"><span class="ref-num">[9]</span><span>NIST NCCoE: Accelerating the Adoption of Software and AI Agent Identity and Authorization. Draft Concept Paper (Feb 2026). <code>[V, E4]</code></span></li>
+    <li id="ref-10"><span class="ref-num">[10]</span><span>OWASP: Top 10 for Agentic Applications — ASI03: Identity and Privilege Abuse (2026). <code>[V, E4]</code></span></li>
+    <li id="ref-11"><span class="ref-num">[11]</span><span>IETF Internet-Drafts: OAuth 2.0 On-Behalf-Of User Authorization for AI Agents &amp; WIMSE AIMS Profile (2025–2026). <code>[V, E4]</code></span></li>
+    <li id="ref-12"><span class="ref-num">[12]</span><span>Microsoft Entra: Agent ID — Agent Identity Blueprints, Owners, and Mandatory Sponsors (2025–2026). <code>[V, E6]</code></span></li>
+    <li id="ref-13"><span class="ref-num">[13]</span><span>ServiceNow: AI Control Tower — AI Asset Lifecycle &amp; Risk Governance Documentation (2026). <code>[V, E6]</code></span></li>
+    <li id="ref-14"><span class="ref-num">[14]</span><span>European Union: Regulation (EU) 2024/1689 (EU AI Act, Art. 12, 14, 26) &amp; Digital Omnibus on AI timeline updates (2026). <code>[V, E4]</code></span></li>
+    <li id="ref-15"><span class="ref-num">[15]</span><span>Weill, P., Woerner, S.L.: Leveraging Digital Colleagues for Enterprise Value. MIT CISR Research Briefing XXVI(4) (Apr 2026). <code>[V, E5]</code></span></li>
+    <li id="ref-16"><span class="ref-num">[16]</span><span>Mehta, S.: Beyond Accuracy: A Multi-Dimensional Framework for Evaluating Enterprise Agentic AI Systems (CLEAR). arXiv (2025). <code>[V, E3]</code></span></li>
+    <li id="ref-17"><span class="ref-num">[17]</span><span>OpenAI: GDPval — Evaluating Frontier Models on Economically Valuable Knowledge-Work Tasks (2025). <code>[V, E3]</code></span></li>
+    <li id="ref-18"><span class="ref-num">[18]</span><span>Shao, Y., Zope, H., Jiang, Y., Pei, J., Nguyen, D., Brynjolfsson, E., Yang, D.: Future of Work with AI Agents: Auditing Automation and Augmentation Potential across the U.S. Workforce (WORKBank &amp; HAS). arXiv:2506.06576 (2025). <code>[V, E3]</code></span></li>
+    <li id="ref-19"><span class="ref-num">[19]</span><span>Xu, F.F., et al.: TheAgentCompany: Benchmarking LLM Agents on Consequential Real-World Tasks. arXiv (2024–2025). <code>[V, E3]</code></span></li>
+    <li id="ref-20"><span class="ref-num">[20]</span><span>Linux Foundation / Anthropic: Agent2Agent (A2A) Protocol &amp; Model Context Protocol (MCP) Specifications (2025–2026). <code>[V, E6]</code></span></li>
+    <li id="ref-21"><span class="ref-num">[21]</span><span>Fowler, M., LangChain, Anthropic: Harness Engineering — Guides, Sensors, and the Agent Scaffolding Stack (2025–2026). <code>[V, E5]</code></span></li>
+    <li id="ref-22"><span class="ref-num">[22]</span><span>Open-Source Agent Harnesses: OpenHands (Headless/SDK), Goose (Block/AAIF MCP-native), OpenCode (TS/Bun), and OpenAI Codex CLI/App-Server (2025–2026). <code>[V, E6]</code></span></li>
+    <li id="ref-23"><span class="ref-num">[23]</span><span>Le, N.L., Abel, M.-H., Laforge, B.: From Prompts to Context: An Ontology-Driven Framework for Human–Generative AI Collaboration (CCAI). arXiv:2605.29675 (2026). <code>[V, E3]</code></span></li>
+    <li id="ref-24"><span class="ref-num">[24]</span><span>Yao, S., Shinn, N., Razavi, P., Narasimhan, K.: τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains. arXiv:2406.12045 (2024). <code>[V, E3]</code></span></li>
+    <li id="ref-25"><span class="ref-num">[25]</span><span>NIST: Artificial Intelligence Risk Management Framework (AI RMF 1.0). NIST AI 100-1 (2023). <code>[V, E4]</code></span></li>
+    <li id="ref-26"><span class="ref-num">[26]</span><span>ISO/IEC: ISO/IEC 42001:2023 — Information technology — Artificial intelligence — Management system (2023). <code>[V, E4]</code></span></li>
+    <li id="ref-27"><span class="ref-num">[27]</span><span>Jones, M., Nadalin, A., Campbell, B., Bradley, J., Mortimore, C.: OAuth 2.0 Token Exchange. IETF RFC 8693 (2020). <code>[V, E4]</code></span></li>
+    <li id="ref-28"><span class="ref-num">[28]</span><span>Rose, S., Borchert, O., Mitchell, S., Connelly, S.: Zero Trust Architecture. NIST Special Publication 800-207 (2020). <code>[V, E4]</code></span></li>
+    <li id="ref-29"><span class="ref-num">[29]</span><span>Peffers, K., Tuunanen, T., Rothenberger, M.A., Chatterjee, S.: A Design Science Research Methodology for Information Systems Research. Journal of Management Information Systems 24(3), 45–77 (2007). <code>[V, E2]</code></span></li>
+    <li id="ref-30"><span class="ref-num">[30]</span><span>Li, Y., Feng, Y., Xu, Z., et al.: JobBench: Aligning Agent Work With Human Will. arXiv:2605.26329 (2026). <code>[V, E3]</code></span></li>
+    <li id="ref-31"><span class="ref-num">[31]</span><span>Weber, T., Taneja, R.: The Digital Apprentice: A Framework for Human-Directed Agentic AI Development. arXiv (2025–2026). <code>[V, E3]</code></span></li>
+    <li id="ref-32"><span class="ref-num">[32]</span><span>Hackman, J.R., Oldham, G.R.: Motivation through the design of work: Test of a theory. Organizational Behavior and Human Performance 16(2), 250–279 (1976). <code>[V, E1]</code></span></li>
+    <li id="ref-33"><span class="ref-num">[33]</span><span>Jensen, M.C., Meckling, W.H.: Theory of the firm: Managerial behavior, agency costs and ownership structure. Journal of Financial Economics 3(4), 305–360 (1976). <code>[V, E2]</code></span></li>
+  </ol>
+</main>
+</body>
+</html>

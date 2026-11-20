@@ -1,0 +1,37 @@
+import {
+  ClipboardList,
+  GitPullRequest,
+  LayoutDashboard,
+  MessageSquare,
+  ShieldCheck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import type { AppRoute } from '@/store/useWorkforceStore';
+
+export interface NavItem {
+  id: AppRoute;
+  label: string;
+  icon: LucideIcon;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'workforce', label: 'Digital Workers', icon: Users },
+  { id: 'sessions', label: 'Sessions', icon: MessageSquare },
+  { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+  { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
+  { id: 'deliverables', label: 'Deliverables / PRs', icon: GitPullRequest },
+];
+
+export const ROUTE_TITLES: Record<AppRoute, string> = {
+  canvas: '3D Virtual Office',
+  overview: 'Overview',
+  workforce: 'Digital Workers',
+  profile: 'Worker Profile',
+  sessions: 'Sessions',
+  assignments: 'Assignments',
+  approvals: 'Approvals',
+  deliverables: 'Deliverables / PRs',
+  settings: 'Settings & Integrations',
+};
