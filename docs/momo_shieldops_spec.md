@@ -1,6 +1,6 @@
 # ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC KỸ THUẬT (PRD / SRS v4.2 — MOMO TECHDAY)
 
-**Tên sản phẩm:** MoMo ShieldOps *(trên nền tảng AntFlow Digital Workforce Studio)*  
+**Tên sản phẩm:** AntFlow *(Digital Workforce Studio — Internal Product Security & Anti-Scam Office)*  
 **Định vị cốt lõi:** Văn phòng An ninh mạng Nội bộ Tự hành Cho Đội ngũ Sản phẩm *(Product-Bound Autonomous Security Workforce + Native `Security Graphify` Code Graph + Custom Digital Workers & Free-Form DAG + 1-Finding-1-Draft-PR)* tích hợp **Pluggable Domain Skill Packs** (`OWASP Deep`, `Fintech & TT-77/2025/TT-NHNN`, `Anti-Scam`)  
 **Chủ đề cuộc thi (MoMo Techday):** *Imagine the Future Workspace (Human-Centered · AI-Powered)* — **An ninh mạng** & **Chống lừa đảo**  
 **Đối tượng người dùng mục tiêu:**
@@ -35,17 +35,17 @@
 
 ## 2. Định vị, Sứ mệnh, Phạm vi & Đầu vào / Đầu ra Hệ thống
 
-> **Sứ mệnh:** Xây dựng **Văn phòng An ninh mạng Số Nội bộ (Future Workspace)** cho chính đội ngũ kỹ sư đang phát triển sản phẩm Fintech — nơi mỗi dịch vụ được đăng ký qua manifest môi trường chuẩn (`shieldops.target.json`), được **Native `Security Graphify` Engine** lập bản đồ tri thức tấn công xuyên file bằng thuật toán tất định, rồi giao cho **Built-in Core Workers** hoặc **Custom Digital Workers trên Free-Form DAG (`WorkforceFlowCanvas`)** tiến hành **khai thác PoC thật trên toàn bộ ứng dụng khởi động trong Docker (`--network=none`)**, tách **mỗi lỗ hổng đã xác nhận ra 1 Git Worktree riêng**, kiểm chứng kép qua **Dual Execution Oracle**, và bàn giao cho **con người duyệt mở từng GitHub Draft PR độc lập** kèm biên bản tuân thủ Thông tư 77/2025/TT-NHNN.
+> **Sứ mệnh:** Xây dựng **Văn phòng An ninh mạng Số Nội bộ (Future Workspace)** cho chính đội ngũ kỹ sư đang phát triển sản phẩm Fintech — nơi mỗi dịch vụ được đăng ký qua manifest môi trường chuẩn (`antflow.target.json`), được **Native `Security Graphify` Engine** lập bản đồ tri thức tấn công xuyên file bằng thuật toán tất định, rồi giao cho **Built-in Core Workers** hoặc **Custom Digital Workers trên Free-Form DAG (`WorkforceFlowCanvas`)** tiến hành **khai thác PoC thật trên toàn bộ ứng dụng khởi động trong Docker (`--network=none`)**, tách **mỗi lỗ hổng đã xác nhận ra 1 Git Worktree riêng**, kiểm chứng kép qua **Dual Execution Oracle**, và bàn giao cho **con người duyệt mở từng GitHub Draft PR độc lập** kèm biên bản tuân thủ Thông tư 77/2025/TT-NHNN.
 
 ### 2.1 Bảng phân định Phạm vi MVP (In-Scope vs. Out-of-Scope)
 
 | Trong phạm vi MVP (In-Scope) | Ngoài phạm vi MVP (Out-of-Scope) |
 | :--- | :--- |
 | • Web App trực tuyến chạy độc lập (`React + Vite + Fastify + SQLite + Docker`) cho phép Giám khảo và Kỹ sư vận hành trên trình duyệt. | • Xây dựng trình soạn thảo mã nguồn IDE (Monaco), terminal giả lập tự do hoặc sao chép VS Code. |
-| • **Registered Product Targets (`shieldops.target.json`):** Khai báo rõ repo sản phẩm nội bộ, `startCommand`, `healthUrl`, `testCommand`, và `.env.sandbox` an toàn; cài sẵn **3 dịch vụ phức tạp** kèm **4 nhánh Decoy** + API/UI đăng ký dịch vụ mới; hỗ trợ **Full Service Audit** & **Diff-Scoped Audit**. | • Quét đại trà repository ngẫu nhiên trên Internet, tải file `.zip` thiếu môi trường chạy hoặc dùng harness giả lập/đoán mock từ suy diễn thuần. |
+| • **Registered Product Targets (`antflow.target.json`):** Khai báo rõ repo sản phẩm nội bộ, `startCommand`, `healthUrl`, `testCommand`, và `.env.sandbox` an toàn; cài sẵn **3 dịch vụ phức tạp** kèm **4 nhánh Decoy** + API/UI đăng ký dịch vụ mới; hỗ trợ **Full Service Audit** & **Diff-Scoped Audit**. | • Quét đại trà repository ngẫu nhiên trên Internet, tải file `.zip` thiếu môi trường chạy hoặc dùng harness giả lập/đoán mock từ suy diễn thuần. |
 | • **Native `Security Graphify` Engine (`code-graph/`):** Tham khảo kiến trúc `detect -> extract -> build_graph -> analyze -> export` của `Graphify-Labs/graphify`, triển khai gốc bằng TypeScript Compiler API + Python `ast` phủ lớp Security Overlay (`ENTRY_*`, `GUARDED_BY`, `SINK_*`, `attackPaths`, `sharedStateContention`, `diffBlastRadius`). | • Phụ thuộc vào tiến trình Python CLI/MCP rời bên ngoài hoặc gọi LLM để xây đồ thị cấu trúc code (khâu xây đồ thị phải chạy tất định `0` LLM tokens). |
 | • **4 Built-in Core Workers** + **Custom Digital Workers** (JD phiên bản hóa, Skill Packs, Model Tier, IAM Grants + 3 Template 1-click) & **Free-Form DAG Execution** lưu `canvas_graphs`. | • Cho phép Custom Worker chạy mã `eval()`, vẽ đồ thị có chu trình tự do hoặc xóa cổng `Human Approval Gate` trước khi đẩy GitHub PR. |
-| • Thực thi PoC thật **100% Full App Boot (`full_boot`)** trong `shieldops-sandbox:latest` (`--network=none`) cho **Node.js/TypeScript** và **Python**; ngôn ngữ khác (Go/Java/PHP/Rust) vẫn chạy Code Graph + Recon và báo rõ `UNSUPPORTED_RUNTIME`. | • Dịch ngược nhị phân `.apk`/`.ipa`, giả lập Android/iOS emulator, hoặc tự ý mở Internet trong Docker sandbox (`--network=none`). |
+| • Thực thi PoC thật **100% Full App Boot (`full_boot`)** trong `antflow-sandbox:latest` (`--network=none`) cho **Node.js/TypeScript** và **Python**; ngôn ngữ khác (Go/Java/PHP/Rust) vẫn chạy Code Graph + Recon và báo rõ `UNSUPPORTED_RUNTIME`. | • Dịch ngược nhị phân `.apk`/`.ipa`, giả lập Android/iOS emulator, hoặc tự ý mở Internet trong Docker sandbox (`--network=none`). |
 | • **1 Finding = 1 Isolated Worktree = 1 ApprovalRequest = 1 Real GitHub Draft PR (`draft: true`):** Mỗi lỗ hổng vá & kiểm chứng độc lập trên nhánh `antflow/fix-<sessionShort>-<findingId>` thông qua **Dual Execution Oracle** (Pha 1 tất định cho PoC; Pha 2 chống gian lận nghiên cứu sau PoC). | • Gộp nhiều lỗ hổng không liên quan vào cùng một PR lớn khó review, tự động `merge` vào `main`/`production`, hoặc ngụy tạo URL GitHub PR. |
 
 ### 2.2 Đặc tả Đầu vào & Đầu ra của Hệ thống (System Input / Output Specification)
@@ -54,7 +54,7 @@
 
 | Nhóm Đầu vào | Kênh Tiếp nhận & Giao thức | Thành phần & Ràng buộc Kiểm soát |
 | :--- | :--- | :--- |
-| **1. Đăng ký Sản phẩm Mục tiêu (*Target Manifest Input*)** | File `shieldops.target.json` *(cài sẵn hoặc đăng ký qua `POST /api/v1/security/targets`)* | • Khai báo `targetId`, `displayName`, `repoRef`, `githubSandboxRepo`, `baseBranch`, `runtime` (`language`: `node_ts` \| `python` \| `other`, `startCommand`, `healthUrl`, `testCommand`, `envFile`: `.env.sandbox`), `defaultSkillPacks[]`.<br>• Mọi đường dẫn kiểm tra bởi `pathContainment`; nếu `repoRef` là URL Git HTTPS nội bộ, backend kiểm tra DNS chặn dải SSRF không được cấp phép; `.env.sandbox` chỉ chứa dữ liệu test tổng hợp phi-production. |
+| **1. Đăng ký Sản phẩm Mục tiêu (*Target Manifest Input*)** | File `antflow.target.json` *(cài sẵn hoặc đăng ký qua `POST /api/v1/security/targets`)* | • Khai báo `targetId`, `displayName`, `repoRef`, `githubSandboxRepo`, `baseBranch`, `runtime` (`language`: `node_ts` \| `python` \| `other`, `startCommand`, `healthUrl`, `testCommand`, `envFile`: `.env.sandbox`), `defaultSkillPacks[]`.<br>• Mọi đường dẫn kiểm tra bởi `pathContainment`; nếu `repoRef` là URL Git HTTPS nội bộ, backend kiểm tra DNS chặn dải SSRF không được cấp phép; `.env.sandbox` chỉ chứa dữ liệu test tổng hợp phi-production. |
 | **2. Đầu vào Khởi chạy Audit (*Audit Run Inputs*)** | `POST /api/v1/security/audits` | • **`targetId`:** Chọn dịch vụ đã đăng ký (`finledger-pay`, `superapp-mini-gateway`, `docflow-vault-py`, hoặc dịch vụ nội bộ vừa đăng ký).<br>• **`auditScope`:** `full_service` *(kiểm định toàn diện định kỳ 3 tháng theo TT-77)* hoặc `diff_scoped` *(kèm `baseRef` để khoanh vùng blast radius các file sắp release)*.<br>• **`skillPacks[]` & `useCanvasDag`:** Chọn gói tri thức (`owasp-deep`, `fintech-superapp-tt77`, `anti-scam-patterns`) và chạy theo Core Blueprint hay Custom Canvas DAG.<br>• **Ngữ cảnh Xác thực Backend:** `orgId`, `requesterPrincipalId`, `correlationId` lấy từ auth session đã xác thực. |
 | **3. Cấu hình Đội hình & DAG (*Workforce & DAG Inputs*)** | `POST /api/v1/workers`, `PUT /api/v1/security/canvas` | • **Custom Digital Worker:** Tên, `accountableHumanId`, JD phiên bản hóa, `runtimeBindingRef` (Model Tier `fast`/`strong` + Skill Packs), và IAM grants trong giới hạn **7 thin tools** (chặn `hard_deny` & `approval_ceiling`).<br>• **Đồ thị DAG:** `nodes[]` + `edges[]` theo 5 loại chuẩn (`trigger`, `agent`, `tool`, `condition`, `note`), kiểm soát bởi 5 guardrails của `dagCompiler.ts`. |
 | **4. Quyết định của Con người (*Human Approval Input*)** | `POST /api/v1/security/approvals/:id/decision` | • **`decision`:** `approve` hoặc `reject` theo **từng Finding Approval riêng biệt** (`reason` bắt buộc khi `reject`).<br>• Backend xác thực `principalId` + `orgId`, trạng thái `pending` chưa quá 24h, tính lại `diffSha256` của worktree finding đó để khớp `actionFingerprint` và khóa idempotency `pr:${sessionId}:${findingId}:${diffSha256}`. |
@@ -91,7 +91,7 @@
 
 ```mermaid
 flowchart LR
-  IN["Inputs: Target (shieldops.target.json) + Audit Scope + DAG/Workers"] --> COMP["Stage 1: Security Graphify & DAG Compiler"]
+  IN["Inputs: Target (antflow.target.json) + Audit Scope + DAG/Workers"] --> COMP["Stage 1: Security Graphify & DAG Compiler"]
   COMP -->|"code_graph + workflow_snapshot"| RECON["Stage 2: Recon & Custom Specialists (query_code_graph)"]
   RECON -->|"ThreatModelArtifact (<=8 Hypotheses)"| RED["Stage 3: Full-App Docker Sandbox Verification"]
   RED -->|"DISPROVED / UNSUPPORTED"| OBS["Filtered Decoy List / Recon Report"]
@@ -102,7 +102,7 @@ flowchart LR
 
 | Chặng Pipeline | Đầu vào Chính | Xử lý Cốt lõi (Tất định vs AI) | Đầu ra Bàn giao *(Zod Schema Mục 6.3)* |
 | :--- | :--- | :--- | :--- |
-| **1. Target & `Security Graphify` + DAG** | `shieldops.target.json` + `auditScope` + `canvas_graphs` | *Tất định (`0` token):* AST Graph + Security Overlay (`ENTRY/GUARD/SINK/AttackPaths`), kiểm 5 DAG guardrails | `CodeGraphArtifactSchema` + `CompiledDagSnapshotSchema` |
+| **1. Target & `Security Graphify` + DAG** | `antflow.target.json` + `auditScope` + `canvas_graphs` | *Tất định (`0` token):* AST Graph + Security Overlay (`ENTRY/GUARD/SINK/AttackPaths`), kiểm 5 DAG guardrails | `CodeGraphArtifactSchema` + `CompiledDagSnapshotSchema` |
 | **2. Graph-Guided Recon** | `CodeGraphArtifact` + `query_code_graph` + Skill Packs | *AI Agent:* Truy vết đường đi đa file đã map sẵn, bỏ qua nhánh bị middleware chặn | `ThreatModelArtifactSchema` |
 | **3. Full-App Sandbox Verify** | `ThreatModelArtifact` + `.env.sandbox` + `--network=none` | *AI + Docker:* Boot app thật (`startCommand`), chạy PoC HTTP/Concurrent thật chứng minh trạng thái `RED` | `VerificationArtifactSchema` (`CONFIRMED` / `DISPROVED` / `UNSUPPORTED_RUNTIME`) |
 | **4. Per-Finding Worktree & Dual Oracle** | Mỗi lỗi `CONFIRMED` `V_i` tách worktree riêng | *AI + Oracle Pha 1:* Vá tối thiểu + viết Regression Test; Backend tự chạy PoC (`RED->GREEN`) && `testCommand` (`PASS`) + cấm sửa test gốc | `PatchArtifactSchema` (`antflow/fix-<sess>-<findingId>`) + `ApprovalGateArtifactSchema` |
@@ -116,7 +116,7 @@ Hệ thống tách biệt rạch ròi **Tầng Tất định (*Security Graphify
 
 ### 3.1 Quản trị Nhân sự Số (Built-in Core & User-Created Custom Digital Workers)
 
-#### 3.1.1 Biệt đội 4 Nhân sự Số Cốt lõi Mặc định (*Built-in ShieldOps Core*)
+#### 3.1.1 Biệt đội 4 Nhân sự Số Cốt lõi Mặc định (*Built-in AntFlow Core*)
 
 | Nhân sự Số (Built-in Core) | Nhiệm vụ Cốt lõi | Quyền IAM Cứng (`worker_capability_grants`) | Hợp đồng Đầu ra |
 | :--- | :--- | :--- | :--- |
@@ -183,7 +183,7 @@ Tham khảo trực tiếp thuật toán và tổ chức mô-đun của `Graphify
 ## 4. Yêu cầu Chức năng Chi tiết (`FR-01` → `FR-09`)
 
 ### `FR-01` — Quản lý & Tiếp nhận Sản phẩm Mục tiêu (`Registered Product Targets`)
-- **Hệ thống Target Nội bộ (`shieldops.target.json`):** Khởi tạo sẵn **3 phức hợp target mẫu** (Mục 5) kèm nút/API **Register New Product Target** (`POST /api/v1/security/targets`) để đăng ký thêm dịch vụ của đội ngũ (repo path hoặc Git URL nội bộ + runtime manifest + `.env.sandbox`).
+- **Hệ thống Target Nội bộ (`antflow.target.json`):** Khởi tạo sẵn **3 phức hợp target mẫu** (Mục 5) kèm nút/API **Register New Product Target** (`POST /api/v1/security/targets`) để đăng ký thêm dịch vụ của đội ngũ (repo path hoặc Git URL nội bộ + runtime manifest + `.env.sandbox`).
 - **2 Chế độ Kiểm định:** *(a)* **`full_service`** *(rà soát toàn bộ dịch vụ theo chu kỳ 3 tháng TT-77)* và *(b)* **`diff_scoped`** *(tính `diffBlastRadius` từ `baseRef` trước khi release)*.
 - **An toàn Worktree & SSRF:** Mọi thao tác Git luôn gắn `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c submodule.recurse=false`; nếu `repoRef` là URL Git HTTPS, backend kiểm DNS chống SSRF trước khi clone.
 
@@ -194,7 +194,7 @@ Tham khảo trực tiếp thuật toán và tổ chức mô-đun của `Graphify
 ### `FR-03` — Kiểm chứng Động Toàn Ứng dụng trong Docker Sandbox (`full_boot`)
 - **Ngôn ngữ thực thi được hỗ trợ:** **Node.js / TypeScript** và **Python** chạy ứng dụng thật theo `startCommand`, `envFile` (`.env.sandbox`), chờ `healthUrl` trong Docker `--network=none`. Các target thuộc ngôn ngữ khác (`Go`, `Java`, `PHP`, `Rust`) vẫn chạy `Security Graphify` + Recon và dừng kiểm chứng ở trạng thái trung thực `UNSUPPORTED_RUNTIME`.
 - **Loại bỏ Decoy & Chống ảo giác:** Worker 2 viết PoC thực thi thật nhắm vào app đang chạy; mọi giả thuyết bị middleware/allowlist chặn đều đánh dấu `DISPROVED_FALSE_POSITIVE`.
-- **Anti-Refusal LLM:** System prompt định khung rõ *"Authorized Internal Product Security Verification & Defensive Regression Testing inside Isolated Sandbox"* và tự fallback sang `SHIELDOPS_FALLBACK_PROVIDER` nếu provider chính từ chối/lỗi schema.
+- **Anti-Refusal LLM:** System prompt định khung rõ *"Authorized Internal Product Security Verification & Defensive Regression Testing inside Isolated Sandbox"* và tự fallback sang `ANTFLOW_FALLBACK_PROVIDER` nếu provider chính từ chối/lỗi schema.
 
 ### `FR-04` — Cô lập Worktree Theo Từng Lỗ hổng (`1 Finding = 1 Worktree`)
 - Với mỗi lỗi `V_i` có `verdict === 'CONFIRMED_EXPLOITABLE'`, hệ thống rẽ **một nhánh Git worktree độc lập** `antflow/fix-<sessionShort>-<findingId>` xuất phát từ `baseCommitSha`.
@@ -227,7 +227,7 @@ Tham khảo trực tiếp thuật toán và tổ chức mô-đun của `Graphify
 
 ## 5. Bộ 3 Registered Complex Targets (7 Lỗi Đa Tầng + 4 Decoy Chống False Positive)
 
-Cả 3 dịch vụ mẫu nằm tại `backend/fixtures/targets/`, đi kèm sẵn `shieldops.target.json`, `.env.sandbox`, bộ test nghiệp vụ thật và bản gương trên **Public GitHub Sandbox Repo**:
+Cả 3 dịch vụ mẫu nằm tại `backend/fixtures/targets/`, đi kèm sẵn `antflow.target.json`, `.env.sandbox`, bộ test nghiệp vụ thật và bản gương trên **Public GitHub Sandbox Repo**:
 
 ### 5.1 Target 1: `finledger-pay` *(Node.js/TypeScript — Core Engine + Fintech + Anti-Scam)*
 
@@ -266,7 +266,7 @@ flowchart TD
   UI["AntFlow Future Workspace UI (3D Office, Flow Canvas, Target Registry, Per-Finding Approvals, Deliverables)"] -->|"REST API + SSE"| API["Fastify Control Plane (/api/v1/security/*)"]
 
   subgraph ENG["Deterministic Kernel & Workforce Execution Engine"]
-    API --> REG["Target Registry (shieldops.target.json + .env.sandbox)"]
+    API --> REG["Target Registry (antflow.target.json + .env.sandbox)"]
     REG --> SGRAPH["Native Security Graphify (TS Compiler API + Python ast -> security_graph.json)"]
     API --> COMP["DAG Compiler (Kahn Acyclic, Bounds, Active Workers, Mandatory Gate Check)"]
     SGRAPH & COMP --> EXEC["Topological DAG Executor + AuditBlackboard + workflow_snapshot"]
@@ -285,7 +285,7 @@ flowchart TD
   end
 
   CORE <-->|"Strict IAM Tool Calls"| TOOLS
-  TOOLS -->|"sandbox:exec:run"| SBOX["Ephemeral Docker Sandbox (shieldops-sandbox:latest, --network=none, Full-App Boot)"]
+  TOOLS -->|"sandbox:exec:run"| SBOX["Ephemeral Docker Sandbox (antflow-sandbox:latest, --network=none, Full-App Boot)"]
   GATE -->|"Human Approves V_i"| GH["GitHub Publisher -> 1 Real Draft PR per Finding (draft: true)"]
   GH -->|"work_artifacts + TT-77 Report"| UI
 ```
@@ -490,7 +490,7 @@ Mỗi sự kiện SSE có dạng `{ id, sessionId, correlationId, sequenceNumber
 | :--- | :--- | :--- |
 | `AUDIT_QUEUED` / `AUDIT_STARTED` | Khởi tạo hoặc đang đợi slot Docker | Cập nhật badge `Sessions` |
 | `DAG_COMPILED` | `dagCompiler.ts` đóng băng `workflow_snapshot` | Vẽ node thực thi trên `WorkforceFlowCanvas` |
-| `REPO_INGESTED` | Chuẩn bị xong base worktree từ `shieldops.target.json` | Hiện metadata sản phẩm mục tiêu |
+| `REPO_INGESTED` | Chuẩn bị xong base worktree từ `antflow.target.json` | Hiện metadata sản phẩm mục tiêu |
 | `CODE_GRAPH_BUILT` | `Security Graphify` xuất `CodeGraphArtifact` (`0` token) | Hiển thị bản đồ Entrypoints, `GUARDED_BY` & `attackPaths` |
 | `NODE_STARTED` / `NODE_COMPLETED` / `NODE_SKIPPED` | Vòng đời từng node trong DAG | Tô sáng node đang chạy / hoàn tất / bỏ qua trên Canvas |
 | `WORKER_STATUS_CHANGED` | Chuyển trạng thái Core hoặc Custom Worker | Di chuyển avatar nhân sự số tương ứng trên `VirtualOfficePage` |
@@ -509,7 +509,7 @@ Tái sử dụng `digital_workers` (`runtimeBindingRef`), `job_description_versi
 
 ---
 
-## 7. Threat Model & Phòng thủ Nội tại của Chính ShieldOps
+## 7. Threat Model & Phòng thủ Nội tại của Chính AntFlow
 
 | Mối đe dọa (Threat Vector) | Tác động nếu bỏ ngỏ | Cơ chế Phòng thủ Bắt buộc ở Ranh giới Hệ thống |
 | :--- | :--- | :--- |
@@ -528,10 +528,10 @@ Tái sử dụng `digital_workers` (`runtimeBindingRef`), `job_description_versi
 
 Tái sử dụng `frontend/` ([vite.config.ts](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/vite.config.ts) độc lập với [electron.vite.config.ts](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/electron/electron.vite.config.ts)):
 
-| Màn hình Frontend | Tích hợp cho MoMo ShieldOps `v4.2` | Hành vi & Kiểm soát Hiển thị |
+| Màn hình Frontend | Tích hợp cho AntFlow `v4.2` | Hành vi & Kiểm soát Hiển thị |
 | :--- | :--- | :--- |
 | **[VirtualOfficePage.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/office/VirtualOfficePage.tsx)** & **[OverviewPage.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/overview/OverviewPage.tsx)** | Hiển thị 4 Core Workers + Custom Workers `active` di chuyển bàn làm việc $\rightarrow$ Sandbox $\rightarrow$ Cổng duyệt theo SSE; nút **New Security Audit**. | Avatar Custom Worker tự tạo theo `accentColor`, không animation ngẫu nhiên giả. |
-| **New Security Audit Modal** | Chọn **Registered Product Target** (`finledger-pay`, `superapp-mini-gateway`, `docflow-vault-py`...) hoặc **Register New Product Target** (`shieldops.target.json`), chọn **Audit Scope** (`Full Service Audit (TT-77)` vs `PR / Diff Blast Radius`), Skill Packs & Core/Custom DAG. | Báo rõ hàng đợi `queued` và ngôn ngữ được Sandbox động hỗ trợ. |
+| **New Security Audit Modal** | Chọn **Registered Product Target** (`finledger-pay`, `superapp-mini-gateway`, `docflow-vault-py`...) hoặc **Register New Product Target** (`antflow.target.json`), chọn **Audit Scope** (`Full Service Audit (TT-77)` vs `PR / Diff Blast Radius`), Skill Packs & Core/Custom DAG. | Báo rõ hàng đợi `queued` và ngôn ngữ được Sandbox động hỗ trợ. |
 | **[WorkforcePage.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/workforce/WorkforcePage.tsx)** & **[CreateWorkerModal.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/workforce/CreateWorkerModal.tsx)** | **3 Custom Templates 1-Click**, JD phiên bản hóa, Skill Packs, Model Tier (`fast`/`strong`), bộ chọn IAM **7 tools** khóa cứng `hard_deny`/`approval_ceiling`, vòng đời `draft -> qualifying -> active`. | Rào quyền hiển thị rõ trên UI & ép buộc từ backend. |
 | **[WorkforceFlowCanvas.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/canvas/WorkforceFlowCanvas.tsx)** & **[SessionsPage.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/sessions/SessionsPage.tsx)** | **Save & Validate DAG**, **Run Audit with Active DAG**, **Reset to Core Blueprint**; tô viền đỏ node vi phạm `422`; tại `SessionsPage` thêm bảng **Security Knowledge Graph** (`godNodes`, `attackPaths`, `GUARDED_BY`, `sharedStateContention`), **Decoys Filtered**, **PoC Traces**, **Dual Oracle** & **Advisory Review**. | Phục hồi đủ state qua `?cursor=N` khi F5. |
 | **[ApprovalsPage.tsx](file:///home/phuckhang/MyWorkspace/digital-worker-ide/frontend/features/approvals/ApprovalsPage.tsx)** | Hiển thị **danh sách Approval Cards độc lập theo từng Finding (`V1`, `V2`...)**: nhánh riêng `antflow/fix-*`, PoC `RED -> GREEN`, Unified Diff, Advisory Review, `actionFingerprint` trước nút **Approve & Open Draft PR**. | Duyệt `V1` mở PR 1 không ảnh hưởng việc giữ/reject `V2`; chống double-click; Reject bắt buộc nhập lý do. |
@@ -566,11 +566,11 @@ Tái sử dụng `frontend/` ([vite.config.ts](file:///home/phuckhang/MyWorkspac
 ## 10. Bộ Benchmark Thực nghiệm, Phân tích Đối thủ & Giá trị 3 Bên
 
 ### 10.1 Thiết kế Thực nghiệm Đánh giá Định lượng
-Chạy đối chứng thực tế trên hai tập dữ liệu: *(1)* Tập **`BountyBench` / `CVE-Bench`** subset (ứng dụng web chạy thật) và *(2)* Bộ **3 Registered Complex Targets (7 lỗi + 4 Decoys)**, so giữa **Baseline 1 (Static Pattern Rules)**, **Baseline 2 (Single-Agent Raw LLM dùng `rg` mò mẫm)** và **Ours (`MoMo ShieldOps`: `Security Graphify` + 4 Core/Custom Workers + Full-App Docker + Dual Oracle)** qua 4 KPI: *False Positive Reduction Rate*, *Verified Exploit Precision*, *Patch Pass@1 & Pass@3*, và *Zero Unapproved Mutations (`0` vi phạm IAM)*.
+Chạy đối chứng thực tế trên hai tập dữ liệu: *(1)* Tập **`BountyBench` / `CVE-Bench`** subset (ứng dụng web chạy thật) và *(2)* Bộ **3 Registered Complex Targets (7 lỗi + 4 Decoys)**, so giữa **Baseline 1 (Static Pattern Rules)**, **Baseline 2 (Single-Agent Raw LLM dùng `rg` mò mẫm)** và **Ours (`AntFlow`: `Security Graphify` + 4 Core/Custom Workers + Full-App Docker + Dual Oracle)** qua 4 KPI: *False Positive Reduction Rate*, *Verified Exploit Precision*, *Patch Pass@1 & Pass@3*, và *Zero Unapproved Mutations (`0` vi phạm IAM)*.
 
 ### 10.2 Bảng So sánh Đối thủ Trên Thị trường
 
-| Tiêu chí Năng lực | SAST Truyền thống *(SonarQube, Semgrep)* | AI Code Autofix *(Copilot Autofix, Aikido)* | Pentest / Bug Bounty *(CyStack, HackerOne)* | Single Coding Agents *(Codex CLI, OpenHands)* | **MoMo ShieldOps *(AntFlow)*** |
+| Tiêu chí Năng lực | SAST Truyền thống *(SonarQube, Semgrep)* | AI Code Autofix *(Copilot Autofix, Aikido)* | Pentest / Bug Bounty *(CyStack, HackerOne)* | Single Coding Agents *(Codex CLI, OpenHands)* | **AntFlow *(Digital Workforce Studio)*** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Cách tiếp cận** | Khớp mẫu AST / rule tĩnh | Rule tĩnh + LLM gợi ý | Chuyên gia pentest thủ công | Vòng lặp đơn cá nhân | **Native `Security Graphify` + 4 Core/Custom Workers & Free-Form DAG** |
 | **Chứng minh Thực thi (Chống FP)** | Không | Rất hạn chế | Có (chậm, chi phí cao) | Tùy người dùng tự test | **Có — Full-App Docker Sandbox (`--network=none`) + `GUARDED_BY` Graph** |
@@ -589,10 +589,10 @@ Chạy đối chứng thực tế trên hai tập dữ liệu: *(1)* Tập **`Bo
 1. **Tài liệu Hướng dẫn 1 trang A4 PDF:** URL Web App HTTPS, tài khoản Demo, link Public Sandbox Repo và hướng dẫn 3 bước test nhanh (*Chọn Target / bật Custom Worker trên Canvas $\rightarrow$ Xem `Security Graphify` + Docker PoC $\rightarrow$ Duyệt từng Finding mở Draft PR thật*).
 2. **Gói Mã nguồn `.zip` & `README.md` Minh bạch:** Công bố trung thực phần khung nền AntFlow v0.1, phần kiến trúc tham khảo từ `Graphify-Labs/graphify` & `andrej-karpathy-skills`, phần engine tự phát triển mới (`Security Graphify`, Docker Verifier, DAG Engine, 3 Targets, UI), thư viện OSS và AI tools hỗ trợ.
 3. **Bộ Slide Chung kết (Tối đa 10 trang PDF):**
-   - Slide 1: Bìa MoMo ShieldOps (An ninh mạng & Chống lừa đảo — Future Workspace).
+   - Slide 1: Bìa AntFlow (An ninh mạng & Chống lừa đảo — Future Workspace).
    - Slide 2: Bài toán Thật (*Exposure Debt* +131%/62d, Verizon DBIR 31%/\$6.29M, ACM CCS/USENIX/NDSS) & Áp lực TT 77/2025/TT-NHNN.
    - Slide 3: Khoảng trống Công cụ (SAST nhiều FP, LLM dùng `rg` mù kiến trúc & ảo giác bản vá).
-   - Slide 4: Giải pháp Product Security Office: **Registered Targets (`shieldops.target.json`)** + **Core & Custom Digital Workers** + **Free-Form DAG**.
+   - Slide 4: Giải pháp Product Security Office: **Registered Targets (`antflow.target.json`)** + **Core & Custom Digital Workers** + **Free-Form DAG**.
    - Slide 5: Đột phá Kỹ thuật 1 — **Native `Security Graphify`** (`ENTRY -> GUARDED_BY -> SINK` & `sharedStateContention`) + **7 Thin IAM Tools**.
    - Slide 6: Đột phá Kỹ thuật 2 — **Full-App Docker Sandbox (`--network=none`)**, **1 Finding = 1 Worktree = 1 Draft PR**, & **Phased Dual Oracle** (Pha 1 tất định + Pha 2 chống gian lận).
    - Slide 7: Quản trị An toàn AI (*Enterprise Trust Boundary*): `listEffectiveByWorker` (`hard_deny > deny`), `dagCompiler` cấm xóa Gate, `SecretRedactor`, SHA-256 `actionFingerprint`.
