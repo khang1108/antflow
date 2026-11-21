@@ -38,7 +38,3 @@ Thumbs.db
 *.swp
 *.swo
 .idea/
-
-# Local third-party reference repos & workspace agent skills
-third_party/
-.agents/
