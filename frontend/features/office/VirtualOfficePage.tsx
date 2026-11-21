@@ -38,6 +38,9 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
   const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const showToast = useWorkforceStore((s) => s.showToast);
+  const workerLiveStatuses = useWorkforceStore((s) => s.security.workerLiveStatuses);
+  const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
+  const securitySessionStatus = useWorkforceStore((s) => s.security.sessionStatus);
 
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [normalizer] = useState(() => new EventNormalizer());
@@ -323,6 +326,33 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
     [dataSource, showToast],
   );
 
+  useEffect(() => {
+    const entries = Object.entries(workerLiveStatuses);
+    if (entries.length === 0) return;
+
+    setWorkers((prev) =>
+      prev.map((worker) => {
+        const live = workerLiveStatuses[worker.workerId];
+        if (!live) return worker;
+        const normalized = live.toLowerCase();
+        const nextStatus: OfficeWorker['status'] =
+          normalized.includes('run') || normalized.includes('work')
+            ? 'working'
+            : normalized.includes('wait') || normalized.includes('approv')
+              ? 'waiting'
+              : normalized.includes('fail') || normalized.includes('err')
+                ? 'error'
+                : 'idle';
+        return {
+          ...worker,
+          status: nextStatus,
+          currentTask: `ShieldOps: ${live}`,
+          lastUpdatedAt: new Date().toISOString(),
+        };
+      }),
+    );
+  }, [workerLiveStatuses]);
+
   return (
     <section
       aria-label="3D Virtual Office Workspace"
@@ -345,15 +375,22 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
         onDropWorkerAtDesk={handlePlaceWorkerAtDesk}
       />
 
-      {/* Top-right floating Flow Graph switch */}
-      <button
-        type="button"
-        onClick={onSwitchToFlow}
-        className="pointer-events-auto absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#2b4269] bg-[#121e34]/95 px-3 py-1.5 text-xs font-semibold text-[#edf3ff] shadow-lg backdrop-blur transition-colors hover:border-[#60a5fa] hover:bg-[#1a2b48]"
-      >
-        <Workflow className="h-3.5 w-3.5 text-[#60a5fa]" />
-        <span>Flow Graph</span>
-      </button>
+      {/* Top-right floating Flow Graph switch & live audit status */}
+      <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-2">
+        {activeSecuritySessionId && (
+          <span className="rounded-lg border border-[#325185] bg-[#10203b]/95 px-2.5 py-1.5 font-mono text-[11px] font-medium text-[#9cc2ff] shadow-lg backdrop-blur">
+            Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onSwitchToFlow}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#2b4269] bg-[#121e34]/95 px-3 py-1.5 text-xs font-semibold text-[#edf3ff] shadow-lg backdrop-blur transition-colors hover:border-[#60a5fa] hover:bg-[#1a2b48]"
+        >
+          <Workflow className="h-3.5 w-3.5 text-[#60a5fa]" />
+          <span>Flow Graph</span>
+        </button>
+      </div>
 
       <OfficeRosterPanel
         studioWorkers={studioWorkers}

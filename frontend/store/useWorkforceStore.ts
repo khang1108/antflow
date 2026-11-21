@@ -32,6 +32,21 @@ import {
 } from '@contracts/index';
 import { authClient } from '@/shared/bridge/authClient';
 import type { CreateWorkerApiResponse } from '@/shared/api/workersApi';
+import type {
+  AdvisoryReviewDto,
+  CodeGraphDto,
+  DualOracleDto,
+  FindingApprovalDto,
+  PatchDto,
+  RegisteredTargetDto,
+  SecurityHealthDto,
+  SecuritySessionDetailDto,
+  SecuritySseEventDto,
+  SkillPackDto,
+  SseConnectionStatus,
+  ThreatModelDto,
+  VerificationDto,
+} from '@/shared/api/securityApi';
 import { createId } from '@/shared/lib/format';
 import { EMPTY_CANVAS_EDGES, EMPTY_CANVAS_NODES } from '../features/canvas/graphSeed';
 import type {
@@ -205,7 +220,68 @@ interface WorkforceState extends StoredWorkspace {
   sendSessionMessage: (sessionId: string, body: string) => void;
   decideApproval: (approvalId: string, decision: 'approved' | 'rejected') => void;
   clearWorkspaceData: () => void;
+
+  // MoMo ShieldOps Security Engine Slice (U01)
+  security: SecuritySliceState;
+  setSecurityHealth: (health: SecurityHealthDto | null) => void;
+  setSecurityTargets: (
+    targets: RegisteredTargetDto[],
+    skillPacks: SkillPackDto[],
+  ) => void;
+  hydrateSecuritySession: (detail: SecuritySessionDetailDto) => void;
+  setSecuritySseStatus: (status: SseConnectionStatus) => void;
+  ingestSecurityEvent: (event: SecuritySseEventDto) => void;
+  resetSecuritySessionState: () => void;
 }
+
+export type DagNodeExecutionStatus =
+  | 'idle'
+  | 'running'
+  | 'completed'
+  | 'skipped'
+  | 'error';
+
+export interface SecuritySliceState {
+  health: SecurityHealthDto | null;
+  targets: RegisteredTargetDto[];
+  skillPacks: SkillPackDto[];
+  activeSessionId: string | null;
+  sessionStatus: SecuritySessionDetailDto['session']['status'] | null;
+  queuePosition?: number;
+  codeGraph: CodeGraphDto | null;
+  threatModel: ThreatModelDto | null;
+  verifications: VerificationDto[];
+  patches: PatchDto[];
+  dualOracles: DualOracleDto[];
+  advisoryReviews: AdvisoryReviewDto[];
+  findingApprovals: FindingApprovalDto[];
+  events: SecuritySseEventDto[];
+  lastEventCursor: number;
+  dagNodeStatuses: Record<string, DagNodeExecutionStatus>;
+  workerLiveStatuses: Record<string, string>;
+  sseStatus: SseConnectionStatus;
+}
+
+const INITIAL_SECURITY_STATE: SecuritySliceState = {
+  health: null,
+  targets: [],
+  skillPacks: [],
+  activeSessionId: null,
+  sessionStatus: null,
+  queuePosition: undefined,
+  codeGraph: null,
+  threatModel: null,
+  verifications: [],
+  patches: [],
+  dualOracles: [],
+  advisoryReviews: [],
+  findingApprovals: [],
+  events: [],
+  lastEventCursor: 0,
+  dagNodeStatuses: {},
+  workerLiveStatuses: {},
+  sseStatus: 'idle',
+};
 
 const TEAMS_STORAGE_KEY = 'antflow-teams-v1';
 
@@ -816,4 +892,188 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     });
     get().showToast(`Cleared local workspace data for ${empty.organization.name}.`);
   },
+
+  security: structuredClone(INITIAL_SECURITY_STATE),
+
+  setSecurityHealth: (health) =>
+    set((state) => ({
+      security: { ...state.security, health },
+    })),
+
+  setSecurityTargets: (targets, skillPacks) =>
+    set((state) => ({
+      security: { ...state.security, targets, skillPacks },
+    })),
+
+  hydrateSecuritySession: (detail) =>
+    set((state) => ({
+      security: {
+        ...state.security,
+        activeSessionId: detail.session.id,
+        sessionStatus: detail.session.status,
+        queuePosition: detail.session.queuePosition,
+        codeGraph: detail.codeGraph ?? null,
+        threatModel: detail.threatModel ?? null,
+        verifications: detail.verifications ?? [],
+        patches: detail.patches ?? [],
+        dualOracles: detail.dualOracles ?? [],
+        advisoryReviews: detail.advisoryReviews ?? [],
+        findingApprovals: detail.approvals ?? [],
+      },
+    })),
+
+  setSecuritySseStatus: (sseStatus) =>
+    set((state) => ({
+      security: { ...state.security, sseStatus },
+    })),
+
+  ingestSecurityEvent: (event) =>
+    set((state) => {
+      const prev = state.security;
+      // Deduplicate by sequenceNumber for idempotent cursor replay
+      if (
+        prev.activeSessionId === event.sessionId &&
+        event.sequenceNumber <= prev.lastEventCursor &&
+        prev.events.some((e) => e.sequenceNumber === event.sequenceNumber)
+      ) {
+        return state;
+      }
+
+      const next: SecuritySliceState = {
+        ...prev,
+        activeSessionId: event.sessionId,
+        lastEventCursor: Math.max(prev.lastEventCursor, event.sequenceNumber),
+        events: [...prev.events, event],
+        dagNodeStatuses: { ...prev.dagNodeStatuses },
+        workerLiveStatuses: { ...prev.workerLiveStatuses },
+      };
+
+      const payload = event.payload;
+
+      switch (event.eventType) {
+        case 'AUDIT_QUEUED':
+          next.sessionStatus = 'queued';
+          if (typeof payload.queuePosition === 'number') {
+            next.queuePosition = payload.queuePosition;
+          }
+          break;
+        case 'AUDIT_STARTED':
+          next.sessionStatus = 'running';
+          next.queuePosition = undefined;
+          break;
+        case 'CODE_GRAPH_BUILT':
+          if (payload.codeGraph && typeof payload.codeGraph === 'object') {
+            next.codeGraph = payload.codeGraph as CodeGraphDto;
+          }
+          break;
+        case 'NODE_STARTED':
+          if (typeof payload.nodeId === 'string') {
+            next.dagNodeStatuses[payload.nodeId] = 'running';
+          }
+          break;
+        case 'NODE_COMPLETED':
+          if (typeof payload.nodeId === 'string') {
+            next.dagNodeStatuses[payload.nodeId] = 'completed';
+          }
+          break;
+        case 'NODE_SKIPPED':
+          if (typeof payload.nodeId === 'string') {
+            next.dagNodeStatuses[payload.nodeId] = 'skipped';
+          }
+          break;
+        case 'WORKER_STATUS_CHANGED':
+          if (event.workerId && typeof payload.status === 'string') {
+            next.workerLiveStatuses[event.workerId] = payload.status;
+          }
+          break;
+        case 'THREAT_MODEL_READY':
+          if (payload.threatModel && typeof payload.threatModel === 'object') {
+            next.threatModel = payload.threatModel as ThreatModelDto;
+          }
+          break;
+        case 'HYPOTHESIS_VERIFIED':
+          if (payload.verification && typeof payload.verification === 'object') {
+            const v = payload.verification as VerificationDto;
+            next.verifications = [
+              ...next.verifications.filter((item) => item.hypothesisId !== v.hypothesisId),
+              v,
+            ];
+          }
+          break;
+        case 'PATCH_GENERATED':
+          if (payload.patch && typeof payload.patch === 'object') {
+            const p = payload.patch as PatchDto;
+            next.patches = [
+              ...next.patches.filter((item) => item.findingId !== p.findingId),
+              p,
+            ];
+          }
+          break;
+        case 'DUAL_ORACLE_RESULT':
+          if (payload.dualOracle && typeof payload.dualOracle === 'object') {
+            const o = payload.dualOracle as DualOracleDto;
+            next.dualOracles = [
+              ...next.dualOracles.filter((item) => item.findingId !== o.findingId),
+              o,
+            ];
+          }
+          break;
+        case 'ADVISORY_REVIEW_READY':
+          if (payload.advisoryReview && typeof payload.advisoryReview === 'object') {
+            next.advisoryReviews = [
+              ...next.advisoryReviews,
+              payload.advisoryReview as AdvisoryReviewDto,
+            ];
+          }
+          break;
+        case 'APPROVAL_REQUIRED':
+          next.sessionStatus = 'awaiting_approval';
+          if (payload.approval && typeof payload.approval === 'object') {
+            const apr = payload.approval as FindingApprovalDto;
+            next.findingApprovals = [
+              ...next.findingApprovals.filter((item) => item.id !== apr.id),
+              apr,
+            ];
+          }
+          break;
+        case 'DRAFT_PR_CREATED':
+          if (typeof payload.approvalId === 'string') {
+            next.findingApprovals = next.findingApprovals.map((apr) =>
+              apr.id === payload.approvalId
+                ? {
+                    ...apr,
+                    status: 'consumed',
+                    prUrl:
+                      typeof payload.prUrl === 'string' ? payload.prUrl : apr.prUrl,
+                    prNumber:
+                      typeof payload.prNumber === 'number'
+                        ? payload.prNumber
+                        : apr.prNumber,
+                  }
+                : apr,
+            );
+          }
+          break;
+        case 'AUDIT_COMPLETED':
+          next.sessionStatus = 'completed';
+          break;
+        case 'AUDIT_FAILED':
+          next.sessionStatus = 'failed';
+          break;
+        default:
+          break;
+      }
+
+      return { security: next };
+    }),
+
+  resetSecuritySessionState: () =>
+    set((state) => ({
+      security: {
+        ...structuredClone(INITIAL_SECURITY_STATE),
+        health: state.security.health,
+        targets: state.security.targets,
+        skillPacks: state.security.skillPacks,
+      },
+    })),
 }));

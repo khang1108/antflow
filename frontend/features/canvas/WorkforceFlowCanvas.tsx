@@ -8,8 +8,10 @@ import {
   useReactFlow,
   type NodeTypes,
 } from '@xyflow/react';
-import { Box, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { Box, Play, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
+import { securityApi } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
+import { NewSecurityAuditModal } from '../sessions/NewSecurityAuditModal';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { NodeInspector } from './NodeInspector';
 import { SpawnDock } from './SpawnDock';
@@ -144,37 +146,107 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
     [screenToFlowPosition, spawnAtPosition],
   );
 
-  const handleValidateGraph = () => {
+  const dagNodeStatuses = useWorkforceStore((s) => s.security.dagNodeStatuses);
+  const [invalidNodeIds, setInvalidNodeIds] = useState<string[]>([]);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
+
+  const styledNodes = useMemo(
+    () =>
+      nodes.map((node) => {
+        const isInvalid = invalidNodeIds.includes(node.id);
+        const liveStatus = dagNodeStatuses[node.id];
+        let style = node.style;
+        if (isInvalid) {
+          style = {
+            ...style,
+            boxShadow: '0 0 0 2px #ef4444, 0 0 18px rgba(239,68,68,0.45)',
+            borderRadius: 14,
+          };
+        } else if (liveStatus === 'running') {
+          style = {
+            ...style,
+            boxShadow: '0 0 0 2px #5a8dee, 0 0 20px rgba(90,141,238,0.55)',
+            borderRadius: 14,
+          };
+        } else if (liveStatus === 'completed') {
+          style = {
+            ...style,
+            boxShadow: '0 0 0 2px #34d399',
+            borderRadius: 14,
+          };
+        } else if (liveStatus === 'skipped') {
+          style = { ...style, opacity: 0.45 };
+        }
+        return style === node.style ? node : { ...node, style };
+      }),
+    [nodes, invalidNodeIds, dagNodeStatuses],
+  );
+
+  const handleValidateGraph = async () => {
     setTestingGraph(true);
-    window.setTimeout(() => setTestingGraph(false), 900);
+    setValidationError(null);
+    setInvalidNodeIds([]);
 
     if (nodes.length === 0) {
+      setTestingGraph(false);
       showToast('Canvas is empty. Spawn nodes from the bottom dock first.');
       return;
     }
 
-    const triggers = nodes.filter((n) => n.data.kind === 'trigger');
-    const unboundAgents = nodes.filter((n) => n.data.kind === 'agent' && !n.data.workerId);
-    const connectedIds = new Set(edges.flatMap((e) => [e.source, e.target]));
-    const disconnectedCount =
-      nodes.length > 1 ? nodes.filter((n) => !connectedIds.has(n.id)).length : 0;
+    try {
+      const res = await securityApi.validateCanvas({ nodes, edges });
+      if (res.valid) {
+        await securityApi.saveCanvas({ nodes, edges }).catch(() => undefined);
+        showToast(
+          `DAG valid & saved (${res.executionOrder.length} executable nodes).`,
+        );
+      } else {
+        setInvalidNodeIds(res.invalidNodeIds);
+        setValidationError(res.error);
+        showToast(`DAG Guardrail 422: ${res.error}`);
+      }
+    } catch {
+      const triggers = nodes.filter((n) => n.data.kind === 'trigger');
+      const unboundAgents = nodes.filter(
+        (n) => n.data.kind === 'agent' && !n.data.workerId,
+      );
+      const issues: string[] = [];
+      const badIds: string[] = [];
+      if (triggers.length !== 1) issues.push('requires exactly 1 Trigger');
+      if (unboundAgents.length > 0) {
+        issues.push(`${unboundAgents.length} unbound Agent(s)`);
+        badIds.push(...unboundAgents.map((n) => n.id));
+      }
+      setInvalidNodeIds(badIds);
+      if (issues.length === 0) {
+        showToast(`Local check passed: ${nodes.length} nodes, ${edges.length} edges.`);
+      } else {
+        setValidationError(issues.join(', '));
+        showToast(`Validation: ${issues.join(', ')}.`);
+      }
+    } finally {
+      setTestingGraph(false);
+    }
+  };
 
-    const issues: string[] = [];
-    if (triggers.length === 0) issues.push('missing Trigger');
-    if (unboundAgents.length > 0) issues.push(`${unboundAgents.length} unbound Agent(s)`);
-    if (disconnectedCount > 0) issues.push(`${disconnectedCount} disconnected node(s)`);
-
-    if (issues.length === 0) {
-      showToast(`Graph valid: ${nodes.length} nodes, ${edges.length} connections.`);
-    } else {
-      showToast(`Validation: ${issues.join(', ')}.`);
+  const handleResetCoreBlueprint = async () => {
+    setInvalidNodeIds([]);
+    setValidationError(null);
+    try {
+      await securityApi.resetCanvas();
+      showToast('Reset to ShieldOps Core Blueprint (4 Workers)');
+    } catch {
+      resetCanvasGraph();
+      setSelectedNodeId(null);
+      showToast('Canvas reset locally');
     }
   };
 
   return (
     <div ref={wrapperRef} className="relative h-full w-full overflow-hidden bg-[#09090b]">
       <ReactFlow
-        nodes={nodes}
+        nodes={styledNodes}
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
@@ -206,6 +278,12 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
         />
       </ReactFlow>
 
+      {validationError && (
+        <div className="absolute left-1/2 top-14 z-20 -translate-x-1/2 rounded-xl border border-red-500/50 bg-[#2a1218]/95 px-4 py-2 text-xs font-medium text-red-200 shadow-2xl">
+          DAG Validation (422): {validationError}
+        </div>
+      )}
+
       {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6">
           <div className="max-w-md rounded-2xl border border-[#26344c] bg-[#0e1729]/90 px-6 py-5 text-center shadow-2xl backdrop-blur">
@@ -223,7 +301,7 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
       )}
 
       {/* Top-right floating canvas actions */}
-      <div className="absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-3 sm:right-4 sm:top-4">
+      <div className="absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-2.5 sm:right-4 sm:top-4">
         {onSwitchToOffice && (
           <button
             type="button"
@@ -236,26 +314,35 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
         )}
         <button
           type="button"
-          onClick={() => {
-            resetCanvasGraph();
-            setSelectedNodeId(null);
-            showToast('Canvas cleared');
-          }}
-          title="Clear canvas graph"
-          className="inline-flex cursor-pointer items-center gap-1.5 px-1 py-1 text-xs font-medium text-[#f87171] transition-colors hover:text-[#fca5a5]"
+          onClick={() => void handleResetCoreBlueprint()}
+          title="Reset to ShieldOps Core Blueprint"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#3a2832] bg-[#1a131a]/90 px-2.5 py-1.5 text-xs font-medium text-[#fca5a5] transition-colors hover:border-[#f87171]"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          Clear
+          Reset Blueprint
         </button>
         <button
           type="button"
-          onClick={handleValidateGraph}
+          onClick={() => void handleValidateGraph()}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#f97316] bg-[#f97316] px-3 py-1.5 text-xs font-semibold text-[#0a1020] shadow-lg transition-colors hover:bg-[#fb923c]"
         >
           <Play className="h-3.5 w-3.5" />
-          {testingGraph ? 'Checking…' : 'Validate Flow'}
+          {testingGraph ? 'Validating…' : 'Save & Validate DAG'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAuditModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#4d84ff] bg-[#1b2e4f] px-3 py-1.5 text-xs font-semibold text-[#edf3ff] shadow-lg transition-colors hover:bg-[#243c66]"
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-[#5a8dee]" />
+          Run Audit
         </button>
       </div>
+
+      <NewSecurityAuditModal
+        open={auditModalOpen}
+        onClose={() => setAuditModalOpen(false)}
+      />
 
       {/* Top-left canvas stats */}
       <div className="pointer-events-none absolute left-3 top-3 z-10 hidden items-center gap-1.5 py-1.5 text-xs font-medium text-[#f4be69] sm:left-4 sm:top-4 sm:inline-flex">
