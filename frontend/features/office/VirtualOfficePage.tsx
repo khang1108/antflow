@@ -185,9 +185,33 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const displayWorkers = useMemo(() => {
+    if (Object.keys(workerLiveStatuses).length === 0) {
+      return workers;
+    }
+    return workers.map((worker) => {
+      const live = workerLiveStatuses[worker.workerId];
+      if (!live) return worker;
+      const normalized = live.toLowerCase();
+      const nextStatus: OfficeWorker['status'] =
+        normalized.includes('run') || normalized.includes('work')
+          ? 'working'
+          : normalized.includes('wait') || normalized.includes('approv')
+            ? 'waiting'
+            : normalized.includes('fail') || normalized.includes('err')
+              ? 'error'
+              : 'idle';
+      return {
+        ...worker,
+        status: nextStatus,
+        activityLabel: `AntFlow Audit: ${live}`,
+      };
+    });
+  }, [workerLiveStatuses, workers]);
+
   const selectedWorker = useMemo(
-    () => workers.find((w) => w.workerId === selectedWorkerId) ?? null,
-    [selectedWorkerId, workers],
+    () => displayWorkers.find((w) => w.workerId === selectedWorkerId) ?? null,
+    [displayWorkers, selectedWorkerId],
   );
 
   const draggingWorkerName = useMemo(
@@ -326,33 +350,6 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
     [dataSource, showToast],
   );
 
-  useEffect(() => {
-    const entries = Object.entries(workerLiveStatuses);
-    if (entries.length === 0) return;
-
-    setWorkers((prev) =>
-      prev.map((worker) => {
-        const live = workerLiveStatuses[worker.workerId];
-        if (!live) return worker;
-        const normalized = live.toLowerCase();
-        const nextStatus: OfficeWorker['status'] =
-          normalized.includes('run') || normalized.includes('work')
-            ? 'working'
-            : normalized.includes('wait') || normalized.includes('approv')
-              ? 'waiting'
-              : normalized.includes('fail') || normalized.includes('err')
-                ? 'error'
-                : 'idle';
-        return {
-          ...worker,
-          status: nextStatus,
-          currentTask: `ShieldOps: ${live}`,
-          lastUpdatedAt: new Date().toISOString(),
-        };
-      }),
-    );
-  }, [workerLiveStatuses]);
-
   return (
     <section
       aria-label="3D Virtual Office Workspace"
@@ -361,7 +358,7 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
       {/* Low-res Retro 16-bit Pixel Art 3D Viewport (Crisp 2x) */}
       <OfficeViewport3D
         ref={viewportRef}
-        workers={workers}
+        workers={displayWorkers}
         selectedWorkerId={selectedWorkerId}
         hoveredWorkerId={hoveredWorkerId}
         reducedMotion={reducedMotion}
@@ -394,7 +391,7 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
 
       <OfficeRosterPanel
         studioWorkers={studioWorkers}
-        placedWorkers={workers}
+        placedWorkers={displayWorkers}
         selectedWorkerId={selectedWorkerId}
         onSelectWorker={handleSelectAndFocusWorker}
         onPlaceWorker={(workerId) => handlePlaceWorkerAtDesk(workerId)}

@@ -132,14 +132,20 @@ export function createHttpClient(config: HttpClientOptions = {}): HttpClient {
 
     const contentType = response.headers.get('content-type') ?? '';
     const isJson = contentType.includes('application/json');
-    const payload = isJson ? ((await response.json()) as unknown) : undefined;
+    const payload = isJson
+      ? ((await response.json()) as unknown)
+      : response.ok
+        ? await response.text()
+        : undefined;
 
     if (!response.ok) {
       if (response.status === 401 && config.onUnauthorized) {
         config.onUnauthorized();
       }
 
-      const errPayload = (payload ?? {}) as BackendErrorPayload;
+      const errPayload = (
+        isJson && payload && typeof payload === 'object' ? payload : {}
+      ) as BackendErrorPayload;
       throw new ApiError({
         message:
           errPayload.error?.message ??

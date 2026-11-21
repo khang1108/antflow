@@ -34,6 +34,7 @@ import { authClient } from '@/shared/bridge/authClient';
 import type { CreateWorkerApiResponse } from '@/shared/api/workersApi';
 import type {
   AdvisoryReviewDto,
+  ApprovalDecisionResponseDto,
   CodeGraphDto,
   DualOracleDto,
   FindingApprovalDto,
@@ -195,6 +196,7 @@ interface WorkforceState extends StoredWorkspace {
   addCanvasNode: (node: WorkforceNode) => void;
   updateCanvasNodeData: (nodeId: string, patch: Partial<WorkforceNodeData>) => void;
   deleteCanvasNode: (nodeId: string) => void;
+  setCanvasGraph: (nodes: WorkforceNode[], edges: WorkforceEdge[]) => void;
   resetCanvasGraph: () => void;
 
   createWorker: (input: CreateWorkerInput) => DigitalWorker;
@@ -221,7 +223,7 @@ interface WorkforceState extends StoredWorkspace {
   decideApproval: (approvalId: string, decision: 'approved' | 'rejected') => void;
   clearWorkspaceData: () => void;
 
-  // MoMo ShieldOps Security Engine Slice (U01)
+  // AntFlow Security Engine Slice (U01)
   security: SecuritySliceState;
   setSecurityHealth: (health: SecurityHealthDto | null) => void;
   setSecurityTargets: (
@@ -229,6 +231,10 @@ interface WorkforceState extends StoredWorkspace {
     skillPacks: SkillPackDto[],
   ) => void;
   hydrateSecuritySession: (detail: SecuritySessionDetailDto) => void;
+  applyApprovalDecisionResult: (
+    res: ApprovalDecisionResponseDto,
+    rejectionReason?: string,
+  ) => void;
   setSecuritySseStatus: (status: SseConnectionStatus) => void;
   ingestSecurityEvent: (event: SecuritySseEventDto) => void;
   resetSecuritySessionState: () => void;
@@ -262,11 +268,36 @@ export interface SecuritySliceState {
   sseStatus: SseConnectionStatus;
 }
 
+const ACTIVE_SECURITY_SESSION_KEY = 'antflow-active-security-session-v1';
+
+function readStoredActiveSecuritySessionId(): string | null {
+  try {
+    return typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(ACTIVE_SECURITY_SESSION_KEY)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveSecuritySessionId(sessionId: string | null): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (sessionId) {
+      sessionStorage.setItem(ACTIVE_SECURITY_SESSION_KEY, sessionId);
+    } else {
+      sessionStorage.removeItem(ACTIVE_SECURITY_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors in non-browser/test environments
+  }
+}
+
 const INITIAL_SECURITY_STATE: SecuritySliceState = {
   health: null,
   targets: [],
   skillPacks: [],
-  activeSessionId: null,
+  activeSessionId: readStoredActiveSecuritySessionId(),
   sessionStatus: null,
   queuePosition: undefined,
   codeGraph: null,
@@ -543,6 +574,11 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       persistCanvas(canvasNodes, canvasEdges);
       return { canvasNodes, canvasEdges };
     }),
+
+  setCanvasGraph: (nodes, edges) => {
+    persistCanvas(nodes, edges);
+    set({ canvasNodes: nodes, canvasEdges: edges });
+  },
 
   resetCanvasGraph: () => {
     const canvasNodes = structuredClone(EMPTY_CANVAS_NODES);
@@ -905,7 +941,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       security: { ...state.security, targets, skillPacks },
     })),
 
-  hydrateSecuritySession: (detail) =>
+  hydrateSecuritySession: (detail) => {
+    persistActiveSecuritySessionId(detail.session.id);
     set((state) => ({
       security: {
         ...state.security,
@@ -920,6 +957,28 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         advisoryReviews: detail.advisoryReviews ?? [],
         findingApprovals: detail.approvals ?? [],
       },
+    }));
+  },
+
+  applyApprovalDecisionResult: (res, rejectionReason) =>
+    set((state) => ({
+      security: {
+        ...state.security,
+        findingApprovals: state.security.findingApprovals.map((apr) =>
+          apr.id === res.approvalId
+            ? {
+                ...apr,
+                status: res.status,
+                prMode: res.prMode,
+                prUrl: res.prUrl ?? apr.prUrl,
+                prNumber: res.prNumber ?? apr.prNumber,
+                branchName: res.branchName ?? apr.branchName,
+                patchDownloadUrl: res.patchDownloadUrl ?? apr.patchDownloadUrl,
+                rejectionReason: rejectionReason ?? apr.rejectionReason,
+              }
+            : apr,
+        ),
+      },
     })),
 
   setSecuritySseStatus: (sseStatus) =>
@@ -930,8 +989,12 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   ingestSecurityEvent: (event) =>
     set((state) => {
       const prev = state.security;
+      const isNewSession =
+        prev.activeSessionId !== null && prev.activeSessionId !== event.sessionId;
+
       // Deduplicate by sequenceNumber for idempotent cursor replay
       if (
+        !isNewSession &&
         prev.activeSessionId === event.sessionId &&
         event.sequenceNumber <= prev.lastEventCursor &&
         prev.events.some((e) => e.sequenceNumber === event.sequenceNumber)
@@ -939,13 +1002,25 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         return state;
       }
 
+      persistActiveSecuritySessionId(event.sessionId);
+
+      const base: SecuritySliceState = isNewSession
+        ? {
+            ...structuredClone(INITIAL_SECURITY_STATE),
+            health: prev.health,
+            targets: prev.targets,
+            skillPacks: prev.skillPacks,
+            sseStatus: prev.sseStatus,
+          }
+        : prev;
+
       const next: SecuritySliceState = {
-        ...prev,
+        ...base,
         activeSessionId: event.sessionId,
-        lastEventCursor: Math.max(prev.lastEventCursor, event.sequenceNumber),
-        events: [...prev.events, event],
-        dagNodeStatuses: { ...prev.dagNodeStatuses },
-        workerLiveStatuses: { ...prev.workerLiveStatuses },
+        lastEventCursor: Math.max(base.lastEventCursor, event.sequenceNumber),
+        events: [...base.events, event],
+        dagNodeStatuses: { ...base.dagNodeStatuses },
+        workerLiveStatuses: { ...base.workerLiveStatuses },
       };
 
       const payload = event.payload;
@@ -1067,13 +1142,16 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       return { security: next };
     }),
 
-  resetSecuritySessionState: () =>
+  resetSecuritySessionState: () => {
+    persistActiveSecuritySessionId(null);
     set((state) => ({
       security: {
         ...structuredClone(INITIAL_SECURITY_STATE),
+        activeSessionId: null,
         health: state.security.health,
         targets: state.security.targets,
         skillPacks: state.security.skillPacks,
       },
-    })),
+    }));
+  },
 }));

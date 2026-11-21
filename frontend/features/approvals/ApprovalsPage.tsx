@@ -19,7 +19,9 @@ export function ApprovalsPage() {
   const workers = useWorkforceStore((s) => s.workers);
   const decideApproval = useWorkforceStore((s) => s.decideApproval);
   const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
-  const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
+  const applyApprovalDecisionResult = useWorkforceStore(
+    (s) => s.applyApprovalDecisionResult,
+  );
   const showToast = useWorkforceStore((s) => s.showToast);
 
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
@@ -39,42 +41,24 @@ export function ApprovalsPage() {
 
     setBusyIds((prev) => ({ ...prev, [approval.id]: true }));
     try {
+      const trimmedReason = reason?.trim() || undefined;
       const res = await securityApi.submitApprovalDecision(approval.id, {
         decision,
-        reason: reason?.trim() || undefined,
+        reason: trimmedReason,
       });
 
+      applyApprovalDecisionResult(
+        res,
+        decision === 'reject' ? trimmedReason : undefined,
+      );
+
       if (decision === 'approve') {
-        ingestSecurityEvent({
-          id: `local-pr-${approval.id}-${Date.now()}`,
-          sessionId: approval.sessionId,
-          sequenceNumber:
-            useWorkforceStore.getState().security.lastEventCursor + 1,
-          eventType: 'DRAFT_PR_CREATED',
-          payload: {
-            approvalId: approval.id,
-            findingId: res.findingId,
-            prUrl: res.prUrl,
-            prNumber: res.prNumber,
-          },
-          occurredAt: new Date().toISOString(),
-        });
         showToast(
           res.prUrl
             ? `Draft PR #${res.prNumber ?? ''} opened for ${approval.findingId}`
             : `Approved ${approval.findingId} (${res.prMode})`,
         );
       } else {
-        useWorkforceStore.setState((state) => ({
-          security: {
-            ...state.security,
-            findingApprovals: state.security.findingApprovals.map((item) =>
-              item.id === approval.id
-                ? { ...item, status: 'rejected', rejectionReason: reason?.trim() }
-                : item,
-            ),
-          },
-        }));
         setRejectingId(null);
         setRejectReason('');
         showToast(`Rejected ${approval.findingId} and recorded audit reason.`);
@@ -99,11 +83,11 @@ export function ApprovalsPage() {
         subtitle="Action-bound human approval gates — 1 confirmed finding = 1 isolated worktree = 1 independent Draft PR."
       />
 
-      {/* Per-Finding ShieldOps Approval Cards (U07) */}
+      {/* Per-Finding AntFlow Approval Cards (U07) */}
       {findingApprovals.length > 0 && (
         <section className="space-y-3.5">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[#9cc2ff]">
-            ShieldOps Per-Finding Approval Gates ({findingApprovals.length})
+            AntFlow Per-Finding Approval Gates ({findingApprovals.length})
           </h2>
           {findingApprovals.map((apr) => {
             const isBusy = Boolean(busyIds[apr.id]);

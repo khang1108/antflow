@@ -2,7 +2,6 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   FileJson,
   Plus,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -85,7 +84,7 @@ const ATLAS_TEMPLATE: CreateWorkerApiPayload = {
   ],
 };
 
-const SHIELDOPS_WORKER_TEMPLATES: Array<{
+const ANTFLOW_WORKER_TEMPLATES: Array<{
   id: string;
   label: string;
   badge: string;
@@ -98,11 +97,11 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
     payload: {
       displayName: 'VN Anti-Scam Auditor',
       roleTitle: 'Anti-Scam & Prompt Injection Specialist',
-      department: 'ShieldOps / Anti-Scam',
+      department: 'AntFlow / Anti-Scam',
       summary:
         'Hunts OTP phishing redirects, JSBridge origin desync, consent polarity traps, and Indirect Prompt Injection.',
       accentColor: 'pink',
-      runtimeBindingRef: 'shieldops:custom:fast|anti-scam-patterns,owasp-deep',
+      runtimeBindingRef: 'antflow:custom:fast|anti-scam-patterns,owasp-deep',
       initialJd: {
         mission:
           'Detect Vietnamese/English anti-scam and AI Copilot prompt-injection vectors across WebView, OAuth callbacks, and payment assistants.',
@@ -122,7 +121,7 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
         {
           effect: 'allow',
           actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/targets/*',
+          resourceScope: 'workspace:/*',
           conditions: {},
         },
       ],
@@ -135,11 +134,11 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
     payload: {
       displayName: 'TT-77 Compliance Reviewer',
       roleTitle: 'Circular 77/2025/TT-NHNN Auditor',
-      department: 'ShieldOps / Compliance',
+      department: 'AntFlow / Compliance',
       summary:
         'Reviews confirmed findings and unified diffs against SBV Circular 77/2025/TT-NHNN before human approval.',
       accentColor: 'teal',
-      runtimeBindingRef: 'shieldops:custom:fast|fintech-superapp-tt77',
+      runtimeBindingRef: 'antflow:custom:fast|fintech-superapp-tt77',
       initialJd: {
         mission:
           'Verify that High/Critical vulnerabilities, anti-downgrade controls, and 3-month assessment evidence satisfy Circular 77/2025/TT-NHNN.',
@@ -159,7 +158,7 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
         {
           effect: 'allow',
           actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/targets/*',
+          resourceScope: 'workspace:/*',
           conditions: {},
         },
       ],
@@ -172,11 +171,11 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
     payload: {
       displayName: 'Ledger Race Specialist',
       roleTitle: 'Auth, BOLA & Concurrency Verifier',
-      department: 'ShieldOps / AppSec',
+      department: 'AntFlow / AppSec',
       summary:
         'Verifies multi-tenant BOLA, JWT context confusion, and cross-endpoint wallet/settlement race conditions in Docker.',
       accentColor: 'blue',
-      runtimeBindingRef: 'shieldops:custom:strong|owasp-deep,fintech-superapp-tt77',
+      runtimeBindingRef: 'antflow:custom:strong|owasp-deep,fintech-superapp-tt77',
       initialJd: {
         mission:
           'Prove or disprove multi-tenant BOLA and async ledger race conditions using real full-app Docker PoCs.',
@@ -196,13 +195,13 @@ const SHIELDOPS_WORKER_TEMPLATES: Array<{
         {
           effect: 'allow',
           actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/targets/*',
+          resourceScope: 'workspace:/*',
           conditions: {},
         },
         {
           effect: 'allow',
           actionScope: 'sandbox:exec:run',
-          resourceScope: 'sandbox:docker:isolated',
+          resourceScope: 'sandbox:sess*',
           conditions: {},
         },
       ],
@@ -542,18 +541,18 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
         <div className="max-h-[64vh] space-y-5 overflow-y-auto pr-1">
           {mode === 'form' ? (
             <>
-              {/* ShieldOps 1-Click Custom Worker Templates (U03) */}
+              {/* AntFlow 1-Click Custom Worker Templates (U03) */}
               <section className="space-y-2.5 rounded-xl border border-[#2c436b] bg-[#101e36] p-3.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11px] font-bold tracking-wide text-[#9cc2ff] uppercase">
-                    ShieldOps 1-Click Custom Worker Templates
+                    AntFlow 1-Click Custom Worker Templates
                   </h3>
                   <span className="text-[10px] text-[#7e94b5]">
                     Pre-fills JD, Skill Packs &amp; IAM Grants
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {SHIELDOPS_WORKER_TEMPLATES.map((tpl) => (
+                  {ANTFLOW_WORKER_TEMPLATES.map((tpl) => (
                     <button
                       key={tpl.id}
                       type="button"
@@ -561,10 +560,10 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                         const p = tpl.payload;
                         setDisplayName(p.displayName);
                         setRoleTitle(p.roleTitle);
-                        setBu('ShieldOps');
+                        setBu('AntFlow');
                         setFsu(p.department.split('/').pop()?.trim() || 'AppSec');
                         setSummary(p.summary);
-                        setRuntimeBindingRef(p.runtimeBindingRef ?? 'shieldops:custom:fast');
+                        setRuntimeBindingRef(p.runtimeBindingRef ?? 'antflow:custom:fast');
                         setMission(p.initialJd.mission);
                         setResponsibilitiesText(p.initialJd.responsibilities.join('\n'));
                         setOutcomesText(p.initialJd.permittedOutcomes.join('\n'));
@@ -827,11 +826,11 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                   </h3>
                 </div>
 
-                {/* ShieldOps 7-Tool Policy Guardrails (locked hard_deny & approval_ceiling) */}
+                {/* AntFlow 7-Tool Policy Guardrails (locked hard_deny & approval_ceiling) */}
                 <div className="space-y-2 rounded-lg border border-[#243652] bg-[#0b1322] p-3 text-[11px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[#c5d6ee]">
-                      ShieldOps 7-Tool ACI &amp; Platform Guardrails
+                      AntFlow 7-Tool ACI &amp; Platform Guardrails
                     </span>
                     <span className="text-[10px] text-[#7f91ad]">
                       Enforced by backend IAM (cannot be bypassed by UI)

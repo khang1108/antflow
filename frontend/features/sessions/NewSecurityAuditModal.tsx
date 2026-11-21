@@ -85,6 +85,7 @@ export function NewSecurityAuditModal({
     security,
     setSecurityTargets,
     ingestSecurityEvent,
+    resetSecuritySessionState,
     setRoute,
     showToast,
   } = useWorkforceStore();
@@ -135,9 +136,15 @@ export function NewSecurityAuditModal({
         setUsingPreviewCatalog(false);
         setSecurityTargets(res.targets, res.skillPacks);
         if (res.targets.length > 0) {
-          const first = res.targets[0]!;
-          setSelectedTargetId(first.targetId);
-          setSelectedSkillPacks(first.defaultSkillPacks);
+          setSelectedTargetId((prev) => {
+            const existing = res.targets.find((t) => t.targetId === prev);
+            if (existing) {
+              return prev;
+            }
+            const first = res.targets[0]!;
+            setSelectedSkillPacks(first.defaultSkillPacks);
+            return first.targetId;
+          });
         }
       })
       .catch(() => {
@@ -188,6 +195,7 @@ export function NewSecurityAuditModal({
         useCanvasDag,
       });
 
+      resetSecuritySessionState();
       ingestSecurityEvent({
         id: `local-init-${response.sessionId}`,
         sessionId: response.sessionId,
@@ -306,7 +314,7 @@ export function NewSecurityAuditModal({
       {usingPreviewCatalog && (
         <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           Backend target registry is not connected yet — displaying canonical
-          ShieldOps targets in preview mode.
+          AntFlow targets in preview mode.
         </div>
       )}
 
@@ -315,7 +323,7 @@ export function NewSecurityAuditModal({
           {/* Target Selector */}
           <div>
             <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
-              Product Target (shieldops.target.json)
+              Product Target (antflow.target.json)
             </label>
             <div className="grid gap-2.5 sm:grid-cols-3">
               {targets.map((target) => {
@@ -467,7 +475,7 @@ export function NewSecurityAuditModal({
                     : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
                 }`}
               >
-                ShieldOps Core Blueprint (4 Workers)
+                AntFlow Core Blueprint (4 Workers)
               </button>
               <button
                 type="button"
@@ -555,7 +563,7 @@ export function NewSecurityAuditModal({
               <input
                 value={regGithubRepo}
                 onChange={(e) => setRegGithubRepo(e.target.value)}
-                placeholder="owner/momo-shieldops-sandbox"
+                placeholder="owner/antflow-sandbox"
                 className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
               />
             </div>

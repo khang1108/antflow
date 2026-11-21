@@ -72,22 +72,32 @@ export function NodeInspector({
 
         {data.kind === 'tool' && (
           <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
-            ShieldOps Tool Binding
+            AntFlow Tool Binding
             <select
               value={data.title}
               onChange={(e) => {
-                const toolPresets: Record<string, { title: string; subtitle: string }> = {
+                const toolPresets: Record<
+                  string,
+                  {
+                    title: string;
+                    subtitle: string;
+                    toolKind: 'dual_oracle' | 'github_draft_pr' | 'tt77_report';
+                  }
+                > = {
                   'Dual Execution Oracle': {
                     title: 'Dual Execution Oracle',
                     subtitle: 'Re-run PoC RED -> GREEN + full target testCommand in --network=none Docker',
+                    toolKind: 'dual_oracle',
                   },
                   'GitHub Draft PR Publisher': {
                     title: 'GitHub Draft PR Publisher',
                     subtitle: 'Push per-finding worktree branch & open real draft: true PR (requires approval)',
+                    toolKind: 'github_draft_pr',
                   },
                   'TT-77 Report Generator': {
                     title: 'TT-77 Report Generator',
                     subtitle: 'Generate TT-77/2025/TT-NHNN compliance report & .patch artifacts',
+                    toolKind: 'tt77_report',
                   },
                 };
                 const preset = toolPresets[e.target.value];
@@ -111,26 +121,42 @@ export function NodeInspector({
             <select
               value={data.title}
               onChange={(e) => {
-                const conditionPresets: Record<string, { title: string; subtitle: string; whenToCall: string }> = {
+                const conditionPresets: Record<
+                  string,
+                  {
+                    title: string;
+                    subtitle: string;
+                    whenToCall: string;
+                    predicateKey:
+                      | 'human_approval_gate'
+                      | 'has_confirmed_vulns'
+                      | 'has_high_or_critical'
+                      | 'dual_oracle_passed';
+                  }
+                > = {
                   human_approval_gate: {
                     title: 'human_approval_gate',
                     subtitle: 'Mandatory action-bound SHA-256 human approval before Draft PR',
                     whenToCall: 'human_approval_gate',
+                    predicateKey: 'human_approval_gate',
                   },
                   has_confirmed_vulns: {
                     title: 'has_confirmed_vulns',
                     subtitle: 'Proceed to per-finding worktree patching only when CONFIRMED_EXPLOITABLE > 0',
                     whenToCall: 'has_confirmed_vulns',
+                    predicateKey: 'has_confirmed_vulns',
                   },
                   has_high_or_critical: {
                     title: 'has_high_or_critical',
                     subtitle: 'Trigger TT-77 High/Critical escalation & advisory review',
                     whenToCall: 'has_high_or_critical',
+                    predicateKey: 'has_high_or_critical',
                   },
                   dual_oracle_passed: {
                     title: 'dual_oracle_passed',
                     subtitle: 'Allow progression only when Dual Execution Oracle passed RED -> GREEN + tests',
                     whenToCall: 'dual_oracle_passed',
+                    predicateKey: 'dual_oracle_passed',
                   },
                 };
                 const preset = conditionPresets[e.target.value];

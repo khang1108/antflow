@@ -38,7 +38,14 @@ export function DeliverablesPage() {
         'markdown',
       );
       const text =
-        typeof report === 'string' ? report : JSON.stringify(report, null, 2);
+        typeof report === 'string'
+          ? report
+          : report
+            ? JSON.stringify(report, null, 2)
+            : '';
+      if (!text.trim()) {
+        throw new Error('Empty TT-77 report response');
+      }
       const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -63,15 +70,21 @@ export function DeliverablesPage() {
           findingId,
         );
         const text =
-          typeof patch === 'string' ? patch : JSON.stringify(patch, null, 2);
-        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${findingId}.patch`;
-        a.click();
-        URL.revokeObjectURL(url);
-        return;
+          typeof patch === 'string'
+            ? patch
+            : patch
+              ? JSON.stringify(patch, null, 2)
+              : '';
+        if (text.trim()) {
+          const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${findingId}.patch`;
+          a.click();
+          URL.revokeObjectURL(url);
+          return;
+        }
       } catch {
         // Fall through to in-memory diff if available
       }
@@ -127,7 +140,7 @@ export function DeliverablesPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1d2d48] pb-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#edf3ff]">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              ShieldOps Verified Findings &amp; Draft PRs
+              AntFlow Verified Findings &amp; Draft PRs
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-[#9db4d4]">
               <span>{security.findingApprovals.length} finding gates</span>

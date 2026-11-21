@@ -20,6 +20,14 @@ export function OverviewPage({ onOpenNewWorker }: OverviewPageProps) {
   const selectSession = useWorkforceStore((s) => s.selectSession);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const createSession = useWorkforceStore((s) => s.createSession);
+  const security = useWorkforceStore((s) => s.security);
+
+  const confirmedSecurityCount = security.verifications.filter(
+    (v) => v.verdict === 'CONFIRMED_EXPLOITABLE',
+  ).length;
+  const unsupportedSecurityCount = security.verifications.filter(
+    (v) => v.verdict === 'UNSUPPORTED_RUNTIME',
+  ).length;
 
   const activeWorkers = workers.filter((w) => w.lifecycle === 'active').length;
   const runningSessions = sessions.filter((s) => s.status === 'running').length;
@@ -85,55 +93,43 @@ export function OverviewPage({ onOpenNewWorker }: OverviewPageProps) {
         onClose={() => setAuditModalOpen(false)}
       />
 
-      {(() => {
-        const security = useWorkforceStore.getState().security;
-        const confirmedCount = security.verifications.filter(
-          (v) => v.verdict === 'CONFIRMED_EXPLOITABLE',
-        ).length;
-        const unsupportedCount = security.verifications.filter(
-          (v) => v.verdict === 'UNSUPPORTED_RUNTIME',
-        ).length;
-
-        if (!security.activeSessionId && !security.sessionStatus) return null;
-
-        return (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[13px] border border-[#2a3b59] bg-[#0d1729] px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
-              <span className="font-semibold text-[#edf3ff]">
-                ShieldOps Audit {security.activeSessionId ? `(${security.activeSessionId})` : ''}
+      {(security.activeSessionId || security.sessionStatus) && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[13px] border border-[#2a3b59] bg-[#0d1729] px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
+            <span className="font-semibold text-[#edf3ff]">
+              AntFlow Audit {security.activeSessionId ? `(${security.activeSessionId})` : ''}
+            </span>
+            {security.sessionStatus === 'queued' && (
+              <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
+                queued · Sandbox slot #{security.queuePosition ?? 1}
               </span>
-              {security.sessionStatus === 'queued' && (
-                <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
-                  queued · Sandbox slot #{security.queuePosition ?? 1}
-                </span>
-              )}
-              {security.sessionStatus === 'failed' && (
-                <span className="rounded-md border border-[#5f3947] bg-[#2a1a24] px-2 py-0.5 text-[11px] font-medium text-[#ffc2c8]">
-                  failed
-                </span>
-              )}
-              {unsupportedCount > 0 && (
-                <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
-                  UNSUPPORTED_RUNTIME ({unsupportedCount})
-                </span>
-              )}
-              {security.sessionStatus === 'completed' && confirmedCount === 0 && (
-                <span className="rounded-md border border-[#1f4a3c] bg-[#0f2922] px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7]">
-                  0 Confirmed Vulns
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setRoute('sessions')}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7cb0ff] hover:text-white"
-            >
-              Inspect live audit <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            )}
+            {security.sessionStatus === 'failed' && (
+              <span className="rounded-md border border-[#5f3947] bg-[#2a1a24] px-2 py-0.5 text-[11px] font-medium text-[#ffc2c8]">
+                failed
+              </span>
+            )}
+            {unsupportedSecurityCount > 0 && (
+              <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
+                UNSUPPORTED_RUNTIME ({unsupportedSecurityCount})
+              </span>
+            )}
+            {security.sessionStatus === 'completed' && confirmedSecurityCount === 0 && (
+              <span className="rounded-md border border-[#1f4a3c] bg-[#0f2922] px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7]">
+                0 Confirmed Vulns
+              </span>
+            )}
           </div>
-        );
-      })()}
+          <button
+            type="button"
+            onClick={() => setRoute('sessions')}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7cb0ff] hover:text-white"
+          >
+            Inspect live audit <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="mb-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((item) => (

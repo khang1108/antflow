@@ -46,12 +46,15 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
   const workers = useWorkforceStore((s) => s.workers);
   const teams = useWorkforceStore((s) => s.teams);
   const approvals = useWorkforceStore((s) => s.approvals);
+  const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const showToast = useWorkforceStore((s) => s.showToast);
   const signOut = useWorkforceStore((s) => s.signOut);
 
-  const pendingApprovalsCount = approvals.filter((a) => a.state === 'pending').length;
+  const pendingApprovalsCount =
+    approvals.filter((a) => a.state === 'pending').length +
+    findingApprovals.filter((a) => a.status === 'pending').length;
   const isCanvas = route === 'canvas';
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches,

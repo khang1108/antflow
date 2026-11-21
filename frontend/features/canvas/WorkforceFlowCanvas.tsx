@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -16,7 +16,11 @@ import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { NodeInspector } from './NodeInspector';
 import { SpawnDock } from './SpawnDock';
 import { WorkforceNode } from './nodes/WorkforceNode';
-import type { WorkforceNode as WorkforceNodeType, WorkforceNodeKind } from './types';
+import type {
+  WorkforceEdge,
+  WorkforceNode as WorkforceNodeType,
+  WorkforceNodeKind,
+} from './types';
 
 const nodeTypes: NodeTypes = {
   workforceNode: WorkforceNode,
@@ -81,6 +85,7 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
   const addCanvasNode = useWorkforceStore((s) => s.addCanvasNode);
   const updateCanvasNodeData = useWorkforceStore((s) => s.updateCanvasNodeData);
   const deleteCanvasNode = useWorkforceStore((s) => s.deleteCanvasNode);
+  const setCanvasGraph = useWorkforceStore((s) => s.setCanvasGraph);
   const resetCanvasGraph = useWorkforceStore((s) => s.resetCanvasGraph);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
@@ -150,6 +155,27 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
   const [invalidNodeIds, setInvalidNodeIds] = useState<string[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void securityApi
+      .getCanvas()
+      .then((res) => {
+        if (cancelled) return;
+        if (Array.isArray(res.nodes) && res.nodes.length > 0) {
+          setCanvasGraph(
+            res.nodes as WorkforceNodeType[],
+            (Array.isArray(res.edges) ? res.edges : []) as WorkforceEdge[],
+          );
+        }
+      })
+      .catch(() => {
+        // Offline / preview mode keeps local canvas state
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setCanvasGraph]);
 
   const styledNodes = useMemo(
     () =>
@@ -234,8 +260,13 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
     setInvalidNodeIds([]);
     setValidationError(null);
     try {
-      await securityApi.resetCanvas();
-      showToast('Reset to ShieldOps Core Blueprint (4 Workers)');
+      const res = await securityApi.resetCanvas();
+      setCanvasGraph(
+        res.nodes as WorkforceNodeType[],
+        res.edges as WorkforceEdge[],
+      );
+      setSelectedNodeId(null);
+      showToast('Reset to AntFlow Core Blueprint (4 Workers)');
     } catch {
       resetCanvasGraph();
       setSelectedNodeId(null);
@@ -315,7 +346,7 @@ function WorkforceFlowInner({ onSwitchToOffice }: WorkforceFlowInnerProps) {
         <button
           type="button"
           onClick={() => void handleResetCoreBlueprint()}
-          title="Reset to ShieldOps Core Blueprint"
+          title="Reset to AntFlow Core Blueprint"
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#3a2832] bg-[#1a131a]/90 px-2.5 py-1.5 text-xs font-medium text-[#fca5a5] transition-colors hover:border-[#f87171]"
         >
           <RotateCcw className="h-3.5 w-3.5" />

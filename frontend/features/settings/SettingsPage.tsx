@@ -36,10 +36,29 @@ export function SettingsPage() {
   };
 
   useEffect(() => {
-    void getRuntimeDiagnostics().then(setDiagnostics);
-    void fetchSecurityHealth();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let cancelled = false;
+    void getRuntimeDiagnostics().then((res) => {
+      if (!cancelled) {
+        setDiagnostics(res);
+      }
+    });
+    void securityApi
+      .getHealth()
+      .then((health) => {
+        if (!cancelled) {
+          setSecurityHealth(health);
+          setHealthUnavailable(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHealthUnavailable(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setSecurityHealth]);
 
   const handleSaveProfile = (event: FormEvent) => {
     event.preventDefault();
@@ -50,7 +69,7 @@ export function SettingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Settings & integrations"
-        subtitle="Workspace identity, runtime diagnostics, and honest ShieldOps integration health."
+        subtitle="Workspace identity, runtime diagnostics, and honest AntFlow integration health."
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -73,13 +92,13 @@ export function SettingsPage() {
         }
       />
 
-      {/* ShieldOps Live Integration Health (U09 — Read-Only, Secret-Blind) */}
+      {/* AntFlow Live Integration Health (U09 — Read-Only, Secret-Blind) */}
       <section className="rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
             <h2 className="text-sm font-semibold text-[#edf3ff]">
-              ShieldOps Integration Health (Read-Only)
+              AntFlow Integration Health (Read-Only)
             </h2>
           </div>
           <button
@@ -105,7 +124,6 @@ export function SettingsPage() {
               <div className="space-y-1 font-mono text-[11px] text-[#9ab0cf]">
                 <div>Fast: {securityHealth.llm.fast || 'not_connected'}</div>
                 <div>Strong: {securityHealth.llm.strong || 'not_connected'}</div>
-                <div>Fallback: {securityHealth.llm.fallback || 'not_connected'}</div>
               </div>
             </div>
 

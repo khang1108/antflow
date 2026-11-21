@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { apiConfig } from '@/shared/config/apiConfig';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
-import { httpClient } from '@/shared/bridge/authClient';
+import { getStoredBrowserToken, httpClient } from '@/shared/bridge/authClient';
 import type { HttpClient } from './httpClient';
 import type {
   CapabilityGrantInputDto,
@@ -65,9 +65,8 @@ export type SseConnectionStatus =
 
 export interface SecurityHealthDto {
   llm: {
-    fast: string;
-    strong: string;
-    fallback: string;
+    fast?: string;
+    strong?: string;
   };
   docker: {
     available: boolean;
@@ -410,6 +409,12 @@ export function createSecurityApi(client: HttpClient) {
     ) =>
       client.get<string | Record<string, unknown>>(
         API_ENDPOINTS.security.tt77Report(sessionId, format, findingId),
+        {
+          headers: {
+            Accept:
+              format === 'json' ? 'application/json' : 'text/plain, text/markdown',
+          },
+        },
       ),
   };
 }
@@ -417,7 +422,7 @@ export function createSecurityApi(client: HttpClient) {
 export const securityApi = createSecurityApi(httpClient);
 
 // ---------------------------------------------------------------------------
-// SSE Subscription with Cursor-Based Auto-Reconnect
+// SSE Subscription with Bearer Auth & Cursor-Based Auto-Reconnect
 // ---------------------------------------------------------------------------
 
 export interface SecuritySseSubscribeOptions {
@@ -425,8 +430,20 @@ export interface SecuritySseSubscribeOptions {
   baseUrl?: string;
   reconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
+  getToken?: () => string | null;
+  fetchImpl?: typeof fetch;
   onEvent: (event: SecuritySseEventDto) => void;
   onStatusChange?: (status: SseConnectionStatus) => void;
+}
+
+function parseSseDataFrame(frame: string): string | null {
+  const dataLines: string[] = [];
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+  return dataLines.length > 0 ? dataLines.join('\n') : null;
 }
 
 export function subscribeSecuritySessionEvents(
@@ -435,56 +452,131 @@ export function subscribeSecuritySessionEvents(
 ): () => void {
   let cursor = Math.max(0, options.initialCursor ?? 0);
   let closed = false;
-  let source: EventSource | null = null;
+  let activeController: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
 
   const baseUrl = (options.baseUrl ?? apiConfig.baseUrl).replace(/\/+$/, '');
   const baseDelay = options.reconnectDelayMs ?? 1_500;
   const maxDelay = options.maxReconnectDelayMs ?? 15_000;
+  const getToken = options.getToken ?? getStoredBrowserToken;
+  const fetchFn =
+    options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  const connect = () => {
+  const scheduleReconnect = () => {
+    if (closed) {
+      return;
+    }
+    options.onStatusChange?.('reconnecting');
+    const delay = Math.min(baseDelay * 2 ** attempt, maxDelay);
+    attempt += 1;
+    retryTimer = setTimeout(() => {
+      void connect();
+    }, delay);
+  };
+
+  const handleRawFrame = (frame: string) => {
+    const rawData = parseSseDataFrame(frame);
+    if (!rawData) {
+      return;
+    }
+    try {
+      const raw = JSON.parse(rawData) as unknown;
+      const parsed = securitySseEventSchema.safeParse(raw);
+      if (!parsed.success) {
+        return;
+      }
+      cursor = Math.max(cursor, parsed.data.sequenceNumber);
+      options.onEvent(parsed.data);
+    } catch {
+      // Ignore malformed heartbeat/comment frames
+    }
+  };
+
+  const connect = async () => {
     if (closed) {
       return;
     }
 
     options.onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
+    const controller = new AbortController();
+    activeController = controller;
+
     const url = `${baseUrl}${API_ENDPOINTS.security.sessionEvents(sessionId, cursor)}`;
-    source = new EventSource(url, { withCredentials: true });
-
-    source.onopen = () => {
-      attempt = 0;
-      options.onStatusChange?.('open');
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
     };
+    const token = getToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
 
-    source.onmessage = (message) => {
-      try {
-        const raw = JSON.parse(message.data) as unknown;
-        const parsed = securitySseEventSchema.safeParse(raw);
-        if (!parsed.success) {
-          return;
-        }
-        cursor = Math.max(cursor, parsed.data.sequenceNumber);
-        options.onEvent(parsed.data);
-      } catch {
-        // Ignore malformed heartbeat/comment frames
-      }
-    };
+    try {
+      const response = await fetchFn(url, {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+        signal: controller.signal,
+      });
 
-    source.onerror = () => {
-      source?.close();
-      source = null;
-      if (closed) {
+      if (response.status === 401 || response.status === 403) {
+        closed = true;
+        activeController = null;
+        options.onStatusChange?.('closed');
         return;
       }
-      options.onStatusChange?.('reconnecting');
-      const delay = Math.min(baseDelay * 2 ** attempt, maxDelay);
-      attempt += 1;
-      retryTimer = setTimeout(connect, delay);
-    };
+
+      if (!response.ok || !response.body) {
+        throw new Error(`SSE request failed with status ${response.status}`);
+      }
+
+      attempt = 0;
+      options.onStatusChange?.('open');
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (!closed) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer = (buffer + decoder.decode(value, { stream: true })).replace(
+          /\r\n/g,
+          '\n',
+        );
+
+        let separatorIdx = buffer.indexOf('\n\n');
+        while (separatorIdx !== -1) {
+          const frame = buffer.slice(0, separatorIdx);
+          buffer = buffer.slice(separatorIdx + 2);
+          handleRawFrame(frame);
+          separatorIdx = buffer.indexOf('\n\n');
+        }
+      }
+
+      buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+      if (buffer.trim()) {
+        handleRawFrame(buffer);
+      }
+
+      if (!closed) {
+        scheduleReconnect();
+      }
+    } catch {
+      if (closed || controller.signal.aborted) {
+        return;
+      }
+      scheduleReconnect();
+    } finally {
+      if (activeController === controller) {
+        activeController = null;
+      }
+    }
   };
 
-  connect();
+  void connect();
 
   return () => {
     closed = true;
@@ -492,8 +584,8 @@ export function subscribeSecuritySessionEvents(
       clearTimeout(retryTimer);
       retryTimer = null;
     }
-    source?.close();
-    source = null;
+    activeController?.abort();
+    activeController = null;
     options.onStatusChange?.('closed');
   };
 }
@@ -509,9 +601,12 @@ export function useSecuritySessionEvents(
   const onEventRef = useRef(options.onEvent);
   const onStatusRef = useRef(options.onStatusChange);
   const initialCursorRef = useRef(options.initialCursor);
-  onEventRef.current = options.onEvent;
-  onStatusRef.current = options.onStatusChange;
-  initialCursorRef.current = options.initialCursor;
+
+  useEffect(() => {
+    onEventRef.current = options.onEvent;
+    onStatusRef.current = options.onStatusChange;
+    initialCursorRef.current = options.initialCursor;
+  });
 
   useEffect(() => {
     if (!sessionId) {

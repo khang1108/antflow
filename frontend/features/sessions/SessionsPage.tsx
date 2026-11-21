@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   GitFork,
@@ -7,8 +7,12 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
-import { useSecuritySessionEvents } from '@/shared/api/securityApi';
+import {
+  securityApi,
+  useSecuritySessionEvents,
+} from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -31,14 +35,55 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
   const sendSessionMessage = useWorkforceStore((s) => s.sendSessionMessage);
 
   const security = useWorkforceStore((s) => s.security);
+  const hydrateSecuritySession = useWorkforceStore(
+    (s) => s.hydrateSecuritySession,
+  );
   const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
   const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
+  const showToast = useWorkforceStore((s) => s.showToast);
+
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    if (!security.activeSessionId) return;
+    let cancelled = false;
+    void securityApi
+      .getSessionDetail(security.activeSessionId)
+      .then((detail) => {
+        if (!cancelled) {
+          hydrateSecuritySession(detail);
+        }
+      })
+      .catch(() => {
+        // Ignore when offline or using mock events
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateSecuritySession, security.activeSessionId]);
 
   useSecuritySessionEvents(security.activeSessionId, {
     initialCursor: security.lastEventCursor,
     onEvent: ingestSecurityEvent,
     onStatusChange: setSecuritySseStatus,
   });
+
+  async function handleCancelAudit() {
+    if (!security.activeSessionId || cancelling) return;
+    setCancelling(true);
+    try {
+      await securityApi.cancelSession(security.activeSessionId);
+      const detail = await securityApi.getSessionDetail(security.activeSessionId);
+      hydrateSecuritySession(detail);
+      showToast(`Cancelled audit session ${security.activeSessionId}.`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to cancel security audit.',
+      );
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   const selected = sessions.find((s) => s.id === selectedSessionId) ?? sessions[0];
   const selectedWorker = selected
@@ -64,7 +109,7 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
     <div className="space-y-5">
       <PageHeader
         title="Sessions"
-        subtitle="Monitor live ShieldOps security audits, Security Graphify paths, and worker telemetry."
+        subtitle="Monitor live AntFlow security audits, Security Graphify paths, and worker telemetry."
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -92,14 +137,14 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
         onClose={() => setAuditModalOpen(false)}
       />
 
-      {/* ShieldOps Live Security Audit Telemetry (U05 & U10) */}
+      {/* AntFlow Live Security Audit Telemetry (U05 & U10) */}
       {hasSecurityTelemetry && (
         <section className="space-y-4 rounded-2xl border border-[#2a3b59] bg-[#0d1729] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1d2d48] pb-3">
             <div className="flex items-center gap-2.5">
               <Activity className="h-4 w-4 text-[#5a8dee]" />
               <h2 className="text-sm font-semibold text-[#edf3ff]">
-                Live ShieldOps Audit
+                Live AntFlow Audit
                 {security.activeSessionId && (
                   <span className="ml-2 font-mono text-xs text-[#8c9eb6]">
                     {security.activeSessionId}
@@ -109,6 +154,19 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              {(security.sessionStatus === 'queued' ||
+                security.sessionStatus === 'running') &&
+                security.activeSessionId && (
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => void handleCancelAudit()}
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <XCircle className="h-3 w-3" />
+                    {cancelling ? 'Cancelling…' : 'Cancel Audit'}
+                  </button>
+                )}
               {security.sessionStatus === 'queued' && (
                 <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-amber-200">
                   Queued for Sandbox (Slot #{security.queuePosition ?? 1})
@@ -174,6 +232,23 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
                 </div>
               )}
 
+              {security.codeGraph.diffBlastRadiusFiles &&
+                security.codeGraph.diffBlastRadiusFiles.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[#7e94b5]">
+                      Diff Blast Radius:
+                    </span>
+                    {security.codeGraph.diffBlastRadiusFiles.map((file) => (
+                      <span
+                        key={file}
+                        className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] text-amber-200"
+                      >
+                        {file}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
               <div className="space-y-2">
                 {security.codeGraph.attackPaths.map((path, idx) => (
                   <div
@@ -221,7 +296,7 @@ export function SessionsPage({ onOpenNewSession }: SessionsPageProps) {
                 Threat Hypotheses ({security.threatModel?.hypotheses.length ?? 0})
               </div>
               <ul className="space-y-1.5 text-[11px] text-[#9ab0cf]">
-                {security.threatModel?.hypotheses.slice(0, 4).map((h) => (
+                {security.threatModel?.hypotheses.map((h) => (
                   <li key={h.id} className="truncate">
                     <span className="font-mono text-amber-300">[{h.severity}]</span>{' '}
                     {h.title}
