@@ -94,4 +94,21 @@ describe('createHttpClient', () => {
     const result = await client.post<void>('/auth/sign-out');
     expect(result).toBeUndefined();
   });
+
+  it('returns plain text body for non-JSON text/markdown and text/plain responses', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('# TT-77 Report\n\nAll clear.', {
+        status: 200,
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    );
+
+    const client = createHttpClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const markdown = await client.get<string>('/security/sessions/s1/report/tt77?format=markdown');
+    expect(markdown).toBe('# TT-77 Report\n\nAll clear.');
+  });
 });

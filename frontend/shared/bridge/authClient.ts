@@ -13,7 +13,7 @@ import { ApiError, createHttpClient } from '@/shared/api/httpClient';
 
 const BROWSER_TOKEN_KEY = 'antflow-auth-token-v1';
 
-function getStoredBrowserToken(): string | null {
+export function getStoredBrowserToken(): string | null {
   try {
     return localStorage.getItem(BROWSER_TOKEN_KEY);
   } catch {

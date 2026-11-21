@@ -28,5 +28,33 @@ export const API_ENDPOINTS = {
       `/workers/${encodeURIComponent(workerId)}/grants`,
     revokeGrant: (workerId: string, grantId: string) =>
       `/workers/${encodeURIComponent(workerId)}/grants/${encodeURIComponent(grantId)}/revoke`,
+    templates: '/workers/templates',
+  },
+  security: {
+    health: '/security/health',
+    targets: '/security/targets',
+    canvas: '/security/canvas',
+    validateCanvas: '/security/canvas/validate',
+    resetCanvas: '/security/canvas/reset',
+    audits: '/security/audits',
+    sessionDetail: (sessionId: string) =>
+      `/security/sessions/${encodeURIComponent(sessionId)}`,
+    sessionEvents: (sessionId: string, cursor = 0) =>
+      `/security/sessions/${encodeURIComponent(sessionId)}/events?cursor=${Math.max(0, Math.floor(cursor))}`,
+    cancelSession: (sessionId: string) =>
+      `/security/sessions/${encodeURIComponent(sessionId)}/cancel`,
+    approvalDecision: (approvalId: string) =>
+      `/security/approvals/${encodeURIComponent(approvalId)}/decision`,
+    tt77Report: (
+      sessionId: string,
+      format: 'markdown' | 'json' | 'patch' = 'markdown',
+      findingId?: string,
+    ) => {
+      const params = new URLSearchParams({ format });
+      if (findingId) {
+        params.set('findingId', findingId);
+      }
+      return `/security/sessions/${encodeURIComponent(sessionId)}/report/tt77?${params.toString()}`;
+    },
   },
 } as const;
