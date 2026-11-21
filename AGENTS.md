@@ -95,7 +95,8 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 
 1. **Vercel AI SDK v7 (`ai@^7.0.179`) Exact API:**
    - Tool definitions use `tool({ description, inputSchema, execute })` — property name is **`inputSchema`**, NOT `parameters`.
-   - Use `stepCountIs(N)` to cap multi-step loops and `createOpenAI`, `createGoogleGenerativeAI`, `createAnthropic`, `createOpenAICompatible` (`fast` for Recon/Gatekeeper/Advisory, `strong` for Red-Team/Patcher, `fallback` for anti-refusal/outage recovery).
+   - Use `stepCountIs(N)` to cap multi-step loops.
+   - LLM provider is AWS Bedrock only (`@ai-sdk/amazon-bedrock`, installed in `F08`), with two tiers: `fast` (Recon/Gatekeeper/Advisory) and `strong` (Red-Team/Patcher). No fallback tier.
 2. **Strictly 7 Thin IAM-Gated Tools (ACI):**
    - `query_code_graph`, `list_repo_tree`, `search_code` (`rg --json` via argv, never shell interpolation), `read_file_slice`, `run_in_sandbox`, `apply_worktree_patch`, `submit_approval_gate`.
 3. **CRITICAL IAM Repository Pitfall (`capabilityGrantRepository.ts`):**
@@ -113,7 +114,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
    - `dagCompiler.ts` + `dagExecutor.ts` compile `canvas_graphs` over `AuditBlackboard` with 5 guardrails: *(a)* Kahn acyclic (`422`), *(b)* max `10` executable nodes / `1` `trigger` / `3` parallel branches / `12` steps per node / `180s` timeout, *(c)* `active` same-`orgId` worker check, *(d)* mandatory `Dual Execution Oracle` + `human_approval_gate` before any `GitHub Draft PR Publisher`, *(e)* immutable `workflow_snapshot`. Condition nodes use deterministic whitelist predicates only (never `eval()`).
 7. **1 Confirmed Finding = 1 Isolated Worktree = 1 ApprovalRequest = 1 Real Draft PR:**
    - Each `CONFIRMED_EXPLOITABLE` finding `V_i` gets worktree branch `antflow/fix-<sessionShort>-<findingId>`, its own Oracle loop (`maxRetries = 3`), and its own `ApprovalRequest` (`actionFingerprint = SHA256("github_draft_pr:" + sessionId + ":" + findingId + ":" + diffSha256)`, idempotency `pr:${sessionId}:${findingId}:${diffSha256}`).
-   - Approving recomputes `diffSha256`, pushes that branch via backend-only `GITHUB_SANDBOX_TOKEN`, and opens an independent **real `draft: true` PR** (failures/rejections on `V_2` never block `V_1`). Read-only repos export `.patch` + TT-77 report truthfully; missing token shows `not_connected`.
+   - Approving recomputes `diffSha256`, pushes that branch via backend-only `ANTFLOW_GITHUB_SANDBOX_TOKEN`, and opens an independent **real `draft: true` PR** (failures/rejections on `V_2` never block `V_1`). Read-only repos export `.patch` + TT-77 report truthfully; missing token shows `not_connected`.
 8. **Phased Dual Execution Oracle:**
    - **Phase 1 (PoC MVP):** Backend re-runs Red-Team PoC on `HEAD` (`RED`) vs patched worktree (`GREEN`) + full `testCommand` (`PASS`) + diff guard forbidding modifications to pre-existing target test files.
    - **Phase 2 (Post-PoC Differentiator):** Anti-Reward-Hacking Oracle (2-phase `BASELINE` + `EXPLOIT`, metamorphic PoC mutations, AST patch-cheating checks, strict Verifier/Patcher isolation).
@@ -174,8 +175,9 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
   - `docs/momo_shieldops_spec.md` (`v4.2`) finalized: Registered Product Targets (`antflow.target.json`), Native `Security Graphify` (`code-graph/`, 7th tool `query_code_graph`), 1 Finding = 1 Worktree = 1 Approval = 1 Real Draft PR, Phased Dual Oracle (Phase 1 PoC / Phase 2 Anti-Reward-Hacking).
   - Granular parallel plan synced in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` & `U01`–`U10`).
   - Slice 1 foundation packages & IAM baseline committed (`ai@^7.0.179`, `@ai-sdk/*`, `listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
+  - **`F01` done:** `backend/src/core/config/env.ts` (`parseBackendEnv()` + `security` config: `ANTFLOW_{FAST,STRONG}_{PROVIDER,MODEL}` with provider `bedrock` only, `ANTFLOW_AWS_*` bearer-token OR IAM pair, `ANTFLOW_SANDBOX_*`, `ANTFLOW_MAX_CONCURRENT_SANDBOXES` 1–2, `ANTFLOW_GITHUB_SANDBOX_*`), `backend/.env.example`, `env.test.ts` (10 tests). Bedrock SDK package (`@ai-sdk/amazon-bedrock`) is NOT installed yet — add in `F08`.
 - **Environment Constraints Observed:** Local machine has `docker` CLI without a running Docker daemon (`unix:///var/run/docker.sock` absent); `rg`, `git`, `node` (`v26`), `python3`, `sqlite3` are installed.
-- **Next Immediate Action:** Begin implementing **Track A `F01` → `F05`** (`env.ts`, `types.ts`, `secretRedactor.ts`, `pathContainment.ts`, `code-graph/` Security Graphify) while teammate works on **Track B `U01`–`U10`**.
+- **Next Immediate Action:** Continue **Track A `F02` → `F05`** (`types.ts`, `secretRedactor.ts`, `pathContainment.ts`, `code-graph/` Security Graphify) while teammate works on **Track B `U01`–`U10`**.
 
 ---
 

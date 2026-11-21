@@ -12,6 +12,21 @@ const optionalTrimmedString = z
     return trimmed && trimmed.length > 0 ? trimmed : undefined;
   });
 
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const MODEL_PROVIDERS = ['bedrock'] as const;
+
+const optionalProvider = z.preprocess(emptyToUndefined, z.enum(MODEL_PROVIDERS).optional());
+
+const optionalBooleanFlag = z.preprocess(
+  emptyToUndefined,
+  z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+);
+
 const backendEnvSchema = z.object({
   ANTFLOW_HOST: z.string().trim().min(1, 'ANTFLOW_HOST is required'),
   ANTFLOW_PORT: z.coerce
@@ -35,7 +50,72 @@ const backendEnvSchema = z.object({
   OAUTH_FPT_DEFAULT_ORG_NAME: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_ID: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_SECRET: optionalTrimmedString,
+  ANTFLOW_FAST_PROVIDER: optionalProvider,
+  ANTFLOW_FAST_MODEL: optionalTrimmedString,
+  ANTFLOW_STRONG_PROVIDER: optionalProvider,
+  ANTFLOW_STRONG_MODEL: optionalTrimmedString,
+  ANTFLOW_AWS_REGION: optionalTrimmedString,
+  ANTFLOW_AWS_BEARER_TOKEN: optionalTrimmedString,
+  ANTFLOW_AWS_ACCESS_KEY_ID: optionalTrimmedString,
+  ANTFLOW_AWS_SECRET_ACCESS_KEY: optionalTrimmedString,
+  ANTFLOW_AWS_SESSION_TOKEN: optionalTrimmedString,
+  ANTFLOW_SANDBOX_IMAGE: optionalTrimmedString,
+  ANTFLOW_MAX_CONCURRENT_SANDBOXES: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(2).optional(),
+  ),
+  ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK: optionalBooleanFlag,
+  ANTFLOW_GITHUB_SANDBOX_TOKEN: optionalTrimmedString,
+  ANTFLOW_GITHUB_SANDBOX_REPO: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be in owner/repo format')
+      .optional(),
+  ),
+  ANTFLOW_GITHUB_SANDBOX_BASE_BRANCH: optionalTrimmedString,
+}).superRefine((value, ctx) => {
+  if (Boolean(value.ANTFLOW_AWS_ACCESS_KEY_ID) !== Boolean(value.ANTFLOW_AWS_SECRET_ACCESS_KEY)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ANTFLOW_AWS_ACCESS_KEY_ID'],
+      message:
+        'ANTFLOW_AWS_ACCESS_KEY_ID and ANTFLOW_AWS_SECRET_ACCESS_KEY must be set together',
+    });
+  }
 });
+
+export interface ModelTierConfig {
+  provider: (typeof MODEL_PROVIDERS)[number];
+  model: string;
+}
+
+export interface SecurityEngineConfig {
+  models: {
+    fast?: ModelTierConfig;
+    strong?: ModelTierConfig;
+  };
+  aws: {
+    region?: string;
+    bearerToken?: string;
+    credentials?: {
+      accessKeyId: string;
+      secretAccessKey: string;
+      sessionToken?: string;
+    };
+  };
+  sandbox: {
+    image: string;
+    maxConcurrent: number;
+    allowLocalFallback: boolean;
+  };
+  github: {
+    token?: string;
+    repo?: string;
+    baseBranch: string;
+  };
+}
 
 export interface OAuthBackendConfig {
   publicUrl: string;
@@ -64,6 +144,11 @@ export interface BackendEnv {
   dbPath: string;
   sessionTtlMs: number;
   oauth: OAuthBackendConfig;
+  security: SecurityEngineConfig;
+}
+
+function buildTier(provider?: ModelTierConfig['provider'], model?: string): ModelTierConfig | undefined {
+  return provider && model ? { provider, model } : undefined;
 }
 
 function expandHomePath(rawPath: string): string {
@@ -93,7 +178,11 @@ export function loadBackendEnv(envFilePath?: string): BackendEnv {
     }
   }
 
-  const parsed = backendEnvSchema.parse(process.env);
+  return parseBackendEnv(process.env);
+}
+
+export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
+  const parsed = backendEnvSchema.parse(source);
   const publicUrl =
     parsed.ANTFLOW_PUBLIC_URL?.replace(/\/+$/, '') ??
     `http://${parsed.ANTFLOW_HOST}:${parsed.ANTFLOW_PORT}`;
@@ -139,6 +228,34 @@ export function loadBackendEnv(envFilePath?: string): BackendEnv {
               clientSecret: parsed.OAUTH_GITHUB_CLIENT_SECRET,
             }
           : undefined,
+    },
+    security: {
+      models: {
+        fast: buildTier(parsed.ANTFLOW_FAST_PROVIDER, parsed.ANTFLOW_FAST_MODEL),
+        strong: buildTier(parsed.ANTFLOW_STRONG_PROVIDER, parsed.ANTFLOW_STRONG_MODEL),
+      },
+      aws: {
+        region: parsed.ANTFLOW_AWS_REGION,
+        bearerToken: parsed.ANTFLOW_AWS_BEARER_TOKEN,
+        credentials:
+          parsed.ANTFLOW_AWS_ACCESS_KEY_ID && parsed.ANTFLOW_AWS_SECRET_ACCESS_KEY
+            ? {
+                accessKeyId: parsed.ANTFLOW_AWS_ACCESS_KEY_ID,
+                secretAccessKey: parsed.ANTFLOW_AWS_SECRET_ACCESS_KEY,
+                sessionToken: parsed.ANTFLOW_AWS_SESSION_TOKEN,
+              }
+            : undefined,
+      },
+      sandbox: {
+        image: parsed.ANTFLOW_SANDBOX_IMAGE ?? 'antflow-sandbox:latest',
+        maxConcurrent: parsed.ANTFLOW_MAX_CONCURRENT_SANDBOXES ?? 2,
+        allowLocalFallback: parsed.ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK,
+      },
+      github: {
+        token: parsed.ANTFLOW_GITHUB_SANDBOX_TOKEN,
+        repo: parsed.ANTFLOW_GITHUB_SANDBOX_REPO,
+        baseBranch: parsed.ANTFLOW_GITHUB_SANDBOX_BASE_BRANCH ?? 'main',
+      },
     },
   };
 }
