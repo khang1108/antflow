@@ -173,6 +173,41 @@ const DEFAULT_DEV_COMPANION_CAPABILITIES: ConnectorCapabilityDescriptor[] = [
     maxDelegableEffect: 'require_approval',
     resourceScopeExample: 'ci:azure_pipelines:api-build',
   },
+  {
+    domain: 'sandbox',
+    connectorId: 'ephemeral_docker',
+    connectorLabel: 'Isolated Security Sandbox',
+    actionScope: 'sandbox:exec:run',
+    label: 'Execute in Ephemeral Sandbox',
+    description:
+      'Run dynamic PoCs, verification harnesses, and tests inside an isolated network-disabled sandbox.',
+    defaultEffect: 'allow',
+    maxDelegableEffect: 'allow',
+    resourceScopeExample: 'sandbox:session:sec_demo',
+  },
+  {
+    domain: 'governance',
+    connectorId: 'approval_gate',
+    connectorLabel: 'Security Release Gate',
+    actionScope: 'governance:approval:request',
+    label: 'Submit Approval Gate Package',
+    description: 'Submit verified diffs, PoCs, and compliance artifacts for human decision.',
+    defaultEffect: 'allow',
+    maxDelegableEffect: 'allow',
+    resourceScopeExample: 'governance:session:sec_demo',
+  },
+  {
+    domain: 'governance',
+    connectorId: 'approval_gate',
+    connectorLabel: 'Security Release Gate',
+    actionScope: 'governance:patch:apply',
+    label: 'Apply Patch to Release Target',
+    description:
+      'Promote or merge a verified patch outside the session worktree. Always requires human approval.',
+    defaultEffect: 'require_approval',
+    maxDelegableEffect: 'require_approval',
+    resourceScopeExample: 'governance:session:sec_demo',
+  },
 ];
 
 export function createDefaultConnectorCatalog(): ConnectorCatalogPort {
@@ -200,6 +235,7 @@ const APPROVAL_CEILING_ACTIONS = new Set([
   'pm:issue:comment',
   'pm:issue:transition',
   'ci:pipeline:trigger',
+  'governance:patch:apply',
 ]);
 
 export function normalizeActionScope(rawAction: string): string {

@@ -37,6 +37,15 @@ export interface CapabilityGrantRepository {
     workerId: string,
     nowIso: string,
   ): Promise<CapabilityGrantRecord[]>;
+  /**
+   * Returns all non-revoked, non-expired grants INCLUDING explicit 'deny' entries so
+   * evaluateWorkerGrantDecision() can enforce hard_deny > explicit deny > require_approval > allow.
+   */
+  listEffectiveByWorker(
+    orgId: string,
+    workerId: string,
+    nowIso: string,
+  ): Promise<CapabilityGrantRecord[]>;
   getById(orgId: string, grantId: string): Promise<CapabilityGrantRecord | null>;
   createMany(
     ctx: RequestContext,
@@ -107,6 +116,25 @@ export function createCapabilityGrantRepository(
           (row) =>
             row.effect !== 'deny' && (!row.expiresAt || row.expiresAt > nowIso),
         );
+    },
+
+    async listEffectiveByWorker(orgId, workerId, nowIso) {
+      const rows = await client.db
+        .select()
+        .from(workerCapabilityGrants)
+        .where(
+          and(
+            eq(workerCapabilityGrants.orgId, orgId),
+            eq(workerCapabilityGrants.workerId, workerId),
+            isNull(workerCapabilityGrants.revokedAt),
+          ),
+        )
+        .orderBy(desc(workerCapabilityGrants.createdAt))
+        .all();
+
+      return rows
+        .map(mapGrantRow)
+        .filter((row) => !row.expiresAt || row.expiresAt > nowIso);
     },
 
     async getById(orgId, grantId) {
