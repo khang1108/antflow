@@ -1,4 +1,4 @@
-name: Deploy Frontend to Azure VM
+name: Deploy AntFlow to Azure VM
 
 on:
   push:
@@ -6,15 +6,16 @@ on:
       - main
     paths:
       - "frontend/**"
+      - "backend/**"
       - "configs/**"
-      - ".github/workflows/deploy-frontend.yml"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-frontend-azure-vm
+  group: deploy-antflow-azure-vm
   cancel-in-progress: false
 
 env:
@@ -27,7 +28,7 @@ env:
   PORT: "4173"
 
 jobs:
-  validate-and-build:
+  validate-frontend:
     name: Typecheck, Test & Build Frontend
     runs-on: ubuntu-latest
     defaults:
@@ -67,9 +68,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  validate-backend:
+    name: Typecheck & Test Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run backend unit tests
+        run: npm test
+
   deploy-azure-vm:
-    name: Deploy to Azure VM via Azure CLI
-    needs: validate-and-build
+    name: Deploy Frontend, Backend & SQLite DB to Azure VM
+    needs: [validate-frontend, validate-backend]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
 
@@ -96,7 +124,7 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Deploy Frontend to Azure VM
+      - name: Deploy AntFlow Stack to Azure VM
         uses: azure/cli@v2
         env:
           ANTFLOW_DOMAIN: ${{ vars.ANTFLOW_DOMAIN || '_' }}
@@ -118,15 +146,22 @@ jobs:
             GH_READ_TOKEN="$4"
             APP_DIR="/opt/antflow"
             WEB_ROOT="/var/www/antflow"
+            DB_DIR="/var/lib/antflow"
+            DB_PATH="${DB_DIR}/antflow.db"
+            ENV_DIR="/etc/antflow"
+            ENV_FILE="${ENV_DIR}/backend.env"
+            SERVICE_FILE="/etc/systemd/system/antflow-backend.service"
 
             export DEBIAN_FRONTEND=noninteractive
 
             if ! command -v nginx >/dev/null 2>&1 \
               || ! command -v git >/dev/null 2>&1 \
               || ! command -v curl >/dev/null 2>&1 \
+              || ! command -v sqlite3 >/dev/null 2>&1 \
+              || ! command -v python3 >/dev/null 2>&1 \
               || ! dpkg -s ca-certificates >/dev/null 2>&1; then
               apt-get update -y
-              apt-get install -y nginx git curl ca-certificates
+              apt-get install -y nginx git curl sqlite3 python3 ca-certificates
             fi
 
             NODE_MAJOR=0
@@ -166,6 +201,7 @@ jobs:
             unset GIT_AUTH_B64
             git checkout --force "$TARGET_SHA"
 
+            # 1. Build and atomically swap Frontend static bundle
             cd "$APP_DIR/frontend"
             ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefer-offline --no-audit
             VITE_API_BASE_URL="/api/v1" \
@@ -187,6 +223,79 @@ jobs:
             mv "$STAGE_DIR" "$WEB_ROOT/dist"
             rm -rf "$WEB_ROOT/dist.prev"
 
+            # 2. Install Backend dependencies, prepare SQLite DB directory & systemd service
+            cd "$APP_DIR/backend"
+            npm ci --prefer-offline --no-audit
+
+            mkdir -p "$DB_DIR" "$ENV_DIR"
+            chown -R www-data:www-data "$DB_DIR"
+            chmod 750 "$DB_DIR"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              if [ "$SERVER_NAME" != "_" ]; then
+                PUBLIC_ORIGIN="https://${SERVER_NAME}"
+              else
+                PUBLIC_ORIGIN="http://127.0.0.1"
+              fi
+              cat <<ENVEOF > "$ENV_FILE"
+            ANTFLOW_HOST=127.0.0.1
+            ANTFLOW_PORT=4310
+            ANTFLOW_DB_PATH=${DB_PATH}
+            ANTFLOW_SESSION_TTL_MS=604800000
+            ANTFLOW_PUBLIC_URL=${PUBLIC_ORIGIN}
+            ANTFLOW_WEB_APP_URL=${PUBLIC_ORIGIN}
+            ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK=false
+            ENVEOF
+              chown root:www-data "$ENV_FILE"
+              chmod 640 "$ENV_FILE"
+            fi
+
+            cat <<'UNITEOF' > "$SERVICE_FILE"
+            [Unit]
+            Description=AntFlow Backend API & SQLite Control Plane
+            After=network.target
+
+            [Service]
+            Type=simple
+            User=www-data
+            Group=www-data
+            WorkingDirectory=/opt/antflow/backend
+            EnvironmentFile=/etc/antflow/backend.env
+            ExecStart=/opt/antflow/backend/node_modules/.bin/tsx src/server.ts
+            Restart=always
+            RestartSec=3
+
+            [Install]
+            WantedBy=multi-user.target
+            UNITEOF
+
+            systemctl daemon-reload
+            systemctl enable antflow-backend
+            systemctl restart antflow-backend
+
+            READY=0
+            i=1
+            while [ "$i" -le 20 ]; do
+              if curl -fsS http://127.0.0.1:4310/health >/dev/null 2>&1; then
+                READY=1
+                break
+              fi
+              sleep 1
+              i=$((i + 1))
+            done
+
+            if [ "$READY" -ne 1 ]; then
+              journalctl -u antflow-backend -n 40 --no-pager >&2 || true
+              echo "Backend failed health check on 127.0.0.1:4310." >&2
+              exit 1
+            fi
+
+            if [ ! -f "$DB_PATH" ]; then
+              echo "SQLite database file not found at ${DB_PATH}." >&2
+              exit 1
+            fi
+
+            # 3. Configure and restart Nginx reverse proxy
             NGINX_CONF="/etc/nginx/sites-available/antflow.conf"
             if [ ! -f "$NGINX_CONF" ] || ! grep -q "managed by Certbot" "$NGINX_CONF"; then
               sed "s/__SERVER_NAME__/${SERVER_NAME}/g" "$APP_DIR/configs/nginx/antflow.nginx.conf" > "$NGINX_CONF"
@@ -198,7 +307,8 @@ jobs:
             systemctl enable nginx
             systemctl restart nginx
             curl -fsS http://127.0.0.1/ >/dev/null
-            echo "Deployed commit ${TARGET_SHA} to ${WEB_ROOT}/dist successfully."
+            curl -fsS http://127.0.0.1/health >/dev/null
+            echo "Deployed commit ${TARGET_SHA} (frontend, backend, sqlite) successfully."
             REMOTE_SCRIPT
 
             RESULT_JSON=$(az vm run-command invoke \
@@ -226,10 +336,12 @@ jobs:
               --output tsv)
 
             {
-              echo "### AntFlow Frontend Deployed to Azure VM"
+              echo "### AntFlow Deployed to Azure VM"
               echo "- **Resource Group:** \`${AZURE_RESOURCE_GROUP}\`"
               echo "- **VM Name:** \`${AZURE_VM_NAME}\`"
               echo "- **Public IP:** \`${PUBLIC_IP}\`"
               echo "- **Direct URL:** http://${PUBLIC_IP}"
+              echo "- **Backend Health:** http://${PUBLIC_IP}/health"
+              echo "- **SQLite DB:** \`/var/lib/antflow/antflow.db\`"
               echo "- **Commit:** \`${TARGET_SHA}\`"
             } >> "$GITHUB_STEP_SUMMARY"
