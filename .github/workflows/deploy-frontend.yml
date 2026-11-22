@@ -100,26 +100,42 @@ jobs:
             set -euo pipefail
 
             cat <<'REMOTE_SCRIPT' > /tmp/deploy-remote.sh
-            set -euo pipefail
+            #!/bin/sh
+            set -eu
 
-            REPO_URL="$1"
-            TARGET_SHA="$2"
-            SERVER_NAME="$3"
+            export HOME="${HOME:-/root}"
+            REPO_URL="${1:-__DEFAULT_REPO_URL__}"
+            TARGET_SHA="${2:-__DEFAULT_TARGET_SHA__}"
+            SERVER_NAME="${3:-__DEFAULT_SERVER_NAME__}"
             APP_DIR="/opt/antflow"
             WEB_ROOT="/var/www/antflow"
 
             export DEBIAN_FRONTEND=noninteractive
 
-            if ! command -v nginx >/dev/null 2>&1; then
+            if ! command -v nginx >/dev/null 2>&1 \
+              || ! command -v git >/dev/null 2>&1 \
+              || ! command -v curl >/dev/null 2>&1 \
+              || ! dpkg -s ca-certificates >/dev/null 2>&1; then
               apt-get update -y
               apt-get install -y nginx git curl ca-certificates
             fi
 
-            if ! command -v node >/dev/null 2>&1;
-            then
-              curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+            NODE_MAJOR=0
+            if command -v node >/dev/null 2>&1; then
+              NODE_MAJOR=$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\).*/\1/p' || echo 0)
+            fi
+            case "${NODE_MAJOR:-0}" in
+              ''|*[!0-9]*) NODE_MAJOR=0 ;;
+            esac
+            if [ "$NODE_MAJOR" -lt 22 ]; then
+              curl -fsSL https://deb.nodesource.com/setup_24.x -o /tmp/nodesource_setup.sh
+              bash /tmp/nodesource_setup.sh
+              rm -f /tmp/nodesource_setup.sh
               apt-get install -y nodejs
             fi
+
+            git config --global --get-all safe.directory 2>/dev/null | grep -Fxq "$APP_DIR" \
+              || git config --global --add safe.directory "$APP_DIR" || true
 
             if [ ! -d "$APP_DIR/.git" ]; then
               mkdir -p "$(dirname "$APP_DIR")"
@@ -165,6 +181,12 @@ jobs:
             curl -fsS http://127.0.0.1/ >/dev/null
             echo "Deployed commit ${TARGET_SHA} to ${WEB_ROOT}/dist successfully."
             REMOTE_SCRIPT
+
+            sed -i \
+              -e "s|__DEFAULT_REPO_URL__|${REPO_URL}|g" \
+              -e "s|__DEFAULT_TARGET_SHA__|${TARGET_SHA}|g" \
+              -e "s|__DEFAULT_SERVER_NAME__|${ANTFLOW_DOMAIN}|g" \
+              /tmp/deploy-remote.sh
 
             RESULT_JSON=$(az vm run-command invoke \
               --resource-group "$AZURE_RESOURCE_GROUP" \
