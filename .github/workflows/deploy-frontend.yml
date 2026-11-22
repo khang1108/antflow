@@ -196,7 +196,7 @@ jobs:
 
             nginx -t
             systemctl enable nginx
-            systemctl reload nginx
+            systemctl restart nginx
             curl -fsS http://127.0.0.1/ >/dev/null
             echo "Deployed commit ${TARGET_SHA} to ${WEB_ROOT}/dist successfully."
             REMOTE_SCRIPT
