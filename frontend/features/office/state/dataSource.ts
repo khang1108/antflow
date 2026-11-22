@@ -51,6 +51,8 @@ export function buildOfficeWorkersFromRoster(
   const result: OfficeWorker[] = [];
 
   for (const worker of workers) {
+    // A retired core worker is replaced by a re-seeded one; it must not claim the desk.
+    if (worker.lifecycle === 'retired') continue;
     const slug = SLUG_BY_ROLE_TITLE[worker.role];
     if (!slug) continue;
     const deskId = DESK_BY_SLUG[slug];

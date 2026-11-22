@@ -28,6 +28,7 @@ import {
 import type { LlmProviderService } from '../integrations/llm/llmProvider.service';
 import type { WorkerModelSelectionInput } from '../integrations/llm/llmProvider.schemas';
 import {
+  CORE_WORKER_PROFILES,
   decodeRuntimeBindingRef,
   encodeRuntimeBindingRef,
   type WorkerModelSelection,
@@ -43,6 +44,10 @@ import {
   assertLifecyclePreconditions,
   assertWorkerLifecycleTransition,
 } from './workers.stateMachine';
+
+const CORE_ROLE_TITLES: ReadonlySet<string> = new Set(
+  CORE_WORKER_PROFILES.map((profile) => profile.roleTitle),
+);
 
 export interface WorkerDetailResult {
   worker: WorkerRecord;
@@ -293,6 +298,18 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
       const existing = await requireWorkerInOrg(ctx.orgId, workerId);
       if (existing.lifecycleState === 'retired') {
         throw new ConflictError(`Retired worker ${workerId} cannot be edited`);
+      }
+
+      // Core workers are identified by roleTitle; retitling one (or renaming another worker into a
+      // core title) would let the pipeline reseed a duplicate with default grants, bypassing
+      // suspension and any extra denies.
+      if (input.roleTitle !== undefined && input.roleTitle !== existing.roleTitle) {
+        if (CORE_ROLE_TITLES.has(existing.roleTitle)) {
+          throw new ConflictError(`Core worker role title '${existing.roleTitle}' cannot be changed`);
+        }
+        if (CORE_ROLE_TITLES.has(input.roleTitle)) {
+          throw new ConflictError(`Role title '${input.roleTitle}' is reserved for a core response team worker`);
+        }
       }
 
       if (input.accountableHumanId) {

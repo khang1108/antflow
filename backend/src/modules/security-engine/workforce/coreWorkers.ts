@@ -172,15 +172,54 @@ export const RESPONSE_TEAM_SLUGS: readonly CoreWorkerSlug[] = CORE_WORKER_PROFIL
   (profile) => profile.slug,
 );
 
-/** Seeds the whole response team for an org. Idempotent (see ensureCoreWorker). */
+export interface ResponseTeamProvisioning {
+  team: WorkerRecord[];
+  /** Roles that could not be seeded (e.g. suspended, or an over-privileged lookalike worker). */
+  failures: { slug: CoreWorkerSlug; error: unknown }[];
+}
+
+/**
+ * Seeds the whole response team for an org. Idempotent (see ensureCoreWorker). Each role is
+ * seeded independently: a ConflictError on one slug (suspended core worker, custom worker with a
+ * core title and extra grants) is collected in `failures` and never stops the remaining roles.
+ * A suspended core worker stays suspended; it is never reseeded.
+ */
 export async function provisionResponseTeam(
   workers: WorkerService,
   ctx: RequestContext,
   accountableHumanId: string,
   scopes: CoreWorkerScopes,
-): Promise<WorkerRecord[]> {
-  const team = await ensureCoreWorkers(workers, ctx, accountableHumanId, scopes, RESPONSE_TEAM_SLUGS);
-  return [...team.values()];
+): Promise<ResponseTeamProvisioning> {
+  const team: WorkerRecord[] = [];
+  const failures: ResponseTeamProvisioning['failures'] = [];
+  for (const slug of RESPONSE_TEAM_SLUGS) {
+    try {
+      team.push(await ensureCoreWorker(workers, ctx, slug, accountableHumanId, scopes));
+    } catch (error) {
+      failures.push({ slug, error });
+    }
+  }
+  return { team, failures };
+}
+
+/**
+ * Self-healing entry point for orgs that missed the on-create hook (pre-P1.5 databases, transient
+ * hook errors). Cheap path: when every core roleTitle already has an active or suspended worker,
+ * nothing is touched. Otherwise the missing roles are seeded via provisionResponseTeam.
+ */
+export async function ensureResponseTeam(
+  workers: WorkerService,
+  ctx: RequestContext,
+  accountableHumanId: string,
+  scopes: CoreWorkerScopes,
+): Promise<ResponseTeamProvisioning | null> {
+  const present = new Set(
+    (await workers.listWorkers(ctx))
+      .filter((worker) => worker.lifecycleState === 'active' || worker.lifecycleState === 'suspended')
+      .map((worker) => worker.roleTitle),
+  );
+  if (CORE_WORKER_PROFILES.every((profile) => present.has(profile.roleTitle))) return null;
+  return provisionResponseTeam(workers, ctx, accountableHumanId, scopes);
 }
 
 /** Ensures every v5.0 core role exists and is active. */

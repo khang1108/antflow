@@ -159,6 +159,7 @@ export interface AppContainer {
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
+  worktreesRoot: string;
   jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
   close: () => Promise<void>;
 }
@@ -287,12 +288,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
   const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
   provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
-    await provisionResponseTeam(
+    const { failures } = await provisionResponseTeam(
       workerService,
       { orgId, actorId: ownerPrincipalId, correlationId },
       ownerPrincipalId,
       { workspaceRoot: worktreesRoot },
     );
+    if (failures.length > 0) {
+      // GET /workers self-heals the remainder; surface which roles failed (no secrets involved).
+      throw new Error(`Response team provisioning incomplete for roles: ${failures.map((f) => f.slug).join(', ')}`);
+    }
   };
   const policyRepo = createPoliciesRepository(dbClient);
   const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
@@ -397,6 +402,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
     guards,
     fixturesRoot,
+    worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
     close: async () => {
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop()]);

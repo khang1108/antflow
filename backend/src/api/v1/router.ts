@@ -27,6 +27,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     prefix: '/workers',
     workerService: services.workers,
     authenticate: guards.authenticate,
+    worktreesRoot: container.worktreesRoot,
   });
 
   await app.register(integrationsRoutes, {

@@ -511,4 +511,63 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     const audits = JSON.stringify(await container.repositories.audits.listByOrg(org.id));
     expect(audits).not.toContain('bedrock-catalog-secret');
   });
+
+  it('locks core role titles: a core worker cannot be retitled and nothing can be renamed to a core title', async () => {
+    const container = setupContainer();
+    const { principal, org } = await seedOrgUser(container, {
+      orgName: 'Org Lock',
+      email: 'lock@lock.dev',
+      displayName: 'Lock Owner',
+    });
+    const ctx = { orgId: org.id, actorId: principal.id, correlationId: 'corr-lock' };
+
+    const team = await container.services.workers.listWorkers(ctx);
+    const core = team[0]!;
+
+    await expect(
+      container.services.workers.updateWorkerProfile(ctx, core.id, {
+        expectedVersion: core.version,
+        roleTitle: 'Renamed Role',
+      }),
+    ).rejects.toThrow(ConflictError);
+
+    // Other profile fields still update, and re-sending the unchanged title is harmless.
+    const updated = await container.services.workers.updateWorkerProfile(ctx, core.id, {
+      expectedVersion: core.version,
+      summary: 'Edited summary',
+      roleTitle: core.roleTitle,
+    });
+    expect(updated.summary).toBe('Edited summary');
+    expect(updated.roleTitle).toBe(core.roleTitle);
+
+    // A custom worker cannot be renamed into a core role title.
+    const custom = await container.services.workers.createWorker(ctx, {
+      displayName: 'Custom',
+      roleTitle: 'Custom Role',
+      department: 'Engineering',
+      summary: 'Custom worker',
+      accentColor: 'purple',
+      initialJd: {
+        mission: 'Do custom things.',
+        responsibilities: ['Custom'],
+        permittedOutcomes: ['Custom'],
+        capabilities: ['Custom'],
+        escalationPolicy: 'Escalate to owner.',
+        kpis: ['Custom'],
+        policyRefs: [],
+      },
+      initialGrants: [],
+    });
+    await expect(
+      container.services.workers.updateWorkerProfile(ctx, custom.worker.id, {
+        expectedVersion: custom.worker.version,
+        roleTitle: core.roleTitle,
+      }),
+    ).rejects.toThrow(ConflictError);
+    const renamed = await container.services.workers.updateWorkerProfile(ctx, custom.worker.id, {
+      expectedVersion: custom.worker.version,
+      roleTitle: 'Another Custom Role',
+    });
+    expect(renamed.roleTitle).toBe('Another Custom Role');
+  });
 });

@@ -175,8 +175,11 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     if (!deps.onOrganizationCreated) return;
     try {
       await deps.onOrganizationCreated({ orgId, ownerPrincipalId, correlationId });
-    } catch {
-      // Swallowed on purpose: core workers are also seeded lazily by the incident pipeline.
+    } catch (error) {
+      // Not rethrown: sign-in must succeed; GET /workers self-heals the missing roles.
+      console.error(
+        `[auth] response team provisioning failed for org ${orgId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
     }
   }
 
