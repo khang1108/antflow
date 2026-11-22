@@ -1,0 +1,21 @@
+{
+  "targetId": "minibank-mobile",
+  "displayName": "MiniBank Mobile — Digital Banking API",
+  "repoRef": "https://github.com/antflow-demo/minibank-mobile.git",
+  "baseBranch": "main",
+  "runtime": {
+    "language": "node_ts",
+    "startCommand": "npm run start",
+    "healthUrl": "http://127.0.0.1:4102/health",
+    "testCommand": "npm test",
+    "envFile": ".env.sandbox"
+  },
+  "defaultSkillPacks": ["owasp-deep", "fintech-superapp-tt77"],
+  "dependencyManifests": [
+    {
+      "ecosystem": "npm",
+      "lockfilePath": "package-lock.json"
+    }
+  ],
+  "offlinePackageCache": "vendor"
+}
