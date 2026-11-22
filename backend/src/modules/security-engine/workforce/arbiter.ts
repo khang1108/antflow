@@ -10,9 +10,11 @@ import {
   frozenImpactOracleSchema,
   impactCheckSpecSchema,
   variantRequestSchema,
+  variantScenarioSchema,
   type FrozenImpactOracle,
   type ImpactCheckSpec,
   type VariantRequest,
+  type VariantScenario,
 } from '../contracts/incident';
 import type { SecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
@@ -64,6 +66,23 @@ export function reviewImpactCheck(rawSpec: unknown): ImpactCheckReview {
     }
   }
   return { ok: true, spec: parsed.data };
+}
+
+export type VariantScenarioReview =
+  | { ok: true; scenario: VariantScenario }
+  | { ok: false; reason: string };
+
+/** Read-only review of one Red scenario: schema plus the same path rules as impact probes. Pure — no I/O. */
+export function reviewVariantScenario(rawScenario: unknown): VariantScenarioReview {
+  const parsed = variantScenarioSchema.safeParse(rawScenario);
+  if (!parsed.success) {
+    return { ok: false, reason: parsed.error.issues.map((i) => i.message).join('; ') };
+  }
+  for (const request of parsed.data.requests) {
+    const problem = pathProblem(request.path);
+    if (problem) return { ok: false, reason: problem };
+  }
+  return { ok: true, scenario: parsed.data };
 }
 
 function stableStringify(value: unknown): string {

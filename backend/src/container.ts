@@ -30,6 +30,8 @@ import {
   type GitHubIntegrationService,
 } from './modules/integrations/github/githubIntegration.service';
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
+import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
+import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
 import {
   createIntelService,
@@ -97,6 +99,8 @@ export interface ContainerOptions {
   outboxWriter?: NotificationOutboxWriter;
   fixturesRoot?: string;
   models?: ModelRegistry;
+  /** Needed (with `models`) for the exploit step; without it the pipeline ends after reachability. */
+  sandbox?: SandboxExecutor;
   pipelineSteps?: readonly IncidentPipelineStep[];
 }
 
@@ -267,6 +271,20 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         models: options.models,
       }),
       createReachabilityStep({ fixturesRoot }),
+      ...(options.models && options.sandbox
+        ? [
+            createExploitStep({
+              workers: workerService,
+              capabilityGrantRepository: capabilityGrants,
+              auditRepository: audits,
+              clock,
+              models: options.models,
+              sandbox: options.sandbox,
+              fixturesRoot,
+              worktreesRoot: join(dirname(fixturesRoot), '.antflow-worktrees'),
+            }),
+          ]
+        : []),
     ],
   });
   const intelService = createIntelService({

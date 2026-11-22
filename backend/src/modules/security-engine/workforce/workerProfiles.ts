@@ -4,11 +4,19 @@ import type { CreateWorkerInput, JobDescriptionInput } from '../../workers/worke
 import { LLM_PROVIDER_TYPES, type LlmProviderType, type ModelTierName } from '../llm/modelRegistry';
 import { loadSkillPacks, type SkillPackId } from '../skills/index';
 
-export type CoreWorkerSlug =
+/** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
+export type DagWorkerSlug =
   | 'recon-threat-modeler'
   | 'red-team-verifier'
   | 'patch-engineer'
   | 'security-gatekeeper';
+
+export type CoreWorkerSlug =
+  | DagWorkerSlug
+  | 'threat-intel-analyst'
+  | 'containment-officer'
+  | 'triage-hunt-analyst'
+  | 'arbiter';
 
 export interface CoreWorkerCapabilityTemplate {
   effect: GrantEffect;
@@ -35,9 +43,13 @@ export interface CoreWorkerProfile {
 }
 
 /**
- * The 4 Built-in Core Workers (docs/momo_shieldops_spec.md §3.1.1) — a fixed
- * pipeline run in this order on every audit: Recon -> Red-Team Verifier ->
- * Patch Engineer -> Security Gatekeeper.
+ * The Built-in Core Workers. The first four are the v4.2 audit pipeline
+ * (docs/momo_shieldops_spec.md §3.1.1): Recon -> Red-Team Verifier -> Patch
+ * Engineer -> Security Gatekeeper. The last four complete the v5.0 six-role
+ * response team (§4.1): Threat Intel Analyst, Containment Officer, Triage &
+ * Hunt Analyst and Arbiter. `red-team-verifier` / `patch-engineer` keep their
+ * slugs (stored worker identity) but are presented as Red Team Operator /
+ * Blue Team Engineer.
  */
 export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
   {
@@ -76,25 +88,28 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
   },
   {
     slug: 'red-team-verifier',
-    displayName: 'Autonomous Red-Team Verifier',
-    roleTitle: 'Autonomous Red-Team Verifier',
+    displayName: 'Red Team Operator',
+    roleTitle: 'Red Team Operator',
     department: 'Security',
     accentColor: 'pink',
     summary:
       'Boots the full target application in a --network=none Docker sandbox and runs real HTTP/concurrency PoCs against each hypothesis, confirming exploits and dismissing decoys as DISPROVED_FALSE_POSITIVE.',
     modelTier: 'strong',
-    skillPacks: ['owasp-deep', 'anti-scam-patterns'],
+    skillPacks: ['owasp-deep', 'anti-scam-patterns', 'prototype-pollution'],
     jd: {
       mission:
-        'Prove or disprove each ThreatModelArtifact hypothesis by running a real PoC against the fully booted target application inside the ephemeral sandbox — a hypothesis is only CONFIRMED_EXPLOITABLE once a concrete RED-state PoC run demonstrates it.',
+        'Prove or disprove each hypothesis (or advisory reachability path) by running a real exploit against the fully booted target application inside the ephemeral sandbox, and submit a read-only impact check that is false on the clean app and true after the exploit — a finding is only CONFIRMED_EXPLOITABLE once the Arbiter sees that flip.',
       responsibilities: [
         'Use run_in_sandbox in full_boot mode to start the target with its .env.sandbox and exercise each hypothesis.',
         'Write minimal, reproducible PoC scripts; never reuse or modify the target repository\'s own test files.',
         'Classify every hypothesis as CONFIRMED_EXPLOITABLE, DISPROVED_FALSE_POSITIVE, or UNSUPPORTED_RUNTIME.',
-        'Capture exact stdout/stderr/exitCode evidence for every confirmed finding so the Patch Engineer can reproduce it.',
+        'Capture exact stdout/stderr/exitCode evidence for every confirmed finding so the Blue Team Engineer can reproduce it.',
+        'On the first confirmation call submit_variants with round 0: the exploit requests plus one GET-only impact check. That check is frozen by the Arbiter; it can never be changed afterwards.',
+        'In later rounds call submit_variants with new delivery variants only — never a new impact check.',
       ],
       permittedOutcomes: [
         'Emit a VerificationArtifact per hypothesis with its final classification and PoC evidence.',
+        'Submit a variant batch for the Arbiter to score against the frozen impact check.',
       ],
       capabilities: ['workspace:files:read', 'sandbox:exec:run'],
       escalationPolicy:
@@ -114,8 +129,8 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
   },
   {
     slug: 'patch-engineer',
-    displayName: 'Root-Cause Patch Engineer',
-    roleTitle: 'Root-Cause Patch Engineer',
+    displayName: 'Blue Team Engineer',
+    roleTitle: 'Blue Team Engineer',
     department: 'Security',
     accentColor: 'teal',
     summary:
@@ -188,6 +203,140 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       { effect: 'allow', actionScope: 'sandbox:exec:run' },
       { effect: 'allow', actionScope: 'governance:approval:request' },
       { effect: 'require_approval', actionScope: 'governance:patch:apply' },
+    ],
+  },
+  {
+    slug: 'threat-intel-analyst',
+    displayName: 'Threat Intel Analyst',
+    roleTitle: 'Threat Intel Analyst',
+    department: 'Security',
+    accentColor: 'blue',
+    summary:
+      'Normalizes a stored security advisory into a verified AdvisoryDigest (package, ranges, vulnerable symbols, class, severity). Read-only on stored advisories — no network, sandbox, worktree or SCM access.',
+    modelTier: 'fast',
+    skillPacks: ['owasp-deep'],
+    jd: {
+      mission:
+        'Turn one stored advisory into a precise AdvisoryDigest. Deterministic fields come from the advisory itself; propose vulnerable symbols and the vulnerability class only from what the advisory text supports.',
+      responsibilities: [
+        'Read the stored advisory through the control plane; never fetch anything from the network.',
+        'Propose vulnerable symbols and a vulnerability class; the control plane verifies symbols against the installed package.',
+        'Write a one-paragraph summary that states only what the advisory says.',
+      ],
+      permittedOutcomes: ['Emit an AdvisoryDigest for the advisory.'],
+      capabilities: ['intel:advisory:read'],
+      escalationPolicy:
+        'Escalate to the accountable human if the advisory is ambiguous about the affected package or ranges — do not guess.',
+      kpis: ['Share of proposed symbols that the static verifier confirms in the installed package.'],
+      policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    },
+    capabilities: [
+      { effect: 'allow', actionScope: 'intel:advisory:read' },
+      { effect: 'deny', actionScope: 'sandbox:exec:run' },
+      { effect: 'deny', actionScope: 'workspace:worktree:write' },
+    ],
+  },
+  {
+    slug: 'containment-officer',
+    displayName: 'Containment Officer',
+    roleTitle: 'Containment Officer',
+    department: 'Security',
+    accentColor: 'teal',
+    summary:
+      'Chooses a temporary mitigation from the human-signed playbook. It can only propose; the control plane checks the playbook before anything is applied.',
+    modelTier: 'fast',
+    skillPacks: ['fintech-superapp-tt77'],
+    jd: {
+      mission:
+        'Pick the narrowest playbook entry that contains a confirmed exploitable finding while a patch is prepared, and propose it with a route scope and a short TTL.',
+      responsibilities: [
+        'Choose only from playbook entries the control plane exposes; never invent one.',
+        'Scope every proposal to the affected routes and the shortest workable TTL.',
+        'State what business function the mitigation will degrade.',
+      ],
+      permittedOutcomes: ['Emit a ContainmentProposal for the incident.'],
+      capabilities: ['containment:action:propose'],
+      escalationPolicy:
+        'Escalate to the accountable human if no playbook entry fits — never propose an out-of-playbook action.',
+      kpis: ['Proposals accepted by the playbook check on the first attempt.'],
+      policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    },
+    capabilities: [
+      { effect: 'allow', actionScope: 'containment:action:propose' },
+      { effect: 'deny', actionScope: 'containment:action:apply' },
+      { effect: 'deny', actionScope: 'sandbox:exec:run' },
+      { effect: 'deny', actionScope: 'workspace:worktree:write' },
+      { effect: 'deny', actionScope: 'governance:patch:apply' },
+    ],
+  },
+  {
+    slug: 'triage-hunt-analyst',
+    displayName: 'Triage & Hunt Analyst',
+    roleTitle: 'Triage & Hunt Analyst',
+    department: 'Security',
+    accentColor: 'pink',
+    summary:
+      'Classifies anomaly clusters from PII-redacted traffic, matches them against known findings and CVEs, and reads hunt results. Read-only on telemetry.',
+    modelTier: 'fast',
+    skillPacks: ['anti-scam-patterns'],
+    jd: {
+      mission:
+        'Decide whether a cluster of anomalous requests is a known exploit, a new suspicious pattern, or noise — using only redacted telemetry.',
+      responsibilities: [
+        'Query redacted traffic events for the affected route or rule.',
+        'Match clusters against existing findings and advisories before calling anything new.',
+        'Report hunt results with first-seen and last-seen times.',
+      ],
+      permittedOutcomes: ['Emit a TriageVerdict for the anomaly cluster.'],
+      capabilities: ['monitoring:traffic:read'],
+      escalationPolicy:
+        'Escalate to the accountable human when a cluster looks like active exploitation of an unpatched finding.',
+      kpis: ['Share of verdicts later confirmed by the Red Team Operator.'],
+      policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    },
+    capabilities: [
+      { effect: 'allow', actionScope: 'monitoring:traffic:read' },
+      { effect: 'deny', actionScope: 'sandbox:exec:run' },
+      { effect: 'deny', actionScope: 'workspace:worktree:write' },
+    ],
+  },
+  {
+    slug: 'arbiter',
+    displayName: 'Arbiter',
+    roleTitle: 'Arbiter',
+    department: 'Security',
+    accentColor: 'purple',
+    summary:
+      'Deterministic judge of the Red/Blue loop: runs the Phase 1 oracle, scores variants against the frozen impact check, runs Final Verify and requests approval. A fast model is used only to summarize text. Holds no SCM access.',
+    modelTier: 'fast',
+    skillPacks: ['fintech-superapp-tt77'],
+    jd: {
+      mission:
+        'Score every Red variant and every Blue patch with the one impact check frozen at first confirmation, then run Final Verify on held-out variants. The definition of "won" and "safe" is never changed by anyone, including you.',
+      responsibilities: [
+        'Evaluate variants through the sandbox scenario runner using only the frozen impact check.',
+        'Run Final Verify on the held-out variant set and the target test suite.',
+        'Submit the Final Verify result with submit_approval_gate; the control plane decides to publish or to create an ApprovalRequest.',
+        'Use the fast model only to summarize results as text; never to decide a verdict.',
+      ],
+      permittedOutcomes: [
+        'Emit an EngagementVerdict for the round.',
+        'Submit an ApprovalGateArtifact carrying Final Verify evidence.',
+      ],
+      capabilities: ['sandbox:exec:run', 'governance:approval:request'],
+      escalationPolicy:
+        'Escalate to the accountable human when the 3-round budget ends without a Final Verify pass.',
+      kpis: [
+        'Zero verdicts scored with an impact check other than the frozen one.',
+        'Zero Unapproved Mutations (no PR publish without policy or prior human approval).',
+      ],
+      policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    },
+    capabilities: [
+      { effect: 'allow', actionScope: 'sandbox:exec:run' },
+      { effect: 'allow', actionScope: 'governance:approval:request' },
+      { effect: 'deny', actionScope: 'workspace:worktree:write' },
+      { effect: 'deny', actionScope: 'governance:patch:apply' },
     ],
   },
 ];

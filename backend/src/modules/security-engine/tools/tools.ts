@@ -16,6 +16,12 @@ import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretReda
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { querySecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
 import { approvalGateArtifactSchema, type ApprovalGateArtifact } from '../contracts/types';
+import { impactCheckSpecSchema, variantScenarioSchema } from '../contracts/incident';
+import {
+  hashImpactCheck,
+  reviewImpactCheck,
+  reviewVariantScenario,
+} from '../workforce/arbiter';
 
 export interface SecurityToolsContext {
   orgId: string;
@@ -63,7 +69,9 @@ function gateParams(context: SecurityToolsContext, actionScope: string, targetId
       ? `sandbox:session:${context.sessionId}`
       : domain === 'governance'
         ? `governance:session:${context.sessionId}`
-        : `workspace:${context.workspaceRoot}`;
+        : domain === 'monitoring' || domain === 'containment'
+          ? `${domain}:target:${targetId}`
+          : `workspace:${context.workspaceRoot}`;
   return { actionScope, resourceScope, targetType: domain ?? 'unknown', targetId };
 }
 
@@ -277,11 +285,20 @@ const codeGraphQueryModeSchema = z.enum([
   'god_nodes',
   'blast_radius',
   'search_symbol',
+  'dependency_reachability',
 ]);
 
+const dependencyReachabilityFilterSchema = z.object({
+  package: z.string().trim().min(1).max(200),
+  symbols: z.array(z.string().trim().min(1).max(200)).max(50),
+  symbolsVerified: z.boolean(),
+});
+
+// One flat object (not a discriminated union): some providers require the tool input
+// schema to be a plain `type: object` at the top level.
 const queryCodeGraphInputSchema = z.object({
   query: codeGraphQueryModeSchema,
-  filter: z.string().trim().min(1).max(200).optional(),
+  filter: z.union([z.string().trim().min(1).max(200), dependencyReachabilityFilterSchema]).optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -310,16 +327,75 @@ const applyWorktreePatchInputSchema = z.object({
   unifiedDiff: z.string().min(1),
 });
 
+const submitVariantsInputSchema = z
+  .object({
+    findingId: z.string().trim().min(1).max(64),
+    /** 0 = the first exploit (carries the impact check to be frozen); 1-3 = Red/Blue rounds. */
+    round: z.number().int().min(0).max(3),
+    variants: z.array(variantScenarioSchema).min(1).max(8),
+    impactCheck: impactCheckSpecSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.round === 0) {
+      if (!value.impactCheck) {
+        ctx.addIssue({ code: 'custom', path: ['impactCheck'], message: 'round 0 requires an impactCheck' });
+      }
+      if (value.variants.length !== 1) {
+        ctx.addIssue({ code: 'custom', path: ['variants'], message: 'round 0 takes exactly one exploit' });
+      }
+    } else if (value.impactCheck) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['impactCheck'],
+        message: 'the impact check is frozen at round 0 and cannot be supplied again',
+      });
+    }
+  });
+
+const queryTrafficInputSchema = z.object({
+  incidentId: z.string().trim().min(1).max(120).optional(),
+  route: z.string().trim().min(1).max(300).optional(),
+  ruleId: z.string().trim().min(1).max(120).optional(),
+  timeRange: z.object({
+    from: z.string().datetime({ offset: true }),
+    to: z.string().datetime({ offset: true }),
+  }),
+  limit: z.number().int().min(1).max(200).optional(),
+});
+
+const proposeContainmentInputSchema = z.object({
+  incidentId: z.string().trim().min(1).max(120),
+  playbookEntryId: z.string().trim().min(1).max(120),
+  routeScope: z.array(z.string().trim().min(1).max(300)).min(1).max(20),
+  ttlMinutes: z.number().int().min(1).max(1440),
+});
+
+const NOT_AVAILABLE_IN_PHASE = 'not_available_in_phase' as const;
+
 export function createSecurityTools(context: SecurityToolsContext) {
   return {
     query_code_graph: tool({
       description:
-        'Query the pre-built security code graph for this target (attack paths, middleware chains, shared-state contention, god nodes, blast radius, or symbol search).',
+        'Query the pre-built security code graph for this target (attack paths, middleware chains, shared-state contention, god nodes, blast radius, symbol search, or dependency_reachability — entrypoint paths that reach a call of a vulnerable package; pass filter as {package, symbols, symbolsVerified}).',
       inputSchema: queryCodeGraphInputSchema,
       execute: async (input) =>
-        runGated(context, gateParams(context, 'workspace:files:read', input.query), () =>
-          querySecurityCodeGraph(context.codeGraph, input),
-        ),
+        runGated(context, gateParams(context, 'workspace:files:read', input.query), () => {
+          const mode = input.query;
+          if (mode === 'dependency_reachability') {
+            if (typeof input.filter !== 'object') {
+              throw new ValidationError('dependency_reachability needs filter {package, symbols, symbolsVerified}');
+            }
+            return querySecurityCodeGraph(context.codeGraph, {
+              query: mode,
+              filter: input.filter,
+              limit: input.limit,
+            });
+          }
+          if (typeof input.filter === 'object') {
+            throw new ValidationError(`Query '${mode}' takes a string filter`);
+          }
+          return querySecurityCodeGraph(context.codeGraph, { query: mode, filter: input.filter, limit: input.limit });
+        }),
     }),
 
     list_repo_tree: tool({
@@ -411,9 +487,75 @@ export function createSecurityTools(context: SecurityToolsContext) {
         }),
     }),
 
+    submit_variants: tool({
+      description:
+        'Submit exploit scenarios for a finding as HTTP request sequences against the sandboxed app. A request body is a JSON value or a raw string; send payloads containing keys such as __proto__ as a raw JSON string, because tool-call JSON with those keys is rejected. Round 0 is the first exploit and must carry exactly one GET-only impactCheck, which is frozen and can never be changed; rounds 1-3 carry new variants only. The Arbiter scores them later — you do not see held-out results.',
+      inputSchema: submitVariantsInputSchema,
+      execute: async (input) =>
+        runGated(context, gateParams(context, 'sandbox:exec:run', input.findingId), () => {
+          if (!context.findingWorktrees.has(input.findingId)) {
+            throw new NotFoundError(`No worktree registered for finding '${input.findingId}'`);
+          }
+          const accepted: string[] = [];
+          const rejected: Array<{ id: string; reason: string }> = [];
+
+          let batchRejection: string | null = null;
+          let impactCheckSha256: string | undefined;
+          if (input.round === 0) {
+            const review = reviewImpactCheck(input.impactCheck);
+            if (review.ok) impactCheckSha256 = hashImpactCheck(review.spec);
+            else batchRejection = `impact check rejected: ${review.reason}`;
+          }
+
+          const seen = new Set<string>();
+          for (const variant of input.variants) {
+            if (batchRejection) {
+              rejected.push({ id: variant.id, reason: batchRejection });
+              continue;
+            }
+            if (seen.has(variant.id)) {
+              rejected.push({ id: variant.id, reason: 'duplicate variant id in batch' });
+              continue;
+            }
+            seen.add(variant.id);
+            const review = reviewVariantScenario(variant);
+            if (review.ok) accepted.push(variant.id);
+            else rejected.push({ id: variant.id, reason: review.reason });
+          }
+          return {
+            batchId: randomUUID(),
+            findingId: input.findingId,
+            round: input.round,
+            accepted,
+            rejected,
+            ...(impactCheckSha256 ? { impactCheckSha256 } : {}),
+          };
+        }),
+    }),
+
+    query_traffic: tool({
+      description:
+        'Read PII-redacted runtime traffic events. Not available in this phase: runtime monitoring ships later.',
+      inputSchema: queryTrafficInputSchema,
+      execute: async (input) =>
+        runGated(context, gateParams(context, 'monitoring:traffic:read', input.incidentId ?? 'any'), () => ({
+          status: NOT_AVAILABLE_IN_PHASE,
+        })),
+    }),
+
+    propose_containment: tool({
+      description:
+        'Propose a playbook containment action for an incident (the control plane decides whether to apply it). Not available in this phase: containment ships later.',
+      inputSchema: proposeContainmentInputSchema,
+      execute: async (input) =>
+        runGated(context, gateParams(context, 'containment:action:propose', input.incidentId), () => ({
+          status: NOT_AVAILABLE_IN_PHASE,
+        })),
+    }),
+
     submit_approval_gate: tool({
       description:
-        'Submit a fully-assembled approval gate artifact (Dual Oracle evidence + TT77 compliance summary) for human review. Never pushes, merges, or opens a PR itself.',
+        'Submit the Arbiter\'s approval gate artifact carrying Final Verify evidence for one finding; the control plane then publishes under policy or creates an ApprovalRequest. Never pushes, merges, opens a PR or approves anything itself.',
       inputSchema: approvalGateArtifactSchema,
       execute: async (input) =>
         runGated(context, gateParams(context, 'governance:approval:request', input.approvalRequestId), async () => {

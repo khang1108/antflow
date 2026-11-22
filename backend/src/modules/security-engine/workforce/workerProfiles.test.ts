@@ -16,10 +16,21 @@ function requireCoreProfile(slug: (typeof CORE_WORKER_PROFILES)[number]['slug'])
 }
 
 describe('workerProfiles', () => {
-  it('defines exactly 4 Built-in Core Workers with unique slugs', () => {
-    expect(CORE_WORKER_PROFILES).toHaveLength(4);
+  it('defines the 8 Built-in Core Workers (4 v4.2 pipeline roles + 4 v5.0 roles) with unique slugs', () => {
+    expect(CORE_WORKER_PROFILES).toHaveLength(8);
     const slugs = new Set(CORE_WORKER_PROFILES.map((profile) => profile.slug));
-    expect(slugs.size).toBe(4);
+    expect(slugs.size).toBe(8);
+    const roleTitles = new Set(CORE_WORKER_PROFILES.map((profile) => profile.roleTitle));
+    expect(roleTitles.size).toBe(8);
+  });
+
+  it('keeps Red Team Operator unable to write worktrees or apply patches', () => {
+    const red = requireCoreProfile('red-team-verifier');
+    expect(red.displayName).toBe('Red Team Operator');
+    const byAction = new Map(red.capabilities.map((c) => [c.actionScope, c.effect]));
+    expect(byAction.get('workspace:worktree:write')).toBe('deny');
+    expect(byAction.get('governance:patch:apply')).toBe('deny');
+    expect(red.jd.capabilities).not.toContain('workspace:worktree:write');
   });
 
   it('only grants Core Workers skill packs that actually exist', () => {

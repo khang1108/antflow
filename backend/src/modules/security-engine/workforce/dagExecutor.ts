@@ -38,6 +38,7 @@ import {
   encodeRuntimeBindingRef,
   type CoreWorkerProfile,
   type CoreWorkerSlug,
+  type DagWorkerSlug,
 } from './workerProfiles';
 
 export type FindingStatus =
@@ -94,7 +95,7 @@ export interface DagExecutorOptions {
   onEvent?: DagEventHandler;
   signal?: AbortSignal;
   /** DB workerId bound to each of the 4 Built-in Core Workers for this org. */
-  workerIds: Record<CoreWorkerSlug, string>;
+  workerIds: Record<DagWorkerSlug, string>;
   modelRegistry: ModelRegistry;
   capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;

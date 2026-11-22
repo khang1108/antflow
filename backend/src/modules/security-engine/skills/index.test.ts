@@ -3,8 +3,13 @@ import { NotFoundError } from '../../../core/errors';
 import { isSkillPackId, loadSkillPack, loadSkillPacks, SKILL_PACK_IDS } from './index';
 
 describe('skills registry', () => {
-  it('lists exactly the 3 pluggable skill packs from the spec', () => {
-    expect(SKILL_PACK_IDS).toEqual(['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns']);
+  it('lists exactly the pluggable skill packs (3 from v4.2 + prototype-pollution for v5.0)', () => {
+    expect(SKILL_PACK_IDS).toEqual([
+      'owasp-deep',
+      'fintech-superapp-tt77',
+      'anti-scam-patterns',
+      'prototype-pollution',
+    ]);
   });
 
   it('loads each skill pack as non-empty markdown', () => {

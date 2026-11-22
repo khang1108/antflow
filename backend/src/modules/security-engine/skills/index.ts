@@ -3,7 +3,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NotFoundError } from '../../../core/errors';
 
-export const SKILL_PACK_IDS = ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'] as const;
+export const SKILL_PACK_IDS = [
+  'owasp-deep',
+  'fintech-superapp-tt77',
+  'anti-scam-patterns',
+  'prototype-pollution',
+] as const;
 export type SkillPackId = (typeof SKILL_PACK_IDS)[number];
 
 const SKILLS_DIR = dirname(fileURLToPath(import.meta.url));
