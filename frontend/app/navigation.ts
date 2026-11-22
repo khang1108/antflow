@@ -22,7 +22,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'watchdog', label: 'Signal Sources', icon: Radar },
   { id: 'policies', label: 'Policies', icon: FileCheck2 },
   { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'workforce', label: 'Digital Workers', icon: Users },
+  { id: 'response-team', label: 'Response Team', icon: Users },
   { id: 'office', label: '3D Office', icon: Building2 },
 ];
 
@@ -32,7 +32,7 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   incidents: 'Incidents',
   'incident-command': 'Incident Command',
   watchdog: 'Signal Sources',
-  workforce: 'Digital Workers',
+  'response-team': 'Response Team',
   profile: 'Worker Profile',
   approvals: 'Approvals',
   policies: 'Remediation Policies',

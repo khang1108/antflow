@@ -17,6 +17,7 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { WorkerGovernancePanel } from './WorkerGovernancePanel';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
 import { describeModelSelection } from '@/features/workforce/workerModelSelection';
 
@@ -74,6 +75,15 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
     };
   }, [worker.id]);
 
+  const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
+
+  const handleGovernanceChanged = async (message: string) => {
+    const refreshed = await workersApi.getWorkerDetail(worker.id);
+    setBackendDetail(refreshed);
+    await syncBackendWorkers();
+    showToast(message);
+  };
+
   const jd = jobDescriptions.find(
     (j) => j.workerId === worker.id && j.version === worker.activeJobDescriptionVersion,
   );
@@ -121,11 +131,11 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setRoute('workforce')}
+              onClick={() => setRoute('response-team')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#2b3b55] bg-[#121e34] px-3 py-2 text-xs font-medium text-[#d4e0f2] transition-colors hover:border-[#41577a] hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Workforce
+              Back to Response Team
             </button>
           </div>
         }
@@ -196,17 +206,11 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             <h3 className="mb-4 text-[15px] font-semibold text-[#edf3ff]">
               Performance contract
             </h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <div className="rounded-[10px] border border-[#26344c] bg-[#152239] p-3.5">
                 <span className="block text-[10px] text-[#8898b3]">Success rate</span>
                 <strong className="mt-1 block text-xl text-[#edf3ff]">
                   {worker.demoMetrics.successRate}%
-                </strong>
-              </div>
-              <div className="rounded-[10px] border border-[#26344c] bg-[#152239] p-3.5">
-                <span className="block text-[10px] text-[#8898b3]">Assignments</span>
-                <strong className="mt-1 block text-xl text-[#edf3ff]">
-                  {worker.demoMetrics.assignmentCount}
                 </strong>
               </div>
             </div>
@@ -296,7 +300,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
 
             {backendMissing && (
               <p className="mt-2 text-[11px] text-[#8898b3]">
-                Local preview worker — create it via the backend to pick a model.
+                Local preview worker — not backed by the server, so the model cannot be changed.
               </p>
             )}
 
@@ -333,6 +337,10 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             )}
           </section>
 
+          {backendDetail && (
+            <WorkerGovernancePanel detail={backendDetail} onChanged={handleGovernanceChanged} />
+          )}
+
           <section className="rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5 text-xs leading-relaxed text-[#aabbd0]">
             <h3 className="mb-3 text-[15px] font-semibold text-[#edf3ff]">Governance</h3>
             <p className="mb-2.5">
@@ -345,7 +353,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             </p>
             <p>
               <strong className="text-[#e3ebf8]">Audit:</strong> Every action carries worker ID,
-              assignment ID, actor, policy decision and evidence reference.
+              session ID, actor, policy decision and evidence reference.
             </p>
           </section>
         </div>

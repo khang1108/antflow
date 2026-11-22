@@ -78,7 +78,7 @@ export function App() {
           {route === 'incidents' && <IncidentsListPage />}
           {route === 'watchdog' && <AdvisoryImportPage />}
           {route === 'incident-command' && <IncidentCommandPage />}
-          {route === 'workforce' && <WorkforcePage />}
+          {route === 'response-team' && <WorkforcePage />}
           {route === 'profile' && <WorkerProfilePage />}
           {route === 'approvals' && <ApprovalsPage />}
           {route === 'policies' && <RemediationPoliciesPage />}

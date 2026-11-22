@@ -33,9 +33,9 @@ export function WorkerCard({ worker, onViewProfile }: WorkerCardProps) {
           </strong>
         </div>
         <div>
-          <span>Assignments</span>
-          <strong className="mt-1 block text-[15px] text-[#dce5f5]">
-            {worker.demoMetrics.assignmentCount}
+          <span>Status</span>
+          <strong className="mt-1 block text-[15px] text-[#dce5f5] capitalize">
+            {worker.lifecycle}
           </strong>
         </div>
         <div>

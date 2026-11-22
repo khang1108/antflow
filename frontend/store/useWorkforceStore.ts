@@ -43,7 +43,7 @@ export type AppRoute =
   | 'incidents'
   | 'incident-command'
   | 'watchdog'
-  | 'workforce'
+  | 'response-team'
   | 'profile'
   | 'approvals'
   | 'policies'
@@ -411,7 +411,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
           avatarUrl: local?.avatarUrl,
           initials: bw.displayName.slice(0, 2).toUpperCase(),
           summary: bw.summary || local?.summary || bw.roleTitle,
-          demoMetrics: local?.demoMetrics ?? { successRate: 0, assignmentCount: 0 },
+          demoMetrics: local?.demoMetrics ?? { successRate: 0 },
           createdAt: bw.createdAt,
           updatedAt: bw.updatedAt,
         };

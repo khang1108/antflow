@@ -32,6 +32,15 @@ export function parseRuntimeBindingModel(
 export const grantEffectSchema = z.enum(['allow', 'require_approval', 'deny']);
 export type GrantEffect = z.infer<typeof grantEffectSchema>;
 
+export type WorkerLifecycleStateDto = 'draft' | 'qualifying' | 'active' | 'suspended' | 'retired';
+
+export const restrictiveGrantInputSchema = z.object({
+  effect: z.enum(['deny', 'require_approval']),
+  actionScope: z.string().trim().min(3).max(120),
+  resourceScope: z.string().trim().min(3).max(260),
+});
+export type RestrictiveGrantInput = z.infer<typeof restrictiveGrantInputSchema>;
+
 export const workerAccentColorSchema = z.enum(['purple', 'teal', 'blue', 'pink']);
 export type WorkerAccentColorDto = z.infer<typeof workerAccentColorSchema>;
 
@@ -174,6 +183,38 @@ export function createWorkersApi(http: HttpClient) {
       return http.patch<{ worker: BackendWorkerRecord }>(
         API_ENDPOINTS.workers.updateProfile(workerId),
         validated,
+      );
+    },
+
+    async transitionLifecycle(
+      workerId: string,
+      payload: { expectedVersion: number; nextState: WorkerLifecycleStateDto; reason?: string },
+    ): Promise<{ worker: BackendWorkerRecord }> {
+      return http.post<{ worker: BackendWorkerRecord }>(
+        API_ENDPOINTS.workers.transitionLifecycle(workerId),
+        payload,
+      );
+    },
+
+    /** Governance UI only tightens IAM: new grants are limited to deny / require_approval. */
+    async addRestrictiveGrant(
+      workerId: string,
+      grant: RestrictiveGrantInput,
+    ): Promise<{ grants: BackendCapabilityGrantRecord[] }> {
+      const validated = restrictiveGrantInputSchema.parse(grant);
+      return http.post<{ grants: BackendCapabilityGrantRecord[] }>(
+        API_ENDPOINTS.workers.grantCapabilities(workerId),
+        { grants: [validated] },
+      );
+    },
+
+    async revokeGrant(
+      workerId: string,
+      grantId: string,
+    ): Promise<{ grant: BackendCapabilityGrantRecord }> {
+      return http.post<{ grant: BackendCapabilityGrantRecord }>(
+        API_ENDPOINTS.workers.revokeGrant(workerId, grantId),
+        {},
       );
     },
   };

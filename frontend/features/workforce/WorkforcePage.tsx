@@ -29,8 +29,8 @@ export function WorkforcePage() {
   return (
     <div>
       <PageHeader
-        title="Digital workers"
-        subtitle="Your fixed response team of role-bound, governed digital personnel."
+        title="Response team"
+        subtitle="Your fixed 24/7 security response team. Manage models, IAM restrictions, accountability and suspension."
       />
 
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">

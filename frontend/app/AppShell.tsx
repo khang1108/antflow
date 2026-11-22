@@ -185,9 +185,9 @@ export function AppShell({ children }: AppShellProps) {
           <nav className="grid gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active =
-                route === item.id || (item.id === 'workforce' && route === 'profile');
+                route === item.id || (item.id === 'response-team' && route === 'profile');
               const badge =
-                item.id === 'workforce'
+                item.id === 'response-team'
                   ? workers.length
                   : item.id === 'approvals'
                     ? pendingApprovalsCount
