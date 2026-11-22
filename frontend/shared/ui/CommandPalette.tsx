@@ -89,7 +89,7 @@ export function CommandPalette() {
           {matchedWorkers.length > 0 && (
             <div>
               <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#70819b] uppercase">
-                Digital Workers
+                Response Team
               </div>
               {matchedWorkers.map((w) => (
                 <button

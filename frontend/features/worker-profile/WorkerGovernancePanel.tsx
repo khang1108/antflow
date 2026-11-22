@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { PauseCircle, PlayCircle, ShieldMinus } from 'lucide-react';
 import {
   workersApi,
+  type BackendCapabilityGrantRecord,
   type BackendWorkerDetailResponse,
   type ConnectorCapabilityDescriptorDto,
   type OrgPrincipalDto,
@@ -94,6 +95,12 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
       'Accountable human updated.',
     );
 
+  // Revoking deny / require_approval would loosen IAM, so only allow grants may be revoked here.
+  const revokeAllowGrant = (grant: BackendCapabilityGrantRecord) => {
+    if (grant.effect !== 'allow') return Promise.resolve();
+    return run(() => workersApi.revokeGrant(worker.id, grant.id), 'Grant revoked.');
+  };
+
   const addGrant = (event: FormEvent) => {
     event.preventDefault();
     return run(async () => {
@@ -179,16 +186,20 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
                   <span className="min-w-0 break-all font-mono text-[10px] text-[#c4cafa]">
                     {g.effect} · {g.actionScope} · {g.resourceScope}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void run(() => workersApi.revokeGrant(worker.id, g.id), 'Grant revoked.')
-                    }
-                    disabled={busy}
-                    className={buttonClass}
-                  >
-                    Revoke
-                  </button>
+                  {g.effect === 'allow' ? (
+                    <button
+                      type="button"
+                      onClick={() => void revokeAllowGrant(g)}
+                      disabled={busy}
+                      className={buttonClass}
+                    >
+                      Revoke
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-[#72849f]">
+                      Restriction — cannot be removed here
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
