@@ -6,6 +6,7 @@ import { CreateAssignmentModal } from '@/features/assignments/CreateAssignmentMo
 import { LoginPage } from '@/features/auth/LoginPage';
 import { WorkforceCanvasPage } from '@/features/canvas/WorkforceCanvasPage';
 import { DeliverablesPage } from '@/features/deliverables/DeliverablesPage';
+import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
@@ -88,11 +89,7 @@ export function App() {
           )}
           {route === 'incidents' && <IncidentsListPage />}
           {route === 'watchdog' && <AdvisoryImportPage />}
-          {route === 'incident-command' && (
-            <div className="mx-auto max-w-4xl p-6 text-xs text-slate-300">
-              Incident Command (4-block detail view) will be rendered here in Task F2.
-            </div>
-          )}
+          {route === 'incident-command' && <IncidentCommandPage />}
           {route === 'workforce' && (
             <WorkforcePage onOpenNewWorker={() => setNewWorkerOpen(true)} />
           )}
