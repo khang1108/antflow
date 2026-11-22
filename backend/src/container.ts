@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
 import { createAuthGuard } from './core/http';
 import {
@@ -27,6 +29,16 @@ import {
   createGitHubIntegrationService,
   type GitHubIntegrationService,
 } from './modules/integrations/github/githubIntegration.service';
+import {
+  createIncidentPipeline,
+  type IncidentPipeline,
+  type IncidentPipelineStep,
+} from './jobs/incidentPipeline';
+import { createJobQueue, type JobQueue } from './jobs/jobQueue';
+import {
+  createSecurityTargetsRepository,
+  type SecurityTargetsRepository,
+} from './modules/incidents/securityTargets.repository';
 import {
   createIncidentsRepository,
   type IncidentsRepository,
@@ -72,6 +84,8 @@ export interface ContainerOptions {
   llmFetchImpl?: typeof fetch;
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
+  fixturesRoot?: string;
+  pipelineSteps?: readonly IncidentPipelineStep[];
 }
 
 export interface AppContainer {
@@ -93,6 +107,7 @@ export interface AppContainer {
     githubIntegration: GitHubIntegrationRepository;
     llmProviders: LlmProviderRepository;
     incidents: IncidentsRepository;
+    securityTargets: SecurityTargetsRepository;
   };
   services: {
     auth: AuthService;
@@ -103,6 +118,8 @@ export interface AppContainer {
     incidents: IncidentService;
   };
   guards: ReturnType<typeof createAuthGuard>;
+  fixturesRoot: string;
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline };
   close: () => void;
 }
 
@@ -128,6 +145,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const githubIntegrationRepo = createGitHubIntegrationRepository(dbClient);
   const llmProvidersRepo = createLlmProviderRepository(dbClient);
   const incidentsRepo = createIncidentsRepository(dbClient);
+  const securityTargetsRepo = createSecurityTargetsRepository(dbClient);
 
   const oauthProviders = createOAuthProviderRegistry([
     new OidcProvider({
@@ -216,6 +234,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     outboxWriter: options.outboxWriter,
   });
 
+  const jobQueue = createJobQueue({ concurrency: 2 });
+  const incidentPipeline = createIncidentPipeline({
+    incidents: incidentService,
+    queue: jobQueue,
+    steps: options.pipelineSteps,
+  });
+
   const guards = createAuthGuard(authService);
 
   return {
@@ -237,6 +262,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       githubIntegration: githubIntegrationRepo,
       llmProviders: llmProvidersRepo,
       incidents: incidentsRepo,
+      securityTargets: securityTargetsRepo,
     },
     services: {
       auth: authService,
@@ -247,6 +273,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       incidents: incidentService,
     },
     guards,
+    fixturesRoot:
+      options.fixturesRoot ??
+      join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets'),
+    jobs: { queue: jobQueue, incidentPipeline },
     close: () => {
       dbClient.close();
     },

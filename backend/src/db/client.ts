@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -93,12 +94,14 @@ export function createDatabaseClient(
     { schema },
   );
 
-  let txDepth = 0;
-  const withTransaction = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const depth = txDepth;
-    txDepth += 1;
-    const savepoint = `sp_tx_${depth}`;
+  // Top-level transactions are serialized through a mutex; nested calls made inside the
+  // same async context (tracked via AsyncLocalStorage) become savepoints. This keeps
+  // concurrent requests/jobs from interleaving into one shared SQLite transaction.
+  const txContext = new AsyncLocalStorage<{ depth: number }>();
+  let txQueue: Promise<unknown> = Promise.resolve();
 
+  const runInTransaction = async <T>(fn: () => Promise<T>, depth: number): Promise<T> => {
+    const savepoint = `sp_tx_${depth}`;
     if (depth === 0) {
       sqlite.exec('BEGIN IMMEDIATE');
     } else {
@@ -106,7 +109,7 @@ export function createDatabaseClient(
     }
 
     try {
-      const result = await fn();
+      const result = await txContext.run({ depth: depth + 1 }, fn);
       if (depth === 0) {
         sqlite.exec('COMMIT');
       } else {
@@ -121,9 +124,17 @@ export function createDatabaseClient(
         sqlite.exec(`RELEASE SAVEPOINT ${savepoint}`);
       }
       throw error;
-    } finally {
-      txDepth -= 1;
     }
+  };
+
+  const withTransaction = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const current = txContext.getStore();
+    if (current) {
+      return runInTransaction(fn, current.depth);
+    }
+    const run = txQueue.then(() => runInTransaction(fn, 0));
+    txQueue = run.catch(() => undefined);
+    return run;
   };
 
   return {

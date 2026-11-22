@@ -25,5 +25,6 @@ export const apiRouter: FastifyPluginAsync<ApiRouterOptions> = async (
     prefix: '/api/v1',
     services: container.services,
     guards: container.guards,
+    container,
   });
 };

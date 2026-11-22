@@ -2,18 +2,20 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
 import { integrationsRoutes } from './integrations.routes';
+import { securityRoutes } from './security.routes';
 import { workersRoutes } from './workers.routes';
 
 export interface V1RouterOptions {
   services: AppContainer['services'];
   guards: AppContainer['guards'];
+  container: AppContainer;
 }
 
 export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
   app: FastifyInstance,
   options,
 ) => {
-  const { services, guards } = options;
+  const { services, guards, container } = options;
 
   await app.register(authRoutes, {
     prefix: '/auth',
@@ -33,5 +35,17 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     llmProviderService: services.llmProvider,
     authenticate: guards.authenticate,
     requireRoles: guards.requireRoles,
+  });
+
+  await app.register(securityRoutes, {
+    prefix: '/security',
+    incidents: services.incidents,
+    incidentsRepo: container.repositories.incidents,
+    targetsRepo: container.repositories.securityTargets,
+    orgRepo: container.repositories.organizations,
+    pipeline: container.jobs.incidentPipeline,
+    clock: container.security.clock,
+    fixturesRoot: container.fixturesRoot,
+    authenticate: guards.authenticate,
   });
 };

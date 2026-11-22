@@ -1,0 +1,186 @@
+import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
+import { z } from 'zod';
+import { ConflictError, NotFoundError, ValidationError } from '../../core/errors';
+import type { IncidentPipeline } from '../../jobs/incidentPipeline';
+import { listIncidentsFilterSchema } from '../../modules/incidents/incidents.schemas';
+import type { IncidentService } from '../../modules/incidents/incidents.service';
+import type { IncidentsRepository } from '../../modules/incidents/incidents.repository';
+import type { SecurityTargetsRepository } from '../../modules/incidents/securityTargets.repository';
+import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
+import {
+  assertRepoRefIsNotInternal,
+  loadTargetManifest,
+} from '../../modules/security-engine/targets/targetRegistry';
+import type { OrganizationRepository } from '../../repositories/organizationRepository';
+import type { Clock } from '../../core/security';
+
+export interface SecurityRoutesOptions {
+  incidents: IncidentService;
+  incidentsRepo: IncidentsRepository;
+  targetsRepo: SecurityTargetsRepository;
+  orgRepo: OrganizationRepository;
+  pipeline: IncidentPipeline;
+  clock: Clock;
+  fixturesRoot: string;
+  authenticate: preHandlerHookHandler;
+}
+
+const targetIdParamsSchema = z.object({ id: z.string().trim().min(1).max(120) });
+const incidentIdParamsSchema = z.object({ id: z.string().trim().min(1).max(120) });
+const eventsQuerySchema = z.object({ cursor: z.coerce.number().int().min(0).default(0) });
+const closeBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
+const registerTargetBodySchema = z.object({
+  targetId: z.string().trim().min(1).max(120),
+  ownerPrincipalId: z.string().trim().min(1).max(120),
+  manifest: targetManifestSchema.optional(),
+});
+
+const SSE_POLL_INTERVAL_MS = 1000;
+const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
+
+export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
+  app: FastifyInstance,
+  options,
+) => {
+  const { incidents, incidentsRepo, targetsRepo, orgRepo, pipeline, clock, fixturesRoot } = options;
+
+  app.addHook('preHandler', options.authenticate);
+
+  function toCtx(request: { authContext?: { orgId: string; actorId: string; correlationId: string } }) {
+    const auth = request.authContext!;
+    return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
+  }
+
+  app.get('/targets', async (request) => {
+    const targets = await targetsRepo.listByOrg(toCtx(request).orgId);
+    return { targets };
+  });
+
+  app.get('/targets/:id', async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    const target = await targetsRepo.getByTargetId(toCtx(request).orgId, id);
+    if (!target) throw new NotFoundError(`Target '${id}' not found`);
+    return target;
+  });
+
+  app.post('/targets', async (request, reply) => {
+    const ctx = toCtx(request);
+    const body = registerTargetBodySchema.parse(request.body);
+
+    const principal = await orgRepo.getPrincipalById(ctx.orgId, body.ownerPrincipalId);
+    if (!principal || principal.isActive === false) {
+      throw new ValidationError('ownerPrincipalId must be an active principal of this organization');
+    }
+
+    // Manifest comes from the API body or the on-disk fixture; ownerPrincipalId is never read from a file.
+    const manifest = body.manifest ?? loadTargetManifest({ fixturesRoot, targetId: body.targetId });
+    if (manifest.targetId !== body.targetId) {
+      throw new ValidationError('manifest.targetId must equal targetId');
+    }
+    assertRepoRefIsNotInternal(manifest.repoRef);
+
+    if (await targetsRepo.getByTargetId(ctx.orgId, body.targetId)) {
+      throw new ConflictError(`Target '${body.targetId}' is already registered`);
+    }
+
+    const created = await targetsRepo.create(ctx, {
+      manifest,
+      ownerPrincipalId: body.ownerPrincipalId,
+      nowIso: clock.now().toISOString(),
+    });
+    return reply.status(201).send(created);
+  });
+
+  app.get('/incidents', async (request) => {
+    const filter = listIncidentsFilterSchema.parse(request.query);
+    return { incidents: await incidents.list(toCtx(request), filter) };
+  });
+
+  app.get('/incidents/:id', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return incidents.get(toCtx(request), id);
+  });
+
+  app.get('/incidents/:id/events', async (request, reply) => {
+    const ctx = toCtx(request);
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const lastEventId = request.headers['last-event-id'];
+    const query = eventsQuerySchema.parse({
+      cursor: (request.query as { cursor?: string }).cursor ?? lastEventId ?? 0,
+    });
+    const { incident } = await incidents.get(ctx, id);
+
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+
+    raw.write(': connected\n\n');
+
+    let cursor = query.cursor;
+    let closed = false;
+    let busy = false;
+
+    const flush = async () => {
+      if (closed || busy) return;
+      busy = true;
+      try {
+        const events = await incidentsRepo.listRuntimeEvents(ctx.orgId, incident.sessionId, cursor);
+        for (const event of events) {
+          raw.write(
+            `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event)}\n\n`,
+          );
+          cursor = event.sequenceNumber;
+        }
+      } finally {
+        busy = false;
+      }
+    };
+
+    const timer = setInterval(() => {
+      void flush().catch(() => {
+        closed = true;
+        clearInterval(timer);
+        raw.end();
+      });
+    }, SSE_POLL_INTERVAL_MS);
+
+    raw.on('close', () => {
+      closed = true;
+      clearInterval(timer);
+    });
+
+    await flush();
+  });
+
+  app.post('/incidents/:id/close', async (request) => {
+    const ctx = toCtx(request);
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const { reason } = closeBodySchema.parse(request.body);
+    const updated = await incidents.transition(ctx, id, 'cancelled', {
+      reason,
+      evidence: { closedBy: ctx.actorId },
+    });
+    return { incident: updated };
+  });
+
+  app.post('/incidents/:id/rerun', async (request, reply) => {
+    const ctx = toCtx(request);
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const { incident } = await incidents.get(ctx, id);
+    if (!RERUNNABLE_STATUSES.has(incident.status)) {
+      throw new ConflictError(`Incident in status '${incident.status}' cannot be re-run`);
+    }
+    if (incident.status === 'escalated') {
+      await incidents.transition(ctx, id, 'contained_remediating', {
+        reason: `Re-run requested by ${ctx.actorId}`,
+      });
+    }
+    pipeline.enqueue(ctx.orgId, id);
+    return reply.status(202).send({ incidentId: id, enqueued: true });
+  });
+};
