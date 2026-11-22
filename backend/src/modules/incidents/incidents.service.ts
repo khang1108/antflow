@@ -116,6 +116,12 @@ export interface IncidentService {
     incidentId: string,
     partial: PatchIncidentDetailInput,
   ): Promise<IncidentDetailResult>;
+  emitEvent(
+    ctx: RequestContext,
+    incidentId: string,
+    eventType: SecurityEventType,
+    payload?: Record<string, unknown>,
+  ): Promise<void>;
 }
 
 export interface IncidentServiceDependencies {
@@ -239,7 +245,7 @@ export function createIncidentService(
     return activeWorker.id;
   }
 
-  return {
+  const service: IncidentService = {
     async open(ctx, rawInput) {
       const input = openIncidentInputSchema.parse(rawInput);
       const nowIso = clock.now().toISOString();
@@ -680,6 +686,21 @@ export function createIncidentService(
       });
     },
 
+    async emitEvent(ctx, incidentId, eventType, payload = {}) {
+      const nowIso = clock.now().toISOString();
+      const incident = await incidentsRepo.getIncidentById(ctx.orgId, incidentId);
+      if (!incident) {
+        throw new NotFoundError(`Incident ${incidentId} not found in organization`);
+      }
+      await incidentsRepo.appendRuntimeEvent(ctx, {
+        sessionId: incident.sessionId,
+        eventType,
+        origin: 'incident-service',
+        payload: { incidentId, ...redactor.redactObject(payload) },
+        nowIso,
+      });
+    },
+
     async patchDetail(ctx, incidentId, rawPartial) {
       const partial = patchIncidentDetailInputSchema.parse(rawPartial);
       const nowIso = clock.now().toISOString();
@@ -811,7 +832,8 @@ export function createIncidentService(
         });
       });
 
-      return this.get(ctx, incidentId);
+      return service.get(ctx, incidentId);
     },
   };
+  return service;
 }

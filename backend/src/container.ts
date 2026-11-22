@@ -29,12 +29,22 @@ import {
   createGitHubIntegrationService,
   type GitHubIntegrationService,
 } from './modules/integrations/github/githubIntegration.service';
+import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
+import {
+  createIntelService,
+  type IntelService,
+} from './modules/security-engine/intel/intel.service';
+import type { ModelRegistry } from './modules/security-engine/llm/modelRegistry';
 import {
   createIncidentPipeline,
   type IncidentPipeline,
   type IncidentPipelineStep,
 } from './jobs/incidentPipeline';
 import { createJobQueue, type JobQueue } from './jobs/jobQueue';
+import {
+  createSecurityAdvisoriesRepository,
+  type SecurityAdvisoriesRepository,
+} from './modules/incidents/securityAdvisories.repository';
 import {
   createSecurityTargetsRepository,
   type SecurityTargetsRepository,
@@ -85,6 +95,7 @@ export interface ContainerOptions {
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
   fixturesRoot?: string;
+  models?: ModelRegistry;
   pipelineSteps?: readonly IncidentPipelineStep[];
 }
 
@@ -108,6 +119,7 @@ export interface AppContainer {
     llmProviders: LlmProviderRepository;
     incidents: IncidentsRepository;
     securityTargets: SecurityTargetsRepository;
+    securityAdvisories: SecurityAdvisoriesRepository;
   };
   services: {
     auth: AuthService;
@@ -116,6 +128,7 @@ export interface AppContainer {
     githubIntegration: GitHubIntegrationService;
     llmProvider: LlmProviderService;
     incidents: IncidentService;
+    intel: IntelService;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
@@ -146,6 +159,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const llmProvidersRepo = createLlmProviderRepository(dbClient);
   const incidentsRepo = createIncidentsRepository(dbClient);
   const securityTargetsRepo = createSecurityTargetsRepository(dbClient);
+  const securityAdvisoriesRepo = createSecurityAdvisoriesRepository(dbClient);
 
   const oauthProviders = createOAuthProviderRegistry([
     new OidcProvider({
@@ -234,11 +248,32 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     outboxWriter: options.outboxWriter,
   });
 
+  const fixturesRoot =
+    options.fixturesRoot ??
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
   const jobQueue = createJobQueue({ concurrency: 2 });
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
     queue: jobQueue,
-    steps: options.pipelineSteps,
+    steps: options.pipelineSteps ?? [
+      createIntakeStep({
+        advisories: securityAdvisoriesRepo,
+        assignments,
+        capabilityGrantRepository: capabilityGrants,
+        auditRepository: audits,
+        clock,
+        fixturesRoot,
+        models: options.models,
+      }),
+    ],
+  });
+  const intelService = createIntelService({
+    advisories: securityAdvisoriesRepo,
+    targets: securityTargetsRepo,
+    incidents: incidentService,
+    pipeline: incidentPipeline,
+    clock,
+    fixturesRoot,
   });
 
   const guards = createAuthGuard(authService);
@@ -263,6 +298,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       llmProviders: llmProvidersRepo,
       incidents: incidentsRepo,
       securityTargets: securityTargetsRepo,
+      securityAdvisories: securityAdvisoriesRepo,
     },
     services: {
       auth: authService,
@@ -271,11 +307,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       githubIntegration: githubIntegrationService,
       llmProvider: llmProviderService,
       incidents: incidentService,
+      intel: intelService,
     },
     guards,
-    fixturesRoot:
-      options.fixturesRoot ??
-      join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets'),
+    fixturesRoot,
     jobs: { queue: jobQueue, incidentPipeline },
     close: () => {
       dbClient.close();

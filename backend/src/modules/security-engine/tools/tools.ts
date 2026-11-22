@@ -4,13 +4,13 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import path from 'node:path';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { evaluateWorkerGrantDecision } from '../../workers/workers.capabilities';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { Clock } from '../../../core/security/ports';
 import type { AuditRepository } from '../../../repositories/auditRepository';
 import type { CapabilityGrantRepository } from '../../../repositories/capabilityGrantRepository';
 import type { RequestContext } from '../../../repositories/types';
 import { GIT_SAFE_ARGS } from '../targets/targetRegistry';
+import { enforceWorkerGate } from '../guardrails/iamGate';
 import { isBlockedSensitivePath, resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
@@ -73,35 +73,16 @@ function gateParams(context: SecurityToolsContext, actionScope: string, targetId
  * so the trail is complete, not just a record of refusals.
  */
 async function enforceIamGate(context: SecurityToolsContext, params: GateParams): Promise<void> {
-  const nowIso = context.clock.now().toISOString();
-  const grants = await context.capabilityGrantRepository.listEffectiveByWorker(
-    context.orgId,
-    context.workerId,
-    nowIso,
-  );
-  const decision = evaluateWorkerGrantDecision(grants, params.actionScope, params.resourceScope, nowIso);
-
-  if (decision === 'allow') {
-    await context.auditRepository.append(toRequestContext(context), {
+  await enforceWorkerGate(
+    {
+      orgId: context.orgId,
       workerId: context.workerId,
-      action: params.actionScope,
-      targetType: params.targetType,
-      targetId: params.targetId,
-      outcome: 'success',
-    });
-    return;
-  }
-
-  await context.auditRepository.append(toRequestContext(context), {
-    workerId: context.workerId,
-    action: params.actionScope,
-    targetType: params.targetType,
-    targetId: params.targetId,
-    outcome: 'denied',
-    evidence: { decision, resourceScope: params.resourceScope },
-  });
-  throw new ForbiddenError(
-    `Worker '${context.workerId}' is '${decision}' for action '${params.actionScope}' on '${params.resourceScope}'`,
+      correlationId: context.sessionId,
+      capabilityGrantRepository: context.capabilityGrantRepository,
+      auditRepository: context.auditRepository,
+      clock: context.clock,
+    },
+    params,
   );
 }
 

@@ -12,6 +12,7 @@ import {
   loadTargetManifest,
 } from '../../modules/security-engine/targets/targetRegistry';
 import type { OrganizationRepository } from '../../repositories/organizationRepository';
+import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
 
 export interface SecurityRoutesOptions {
@@ -19,6 +20,7 @@ export interface SecurityRoutesOptions {
   incidentsRepo: IncidentsRepository;
   targetsRepo: SecurityTargetsRepository;
   orgRepo: OrganizationRepository;
+  intel: IntelService;
   pipeline: IncidentPipeline;
   clock: Clock;
   fixturesRoot: string;
@@ -35,6 +37,11 @@ const registerTargetBodySchema = z.object({
   manifest: targetManifestSchema.optional(),
 });
 
+const importAdvisoryBodySchema = z.object({
+  advisory: z.unknown().refine((value) => value !== undefined, 'advisory is required'),
+  targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+});
+
 const SSE_POLL_INTERVAL_MS = 1000;
 const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
 
@@ -42,7 +49,8 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   app: FastifyInstance,
   options,
 ) => {
-  const { incidents, incidentsRepo, targetsRepo, orgRepo, pipeline, clock, fixturesRoot } = options;
+  const { incidents, incidentsRepo, targetsRepo, orgRepo, intel, pipeline, clock, fixturesRoot } =
+    options;
 
   app.addHook('preHandler', options.authenticate);
 
@@ -89,6 +97,18 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       nowIso: clock.now().toISOString(),
     });
     return reply.status(201).send(created);
+  });
+
+  app.get('/advisories', async (request) => {
+    return { advisories: await intel.listAdvisories(toCtx(request)) };
+  });
+
+  app.post('/advisories', async (request, reply) => {
+    const body = importAdvisoryBodySchema.parse(request.body);
+    const result = await intel.importAdvisory(toCtx(request), body.advisory, {
+      targetIds: body.targetIds,
+    });
+    return reply.status(201).send(result);
   });
 
   app.get('/incidents', async (request) => {

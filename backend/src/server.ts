@@ -1,5 +1,6 @@
 import { buildApp } from './app';
 import { loadBackendEnv } from './core/config';
+import { createModelRegistry } from './modules/security-engine/llm/modelRegistry';
 
 const env = loadBackendEnv();
 
@@ -8,6 +9,7 @@ const { app } = buildApp({
   sessionTtlMs: env.sessionTtlMs,
   oauth: env.oauth,
   github: env.security.github,
+  models: createModelRegistry(env.security),
   logger: true,
 });
 
