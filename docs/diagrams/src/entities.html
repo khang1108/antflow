@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ER / Data Model: Quan hệ thực thể miền</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ER / Domain Model · Spec v5.0 §5.1</p>
+    <h1>Quan hệ thực thể miền AntFlow v5.0</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 860" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="entities-title entities-desc">
+        <title id="entities-title">Quan hệ thực thể miền AntFlow v5.0</title>
+        <desc id="entities-desc">Mô hình thực thể kết nối Organization, RegisteredTarget, SecurityAdvisory, DigitalWorker, các chính sách do con người ký, trung tâm SecurityIncident, chuỗi thực thi Assignment-WorkSession, và các thực thể Finding, Containment, Detection, Approval, Artifact và Audit.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <!-- Zone 1: Org & Inputs -->
+        <rect x="40" y="28" width="1200" height="200" rx="8" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">TỔ CHỨC, TARGET &amp; NHÂN SỰ SỐ</text>
+
+        <!-- Zone 2a: Human-signed Policies -->
+        <rect x="40" y="252" width="408" height="136" rx="8" fill="rgba(79,93,117,0.06)" stroke="rgba(90,101,128,0.28)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="56" y="272" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CHÍNH SÁCH DO CON NGƯỜI KÝ</text>
+
+        <!-- Zone 2b: Core Incident & Execution -->
+        <rect x="468" y="252" width="772" height="196" rx="8" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="484" y="272" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">AGGREGATE ĐIỀU PHỐI &amp; CHUỖI EXECUTION (AGENTS.MD)</text>
+
+        <!-- Zone 3: Incident Children -->
+        <rect x="40" y="472" width="1200" height="324" rx="8" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="56" y="492" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">THỰC THỂ CON</text>
+
+        <!-- ================= ARROWS (drawn before boxes) ================= -->
+
+        <!-- Org -> Target, Advisory, Worker (3 distinct ports: x=596, 640, 684) -->
+        <path d="M 596 100 V 124 A 8 8 0 0 1 588 132 H 204 A 8 8 0 0 0 196 140 V 164" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="356" y="108" width="60" height="14" rx="2" fill="#ececec"/>
+        <text x="386" y="118" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">1:N SỞ HỮU</text>
+
+        <line x1="640" y1="100" x2="640" y2="164" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="648" y="140" width="52" height="14" rx="2" fill="#ececec"/>
+        <text x="674" y="150" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">1:N NHẬN</text>
+
+        <path d="M 684 100 V 124 A 8 8 0 0 0 692 132 H 1092 A 8 8 0 0 1 1100 140 V 164" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="852" y="108" width="84" height="14" rx="2" fill="#ececec"/>
+        <text x="894" y="118" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">1:N TUYỂN DỤNG</text>
+
+        <!-- Target -> RemediationPolicy, ContainmentPlaybook (bottom ports x=144, 248) -->
+        <line x1="144" y1="216" x2="144" y2="300" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="152" y="232" width="44" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="174" y="242" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">KÝ CHO</text>
+
+        <path d="M 248 216 V 236 A 8 8 0 0 0 256 244 H 336 A 8 8 0 0 1 344 252 V 300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Target -> SecurityIncident (right edge -> left edge) -->
+        <path d="M 312 192 H 452 A 8 8 0 0 1 460 200 V 324 A 8 8 0 0 0 468 332 H 492" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="348" y="168" width="76" height="14" rx="2" fill="#ececec"/>
+        <text x="386" y="178" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ẢNH HƯỞNG</text>
+
+        <!-- Target -> TrafficEvent (outer left channel x=20) -->
+        <path d="M 80 192 H 28 A 8 8 0 0 0 20 200 V 660 A 8 8 0 0 0 28 668 H 64" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Advisory -> SecurityIncident (straight down) -->
+        <line x1="600" y1="216" x2="600" y2="300" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="610" y="232" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="652" y="242" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">KÍCH HOẠT (A)</text>
+
+        <!-- SecurityIncident -> Assignment (1:1) -> WorkSession -> RuntimeEvent -->
+        <line x1="728" y1="332" x2="824" y2="332" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="756" y="308" width="40" height="14" rx="2" fill="#ececec"/>
+        <text x="776" y="318" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">1 : 1</text>
+
+        <line x1="964" y1="332" x2="1040" y2="332" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="982" y="308" width="40" height="14" rx="2" fill="#ececec"/>
+        <text x="1002" y="318" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CHẠY</text>
+
+        <!-- DigitalWorker -> WorkSession (straight down) -->
+        <line x1="1128" y1="216" x2="1128" y2="304" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="1138" y="232" width="68" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="1172" y="242" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">THỰC HIỆN</text>
+
+        <!-- WorkSession -> RuntimeEvent -->
+        <line x1="1128" y1="360" x2="1128" y2="392" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Policy links (dashed blue/accent) -->
+        <!-- RemediationPolicy -> WorkArtifact -->
+        <line x1="144" y1="356" x2="144" y2="512" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <rect x="64" y="424" width="72" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="100" y="434" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">PR POLICY</text>
+
+        <!-- ContainmentPlaybook -> ContainmentAction -->
+        <line x1="344" y1="356" x2="344" y2="512" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <rect x="268" y="444" width="68" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="302" y="454" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CHO PHÉP</text>
+
+        <!-- SecurityIncident -> 5 child columns (5 distinct bottom ports: x=516, 560, 608, 656, 704) -->
+        <!-- Port 1 (516) -> WorkArtifact (x=216), with bridge hop over x=344 -->
+        <path d="M 516 364 V 408 A 8 8 0 0 1 508 416 H 352 A 8 8 0 0 0 336 416 H 224 A 8 8 0 0 0 216 424 V 512" fill="none" stroke="#4f5d75" stroke-width="1.1" marker-end="url(#arrow)"/>
+        <!-- Port 2 (560) -> ContainmentAction (x=408) -->
+        <path d="M 560 364 V 432 A 8 8 0 0 1 552 440 H 416 A 8 8 0 0 0 408 448 V 512" fill="none" stroke="#4f5d75" stroke-width="1.1" marker-end="url(#arrow)"/>
+        <!-- Port 3 (608) -> Finding (x=608, straight down) -->
+        <line x1="608" y1="364" x2="608" y2="512" stroke="#bf4520" stroke-width="1.3" marker-end="url(#arrow-accent)"/>
+        <!-- Port 4 (656) -> DetectionRule (x=832) -->
+        <path d="M 656 364 V 432 A 8 8 0 0 0 664 440 H 824 A 8 8 0 0 1 832 448 V 512" fill="none" stroke="#4f5d75" stroke-width="1.1" marker-end="url(#arrow)"/>
+        <!-- Port 5 (704) -> Governance & Audit stack (x=964 bus feeding ApprovalRequest, NotificationOutbox, AuditEvent) -->
+        <path d="M 704 364 V 452 A 8 8 0 0 0 712 460 H 1096 A 8 8 0 0 1 1104 468 V 512" fill="none" stroke="#4f5d75" stroke-width="1.1" marker-end="url(#arrow)"/>
+
+        <!-- Governance stack vertical feeds (from right edge of bus x=972? Even cleaner: 3 separate connections along x=976) -->
+        <path d="M 1012 536 H 984 A 8 8 0 0 0 976 544 V 624 A 8 8 0 0 0 984 632 H 1012" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <path d="M 976 624 V 716 A 8 8 0 0 0 984 724 H 1012" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+
+        <!-- Finding -> Engagement -> EngagementRound -> VariantResult -->
+        <line x1="608" y1="564" x2="608" y2="596" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="618" y="572" width="36" height="14" rx="2" fill="#ececec"/>
+        <text x="636" y="582" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0..1</text>
+
+        <line x1="608" y1="644" x2="608" y2="676" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="618" y="652" width="36" height="14" rx="2" fill="#ececec"/>
+        <text x="636" y="662" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1..3</text>
+
+        <line x1="608" y1="720" x2="608" y2="744" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- DetectionRule -> Detection / HuntResult -->
+        <line x1="832" y1="564" x2="832" y2="616" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="842" y="582" width="44" height="14" rx="2" fill="#ececec"/>
+        <text x="864" y="592" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">KHỚP</text>
+
+        <!-- ================= NODES ================= -->
+
+        <!-- Tier 1: Organization -->
+        <rect x="540" y="52" width="200" height="48" rx="6" fill="#f5f5f5"/>
+        <rect x="540" y="52" width="200" height="48" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="640" y="74" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Organization</text>
+        <text x="640" y="88" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle"># orgId · tenant root</text>
+
+        <!-- Tier 2: Target, Advisory, Worker -->
+        <rect x="80" y="164" width="232" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="164" width="232" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="196" y="187" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RegisteredTarget</text>
+        <text x="196" y="203" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">owner = accountableHumanId</text>
+
+        <rect x="500" y="164" width="240" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="500" y="164" width="240" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="620" y="187" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SecurityAdvisory</text>
+        <text x="620" y="203" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OSV · GHSA · nhập tay</text>
+
+        <rect x="980" y="164" width="240" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="980" y="164" width="240" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="1100" y="187" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">DigitalWorker</text>
+        <text x="1100" y="203" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">JD · IAM · accountableHumanId</text>
+
+        <!-- Tier 3 Left: Policies -->
+        <rect x="64" y="300" width="164" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="300" width="164" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="146" y="325" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RemediationPolicy</text>
+        <text x="146" y="341" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">tự mở Draft PR</text>
+
+        <rect x="256" y="300" width="172" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="256" y="300" width="172" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="342" y="325" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ContainmentPlaybook</text>
+        <text x="342" y="341" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">biện pháp được phép</text>
+
+        <!-- Tier 3 Center: SecurityIncident (FOCAL AGGREGATE ROOT) -->
+        <rect x="492" y="300" width="236" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="492" y="300" width="236" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+        <rect x="500" y="306" width="84" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.45)" stroke-width="0.8"/>
+        <text x="542" y="315" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AGGREGATE ROOT</text>
+        <text x="610" y="335" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SecurityIncident</text>
+        <text x="610" y="352" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">source: cve · audit · runtime</text>
+
+        <!-- Tier 3 Right: Assignment, WorkSession, RuntimeEvent -->
+        <rect x="824" y="304" width="140" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="824" y="304" width="140" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="894" y="329" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Assignment</text>
+        <text x="894" y="345" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">gắn 1:1 Incident</text>
+
+        <rect x="1040" y="304" width="176" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="1040" y="304" width="176" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="1128" y="329" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">WorkSession</text>
+        <text x="1128" y="345" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">phiên thực thi</text>
+
+        <rect x="1040" y="392" width="176" height="44" rx="6" fill="#f5f5f5"/>
+        <rect x="1040" y="392" width="176" height="44" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="1128" y="411" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RuntimeEvent</text>
+        <text x="1128" y="426" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SSE stream</text>
+
+        <!-- Tier 4 Col 1: WorkArtifact + TrafficEvent -->
+        <rect x="64" y="512" width="204" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="512" width="204" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="166" y="535" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">WorkArtifact</text>
+        <text x="166" y="551" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">digest · patch · PR · TT-77</text>
+
+        <rect x="64" y="640" width="204" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="640" width="204" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="166" y="664" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">TrafficEvent</text>
+        <text x="166" y="680" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Gateway · che PII · TTL</text>
+
+        <!-- Tier 4 Col 2: ContainmentAction -->
+        <rect x="296" y="512" width="184" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="296" y="512" width="184" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="388" y="535" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ContainmentAction</text>
+        <text x="388" y="551" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">áp trên Shield Gateway</text>
+
+        <!-- Tier 4 Col 3: Finding -> Engagement -> Round -> Variant -->
+        <rect x="512" y="512" width="192" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="512" width="192" height="52" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="608" y="535" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Finding</text>
+        <text x="608" y="551" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1 worktree / finding</text>
+
+        <rect x="512" y="596" width="192" height="48" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="596" width="192" height="48" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="608" y="617" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Engagement</text>
+        <text x="608" y="632" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Red ↔ Blue</text>
+
+        <rect x="512" y="676" width="192" height="44" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="676" width="192" height="44" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="608" y="695" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">EngagementRound</text>
+        <text x="608" y="709" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">vòng 1..3</text>
+
+        <rect x="512" y="744" width="192" height="40" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="744" width="192" height="40" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="608" y="762" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">VariantResult</text>
+        <text x="608" y="776" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">public · held_out</text>
+
+        <!-- Tier 4 Col 4: DetectionRule -> Detection / HuntResult -->
+        <rect x="736" y="512" width="192" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="736" y="512" width="192" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="832" y="535" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">DetectionRule</text>
+        <text x="832" y="551" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sinh từ exploit</text>
+
+        <rect x="736" y="616" width="192" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="736" y="616" width="192" height="52" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="832" y="639" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Detection / HuntResult</text>
+        <text x="832" y="655" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">khớp rule &amp; hunt log</text>
+
+        <!-- Tier 4 Col 5: ApprovalRequest, NotificationOutbox, AuditEvent -->
+        <rect x="1012" y="512" width="204" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="1012" y="512" width="204" height="52" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="1114" y="535" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ApprovalRequest</text>
+        <text x="1114" y="551" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">khi không có policy</text>
+
+        <rect x="1012" y="604" width="204" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="1012" y="604" width="204" height="52" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="1114" y="627" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">NotificationOutbox</text>
+        <text x="1114" y="643" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Slack · Teams · Jira · GH</text>
+
+        <rect x="1012" y="696" width="204" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="1012" y="696" width="204" height="52" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="1114" y="719" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AuditEvent</text>
+        <text x="1114" y="735" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">append-only log</text>
+
+        <!-- ================= LEGEND ================= -->
+        <line x1="40" y1="816" x2="1240" y2="816" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="40" y="840" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="116" y="830" width="14" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="138" y="840" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Aggregate trọng tâm (Incident / Finding)</text>
+
+        <rect x="384" y="830" width="14" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="406" y="840" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Thực thể miền</text>
+
+        <rect x="524" y="830" width="14" height="12" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="546" y="840" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Chính sách / Duyệt của con người</text>
+
+        <rect x="768" y="830" width="14" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="790" y="840" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Log / Stream / Kết quả</text>
+
+        <line x1="964" y1="836" x2="996" y2="836" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <text x="1004" y="840" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Ủy quyền theo chính sách</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

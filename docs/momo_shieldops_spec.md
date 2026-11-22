@@ -1,4 +1,4 @@
-# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC KỸ THUẬT (PRD / SRS v5.0 — MOMO TECHDAY)
+# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC KỸ THUẬT (PRD / SRS v5.0.1 — MOMO TECHDAY)
 
 **Tên sản phẩm:** AntFlow — *24/7 Security Response Workforce*
 **Định vị cốt lõi:** Đội phản ứng an ninh mạng AI trực 24/7 cho đội ngũ sản phẩm Fintech: **canh lỗ hổng mới từ bên ngoài (CVE Watchdog)**, **canh bất thường bên trong (Runtime Monitoring)**, **chứng minh bằng exploit thật**, **chặn tạm**, rồi để **Red Team AI và Blue Team AI đấu với nhau** cho tới khi bản vá thật sự chịu được tấn công. Sau đó tự mở Draft PR theo chính sách con người đã ký trước. **Con người giữ quyết định cuối ở bước merge.**
@@ -9,7 +9,7 @@
 - **Trực tiếp:** Kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO của tổ chức Fintech.
 - **Gián tiếp:** Người dùng cuối ví điện tử & ngân hàng số. Họ được bảo vệ vì khoảng thời gian từ lúc lỗ hổng được công bố tới lúc hệ thống đã chặn và có bản vá được rút ngắn từ vài tuần xuống vài giờ.
 
-**Phiên bản:** `v5.0` *(Pivot: từ "Kiểm định bảo mật trước phát hành" sang "Đội phản ứng 24/7 + Vòng đối kháng Red ↔ Blue")*
+**Phiên bản:** `v5.0.1` *(Pivot: từ "Kiểm định bảo mật trước phát hành" sang "Đội phản ứng 24/7 + Vòng đối kháng Red ↔ Blue"; vẽ lại sơ đồ §1–§5 bằng diagram-design)*
 **Ngày cập nhật:** 2026-11-22
 **Bản trước:** `v4.2` (2026-11-21) có trong lịch sử git. Toàn bộ engine v4.2 đã build (F01–F12) **được giữ lại** và trở thành Luồng B cùng các thành phần lõi của v5.0.
 
@@ -126,32 +126,9 @@
 
 ### 3.1 Pipeline chung
 
-```
-[A] CVE Watchdog ──┐
-[B] Audit code ────┼──▶ Incident
-[C] Runtime Alert ─┘
-        │
- 1. INTAKE        Threat Intel Analyst chuẩn hóa advisory → AdvisoryDigest (gói, khoảng phiên bản, hàm lỗi, loại lỗi)
-        ▼
- 2. EXPOSURE      (tất định) đối chiếu lockfile của mọi target → affected / not_affected
-        ▼
- 3. REACHABILITY  (tất định, Security Graphify) ENTRY_* → ... → lời gọi hàm lỗi?
-        ▼
- 4. EXPLOIT       Red Team Operator khai thác app chạy thật trong sandbox
-                  → đóng băng Frozen Impact Oracle → oracle xác nhận CONFIRMED_EXPLOITABLE
-        ├──▶ 4a. CONTAIN   Containment Officer chọn biện pháp trong Playbook → Shield Gateway (tự hết hạn)
-        ├──▶ 4b. DETECT    sinh Detection Rule từ exploit → bật trên Gateway
-        ├──▶ 4c. HUNT      quét traffic_events lịch sử bằng rule mới
-        └──▶ 4d. NOTIFY    thông báo "đã xác nhận khai thác được"
-        ▼
- 5. ENGAGEMENT    Red ↔ Blue, vòng k = 1..3 (mỗi finding một worktree)
-        ▼
- 6. FINAL VERIFY  bộ biến thể ẩn + test nghiệp vụ + diff guard
-        ▼
- 7. PUBLISH       Remediation Policy hợp lệ → tự mở Draft PR (không policy → ApprovalRequest)
-        ▼
- 8. CLOSE         người merge PR → gỡ chặn tạm → biên bản sự cố → thông báo
-```
+<p align="center"><img src="diagrams/pipeline.svg" alt="Pipeline phản ứng sự cố" width="100%"></p>
+
+**Chú thích màu:** xám = tất định · tím = worker AI · đỏ = Red Team · xanh dương = vòng Red ↔ Blue · vàng = con người · nét đứt = kết thúc sớm.
 
 - **Luồng A** đi qua đầy đủ 1 → 8.
 - **Luồng B** thay bước 1–3 bằng Security Graphify + Recon (v4.2), rồi nhập vào bước 4.
@@ -214,24 +191,7 @@
 
 Mỗi finding `V_i` có worktree riêng `antflow/fix-<incidentShort>-<findingId>` (tái dụng cơ chế 1-Finding-1-Worktree của F12).
 
-```
-round k (1..3):
-  BLUE  nhận: finding, Frozen Impact Oracle, PoC gốc, các exploit THẮNG ở vòng trước (không bao giờ thấy bộ ẩn)
-        → RemediationPlan (hướng: dependency_upgrade | code_mitigation | both; file sẽ sửa; rủi ro)
-        → patch trong worktree + regression test mới (cấm sửa test có sẵn)
-  ARBITER Pha 1: PoC gốc RED→GREEN, testCommand PASS, diff guard   ── fail → Blue sửa trong cùng vòng (tối đa 3 lần thử/vòng, như F12)
-  RED   nhận: code đã vá (grey-box), KHÔNG nhận lập luận của Blue
-        → sinh biến thể mới (LLM) + chạy bộ biến thể seeded công khai
-  ARBITER chấm từng biến thể bằng Frozen Impact Oracle
-        ├─ có biến thể thắng → round_bypassed, gửi exploit thắng cho Blue, k+1
-        └─ không biến thể nào thắng → round_held → FINAL VERIFY
-k > 3 → escalated (giữ chặn tạm, chuyển con người)
-
-FINAL VERIFY:
-  ARBITER chạy BỘ ẨN (seeded held-out + biến thể do một lần gọi Red độc lập sinh ra, lưu kín)
-        ├─ tất cả thất bại + testCommand PASS → verified → PUBLISH
-        └─ có biến thể ẩn thắng → tính là round_bypassed (nếu còn vòng; biến thể đó chuyển sang tập "đã lộ")
-```
+<p align="center"><img src="diagrams/engagement.svg" alt="Vòng Red ↔ Blue" width="100%"></p>
 
 **Nguyên tắc [Đã chốt]:**
 
@@ -327,20 +287,11 @@ Giữ 7 tool của v4.2. Thêm 3 tool:
 
 ### 5.1 Chuỗi thực thể
 
-```
-Organization
- ├─ RegisteredTarget ── RemediationPolicy, ContainmentPlaybook, NotificationRoute
- ├─ SecurityAdvisory ──▶ SecurityIncident (source: cve | audit | runtime; 1 advisory × 1 target)
- │                         ├─ Assignment (owner = accountableHumanId) ─▶ WorkSession ─▶ RuntimeEvent(s)
- │                         ├─ Finding ─▶ Engagement ─▶ EngagementRound[1..3] ─▶ VariantResult(s)
- │                         ├─ ContainmentAction(s)
- │                         ├─ DetectionRule(s) ─▶ Detection(s) / HuntResult
- │                         ├─ ApprovalRequest(s)   (khi không có policy, hoặc containment ngoài playbook)
- │                         ├─ WorkArtifact(s)      (digest, exposure, verification, plan, patch, pr, reports)
- │                         ├─ NotificationOutbox
- │                         └─ AuditEvent(s)
- └─ TrafficEvent(s) (theo target, thời hạn lưu giới hạn)
-```
+<p align="center"><img src="diagrams/entities.svg" alt="Quan hệ thực thể miền" width="100%"></p>
+
+- `SECURITY_INCIDENT.source` ∈ `cve | audit | runtime`; với nguồn A là 1 advisory × 1 target.
+- `WORK_ARTIFACT` gồm digest, exposure, verification, plan, patch, pr, reports.
+- `TRAFFIC_EVENT` có thời hạn lưu giới hạn.
 
 Chuỗi gốc của AGENTS.md (`DigitalWorker → Assignment → WorkSession → RuntimeEvent / ApprovalRequest / WorkArtifact / AuditEvent`) **giữ nguyên**. Incident là aggregate điều phối mới, gắn đúng 1 Assignment.
 
@@ -348,28 +299,15 @@ Chuỗi gốc của AGENTS.md (`DigitalWorker → Assignment → WorkSession →
 
 **SecurityIncident [Đề xuất]**
 
-```
-received → triaging
-triaging → not_affected | not_reachable | unsupported_runtime            (đóng)
-triaging → exploiting
-exploiting → not_exploitable                                             (đóng)
-exploiting → contained_remediating        (≥1 finding CONFIRMED; containment có thể đang bật)
-contained_remediating → escalated         (mọi finding chưa verified đã quá 3 vòng)
-contained_remediating → awaiting_approval (có finding verified, không có policy hợp lệ)
-contained_remediating → pr_opened         (mọi finding verified đã được publish)
-awaiting_approval → pr_opened | escalated
-pr_opened → resolved                      (mọi PR merged)
-pr_opened → escalated                     (PR bị đóng không merge)
-escalated → contained_remediating         (con người yêu cầu chạy lại)
-escalated → resolved                      (con người đóng thủ công, bắt buộc lý do)
-* → failed | cancelled
-```
+<p align="center"><img src="diagrams/incident-states.svg" alt="State machine SecurityIncident" width="100%"></p>
 
 **Finding:** `confirmed → engaging → verified → published → merged`; nhánh `escalated`, `rejected`.
 
 **EngagementRound:** `blue_patching → oracle_check → red_reattack → bypassed | held`; `oracle_check → blue_patching` (thử lại trong vòng, ≤3).
 
-**ContainmentAction:** `proposed → active → lifted | expired`; `proposed → pending_approval → active | rejected`.
+**ContainmentAction:**
+
+<p align="center"><img src="diagrams/containment-states.svg" alt="State machine ContainmentAction" width="100%"></p>
 
 **RemediationPolicy / ContainmentPlaybook:** `active → expired | revoked`.
 
@@ -381,57 +319,9 @@ escalated → resolved                      (con người đóng thủ công, b�
 
 ### 6.1 Sơ đồ tổng thể
 
-```mermaid
-flowchart TD
-  subgraph EXT["Bên ngoài"]
-    OSV["OSV / GHSA / NVD"]
-    GH["GitHub (Draft PR, branch protection, merge)"]
-    CH["Slack / Teams / Jira / GitHub Issues"]
-    USERS["Traffic người dùng"]
-  end
+<p align="center"><img src="diagrams/architecture.svg" alt="Kiến trúc tổng thể" width="100%"></p>
 
-  subgraph PLANE["AntFlow Control Plane (Fastify)"]
-    WD["CVE Watchdog (scheduler, egress allowlist)"]
-    INC["Incident Orchestrator (state machines)"]
-    ENG["Engagement Loop (Red ↔ Blue)"]
-    ARB["Arbiter (Phase 1 + Frozen Impact Oracle + Hidden Set)"]
-    PUB["GitHub Publisher (RemediationPolicy check)"]
-    CONT["Containment Service (Playbook check)"]
-    MON["Monitoring (ingest, rules, heuristics, hunt)"]
-    NOTI["Notification Outbox + Adapters"]
-    GRAPH["Security Graphify (+ dependency_reachability)"]
-    IAM["IAM Kernel (listEffectiveByWorker) + SecretRedactor + PathContainment"]
-    DB[("SQLite (Drizzle)")]
-    SSE["SSE runtime_events"]
-  end
-
-  subgraph WORK["Digital Workers (Vercel AI SDK, Bedrock)"]
-    TI["Threat Intel"]
-    RED["Red Team"]
-    BLUE["Blue Team"]
-    CO["Containment Officer"]
-    TH["Triage & Hunt"]
-  end
-
-  SB["Docker Sandbox (--network=none, worktree per finding)"]
-  GW["AntFlow Shield Gateway (sensor + enforcement)"]
-  APP["Target app (production-like)"]
-
-  OSV --> WD --> INC
-  USERS --> GW --> APP
-  GW -- traffic_events --> MON --> INC
-  CONT -- rules --> GW
-  INC --> TI & RED & CO & TH
-  INC --> ENG --> RED & BLUE
-  RED & BLUE --> IAM --> SB
-  ENG --> ARB --> SB
-  ARB --> PUB --> GH
-  GH -- merged webhook/poll --> INC
-  INC --> NOTI --> CH
-  INC --> SSE --> UI["Frontend"]
-  INC & MON & CONT & PUB --> DB
-  RED & BLUE & TI & TH --> GRAPH
-```
+**Chú thích:** xám = control plane tất định · tím = worker AI · đỏ/xanh = Red/Blue · cam = môi trường thực thi (sandbox, gateway, app) · vàng = con người · nét đứt = hệ thống bên ngoài. Worker **không** gọi GitHub hay Gateway trực tiếp: mọi hành động có tác động đều đi qua control plane.
 
 ### 6.2 Backend — module & file [Đề xuất]
 
