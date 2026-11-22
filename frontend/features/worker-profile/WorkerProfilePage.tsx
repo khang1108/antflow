@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Cpu, Plus, Save } from 'lucide-react';
+import { ArrowLeft, Cpu, Save } from 'lucide-react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import type { DigitalWorker } from '@domain/index';
 import { ApiError } from '@/shared/api/httpClient';
@@ -29,7 +29,7 @@ export function WorkerProfilePage() {
     return (
       <EmptyState
         title="No workers"
-        description="Create a digital worker to inspect its Job Description and governance."
+        description="No response team members are available to inspect yet."
       />
     );
   }
@@ -38,9 +38,7 @@ export function WorkerProfilePage() {
 }
 
 function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
-  const orgId = useWorkforceStore((s) => s.organization.id);
   const jobDescriptions = useWorkforceStore((s) => s.jobDescriptions);
-  const createSession = useWorkforceStore((s) => s.createSession);
   const updateWorkerRuntimeBinding = useWorkforceStore((s) => s.updateWorkerRuntimeBinding);
   const showToast = useWorkforceStore((s) => s.showToast);
   const setRoute = useWorkforceStore((s) => s.setRoute);
@@ -128,21 +126,6 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Workforce
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                createSession({
-                  orgId,
-                  workerId: worker.id,
-                  title: `New session with ${worker.name}`,
-                  project: 'General Operations',
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#f97316] bg-[#f97316] px-3.5 py-2 text-xs font-semibold text-[#0a1020] hover:bg-[#fb923c]"
-            >
-              <Plus className="h-4 w-4" />
-              Start session
             </button>
           </div>
         }

@@ -43,33 +43,6 @@ export const capabilityGrantInputSchema = z.object({
   expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
-export const createWorkerApiPayloadSchema = z.object({
-  displayName: z.string().trim().min(1).max(80),
-  roleTitle: z.string().trim().min(1).max(100),
-  department: z.string().trim().max(80).default(''),
-  summary: z.string().trim().max(500).default(''),
-  accentColor: workerAccentColorSchema.default('purple'),
-  accountableHumanId: z.string().trim().min(1).max(120).optional(),
-  runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
-  modelSelection: workerModelSelectionSchema.nullable().optional(),
-  initialJd: z.object({
-    mission: z.string().trim().min(1).max(1000),
-    responsibilities: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
-    permittedOutcomes: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
-    capabilities: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
-    escalationPolicy: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .default('Escalate to accountable human on policy or approval gate.'),
-    kpis: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
-    policyRefs: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
-  }),
-  initialGrants: z.array(capabilityGrantInputSchema).max(25).default([]),
-});
-
-export type CreateWorkerApiPayload = z.infer<typeof createWorkerApiPayloadSchema>;
 export type CapabilityGrantInputDto = z.infer<typeof capabilityGrantInputSchema>;
 
 export const updateWorkerProfilePayloadSchema = z.object({
@@ -167,12 +140,6 @@ export interface BackendCapabilityGrantRecord {
   createdAt: string;
 }
 
-export interface CreateWorkerApiResponse {
-  worker: BackendWorkerRecord;
-  jdVersion: BackendJdVersionRecord;
-  grants: BackendCapabilityGrantRecord[];
-}
-
 export interface BackendWorkerDetailResponse {
   worker: BackendWorkerRecord;
   activeJd: BackendJdVersionRecord | null;
@@ -199,11 +166,6 @@ export function createWorkersApi(http: HttpClient) {
       return http.get<BackendWorkerDetailResponse>(API_ENDPOINTS.workers.detail(workerId));
     },
 
-    async createWorker(payload: CreateWorkerApiPayload): Promise<CreateWorkerApiResponse> {
-      const validated = createWorkerApiPayloadSchema.parse(payload);
-      return http.post<CreateWorkerApiResponse>(API_ENDPOINTS.workers.create, validated);
-    },
-
     async updateWorkerProfile(
       workerId: string,
       payload: UpdateWorkerProfilePayload,
@@ -213,10 +175,6 @@ export function createWorkersApi(http: HttpClient) {
         API_ENDPOINTS.workers.updateProfile(workerId),
         validated,
       );
-    },
-
-    async deleteWorker(workerId: string): Promise<{ deletedWorkerId: string }> {
-      return http.delete<{ deletedWorkerId: string }>(API_ENDPOINTS.workers.delete(workerId));
     },
   };
 }

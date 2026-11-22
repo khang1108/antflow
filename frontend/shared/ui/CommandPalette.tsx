@@ -8,9 +8,7 @@ export function CommandPalette() {
   const setOpen = useWorkforceStore((s) => s.setCommandPaletteOpen);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
-  const selectSession = useWorkforceStore((s) => s.selectSession);
   const workers = useWorkforceStore((s) => s.workers);
-  const sessions = useWorkforceStore((s) => s.sessions);
 
   const [query, setQuery] = useState('');
 
@@ -37,9 +35,6 @@ export function CommandPalette() {
   const matchedWorkers = workers.filter((w) =>
     `${w.name} ${w.role} ${w.department}`.toLowerCase().includes(q),
   );
-  const matchedSessions = sessions.filter((s) =>
-    `${s.title} ${s.project}`.toLowerCase().includes(q),
-  );
 
   return (
     <div
@@ -60,7 +55,7 @@ export function CommandPalette() {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to view, digital worker, or session..."
+            placeholder="Jump to view or digital worker..."
             className="w-full bg-transparent text-xs text-[#edf3ff] placeholder:text-[#72849f] focus:outline-none"
           />
           <kbd className="rounded border border-[#26344c] px-1.5 py-0.5 text-[10px] text-[#8898b3]">
@@ -92,7 +87,7 @@ export function CommandPalette() {
           )}
 
           {matchedWorkers.length > 0 && (
-            <div className="mb-2">
+            <div>
               <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#70819b] uppercase">
                 Digital Workers
               </div>
@@ -110,30 +105,6 @@ export function CommandPalette() {
                     <strong className="text-[#edf3ff]">{w.name}</strong> · {w.role}
                   </span>
                   <span className="text-[10px] text-[#8898b3]">{w.department}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {matchedSessions.length > 0 && (
-            <div>
-              <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#70819b] uppercase">
-                Sessions
-              </div>
-              {matchedSessions.slice(0, 5).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    selectSession(s.id);
-                    setOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#c7d3e4] hover:bg-[#1a2740] hover:text-white"
-                >
-                  <span className="truncate">{s.title}</span>
-                  <span className="ml-2 shrink-0 text-[10px] text-[#8898b3]">
-                    {s.project}
-                  </span>
                 </button>
               ))}
             </div>

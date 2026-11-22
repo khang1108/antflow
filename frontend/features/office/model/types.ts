@@ -91,23 +91,6 @@ export interface OfficeWorkerEvent {
   source: 'studio';
 }
 
-export interface TaskCommand {
-  workerId: string;
-  title: string;
-  instructions: string;
-  priority: 'low' | 'normal' | 'high' | 'critical';
-  project: string;
-  idempotencyKey: string;
-}
-
-export interface TaskAck {
-  taskId: string;
-  workerId: string;
-  status: 'accepted';
-  acceptedAt: string;
-  message: string;
-}
-
 export interface ProjectedWorkerLabel {
   workerId: string;
   x: number;

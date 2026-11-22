@@ -24,7 +24,6 @@ interface OfficeRosterPanelProps {
   onRemoveWorkerFromOffice: (workerId: string) => void;
   onStartDragWorker: (workerId: string) => void;
   onEndDragWorker: () => void;
-  onCreateWorker: () => void;
 }
 
 let cachedBlankDragImage: HTMLImageElement | null = null;
@@ -57,7 +56,6 @@ export function OfficeRosterPanel({
   onRemoveWorkerFromOffice,
   onStartDragWorker,
   onEndDragWorker,
-  onCreateWorker,
 }: OfficeRosterPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
@@ -168,19 +166,11 @@ export function OfficeRosterPanel({
         {studioWorkers.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2.5 px-3 py-8 text-center">
             <p className="text-xs font-semibold text-[#edf3ff]">
-              No Digital Workers yet
+              No response team members yet
             </p>
             <p className="text-[11px] leading-relaxed text-[#8898b3]">
-              Create your first Digital Worker in Studio to drag and drop them onto a desk in the 3D office.
+              The response team is provisioned automatically for every organization. Reload to sync it.
             </p>
-            <button
-              type="button"
-              onClick={onCreateWorker}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#3b82f6] bg-[#2563eb] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#3b82f6]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create Digital Worker</span>
-            </button>
           </div>
         ) : filtered.length === 0 ? (
           <p className="px-2 py-6 text-center text-[11px] text-[#8898b3]">

@@ -1,43 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   approvalDecisionInputSchema,
-  createAssignmentInputSchema,
-  createWorkerInputSchema,
   runtimeDiagnosticsSchema,
 } from './index';
 
 describe('Contract Zod schemas', () => {
-  it('validates createWorkerInputSchema and rejects empty fields', () => {
-    const valid = createWorkerInputSchema.safeParse({
-      orgId: 'org-northstar',
-      name: 'Atlas',
-      role: 'Software Engineer',
-      department: 'Engineering',
-      accountableHumanName: 'An Nguyen',
-      purpose: 'Deliver isolated engineering PRs.',
-    });
-    expect(valid.success).toBe(true);
-
-    const invalid = createWorkerInputSchema.safeParse({
-      orgId: 'org-northstar',
-      name: '   ',
-      role: 'Software Engineer',
-      department: 'Engineering',
-      accountableHumanName: 'An Nguyen',
-      purpose: 'Deliver isolated engineering PRs.',
-    });
-    expect(invalid.success).toBe(false);
-  });
-
-  it('validates assignment priority and approval decisions', () => {
+  it('validates approval decisions and rejects the consumed state', () => {
     expect(
-      createAssignmentInputSchema.safeParse({
-        orgId: 'org-northstar',
-        workerId: 'dw-eng-002',
-        title: 'Implement RBAC',
-        businessGoal: 'Enforce tenant isolation',
-        project: 'Platform Core',
-        priority: 'high',
+      approvalDecisionInputSchema.safeParse({
+        approvalId: 'ap-401',
+        decision: 'approved',
       }).success,
     ).toBe(true);
 

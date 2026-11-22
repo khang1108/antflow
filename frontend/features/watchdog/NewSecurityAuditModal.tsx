@@ -5,7 +5,6 @@ import {
   PlusCircle,
   ShieldAlert,
   ShieldCheck,
-  Workflow,
 } from 'lucide-react';
 import { Modal } from '@/shared/ui/Modal';
 import {
@@ -86,7 +85,6 @@ export function NewSecurityAuditModal({
     setSecurityTargets,
     ingestSecurityEvent,
     resetSecuritySessionState,
-    setRoute,
     showToast,
   } = useWorkforceStore();
 
@@ -101,7 +99,6 @@ export function NewSecurityAuditModal({
     'owasp-deep',
     'fintech-superapp-tt77',
   ]);
-  const [useCanvasDag, setUseCanvasDag] = useState(false);
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
@@ -192,7 +189,6 @@ export function NewSecurityAuditModal({
         auditScope,
         baseRef: auditScope === 'diff_scoped' ? baseRef.trim() || 'main' : undefined,
         skillPacks: selectedSkillPacks,
-        useCanvasDag,
       });
 
       resetSecuritySessionState();
@@ -215,7 +211,6 @@ export function NewSecurityAuditModal({
           : `Security audit started for ${activeTarget?.displayName ?? selectedTargetId}`,
       );
       onAuditCreated?.(response.sessionId);
-      setRoute('sessions');
       onClose();
     } catch (err) {
       setAuditError(
@@ -457,37 +452,6 @@ export function NewSecurityAuditModal({
                   </label>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Workflow Mode */}
-          <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
-              <Workflow className="h-3.5 w-3.5" /> Workforce DAG Blueprint
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setUseCanvasDag(false)}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
-                  !useCanvasDag
-                    ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                    : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
-                }`}
-              >
-                AntFlow Core Blueprint (4 Workers)
-              </button>
-              <button
-                type="button"
-                onClick={() => setUseCanvasDag(true)}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
-                  useCanvasDag
-                    ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                    : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
-                }`}
-              >
-                Active Custom DAG (Canvas)
-              </button>
             </div>
           </div>
 

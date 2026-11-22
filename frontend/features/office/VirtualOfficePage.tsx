@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Workflow } from 'lucide-react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
 import { EventNormalizer } from './state/eventNormalizer';
@@ -22,21 +21,12 @@ import type {
   OfficeActivityEntry,
   OfficeWorker,
   OfficeWorkerEvent,
-  TaskAck,
-  TaskCommand,
 } from './model/types';
 
-interface VirtualOfficePageProps {
-  onSwitchToFlow: () => void;
-}
-
-export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
+export function VirtualOfficePage() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
   const studioWorkers = useWorkforceStore((s) => s.workers);
-  const assignments = useWorkforceStore((s) => s.assignments);
-  const sessions = useWorkforceStore((s) => s.sessions);
   const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
   const showToast = useWorkforceStore((s) => s.showToast);
   const workerLiveStatuses = useWorkforceStore((s) => s.security.workerLiveStatuses);
   const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
@@ -53,12 +43,8 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
     const storeState = useWorkforceStore.getState();
     const initialPlacements = loadInitialPlacements(storeState.workers);
     return createStudioOfficeDataSource({
-      orgId: storeState.organization.id,
       initialStudioWorkers: storeState.workers,
-      initialAssignments: storeState.assignments,
-      initialSessions: storeState.sessions,
       initialPlacements,
-      onCreateStudioAssignment: storeState.createAssignment,
     });
   });
 
@@ -128,14 +114,12 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
     return unsubscribe;
   }, [applyNormalizedEvent, dataSource]);
 
-  // Keep studio workers, assignments, sessions, and placements synced into 3D office
+  // Keep studio workers and placements synced into 3D office
   const prevStudioSignatureRef = useRef<string>('');
   useEffect(() => {
     const sig = [
       organizationId,
       studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
-      assignments.map((a) => `${a.id}:${a.state}:${a.updatedAt}`).join('|'),
-      sessions.map((s) => `${s.id}:${s.status}:${s.updatedAt}`).join('|'),
       Object.entries(placements)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, v]) => `${k}=${v}`)
@@ -150,17 +134,12 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
       prevStudioSignatureRef.current = sig;
       const validIds = new Set(studioWorkers.map((w) => w.id));
       const cleanPlacements = sanitizePlacements(placements, validIds);
-      const next = dataSource.syncStudioState(
-        studioWorkers,
-        assignments,
-        sessions,
-        cleanPlacements,
-      );
+      const next = dataSource.syncStudioState(studioWorkers, cleanPlacements);
       queueMicrotask(() => {
         setWorkers([...next]);
       });
     }
-  }, [assignments, dataSource, organizationId, placements, sessions, studioWorkers]);
+  }, [dataSource, organizationId, placements, studioWorkers]);
 
   // Keyboard shortcuts (Escape deselects, R resets overview camera)
   useEffect(() => {
@@ -276,12 +255,7 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
       setPlacements(nextPlacements);
       setDraggingWorkerId(null);
 
-      const synced = dataSource.syncStudioState(
-        studioWorkers,
-        assignments,
-        sessions,
-        nextPlacements,
-      );
+      const synced = dataSource.syncStudioState(studioWorkers, nextPlacements);
       setWorkers([...synced]);
       setSelectedWorkerId(workerId);
 
@@ -290,7 +264,7 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
       });
       showToast(`Placed ${studioWorker.name} at ${chosenDeskId}`);
     },
-    [assignments, dataSource, placements, sessions, showToast, studioWorkers],
+    [dataSource, placements, showToast, studioWorkers],
   );
 
   const handleRemoveWorkerFromOffice = useCallback(
@@ -307,47 +281,11 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
         setSelectedWorkerId(null);
       }
 
-      const synced = dataSource.syncStudioState(
-        studioWorkers,
-        assignments,
-        sessions,
-        nextPlacements,
-      );
+      const synced = dataSource.syncStudioState(studioWorkers, nextPlacements);
       setWorkers([...synced]);
       showToast(`Removed ${studioWorker?.name ?? workerId} from Office`);
     },
-    [
-      assignments,
-      dataSource,
-      placements,
-      selectedWorkerId,
-      sessions,
-      showToast,
-      studioWorkers,
-    ],
-  );
-
-  const handleSubmitTask = useCallback(
-    async (command: TaskCommand): Promise<TaskAck> => {
-      const ack = await dataSource.submitTask(command);
-
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.workerId !== command.workerId
-            ? w
-            : {
-                ...w,
-                activeTaskId: ack.taskId,
-                activeTaskTitle: command.title,
-                lastUpdatedAt: ack.acceptedAt,
-              },
-        ),
-      );
-
-      showToast(`Task accepted (${ack.taskId})`);
-      return ack;
-    },
-    [dataSource, showToast],
+    [dataSource, placements, selectedWorkerId, showToast, studioWorkers],
   );
 
   return (
@@ -372,22 +310,14 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
         onDropWorkerAtDesk={handlePlaceWorkerAtDesk}
       />
 
-      {/* Top-right floating Flow Graph switch & live audit status */}
-      <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-2">
-        {activeSecuritySessionId && (
+      {/* Top-right live audit status */}
+      {activeSecuritySessionId && (
+        <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-2">
           <span className="rounded-lg border border-[#325185] bg-[#10203b]/95 px-2.5 py-1.5 font-mono text-[11px] font-medium text-[#9cc2ff] shadow-lg backdrop-blur">
             Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
           </span>
-        )}
-        <button
-          type="button"
-          onClick={onSwitchToFlow}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#2b4269] bg-[#121e34]/95 px-3 py-1.5 text-xs font-semibold text-[#edf3ff] shadow-lg backdrop-blur transition-colors hover:border-[#60a5fa] hover:bg-[#1a2b48]"
-        >
-          <Workflow className="h-3.5 w-3.5 text-[#60a5fa]" />
-          <span>Flow Graph</span>
-        </button>
-      </div>
+        </div>
+      )}
 
       <OfficeRosterPanel
         studioWorkers={studioWorkers}
@@ -398,7 +328,6 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
         onRemoveWorkerFromOffice={handleRemoveWorkerFromOffice}
         onStartDragWorker={(workerId) => setDraggingWorkerId(workerId)}
         onEndDragWorker={() => setDraggingWorkerId(null)}
-        onCreateWorker={() => setRoute('workforce')}
       />
 
       {selectedWorker && (
@@ -407,10 +336,8 @@ export function VirtualOfficePage({ onSwitchToFlow }: VirtualOfficePageProps) {
           worker={selectedWorker}
           connectionState={connectionState}
           onClose={() => setSelectedWorkerId(null)}
-          onSubmitTask={handleSubmitTask}
           onRemoveFromOffice={handleRemoveWorkerFromOffice}
           onOpenWorkerProfile={(workerId) => selectStudioWorker(workerId)}
-          onOpenAssignments={() => setRoute('assignments')}
         />
       )}
 

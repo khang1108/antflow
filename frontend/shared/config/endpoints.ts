@@ -18,8 +18,6 @@ export const API_ENDPOINTS = {
     capabilityCatalog: '/workers/capability-catalog',
     principals: '/workers/principals',
     detail: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
-    create: '/workers',
-    delete: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
     updateProfile: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
     transitionLifecycle: (workerId: string) =>
       `/workers/${encodeURIComponent(workerId)}/lifecycle`,
@@ -29,14 +27,10 @@ export const API_ENDPOINTS = {
       `/workers/${encodeURIComponent(workerId)}/grants`,
     revokeGrant: (workerId: string, grantId: string) =>
       `/workers/${encodeURIComponent(workerId)}/grants/${encodeURIComponent(grantId)}/revoke`,
-    templates: '/workers/templates',
   },
   security: {
     health: '/security/health',
     targets: '/security/targets',
-    canvas: '/security/canvas',
-    validateCanvas: '/security/canvas/validate',
-    resetCanvas: '/security/canvas/reset',
     audits: '/security/audits',
     sessionDetail: (sessionId: string) =>
       `/security/sessions/${encodeURIComponent(sessionId)}`,

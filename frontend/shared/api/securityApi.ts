@@ -4,11 +4,6 @@ import { apiConfig } from '@/shared/config/apiConfig';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import { getStoredBrowserToken, httpClient } from '@/shared/bridge/authClient';
 import type { HttpClient } from './httpClient';
-import type {
-  CapabilityGrantInputDto,
-  CreateWorkerApiPayload,
-  WorkerAccentColorDto,
-} from './workersApi';
 
 // ---------------------------------------------------------------------------
 // SSE Event Contract
@@ -146,16 +141,6 @@ export interface RegisterTargetInputDto {
   defaultSkillPacks: string[];
 }
 
-export interface WorkerTemplateDto {
-  id: string;
-  displayName: string;
-  roleTitle: string;
-  accentColor: WorkerAccentColorDto;
-  runtimeBindingRef: string;
-  initialJd: CreateWorkerApiPayload['initialJd'];
-  initialGrants: CapabilityGrantInputDto[];
-}
-
 export interface CodeGraphDto {
   targetId: string;
   auditScope?: AuditScope;
@@ -288,7 +273,6 @@ export interface CreateAuditInputDto {
   auditScope: AuditScope;
   baseRef?: string;
   skillPacks: string[];
-  useCanvasDag: boolean;
 }
 
 export interface CreateAuditResponseDto {
@@ -297,17 +281,6 @@ export interface CreateAuditResponseDto {
   status: 'queued' | 'running';
   queuePosition?: number;
 }
-
-export interface SecurityCanvasPayloadDto {
-  nodes: unknown[];
-  edges: unknown[];
-  version?: number;
-  expectedVersion?: number;
-}
-
-export type ValidateCanvasResponseDto =
-  | { valid: true; executionOrder: string[] }
-  | { valid: false; error: string; invalidNodeIds: string[] };
 
 export interface ApprovalDecisionInputDto {
   decision: 'approve' | 'reject';
@@ -374,34 +347,6 @@ export function createSecurityApi(client: HttpClient) {
         API_ENDPOINTS.security.targets,
         input,
       ),
-
-    getWorkerTemplates: () =>
-      client.get<{ templates: WorkerTemplateDto[] }>(
-        API_ENDPOINTS.workers.templates,
-      ),
-
-    getCanvas: () =>
-      client.get<
-        Required<Pick<SecurityCanvasPayloadDto, 'nodes' | 'edges' | 'version'>>
-      >(API_ENDPOINTS.security.canvas),
-
-    saveCanvas: (payload: SecurityCanvasPayloadDto) =>
-      client.put<
-        Required<Pick<SecurityCanvasPayloadDto, 'nodes' | 'edges' | 'version'>>
-      >(API_ENDPOINTS.security.canvas, payload),
-
-    validateCanvas: (
-      payload: Pick<SecurityCanvasPayloadDto, 'nodes' | 'edges'>,
-    ) =>
-      client.post<ValidateCanvasResponseDto>(
-        API_ENDPOINTS.security.validateCanvas,
-        payload,
-      ),
-
-    resetCanvas: () =>
-      client.post<
-        Required<Pick<SecurityCanvasPayloadDto, 'nodes' | 'edges' | 'version'>>
-      >(API_ENDPOINTS.security.resetCanvas),
 
     createAudit: (input: CreateAuditInputDto) =>
       client.post<CreateAuditResponseDto>(API_ENDPOINTS.security.audits, input),

@@ -73,7 +73,7 @@ export function IncidentsListPage() {
             Security Incidents
           </h1>
           <p className="text-xs text-slate-400">
-            24/7 response queue across CVE Watchdog, Code Audit, and Runtime Monitoring.
+            24/7 response queue across Signal Sources (CVE advisories), Code Audit, and Runtime Monitoring.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -170,7 +170,7 @@ export function IncidentsListPage() {
           <div className="p-8 text-center text-xs text-slate-400">Loading incidents…</div>
         ) : incidents.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-400">
-            No incidents match the current filter. Import an OSV advisory from Watchdog to start.
+            No incidents match the current filter. Import an OSV advisory from Signal Sources to start.
           </div>
         ) : (
           <table className="w-full text-left text-xs">

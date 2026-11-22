@@ -1,37 +1,19 @@
 import { create } from 'zustand';
 import {
-  addEdge,
-  applyEdgeChanges,
-  applyNodeChanges,
-  type Connection,
-  type EdgeChange,
-  type NodeChange,
-} from '@xyflow/react';
-import {
   transitionApprovalState,
-  type Assignment,
   type DigitalWorker,
   type HumanPrincipal,
-  type JobDescriptionVersion,
   type Organization,
-  type WorkSession,
 } from '@domain/index';
 import {
   approvalDecisionInputSchema,
-  createAssignmentInputSchema,
-  createSessionInputSchema,
-  createWorkerInputSchema,
-  sendSessionMessageInputSchema,
   type AuthSession,
   type OAuthProviderId,
-  type CreateAssignmentInput,
-  type CreateSessionInput,
-  type CreateWorkerInput,
   type SignInInput,
   type SignUpInput,
 } from '@contracts/index';
 import { authClient } from '@/shared/bridge/authClient';
-import { workersApi, type CreateWorkerApiResponse } from '@/shared/api/workersApi';
+import { workersApi } from '@/shared/api/workersApi';
 import type {
   AdvisoryReviewDto,
   ApprovalDecisionResponseDto,
@@ -48,13 +30,6 @@ import type {
   ThreatModelDto,
   VerificationDto,
 } from '@/shared/api/securityApi';
-import { createId } from '@/shared/lib/format';
-import { EMPTY_CANVAS_EDGES, EMPTY_CANVAS_NODES } from '../features/canvas/graphSeed';
-import type {
-  WorkforceEdge,
-  WorkforceNode,
-  WorkforceNodeData,
-} from '../features/canvas/types';
 import {
   DEFAULT_ORGANIZATION,
   DEFAULT_PRINCIPAL,
@@ -63,22 +38,18 @@ import {
 } from './seed';
 
 export type AppRoute =
-  | 'canvas'
+  | 'office'
   | 'overview'
   | 'incidents'
   | 'incident-command'
   | 'watchdog'
   | 'workforce'
   | 'profile'
-  | 'assignments'
-  | 'sessions'
   | 'approvals'
   | 'policies'
-  | 'deliverables'
   | 'settings';
 
 const STORAGE_KEY = 'antflow-workspace-v1';
-const CANVAS_STORAGE_KEY = 'antflow-canvas-v1';
 
 interface StoredWorkspace extends WorkspaceDataset {
   organization: Organization;
@@ -105,10 +76,7 @@ function loadInitialDataset(): StoredWorkspace {
         : structuredClone(DEFAULT_PRINCIPAL),
       workers: Array.isArray(parsed.workers) ? parsed.workers : [],
       jobDescriptions: Array.isArray(parsed.jobDescriptions) ? parsed.jobDescriptions : [],
-      assignments: Array.isArray(parsed.assignments) ? parsed.assignments : [],
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       approvals: Array.isArray(parsed.approvals) ? parsed.approvals : [],
-      pullRequests: Array.isArray(parsed.pullRequests) ? parsed.pullRequests : [],
     };
   } catch {
     // Fall back to empty local workspace
@@ -128,49 +96,13 @@ function persistDataset(workspace: StoredWorkspace): void {
   }
 }
 
-function loadInitialCanvas(): { nodes: WorkforceNode[]; edges: WorkforceEdge[] } {
-  try {
-    const raw = localStorage.getItem(CANVAS_STORAGE_KEY);
-    if (!raw) {
-      return {
-        nodes: structuredClone(EMPTY_CANVAS_NODES),
-        edges: structuredClone(EMPTY_CANVAS_EDGES),
-      };
-    }
-    const parsed = JSON.parse(raw) as {
-      nodes?: WorkforceNode[];
-      edges?: WorkforceEdge[];
-    };
-    if (Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
-      return { nodes: parsed.nodes, edges: parsed.edges };
-    }
-  } catch {
-    // Fall back to empty canvas
-  }
-  return {
-    nodes: structuredClone(EMPTY_CANVAS_NODES),
-    edges: structuredClone(EMPTY_CANVAS_EDGES),
-  };
-}
-
-function persistCanvas(nodes: WorkforceNode[], edges: WorkforceEdge[]): void {
-  try {
-    localStorage.setItem(CANVAS_STORAGE_KEY, JSON.stringify({ nodes, edges }));
-  } catch {
-    // Ignore storage quota errors in preview
-  }
-}
-
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
   selectedWorkerId: string;
-  selectedSessionId: string;
   workerFilter: string;
   workerSearch: string;
   commandPaletteOpen: boolean;
   toastMessage: string | null;
-  canvasNodes: WorkforceNode[];
-  canvasEdges: WorkforceEdge[];
   authSession: AuthSession | null;
   authInitialized: boolean;
   hasAccounts: boolean;
@@ -183,7 +115,6 @@ interface WorkforceState extends StoredWorkspace {
 
   setRoute: (route: AppRoute) => void;
   selectWorker: (workerId: string) => void;
-  selectSession: (sessionId: string) => void;
   setWorkerFilter: (filter: string) => void;
   setWorkerSearch: (search: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -194,43 +125,12 @@ interface WorkforceState extends StoredWorkspace {
     principalName: string;
   }) => void;
 
-  onNodesChange: (changes: NodeChange<WorkforceNode>[]) => void;
-  onEdgesChange: (changes: EdgeChange<WorkforceEdge>[]) => void;
-  onConnect: (connection: Connection) => void;
-  addCanvasNode: (node: WorkforceNode) => void;
-  updateCanvasNodeData: (nodeId: string, patch: Partial<WorkforceNodeData>) => void;
-  deleteCanvasNode: (nodeId: string) => void;
-  setCanvasGraph: (nodes: WorkforceNode[], edges: WorkforceEdge[]) => void;
-  resetCanvasGraph: () => void;
-
-  createWorker: (input: CreateWorkerInput) => DigitalWorker;
-  registerBackendWorker: (
-    result: CreateWorkerApiResponse,
-    accountableHumanName: string,
-    avatarUrl?: string,
-  ) => DigitalWorker;
   /** Pulls the org's workers from the backend (source of truth) into the local roster. */
   syncBackendWorkers: () => Promise<void>;
   updateWorkerRuntimeBinding: (
     workerId: string,
     runtimeBindingRef: string | null,
   ) => void;
-  removeWorker: (workerId: string) => void;
-  teams: WorkforceTeam[];
-  createTeam: (input: {
-    name: string;
-    mission: string;
-    purpose: string;
-    bu?: string;
-    fsu?: string;
-    workerIds: string[];
-  }) => WorkforceTeam;
-  createAssignment: (
-    input: CreateAssignmentInput,
-    options?: { navigate?: boolean },
-  ) => Assignment;
-  createSession: (input: CreateSessionInput) => WorkSession;
-  sendSessionMessage: (sessionId: string, body: string) => void;
   decideApproval: (approvalId: string, decision: 'approved' | 'rejected') => void;
   clearWorkspaceData: () => void;
 
@@ -325,56 +225,17 @@ const INITIAL_SECURITY_STATE: SecuritySliceState = {
   sseStatus: 'idle',
 };
 
-const TEAMS_STORAGE_KEY = 'antflow-teams-v1';
-
-export interface WorkforceTeam {
-  id: string;
-  orgId: string;
-  name: string;
-  mission: string;
-  purpose: string;
-  bu: string;
-  fsu: string;
-  workerIds: string[];
-  createdAt: string;
-}
-
-function loadInitialTeams(): WorkforceTeam[] {
-  try {
-    const raw = localStorage.getItem(TEAMS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as WorkforceTeam[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistTeams(teams: WorkforceTeam[]): void {
-  try {
-    localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 const initial = loadInitialDataset();
-const initialCanvas = loadInitialCanvas();
-const initialTeams = loadInitialTeams();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   ...initial,
-  teams: initialTeams,
-  route: 'canvas',
+  route: 'office',
   selectedWorkerId: initial.workers[1]?.id ?? initial.workers[0]?.id ?? '',
-  selectedSessionId: initial.sessions[0]?.id ?? '',
   workerFilter: 'all',
   workerSearch: '',
   commandPaletteOpen: false,
   toastMessage: null,
-  canvasNodes: initialCanvas.nodes,
-  canvasEdges: initialCanvas.edges,
   authSession: null,
   authInitialized: false,
   hasAccounts: false,
@@ -397,7 +258,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
             authInitialized: true,
             organization: session.organization,
             principal: session.principal,
-            route: 'canvas',
+            route: 'office',
           });
           return;
         }
@@ -435,7 +296,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       authInitialized: true,
       organization: session.organization,
       principal: session.principal,
-      route: 'canvas',
+      route: 'office',
     });
     get().showToast(`Signed in as ${session.principal.displayName}`);
   },
@@ -448,7 +309,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       authInitialized: true,
       organization: session.organization,
       principal: session.principal,
-      route: 'canvas',
+      route: 'office',
     });
     get().showToast(`Welcome back, ${session.principal.displayName}`);
   },
@@ -462,7 +323,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         authInitialized: true,
         organization: session.organization,
         principal: session.principal,
-        route: 'canvas',
+        route: 'office',
       });
       get().showToast(`Signed in as ${session.principal.displayName}`);
     }
@@ -479,7 +340,6 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
   setRoute: (route) => set({ route }),
   selectWorker: (workerId) => set({ selectedWorkerId: workerId, route: 'profile' }),
-  selectSession: (sessionId) => set({ selectedSessionId: sessionId, route: 'sessions' }),
   setWorkerFilter: (workerFilter) => set({ workerFilter }),
   setWorkerSearch: (workerSearch) => set({ workerSearch }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
@@ -515,212 +375,11 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         principal,
         workers: state.workers,
         jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions: state.sessions,
         approvals: state.approvals,
-        pullRequests: state.pullRequests,
       });
       return { organization, principal };
     });
     get().showToast('Workspace profile saved.');
-  },
-
-  onNodesChange: (changes) =>
-    set((state) => {
-      const canvasNodes = applyNodeChanges(changes, state.canvasNodes);
-      persistCanvas(canvasNodes, state.canvasEdges);
-      return { canvasNodes };
-    }),
-
-  onEdgesChange: (changes) =>
-    set((state) => {
-      const canvasEdges = applyEdgeChanges(changes, state.canvasEdges);
-      persistCanvas(state.canvasNodes, canvasEdges);
-      return { canvasEdges };
-    }),
-
-  onConnect: (connection) =>
-    set((state) => {
-      const targetNode = state.canvasNodes.find((n) => n.id === connection.target);
-      const label = targetNode?.data.title ?? 'Delegate';
-      const canvasEdges = addEdge(
-        {
-          ...connection,
-          type: 'smoothstep',
-          label,
-          labelStyle: { fill: '#e4e4e7', fontSize: 10, fontWeight: 500 },
-          labelBgStyle: { fill: '#18181b', fillOpacity: 0.92 },
-          labelBgPadding: [6, 3],
-          labelBgBorderRadius: 6,
-          style: { stroke: '#52525b', strokeWidth: 1.5, strokeDasharray: '5 4' },
-        },
-        state.canvasEdges
-      );
-      persistCanvas(state.canvasNodes, canvasEdges);
-      return { canvasEdges };
-    }),
-
-  addCanvasNode: (node) =>
-    set((state) => {
-      const canvasNodes = [...state.canvasNodes, node];
-      persistCanvas(canvasNodes, state.canvasEdges);
-      return { canvasNodes };
-    }),
-
-  updateCanvasNodeData: (nodeId, patch) =>
-    set((state) => {
-      const canvasNodes = state.canvasNodes.map((n) =>
-        n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n
-      );
-      persistCanvas(canvasNodes, state.canvasEdges);
-      return { canvasNodes };
-    }),
-
-  deleteCanvasNode: (nodeId) =>
-    set((state) => {
-      const canvasNodes = state.canvasNodes.filter((n) => n.id !== nodeId);
-      const canvasEdges = state.canvasEdges.filter(
-        (e) => e.source !== nodeId && e.target !== nodeId
-      );
-      persistCanvas(canvasNodes, canvasEdges);
-      return { canvasNodes, canvasEdges };
-    }),
-
-  setCanvasGraph: (nodes, edges) => {
-    persistCanvas(nodes, edges);
-    set({ canvasNodes: nodes, canvasEdges: edges });
-  },
-
-  resetCanvasGraph: () => {
-    const canvasNodes = structuredClone(EMPTY_CANVAS_NODES);
-    const canvasEdges = structuredClone(EMPTY_CANVAS_EDGES);
-    persistCanvas(canvasNodes, canvasEdges);
-    set({ canvasNodes, canvasEdges });
-  },
-
-  createWorker: (rawInput) => {
-    const input = createWorkerInputSchema.parse(rawInput);
-    const now = new Date().toISOString();
-    const workerId = createId('dw');
-
-    const worker: DigitalWorker = {
-      id: workerId,
-      orgId: input.orgId,
-      name: input.name,
-      role: input.role,
-      department: input.department,
-      accountableHumanId: createId('human'),
-      accountableHumanName: input.accountableHumanName,
-      lifecycle: 'draft',
-      activeJobDescriptionVersion: 1,
-      runtimeBindingRef: 'not_configured',
-      accentColor: 'purple',
-      initials: input.name.slice(0, 2).toUpperCase(),
-      summary: input.purpose,
-      demoMetrics: { successRate: 0, assignmentCount: 0 },
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const jd: JobDescriptionVersion = {
-      id: createId('jd'),
-      orgId: input.orgId,
-      workerId,
-      version: 1,
-      title: `${input.role} — JD v1`,
-      mission: input.purpose,
-      responsibilities: ['Define role responsibilities during qualification'],
-      permittedOutcomes: ['Draft deliverables for human review'],
-      capabilityRequirements: [],
-      delegatedAuthoritySummary: 'No external actions granted; approvals required.',
-      escalationRules: ['Escalate all external mutations to accountable human'],
-      kpiTargets: ['Define role-specific business KPI'],
-      policyRefs: [],
-      createdBy: get().principal.id,
-      createdAt: now,
-    };
-
-    set((state) => {
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: [...state.workers, worker],
-        jobDescriptions: [...state.jobDescriptions, jd],
-        assignments: state.assignments,
-        sessions: state.sessions,
-        approvals: state.approvals,
-        pullRequests: state.pullRequests,
-      };
-      persistDataset(next);
-      return { ...next, selectedWorkerId: worker.id, route: 'profile' };
-    });
-
-    get().showToast('Digital worker created in draft state.');
-    return worker;
-  },
-
-  registerBackendWorker: (result, accountableHumanName, avatarUrl) => {
-    const bw = result.worker;
-    const bjd = result.jdVersion;
-
-    const worker: DigitalWorker = {
-      id: bw.id,
-      orgId: bw.orgId,
-      name: bw.displayName,
-      role: bw.roleTitle,
-      department: bw.department || 'General',
-      accountableHumanId: bw.accountableHumanId,
-      accountableHumanName,
-      lifecycle: bw.lifecycleState,
-      activeJobDescriptionVersion: bjd.versionNumber,
-      runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
-      accentColor: bw.accentColor,
-      avatarUrl,
-      initials: bw.displayName.slice(0, 2).toUpperCase(),
-      summary: bw.summary || bjd.mission,
-      demoMetrics: { successRate: 0, assignmentCount: 0 },
-      createdAt: bw.createdAt,
-      updatedAt: bw.updatedAt,
-    };
-
-    const jd: JobDescriptionVersion = {
-      id: bjd.id,
-      orgId: bjd.orgId,
-      workerId: bw.id,
-      version: bjd.versionNumber,
-      title: `${bw.roleTitle} — JD v${bjd.versionNumber}`,
-      mission: bjd.mission,
-      responsibilities: bjd.responsibilities,
-      permittedOutcomes: bjd.permittedOutcomes,
-      capabilityRequirements: bjd.capabilities,
-      delegatedAuthoritySummary:
-        result.grants.length > 0
-          ? `${result.grants.length} IAM grant(s) configured`
-          : 'No IAM grants configured yet (deny-by-default).',
-      escalationRules: [bjd.escalationPolicy],
-      kpiTargets: bjd.kpis,
-      policyRefs: bjd.policyRefs,
-      createdBy: bjd.createdBy,
-      createdAt: bjd.createdAt,
-    };
-
-    set((state) => {
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: [...state.workers, worker],
-        jobDescriptions: [...state.jobDescriptions, jd],
-        assignments: state.assignments,
-        sessions: state.sessions,
-        approvals: state.approvals,
-        pullRequests: state.pullRequests,
-      };
-      persistDataset(next);
-      return { ...next, selectedWorkerId: worker.id, route: 'profile' };
-    });
-
-    get().showToast(`Created worker ${worker.name} (${bw.lifecycleState})`);
-    return worker;
   },
 
   syncBackendWorkers: async () => {
@@ -766,10 +425,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         principal: state.principal,
         workers: [...synced, ...localOnly],
         jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions: state.sessions,
         approvals: state.approvals,
-        pullRequests: state.pullRequests,
       };
       persistDataset(next);
       return next;
@@ -793,211 +449,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         principal: state.principal,
         workers,
         jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions: state.sessions,
         approvals: state.approvals,
-        pullRequests: state.pullRequests,
-      };
-      persistDataset(next);
-      return next;
-    });
-  },
-
-  removeWorker: (workerId) => {
-    const target = get().workers.find((w) => w.id === workerId);
-    set((state) => {
-      const workers = state.workers.filter((w) => w.id !== workerId);
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers,
-        jobDescriptions: state.jobDescriptions.filter((jd) => jd.workerId !== workerId),
-        assignments: state.assignments.filter((a) => a.workerId !== workerId),
-        sessions: state.sessions.filter((s) => s.workerId !== workerId),
-        approvals: state.approvals.filter((a) => a.workerId !== workerId),
-        pullRequests: state.pullRequests.filter((pr) => pr.workerId !== workerId),
-      };
-      persistDataset(next);
-
-      const nextTeams = state.teams.map((team) => ({
-        ...team,
-        workerIds: team.workerIds.filter((id) => id !== workerId),
-      }));
-      persistTeams(nextTeams);
-
-      const selectedWorkerId =
-        state.selectedWorkerId === workerId ? workers[0]?.id : state.selectedWorkerId;
-      const route =
-        state.selectedWorkerId === workerId && state.route === 'profile'
-          ? 'workforce'
-          : state.route;
-
-      return { ...next, teams: nextTeams, selectedWorkerId, route };
-    });
-
-    if (target) {
-      get().showToast(`Deleted worker ${target.name}.`);
-    }
-  },
-
-  createTeam: (raw) => {
-    const name = raw.name.trim();
-    const mission = raw.mission.trim();
-    if (!name) throw new Error('Team name is required.');
-    if (!mission) throw new Error('Team mission is required.');
-
-    const team: WorkforceTeam = {
-      id: createId('team'),
-      orgId: get().organization.id,
-      name,
-      mission,
-      purpose: raw.purpose.trim(),
-      bu: (raw.bu ?? '').trim(),
-      fsu: (raw.fsu ?? '').trim(),
-      workerIds: Array.from(new Set(raw.workerIds)),
-      createdAt: new Date().toISOString(),
-    };
-
-    set((state) => {
-      const nextTeams = [...state.teams, team];
-      persistTeams(nextTeams);
-      return { teams: nextTeams };
-    });
-
-    get().showToast(
-      `Created team ${team.name} (${team.workerIds.length} digital worker${team.workerIds.length === 1 ? '' : 's'})`,
-    );
-    return team;
-  },
-
-  createAssignment: (rawInput, options) => {
-    const input = createAssignmentInputSchema.parse(rawInput);
-    const now = new Date().toISOString();
-    const assignment: Assignment = {
-      id: createId('as'),
-      orgId: input.orgId,
-      workerId: input.workerId,
-      requestedByHumanId: get().principal.id,
-      title: input.title,
-      businessGoal: input.businessGoal,
-      project: input.project,
-      acceptanceCriteria: ['Human review completed'],
-      priority: input.priority,
-      state: 'backlog',
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    set((state) => {
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: state.workers.map((w) =>
-          w.id === input.workerId
-            ? {
-                ...w,
-                demoMetrics: {
-                  ...w.demoMetrics,
-                  assignmentCount: w.demoMetrics.assignmentCount + 1,
-                },
-              }
-            : w,
-        ),
-        jobDescriptions: state.jobDescriptions,
-        assignments: [assignment, ...state.assignments],
-        sessions: state.sessions,
-        approvals: state.approvals,
-        pullRequests: state.pullRequests,
-      };
-      persistDataset(next);
-      return {
-        ...next,
-        route: options?.navigate === false ? state.route : 'assignments',
-      };
-    });
-
-    get().showToast('Assignment created in backlog.');
-    return assignment;
-  },
-
-  createSession: (rawInput) => {
-    const input = createSessionInputSchema.parse(rawInput);
-    const now = new Date().toISOString();
-    const session: WorkSession = {
-      id: createId('sess'),
-      orgId: input.orgId,
-      workerId: input.workerId,
-      assignmentId: input.assignmentId,
-      title: input.title,
-      project: input.project,
-      providerAdapter: 'not_connected',
-      environmentId: 'local-unconnected',
-      status: 'queued',
-      messages: [
-        {
-          id: createId('msg'),
-          sender: 'system',
-          authorName: 'Control Plane',
-          body: 'Session queued. Connect a runtime adapter (Codex) to start execution.',
-          createdAt: now,
-        },
-      ],
-      artifactIds: [],
-      startedAt: now,
-      updatedAt: now,
-    };
-
-    set((state) => {
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: state.workers,
-        jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions: [session, ...state.sessions],
-        approvals: state.approvals,
-        pullRequests: state.pullRequests,
-      };
-      persistDataset(next);
-      return { ...next, selectedSessionId: session.id, route: 'sessions' };
-    });
-
-    get().showToast('Session created. Runtime adapter is not connected yet.');
-    return session;
-  },
-
-  sendSessionMessage: (sessionId, body) => {
-    const parsed = sendSessionMessageInputSchema.parse({ sessionId, body });
-    const now = new Date().toISOString();
-
-    set((state) => {
-      const sessions = state.sessions.map((s) => {
-        if (s.id !== parsed.sessionId) return s;
-        return {
-          ...s,
-          updatedAt: now,
-          messages: [
-            ...s.messages,
-            {
-              id: createId('msg'),
-              sender: 'human' as const,
-              authorName: state.principal.displayName,
-              body: parsed.body,
-              createdAt: now,
-            },
-          ],
-        };
-      });
-
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: state.workers,
-        jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions,
-        approvals: state.approvals,
-        pullRequests: state.pullRequests,
       };
       persistDataset(next);
       return next;
@@ -1025,10 +477,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         principal: state.principal,
         workers: state.workers,
         jobDescriptions: state.jobDescriptions,
-        assignments: state.assignments,
-        sessions: state.sessions,
         approvals,
-        pullRequests: state.pullRequests,
       };
       persistDataset(next);
       return next;
@@ -1043,16 +492,10 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       principal: get().principal,
       ...structuredClone(EMPTY_DATASET),
     };
-    const emptyNodes = structuredClone(EMPTY_CANVAS_NODES);
-    const emptyEdges = structuredClone(EMPTY_CANVAS_EDGES);
     persistDataset(empty);
-    persistCanvas(emptyNodes, emptyEdges);
     set({
       ...empty,
-      canvasNodes: emptyNodes,
-      canvasEdges: emptyEdges,
       selectedWorkerId: '',
-      selectedSessionId: '',
     });
     get().showToast(`Cleared local workspace data for ${empty.organization.name}.`);
   },

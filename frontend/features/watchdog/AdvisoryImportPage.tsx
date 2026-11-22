@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, FileWarning, Radar } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  FileWarning,
+  Radar,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   incidentsApi,
   type AdvisoryRecordSummary,
   type ImportAdvisoryResponse,
 } from '@/shared/api/incidentsApi';
+import { securityApi, useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { NewSecurityAuditModal } from './NewSecurityAuditModal';
 
 const SAMPLE_OSV_JSON = JSON.stringify(
   {
@@ -33,9 +42,37 @@ export function AdvisoryImportPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportAdvisoryResponse | null>(null);
   const [advisories, setAdvisories] = useState<AdvisoryRecordSummary[]>([]);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const security = useWorkforceStore((s) => s.security);
+  const hydrateSecuritySession = useWorkforceStore((s) => s.hydrateSecuritySession);
+  const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
+  const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
+
+  // Keep the active code-audit session (started from the Audit button) hydrated and streaming.
+  useEffect(() => {
+    if (!security.activeSessionId) return;
+    let cancelled = false;
+    void securityApi
+      .getSessionDetail(security.activeSessionId)
+      .then((detail) => {
+        if (!cancelled) hydrateSecuritySession(detail);
+      })
+      .catch(() => {
+        // Ignore when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateSecuritySession, security.activeSessionId]);
+
+  useSecuritySessionEvents(security.activeSessionId, {
+    initialCursor: security.lastEventCursor,
+    onEvent: ingestSecurityEvent,
+    onStatusChange: setSecuritySseStatus,
+  });
 
   const loadAdvisories = async () => {
     try {
@@ -105,20 +142,46 @@ export function AdvisoryImportPage() {
         <div>
           <h1 className="flex items-center gap-2 text-lg font-semibold text-white">
             <Radar className="h-5 w-5 text-sky-400" />
-            CVE Watchdog · Manual Advisory Import
+            Signal Sources · Advisory Import
           </h1>
           <p className="text-xs text-slate-400">
             Paste an OSV JSON advisory to assess lockfile exposure across registered targets.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setRawJson(SAMPLE_OSV_JSON)}
-          className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
-        >
-          Load Sample OSV
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAuditModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#4d84ff] bg-[#1b2e4f] px-3 py-1.5 text-xs font-semibold text-[#edf3ff] hover:bg-[#243c66]"
+          >
+            <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
+            Audit
+          </button>
+          <button
+            type="button"
+            onClick={() => setRawJson(SAMPLE_OSV_JSON)}
+            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+          >
+            Load Sample OSV
+          </button>
+        </div>
       </div>
+
+      <NewSecurityAuditModal
+        open={auditModalOpen}
+        onClose={() => setAuditModalOpen(false)}
+      />
+
+      {security.activeSessionId && (
+        <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-white/10 bg-[#0d1526] px-4 py-3 text-xs text-slate-300">
+          <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
+          <span className="font-semibold text-white">Code audit</span>
+          <span className="font-mono text-slate-400">{security.activeSessionId}</span>
+          <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px]">
+            {security.sessionStatus ?? 'running'}
+          </span>
+        </div>
+      )}
 
       <form
         onSubmit={(e) => void handleSubmit(e)}

@@ -196,7 +196,7 @@ export function IncidentCommandPage() {
       {status === 'failed' && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
           This incident failed on an environment error (Docker, LLM or GitHub) and is final. Fix
-          the cause, then re-import the advisory from Watchdog to open a new incident.
+          the cause, then re-import the advisory from Signal Sources to open a new incident.
         </div>
       )}
 
