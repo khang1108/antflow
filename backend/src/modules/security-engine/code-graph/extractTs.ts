@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as ts from 'typescript';
 import type { SinkCategory } from '../contracts/types';
 import type {
+  ExternalPackageCall,
   ExtractedImport,
   FileExtraction,
   RawCodeGraphEdge,
@@ -170,6 +171,159 @@ function classifySinkFromCall(
   return null;
 }
 
+interface PackageBinding {
+  packageName: string;
+  // Named import / destructured require: the exported member this local name refers to.
+  member?: string;
+  // Default/namespace import or whole-module require: `member` is unknown, accesses name it.
+  whole: boolean;
+  // `import merge from 'lodash/merge'`: calling the binding itself calls this member.
+  subpathMember?: string;
+}
+
+function parsePackageSpecifier(
+  specifier: string,
+): { packageName: string; subpathMember?: string } | null {
+  if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) {
+    return null;
+  }
+  const parts = specifier.split('/');
+  const nameLength = specifier.startsWith('@') ? 2 : 1;
+  if (parts.length < nameLength) return null;
+  const packageName = parts.slice(0, nameLength).join('/');
+  const last = parts.length > nameLength ? parts[parts.length - 1] : undefined;
+  const subpathMember = last?.replace(/\.(c|m)?js$/, '');
+  return { packageName, ...(subpathMember ? { subpathMember } : {}) };
+}
+
+function requireSpecifier(expr: ts.Expression): string | null {
+  if (
+    ts.isCallExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === 'require' &&
+    expr.arguments[0] &&
+    ts.isStringLiteralLike(expr.arguments[0])
+  ) {
+    return expr.arguments[0].text;
+  }
+  return null;
+}
+
+// Pre-pass: map local identifiers to the external package (and member) they were bound to by
+// ES imports or `require`. File-scope-insensitive on purpose: a shadowed name can only
+// over-approximate reachability, never hide a call.
+function collectPackageBindings(sourceFile: ts.SourceFile): Map<string, PackageBinding> {
+  const bindings = new Map<string, PackageBinding>();
+
+  const bindWhole = (local: string, specifier: string) => {
+    const parsed = parsePackageSpecifier(specifier);
+    if (!parsed) return;
+    bindings.set(local, {
+      packageName: parsed.packageName,
+      whole: true,
+      ...(parsed.subpathMember ? { subpathMember: parsed.subpathMember } : {}),
+    });
+  };
+  const bindNamed = (local: string, specifier: string, member: string) => {
+    const parsed = parsePackageSpecifier(specifier);
+    if (!parsed) return;
+    bindings.set(local, { packageName: parsed.packageName, member, whole: false });
+  };
+
+  const walk = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const specifier = node.moduleSpecifier.text;
+      if (clause && !clause.isTypeOnly) {
+        if (clause.name) bindWhole(clause.name.text, specifier);
+        const named = clause.namedBindings;
+        if (named && ts.isNamespaceImport(named)) bindWhole(named.name.text, specifier);
+        if (named && ts.isNamedImports(named)) {
+          for (const el of named.elements) {
+            if (!el.isTypeOnly) bindNamed(el.name.text, specifier, el.propertyName?.text ?? el.name.text);
+          }
+        }
+      }
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteralLike(node.moduleReference.expression)
+    ) {
+      bindWhole(node.name.text, node.moduleReference.expression.text);
+    } else if (ts.isVariableDeclaration(node) && node.initializer) {
+      const direct = requireSpecifier(node.initializer);
+      const viaMember =
+        ts.isPropertyAccessExpression(node.initializer) && requireSpecifier(node.initializer.expression);
+      if (direct) {
+        if (ts.isIdentifier(node.name)) bindWhole(node.name.text, direct);
+        else if (ts.isObjectBindingPattern(node.name)) {
+          for (const el of node.name.elements) {
+            if (ts.isIdentifier(el.name) && !el.dotDotDotToken) {
+              const exported =
+                el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+              bindNamed(el.name.text, direct, exported);
+            }
+          }
+        }
+      } else if (viaMember && ts.isIdentifier(node.name) && ts.isPropertyAccessExpression(node.initializer)) {
+        bindNamed(node.name.text, viaMember, node.initializer.name.text);
+      }
+    }
+    node.forEachChild(walk);
+  };
+
+  walk(sourceFile);
+  return bindings;
+}
+
+// Resolves an expression to the external package member it denotes, or null. Never looks
+// through intermediate calls: those calls are recorded on their own when visited.
+function resolveExternalRef(
+  expr: ts.Expression,
+  bindings: ReadonlyMap<string, PackageBinding>,
+): { packageName: string; member?: string } | null {
+  let cur: ts.Expression = expr;
+  let firstProp: string | undefined;
+  let sawProp = false;
+
+  for (;;) {
+    if (ts.isPropertyAccessExpression(cur)) {
+      firstProp = cur.name.text;
+      sawProp = true;
+      cur = cur.expression;
+    } else if (ts.isElementAccessExpression(cur)) {
+      firstProp = ts.isStringLiteralLike(cur.argumentExpression)
+        ? cur.argumentExpression.text
+        : undefined;
+      sawProp = true;
+      cur = cur.expression;
+    } else if (ts.isParenthesizedExpression(cur) || ts.isNonNullExpression(cur) || ts.isAsExpression(cur)) {
+      cur = cur.expression;
+    } else {
+      break;
+    }
+  }
+
+  const required = requireSpecifier(cur);
+  if (required) {
+    const parsed = parsePackageSpecifier(required);
+    if (!parsed) return null;
+    const member = sawProp ? firstProp : parsed.subpathMember;
+    return { packageName: parsed.packageName, ...(member ? { member } : {}) };
+  }
+
+  if (!ts.isIdentifier(cur)) return null;
+  const binding = bindings.get(cur.text);
+  if (!binding) return null;
+
+  const member = binding.whole
+    ? sawProp
+      ? firstProp
+      : binding.subpathMember
+    : binding.member;
+  return { packageName: binding.packageName, ...(member ? { member } : {}) };
+}
+
 function isFunctionLikeNode(node: ts.Node): node is ts.FunctionLikeDeclaration {
   return (
     ts.isFunctionDeclaration(node) ||
@@ -210,6 +364,24 @@ export function extractTypeScriptFile(
   const unresolvedCalls: UnresolvedCallHint[] = [];
   const writesState: StateAccessHint[] = [];
   const readsState: StateAccessHint[] = [];
+  const externalCalls: ExternalPackageCall[] = [];
+  const externalCallKeys = new Set<string>();
+  const packageBindings = collectPackageBindings(sourceFile);
+
+  const recordExternalRef = (expr: ts.Expression, callerId: string, line: number) => {
+    const ref = resolveExternalRef(expr, packageBindings);
+    if (!ref) return;
+    const location = `${relativePath}:${line}`;
+    const key = `${callerId}|${ref.packageName}|${ref.member ?? ''}|${location}`;
+    if (externalCallKeys.has(key)) return;
+    externalCallKeys.add(key);
+    externalCalls.push({
+      callerId,
+      packageName: ref.packageName,
+      ...(ref.member ? { member: ref.member } : {}),
+      location,
+    });
+  };
 
   const declaredNodeIds = new Set<string>([fileNodeId]);
 
@@ -359,7 +531,11 @@ export function extractTypeScriptFile(
         metadata: { hasAtomicLockHint: hasLock },
       });
       edges.push({ source: callerId, target: fnId, relation: 'contains', confidence: 'EXTRACTED' });
-      node.initializer.body.forEachChild((child) => visit(child, fnId, enclosingClassName, hasLock));
+      if (ts.isBlock(node.initializer.body)) {
+        node.initializer.body.forEachChild((child) => visit(child, fnId, enclosingClassName, hasLock));
+      } else {
+        visit(node.initializer.body, fnId, enclosingClassName, hasLock);
+      }
       return;
     }
 
@@ -378,6 +554,15 @@ export function extractTypeScriptFile(
     if (ts.isCallExpression(node)) {
       const line = getLineNumber(sourceFile, node);
       const args = node.arguments;
+
+      // External package usage: the call itself, and function values handed to other calls
+      // (e.g. `list.map(_.merge)`), which would otherwise hide the reference.
+      recordExternalRef(node.expression, callerId, line);
+      for (const arg of args) {
+        if (ts.isIdentifier(arg) || ts.isPropertyAccessExpression(arg) || ts.isElementAccessExpression(arg)) {
+          recordExternalRef(arg, callerId, line);
+        }
+      }
 
       // Detect require('./path')
       if (ts.isIdentifier(node.expression) && node.expression.text === 'require' && args[0] && ts.isStringLiteralLike(args[0])) {
@@ -424,7 +609,17 @@ export function extractTypeScriptFile(
             if (isFunctionLikeNode(handlerArg)) {
               const bodyText = handlerArg.body ? handlerArg.body.getText(sourceFile) : '';
               const handlerLock = enclosingHasLock || ATOMIC_LOCK_REGEX.test(bodyText);
-              handlerArg.body?.forEachChild((child) => visit(child, entryId, enclosingClassName, handlerLock));
+              // An expression-bodied handler (`(req) => _.merge(a, req.body)`) is itself the call
+              // expression, so visit the body node rather than only its children.
+              if (handlerArg.body) {
+                if (ts.isBlock(handlerArg.body)) {
+                  handlerArg.body.forEachChild((child) =>
+                    visit(child, entryId, enclosingClassName, handlerLock),
+                  );
+                } else {
+                  visit(handlerArg.body, entryId, enclosingClassName, handlerLock);
+                }
+              }
             } else if (ts.isIdentifier(handlerArg) || ts.isPropertyAccessExpression(handlerArg)) {
               const callee = handlerArg.getText(sourceFile);
               unresolvedCalls.push({
@@ -610,5 +805,6 @@ export function extractTypeScriptFile(
     unresolvedCalls,
     writesState,
     readsState,
+    externalCalls,
   };
 }

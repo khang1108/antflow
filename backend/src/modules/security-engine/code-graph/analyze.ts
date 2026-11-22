@@ -4,6 +4,7 @@ import type { RawCodeGraphEdge, RawCodeGraphNode } from './types';
 const MAX_ATTACK_PATH_DEPTH = 6;
 
 const SINK_PRIORITY: Record<SinkCategory, number> = {
+  SINK_VULN_DEP_CALL: 0,
   SINK_LEDGER_WRITE: 1,
   SINK_FS_ARCHIVE: 2,
   SINK_HTTP_OUTBOUND: 3,

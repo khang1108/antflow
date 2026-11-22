@@ -110,6 +110,7 @@ const fixtureGraph: SecurityCodeGraph = {
   },
   nodes: [],
   edges: [],
+  externalCalls: [],
 };
 
 describe('security-engine tools', () => {

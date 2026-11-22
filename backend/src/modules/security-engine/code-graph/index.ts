@@ -7,6 +7,7 @@ import {
   computeSharedStateContention,
   computeSurprisingConnections,
 } from './analyze';
+import { findDependencyReachability } from './dependencyReachability';
 import { detectRepositoryFiles } from './detect';
 import { extractPythonFiles } from './extractPy';
 import { extractTypeScriptFile } from './extractTs';
@@ -81,6 +82,7 @@ export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): Security
     artifact,
     nodes,
     edges,
+    externalCalls: extractions.flatMap((e) => e.externalCalls ?? []),
   };
 }
 
@@ -89,6 +91,12 @@ export function querySecurityCodeGraph(
   input: CodeGraphQueryInput,
 ): Record<string, unknown> {
   const limit = Math.max(1, Math.min(input.limit ?? 20, 50));
+
+  if (input.query === 'dependency_reachability') {
+    const reachablePaths = findDependencyReachability(graph, input.filter);
+    return { total: reachablePaths.length, reachablePaths: reachablePaths.slice(0, limit) };
+  }
+
   const filter = input.filter?.trim().toLowerCase();
 
   switch (input.query) {

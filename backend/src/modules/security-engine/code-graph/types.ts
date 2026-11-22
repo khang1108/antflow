@@ -80,6 +80,17 @@ export interface StateAccessHint {
   hasAtomicLockHint: boolean;
 }
 
+/**
+ * A call (or function-value reference) to a member of an external npm package, recorded
+ * at extraction time so dependency reachability can be answered after the merge step.
+ */
+export interface ExternalPackageCall {
+  callerId: string;
+  packageName: string;
+  member?: string;
+  location: string;
+}
+
 export interface FileExtraction {
   relativePath: string;
   language: 'ts_js' | 'python';
@@ -90,12 +101,15 @@ export interface FileExtraction {
   unresolvedCalls: UnresolvedCallHint[];
   writesState: StateAccessHint[];
   readsState: StateAccessHint[];
+  // Optional: the Python extractor does not report external package calls.
+  externalCalls?: ExternalPackageCall[];
 }
 
 export interface SecurityCodeGraph {
   artifact: CodeGraphArtifact;
   nodes: RawCodeGraphNode[];
   edges: RawCodeGraphEdge[];
+  externalCalls: ExternalPackageCall[];
 }
 
 export type CodeGraphQueryMode =
@@ -107,11 +121,15 @@ export type CodeGraphQueryMode =
   | 'blast_radius'
   | 'search_symbol';
 
-export interface CodeGraphQueryInput {
-  query: CodeGraphQueryMode;
-  filter?: string;
-  limit?: number;
+export interface DependencyReachabilityFilter {
+  package: string;
+  symbols: readonly string[];
+  symbolsVerified: boolean;
 }
+
+export type CodeGraphQueryInput =
+  | { query: CodeGraphQueryMode; filter?: string; limit?: number }
+  | { query: 'dependency_reachability'; filter: DependencyReachabilityFilter; limit?: number };
 
 export interface BuildCodeGraphOptions {
   workspaceRoot: string;

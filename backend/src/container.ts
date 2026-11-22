@@ -29,6 +29,7 @@ import {
   createGitHubIntegrationService,
   type GitHubIntegrationService,
 } from './modules/integrations/github/githubIntegration.service';
+import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
 import {
   createIntelService,
@@ -265,6 +266,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         fixturesRoot,
         models: options.models,
       }),
+      createReachabilityStep({ fixturesRoot }),
     ],
   });
   const intelService = createIntelService({

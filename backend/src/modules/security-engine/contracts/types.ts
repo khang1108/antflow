@@ -126,6 +126,7 @@ export const sinkCategorySchema = z.enum([
   'SINK_FS_ARCHIVE',
   'SINK_LLM_PROMPT',
   'SINK_AUTH_VERIFY',
+  'SINK_VULN_DEP_CALL',
 ]);
 export type SinkCategory = z.infer<typeof sinkCategorySchema>;
 
