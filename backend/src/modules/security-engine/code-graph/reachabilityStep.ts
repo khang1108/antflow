@@ -18,6 +18,7 @@ export interface ReachabilityStepDeps {
 export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipelineStep {
   return {
     name: 'reachability',
+    appliesTo: ['triaging'],
     async run({ ctx, incident, incidents }) {
       const { digest, exposure } = incident.detail;
       if (!digest) throw new ValidationError('Reachability requires an advisory digest');

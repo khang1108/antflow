@@ -46,13 +46,26 @@ const osvAdvisorySchema = z.object({
   database_specific: z.object({ severity: z.string().max(40).optional() }).optional(),
 });
 
-export interface OsvAdvisoryCore {
-  advisoryId: string;
-  aliases: string[];
+export interface OsvAffectedPackage {
   ecosystem: AdvisoryEcosystem;
   package: string;
   affectedRanges: string[];
   fixedVersions: string[];
+}
+
+export interface OsvAdvisoryCore {
+  advisoryId: string;
+  aliases: string[];
+  /** Primary package (the first supported `affected` entry); mirrors affectedPackages[0]. */
+  ecosystem: AdvisoryEcosystem;
+  package: string;
+  affectedRanges: string[];
+  fixedVersions: string[];
+  /**
+   * Every supported affected package, merged per (ecosystem, name). One advisory can cover
+   * several packages (e.g. `lodash` and `lodash.merge`); exposure checks all of them.
+   */
+  affectedPackages: OsvAffectedPackage[];
   severity: AdvisorySeverity;
   cvss?: number;
   publishedAt: string;
@@ -162,35 +175,50 @@ export function parseOsvAdvisory(json: unknown): OsvAdvisoryCore {
   }
   const osv = parsed.data;
 
-  const affected = osv.affected.find(
+  const supported = osv.affected.filter(
     (entry) => ECOSYSTEM_MAP[entry.package.ecosystem.toLowerCase()] !== undefined,
   );
-  if (!affected) {
+  if (supported.length === 0) {
     throw new ValidationError(
       'Advisory has no affected package in a supported ecosystem (npm, PyPI)',
     );
   }
-  const ecosystem = advisoryEcosystemSchema.parse(
-    ECOSYSTEM_MAP[affected.package.ecosystem.toLowerCase()],
-  );
 
-  const rangeStrings = affected.ranges
-    .filter((range) => range.type === 'SEMVER' || range.type === 'ECOSYSTEM')
-    .flatMap((range) => rangesFromEvents(range.events));
-  const affectedRanges =
-    rangeStrings.length > 0 ? rangeStrings : affected.versions.map((version) => `=${version}`);
-  if (affectedRanges.length === 0) {
-    throw new ValidationError('Advisory does not declare any affected version range');
-  }
-  for (const range of affectedRanges) {
-    if (semver.validRange(range) === null) {
-      throw new ValidationError(`Advisory contains an unparseable semver range: '${range}'`);
+  const merged = new Map<string, OsvAffectedPackage>();
+  for (const entry of supported) {
+    const ecosystem = advisoryEcosystemSchema.parse(
+      ECOSYSTEM_MAP[entry.package.ecosystem.toLowerCase()],
+    );
+    const rangeStrings = entry.ranges
+      .filter((range) => range.type === 'SEMVER' || range.type === 'ECOSYSTEM')
+      .flatMap((range) => rangesFromEvents(range.events));
+    const affectedRanges =
+      rangeStrings.length > 0 ? rangeStrings : entry.versions.map((version) => `=${version}`);
+    if (affectedRanges.length === 0) {
+      throw new ValidationError(
+        `Advisory does not declare any affected version range for '${entry.package.name}'`,
+      );
+    }
+    for (const range of affectedRanges) {
+      if (semver.validRange(range) === null) {
+        throw new ValidationError(`Advisory contains an unparseable semver range: '${range}'`);
+      }
+    }
+    const fixedVersions = entry.ranges
+      .flatMap((range) => range.events)
+      .flatMap((event) => (event.fixed !== undefined ? [event.fixed] : []));
+
+    const key = `${ecosystem}:${entry.package.name}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ecosystem, package: entry.package.name, affectedRanges, fixedVersions });
+    } else {
+      existing.affectedRanges = [...new Set([...existing.affectedRanges, ...affectedRanges])];
+      existing.fixedVersions = [...new Set([...existing.fixedVersions, ...fixedVersions])];
     }
   }
-
-  const fixedVersions = affected.ranges
-    .flatMap((range) => range.events)
-    .flatMap((event) => (event.fixed !== undefined ? [event.fixed] : []));
+  const affectedPackages = [...merged.values()];
+  const primary = affectedPackages[0]!;
 
   let cvss: number | undefined;
   for (const entry of osv.severity) {
@@ -219,10 +247,11 @@ export function parseOsvAdvisory(json: unknown): OsvAdvisoryCore {
   return {
     advisoryId: osv.id,
     aliases: osv.aliases,
-    ecosystem,
-    package: affected.package.name,
-    affectedRanges,
-    fixedVersions,
+    ecosystem: primary.ecosystem,
+    package: primary.package,
+    affectedRanges: primary.affectedRanges,
+    fixedVersions: primary.fixedVersions,
+    affectedPackages,
     severity,
     ...(cvss !== undefined ? { cvss } : {}),
     publishedAt,

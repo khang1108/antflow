@@ -3,6 +3,32 @@ import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import { httpClient } from '@/shared/bridge/authClient';
 import type { HttpClient } from './httpClient';
 
+export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const llmReasoningEffortSchema = z.enum(LLM_REASONING_EFFORTS);
+export type LlmReasoningEffortDto = z.infer<typeof llmReasoningEffortSchema>;
+
+/** A pick from GET /integrations/llm/available-models; the backend re-checks it. */
+export const workerModelSelectionSchema = z.object({
+  providerConfigId: z.string().trim().min(1).max(120),
+  modelId: z.string().trim().min(1).max(200),
+  effort: llmReasoningEffortSchema.optional(),
+});
+export type WorkerModelSelectionDto = z.infer<typeof workerModelSelectionSchema>;
+
+/** Reads the model part of a stored runtimeBindingRef (written by the backend). */
+export function parseRuntimeBindingModel(
+  ref: string | null | undefined,
+): WorkerModelSelectionDto | null {
+  if (!ref) return null;
+  try {
+    const parsed = JSON.parse(ref) as { model?: unknown } | null;
+    const result = workerModelSelectionSchema.safeParse(parsed?.model);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export const grantEffectSchema = z.enum(['allow', 'require_approval', 'deny']);
 export type GrantEffect = z.infer<typeof grantEffectSchema>;
 
@@ -25,6 +51,7 @@ export const createWorkerApiPayloadSchema = z.object({
   accentColor: workerAccentColorSchema.default('purple'),
   accountableHumanId: z.string().trim().min(1).max(120).optional(),
   runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
+  modelSelection: workerModelSelectionSchema.nullable().optional(),
   initialJd: z.object({
     mission: z.string().trim().min(1).max(1000),
     responsibilities: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
@@ -44,6 +71,20 @@ export const createWorkerApiPayloadSchema = z.object({
 
 export type CreateWorkerApiPayload = z.infer<typeof createWorkerApiPayloadSchema>;
 export type CapabilityGrantInputDto = z.infer<typeof capabilityGrantInputSchema>;
+
+export const updateWorkerProfilePayloadSchema = z.object({
+  expectedVersion: z.number().int().positive(),
+  displayName: z.string().trim().min(1).max(80).optional(),
+  roleTitle: z.string().trim().min(1).max(100).optional(),
+  department: z.string().trim().max(80).optional(),
+  summary: z.string().trim().max(500).optional(),
+  accentColor: workerAccentColorSchema.optional(),
+  accountableHumanId: z.string().trim().min(1).max(120).optional(),
+  runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
+  modelSelection: workerModelSelectionSchema.nullable().optional(),
+});
+
+export type UpdateWorkerProfilePayload = z.infer<typeof updateWorkerProfilePayloadSchema>;
 
 export interface PlatformGuardrailDto {
   id: string;
@@ -132,6 +173,14 @@ export interface CreateWorkerApiResponse {
   grants: BackendCapabilityGrantRecord[];
 }
 
+export interface BackendWorkerDetailResponse {
+  worker: BackendWorkerRecord;
+  activeJd: BackendJdVersionRecord | null;
+  jdVersions: BackendJdVersionRecord[];
+  grants: BackendCapabilityGrantRecord[];
+  accountableHuman: OrgPrincipalDto | null;
+}
+
 export function createWorkersApi(http: HttpClient) {
   return {
     async getCapabilityCatalog(): Promise<CapabilityCatalogResponse> {
@@ -146,9 +195,24 @@ export function createWorkersApi(http: HttpClient) {
       return http.get<{ workers: BackendWorkerRecord[] }>(API_ENDPOINTS.workers.list);
     },
 
+    async getWorkerDetail(workerId: string): Promise<BackendWorkerDetailResponse> {
+      return http.get<BackendWorkerDetailResponse>(API_ENDPOINTS.workers.detail(workerId));
+    },
+
     async createWorker(payload: CreateWorkerApiPayload): Promise<CreateWorkerApiResponse> {
       const validated = createWorkerApiPayloadSchema.parse(payload);
       return http.post<CreateWorkerApiResponse>(API_ENDPOINTS.workers.create, validated);
+    },
+
+    async updateWorkerProfile(
+      workerId: string,
+      payload: UpdateWorkerProfilePayload,
+    ): Promise<{ worker: BackendWorkerRecord }> {
+      const validated = updateWorkerProfilePayloadSchema.parse(payload);
+      return http.patch<{ worker: BackendWorkerRecord }>(
+        API_ENDPOINTS.workers.updateProfile(workerId),
+        validated,
+      );
     },
 
     async deleteWorker(workerId: string): Promise<{ deletedWorkerId: string }> {

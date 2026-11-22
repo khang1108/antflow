@@ -79,30 +79,33 @@ describe('workerProfiles', () => {
     }
   });
 
-  it('round-trips runtimeBindingRef through encode/decode including dynamic provider/model selections', () => {
-    const encoded = encodeRuntimeBindingRef({ tier: 'strong', skillPacks: ['owasp-deep'] });
+  it('round-trips runtimeBindingRef through encode/decode including a model selection', () => {
+    const encoded = encodeRuntimeBindingRef({ skillPacks: ['owasp-deep'] });
     expect(encoded.length).toBeLessThanOrEqual(120);
-    expect(decodeRuntimeBindingRef(encoded)).toEqual({ tier: 'strong', skillPacks: ['owasp-deep'] });
+    expect(decodeRuntimeBindingRef(encoded)).toEqual({ skillPacks: ['owasp-deep'] });
 
-    const dynamicEncoded = encodeRuntimeBindingRef({
-      providerConfigId: 'llmcfg_123',
-      provider: 'openai_compatible',
-      modelId: 'deepseek-chat',
+    const withModel = encodeRuntimeBindingRef({
+      model: { providerConfigId: 'llmcfg_123', modelId: 'deepseek-chat', effort: 'medium' },
       skillPacks: ['fintech-superapp-tt77'],
     });
-    expect(decodeRuntimeBindingRef(dynamicEncoded)).toEqual({
-      providerConfigId: 'llmcfg_123',
-      provider: 'openai_compatible',
-      modelId: 'deepseek-chat',
+    expect(decodeRuntimeBindingRef(withModel)).toEqual({
+      model: { providerConfigId: 'llmcfg_123', modelId: 'deepseek-chat', effort: 'medium' },
       skillPacks: ['fintech-superapp-tt77'],
     });
   });
 
-  it('returns null for a malformed or absent runtimeBindingRef', () => {
+  it('returns null for a malformed or absent runtimeBindingRef and ignores legacy tier fields', () => {
     expect(decodeRuntimeBindingRef(null)).toBeNull();
     expect(decodeRuntimeBindingRef(undefined)).toBeNull();
     expect(decodeRuntimeBindingRef('not json')).toBeNull();
-    expect(decodeRuntimeBindingRef(JSON.stringify({ tier: 'bogus', skillPacks: [] }))).toBeNull();
+    expect(
+      decodeRuntimeBindingRef(
+        JSON.stringify({ model: { providerConfigId: 'x', modelId: 'y', effort: 'turbo' }, skillPacks: [] }),
+      ),
+    ).toBeNull();
+    expect(decodeRuntimeBindingRef(JSON.stringify({ tier: 'strong', skillPacks: [] }))).toEqual({
+      skillPacks: [],
+    });
   });
 
   it('compiles a system prompt including mission, responsibilities and skill pack content', () => {
@@ -111,7 +114,7 @@ describe('workerProfiles', () => {
       displayName: profile.displayName,
       roleTitle: profile.roleTitle,
       jd: profile.jd,
-      runtimeBindingRef: encodeRuntimeBindingRef({ tier: profile.modelTier, skillPacks: profile.skillPacks }),
+      runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
     });
     expect(prompt).toContain(profile.jd.mission);
     expect(prompt).toContain(profile.displayName);

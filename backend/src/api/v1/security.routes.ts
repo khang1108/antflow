@@ -6,7 +6,6 @@ import { listIncidentsFilterSchema } from '../../modules/incidents/incidents.sch
 import type { IncidentService } from '../../modules/incidents/incidents.service';
 import type { IncidentsRepository } from '../../modules/incidents/incidents.repository';
 import type { SecurityTargetsRepository } from '../../modules/incidents/securityTargets.repository';
-import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 import {
   assertRepoRefIsNotInternal,
   loadTargetManifest,
@@ -14,6 +13,7 @@ import {
 import type { OrganizationRepository } from '../../repositories/organizationRepository';
 import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
+import { createSecretRedactor } from '../../modules/security-engine/guardrails/secretRedactor';
 
 export interface SecurityRoutesOptions {
   incidents: IncidentService;
@@ -34,7 +34,6 @@ const closeBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) })
 const registerTargetBodySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
   ownerPrincipalId: z.string().trim().min(1).max(120),
-  manifest: targetManifestSchema.optional(),
 });
 
 const importAdvisoryBodySchema = z.object({
@@ -44,6 +43,9 @@ const importAdvisoryBodySchema = z.object({
 
 const SSE_POLL_INTERVAL_MS = 1000;
 const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
+// Model-written exploit scenarios are stored verbatim for replay fidelity; anything leaving the
+// API goes through the redactor so a secret echoed into a scenario never reaches the renderer.
+const responseRedactor = createSecretRedactor();
 
 export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   app: FastifyInstance,
@@ -80,8 +82,10 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       throw new ValidationError('ownerPrincipalId must be an active principal of this organization');
     }
 
-    // Manifest comes from the API body or the on-disk fixture; ownerPrincipalId is never read from a file.
-    const manifest = body.manifest ?? loadTargetManifest({ fixturesRoot, targetId: body.targetId });
+    // The manifest (start command, env file, lockfiles) is only ever read from the on-disk
+    // target, never from the request: exposure and the sandbox must see the same manifest.
+    // ownerPrincipalId is never read from a file.
+    const manifest = loadTargetManifest({ fixturesRoot, targetId: body.targetId });
     if (manifest.targetId !== body.targetId) {
       throw new ValidationError('manifest.targetId must equal targetId');
     }
@@ -113,20 +117,22 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/incidents', async (request) => {
     const filter = listIncidentsFilterSchema.parse(request.query);
-    return { incidents: await incidents.list(toCtx(request), filter) };
+    return responseRedactor.redactObject({ incidents: await incidents.list(toCtx(request), filter) });
   });
 
   app.get('/incidents/:id', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    return incidents.get(toCtx(request), id);
+    return responseRedactor.redactObject(await incidents.get(toCtx(request), id));
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {
     const ctx = toCtx(request);
     const { id } = incidentIdParamsSchema.parse(request.params);
+    // On reconnect the browser sends Last-Event-ID but keeps the original URL (with its initial
+    // ?cursor), so the header wins; otherwise events since the first connect are replayed.
     const lastEventId = request.headers['last-event-id'];
     const query = eventsQuerySchema.parse({
-      cursor: (request.query as { cursor?: string }).cursor ?? lastEventId ?? 0,
+      cursor: lastEventId ?? (request.query as { cursor?: string }).cursor ?? 0,
     });
     const { incident } = await incidents.get(ctx, id);
 
@@ -152,7 +158,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
         const events = await incidentsRepo.listRuntimeEvents(ctx.orgId, incident.sessionId, cursor);
         for (const event of events) {
           raw.write(
-            `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event)}\n\n`,
+            `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(responseRedactor.redactObject(event))}\n\n`,
           );
           cursor = event.sequenceNumber;
         }
@@ -181,7 +187,11 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const ctx = toCtx(request);
     const { id } = incidentIdParamsSchema.parse(request.params);
     const { reason } = closeBodySchema.parse(request.body);
-    const updated = await incidents.transition(ctx, id, 'cancelled', {
+    // Spec §5.2: a human closes an escalated incident as `resolved` (reason required); any
+    // other open incident can only be cancelled.
+    const { incident } = await incidents.get(ctx, id);
+    const to = incident.status === 'escalated' ? 'resolved' : 'cancelled';
+    const updated = await incidents.transition(ctx, id, to, {
       reason,
       evidence: { closedBy: ctx.actorId },
     });
@@ -195,12 +205,17 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     if (!RERUNNABLE_STATUSES.has(incident.status)) {
       throw new ConflictError(`Incident in status '${incident.status}' cannot be re-run`);
     }
+    if (pipeline.isQueued(id)) {
+      throw new ConflictError(`Incident ${id} is already being processed`);
+    }
     if (incident.status === 'escalated') {
       await incidents.transition(ctx, id, 'contained_remediating', {
         reason: `Re-run requested by ${ctx.actorId}`,
       });
     }
-    pipeline.enqueue(ctx.orgId, id);
+    if (!pipeline.enqueue(ctx.orgId, id)) {
+      throw new ConflictError(`Incident ${id} is already being processed`);
+    }
     return reply.status(202).send({ incidentId: id, enqueued: true });
   });
 };

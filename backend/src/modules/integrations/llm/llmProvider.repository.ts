@@ -3,6 +3,10 @@ import type { DatabaseClient } from '../../../db/client';
 import { llmProviderConfigs } from '../../../db/schema';
 import type { LlmProviderType } from '../../security-engine/llm/modelRegistry';
 
+/**
+ * Provider configs are org-level: any org admin manages them, members only ever see the
+ * secret-blind catalog. `principalId` records who created the row.
+ */
 export interface StoredLlmProviderConfig {
   id: string;
   orgId: string;
@@ -14,6 +18,7 @@ export interface StoredLlmProviderConfig {
   encryptedApiKey: string | null;
   apiKeyHint: string | null;
   defaultModel: string | null;
+  allowedModels: string[];
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -30,6 +35,7 @@ export interface CreateLlmProviderRecordInput {
   encryptedApiKey: string | null;
   apiKeyHint: string | null;
   defaultModel: string | null;
+  allowedModels: string[];
   isDefault: boolean;
   nowIso: string;
 }
@@ -41,24 +47,35 @@ export interface UpdateLlmProviderRecordInput {
   encryptedApiKey?: string | null;
   apiKeyHint?: string | null;
   defaultModel?: string | null;
+  allowedModels?: string[];
   isDefault?: boolean;
   updatedAt: string;
 }
 
 export interface LlmProviderRepository {
-  listByPrincipal(orgId: string, principalId: string): Promise<StoredLlmProviderConfig[]>;
   listByOrg(orgId: string): Promise<StoredLlmProviderConfig[]>;
-  findById(orgId: string, principalId: string, id: string): Promise<StoredLlmProviderConfig | null>;
-  findDefaultByPrincipal(orgId: string, principalId: string): Promise<StoredLlmProviderConfig | null>;
+  findById(orgId: string, id: string): Promise<StoredLlmProviderConfig | null>;
+  findDefault(orgId: string): Promise<StoredLlmProviderConfig | null>;
   create(input: CreateLlmProviderRecordInput): Promise<StoredLlmProviderConfig>;
   update(
     orgId: string,
-    principalId: string,
     id: string,
     patch: UpdateLlmProviderRecordInput,
   ): Promise<StoredLlmProviderConfig | null>;
-  delete(orgId: string, principalId: string, id: string): Promise<boolean>;
-  clearDefault(orgId: string, principalId: string): Promise<void>;
+  delete(orgId: string, id: string): Promise<boolean>;
+  clearDefault(orgId: string): Promise<void>;
+}
+
+function parseAllowedModels(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function mapRow(row: typeof llmProviderConfigs.$inferSelect): StoredLlmProviderConfig {
@@ -73,6 +90,7 @@ function mapRow(row: typeof llmProviderConfigs.$inferSelect): StoredLlmProviderC
     encryptedApiKey: row.encryptedApiKey ?? null,
     apiKeyHint: row.apiKeyHint ?? null,
     defaultModel: row.defaultModel ?? null,
+    allowedModels: parseAllowedModels(row.allowedModelsJson),
     isDefault: Boolean(row.isDefault),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -80,22 +98,10 @@ function mapRow(row: typeof llmProviderConfigs.$inferSelect): StoredLlmProviderC
 }
 
 export function createLlmProviderRepository(client: DatabaseClient): LlmProviderRepository {
-  return {
-    async listByPrincipal(orgId, principalId) {
-      const rows = await client.db
-        .select()
-        .from(llmProviderConfigs)
-        .where(
-          and(
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-          ),
-        )
-        .orderBy(desc(llmProviderConfigs.isDefault), desc(llmProviderConfigs.createdAt))
-        .all();
-      return rows.map(mapRow);
-    },
+  const inOrg = (orgId: string, id: string) =>
+    and(eq(llmProviderConfigs.id, id), eq(llmProviderConfigs.orgId, orgId));
 
+  return {
     async listByOrg(orgId) {
       const rows = await client.db
         .select()
@@ -106,32 +112,17 @@ export function createLlmProviderRepository(client: DatabaseClient): LlmProvider
       return rows.map(mapRow);
     },
 
-    async findById(orgId, principalId, id) {
-      const row = await client.db
-        .select()
-        .from(llmProviderConfigs)
-        .where(
-          and(
-            eq(llmProviderConfigs.id, id),
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-          ),
-        )
-        .get();
+    async findById(orgId, id) {
+      const row = await client.db.select().from(llmProviderConfigs).where(inOrg(orgId, id)).get();
       return row ? mapRow(row) : null;
     },
 
-    async findDefaultByPrincipal(orgId, principalId) {
+    async findDefault(orgId) {
+      // uq_llm_provider_configs_org_default guarantees at most one row.
       const row = await client.db
         .select()
         .from(llmProviderConfigs)
-        .where(
-          and(
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-            eq(llmProviderConfigs.isDefault, true),
-          ),
-        )
+        .where(and(eq(llmProviderConfigs.orgId, orgId), eq(llmProviderConfigs.isDefault, true)))
         .get();
       return row ? mapRow(row) : null;
     },
@@ -148,19 +139,20 @@ export function createLlmProviderRepository(client: DatabaseClient): LlmProvider
         encryptedApiKey: input.encryptedApiKey,
         apiKeyHint: input.apiKeyHint,
         defaultModel: input.defaultModel,
+        allowedModelsJson: JSON.stringify(input.allowedModels),
         isDefault: input.isDefault,
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
       });
-      const saved = await this.findById(input.orgId, input.principalId, input.id);
+      const saved = await this.findById(input.orgId, input.id);
       if (!saved) {
         throw new Error(`Failed to reload persisted LLM provider config '${input.id}'`);
       }
       return saved;
     },
 
-    async update(orgId, principalId, id, patch) {
-      const existing = await this.findById(orgId, principalId, id);
+    async update(orgId, id, patch) {
+      const existing = await this.findById(orgId, id);
       if (!existing) {
         return null;
       }
@@ -176,47 +168,31 @@ export function createLlmProviderRepository(client: DatabaseClient): LlmProvider
             : {}),
           ...(patch.apiKeyHint !== undefined ? { apiKeyHint: patch.apiKeyHint } : {}),
           ...(patch.defaultModel !== undefined ? { defaultModel: patch.defaultModel } : {}),
+          ...(patch.allowedModels !== undefined
+            ? { allowedModelsJson: JSON.stringify(patch.allowedModels) }
+            : {}),
           ...(patch.isDefault !== undefined ? { isDefault: patch.isDefault } : {}),
           updatedAt: patch.updatedAt,
         })
-        .where(
-          and(
-            eq(llmProviderConfigs.id, id),
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-          ),
-        );
+        .where(inOrg(orgId, id));
 
-      return this.findById(orgId, principalId, id);
+      return this.findById(orgId, id);
     },
 
-    async delete(orgId, principalId, id) {
-      const existing = await this.findById(orgId, principalId, id);
+    async delete(orgId, id) {
+      const existing = await this.findById(orgId, id);
       if (!existing) {
         return false;
       }
-      await client.db
-        .delete(llmProviderConfigs)
-        .where(
-          and(
-            eq(llmProviderConfigs.id, id),
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-          ),
-        );
+      await client.db.delete(llmProviderConfigs).where(inOrg(orgId, id));
       return true;
     },
 
-    async clearDefault(orgId, principalId) {
+    async clearDefault(orgId) {
       await client.db
         .update(llmProviderConfigs)
         .set({ isDefault: false })
-        .where(
-          and(
-            eq(llmProviderConfigs.orgId, orgId),
-            eq(llmProviderConfigs.principalId, principalId),
-          ),
-        );
+        .where(eq(llmProviderConfigs.orgId, orgId));
     },
   };
 }

@@ -18,12 +18,14 @@ import {
   type CreateWorkerApiPayload,
   type GrantEffect,
   type OrgPrincipalDto,
+  type WorkerModelSelectionDto,
 } from '@/shared/api/workersApi';
 import { ApiError } from '@/shared/api/httpClient';
 import { cn } from '@/shared/lib/cn';
 import { Modal } from '@/shared/ui/Modal';
 import { WORKER_AVATAR_OPTIONS } from '@/shared/assets/workerAvatars';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { WorkerModelPicker } from './WorkerModelPicker';
 
 interface CreateWorkerModalProps {
   open: boolean;
@@ -38,7 +40,6 @@ const ATLAS_TEMPLATE: CreateWorkerApiPayload = {
   department: 'Engineering',
   summary: 'Dev companion for scoped coding, testing, and PR preparation.',
   accentColor: 'purple',
-  runtimeBindingRef: 'codex:default',
   initialJd: {
     mission:
       'Deliver verified, test-backed changes inside isolated worktrees under human approval.',
@@ -126,14 +127,11 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
     WORKER_AVATAR_OPTIONS[0]!;
   const accentColor = selectedAvatar.accentColor;
   const [accountableHumanId, setAccountableHumanId] = useState(currentPrincipal.id);
-  const [runtimeBindingRef, setRuntimeBindingRef] = useState('codex:default');
   const [summary, setSummary] = useState('');
 
-  // Dynamic LLM Provider & Model selection (secret-blind)
+  // Model pick from the admin-curated catalog (null = org default)
   const [availableProviders, setAvailableProviders] = useState<AvailableLlmModelProviderDto[]>([]);
-  const [selectedProviderConfigId, setSelectedProviderConfigId] = useState('');
-  const [selectedModelId, setSelectedModelId] = useState('');
-  const [providerModels, setProviderModels] = useState<string[]>([]);
+  const [modelSelection, setModelSelection] = useState<WorkerModelSelectionDto | null>(null);
 
   // Job Description v1
   const [mission, setMission] = useState('');
@@ -199,46 +197,6 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
       active = false;
     };
   }, [open, currentPrincipal.id]);
-
-  const buildDynamicRuntimeBinding = (
-    providerConfigId: string,
-    modelId: string,
-    providersList: AvailableLlmModelProviderDto[] = availableProviders,
-  ): string | null => {
-    const cfg = providersList.find((p) => p.id === providerConfigId);
-    const trimmedModel = modelId.trim();
-    if (!cfg && !trimmedModel) {
-      return null;
-    }
-    return JSON.stringify({
-      ...(cfg ? { providerConfigId: cfg.id, provider: cfg.provider } : {}),
-      ...(trimmedModel ? { modelId: trimmedModel } : {}),
-      skillPacks: [],
-    });
-  };
-
-  const handleSelectLlmProvider = (configId: string) => {
-    setSelectedProviderConfigId(configId);
-    if (!configId) {
-      setProviderModels([]);
-      return;
-    }
-    const cfg = availableProviders.find((p) => p.id === configId);
-    if (!cfg) return;
-    const fallbackModel = cfg.defaultModel ?? (cfg.models[0] ?? '');
-    setSelectedModelId(fallbackModel);
-    setProviderModels(cfg.models);
-    const encoded = buildDynamicRuntimeBinding(configId, fallbackModel);
-    if (encoded) setRuntimeBindingRef(encoded);
-  };
-
-  const handleSelectModelId = (nextModel: string) => {
-    setSelectedModelId(nextModel);
-    if (selectedProviderConfigId || nextModel.trim()) {
-      const encoded = buildDynamicRuntimeBinding(selectedProviderConfigId, nextModel);
-      if (encoded) setRuntimeBindingRef(encoded);
-    }
-  };
 
   const toggleCatalogCapability = (
     cap: CapabilityCatalogResponse['capabilities'][number],
@@ -350,9 +308,7 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
     setKpisText('');
     setGrants([]);
     setJsonPreview(null);
-    setSelectedProviderConfigId('');
-    setSelectedModelId('');
-    setProviderModels([]);
+    setModelSelection(null);
     setError(null);
   };
 
@@ -374,7 +330,7 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
           summary,
           accentColor,
           accountableHumanId: accountableHumanId || undefined,
-          runtimeBindingRef: runtimeBindingRef.trim() ? runtimeBindingRef.trim() : null,
+          ...(modelSelection ? { modelSelection } : {}),
           initialJd: {
             mission,
             responsibilities: splitLines(responsibilitiesText),
@@ -537,7 +493,7 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
                     Accountable human
                     {principals.length > 0 ? (
@@ -561,87 +517,53 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                     )}
                   </label>
 
-                  <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
-                    Runtime binding (optional)
-                    <input
-                      maxLength={512}
-                      value={runtimeBindingRef}
-                      onChange={(e) => setRuntimeBindingRef(e.target.value)}
-                      placeholder="e.g. codex:default or dynamic JSON"
-                      className={inputClass}
-                    />
-                  </label>
-
-                <div className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
-                  <span>Avatar ({selectedAvatar.label})</span>
-                  <div className="flex max-h-28 flex-wrap items-center gap-2 overflow-y-auto rounded-lg border border-[#26344c] bg-[#0b1322] p-2">
-                    {WORKER_AVATAR_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setAvatarId(opt.id)}
-                        title={opt.label}
-                        className={cn(
-                          'flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-[#121e34] p-0.5 transition-all',
-                          avatarId === opt.id
-                            ? 'border-[#9c82ff] ring-2 ring-[#9c82ff]/40 scale-105'
-                            : 'border-[#2b3b55] opacity-75 hover:opacity-100',
-                        )}
-                      >
-                        {opt.src ? (
-                          <img
-                            src={opt.src}
-                            alt={opt.label}
-                            className="h-full w-full object-contain"
-                          />
-                        ) : (
-                          <span className="text-[11px] font-bold text-[#93c5fd]">
-                            {(displayName.trim() || 'DW').slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                  <div className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
+                    <span>Avatar ({selectedAvatar.label})</span>
+                    <div className="flex max-h-28 flex-wrap items-center gap-2 overflow-y-auto rounded-lg border border-[#26344c] bg-[#0b1322] p-2">
+                      {WORKER_AVATAR_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setAvatarId(opt.id)}
+                          title={opt.label}
+                          className={cn(
+                            'flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-[#121e34] p-0.5 transition-all',
+                            avatarId === opt.id
+                              ? 'border-[#9c82ff] ring-2 ring-[#9c82ff]/40 scale-105'
+                              : 'border-[#2b3b55] opacity-75 hover:opacity-100',
+                          )}
+                        >
+                          {opt.src ? (
+                            <img
+                              src={opt.src}
+                              alt={opt.label}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[11px] font-bold text-[#93c5fd]">
+                              {(displayName.trim() || 'DW').slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-                </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
-                    AI Model Provider
-                    <select
-                      value={selectedProviderConfigId}
-                      onChange={(e) => handleSelectLlmProvider(e.target.value)}
-                      className={inputClass}
-                    >
-                      <option value="">Default Platform / Custom Binding</option>
-                      {availableProviders.map((cfg) => (
-                        <option key={cfg.id} value={cfg.id}>
-                          {cfg.displayName} ({cfg.provider}){cfg.isDefault ? ' ★ Default' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
-                    Model ID (select or type custom)
-                    <input
-                      list="create-worker-model-options"
-                      value={selectedModelId}
-                      onChange={(e) => handleSelectModelId(e.target.value)}
-                      placeholder="e.g. gpt-4o, deepseek-chat, claude-sonnet-4-5"
-                      className={cn(inputClass, 'font-mono')}
-                    />
-                    <datalist id="create-worker-model-options">
-                      {Array.from(
-                        new Set(
-                          providerModels.length > 0
-                            ? providerModels
-                            : availableProviders.flatMap((p) => p.models),
-                        ),
-                      ).map((model) => (
-                        <option key={model} value={model} />
-                      ))}
-                    </datalist>
-                  </label>
+                {/* Model + effort, picked from what an org admin allowed */}
+                <div className="space-y-3 rounded-lg border border-[#26344c] bg-[#0b1322]/80 p-3">
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#cfdcf0]">AI Model</div>
+                    <p className="text-[10px] text-[#7f92ad]">
+                      Pick one of the models your org admin allowed. API keys are managed by admins only.
+                    </p>
+                  </div>
+                  <WorkerModelPicker
+                    catalog={availableProviders}
+                    value={modelSelection}
+                    onChange={setModelSelection}
+                    inputClassName={inputClass}
+                  />
                 </div>
 
                 <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">

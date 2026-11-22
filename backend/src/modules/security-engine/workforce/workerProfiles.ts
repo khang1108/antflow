@@ -1,7 +1,11 @@
 import { ValidationError } from '../../../core/errors';
 import type { GrantEffect } from '../../../repositories/capabilityGrantRepository';
 import type { CreateWorkerInput, JobDescriptionInput } from '../../workers/workers.schemas';
-import { LLM_PROVIDER_TYPES, type LlmProviderType, type ModelTierName } from '../llm/modelRegistry';
+import {
+  LLM_REASONING_EFFORTS,
+  type LlmReasoningEffort,
+  type ModelTierName,
+} from '../llm/modelRegistry';
 import { loadSkillPacks, type SkillPackId } from '../skills/index';
 
 /** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
@@ -360,7 +364,7 @@ export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
     summary:
       'Read-only specialist hunting OTP-harvesting traps, fake 302 redirects, CMRF, and indirect prompt injection against AI payment copilots.',
     accentColor: 'pink',
-    runtimeBindingRef: encodeRuntimeBindingRef({ tier: 'strong', skillPacks: ['anti-scam-patterns'] }),
+    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['anti-scam-patterns'] }),
     initialJd: {
       mission:
         'Review findings and diffs for Vietnamese anti-scam patterns — OTP/consent traps, open-redirect callback hijacks, and indirect prompt injection against AI payment features — before they reach the human approval gate.',
@@ -392,10 +396,7 @@ export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
     summary:
       'Read-only specialist checking findings and their diffs against Circular 77/2025/TT-NHNN before a Draft PR is opened.',
     accentColor: 'teal',
-    runtimeBindingRef: encodeRuntimeBindingRef({
-      tier: 'strong',
-      skillPacks: ['fintech-superapp-tt77'],
-    }),
+    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['fintech-superapp-tt77'] }),
     initialJd: {
       mission:
         'Assess each confirmed finding and its patch diff against Circular 77/2025/TT-NHNN (audit cadence, High/Critical severity gating, no quiet downgrades) before the human approval gate.',
@@ -427,7 +428,7 @@ export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
     summary:
       'Sandbox-capable specialist focused on multi-tenant JWT/BOLA confusion and asynchronous ledger-saga race conditions.',
     accentColor: 'blue',
-    runtimeBindingRef: encodeRuntimeBindingRef({ tier: 'strong', skillPacks: ['owasp-deep'] }),
+    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['owasp-deep'] }),
     initialJd: {
       mission:
         'Specialize the Red-Team Verifier\'s general sweep on multi-tenant auth confusion (JWT/BOLA) and asynchronous ledger-saga race conditions, running additional concurrency PoCs where warranted.',
@@ -462,58 +463,65 @@ export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
   },
 ];
 
+/**
+ * A worker's pick from the admin-curated model catalog. Absent means "org default provider,
+ * its default model, provider-default effort". Only the backend writes this (after checking the
+ * pick against the config's allowed models); client-supplied refs keep only their skillPacks.
+ */
+export interface WorkerModelSelection {
+  providerConfigId: string;
+  modelId: string;
+  effort?: LlmReasoningEffort;
+}
+
 export interface RuntimeBinding {
-  tier?: ModelTierName;
-  providerConfigId?: string;
-  provider?: LlmProviderType;
-  modelId?: string;
+  model?: WorkerModelSelection;
   skillPacks: SkillPackId[];
 }
 
-/** Opaque digital_workers.runtime_binding_ref payload — compact JSON supporting dynamic provider/model selection. */
+/** Opaque digital_workers.runtime_binding_ref payload (compact JSON). */
 export function encodeRuntimeBindingRef(binding: RuntimeBinding): string {
   return JSON.stringify(binding);
 }
 
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Returns null for anything malformed. Fields of older payloads (`tier`, `provider`, a flat
+ * `providerConfigId`/`modelId`) are ignored, so those workers fall back to the org default.
+ */
 export function decodeRuntimeBindingRef(ref: string | null | undefined): RuntimeBinding | null {
   if (!ref) return null;
   try {
-    const parsed = JSON.parse(ref) as Partial<RuntimeBinding>;
+    const parsed = JSON.parse(ref) as { model?: unknown; skillPacks?: unknown } | null;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.skillPacks)) {
       return null;
     }
-    if (parsed.tier !== undefined && parsed.tier !== 'fast' && parsed.tier !== 'strong') {
-      return null;
-    }
-    if (
-      parsed.provider !== undefined &&
-      !(LLM_PROVIDER_TYPES as readonly string[]).includes(parsed.provider)
-    ) {
-      return null;
-    }
-    if (
-      parsed.providerConfigId !== undefined &&
-      (typeof parsed.providerConfigId !== 'string' || parsed.providerConfigId.trim().length === 0)
-    ) {
-      return null;
-    }
-    if (
-      parsed.modelId !== undefined &&
-      (typeof parsed.modelId !== 'string' || parsed.modelId.trim().length === 0)
-    ) {
-      return null;
-    }
-    if (!parsed.tier && !parsed.providerConfigId && !parsed.modelId) {
+    if (!parsed.skillPacks.every((pack): pack is SkillPackId => typeof pack === 'string')) {
       return null;
     }
 
-    return {
-      ...(parsed.tier ? { tier: parsed.tier } : {}),
-      ...(parsed.providerConfigId ? { providerConfigId: parsed.providerConfigId } : {}),
-      ...(parsed.provider ? { provider: parsed.provider } : {}),
-      ...(parsed.modelId ? { modelId: parsed.modelId } : {}),
-      skillPacks: parsed.skillPacks,
-    };
+    let model: WorkerModelSelection | undefined;
+    if (parsed.model !== undefined) {
+      const raw = parsed.model as Partial<Record<keyof WorkerModelSelection, unknown>> | null;
+      if (!raw || typeof raw !== 'object') return null;
+      if (!nonEmptyString(raw.providerConfigId) || !nonEmptyString(raw.modelId)) return null;
+      if (
+        raw.effort !== undefined &&
+        !(LLM_REASONING_EFFORTS as readonly unknown[]).includes(raw.effort)
+      ) {
+        return null;
+      }
+      model = {
+        providerConfigId: raw.providerConfigId,
+        modelId: raw.modelId,
+        ...(raw.effort !== undefined ? { effort: raw.effort as LlmReasoningEffort } : {}),
+      };
+    }
+
+    return { ...(model ? { model } : {}), skillPacks: parsed.skillPacks };
   } catch {
     return null;
   }
@@ -546,12 +554,6 @@ export function compileSystemPrompt(input: {
   ];
 
   if (binding) {
-    if (binding.tier) {
-      sections.push(`## Model Tier\n${binding.tier}`);
-    }
-    if (binding.modelId) {
-      sections.push(`## Model ID\n${binding.modelId}`);
-    }
     if (binding.skillPacks.length > 0) {
       const packs = loadSkillPacks(binding.skillPacks);
       for (const [index, content] of packs.entries()) {

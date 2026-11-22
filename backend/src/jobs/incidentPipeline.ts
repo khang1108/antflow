@@ -17,11 +17,19 @@ export type StepOutcome =
 
 export interface IncidentPipelineStep {
   name: string;
+  /**
+   * Incident statuses this step acts on; any other status skips it. Without this, a re-run
+   * from a later stage (e.g. escalated -> contained_remediating) would replay intake/exploit
+   * and fail on an illegal transition.
+   */
+  appliesTo?: readonly IncidentStatus[];
   run(context: PipelineContext): Promise<StepOutcome>;
 }
 
 export interface IncidentPipeline {
-  enqueue(orgId: string, incidentId: string): void;
+  /** False when the incident's pipeline is already queued or running. */
+  enqueue(orgId: string, incidentId: string): boolean;
+  isQueued(incidentId: string): boolean;
   runNow(orgId: string, incidentId: string): Promise<void>;
 }
 
@@ -53,6 +61,7 @@ export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipe
       for (const step of steps) {
         const current = (await incidents.get(ctx, incidentId)).incident;
         if (isTerminalIncidentStatus(current.status)) return;
+        if (step.appliesTo && !step.appliesTo.includes(current.status)) continue;
 
         const outcome = await step.run({ ctx, incident: current, incidents });
         if (outcome.kind === 'terminal') {
@@ -77,7 +86,10 @@ export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipe
   return {
     runNow,
     enqueue(orgId, incidentId) {
-      queue.enqueue(`incident:${incidentId}`, () => runNow(orgId, incidentId));
+      return queue.enqueue(`incident:${incidentId}`, () => runNow(orgId, incidentId));
+    },
+    isQueued(incidentId) {
+      return queue.has(`incident:${incidentId}`);
     },
   };
 }

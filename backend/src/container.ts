@@ -37,7 +37,7 @@ import {
   createIntelService,
   type IntelService,
 } from './modules/security-engine/intel/intel.service';
-import type { ModelRegistry } from './modules/security-engine/llm/modelRegistry';
+import type { WorkerModelResolver } from './modules/security-engine/llm/modelRegistry';
 import {
   createIncidentPipeline,
   type IncidentPipeline,
@@ -98,8 +98,9 @@ export interface ContainerOptions {
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
   fixturesRoot?: string;
-  models?: ModelRegistry;
-  /** Needed (with `models`) for the exploit step; without it the pipeline ends after reachability. */
+  /** Test override; by default workers resolve their model from the admin-curated DB catalog. */
+  resolveWorkerModel?: WorkerModelResolver;
+  /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
   pipelineSteps?: readonly IncidentPipelineStep[];
 }
@@ -213,15 +214,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     webAppUrl: options.oauth?.webAppUrl,
   });
 
-  const workerService = createWorkerService({
-    dbClient,
-    workerRepo: workers,
-    grantRepo: capabilityGrants,
-    orgRepo: organizations,
-    auditRepo: audits,
-    clock,
-  });
-
   const githubIntegrationService = createGitHubIntegrationService({
     repo: githubIntegrationRepo,
     auditRepo: audits,
@@ -242,6 +234,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
   });
 
+  const workerService = createWorkerService({
+    dbClient,
+    workerRepo: workers,
+    grantRepo: capabilityGrants,
+    orgRepo: organizations,
+    auditRepo: audits,
+    clock,
+    llmProviderService,
+  });
+
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
@@ -256,6 +258,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const fixturesRoot =
     options.fixturesRoot ??
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
+  const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  const resolveWorkerModel: WorkerModelResolver =
+    options.resolveWorkerModel ??
+    ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
   const jobQueue = createJobQueue({ concurrency: 2 });
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
@@ -263,25 +269,28 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     steps: options.pipelineSteps ?? [
       createIntakeStep({
         advisories: securityAdvisoriesRepo,
-        assignments,
+        workers: workerService,
         capabilityGrantRepository: capabilityGrants,
         auditRepository: audits,
         clock,
         fixturesRoot,
-        models: options.models,
+        worktreesRoot,
+        resolveWorkerModel,
       }),
       createReachabilityStep({ fixturesRoot }),
-      ...(options.models && options.sandbox
+      ...(options.sandbox
         ? [
             createExploitStep({
               workers: workerService,
+              targets: securityTargetsRepo,
               capabilityGrantRepository: capabilityGrants,
               auditRepository: audits,
               clock,
-              models: options.models,
               sandbox: options.sandbox,
               fixturesRoot,
-              worktreesRoot: join(dirname(fixturesRoot), '.antflow-worktrees'),
+              worktreesRoot,
+              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              resolveWorkerModel,
             }),
           ]
         : []),
@@ -294,6 +303,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline,
     clock,
     fixturesRoot,
+    workers: workerService,
+    worktreesRoot,
   });
 
   const guards = createAuthGuard(authService);

@@ -1,7 +1,28 @@
 import { z } from 'zod';
-import { LLM_PROVIDER_TYPES, type LlmProviderType } from '../../security-engine/llm/modelRegistry';
+import {
+  LLM_PROVIDER_TYPES,
+  LLM_REASONING_EFFORTS,
+  type LlmProviderType,
+} from '../../security-engine/llm/modelRegistry';
 
 export const llmProviderTypeSchema = z.enum(LLM_PROVIDER_TYPES);
+export const llmReasoningEffortSchema = z.enum(LLM_REASONING_EFFORTS);
+
+const modelIdSchema = z.string().trim().min(1).max(200);
+
+/** Models members may pick for their workers; deduplicated, order kept. */
+export const allowedModelsSchema = z
+  .array(modelIdSchema)
+  .max(100)
+  .transform((models) => [...new Set(models)]);
+
+/** A member's pick from the catalog; validated against the config's allowed models server-side. */
+export const workerModelSelectionSchema = z.object({
+  providerConfigId: z.string().trim().min(1).max(120),
+  modelId: modelIdSchema,
+  effort: llmReasoningEffortSchema.optional(),
+});
+export type WorkerModelSelectionInput = z.infer<typeof workerModelSelectionSchema>;
 
 export const CURATED_MODELS_BY_PROVIDER: Record<LlmProviderType, readonly string[]> = {
   bedrock: [
@@ -25,12 +46,12 @@ export const CURATED_MODELS_BY_PROVIDER: Record<LlmProviderType, readonly string
   google: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
 };
 
-const optionalShortTrimmed = z.preprocess(
+export const optionalShortTrimmed = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
   z.string().trim().min(1).max(200).optional(),
 );
 
-const httpBaseUrlSchema = z.preprocess(
+export const httpBaseUrlSchema = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
   z
     .string()
@@ -58,9 +79,17 @@ export const createLlmProviderSchema = z
       z.string().trim().min(1).max(500).optional(),
     ),
     defaultModel: optionalShortTrimmed,
+    allowedModels: allowedModelsSchema.default([]),
     isDefault: z.boolean().default(false),
   })
   .superRefine((val, ctx) => {
+    if (val.defaultModel && val.allowedModels.length > 0 && !val.allowedModels.includes(val.defaultModel)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['defaultModel'],
+        message: 'defaultModel must be one of allowedModels.',
+      });
+    }
     if (val.provider === 'openai_compatible' && !val.baseUrl) {
       ctx.addIssue({
         code: 'custom',
@@ -80,6 +109,7 @@ export const updateLlmProviderSchema = z.object({
   ),
   clearApiKey: z.boolean().optional(),
   defaultModel: optionalShortTrimmed.nullable().optional(),
+  allowedModels: allowedModelsSchema.optional(),
   isDefault: z.boolean().optional(),
 });
 

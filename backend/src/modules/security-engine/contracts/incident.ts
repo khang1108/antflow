@@ -195,6 +195,8 @@ export type ReachablePath = z.infer<typeof reachablePathSchema>;
 export const exposureReportSchema = z.object({
   incidentId: z.string().trim().min(1),
   targetId: z.string().trim().min(1),
+  /** The advisory package that matched; absent on reports written before multi-package OSV. */
+  package: z.string().trim().min(1).max(214).optional(),
   resolvedVersion: z.string().trim().min(1),
   lockfilePath: z.string().trim().min(1),
   reachablePaths: z.array(reachablePathSchema),

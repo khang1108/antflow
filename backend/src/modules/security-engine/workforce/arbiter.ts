@@ -287,10 +287,23 @@ export async function runScenario(
     });
     if (run.timedOut) throw new ValidationError('Scenario runner timed out inside the sandbox');
 
-    const markerLine = run.stdout.split(/\r?\n/).find((line) => line.startsWith(RUNNER_MARKER));
-    if (!markerLine) {
+    // The booted app shares the sandbox with the runner (and from B9 runs Blue's patched code),
+    // so it could write a forged result line into the runner's stdout. The runner kills the
+    // app's process group before printing and exits 0 right after, hence: exactly one marker,
+    // a clean exit, and anything else fails closed.
+    const markerLines = run.stdout.split(/\r?\n/).filter((line) => line.startsWith(RUNNER_MARKER));
+    if (markerLines.length === 0) {
       throw new ValidationError(`Scenario runner produced no result (exit ${String(run.exitCode)})`);
     }
+    if (markerLines.length > 1) {
+      throw new ValidationError(
+        `Scenario runner output contains ${markerLines.length} result lines; refusing a possibly forged verdict`,
+      );
+    }
+    if (run.exitCode !== 0) {
+      throw new ValidationError(`Scenario runner exited abnormally (exit ${String(run.exitCode)})`);
+    }
+    const markerLine = markerLines[0]!;
     let raw: unknown;
     try {
       raw = JSON.parse(markerLine.slice(RUNNER_MARKER.length));

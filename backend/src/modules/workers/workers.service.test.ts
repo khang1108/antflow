@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app';
 import { createContainer, type AppContainer } from '../../container';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
+import { decodeRuntimeBindingRef } from '../security-engine/workforce/workerProfiles';
 import { evaluateWorkerGrantDecision } from './workers.capabilities';
 
 describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
@@ -429,5 +430,109 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     expect(afterDeleteRes.statusCode).toBe(404);
 
     await app.close();
+  });
+
+  it('stores only admin-allowed model selections and never trusts a client-supplied model ref', async () => {
+    const container = setupContainer();
+    const { principal, org } = await seedOrgUser(container, {
+      orgName: 'Org Catalog',
+      email: 'catalog@alpha.dev',
+      displayName: 'Catalog Owner',
+    });
+    const other = await seedOrgUser(container, {
+      orgName: 'Org Other',
+      email: 'other@beta.dev',
+      displayName: 'Other Owner',
+    });
+    const ctx = { orgId: org.id, actorId: principal.id, correlationId: 'corr-llm-1' };
+    const otherCtx = { orgId: other.org.id, actorId: other.principal.id, correlationId: 'corr-llm-2' };
+
+    const cfg = await container.services.llmProvider.createConfig(ctx, {
+      displayName: 'Org Bedrock',
+      provider: 'bedrock',
+      awsRegion: 'us-east-1',
+      apiKey: 'bedrock-catalog-secret',
+      defaultModel: 'model-a',
+      allowedModels: ['model-a', 'model-b'],
+      isDefault: true,
+    });
+    const foreignCfg = await container.services.llmProvider.createConfig(otherCtx, {
+      displayName: 'Foreign',
+      provider: 'openai',
+      apiKey: 'sk-foreign-secret',
+      allowedModels: ['gpt-4.1'],
+      isDefault: true,
+    });
+
+    const baseInput = {
+      displayName: 'Picker',
+      roleTitle: 'Red Team Operator',
+      department: 'Security',
+      summary: '',
+      accentColor: 'pink' as const,
+      initialJd: {
+        mission: 'Verify exploits safely.',
+        responsibilities: [],
+        permittedOutcomes: [],
+        capabilities: [],
+        escalationPolicy: 'Escalate',
+        kpis: [],
+        policyRefs: [],
+      },
+      initialGrants: [],
+    };
+
+    // A forged ref naming a model is reduced to its skillPacks.
+    const created = await container.services.workers.createWorker(ctx, {
+      ...baseInput,
+      runtimeBindingRef: JSON.stringify({
+        model: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+        skillPacks: ['owasp-deep'],
+      }),
+      modelSelection: { providerConfigId: cfg.provider.id, modelId: 'model-b', effort: 'high' },
+    });
+    expect(decodeRuntimeBindingRef(created.worker.runtimeBindingRef)).toEqual({
+      model: { providerConfigId: cfg.provider.id, modelId: 'model-b', effort: 'high' },
+      skillPacks: ['owasp-deep'],
+    });
+
+    const forgedOnly = await container.services.workers.createWorker(ctx, {
+      ...baseInput,
+      displayName: 'Forger',
+      runtimeBindingRef: JSON.stringify({
+        model: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+        skillPacks: [],
+      }),
+    });
+    expect(forgedOnly.worker.runtimeBindingRef).toBeNull();
+
+    // Not allowed / other org's config -> rejected.
+    await expect(
+      container.services.workers.createWorker(ctx, {
+        ...baseInput,
+        modelSelection: { providerConfigId: cfg.provider.id, modelId: 'model-z' },
+      }),
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      container.services.workers.createWorker(ctx, {
+        ...baseInput,
+        modelSelection: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // Profile edits without modelSelection keep the model; null clears it to the org default.
+    const renamed = await container.services.workers.updateWorkerProfile(ctx, created.worker.id, {
+      expectedVersion: created.worker.version,
+      displayName: 'Picker 2',
+    });
+    expect(renamed.runtimeBindingRef).toBe(created.worker.runtimeBindingRef);
+    const cleared = await container.services.workers.updateWorkerProfile(ctx, created.worker.id, {
+      expectedVersion: renamed.version,
+      modelSelection: null,
+    });
+    expect(decodeRuntimeBindingRef(cleared.runtimeBindingRef)).toEqual({ skillPacks: ['owasp-deep'] });
+
+    const audits = JSON.stringify(await container.repositories.audits.listByOrg(org.id));
+    expect(audits).not.toContain('bedrock-catalog-secret');
   });
 });

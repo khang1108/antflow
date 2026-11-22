@@ -8,6 +8,8 @@ import type { SecurityAdvisoriesRepository, SecurityAdvisoryRecord } from '../..
 import type { SecurityTargetsRepository } from '../../incidents/securityTargets.repository';
 import { AppError } from '../../../core/errors';
 import { ValidationError } from '../../../core/errors';
+import type { WorkerService } from '../../workers/workers.service';
+import { ensureCoreWorker } from '../workforce/coreWorkers';
 import { assessExposure } from './exposure';
 import { parseOsvAdvisory } from './osv';
 
@@ -39,6 +41,9 @@ export interface IntelServiceDeps {
   pipeline: IncidentPipeline;
   clock: Clock;
   fixturesRoot: string;
+  workers: WorkerService;
+  /** Root of per-finding worktrees; core workers' workspace grants are limited to it. */
+  worktreesRoot: string;
 }
 
 function publicView(record: SecurityAdvisoryRecord): Omit<SecurityAdvisoryRecord, 'rawPayloadJson'> {
@@ -47,7 +52,7 @@ function publicView(record: SecurityAdvisoryRecord): Omit<SecurityAdvisoryRecord
 }
 
 export function createIntelService(deps: IntelServiceDeps): IntelService {
-  const { advisories, targets, incidents, pipeline, clock, fixturesRoot } = deps;
+  const { advisories, targets, incidents, pipeline, clock, fixturesRoot, workers, worktreesRoot } = deps;
 
   return {
     async importAdvisory(ctx, rawAdvisory, options = {}) {
@@ -94,8 +99,14 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
             continue;
           }
 
+          // The incident's assignment belongs to the Arbiter, the deterministic orchestrator that
+          // owns the response — never to whichever worker happens to be listed first.
+          const arbiter = await ensureCoreWorker(workers, ctx, 'arbiter', target.ownerPrincipalId, {
+            workspaceRoot: worktreesRoot,
+          });
           const incident = await incidents.open(ctx, {
             source: 'cve',
+            workerId: arbiter.id,
             targetId: target.targetId,
             advisoryId: core.advisoryId,
             accountableHumanId: target.ownerPrincipalId,
@@ -103,13 +114,14 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
           });
           await incidents.emitEvent(ctx, incident.id, 'ADVISORY_RECEIVED', {
             advisoryId: core.advisoryId,
-            package: core.package,
+            package: assessment.package,
             severity: core.severity,
           });
           await incidents.patchDetail(ctx, incident.id, {
             exposure: {
               incidentId: incident.id,
               targetId: target.targetId,
+              package: assessment.package,
               resolvedVersion: assessment.resolvedVersion,
               lockfilePath: assessment.lockfilePath,
               reachablePaths: [],
@@ -117,9 +129,9 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
             },
           });
           await incidents.emitEvent(ctx, incident.id, 'EXPOSURE_ASSESSED', {
-            package: core.package,
+            package: assessment.package,
             resolvedVersion: assessment.resolvedVersion,
-            affectedRanges: core.affectedRanges,
+            affectedRanges: assessment.affectedRanges,
           });
           pipeline.enqueue(ctx.orgId, incident.id);
           results.push({

@@ -205,6 +205,10 @@ interface WorkforceState extends StoredWorkspace {
     accountableHumanName: string,
     avatarUrl?: string,
   ) => DigitalWorker;
+  updateWorkerRuntimeBinding: (
+    workerId: string,
+    runtimeBindingRef: string | null,
+  ) => void;
   removeWorker: (workerId: string) => void;
   teams: WorkforceTeam[];
   createTeam: (input: {
@@ -711,6 +715,33 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
     get().showToast(`Created worker ${worker.name} (${bw.lifecycleState})`);
     return worker;
+  },
+
+  updateWorkerRuntimeBinding: (workerId, runtimeBindingRef) => {
+    set((state) => {
+      const now = new Date().toISOString();
+      const workers = state.workers.map((w) =>
+        w.id === workerId
+          ? {
+              ...w,
+              runtimeBindingRef: runtimeBindingRef ?? 'not_configured',
+              updatedAt: now,
+            }
+          : w,
+      );
+      const next: StoredWorkspace = {
+        organization: state.organization,
+        principal: state.principal,
+        workers,
+        jobDescriptions: state.jobDescriptions,
+        assignments: state.assignments,
+        sessions: state.sessions,
+        approvals: state.approvals,
+        pullRequests: state.pullRequests,
+      };
+      persistDataset(next);
+      return next;
+    });
   },
 
   removeWorker: (workerId) => {

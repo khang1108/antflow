@@ -5,7 +5,7 @@ import { resolveContainedPath } from '../guardrails/pathContainment';
 
 const MAX_LOCKFILE_BYTES = 20 * 1024 * 1024;
 
-const packageEntrySchema = z.object({ version: z.string().optional() });
+const packageEntrySchema = z.object({ name: z.string().optional(), version: z.string().optional() });
 interface LegacyDependency {
   version?: string;
   dependencies?: Record<string, LegacyDependency>;
@@ -31,6 +31,16 @@ function nameFromPackagePath(packagePath: string): string | null {
   return name.length > 0 ? name : null;
 }
 
+/**
+ * npm aliases (`"my-lodash": "npm:lodash@4.17.20"`) install the real package under another
+ * folder name. v1 lockfiles record the version as `npm:<real>@<version>`; this splits it so the
+ * real package name is what exposure checks see.
+ */
+function splitAliasVersion(name: string, version: string): { name: string; version: string } {
+  const match = /^npm:((?:@[^/@]+\/)?[^@]+)@(.+)$/.exec(version);
+  return match ? { name: match[1]!, version: match[2]! } : { name, version };
+}
+
 function addVersion(out: Map<string, string[]>, name: string, version: string): void {
   const existing = out.get(name);
   if (!existing) out.set(name, [version]);
@@ -42,7 +52,10 @@ function collectLegacy(
   out: Map<string, string[]>,
 ): void {
   for (const [name, dep] of Object.entries(deps ?? {})) {
-    if (dep.version) addVersion(out, name, dep.version);
+    if (dep.version) {
+      const real = splitAliasVersion(name, dep.version);
+      addVersion(out, real.name, real.version);
+    }
     collectLegacy(dep.dependencies, out);
   }
 }
@@ -73,8 +86,10 @@ export function readNpmLockfile(targetRoot: string, lockfilePath: string): Map<s
   const out = new Map<string, string[]>();
   if (parsed.data.packages) {
     for (const [packagePath, entry] of Object.entries(parsed.data.packages)) {
-      const name = nameFromPackagePath(packagePath);
-      if (name && entry.version) addVersion(out, name, entry.version);
+      // Only installed copies (paths under node_modules/) count; the root and workspace entries
+      // describe the target itself. v2/v3 put the real name of an aliased install in `name`.
+      const folderName = nameFromPackagePath(packagePath);
+      if (folderName && entry.version) addVersion(out, entry.name ?? folderName, entry.version);
     }
   } else {
     collectLegacy(parsed.data.dependencies, out);

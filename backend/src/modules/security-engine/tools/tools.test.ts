@@ -286,6 +286,53 @@ describe('security-engine tools', () => {
     });
   });
 
+  describe('submit_variants', () => {
+    const exploit = {
+      findingId: 'f1',
+      round: 0,
+      impactCheck: {
+        combinator: 'all' as const,
+        probes: [{ method: 'GET' as const, path: '/debug/state', jsonPath: '$.polluted', op: 'eq' as const, value: true }],
+      },
+      variants: [{ id: 'v1', description: 'pollute', requests: [{ method: 'POST' as const, path: '/prefs', body: '{}' }] }],
+    };
+    const sandboxGrant = () => makeGrant({ actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' });
+
+    it('denies and audits a worker without sandbox:exec:run, and a worker with an explicit deny', async () => {
+      for (const grants of [
+        [],
+        [sandboxGrant(), makeGrant({ effect: 'deny', actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' })],
+      ]) {
+        const { context, audit } = buildContext({ grants, findingWorktrees: new Map([['f1', workspaceRoot]]) });
+        const tools = createSecurityTools(context);
+        await expect(
+          tools.submit_variants.execute!(exploit, { toolCallId: 't1', messages: [], context: {} }),
+        ).rejects.toThrow(ForbiddenError);
+        expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'sandbox:exec:run')).toBe(true);
+      }
+    });
+
+    it('refuses a finding with no registered worktree even when granted', async () => {
+      const { context } = buildContext({ grants: [sandboxGrant()] });
+      const tools = createSecurityTools(context);
+      await expect(
+        tools.submit_variants.execute!(exploit, { toolCallId: 't1', messages: [], context: {} }),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it('accepts a well-formed round-0 exploit when granted', async () => {
+      const { context } = buildContext({ grants: [sandboxGrant()], findingWorktrees: new Map([['f1', workspaceRoot]]) });
+      const tools = createSecurityTools(context);
+      const result = (await tools.submit_variants.execute!(exploit, {
+        toolCallId: 't1',
+        messages: [],
+        context: {},
+      })) as { accepted: string[]; impactCheckSha256?: string };
+      expect(result.accepted).toEqual(['v1']);
+      expect(result.impactCheckSha256).toMatch(/^[a-f0-9]{64}$/);
+    });
+  });
+
   describe('apply_worktree_patch', () => {
     const diff = [
       '--- a/app.ts',

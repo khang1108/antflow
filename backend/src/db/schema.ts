@@ -345,6 +345,7 @@ export const llmProviderConfigs = sqliteTable('llm_provider_configs', {
   encryptedApiKey: text('encrypted_api_key'),
   apiKeyHint: text('api_key_hint'),
   defaultModel: text('default_model'),
+  allowedModelsJson: text('allowed_models_json').notNull().default('[]'),
   isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
