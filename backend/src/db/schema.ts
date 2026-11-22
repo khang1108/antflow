@@ -349,3 +349,183 @@ export const llmProviderConfigs = sqliteTable('llm_provider_configs', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const securityTargets = sqliteTable('security_targets', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  displayName: text('display_name').notNull(),
+  repoRef: text('repo_ref').notNull(),
+  githubRepo: text('github_repo'),
+  baseBranch: text('base_branch').notNull().default('main'),
+  ownerPrincipalId: text('owner_principal_id')
+    .notNull()
+    .references(() => humanPrincipals.id),
+  manifestJson: text('manifest_json').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const securityAdvisories = sqliteTable('security_advisories', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  advisoryId: text('advisory_id').notNull(),
+  aliasesJson: text('aliases_json').notNull().default('[]'),
+  ecosystem: text('ecosystem').notNull(),
+  packageName: text('package_name').notNull(),
+  severity: text('severity').notNull(),
+  rawPayloadJson: text('raw_payload_json').notNull(),
+  digestJson: text('digest_json'),
+  status: text('status').notNull().default('received'),
+  receivedAt: text('received_at').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const securityIncidents = sqliteTable('security_incidents', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  source: text('source').notNull(),
+  targetId: text('target_id').notNull(),
+  advisoryId: text('advisory_id'),
+  assignmentId: text('assignment_id')
+    .notNull()
+    .references(() => assignments.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id')
+    .notNull()
+    .references(() => workSessions.id, { onDelete: 'cascade' }),
+  accountableHumanId: text('accountable_human_id').notNull(),
+  status: text('status').notNull(),
+  severity: text('severity'),
+  title: text('title').notNull(),
+  containmentMode: text('containment_mode').notNull().default('none'),
+  containmentNote: text('containment_note'),
+  statusReason: text('status_reason'),
+  detailJson: text('detail_json').notNull().default('{}'),
+  version: integer('version').notNull().default(1),
+  openedAt: text('opened_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  closedAt: text('closed_at'),
+});
+
+export const securityFindings = sqliteTable('security_findings', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  findingKey: text('finding_key').notNull(),
+  title: text('title').notNull(),
+  vulnClass: text('vuln_class').notNull(),
+  severity: text('severity').notNull(),
+  status: text('status').notNull(),
+  branchName: text('branch_name'),
+  diffSha256: text('diff_sha256'),
+  publishedIdempotencyKey: text('published_idempotency_key').unique(),
+  prNumber: integer('pr_number'),
+  prUrl: text('pr_url'),
+  publishMode: text('publish_mode'),
+  policyId: text('policy_id'),
+  approvalRequestId: text('approval_request_id'),
+  oracleJson: text('oracle_json'),
+  finalVerificationJson: text('final_verification_json'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const engagementRounds = sqliteTable('engagement_rounds', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  findingId: text('finding_id')
+    .notNull()
+    .references(() => securityFindings.id, { onDelete: 'cascade' }),
+  roundNumber: integer('round_number').notNull(),
+  status: text('status').notNull(),
+  remediationPlanJson: text('remediation_plan_json'),
+  patchDiffSha256: text('patch_diff_sha256'),
+  phase1Passed: integer('phase1_passed', { mode: 'boolean' }),
+  variantsTried: integer('variants_tried').notNull().default(0),
+  winningVariantIdsJson: text('winning_variant_ids_json').notNull().default('[]'),
+  oracleRetries: integer('oracle_retries').notNull().default(0),
+  startedAt: text('started_at').notNull(),
+  completedAt: text('completed_at'),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const variantResults = sqliteTable('variant_results', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  findingId: text('finding_id')
+    .notNull()
+    .references(() => securityFindings.id, { onDelete: 'cascade' }),
+  roundId: text('round_id').references(() => engagementRounds.id, { onDelete: 'cascade' }),
+  variantId: text('variant_id').notNull(),
+  pool: text('pool').notNull(),
+  won: integer('won', { mode: 'boolean' }).notNull().default(false),
+  evidenceSummary: text('evidence_summary').notNull().default(''),
+  executedAt: text('executed_at').notNull(),
+});
+
+export const remediationPolicies = sqliteTable('remediation_policies', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  githubRepo: text('github_repo').notNull(),
+  allowedAction: text('allowed_action').notNull().default('open_draft_pr'),
+  branchPrefix: text('branch_prefix').notNull().default('antflow/fix-'),
+  requiredChecksJson: text('required_checks_json')
+    .notNull()
+    .default('["phase1_oracle","engagement_held","held_out_variants"]'),
+  status: text('status').notNull().default('active'),
+  signedBy: text('signed_by').notNull(),
+  signedAt: text('signed_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  revokedBy: text('revoked_by'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const notificationOutbox = sqliteTable('notification_outbox', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  eventKind: text('event_kind').notNull(),
+  channelId: text('channel_id').notNull(),
+  channelKind: text('channel_kind').notNull().default('in_app'),
+  severity: text('severity').notNull(),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  deepLink: text('deep_link').notNull(),
+  status: text('status').notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: text('next_attempt_at'),
+  lastError: text('last_error'),
+  readAt: text('read_at'),
+  createdAt: text('created_at').notNull(),
+  sentAt: text('sent_at'),
+});

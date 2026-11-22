@@ -28,6 +28,15 @@ import {
   type GitHubIntegrationService,
 } from './modules/integrations/github/githubIntegration.service';
 import {
+  createIncidentsRepository,
+  type IncidentsRepository,
+} from './modules/incidents/incidents.repository';
+import {
+  createIncidentService,
+  type IncidentService,
+  type NotificationOutboxWriter,
+} from './modules/incidents/incidents.service';
+import {
   createLlmProviderRepository,
   type LlmProviderRepository,
 } from './modules/integrations/llm/llmProvider.repository';
@@ -62,6 +71,7 @@ export interface ContainerOptions {
   githubFetchImpl?: typeof fetch;
   llmFetchImpl?: typeof fetch;
   vaultMasterKey?: Buffer;
+  outboxWriter?: NotificationOutboxWriter;
 }
 
 export interface AppContainer {
@@ -82,6 +92,7 @@ export interface AppContainer {
     auth: AuthRepository;
     githubIntegration: GitHubIntegrationRepository;
     llmProviders: LlmProviderRepository;
+    incidents: IncidentsRepository;
   };
   services: {
     auth: AuthService;
@@ -89,6 +100,7 @@ export interface AppContainer {
     workers: WorkerService;
     githubIntegration: GitHubIntegrationService;
     llmProvider: LlmProviderService;
+    incidents: IncidentService;
   };
   guards: ReturnType<typeof createAuthGuard>;
   close: () => void;
@@ -115,6 +127,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const authRepo = createAuthRepository(dbClient);
   const githubIntegrationRepo = createGitHubIntegrationRepository(dbClient);
   const llmProvidersRepo = createLlmProviderRepository(dbClient);
+  const incidentsRepo = createIncidentsRepository(dbClient);
 
   const oauthProviders = createOAuthProviderRegistry([
     new OidcProvider({
@@ -192,6 +205,17 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
   });
 
+  const incidentService = createIncidentService({
+    dbClient,
+    incidentsRepo,
+    assignmentRepo: assignments,
+    workerRepo: workers,
+    orgRepo: organizations,
+    auditRepo: audits,
+    clock,
+    outboxWriter: options.outboxWriter,
+  });
+
   const guards = createAuthGuard(authService);
 
   return {
@@ -212,6 +236,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       auth: authRepo,
       githubIntegration: githubIntegrationRepo,
       llmProviders: llmProvidersRepo,
+      incidents: incidentsRepo,
     },
     services: {
       auth: authService,
@@ -219,6 +244,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       workers: workerService,
       githubIntegration: githubIntegrationService,
       llmProvider: llmProviderService,
+      incidents: incidentService,
     },
     guards,
     close: () => {
