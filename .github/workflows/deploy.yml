@@ -259,6 +259,7 @@ jobs:
             Type=simple
             User=www-data
             Group=www-data
+            Environment=HOME=/var/lib/antflow
             WorkingDirectory=/opt/antflow/backend
             EnvironmentFile=/etc/antflow/backend.env
             ExecStart=/opt/antflow/backend/node_modules/.bin/tsx src/server.ts
