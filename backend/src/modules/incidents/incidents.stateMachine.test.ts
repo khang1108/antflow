@@ -577,6 +577,18 @@ describe('B2 — Migration 0008 & IncidentService SQLite Persistence', () => {
       },
       { userAgent: 'vitest', ipAddress: '127.0.0.1', correlationId: 'corr-lonely' },
     );
+    // (sign-up now provisions the response team, so suspend every worker of this org first)
+    const lonelyCtx = {
+      orgId: lonely.session.organization.id,
+      actorId: lonely.session.principal.id,
+      correlationId: 'corr-lonely-suspend',
+    };
+    for (const worker of await container.services.workers.listWorkers(lonelyCtx)) {
+      await container.services.workers.transitionLifecycle(lonelyCtx, worker.id, {
+        expectedVersion: worker.version,
+        nextState: 'suspended',
+      });
+    }
     await expect(
       container.services.incidents.open(
         {

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createWorkerSchema } from '../../workers/workers.schemas';
 import { SKILL_PACK_IDS } from '../skills/index';
 import {
   CORE_WORKER_PROFILES,
-  CUSTOM_WORKER_TEMPLATES,
   compileSystemPrompt,
   decodeRuntimeBindingRef,
   encodeRuntimeBindingRef,
@@ -59,24 +57,6 @@ describe('workerProfiles', () => {
     expect(byAction.get('governance:patch:apply')).toBe('require_approval');
     expect(byAction.get('governance:approval:request')).toBe('allow');
     expect(gatekeeper?.capabilities.some((c) => c.actionScope.startsWith('scm:'))).toBe(false);
-  });
-
-  it('defines exactly 3 Custom Worker templates with unique ids', () => {
-    expect(CUSTOM_WORKER_TEMPLATES).toHaveLength(3);
-    const ids = new Set(CUSTOM_WORKER_TEMPLATES.map((template) => template.id));
-    expect(ids.size).toBe(3);
-  });
-
-  it('produces templates that already satisfy createWorkerSchema once an accountableHumanId is added', () => {
-    for (const template of CUSTOM_WORKER_TEMPLATES) {
-      const { id, ...candidate } = template;
-      expect(id.length).toBeGreaterThan(0);
-      const parsed = createWorkerSchema.safeParse({
-        ...candidate,
-        accountableHumanId: 'human_demo_1',
-      });
-      expect(parsed.success).toBe(true);
-    }
   });
 
   it('round-trips runtimeBindingRef through encode/decode including a model selection', () => {

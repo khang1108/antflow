@@ -1,6 +1,6 @@
 import { ValidationError } from '../../../core/errors';
 import type { GrantEffect } from '../../../repositories/capabilityGrantRepository';
-import type { CreateWorkerInput, JobDescriptionInput } from '../../workers/workers.schemas';
+import type { JobDescriptionInput } from '../../workers/workers.schemas';
 import {
   LLM_REASONING_EFFORTS,
   type LlmReasoningEffort,
@@ -341,124 +341,6 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       { effect: 'allow', actionScope: 'governance:approval:request' },
       { effect: 'deny', actionScope: 'workspace:worktree:write' },
       { effect: 'deny', actionScope: 'governance:patch:apply' },
-    ],
-  },
-];
-
-export interface CustomWorkerTemplate extends Omit<CreateWorkerInput, 'accountableHumanId'> {
-  id: string;
-}
-
-/**
- * The 3 one-click Custom Worker templates (docs/momo_shieldops_spec.md
- * §3.1.2) exposed verbatim by GET /api/v1/workers/templates (F13) — each
- * object already matches createWorkerSchema's input shape bar
- * accountableHumanId, which the requester supplies at creation time.
- */
-export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
-  {
-    id: 'vn-anti-scam-prompt-auditor',
-    displayName: 'VN Anti-Scam & Prompt Auditor',
-    roleTitle: 'VN Anti-Scam & Prompt Auditor',
-    department: 'Security',
-    summary:
-      'Read-only specialist hunting OTP-harvesting traps, fake 302 redirects, CMRF, and indirect prompt injection against AI payment copilots.',
-    accentColor: 'pink',
-    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['anti-scam-patterns'] }),
-    initialJd: {
-      mission:
-        'Review findings and diffs for Vietnamese anti-scam patterns — OTP/consent traps, open-redirect callback hijacks, and indirect prompt injection against AI payment features — before they reach the human approval gate.',
-      responsibilities: [
-        'Read the ThreatModelArtifact and PatchArtifact for each finding assigned to this review.',
-        'Flag any pattern matching the anti-scam-patterns skill pack that the Core Workers may have missed.',
-        'Produce an AdvisoryReviewArtifact verdict (PASS_ADVISORY, WARN_NEEDS_ATTENTION, or BLOCK_RECOMMENDED) with a short rationale.',
-      ],
-      permittedOutcomes: ['Emit an AdvisoryReviewArtifact for the finding under review.'],
-      capabilities: ['workspace:files:read'],
-      escalationPolicy: 'Escalate to the accountable human on any WARN_NEEDS_ATTENTION or BLOCK_RECOMMENDED verdict before approval.',
-      kpis: ['Anti-scam patterns caught that the Core Worker pipeline missed.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-    ],
-  },
-  {
-    id: 'tt77-legal-compliance-reviewer',
-    displayName: 'TT-77 Legal & Compliance Reviewer',
-    roleTitle: 'TT-77 Legal & Compliance Reviewer',
-    department: 'Compliance',
-    summary:
-      'Read-only specialist checking findings and their diffs against Circular 77/2025/TT-NHNN before a Draft PR is opened.',
-    accentColor: 'teal',
-    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['fintech-superapp-tt77'] }),
-    initialJd: {
-      mission:
-        'Assess each confirmed finding and its patch diff against Circular 77/2025/TT-NHNN (audit cadence, High/Critical severity gating, no quiet downgrades) before the human approval gate.',
-      responsibilities: [
-        'Read the VerificationArtifact, PatchArtifact and ApprovalGateArtifact for the finding under review.',
-        'Check severity classification and audit-cadence claims against the fintech-superapp-tt77 skill pack.',
-        'Produce an AdvisoryReviewArtifact verdict (PASS_ADVISORY, WARN_NEEDS_ATTENTION, or BLOCK_RECOMMENDED) referencing the specific TT-77 control.',
-      ],
-      permittedOutcomes: ['Emit an AdvisoryReviewArtifact for the finding under review.'],
-      capabilities: ['workspace:files:read'],
-      escalationPolicy: 'Escalate to the accountable human on any WARN_NEEDS_ATTENTION or BLOCK_RECOMMENDED verdict before approval.',
-      kpis: ['TT-77 control violations caught before a Draft PR is opened.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-    ],
-  },
-  {
-    id: 'auth-ledger-race-specialist',
-    displayName: 'Auth & Ledger Race Specialist',
-    roleTitle: 'Auth & Ledger Race Specialist',
-    department: 'Security',
-    summary:
-      'Sandbox-capable specialist focused on multi-tenant JWT/BOLA confusion and asynchronous ledger-saga race conditions.',
-    accentColor: 'blue',
-    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: ['owasp-deep'] }),
-    initialJd: {
-      mission:
-        'Specialize the Red-Team Verifier\'s general sweep on multi-tenant auth confusion (JWT/BOLA) and asynchronous ledger-saga race conditions, running additional concurrency PoCs where warranted.',
-      responsibilities: [
-        'Read the ThreatModelArtifact for hypotheses tagged with auth or shared-ledger-state patterns.',
-        'Run additional run_in_sandbox PoCs to pressure-test concurrency/race hypotheses the Core pipeline left ambiguous.',
-        'Contribute findings back onto the AuditBlackboard as additional VerificationArtifact evidence.',
-      ],
-      permittedOutcomes: [
-        'Emit additional VerificationArtifact evidence for auth/race hypotheses.',
-        'Report that no additional race condition could be reproduced beyond what the Core pipeline found.',
-      ],
-      capabilities: ['workspace:files:read', 'sandbox:exec:run'],
-      escalationPolicy: 'Escalate to the accountable human if a reproduced race condition implies a design-level fix.',
-      kpis: ['Additional race/BOLA findings confirmed beyond the Core pipeline\'s baseline sweep.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-      {
-        effect: 'allow',
-        actionScope: 'sandbox:exec:run',
-        resourceScope: 'sandbox:session:finledger-pay-demo',
-        conditions: {},
-      },
     ],
   },
 ];

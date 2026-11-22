@@ -31,6 +31,7 @@ import {
 } from './modules/integrations/github/githubIntegration.service';
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
+import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
 import {
@@ -221,6 +222,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     }),
   ]);
 
+  // Late-bound: the worker service and worktrees root are created after the auth service.
+  let provisionTeamForOrg: (input: { orgId: string; ownerPrincipalId: string; correlationId: string }) => Promise<void> =
+    async () => undefined;
+
   const authService = createAuthService({
     dbClient,
     authRepo,
@@ -232,6 +237,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     oauthProviders,
     publicBaseUrl: options.oauth?.publicUrl,
     webAppUrl: options.oauth?.webAppUrl,
+    onOrganizationCreated: (input) => provisionTeamForOrg(input),
   });
 
   const githubIntegrationService = createGitHubIntegrationService({
@@ -280,6 +286,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     options.fixturesRoot ??
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
   const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
+    await provisionResponseTeam(
+      workerService,
+      { orgId, actorId: ownerPrincipalId, correlationId },
+      ownerPrincipalId,
+      { workspaceRoot: worktreesRoot },
+    );
+  };
   const policyRepo = createPoliciesRepository(dbClient);
   const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
   const appConfig = options.github?.app;

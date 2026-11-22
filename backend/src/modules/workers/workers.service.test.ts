@@ -357,42 +357,29 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     const unauth = await app.inject({ method: 'GET', url: '/api/v1/workers' });
     expect(unauth.statusCode).toBe(401);
 
-    // Create worker via HTTP as User A
-    const createRes = await app.inject({
+    // The response team is fixed: there is no HTTP route to create or delete workers.
+    const createAttempt = await app.inject({
       method: 'POST',
       url: '/api/v1/workers',
       headers: { authorization: `Bearer ${userA.accessToken}` },
-      payload: {
-        displayName: 'Atlas HTTP',
-        roleTitle: 'Digital Software Engineer',
-        department: 'Platform',
-        initialJd: {
-          mission: 'Maintain platform reliability',
-          responsibilities: ['Fix bugs'],
-          permittedOutcomes: ['Verified PRs'],
-          capabilities: ['TypeScript'],
-          escalationPolicy: 'Notify owner',
-          kpis: ['Zero regressions'],
-          policyRefs: ['policy.v1'],
-        },
-        initialGrants: [
-          {
-            effect: 'allow',
-            actionScope: 'scm:repo:read',
-            resourceScope: 'scm:git3:alpha/platform',
-            conditions: {},
-          },
-        ],
-      },
+      payload: {},
     });
-    expect(createRes.statusCode).toBe(201);
-    const createdBody = createRes.json();
-    expect(createdBody.worker.displayName).toBe('Atlas HTTP');
+    expect(createAttempt.statusCode).toBe(404);
+
+    // Every org already has its provisioned response team; take one worker of Org Alpha.
+    const listA = await app.inject({
+      method: 'GET',
+      url: '/api/v1/workers',
+      headers: { authorization: `Bearer ${userA.accessToken}` },
+    });
+    expect(listA.statusCode).toBe(200);
+    const alphaWorker = listA.json().workers[0];
+    expect(alphaWorker).toBeDefined();
 
     // User B cannot access User A's worker
     const crossOrg = await app.inject({
       method: 'GET',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userB.accessToken}` },
     });
     expect(crossOrg.statusCode).toBe(404);
@@ -400,34 +387,23 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     await expect(
       container.services.workers.getWorkerDetail(
         { orgId: userB.org.id, actorId: userB.principal.id, correlationId: 'corr-4' },
-        createdBody.worker.id,
+        alphaWorker.id,
       ),
     ).rejects.toThrow(NotFoundError);
 
-    // User B cannot delete User A's worker
-    const crossOrgDelete = await app.inject({
+    // DELETE is no longer routed, so the worker survives it
+    const deleteAttempt = await app.inject({
       method: 'DELETE',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
-      headers: { authorization: `Bearer ${userB.accessToken}` },
-    });
-    expect(crossOrgDelete.statusCode).toBe(404);
-
-    // User A can delete their own worker
-    const deleteRes = await app.inject({
-      method: 'DELETE',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userA.accessToken}` },
     });
-    expect(deleteRes.statusCode).toBe(200);
-    expect(deleteRes.json()).toEqual({ deletedWorkerId: createdBody.worker.id });
-
-    // Deleted worker is no longer retrievable
-    const afterDeleteRes = await app.inject({
+    expect(deleteAttempt.statusCode).toBe(404);
+    const stillThere = await app.inject({
       method: 'GET',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userA.accessToken}` },
     });
-    expect(afterDeleteRes.statusCode).toBe(404);
+    expect(stillThere.statusCode).toBe(200);
 
     await app.close();
   });

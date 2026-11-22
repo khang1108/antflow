@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import {
   createJdVersionBodySchema,
-  createWorkerSchema,
   grantCapabilitiesBodySchema,
   transitionWorkerLifecycleSchema,
   updateWorkerProfileSchema,
@@ -63,20 +62,6 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
       },
       workerId,
     );
-  });
-
-  app.post('/', async (request, reply) => {
-    const ctx = request.authContext!;
-    const body = createWorkerSchema.parse(request.body);
-    const created = await workerService.createWorker(
-      {
-        orgId: ctx.orgId,
-        actorId: ctx.actorId,
-        correlationId: ctx.correlationId,
-      },
-      body,
-    );
-    return reply.status(201).send(created);
   });
 
   app.patch('/:workerId', async (request) => {
@@ -156,18 +141,5 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
       grantId,
     );
     return { grant };
-  });
-
-  app.delete('/:workerId', async (request) => {
-    const ctx = request.authContext!;
-    const { workerId } = workerIdParamsSchema.parse(request.params);
-    return workerService.deleteWorker(
-      {
-        orgId: ctx.orgId,
-        actorId: ctx.actorId,
-        correlationId: ctx.correlationId,
-      },
-      workerId,
-    );
   });
 };

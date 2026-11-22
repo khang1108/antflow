@@ -164,6 +164,25 @@ async function ensureCoreWorkerUnlocked(
   return record;
 }
 
+/**
+ * The fixed response team (spec v6.0 §4.1). Users never create agents; every org gets exactly
+ * these roles. `security-gatekeeper` stays because the Luồng B audit DAG still runs it.
+ */
+export const RESPONSE_TEAM_SLUGS: readonly CoreWorkerSlug[] = CORE_WORKER_PROFILES.map(
+  (profile) => profile.slug,
+);
+
+/** Seeds the whole response team for an org. Idempotent (see ensureCoreWorker). */
+export async function provisionResponseTeam(
+  workers: WorkerService,
+  ctx: RequestContext,
+  accountableHumanId: string,
+  scopes: CoreWorkerScopes,
+): Promise<WorkerRecord[]> {
+  const team = await ensureCoreWorkers(workers, ctx, accountableHumanId, scopes, RESPONSE_TEAM_SLUGS);
+  return [...team.values()];
+}
+
 /** Ensures every v5.0 core role exists and is active. */
 export async function ensureCoreWorkers(
   workers: WorkerService,

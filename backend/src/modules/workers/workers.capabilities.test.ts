@@ -94,6 +94,33 @@ describe('I-2 — Workers Capabilities & Human-Only Merge Guardrail', () => {
     expect(decisionWildcard).toBe('deny');
   });
 
+  it.each(['deploy:rollout:start', 'deploy:rollout:rollback', 'scm:pr:merge'])(
+    'keeps %s hard_deny (human-only) even when an allow grant exists',
+    (actionScope) => {
+      expect(HARD_DENY_ACTIONS.has(actionScope)).toBe(true);
+      expect(evaluatePlatformGuardrail(actionScope, 'scm:github:momo/minibank-mobile').disposition).toBe(
+        'hard_deny',
+      );
+      expect(() =>
+        validateAndNormalizeIamGrant({
+          effect: 'allow',
+          actionScope,
+          resourceScope: 'scm:github:momo/minibank-mobile',
+          policyVersion: 'iam-policy.v1',
+          nowIso: NOW,
+        }),
+      ).toThrow(ForbiddenError);
+      expect(
+        evaluateWorkerGrantDecision(
+          [makeGrant({ effect: 'allow', actionScope })],
+          actionScope,
+          'scm:github:momo/minibank-mobile',
+          NOW,
+        ),
+      ).toBe('deny');
+    },
+  );
+
   it('registers v5 intel, monitoring, and containment capabilities with expected ceilings', async () => {
     const catalog = await createDefaultConnectorCatalog().listCapabilities({
       orgId: 'org_1',

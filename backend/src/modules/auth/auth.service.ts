@@ -76,6 +76,12 @@ export interface AuthServiceDeps {
   oauthProviders?: OAuthProviderRegistry;
   publicBaseUrl?: string;
   webAppUrl?: string;
+  /**
+   * Runs after a brand-new organization is committed (sign-up or first OAuth login). Used to
+   * provision the fixed response team. Failures are swallowed: the pipeline also seeds core
+   * workers lazily, so a failed hook must not block the user from signing in.
+   */
+  onOrganizationCreated?: (input: { orgId: string; ownerPrincipalId: string; correlationId: string }) => Promise<void>;
 }
 
 export interface StartOAuthResult {
@@ -159,6 +165,20 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
   const sessionTtlMs = deps.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
   const publicBaseUrl = (deps.publicBaseUrl ?? 'http://127.0.0.1:4310').replace(/\/+$/, '');
   const webAppUrl = (deps.webAppUrl ?? 'http://127.0.0.1:4173').replace(/\/+$/, '');
+
+  /** Best-effort post-commit hook; never lets a provisioning failure break sign-in. */
+  async function notifyOrganizationCreated(
+    orgId: string,
+    ownerPrincipalId: string,
+    correlationId: string,
+  ): Promise<void> {
+    if (!deps.onOrganizationCreated) return;
+    try {
+      await deps.onOrganizationCreated({ orgId, ownerPrincipalId, correlationId });
+    } catch {
+      // Swallowed on purpose: core workers are also seeded lazily by the incident pipeline.
+    }
+  }
 
   return {
     async getAuthStatus() {
@@ -321,9 +341,11 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
           updatedAt: nowIso,
         };
 
+        let createdOrganization = false;
         await deps.dbClient.withTransaction(async () => {
           const existingOrg = await deps.authRepo.findOrganizationById(targetOrgId);
           if (!existingOrg) {
+            createdOrganization = true;
             await deps.authRepo.createOrganizationAndPrincipal({
               organization: {
                 id: targetOrgId,
@@ -365,6 +387,9 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         });
 
         principal = { ...newPrincipal, lastLoginAt: null };
+        if (createdOrganization) {
+          await notifyOrganizationCreated(targetOrgId, principalId, correlationId);
+        }
       }
 
       if (!principal.isActive) {
@@ -543,6 +568,8 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
           },
         );
       });
+
+      await notifyOrganizationCreated(orgId, principalId, meta.correlationId);
 
       return {
         token: rawToken,
