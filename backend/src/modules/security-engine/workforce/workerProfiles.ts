@@ -109,8 +109,6 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       { effect: 'allow', actionScope: 'workspace:files:read' },
       { effect: 'allow', actionScope: 'sandbox:exec:run' },
       { effect: 'deny', actionScope: 'workspace:worktree:write' },
-      { effect: 'deny', actionScope: 'scm:branch:push' },
-      { effect: 'deny', actionScope: 'scm:pr:create' },
       { effect: 'deny', actionScope: 'governance:patch:apply' },
     ],
   },
@@ -150,8 +148,6 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       { effect: 'allow', actionScope: 'workspace:files:read' },
       { effect: 'allow', actionScope: 'workspace:worktree:write' },
       { effect: 'allow', actionScope: 'sandbox:exec:run' },
-      { effect: 'deny', actionScope: 'scm:branch:push' },
-      { effect: 'deny', actionScope: 'scm:pr:create' },
       { effect: 'deny', actionScope: 'governance:patch:apply' },
     ],
   },
@@ -182,7 +178,7 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       escalationPolicy:
         'Escalate to the accountable human immediately if a finding exhausts its retry budget rather than silently dropping it from the report.',
       kpis: [
-        'Zero Unapproved Mutations (no scm:branch:push / scm:pr:create / governance:patch:apply without a prior human approval).',
+        'Zero Unapproved Mutations (no GitHub PR publish or patch promotion without policy or prior human approval).',
         'Dual Oracle retries used per finding (lower is better).',
       ],
       policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
@@ -192,8 +188,6 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       { effect: 'allow', actionScope: 'sandbox:exec:run' },
       { effect: 'allow', actionScope: 'governance:approval:request' },
       { effect: 'require_approval', actionScope: 'governance:patch:apply' },
-      { effect: 'require_approval', actionScope: 'scm:branch:push' },
-      { effect: 'require_approval', actionScope: 'scm:pr:create' },
     ],
   },
 ];

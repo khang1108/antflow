@@ -245,7 +245,7 @@ export function NewSecurityAuditModal({
         targetId: regTargetId.trim(),
         displayName: regDisplayName.trim(),
         repoRef: regRepoRef.trim(),
-        githubSandboxRepo: regGithubRepo.trim() || undefined,
+        githubRepo: regGithubRepo.trim() || undefined,
         baseBranch: regBaseBranch.trim() || 'main',
         runtime: {
           language: regLanguage,

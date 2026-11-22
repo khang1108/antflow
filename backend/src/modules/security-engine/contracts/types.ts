@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { publishModeSchema } from './incident';
 
 export const auditScopeSchema = z.enum(['full_service', 'diff_scoped']);
 export type AuditScope = z.infer<typeof auditScopeSchema>;
@@ -34,7 +35,7 @@ export const targetManifestSchema = z.object({
     .regex(/^[a-z0-9-]+$/, 'targetId must be lowercase alphanumeric with hyphens'),
   displayName: z.string().trim().min(1).max(120),
   repoRef: z.string().trim().min(1).max(500),
-  githubSandboxRepo: z
+  githubRepo: z
     .string()
     .trim()
     .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be in owner/repo format')
@@ -48,6 +49,44 @@ export const targetManifestSchema = z.object({
     envFile: z.string().trim().min(1).max(200).default('.env.sandbox'),
   }),
   defaultSkillPacks: z.array(z.string().trim().min(1).max(80)).default(['owasp-deep']),
+  dependencyManifests: z
+    .array(
+      z.object({
+        ecosystem: z.enum(['npm', 'pypi']),
+        lockfilePath: z.string().trim().min(1).max(300),
+      }),
+    )
+    .default([]),
+  offlinePackageCache: z.string().trim().min(1).max(300).optional(),
+  production: z
+    .object({
+      upstreamUrl: z.string().url(),
+      gatewayListenPort: z.number().int().min(1).max(65535),
+      invariantProbes: z
+        .array(
+          z.object({
+            id: z.string().trim().min(1).max(120),
+            description: z.string().trim().min(1).max(500),
+            method: z.literal('GET'),
+            path: z.string().trim().min(1).max(300),
+            expect: z.object({
+              jsonPath: z.string().trim().min(1).max(200),
+              op: z.enum(['eq', 'lte', 'gte', 'empty']),
+              value: z.unknown(),
+            }),
+          }),
+        )
+        .default([]),
+    })
+    .optional(),
+  notificationRoutes: z
+    .array(
+      z.object({
+        minSeverity: z.enum(['MEDIUM', 'HIGH', 'CRITICAL']),
+        channelIds: z.array(z.string().trim().min(1).max(120)),
+      }),
+    )
+    .default([]),
 });
 export type TargetManifest = z.infer<typeof targetManifestSchema>;
 
@@ -295,6 +334,8 @@ export const approvalGateArtifactSchema = z.object({
     .string()
     .regex(/^[a-f0-9]{64}$/, 'actionFingerprint must be a 64-char hex SHA-256'),
   prMode: prModeSchema,
+  publishMode: publishModeSchema.default('human_approval'),
+  policyId: z.string().trim().min(1).optional(),
   dualOracle: z.object({
     phase: z.enum(['phase1_deterministic', 'phase2_anti_reward_hacking']),
     securityPocRedToGreen: z.literal(true),
@@ -333,6 +374,29 @@ export const securityEventTypeSchema = z.enum([
   'DRAFT_PR_CREATED',
   'AUDIT_COMPLETED',
   'AUDIT_FAILED',
+  'ADVISORY_RECEIVED',
+  'INCIDENT_OPENED',
+  'EXPOSURE_ASSESSED',
+  'REACHABILITY_ASSESSED',
+  'EXPLOIT_CONFIRMED',
+  'IMPACT_ORACLE_FROZEN',
+  'CONTAINMENT_ACTIVATED',
+  'CONTAINMENT_LIFTED',
+  'CONTAINMENT_EXPIRED',
+  'DETECTION_RULE_CREATED',
+  'HUNT_COMPLETED',
+  'REMEDIATION_PLAN_READY',
+  'ENGAGEMENT_ROUND_STARTED',
+  'ROUND_BYPASSED',
+  'ROUND_HELD',
+  'FINAL_VERIFICATION_RESULT',
+  'DRAFT_PR_AUTO_OPENED',
+  'PR_MERGED',
+  'INCIDENT_ESCALATED',
+  'INCIDENT_RESOLVED',
+  'NOTIFICATION_SENT',
+  'NOTIFICATION_SENT_FAILED',
+  'RUNTIME_DETECTION',
 ]);
 export type SecurityEventType = z.infer<typeof securityEventTypeSchema>;
 

@@ -41,14 +41,13 @@ describe('workerProfiles', () => {
     }
   });
 
-  it('gives the Security Gatekeeper require_approval (not allow) on the 3 locked ceiling actions', () => {
+  it('gives the Security Gatekeeper require_approval on governance:patch:apply and zero scm:* capabilities', () => {
     const gatekeeper = CORE_WORKER_PROFILES.find((profile) => profile.slug === 'security-gatekeeper');
     expect(gatekeeper).toBeDefined();
     const byAction = new Map(gatekeeper?.capabilities.map((c) => [c.actionScope, c.effect]));
-    expect(byAction.get('scm:branch:push')).toBe('require_approval');
-    expect(byAction.get('scm:pr:create')).toBe('require_approval');
     expect(byAction.get('governance:patch:apply')).toBe('require_approval');
     expect(byAction.get('governance:approval:request')).toBe('allow');
+    expect(gatekeeper?.capabilities.some((c) => c.actionScope.startsWith('scm:'))).toBe(false);
   });
 
   it('defines exactly 3 Custom Worker templates with unique ids', () => {

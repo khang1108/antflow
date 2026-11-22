@@ -419,6 +419,7 @@ describe('security-engine tools', () => {
       findingId: 'finding-1',
       actionFingerprint: 'a'.repeat(64),
       prMode: 'github_not_connected' as const,
+      publishMode: 'human_approval' as const,
       dualOracle: {
         phase: 'phase1_deterministic' as const,
         securityPocRedToGreen: true as const,

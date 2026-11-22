@@ -208,6 +208,51 @@ const DEFAULT_DEV_COMPANION_CAPABILITIES: ConnectorCapabilityDescriptor[] = [
     maxDelegableEffect: 'require_approval',
     resourceScopeExample: 'governance:session:sec_demo',
   },
+  {
+    domain: 'intel',
+    connectorId: 'advisory_store',
+    connectorLabel: 'Threat Intel Store',
+    actionScope: 'intel:advisory:read',
+    label: 'Read Stored Advisories',
+    description: 'Read parsed security advisories stored in the control plane without network egress.',
+    defaultEffect: 'allow',
+    maxDelegableEffect: 'allow',
+    resourceScopeExample: 'intel:advisory:osv',
+  },
+  {
+    domain: 'monitoring',
+    connectorId: 'shield_gateway',
+    connectorLabel: 'Shield Gateway',
+    actionScope: 'monitoring:traffic:read',
+    label: 'Read Redacted Traffic Telemetry',
+    description: 'Read PII-redacted runtime traffic events collected by Shield Gateway.',
+    defaultEffect: 'allow',
+    maxDelegableEffect: 'allow',
+    resourceScopeExample: 'monitoring:target:minibank-mobile',
+  },
+  {
+    domain: 'containment',
+    connectorId: 'shield_gateway',
+    connectorLabel: 'Shield Gateway',
+    actionScope: 'containment:action:propose',
+    label: 'Propose Containment Action',
+    description: 'Propose a temporary Shield Gateway mitigation within a human-signed playbook.',
+    defaultEffect: 'allow',
+    maxDelegableEffect: 'allow',
+    resourceScopeExample: 'containment:target:minibank-mobile',
+  },
+  {
+    domain: 'containment',
+    connectorId: 'shield_gateway',
+    connectorLabel: 'Shield Gateway',
+    actionScope: 'containment:action:apply',
+    label: 'Apply Containment Action',
+    description:
+      'Apply a containment rule on Shield Gateway outside an approved playbook. Control plane only or requires human approval.',
+    defaultEffect: 'require_approval',
+    maxDelegableEffect: 'require_approval',
+    resourceScopeExample: 'containment:target:minibank-mobile',
+  },
 ];
 
 export function createDefaultConnectorCatalog(): ConnectorCatalogPort {
@@ -226,16 +271,17 @@ const ACTION_SCOPE_REGEX = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*:(\*|[a-z][a-z0-9_
 
 const HARD_DENY_DOMAINS = new Set(['secrets', 'iam', 'policy', 'audit']);
 const HARD_DENY_VERBS = new Set(['delete', 'force_push', 'deploy_prod', 'admin']);
-const APPROVAL_CEILING_ACTIONS = new Set([
+export const HARD_DENY_ACTIONS: ReadonlySet<string> = new Set(['scm:pr:merge']);
+export const APPROVAL_CEILING_ACTIONS: ReadonlySet<string> = new Set([
   'scm:branch:push',
   'scm:pr:create',
   'scm:pr:update',
-  'scm:pr:merge',
   'pm:issue:create',
   'pm:issue:comment',
   'pm:issue:transition',
   'ci:pipeline:trigger',
   'governance:patch:apply',
+  'containment:action:apply',
 ]);
 
 export function normalizeActionScope(rawAction: string): string {
@@ -294,6 +340,12 @@ export function evaluatePlatformGuardrail(
         reason: `Action verb '${verb}' is blocked for digital workers`,
       };
     }
+  }
+  if (HARD_DENY_ACTIONS.has(actionScope)) {
+    return {
+      disposition: 'hard_deny',
+      reason: `Action '${actionScope}' is permanently blocked for digital workers and control plane (merge is human-only)`,
+    };
   }
   if (
     lowerResource.startsWith('secrets:') ||

@@ -1,0 +1,366 @@
+import { z } from 'zod';
+
+const ISO_DATETIME_MESSAGE = 'must be a valid ISO-8601 datetime with timezone offset';
+const SHA256_REGEX = /^[a-f0-9]{64}$/;
+const GITHUB_REPO_REGEX = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+
+const relativePathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(
+    (value) => value.startsWith('/') && !value.startsWith('//') && !/^https?:/i.test(value),
+    'must be a relative path starting with "/" (no external host or protocol)',
+  );
+
+export const advisoryEcosystemSchema = z.enum(['npm', 'pypi']);
+export type AdvisoryEcosystem = z.infer<typeof advisoryEcosystemSchema>;
+
+export const vulnClassSchema = z.enum([
+  'prototype_pollution',
+  'rce',
+  'ssrf',
+  'path_traversal',
+  'injection',
+  'auth_bypass',
+  'other',
+]);
+export type VulnClass = z.infer<typeof vulnClassSchema>;
+
+export const advisorySeveritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+export type AdvisorySeverity = z.infer<typeof advisorySeveritySchema>;
+
+export const incidentSourceSchema = z.enum(['cve', 'audit', 'runtime']);
+export type IncidentSource = z.infer<typeof incidentSourceSchema>;
+
+export const incidentStatusSchema = z.enum([
+  'received',
+  'triaging',
+  'not_affected',
+  'not_reachable',
+  'unsupported_runtime',
+  'exploiting',
+  'not_exploitable',
+  'contained_remediating',
+  'awaiting_approval',
+  'pr_opened',
+  'escalated',
+  'resolved',
+  'failed',
+  'cancelled',
+]);
+export type IncidentStatus = z.infer<typeof incidentStatusSchema>;
+
+export const findingStatusSchema = z.enum([
+  'confirmed',
+  'engaging',
+  'verified',
+  'published',
+  'merged',
+  'escalated',
+  'rejected',
+]);
+export type FindingStatus = z.infer<typeof findingStatusSchema>;
+
+export const engagementRoundStatusSchema = z.enum([
+  'blue_patching',
+  'oracle_check',
+  'red_reattack',
+  'bypassed',
+  'held',
+]);
+export type EngagementRoundStatus = z.infer<typeof engagementRoundStatusSchema>;
+
+export const policyStatusSchema = z.enum(['active', 'expired', 'revoked']);
+export type PolicyStatus = z.infer<typeof policyStatusSchema>;
+
+export const publishModeSchema = z.enum(['auto_policy', 'human_approval', 'patch_export']);
+export type PublishMode = z.infer<typeof publishModeSchema>;
+
+export const notificationEventKindSchema = z.enum([
+  'exploit_confirmed',
+  'containment_activated',
+  'containment_expiring',
+  'hunt_hit_before_disclosure',
+  'escalated',
+  'pr_opened',
+  'awaiting_approval',
+  'resolved',
+  'failed',
+]);
+export type NotificationEventKind = z.infer<typeof notificationEventKindSchema>;
+
+export const notificationChannelKindSchema = z.enum([
+  'in_app',
+  'slack',
+  'teams',
+  'jira',
+  'github',
+]);
+export type NotificationChannelKind = z.infer<typeof notificationChannelKindSchema>;
+
+export const notificationStatusSchema = z.enum(['pending', 'sent', 'failed']);
+export type NotificationStatus = z.infer<typeof notificationStatusSchema>;
+
+export const impactCheckOpSchema = z.enum([
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'empty',
+  'not_empty',
+  'contains',
+]);
+export type ImpactCheckOp = z.infer<typeof impactCheckOpSchema>;
+
+export const impactCheckProbeSchema = z.object({
+  method: z.literal('GET'),
+  path: relativePathSchema,
+  jsonPath: z.string().trim().min(1).max(200),
+  op: impactCheckOpSchema,
+  value: z.unknown(),
+});
+export type ImpactCheckProbe = z.infer<typeof impactCheckProbeSchema>;
+
+export const impactCheckSpecSchema = z.object({
+  probes: z.array(impactCheckProbeSchema).min(1).max(20),
+  combinator: z.enum(['all', 'any']).default('all'),
+});
+export type ImpactCheckSpec = z.infer<typeof impactCheckSpecSchema>;
+
+export const variantHttpMethodSchema = z.enum([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
+export type VariantHttpMethod = z.infer<typeof variantHttpMethodSchema>;
+
+export const variantRequestSchema = z.object({
+  method: variantHttpMethodSchema,
+  path: relativePathSchema,
+  headers: z.record(z.string(), z.string()).optional(),
+  query: z.record(z.string(), z.string()).optional(),
+  body: z.unknown().optional(),
+});
+export type VariantRequest = z.infer<typeof variantRequestSchema>;
+
+export const variantScenarioSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  description: z.string().trim().min(1).max(500),
+  requests: z.array(variantRequestSchema).min(1).max(20),
+});
+export type VariantScenario = z.infer<typeof variantScenarioSchema>;
+
+export const advisoryDigestSchema = z.object({
+  advisoryId: z.string().trim().min(1).max(120),
+  aliases: z.array(z.string().trim().min(1).max(120)),
+  ecosystem: advisoryEcosystemSchema,
+  package: z.string().trim().min(1).max(200),
+  affectedRanges: z.array(z.string().trim().min(1).max(200)).min(1),
+  fixedVersions: z.array(z.string().trim().min(1).max(100)),
+  vulnerableSymbols: z.array(z.string().trim().min(1).max(200)),
+  symbolsVerified: z.boolean(),
+  vulnClass: vulnClassSchema,
+  severity: advisorySeveritySchema,
+  cvss: z.number().min(0).max(10).optional(),
+  publishedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  summary: z.string().trim().max(2000),
+});
+export type AdvisoryDigest = z.infer<typeof advisoryDigestSchema>;
+
+export const reachablePathSchema = z.object({
+  entrypoint: z.string().trim().min(1),
+  guards: z.array(z.string()),
+  callSite: z.string().trim().min(1),
+  filesInPath: z.array(z.string().trim().min(1)),
+});
+export type ReachablePath = z.infer<typeof reachablePathSchema>;
+
+export const exposureReportSchema = z.object({
+  incidentId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  resolvedVersion: z.string().trim().min(1),
+  lockfilePath: z.string().trim().min(1),
+  reachablePaths: z.array(reachablePathSchema),
+  businessFunctions: z.array(z.string().trim().min(1)),
+  exposureSince: z
+    .string()
+    .datetime({ offset: true, message: ISO_DATETIME_MESSAGE })
+    .optional(),
+});
+export type ExposureReport = z.infer<typeof exposureReportSchema>;
+
+export const frozenImpactOracleSchema = z.object({
+  findingId: z.string().trim().min(1),
+  script: z.string().min(1),
+  scriptSha256: z.string().regex(SHA256_REGEX, 'scriptSha256 must be a 64-char hex SHA-256'),
+  cleanResult: z.literal(false),
+  exploitedResult: z.literal(true),
+  frozenAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type FrozenImpactOracle = z.infer<typeof frozenImpactOracleSchema>;
+
+export const remediationPlanSchema = z.object({
+  findingId: z.string().trim().min(1),
+  round: z.number().int().min(1).max(3),
+  strategy: z.enum(['dependency_upgrade', 'code_mitigation', 'both']),
+  targetVersion: z.string().trim().min(1).optional(),
+  filesToChange: z.array(z.string().trim().min(1)),
+  risks: z.array(z.string().trim().min(1)),
+});
+export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
+
+export const engagementRoundSchema = z.object({
+  findingId: z.string().trim().min(1),
+  round: z.number().int().min(1).max(3),
+  status: engagementRoundStatusSchema,
+  patchDiffSha256: z
+    .string()
+    .regex(SHA256_REGEX, 'patchDiffSha256 must be a 64-char hex SHA-256')
+    .optional(),
+  phase1Passed: z.boolean().optional(),
+  variantsTried: z.number().int().nonnegative(),
+  winningVariantIds: z.array(z.string().trim().min(1)),
+});
+export type EngagementRound = z.infer<typeof engagementRoundSchema>;
+
+export const finalVerificationSchema = z.object({
+  findingId: z.string().trim().min(1),
+  diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
+  hiddenVariantsTried: z.number().int().positive(),
+  hiddenVariantsWon: z.literal(0),
+  testCommandPassed: z.literal(true),
+  existingTestsUnmodified: z.literal(true),
+});
+export type FinalVerification = z.infer<typeof finalVerificationSchema>;
+
+export const containmentModeSchema = z.enum(['none', 'active', 'lifted', 'expired']);
+export type ContainmentMode = z.infer<typeof containmentModeSchema>;
+
+export const incidentSummarySchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  source: incidentSourceSchema,
+  targetId: z.string().trim().min(1),
+  advisoryId: z.string().trim().min(1).nullable(),
+  assignmentId: z.string().trim().min(1),
+  sessionId: z.string().trim().min(1),
+  accountableHumanId: z.string().trim().min(1),
+  status: incidentStatusSchema,
+  severity: advisorySeveritySchema.nullable(),
+  title: z.string().trim().min(1).max(240),
+  containmentMode: containmentModeSchema.default('none'),
+  findingsCount: z.number().int().nonnegative().default(0),
+  openedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  updatedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  closedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+});
+export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
+
+export const incidentFindingDetailSchema = z.object({
+  id: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
+  findingKey: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  vulnClass: vulnClassSchema,
+  severity: advisorySeveritySchema,
+  status: findingStatusSchema,
+  branchName: z.string().trim().min(1).nullable(),
+  diffSha256: z.string().regex(SHA256_REGEX).nullable(),
+  prNumber: z.number().int().positive().nullable(),
+  prUrl: z.string().url().nullable(),
+  publishMode: publishModeSchema.nullable(),
+  policyId: z.string().trim().min(1).nullable(),
+  approvalRequestId: z.string().trim().min(1).nullable(),
+  oracle: frozenImpactOracleSchema.nullable(),
+  remediationPlans: z.array(remediationPlanSchema).default([]),
+  rounds: z.array(engagementRoundSchema).default([]),
+  finalVerification: finalVerificationSchema.nullable(),
+  createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  updatedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type IncidentFindingDetail = z.infer<typeof incidentFindingDetailSchema>;
+
+export const incidentDetailSchema = z.object({
+  incident: incidentSummarySchema,
+  cveBlock: z.object({
+    digest: advisoryDigestSchema.nullable(),
+    containment: z.object({
+      mode: containmentModeSchema,
+      note: z.string().nullable(),
+      expiresAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+    }),
+  }),
+  impactBlock: z.object({
+    exposure: exposureReportSchema.nullable(),
+    huntSummary: z.object({
+      status: z.enum(['not_run', 'clean', 'hits_found']),
+      matchCount: z.number().int().nonnegative(),
+      firstSeenAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+      lastSeenAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+    }),
+    tt77SeverityRef: z.string().nullable(),
+  }),
+  evidenceBlock: z.object({
+    oracles: z.array(frozenImpactOracleSchema),
+    exploitSummaries: z.array(
+      z.object({
+        findingId: z.string().trim().min(1),
+        summary: z.string(),
+        requestPreview: z.string().optional(),
+        responsePreview: z.string().optional(),
+      }),
+    ),
+    reachablePaths: z.array(reachablePathSchema),
+  }),
+  remediationBlock: z.object({
+    findings: z.array(incidentFindingDetailSchema),
+  }),
+});
+export type IncidentDetail = z.infer<typeof incidentDetailSchema>;
+
+export const remediationPolicySchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  githubRepo: z.string().trim().regex(GITHUB_REPO_REGEX, 'must be in owner/repo format'),
+  allowedAction: z.literal('open_draft_pr'),
+  branchPrefix: z.literal('antflow/fix-'),
+  requiredChecks: z
+    .array(z.string().trim().min(1))
+    .default(['phase1_oracle', 'engagement_held', 'held_out_variants']),
+  status: policyStatusSchema,
+  signedBy: z.string().trim().min(1),
+  signedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  expiresAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  revokedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+  revokedBy: z.string().trim().min(1).nullable(),
+});
+export type RemediationPolicy = z.infer<typeof remediationPolicySchema>;
+
+export const notificationSchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
+  eventKind: notificationEventKindSchema,
+  channelId: z.string().trim().min(1),
+  channelKind: notificationChannelKindSchema,
+  severity: advisorySeveritySchema,
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().trim().min(1).max(1000),
+  deepLink: z.string().trim().min(1).max(300),
+  status: notificationStatusSchema,
+  attempts: z.number().int().nonnegative(),
+  lastError: z.string().nullable(),
+  readAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+  createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  sentAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
+});
+export type Notification = z.infer<typeof notificationSchema>;

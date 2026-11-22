@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   approvalGateArtifactSchema,
@@ -19,7 +21,7 @@ describe('security-engine Zod contracts', () => {
       targetId: 'finledger-pay',
       displayName: 'FinLedger Pay',
       repoRef: 'backend/fixtures/targets/finledger-pay',
-      githubSandboxRepo: 'team/antflow-security-sandbox',
+      githubRepo: 'team/antflow-security-sandbox',
       runtime: {
         language: 'node_ts',
         startCommand: 'npx tsx src/server.ts',
@@ -27,9 +29,22 @@ describe('security-engine Zod contracts', () => {
         testCommand: 'npm test',
       },
     });
+    expect(valid.githubRepo).toBe('team/antflow-security-sandbox');
     expect(valid.baseBranch).toBe('main');
     expect(valid.runtime.envFile).toBe('.env.sandbox');
     expect(valid.defaultSkillPacks).toEqual(['owasp-deep']);
+    expect(valid.dependencyManifests).toEqual([]);
+    expect(valid.notificationRoutes).toEqual([]);
+
+    const fixtureManifestPath = path.resolve(
+      process.cwd(),
+      'fixtures/targets/finledger-pay/antflow.target.json',
+    );
+    const fixtureManifestRaw = JSON.parse(readFileSync(fixtureManifestPath, 'utf-8')) as unknown;
+    const fixtureParsed = targetManifestSchema.parse(fixtureManifestRaw);
+    expect(fixtureParsed.targetId).toBe('finledger-pay');
+    expect(fixtureParsed.dependencyManifests).toEqual([]);
+    expect(fixtureParsed.notificationRoutes).toEqual([]);
 
     expect(() =>
       targetManifestSchema.parse({
@@ -175,9 +190,10 @@ describe('security-engine Zod contracts', () => {
       },
     });
     expect(gate.advisoryReviews).toEqual([]);
+    expect(gate.publishMode).toBe('human_approval');
   });
 
-  it('validates SSE RuntimeEventEnvelope including CODE_GRAPH_BUILT and rejects unknown events', () => {
+  it('validates SSE RuntimeEventEnvelope including v5 events and rejects unknown events', () => {
     const evt = runtimeEventEnvelopeSchema.parse({
       id: 'evt_1',
       sessionId: 'sess_1',
@@ -190,6 +206,12 @@ describe('security-engine Zod contracts', () => {
       occurredAt: '2026-11-21T20:00:00.000Z',
     });
     expect(evt.eventType).toBe('CODE_GRAPH_BUILT');
+
+    const v5Evt = runtimeEventEnvelopeSchema.parse({
+      ...evt,
+      eventType: 'DRAFT_PR_AUTO_OPENED',
+    });
+    expect(v5Evt.eventType).toBe('DRAFT_PR_AUTO_OPENED');
 
     expect(() =>
       runtimeEventEnvelopeSchema.parse({ ...evt, eventType: 'UNKNOWN_EVENT' }),

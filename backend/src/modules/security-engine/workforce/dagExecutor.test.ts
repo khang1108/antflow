@@ -170,6 +170,8 @@ function baseManifest(language: TargetManifest['runtime']['language'] = 'node_ts
       envFile: '.env.sandbox',
     },
     defaultSkillPacks: ['owasp-deep'],
+    dependencyManifests: [],
+    notificationRoutes: [],
   };
 }
 

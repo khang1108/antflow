@@ -34,6 +34,29 @@ export const securitySseEventTypeSchema = z.enum([
   'DRAFT_PR_CREATED',
   'AUDIT_COMPLETED',
   'AUDIT_FAILED',
+  'ADVISORY_RECEIVED',
+  'INCIDENT_OPENED',
+  'EXPOSURE_ASSESSED',
+  'REACHABILITY_ASSESSED',
+  'EXPLOIT_CONFIRMED',
+  'IMPACT_ORACLE_FROZEN',
+  'CONTAINMENT_ACTIVATED',
+  'CONTAINMENT_LIFTED',
+  'CONTAINMENT_EXPIRED',
+  'DETECTION_RULE_CREATED',
+  'HUNT_COMPLETED',
+  'REMEDIATION_PLAN_READY',
+  'ENGAGEMENT_ROUND_STARTED',
+  'ROUND_BYPASSED',
+  'ROUND_HELD',
+  'FINAL_VERIFICATION_RESULT',
+  'DRAFT_PR_AUTO_OPENED',
+  'PR_MERGED',
+  'INCIDENT_ESCALATED',
+  'INCIDENT_RESOLVED',
+  'NOTIFICATION_SENT',
+  'NOTIFICATION_SENT_FAILED',
+  'RUNTIME_DETECTION',
 ]);
 
 export type SecuritySseEventType = z.infer<typeof securitySseEventTypeSchema>;
@@ -95,7 +118,7 @@ export interface RegisteredTargetDto {
   displayName: string;
   language: TargetLanguage;
   repoRef: string;
-  githubSandboxRepo?: string;
+  githubRepo?: string;
   baseBranch: string;
   defaultSkillPacks: string[];
   bugCount?: number;
@@ -117,7 +140,7 @@ export interface RegisterTargetInputDto {
   targetId: string;
   displayName: string;
   repoRef: string;
-  githubSandboxRepo?: string;
+  githubRepo?: string;
   baseBranch: string;
   runtime: TargetRuntimeConfigDto;
   defaultSkillPacks: string[];
