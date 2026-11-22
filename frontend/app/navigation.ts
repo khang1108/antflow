@@ -3,6 +3,8 @@ import {
   GitPullRequest,
   LayoutDashboard,
   MessageSquare,
+  Radar,
+  ShieldAlert,
   ShieldCheck,
   Users,
   type LucideIcon,
@@ -17,6 +19,8 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
+  { id: 'watchdog', label: 'Watchdog', icon: Radar },
   { id: 'workforce', label: 'Digital Workers', icon: Users },
   { id: 'sessions', label: 'Sessions', icon: MessageSquare },
   { id: 'assignments', label: 'Assignments', icon: ClipboardList },
@@ -27,6 +31,9 @@ export const NAV_ITEMS: NavItem[] = [
 export const ROUTE_TITLES: Record<AppRoute, string> = {
   canvas: '3D Virtual Office',
   overview: 'Overview',
+  incidents: 'Incidents',
+  'incident-command': 'Incident Command',
+  watchdog: 'Watchdog',
   workforce: 'Digital Workers',
   profile: 'Worker Profile',
   sessions: 'Sessions',

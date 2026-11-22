@@ -2,6 +2,7 @@ import type { WorkerLifecycle } from '../entities/worker';
 import type { AssignmentState } from '../entities/assignment';
 import type { SessionStatus } from '../entities/session';
 import type { ApprovalState } from '../entities/approval';
+import type { IncidentStatus } from '../../contracts/schemas/incident.schema';
 
 export class InvalidStateTransitionError extends Error {
   constructor(
@@ -86,4 +87,39 @@ export function transitionApprovalState(
   to: ApprovalState,
 ): ApprovalState {
   return assertTransition('ApprovalRequest', APPROVAL_TRANSITIONS, from, to);
+}
+
+const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatus[]> = {
+  received: ['triaging', 'not_affected', 'failed', 'cancelled'],
+  triaging: [
+    'not_affected',
+    'not_reachable',
+    'unsupported_runtime',
+    'exploiting',
+    'failed',
+    'cancelled',
+  ],
+  not_affected: [],
+  not_reachable: [],
+  unsupported_runtime: [],
+  exploiting: ['not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
+  not_exploitable: [],
+  contained_remediating: ['awaiting_approval', 'pr_opened', 'escalated', 'failed', 'cancelled'],
+  awaiting_approval: ['pr_opened', 'escalated', 'resolved', 'failed', 'cancelled'],
+  pr_opened: ['resolved', 'failed', 'cancelled'],
+  escalated: ['contained_remediating', 'resolved', 'failed', 'cancelled'],
+  resolved: [],
+  failed: [],
+  cancelled: [],
+};
+
+export function getAllowedIncidentTransitions(from: IncidentStatus): readonly IncidentStatus[] {
+  return INCIDENT_TRANSITIONS[from];
+}
+
+export function transitionIncidentStatus(
+  from: IncidentStatus,
+  to: IncidentStatus,
+): IncidentStatus {
+  return assertTransition('SecurityIncident', INCIDENT_TRANSITIONS, from, to);
 }
