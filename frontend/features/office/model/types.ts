@@ -61,6 +61,8 @@ export interface OfficeWorker {
   workerId: string;
   displayName: string;
   role: string;
+  /** Model the agent runs on, or a label when it follows the org default. */
+  modelLabel: string;
   department: string;
   characterId: string;
   deskAnchorId: string;

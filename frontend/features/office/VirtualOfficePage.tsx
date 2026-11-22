@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
 import { EventNormalizer } from './state/eventNormalizer';
-import { findFirstAvailableWorkstation } from './simulation/floorPlan';
 import { OfficeActivityDrawer } from './components/OfficeActivityDrawer';
 import { OfficeInspectorPanel } from './components/OfficeInspectorPanel';
 import { OfficeRosterPanel } from './components/OfficeRosterPanel';
@@ -10,12 +9,6 @@ import {
   OfficeViewport3D,
   type OfficeViewportHandle,
 } from './components/OfficeViewport3D';
-import {
-  loadInitialPlacements,
-  sanitizePlacements,
-  saveOfficePlacements,
-  type OfficePlacementMap,
-} from './state/placements';
 import type {
   ConnectionState,
   OfficeActivityEntry,
@@ -27,7 +20,6 @@ export function VirtualOfficePage() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
   const studioWorkers = useWorkforceStore((s) => s.workers);
   const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
-  const showToast = useWorkforceStore((s) => s.showToast);
   const workerLiveStatuses = useWorkforceStore((s) => s.security.workerLiveStatuses);
   const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
   const securitySessionStatus = useWorkforceStore((s) => s.security.sessionStatus);
@@ -35,16 +27,10 @@ export function VirtualOfficePage() {
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [normalizer] = useState(() => new EventNormalizer());
 
-  const [placements, setPlacements] = useState<OfficePlacementMap>(() =>
-    loadInitialPlacements(useWorkforceStore.getState().workers),
-  );
-
   const [dataSource] = useState(() => {
     const storeState = useWorkforceStore.getState();
-    const initialPlacements = loadInitialPlacements(storeState.workers);
     return createStudioOfficeDataSource({
       initialStudioWorkers: storeState.workers,
-      initialPlacements,
     });
   });
 
@@ -54,7 +40,6 @@ export function VirtualOfficePage() {
   const [events, setEvents] = useState<OfficeActivityEntry[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
-  const [draggingWorkerId, setDraggingWorkerId] = useState<string | null>(null);
   const [reducedMotion] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -114,16 +99,12 @@ export function VirtualOfficePage() {
     return unsubscribe;
   }, [applyNormalizedEvent, dataSource]);
 
-  // Keep studio workers and placements synced into 3D office
+  // Keep the response team roster synced into the 3D office
   const prevStudioSignatureRef = useRef<string>('');
   useEffect(() => {
     const sig = [
       organizationId,
       studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
-      Object.entries(placements)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => `${k}=${v}`)
-        .join(','),
     ].join('::');
 
     if (prevStudioSignatureRef.current === '') {
@@ -132,14 +113,12 @@ export function VirtualOfficePage() {
     }
     if (prevStudioSignatureRef.current !== sig) {
       prevStudioSignatureRef.current = sig;
-      const validIds = new Set(studioWorkers.map((w) => w.id));
-      const cleanPlacements = sanitizePlacements(placements, validIds);
-      const next = dataSource.syncStudioState(studioWorkers, cleanPlacements);
+      const next = dataSource.syncStudioState(studioWorkers);
       queueMicrotask(() => {
         setWorkers([...next]);
       });
     }
-  }, [dataSource, organizationId, placements, studioWorkers]);
+  }, [dataSource, organizationId, studioWorkers]);
 
   // Keyboard shortcuts (Escape deselects, R resets overview camera)
   useEffect(() => {
@@ -193,100 +172,12 @@ export function VirtualOfficePage() {
     [displayWorkers, selectedWorkerId],
   );
 
-  const draggingWorkerName = useMemo(
-    () => studioWorkers.find((w) => w.id === draggingWorkerId)?.name ?? null,
-    [draggingWorkerId, studioWorkers],
-  );
-
-  const draggingWorkerPresetIndex = useMemo(() => {
-    if (!draggingWorkerId) return 0;
-    const idx = studioWorkers.findIndex((w) => w.id === draggingWorkerId);
-    return idx >= 0 ? idx : 0;
-  }, [draggingWorkerId, studioWorkers]);
-
-  const occupiedDeskIds = useMemo(
-    () => new Set(Object.values(placements)),
-    [placements],
-  );
-
-  const currentDeskByWorkerId = useMemo(
-    () => new Map(Object.entries(placements)),
-    [placements],
-  );
-
   const handleSelectAndFocusWorker = useCallback((workerId: string | null) => {
     setSelectedWorkerId(workerId);
     if (workerId) {
       viewportRef.current?.focusWorker(workerId);
     }
   }, []);
-
-  const handlePlaceWorkerAtDesk = useCallback(
-    (workerId: string, requestedDeskId?: string) => {
-      const studioWorker = studioWorkers.find((w) => w.id === workerId);
-      if (!studioWorker) return;
-
-      const validIds = new Set(studioWorkers.map((w) => w.id));
-      const currentClean = sanitizePlacements(placements, validIds);
-      const existingHolder = Object.entries(currentClean).find(
-        ([id, desk]) => desk === requestedDeskId && id !== workerId,
-      );
-
-      let chosenDeskId = requestedDeskId;
-      if (!chosenDeskId || existingHolder) {
-        const occupied = new Set(
-          Object.entries(currentClean)
-            .filter(([id]) => id !== workerId)
-            .map(([, desk]) => desk),
-        );
-        const fallback = findFirstAvailableWorkstation(occupied);
-        if (!fallback) {
-          showToast('All 10 workstations are currently occupied.');
-          return;
-        }
-        chosenDeskId = fallback.deskAnchorId;
-      }
-
-      const nextPlacements = sanitizePlacements(
-        { ...currentClean, [workerId]: chosenDeskId },
-        validIds,
-      );
-      saveOfficePlacements(nextPlacements);
-      setPlacements(nextPlacements);
-      setDraggingWorkerId(null);
-
-      const synced = dataSource.syncStudioState(studioWorkers, nextPlacements);
-      setWorkers([...synced]);
-      setSelectedWorkerId(workerId);
-
-      queueMicrotask(() => {
-        viewportRef.current?.focusWorker(workerId);
-      });
-      showToast(`Placed ${studioWorker.name} at ${chosenDeskId}`);
-    },
-    [dataSource, placements, showToast, studioWorkers],
-  );
-
-  const handleRemoveWorkerFromOffice = useCallback(
-    (workerId: string) => {
-      const studioWorker = studioWorkers.find((w) => w.id === workerId);
-      const validIds = new Set(studioWorkers.map((w) => w.id));
-      const nextRaw = { ...placements };
-      delete nextRaw[workerId];
-      const nextPlacements = sanitizePlacements(nextRaw, validIds);
-
-      saveOfficePlacements(nextPlacements);
-      setPlacements(nextPlacements);
-      if (selectedWorkerId === workerId) {
-        setSelectedWorkerId(null);
-      }
-
-      const synced = dataSource.syncStudioState(studioWorkers, nextPlacements);
-      setWorkers([...synced]);
-      showToast(`Removed ${studioWorker?.name ?? workerId} from Office`);
-    },
-    [dataSource, placements, selectedWorkerId, showToast, studioWorkers],
-  );
 
   return (
     <section
@@ -300,14 +191,8 @@ export function VirtualOfficePage() {
         selectedWorkerId={selectedWorkerId}
         hoveredWorkerId={hoveredWorkerId}
         reducedMotion={reducedMotion}
-        draggingWorkerId={draggingWorkerId}
-        draggingWorkerName={draggingWorkerName}
-        draggingWorkerPresetIndex={draggingWorkerPresetIndex}
-        occupiedDeskIds={occupiedDeskIds}
-        currentDeskByWorkerId={currentDeskByWorkerId}
         onSelectWorker={setSelectedWorkerId}
         onHoverWorker={setHoveredWorkerId}
-        onDropWorkerAtDesk={handlePlaceWorkerAtDesk}
       />
 
       {/* Top-right live audit status */}
@@ -320,14 +205,9 @@ export function VirtualOfficePage() {
       )}
 
       <OfficeRosterPanel
-        studioWorkers={studioWorkers}
-        placedWorkers={displayWorkers}
+        workers={displayWorkers}
         selectedWorkerId={selectedWorkerId}
         onSelectWorker={handleSelectAndFocusWorker}
-        onPlaceWorker={(workerId) => handlePlaceWorkerAtDesk(workerId)}
-        onRemoveWorkerFromOffice={handleRemoveWorkerFromOffice}
-        onStartDragWorker={(workerId) => setDraggingWorkerId(workerId)}
-        onEndDragWorker={() => setDraggingWorkerId(null)}
       />
 
       {selectedWorker && (
@@ -336,7 +216,6 @@ export function VirtualOfficePage() {
           worker={selectedWorker}
           connectionState={connectionState}
           onClose={() => setSelectedWorkerId(null)}
-          onRemoveFromOffice={handleRemoveWorkerFromOffice}
           onOpenWorkerProfile={(workerId) => selectStudioWorker(workerId)}
         />
       )}

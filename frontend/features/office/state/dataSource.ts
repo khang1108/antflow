@@ -1,6 +1,7 @@
 import type { DigitalWorker, WorkerLifecycle } from '@domain/index';
+import { parseRuntimeBindingModel } from '@/shared/api/workersApi';
 import { WORKSTATION_PAIRS } from '../simulation/floorPlan';
-import type { OfficePlacementMap } from './placements';
+import { DESK_BY_SLUG, SLUG_BY_ROLE_TITLE } from './placements';
 import { CHARACTER_VISUAL_PRESETS } from '../model/tokens';
 import type { OfficeWorker, OfficeWorkerEvent, WorkerStatus } from '../model/types';
 
@@ -37,48 +38,47 @@ function deriveWorkerStatus(worker: DigitalWorker): {
   }
 }
 
-export function buildOfficeWorkersFromStudio(
-  studioWorkers: readonly DigitalWorker[],
-  placements?: OfficePlacementMap,
+/**
+ * Builds the office roster from the fixed response team. Each worker is seated at the desk
+ * bound to its slug in `DESK_BY_SLUG`; workers outside the core roster are not placed.
+ */
+export function buildOfficeWorkersFromRoster(
+  workers: readonly DigitalWorker[],
 ): OfficeWorker[] {
   const now = new Date().toISOString();
   const pairsByDeskId = new Map(WORKSTATION_PAIRS.map((p) => [p.deskAnchorId, p]));
+  const claimedDesks = new Set<string>();
   const result: OfficeWorker[] = [];
 
-  for (let i = 0; i < studioWorkers.length; i++) {
-    const studioWorker = studioWorkers[i]!;
-    let pair: (typeof WORKSTATION_PAIRS)[number] | undefined;
-
-    if (placements) {
-      const assignedDeskId = placements[studioWorker.id];
-      if (!assignedDeskId) continue;
-      pair = pairsByDeskId.get(assignedDeskId);
-      if (!pair) continue;
-    } else {
-      if (i >= WORKSTATION_PAIRS.length) break;
-      pair = WORKSTATION_PAIRS[i];
-    }
-
+  for (const worker of workers) {
+    const slug = SLUG_BY_ROLE_TITLE[worker.role];
+    if (!slug) continue;
+    const deskId = DESK_BY_SLUG[slug];
+    if (!deskId || claimedDesks.has(deskId)) continue;
+    const pair = pairsByDeskId.get(deskId);
     if (!pair) continue;
+    claimedDesks.add(deskId);
 
+    const deskIndex = WORKSTATION_PAIRS.indexOf(pair);
     const visualPreset =
-      CHARACTER_VISUAL_PRESETS[i % CHARACTER_VISUAL_PRESETS.length]!;
-    const derived = deriveWorkerStatus(studioWorker);
+      CHARACTER_VISUAL_PRESETS[deskIndex % CHARACTER_VISUAL_PRESETS.length]!;
+    const derived = deriveWorkerStatus(worker);
 
     result.push({
-      workerId: studioWorker.id,
-      displayName: studioWorker.name,
-      role: studioWorker.role,
-      department: studioWorker.department || 'General',
+      workerId: worker.id,
+      displayName: worker.name,
+      role: worker.role,
+      modelLabel: parseRuntimeBindingModel(worker.runtimeBindingRef)?.modelId ?? 'Org default model',
+      department: worker.department || 'General',
       characterId: visualPreset.characterId,
       deskAnchorId: pair.deskAnchorId,
       seatAnchorId: pair.seatAnchorId,
-      status: derived.status || mapLifecycleToStatus(studioWorker.lifecycle),
-      avatarUrl: studioWorker.avatarUrl,
-      initials: studioWorker.initials,
-      accountableHumanName: studioWorker.accountableHumanName,
+      status: derived.status || mapLifecycleToStatus(worker.lifecycle),
+      avatarUrl: worker.avatarUrl,
+      initials: worker.initials,
+      accountableHumanName: worker.accountableHumanName,
       activityLabel: derived.activityLabel,
-      lastUpdatedAt: studioWorker.updatedAt ?? now,
+      lastUpdatedAt: worker.updatedAt ?? now,
       recentEvents: [],
     });
   }
@@ -88,10 +88,7 @@ export function buildOfficeWorkersFromStudio(
 
 export interface OfficeDataSource {
   getSnapshot: () => OfficeWorker[];
-  syncStudioState: (
-    studioWorkers: readonly DigitalWorker[],
-    placements?: OfficePlacementMap,
-  ) => OfficeWorker[];
+  syncStudioState: (studioWorkers: readonly DigitalWorker[]) => OfficeWorker[];
   subscribe: (listener: (event: OfficeWorkerEvent) => void) => () => void;
   publishEvent: (event: OfficeWorkerEvent) => void;
   setDisconnected: (disconnected: boolean) => void;
@@ -100,16 +97,12 @@ export interface OfficeDataSource {
 
 export interface StudioOfficeDataSourceDeps {
   initialStudioWorkers: readonly DigitalWorker[];
-  initialPlacements?: OfficePlacementMap;
 }
 
 export function createStudioOfficeDataSource(
   deps: StudioOfficeDataSourceDeps,
 ): OfficeDataSource {
-  let workersSnapshot = buildOfficeWorkersFromStudio(
-    deps.initialStudioWorkers,
-    deps.initialPlacements,
-  );
+  let workersSnapshot = buildOfficeWorkersFromRoster(deps.initialStudioWorkers);
   const listeners = new Set<(event: OfficeWorkerEvent) => void>();
   let disconnected = false;
 
@@ -137,12 +130,9 @@ export function createStudioOfficeDataSource(
 
   return {
     getSnapshot: () => workersSnapshot,
-    syncStudioState: (studioWorkers, placements) => {
+    syncStudioState: (studioWorkers) => {
       const prevById = new Map(workersSnapshot.map((w) => [w.workerId, w]));
-      workersSnapshot = buildOfficeWorkersFromStudio(
-        studioWorkers,
-        placements,
-      ).map((fresh) => {
+      workersSnapshot = buildOfficeWorkersFromRoster(studioWorkers).map((fresh) => {
         const prev = prevById.get(fresh.workerId);
         if (!prev) return fresh;
         return {
