@@ -97,21 +97,38 @@ export function IncidentCommandPage() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5 p-6 text-slate-100">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#0c1424]/90 px-5 py-4 shadow-lg shadow-black/20">
+        <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={() => setRoute('incidents')}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Incidents
           </button>
           <div>
-            <h1 className="text-base font-semibold text-white">
-              {detail?.incident.title ?? 'Incident Command'}
-            </h1>
-            <div className="font-mono text-[11px] text-slate-400">{selectedIncidentId}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-base font-semibold tracking-tight text-white">
+                {detail?.incident.title ?? 'Incident Command'}
+              </h1>
+              {detail?.incident.severity && (
+                <span className="rounded bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-300 ring-1 ring-rose-500/30">
+                  {detail.incident.severity}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-slate-400">
+              <span>{selectedIncidentId}</span>
+              {detail && (
+                <>
+                  <span>·</span>
+                  <span>source: {detail.incident.source}</span>
+                  <span>·</span>
+                  <span>target: {detail.incident.targetId}</span>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -120,7 +137,7 @@ export function IncidentCommandPage() {
             type="button"
             onClick={() => void loadDetail(selectedIncidentId)}
             disabled={loadingDetail}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingDetail ? 'animate-spin' : ''}`} />
             Refresh
@@ -130,7 +147,7 @@ export function IncidentCommandPage() {
               type="button"
               onClick={() => void handleRerun()}
               disabled={busyAction}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
               Re-run
@@ -139,7 +156,7 @@ export function IncidentCommandPage() {
           <button
             type="button"
             onClick={() => setClosing((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200 hover:bg-rose-500/20"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
           >
             <XCircle className="h-3.5 w-3.5" />
             Close
