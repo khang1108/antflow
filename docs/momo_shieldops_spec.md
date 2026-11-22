@@ -5,6 +5,7 @@
 **Chủ đề cuộc thi (MoMo Techday):** *Imagine the Future Workspace (Human-Centered · AI-Powered)* — **An ninh mạng** (chính) & **Chống lừa đảo** (phụ: lỗi logic tiền tệ, redirect/callback, prompt injection trên AI copilot).
 
 **Đối tượng người dùng:**
+
 - **Trực tiếp:** Kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO của tổ chức Fintech.
 - **Gián tiếp:** Người dùng cuối ví điện tử & ngân hàng số. Họ được bảo vệ vì khoảng thời gian từ lúc lỗ hổng được công bố tới lúc hệ thống đã chặn và có bản vá được rút ngắn từ vài tuần xuống vài giờ.
 
@@ -13,7 +14,8 @@
 **Bản trước:** `v4.2` (2026-11-21) có trong lịch sử git. Toàn bộ engine v4.2 đã build (F01–F12) **được giữ lại** và trở thành Luồng B cùng các thành phần lõi của v5.0.
 
 > **Ký hiệu trong tài liệu:**
-> - **[Đã chốt]**: người dùng đã quyết định trực tiếp.
+>
+> - **[Đã chốt]**: người dùng đã quyết định trực tiếp
 > - **[Đề xuất]**: quyết định thiết kế do người viết đưa ra, có thể điều chỉnh.
 > - **[Để người build]**: chi tiết triển khai được tự do lựa chọn trong ràng buộc đã nêu.
 
@@ -21,16 +23,16 @@
 
 ## 0. Thay đổi so với v4.2 (Tóm tắt cho người đọc nhanh)
 
-| Hạng mục | v4.2 | v5.0 |
-| :--- | :--- | :--- |
-| Câu chuyện | Kiểm định bảo mật code trước release | **Đội phản ứng 24/7**: CVE mới / bất thường runtime / audit code đều thành **Incident** |
-| Nguồn kích hoạt | Người dùng bấm "New Security Audit" | **3 nguồn:** CVE Watchdog (A), Audit code (B), Runtime Monitoring (C) **[Đã chốt]** |
-| Kiểm chứng bản vá | Dual Oracle Pha 1 (chạy lại đúng PoC cũ); Pha 2 để "nghiên cứu sau" | **Vòng đối kháng Red ↔ Blue** (tối đa 3 vòng) + **bộ biến thể ẩn**. Pha 1 thành trọng tài mỗi vòng, Pha 2 (metamorphic) thành trung tâm **[Đã chốt]** |
-| Chặn tạm | Không có | **Containment** theo Playbook ký trước, tự hết hạn, rollback được **[Đã chốt]** |
-| Mở PR | Người duyệt từng finding → hệ thống push + mở Draft PR | **Tự mở Draft PR theo Remediation Policy do người ký trước**; con người chặn ở **merge** (branch protection). Merge là `hard_deny` với mọi worker **[Đã chốt]** |
-| Thông báo | Chỉ trong app (SSE) | **Đa kênh:** Slack, Microsoft Teams, Jira, GitHub, In-app **[Đã chốt]** |
-| Worker | 4 Core Workers | **6 vai:** Threat Intel Analyst, Red Team Operator, Blue Team Engineer, Containment Officer, Triage & Hunt Analyst, Arbiter *(+ Recon của v4.2 cho Luồng B)* |
-| Target demo | `finledger-pay` (+ 2 target đã hoãn) | `finledger-pay` (Luồng B) + **app Mobile Banking đơn giản dùng thư viện có prototype pollution thật ở bản cũ** (Luồng A & C) **[Đã chốt]** |
+| Hạng mục            | v4.2                                                                         | v5.0                                                                                                                                                                                                 |
+| :-------------------- | :--------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Câu chuyện          | Kiểm định bảo mật code trước release                                  | **Đội phản ứng 24/7**: CVE mới / bất thường runtime / audit code đều thành **Incident**                                                                                       |
+| Nguồn kích hoạt    | Người dùng bấm "New Security Audit"                                      | **3 nguồn:** CVE Watchdog (A), Audit code (B), Runtime Monitoring (C) **[Đã chốt]**                                                                                                  |
+| Kiểm chứng bản vá | Dual Oracle Pha 1 (chạy lại đúng PoC cũ); Pha 2 để "nghiên cứu sau" | **Vòng đối kháng Red ↔ Blue** (tối đa 3 vòng) + **bộ biến thể ẩn**. Pha 1 thành trọng tài mỗi vòng, Pha 2 (metamorphic) thành trung tâm **[Đã chốt]**        |
+| Chặn tạm            | Không có                                                                   | **Containment** theo Playbook ký trước, tự hết hạn, rollback được **[Đã chốt]**                                                                                              |
+| Mở PR                | Người duyệt từng finding → hệ thống push + mở Draft PR               | **Tự mở Draft PR theo Remediation Policy do người ký trước**; con người chặn ở **merge** (branch protection). Merge là `hard_deny` với mọi worker **[Đã chốt]** |
+| Thông báo           | Chỉ trong app (SSE)                                                         | **Đa kênh:** Slack, Microsoft Teams, Jira, GitHub, In-app **[Đã chốt]**                                                                                                             |
+| Worker                | 4 Core Workers                                                               | **6 vai:** Threat Intel Analyst, Red Team Operator, Blue Team Engineer, Containment Officer, Triage & Hunt Analyst, Arbiter *(+ Recon của v4.2 cho Luồng B)*                               |
+| Target demo           | `finledger-pay` (+ 2 target đã hoãn)                                    | `finledger-pay` (Luồng B) + **app Mobile Banking đơn giản dùng thư viện có prototype pollution thật ở bản cũ** (Luồng A & C) **[Đã chốt]**                             |
 
 ---
 
@@ -48,12 +50,12 @@
 
 ### 1.2 Khoảng trống của công cụ hiện tại
 
-| Nhóm công cụ | Làm được | Thiếu |
-| :--- | :--- | :--- |
+| Nhóm công cụ                                      | Làm được                             | Thiếu                                                                                                                                                                                                                        |
+| :--------------------------------------------------- | :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dependency scanner (Dependabot, Snyk Open Source...) | Báo CVE theo phiên bản trong lockfile | Báo hàng loạt mà không trả lời được **"code mình có thật sự với tới hàm lỗi không, có khai thác được không"**; không chặn tạm; bản nâng cấp không được kiểm chứng bằng tấn công |
-| SAST (Semgrep, SonarQube) | Khớp mẫu tĩnh | Nhiều báo động giả, bỏ sót lỗi logic đa bước |
-| AI Autofix / Coding Agent đơn lẻ | Sinh patch nhanh | **AI tự chấm bài của chính nó:** patch thường chỉ vá đúng payload đã biết ("dán băng keo") và không ai thử phá lại |
-| AI SOC Copilot | Phân loại cảnh báo runtime | Dừng ở mức gợi ý; không nối từ cảnh báo tới exploit đã chứng minh, bản vá đã kiểm chứng và PR |
+| SAST (Semgrep, SonarQube)                            | Khớp mẫu tĩnh                         | Nhiều báo động giả, bỏ sót lỗi logic đa bước                                                                                                                                                                       |
+| AI Autofix / Coding Agent đơn lẻ                  | Sinh patch nhanh                         | **AI tự chấm bài của chính nó:** patch thường chỉ vá đúng payload đã biết ("dán băng keo") và không ai thử phá lại                                                                                |
+| AI SOC Copilot                                       | Phân loại cảnh báo runtime           | Dừng ở mức gợi ý; không nối từ cảnh báo tới exploit đã chứng minh, bản vá đã kiểm chứng và PR                                                                                                            |
 
 ### 1.3 Điểm mới của AntFlow v5.0 (3 luận điểm pitch)
 
@@ -69,28 +71,28 @@
 
 ### 2.1 Phạm vi
 
-| Trong phạm vi | Ngoài phạm vi |
-| :--- | :--- |
-| Web App (React + Vite + Fastify + SQLite + Docker), chạy được cả Electron | IDE/Monaco/terminal tự do |
-| **CVE Watchdog** theo dõi nguồn uy tín (OSV trước, GitHub Advisory/NVD sau) cho các gói có trong lockfile của target đã đăng ký; nhập advisory thủ công | Quét đại trà repo ngẫu nhiên trên Internet |
-| **Runtime Monitoring** traffic đi qua **AntFlow Shield Gateway** đặt trước các target đã đăng ký | Giám sát hạ tầng thật của MoMo, network IDS, EDR, SIEM tổng quát |
-| **Containment** trên Shield Gateway (chặn theo rule, tắt route, giới hạn tần suất) theo Playbook | Sửa cấu hình WAF/CDN/firewall production thật |
-| Red ↔ Blue engagement trong Docker sandbox `--network=none` cho Node.js/TS & Python | Tấn công bất kỳ hệ thống nào ngoài sandbox; ngôn ngữ khác báo `UNSUPPORTED_RUNTIME` |
-| **Tự mở GitHub Draft PR** theo Remediation Policy; người merge | Worker tự merge, push vào `main`, gộp nhiều finding vào 1 PR |
-| Thông báo đa kênh (Slack, Teams, Jira, GitHub, In-app) qua adapter | Gọi điện / SMS / pager |
-| Luồng B (audit code) giữ nguyên năng lực v4.2 | Dịch ngược `.apk`/`.ipa`, emulator di động |
+| Trong phạm vi                                                                                                                                                                 | Ngoài phạm vi                                                                                   |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
+| Web App (React + Vite + Fastify + SQLite + Docker), chạy được cả Electron                                                                                                 | IDE/Monaco/terminal tự do                                                                        |
+| **CVE Watchdog** theo dõi nguồn uy tín (OSV trước, GitHub Advisory/NVD sau) cho các gói có trong lockfile của target đã đăng ký; nhập advisory thủ công | Quét đại trà repo ngẫu nhiên trên Internet                                                 |
+| **Runtime Monitoring** traffic đi qua **AntFlow Shield Gateway** đặt trước các target đã đăng ký                                                        | Giám sát hạ tầng thật của MoMo, network IDS, EDR, SIEM tổng quát                          |
+| **Containment** trên Shield Gateway (chặn theo rule, tắt route, giới hạn tần suất) theo Playbook                                                                  | Sửa cấu hình WAF/CDN/firewall production thật                                                 |
+| Red ↔ Blue engagement trong Docker sandbox `--network=none` cho Node.js/TS & Python                                                                                         | Tấn công bất kỳ hệ thống nào ngoài sandbox; ngôn ngữ khác báo `UNSUPPORTED_RUNTIME` |
+| **Tự mở GitHub Draft PR** theo Remediation Policy; người merge                                                                                                       | Worker tự merge, push vào `main`, gộp nhiều finding vào 1 PR                               |
+| Thông báo đa kênh (Slack, Teams, Jira, GitHub, In-app) qua adapter                                                                                                         | Gọi điện / SMS / pager                                                                         |
+| Luồng B (audit code) giữ nguyên năng lực v4.2                                                                                                                             | Dịch ngược `.apk`/`.ipa`, emulator di động                                               |
 
 ### 2.2 Đầu vào
 
-| Nhóm | Kênh | Ràng buộc |
-| :--- | :--- | :--- |
-| **1. Target Manifest** | `antflow.target.json` / `POST /api/v1/security/targets` | Giữ các trường v4.2, **thêm** `dependencyManifests[]` (đường dẫn lockfile), `production` (upstream URL sau gateway, `invariantProbes[]`), `githubRepo`, `notificationRoutes`. Xem Mục 6.3 |
-| **2. Advisory (Luồng A)** | Watchdog tự lấy, hoặc `POST /api/v1/security/advisories` (OSV JSON) | Zod-validate theo schema OSV tối thiểu; nội dung advisory là **dữ liệu không tin cậy** (có thể chứa prompt injection) |
-| **3. Audit (Luồng B)** | `POST /api/v1/security/audits` | Như v4.2: `full_service` / `diff_scoped` |
-| **4. Traffic (Luồng C)** | Shield Gateway ghi `traffic_events` | Che PII trước khi lưu; thời hạn lưu giới hạn |
-| **5. Chính sách con người ký** | `POST /api/v1/security/policies/remediation`, `/policies/containment` | Ký bởi principal đã xác thực, có `expiresAt`, thu hồi được, ghi `audit_events` |
-| **6. Quyết định con người** | Approvals (chặn tạm ngoài playbook, escalation), **merge PR trên GitHub** | Backend xác thực `principalId` + `orgId` |
-| **7. Cấu hình kênh thông báo** | Settings → `notification_channels` | Token/webhook lưu trong vault backend (`vaultCrypto.ts`), không bao giờ ra renderer |
+| Nhóm                                     | Kênh                                                                               | Ràng buộc                                                                                                                                                                                                         |
+| :---------------------------------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **1. Target Manifest**              | `antflow.target.json` / `POST /api/v1/security/targets`                         | Giữ các trường v4.2, **thêm** `dependencyManifests[]` (đường dẫn lockfile), `production` (upstream URL sau gateway, `invariantProbes[]`), `githubRepo`, `notificationRoutes`. Xem Mục 6.3 |
+| **2. Advisory (Luồng A)**          | Watchdog tự lấy, hoặc `POST /api/v1/security/advisories` (OSV JSON)            | Zod-validate theo schema OSV tối thiểu; nội dung advisory là **dữ liệu không tin cậy** (có thể chứa prompt injection)                                                                              |
+| **3. Audit (Luồng B)**             | `POST /api/v1/security/audits`                                                    | Như v4.2: `full_service` / `diff_scoped`                                                                                                                                                                       |
+| **4. Traffic (Luồng C)**           | Shield Gateway ghi `traffic_events`                                               | Che PII trước khi lưu; thời hạn lưu giới hạn                                                                                                                                                                |
+| **5. Chính sách con người ký** | `POST /api/v1/security/policies/remediation`, `/policies/containment`           | Ký bởi principal đã xác thực, có `expiresAt`, thu hồi được, ghi `audit_events`                                                                                                                       |
+| **6. Quyết định con người**    | Approvals (chặn tạm ngoài playbook, escalation), **merge PR trên GitHub** | Backend xác thực `principalId` + `orgId`                                                                                                                                                                      |
+| **7. Cấu hình kênh thông báo** | Settings → `notification_channels`                                               | Token/webhook lưu trong vault backend (`vaultCrypto.ts`), không bao giờ ra renderer                                                                                                                            |
 
 ### 2.3 Đầu ra
 
@@ -107,16 +109,16 @@
 
 ### 2.4 Ma trận kết thúc Incident (không bao giờ báo thành công giả)
 
-| # | Kết thúc | Trạng thái Incident | Đầu ra |
-| :-: | :--- | :--- | :--- |
-| 1 | Không target nào có gói/phiên bản bị ảnh hưởng | `not_affected` | Ghi nhận advisory, không thông báo khẩn |
-| 2 | Có dính nhưng không có đường từ entrypoint tới hàm lỗi | `not_reachable` | Exposure Report + khuyến nghị nâng cấp định kỳ (mức thấp) |
-| 3 | Với tới được nhưng Red không khai thác được trong ngân sách | `not_exploitable` | Report + PoC đã thử; khuyến nghị nâng cấp; **không** chặn tạm |
-| 4 | Khai thác được → Red ↔ Blue hội tụ, bộ ẩn thất bại, có Remediation Policy hợp lệ | `pr_opened` → `resolved` (sau khi merge) | Draft PR + bằng chứng + rule phát hiện; gỡ chặn tạm sau khi merge |
-| 5 | Như #4 nhưng **không có policy** / repo read-only / branch protection thiếu | `awaiting_approval` | Rơi về luồng duyệt từng finding của v4.2, hoặc `.patch` + lý do trung thực |
-| 6 | Quá 3 vòng Red ↔ Blue chưa hội tụ | `escalated` | Chặn tạm **giữ nguyên**; gói bằng chứng chuyển cho người chịu trách nhiệm |
-| 7 | Runtime không được sandbox hỗ trợ | `unsupported_runtime` | Exposure + reachability, dừng trung thực ở bước khai thác |
-| 8 | Lỗi môi trường (Docker, LLM, GitHub) | `failed` | Lý do rõ ràng; chặn tạm đã bật vẫn giữ tới khi hết hạn |
+| # | Kết thúc                                                                                      | Trạng thái Incident                         | Đầu ra                                                                                     |
+| :-: | :---------------------------------------------------------------------------------------------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| 1 | Không target nào có gói/phiên bản bị ảnh hưởng                                        | `not_affected`                              | Ghi nhận advisory, không thông báo khẩn                                                 |
+| 2 | Có dính nhưng không có đường từ entrypoint tới hàm lỗi                              | `not_reachable`                             | Exposure Report + khuyến nghị nâng cấp định kỳ (mức thấp)                           |
+| 3 | Với tới được nhưng Red không khai thác được trong ngân sách                        | `not_exploitable`                           | Report + PoC đã thử; khuyến nghị nâng cấp; **không** chặn tạm                |
+| 4 | Khai thác được → Red ↔ Blue hội tụ, bộ ẩn thất bại, có Remediation Policy hợp lệ | `pr_opened` → `resolved` (sau khi merge) | Draft PR + bằng chứng + rule phát hiện; gỡ chặn tạm sau khi merge                     |
+| 5 | Như #4 nhưng **không có policy** / repo read-only / branch protection thiếu          | `awaiting_approval`                         | Rơi về luồng duyệt từng finding của v4.2, hoặc `.patch` + lý do trung thực        |
+| 6 | Quá 3 vòng Red ↔ Blue chưa hội tụ                                                         | `escalated`                                 | Chặn tạm **giữ nguyên**; gói bằng chứng chuyển cho người chịu trách nhiệm |
+| 7 | Runtime không được sandbox hỗ trợ                                                         | `unsupported_runtime`                       | Exposure + reachability, dừng trung thực ở bước khai thác                              |
+| 8 | Lỗi môi trường (Docker, LLM, GitHub)                                                        | `failed`                                    | Lý do rõ ràng; chặn tạm đã bật vẫn giữ tới khi hết hạn                          |
 
 ---
 
@@ -178,6 +180,7 @@
 ### 3.4 Bước 4a–4d: Contain, Detect, Hunt, Notify
 
 **4a. Containment [Đã chốt có; chi tiết là Đề xuất]**
+
 - Containment Officer (LLM `fast`) chỉ được **chọn** trong `ContainmentPlaybook` mà người chịu trách nhiệm đã ký cho target đó. Ba loại biện pháp:
   - `block_signature`: chặn request khớp Detection Rule.
   - `disable_route`: tắt `METHOD /path`, trả 503 kèm message thân thiện.
@@ -231,12 +234,14 @@ FINAL VERIFY:
 ```
 
 **Nguyên tắc [Đã chốt]:**
+
 - **Không bên nào tự chấm điểm.** Mọi phán quyết thuộc về Arbiter (tất định) và Frozen Impact Oracle.
 - **Tách biệt thông tin:** Red không đọc RemediationPlan hay lập luận của Blue. Blue chỉ nhận exploit đã thắng.
 - **Bộ biến thể = LLM sinh + bộ seeded viết sẵn làm sàn tối thiểu.** Bộ seeded theo `vulnClass`, nằm trong `security-engine/variants/<vulnClass>/`, chia `public` (Red dùng trong vòng) và `held_out` (chỉ Arbiter dùng ở Final Verify).
 - **Tối đa 3 vòng.**
 
 **Ràng buộc kỹ thuật:**
+
 - Sandbox `--network=none` nên **không `npm install` từ registry**. Hướng `dependency_upgrade` chỉ được chọn phiên bản có trong **offline package cache** của target (ví dụ thư mục `vendor/` hoặc npm cache mount read-only đã chuẩn bị). Không có bản vá trong cache → Blue buộc đi hướng `code_mitigation`. **[Để người build: cơ chế cache cụ thể]**
 - Ngân sách mỗi vòng: giữ `stepCountIs` và timeout như `DAG_LIMITS`. Tổng thời gian engagement mỗi finding có trần (đề xuất 10 phút).
 
@@ -280,38 +285,38 @@ FINAL VERIFY:
 
 ### 4.1 Sáu vai lõi (+ Recon v4.2) [Đề xuất]
 
-| Worker | Model | Nhiệm vụ | IAM (ALLOW / DENY nổi bật) | Đầu ra |
-| :--- | :--- | :--- | :--- | :--- |
-| **Threat Intel Analyst** | `fast` | Chuẩn hóa advisory thành digest | ALLOW: `intel:advisory:read`. DENY: sandbox, worktree, scm | `AdvisoryDigest` |
-| **Red Team Operator** *(mở rộng Red-Team Verifier)* | `strong` | Exploit đầu tiên + impact check; biến thể mỗi vòng; phát lại traffic đáng ngờ | ALLOW: `workspace:files:read`, `sandbox:exec:run`. DENY: `workspace:worktree:write`, scm, governance | `VerificationArtifact`, `VariantBatch` |
-| **Blue Team Engineer** *(mở rộng Patch Engineer)* | `strong` | RemediationPlan + patch + regression test | ALLOW: `workspace:files:read`, `workspace:worktree:write`, `sandbox:exec:run`. DENY: scm, governance | `RemediationPlan`, `PatchArtifact` |
-| **Containment Officer** | `fast` | Chọn biện pháp trong playbook | ALLOW: `containment:action:propose`. DENY: mọi thứ khác | `ContainmentProposal` |
-| **Triage & Hunt Analyst** | `fast` | Phân loại cụm bất thường, đối chiếu finding/CVE, đọc kết quả hunt | ALLOW: `monitoring:traffic:read` (đã che PII). DENY: sandbox, worktree, scm | `TriageVerdict` |
-| **Arbiter** *(thay Security Gatekeeper)* | Tất định (+ `fast` chỉ để tóm tắt văn bản) | Pha 1, chấm biến thể, Final Verify, gọi Publisher | ALLOW: `sandbox:exec:run`, `governance:approval:request`. Không giữ scm | `EngagementVerdict`, `ApprovalGateArtifact` |
-| **Recon & Threat Modeler** *(v4.2, Luồng B)* | `fast` | Như v4.2 | Như v4.2 | `ThreatModelArtifact` |
+| Worker                                                        | Model                                                  | Nhiệm vụ                                                                                | IAM (ALLOW / DENY nổi bật)                                                                               | Đầu ra                                        |
+| :------------------------------------------------------------ | :----------------------------------------------------- | :---------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :---------------------------------------------- |
+| **Threat Intel Analyst**                                | `fast`                                               | Chuẩn hóa advisory thành digest                                                        | ALLOW: `intel:advisory:read`. DENY: sandbox, worktree, scm                                               | `AdvisoryDigest`                              |
+| **Red Team Operator** *(mở rộng Red-Team Verifier)* | `strong`                                             | Exploit đầu tiên + impact check; biến thể mỗi vòng; phát lại traffic đáng ngờ | ALLOW: `workspace:files:read`, `sandbox:exec:run`. DENY: `workspace:worktree:write`, scm, governance | `VerificationArtifact`, `VariantBatch`      |
+| **Blue Team Engineer** *(mở rộng Patch Engineer)*   | `strong`                                             | RemediationPlan + patch + regression test                                                 | ALLOW: `workspace:files:read`, `workspace:worktree:write`, `sandbox:exec:run`. DENY: scm, governance | `RemediationPlan`, `PatchArtifact`          |
+| **Containment Officer**                                 | `fast`                                               | Chọn biện pháp trong playbook                                                          | ALLOW: `containment:action:propose`. DENY: mọi thứ khác                                               | `ContainmentProposal`                         |
+| **Triage & Hunt Analyst**                               | `fast`                                               | Phân loại cụm bất thường, đối chiếu finding/CVE, đọc kết quả hunt            | ALLOW: `monitoring:traffic:read` (đã che PII). DENY: sandbox, worktree, scm                            | `TriageVerdict`                               |
+| **Arbiter** *(thay Security Gatekeeper)*              | Tất định (+ `fast` chỉ để tóm tắt văn bản) | Pha 1, chấm biến thể, Final Verify, gọi Publisher                                     | ALLOW: `sandbox:exec:run`, `governance:approval:request`. Không giữ scm                              | `EngagementVerdict`, `ApprovalGateArtifact` |
+| **Recon & Threat Modeler** *(v4.2, Luồng B)*         | `fast`                                               | Như v4.2                                                                                 | Như v4.2                                                                                                  | `ThreatModelArtifact`                         |
 
 - Mỗi worker là `DigitalWorker` thật (JD phiên bản hóa, `accountableHumanId`, capability grants), tuân thủ worker-first và `listEffectiveByWorker()`.
 - Custom Workers & 3 template của v4.2 giữ nguyên.
 
 ### 4.2 Capability mới cần thêm vào `workers.capabilities.ts` [Đề xuất]
 
-| Capability | Mặc định | Ghi chú |
-| :--- | :--- | :--- |
-| `intel:advisory:read` | allow | Đọc advisory đã lưu (không gọi mạng) |
-| `monitoring:traffic:read` | allow | Chỉ trả dữ liệu đã che PII |
-| `containment:action:propose` | allow | **Chỉ đề xuất**; control plane đối chiếu playbook rồi mới áp |
-| `containment:action:apply` | `approval_ceiling` | Không worker nào giữ; control plane áp theo playbook/approval |
-| `scm:pr:merge` | `hard_deny` | Thêm tường minh |
+| Capability                     | Mặc định          | Ghi chú                                                                     |
+| :----------------------------- | :------------------- | :--------------------------------------------------------------------------- |
+| `intel:advisory:read`        | allow                | Đọc advisory đã lưu (không gọi mạng)                                 |
+| `monitoring:traffic:read`    | allow                | Chỉ trả dữ liệu đã che PII                                             |
+| `containment:action:propose` | allow                | **Chỉ đề xuất**; control plane đối chiếu playbook rồi mới áp |
+| `containment:action:apply`   | `approval_ceiling` | Không worker nào giữ; control plane áp theo playbook/approval            |
+| `scm:pr:merge`               | `hard_deny`        | Thêm tường minh                                                           |
 
 ### 4.3 Công cụ (ACI): từ 7 lên 10 [Đề xuất, thay đổi quyết định đã khóa]
 
 Giữ 7 tool của v4.2. Thêm 3 tool:
 
-| # | Tool | Đầu vào | Kết quả | IAM |
-| :-: | :--- | :--- | :--- | :--- |
-| 8 | `query_traffic` | `incidentId?`, `route?`, `ruleId?`, `timeRange`, `limit<=200` | Traffic events đã che PII | `monitoring:traffic:read` |
-| 9 | `propose_containment` | `incidentId`, `playbookEntryId`, `routeScope`, `ttlMinutes` | `{ proposalId, status: 'applied' \| 'needs_approval' \| 'rejected', reason }` | `containment:action:propose` |
-| 10 | `submit_variants` | `findingId`, `round`, `variants[]` (mỗi biến thể là script + mô tả) | `{ batchId, accepted, rejected[] }` (Arbiter chấm sau) | `sandbox:exec:run` |
+| # | Tool                    | Đầu vào                                                                      | Kết quả                                                                     | IAM                            |
+| :-: | :---------------------- | :------------------------------------------------------------------------------ | :---------------------------------------------------------------------------- | :----------------------------- |
+| 8 | `query_traffic`       | `incidentId?`, `route?`, `ruleId?`, `timeRange`, `limit<=200`         | Traffic events đã che PII                                                   | `monitoring:traffic:read`    |
+| 9 | `propose_containment` | `incidentId`, `playbookEntryId`, `routeScope`, `ttlMinutes`             | `{ proposalId, status: 'applied' \| 'needs_approval' \| 'rejected', reason }` | `containment:action:propose` |
+| 10 | `submit_variants`     | `findingId`, `round`, `variants[]` (mỗi biến thể là script + mô tả) | `{ batchId, accepted, rejected[] }` (Arbiter chấm sau)                     | `sandbox:exec:run`           |
 
 - `submit_approval_gate` (tool 7) **đổi nghĩa**: Arbiter nộp kết quả Final Verify, backend tự quyết publish theo policy hoặc tạo ApprovalRequest. Worker vẫn không thể tự duyệt.
 - `query_code_graph` thêm `query: 'dependency_reachability'`.
@@ -342,6 +347,7 @@ Chuỗi gốc của AGENTS.md (`DigitalWorker → Assignment → WorkSession →
 ### 5.2 State machines (backend-enforced)
 
 **SecurityIncident [Đề xuất]**
+
 ```
 received → triaging
 triaging → not_affected | not_reachable | unsupported_runtime            (đóng)
@@ -429,25 +435,25 @@ flowchart TD
 
 ### 6.2 Backend — module & file [Đề xuất]
 
-| Đường dẫn | Trách nhiệm | Trạng thái |
-| :--- | :--- | :--- |
-| `modules/incidents/` (`incidents.schemas.ts`, `.service.ts`, `.repository.ts`, `.stateMachine.ts`, `.test.ts`) | Aggregate Incident/Finding/Engagement, chuyển trạng thái, gắn Assignment/WorkSession | Mới |
-| `modules/policies/` | RemediationPolicy & ContainmentPlaybook: ký, hết hạn, thu hồi | Mới |
-| `modules/containment/` | Đối chiếu playbook, áp/gỡ/hết hạn, đẩy rule xuống Gateway | Mới |
-| `modules/monitoring/` | Ingest traffic, redaction PII, rule engine, heuristic, hunt, gom cụm | Mới |
-| `modules/notifications/` | Outbox, dispatcher, adapter `slack`/`teams`/`jira`/`github`/`in_app` | Mới |
-| `modules/integrations/` | GitHub installation & LLM provider config (đã có), thêm Publisher + kiểm tra branch protection + theo dõi PR merged | Mở rộng |
-| `security-engine/intel/` | Schema OSV, `AdvisoryDigest`, lockfile parser (npm trước), semver matcher, Watchdog client | Mới |
-| `security-engine/code-graph/` | Trích import/call của gói, `SINK_VULN_DEP_CALL`, `dependency_reachability` | Mở rộng |
-| `security-engine/workforce/engagementLoop.ts` | Điều phối Red ↔ Blue, tách biệt thông tin, giới hạn vòng; tái dụng `runDualOraclePhase1` | Mới |
-| `security-engine/workforce/arbiter.ts` | Frozen Impact Oracle, chấm biến thể, Final Verify | Mới |
-| `security-engine/variants/<vulnClass>/{public,held_out}/` | Bộ biến thể seeded | Mới |
-| `security-engine/workforce/workerProfiles.ts` | Thêm profile cho 6 vai | Mở rộng |
-| `security-engine/tools/tools.ts` | Thêm tool 8–10, đổi nghĩa tool 7 | Mở rộng |
-| `security-engine/workforce/dagCompiler.ts` | Guardrail #4 thành: đường tới Publisher phải qua `dual_oracle` **và** `engagement_verified` **và** (`human_approval_gate` **hoặc** `remediation_policy_check`) | Sửa |
-| `gateway/` (process riêng) | Shield Gateway: reverse proxy, ghi traffic, áp rule | Mới |
-| `jobs/` | Hàng đợi trong process, scheduler (watchdog, hết hạn containment, outbox dispatcher, theo dõi PR), semaphore sandbox = 2 | Mới |
-| `api/v1/security.routes.ts` | Routes Mục 6.4 | Mới |
+| Đường dẫn                                                                                                              | Trách nhiệm                                                                                                                                                                                     | Trạng thái |
+| :------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :----------- |
+| `modules/incidents/` (`incidents.schemas.ts`, `.service.ts`, `.repository.ts`, `.stateMachine.ts`, `.test.ts`) | Aggregate Incident/Finding/Engagement, chuyển trạng thái, gắn Assignment/WorkSession                                                                                                          | Mới         |
+| `modules/policies/`                                                                                                      | RemediationPolicy & ContainmentPlaybook: ký, hết hạn, thu hồi                                                                                                                                 | Mới         |
+| `modules/containment/`                                                                                                   | Đối chiếu playbook, áp/gỡ/hết hạn, đẩy rule xuống Gateway                                                                                                                               | Mới         |
+| `modules/monitoring/`                                                                                                    | Ingest traffic, redaction PII, rule engine, heuristic, hunt, gom cụm                                                                                                                             | Mới         |
+| `modules/notifications/`                                                                                                 | Outbox, dispatcher, adapter `slack`/`teams`/`jira`/`github`/`in_app`                                                                                                                    | Mới         |
+| `modules/integrations/`                                                                                                  | GitHub installation & LLM provider config (đã có), thêm Publisher + kiểm tra branch protection + theo dõi PR merged                                                                         | Mở rộng    |
+| `security-engine/intel/`                                                                                                 | Schema OSV, `AdvisoryDigest`, lockfile parser (npm trước), semver matcher, Watchdog client                                                                                                    | Mới         |
+| `security-engine/code-graph/`                                                                                            | Trích import/call của gói, `SINK_VULN_DEP_CALL`, `dependency_reachability`                                                                                                                 | Mở rộng    |
+| `security-engine/workforce/engagementLoop.ts`                                                                            | Điều phối Red ↔ Blue, tách biệt thông tin, giới hạn vòng; tái dụng `runDualOraclePhase1`                                                                                            | Mới         |
+| `security-engine/workforce/arbiter.ts`                                                                                   | Frozen Impact Oracle, chấm biến thể, Final Verify                                                                                                                                              | Mới         |
+| `security-engine/variants/<vulnClass>/{public,held_out}/`                                                                | Bộ biến thể seeded                                                                                                                                                                             | Mới         |
+| `security-engine/workforce/workerProfiles.ts`                                                                            | Thêm profile cho 6 vai                                                                                                                                                                           | Mở rộng    |
+| `security-engine/tools/tools.ts`                                                                                         | Thêm tool 8–10, đổi nghĩa tool 7                                                                                                                                                             | Mở rộng    |
+| `security-engine/workforce/dagCompiler.ts`                                                                               | Guardrail #4 thành: đường tới Publisher phải qua `dual_oracle` **và** `engagement_verified` **và** (`human_approval_gate` **hoặc** `remediation_policy_check`) | Sửa         |
+| `gateway/` (process riêng)                                                                                              | Shield Gateway: reverse proxy, ghi traffic, áp rule                                                                                                                                              | Mới         |
+| `jobs/`                                                                                                                  | Hàng đợi trong process, scheduler (watchdog, hết hạn containment, outbox dispatcher, theo dõi PR), semaphore sandbox = 2                                                                    | Mới         |
+| `api/v1/security.routes.ts`                                                                                              | Routes Mục 6.4                                                                                                                                                                                   | Mới         |
 
 **Shield Gateway:** chạy **process riêng** để traffic không đè lên control plane. **[Đề xuất]** Gateway nhận rule qua endpoint nội bộ có xác thực (pull định kỳ hoặc push) và gửi `traffic_events` theo lô qua endpoint ingest nội bộ có token. **[Để người build: pull hay push, cách đồng bộ với SQLite WAL]**
 
@@ -484,24 +490,24 @@ const TargetManifestSchema = z.object({
 
 ### 6.4 REST API `/api/v1/security/*` [Đề xuất]
 
-| Method & Path | Mục đích |
-| :--- | :--- |
-| `GET/POST /targets`, `GET /targets/:id` | Registered targets (v4.2) |
-| `POST /audits` | Luồng B (v4.2), tạo Incident nguồn `audit` |
-| `GET /advisories`, `POST /advisories` | Danh sách advisory đã nhận; nhập tay (OSV JSON) |
-| `GET /watchdog/status` | Lần quét gần nhất, nguồn, lỗi |
-| `GET /incidents?status=&source=&targetId=` | Danh sách Incident |
-| `GET /incidents/:id` | Chi tiết (digest, exposure, reachability, findings, containment, engagement, PR, hunt) |
-| `GET /incidents/:id/events?cursor=N` | SSE |
-| `POST /incidents/:id/rerun` · `POST /incidents/:id/close` | Con người chạy lại sau escalation / đóng thủ công (bắt buộc lý do) |
-| `GET/POST /policies/remediation`, `POST /policies/remediation/:id/revoke` | Remediation Policy |
-| `GET/POST /policies/containment`, `POST /policies/containment/:id/revoke` | Containment Playbook |
-| `GET /containment?active=true`, `POST /containment/:id/lift`, `POST /containment/:id/extend` | Biện pháp chặn tạm |
-| `GET /monitoring/traffic`, `GET /monitoring/detections`, `GET /monitoring/rules` | Monitoring |
-| `GET /approvals`, `POST /approvals/:id/decision` | Approvals (PR khi không có policy; containment ngoài playbook) |
-| `GET/POST /notifications/channels`, `POST /notifications/channels/:id/test` | Kênh thông báo (secret write-only) |
-| `POST /internal/gateway/ingest`, `GET /internal/gateway/rules` | Chỉ cho Shield Gateway, token riêng, không mở ra ngoài |
-| `POST /internal/github/webhook` | Trạng thái PR (verify chữ ký webhook); fallback polling |
+| Method & Path                                                                                      | Mục đích                                                                             |
+| :------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| `GET/POST /targets`, `GET /targets/:id`                                                        | Registered targets (v4.2)                                                               |
+| `POST /audits`                                                                                   | Luồng B (v4.2), tạo Incident nguồn `audit`                                         |
+| `GET /advisories`, `POST /advisories`                                                          | Danh sách advisory đã nhận; nhập tay (OSV JSON)                                    |
+| `GET /watchdog/status`                                                                           | Lần quét gần nhất, nguồn, lỗi                                                     |
+| `GET /incidents?status=&source=&targetId=`                                                       | Danh sách Incident                                                                     |
+| `GET /incidents/:id`                                                                             | Chi tiết (digest, exposure, reachability, findings, containment, engagement, PR, hunt) |
+| `GET /incidents/:id/events?cursor=N`                                                             | SSE                                                                                     |
+| `POST /incidents/:id/rerun` · `POST /incidents/:id/close`                                     | Con người chạy lại sau escalation / đóng thủ công (bắt buộc lý do)           |
+| `GET/POST /policies/remediation`, `POST /policies/remediation/:id/revoke`                      | Remediation Policy                                                                      |
+| `GET/POST /policies/containment`, `POST /policies/containment/:id/revoke`                      | Containment Playbook                                                                    |
+| `GET /containment?active=true`, `POST /containment/:id/lift`, `POST /containment/:id/extend` | Biện pháp chặn tạm                                                                  |
+| `GET /monitoring/traffic`, `GET /monitoring/detections`, `GET /monitoring/rules`             | Monitoring                                                                              |
+| `GET /approvals`, `POST /approvals/:id/decision`                                               | Approvals (PR khi không có policy; containment ngoài playbook)                       |
+| `GET/POST /notifications/channels`, `POST /notifications/channels/:id/test`                    | Kênh thông báo (secret write-only)                                                   |
+| `POST /internal/gateway/ingest`, `GET /internal/gateway/rules`                                 | Chỉ cho Shield Gateway, token riêng, không mở ra ngoài                             |
+| `POST /internal/github/webhook`                                                                  | Trạng thái PR (verify chữ ký webhook); fallback polling                             |
 
 Tất cả route (trừ `/internal/*`) đều qua `authGuard`, scope theo `orgId`, Zod-validate.
 
@@ -584,6 +590,7 @@ Giữ toàn bộ sự kiện v4.2, thêm: `ADVISORY_RECEIVED`, `INCIDENT_OPENED`
 ### 6.8 Frontend [Đã chốt nội dung trang Incident Command; còn lại là Đề xuất]
 
 **Incident Command** (`features/incidents/IncidentCommandPage.tsx`): đích của mọi deep link trong thông báo. 4 khối **[Đã chốt]**:
+
 1. **CVE hiện tại là gì:** mã CVE/GHSA, gói@phiên bản, CVSS, tóm tắt, nguồn, thời điểm nhận; trạng thái Incident; trạng thái chặn tạm + đồng hồ hết hạn.
 2. **Ước lượng tầm ảnh hưởng:** target dính, endpoint với tới được, chức năng nghiệp vụ, cửa sổ phơi nhiễm, kết quả hunt (đã từng bị khai thác chưa), mức TT-77.
 3. **Bằng chứng:** exploit (request/response), Frozen Impact Oracle trước/sau, đường reachability, log khớp.
@@ -591,19 +598,19 @@ Giữ toàn bộ sự kiện v4.2, thêm: `ADVISORY_RECEIVED`, `INCIDENT_OPENED`
 
 Hành động: gia hạn/gỡ chặn tạm, chạy lại, đóng (kèm lý do), mở PR trên GitHub.
 
-| Màn hình | Nội dung | Mới / Sửa |
-| :--- | :--- | :--- |
-| `overview/` → **SOC Dashboard** | Incident đang mở theo mức độ, feed Watchdog, biểu đồ traffic & detection, containment đang bật | Sửa |
-| `incidents/` → **Incidents List** | Lọc theo nguồn A/B/C, trạng thái, target | Mới |
-| `incidents/` → **Incident Command** | 4 khối trên | Mới |
-| `watchdog/` | Advisory đã nhận, kết quả khớp target, nhập tay | Mới |
-| `monitoring/` | Traffic, detection, rule (đánh dấu rule do Red sinh) | Mới |
-| `policies/` | Remediation Policy & Containment Playbook: ký, xem hạn, thu hồi | Mới |
-| `approvals/` | Thêm loại `containment_out_of_playbook`; PR approval khi không có policy | Sửa |
-| `deliverables/` | Draft PR theo finding, biên bản sự cố, TT-77 | Sửa |
-| `settings/` | Kênh thông báo (test gửi), trạng thái Watchdog/Gateway/GitHub/LLM/Docker | Sửa |
-| `office/` | Avatar Red/Blue/Containment/Triage di chuyển theo SSE | Sửa |
-| `workforce/`, `canvas/`, `sessions/`, `worker-profile/` | Giữ nguyên | Tái dụng |
+| Màn hình                                                      | Nội dung                                                                                                | Mới / Sửa |
+| :-------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- | :---------- |
+| `overview/` → **SOC Dashboard**                        | Incident đang mở theo mức độ, feed Watchdog, biểu đồ traffic & detection, containment đang bật | Sửa        |
+| `incidents/` → **Incidents List**                      | Lọc theo nguồn A/B/C, trạng thái, target                                                             | Mới        |
+| `incidents/` → **Incident Command**                    | 4 khối trên                                                                                            | Mới        |
+| `watchdog/`                                                   | Advisory đã nhận, kết quả khớp target, nhập tay                                                   | Mới        |
+| `monitoring/`                                                 | Traffic, detection, rule (đánh dấu rule do Red sinh)                                                  | Mới        |
+| `policies/`                                                   | Remediation Policy & Containment Playbook: ký, xem hạn, thu hồi                                       | Mới        |
+| `approvals/`                                                  | Thêm loại `containment_out_of_playbook`; PR approval khi không có policy                           | Sửa        |
+| `deliverables/`                                               | Draft PR theo finding, biên bản sự cố, TT-77                                                         | Sửa        |
+| `settings/`                                                   | Kênh thông báo (test gửi), trạng thái Watchdog/Gateway/GitHub/LLM/Docker                           | Sửa        |
+| `office/`                                                     | Avatar Red/Blue/Containment/Triage di chuyển theo SSE                                                   | Sửa        |
+| `workforce/`, `canvas/`, `sessions/`, `worker-profile/` | Giữ nguyên                                                                                             | Tái dụng  |
 
 - State dùng Zustand store riêng cho incidents (tách khỏi `useWorkforceStore`). SSE phục hồi theo `?cursor=N`.
 - `packages/contracts/` thêm Zod schema mirror Mục 6.5. `packages/domain/` thêm state machine Incident (chỉ hiển thị; backend là nguồn sự thật).
@@ -615,39 +622,39 @@ Hành động: gia hạn/gỡ chặn tạm, chạy lại, đóng (kèm lý do), 
 
 Giữ nguyên 8 mối đe dọa của v4.2 (prompt injection, git hooks, path traversal, rò secret, container escape, SSRF, approval replay/patch-cheating, leo thang quyền Custom Worker). Thêm:
 
-| # | Mối đe dọa | Phòng thủ |
-| :-: | :--- | :--- |
-| 9 | **Advisory độc** (prompt injection trong mô tả CVE, symbol giả) | Data boundary khi đưa vào LLM; digest Zod-validate; symbol kiểm tất định với export của gói; Watchdog chỉ đọc từ allowlist |
-| 10 | **Traffic độc** (payload nhắm vào LLM triage) | LLM chỉ thấy cụm đã gom và đã che; không có tool ghi; kết quả triage chỉ là phân loại, mọi hành động qua state machine |
-| 11 | **Lạm dụng containment** (tự chặn route quan trọng làm DoS chính mình) | Chỉ trong playbook; `maxTtl`; tự hết hạn; ngoài playbook phải duyệt; audit; con người gỡ được ngay |
-| 12 | **Red/Blue thông đồng hoặc gian lận** (Red tự đổi định nghĩa thắng; Blue vá đúng payload đã biết) | Frozen Impact Oracle băm SHA-256; tách biệt thông tin; bộ ẩn; diff guard; Arbiter tất định |
-| 13 | **Lạm dụng Remediation Policy** (policy quá rộng, hết hạn, TOCTOU khi publish) | Policy theo target/repo, chỉ Draft, có hạn, thu hồi được; kiểm lại tại thời điểm publish; branch protection bắt buộc, thiếu thì fail closed; `actionFingerprint` + idempotency |
-| 14 | **Rò PII từ traffic log** | Che PII tại Gateway trước khi lưu; HMAC principal; cắt IP; thời hạn lưu; không đưa PII thô vào LLM hay thông báo (Nghị định 13/2023) |
-| 15 | **Lộ token kênh thông báo / GitHub** | Mã hóa trong vault; secret write-only qua API; `SecretRedactor` trên mọi thông báo |
-| 16 | **Giả mạo webhook / ingest nội bộ** | Verify chữ ký GitHub webhook; token riêng cho Gateway; `/internal/*` không public |
+| # | Mối đe dọa                                                                                                             | Phòng thủ                                                                                                                                                                                       |
+| :-: | :------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 9 | **Advisory độc** (prompt injection trong mô tả CVE, symbol giả)                                                | Data boundary khi đưa vào LLM; digest Zod-validate; symbol kiểm tất định với export của gói; Watchdog chỉ đọc từ allowlist                                                          |
+| 10 | **Traffic độc** (payload nhắm vào LLM triage)                                                                   | LLM chỉ thấy cụm đã gom và đã che; không có tool ghi; kết quả triage chỉ là phân loại, mọi hành động qua state machine                                                        |
+| 11 | **Lạm dụng containment** (tự chặn route quan trọng làm DoS chính mình)                                      | Chỉ trong playbook; `maxTtl`; tự hết hạn; ngoài playbook phải duyệt; audit; con người gỡ được ngay                                                                                 |
+| 12 | **Red/Blue thông đồng hoặc gian lận** (Red tự đổi định nghĩa thắng; Blue vá đúng payload đã biết) | Frozen Impact Oracle băm SHA-256; tách biệt thông tin; bộ ẩn; diff guard; Arbiter tất định                                                                                               |
+| 13 | **Lạm dụng Remediation Policy** (policy quá rộng, hết hạn, TOCTOU khi publish)                                | Policy theo target/repo, chỉ Draft, có hạn, thu hồi được; kiểm lại tại thời điểm publish; branch protection bắt buộc, thiếu thì fail closed; `actionFingerprint` + idempotency |
+| 14 | **Rò PII từ traffic log**                                                                                         | Che PII tại Gateway trước khi lưu; HMAC principal; cắt IP; thời hạn lưu; không đưa PII thô vào LLM hay thông báo (Nghị định 13/2023)                                            |
+| 15 | **Lộ token kênh thông báo / GitHub**                                                                            | Mã hóa trong vault; secret write-only qua API; `SecretRedactor` trên mọi thông báo                                                                                                        |
+| 16 | **Giả mạo webhook / ingest nội bộ**                                                                             | Verify chữ ký GitHub webhook; token riêng cho Gateway; `/internal/*` không public                                                                                                           |
 
 ### 7.1 Ma trận quyền hành động (cập nhật AGENTS.md Mục 6)
 
-| Hành động | Ai | Điều kiện |
-| :--- | :--- | :--- |
-| Đọc worktree, chạy sandbox `--network=none` | Worker | Capability grant |
-| Sửa code trong worktree finding | Blue | Finding `CONFIRMED`; cấm sửa test có sẵn; audit |
-| Bật containment trong playbook | Control plane (Officer chỉ đề xuất) | Playbook `active` + phạm vi + TTL |
-| Bật containment ngoài playbook | Control plane | `ApprovalRequest` được duyệt |
-| Push nhánh `antflow/fix-*` + mở **Draft** PR | **GitHub Publisher (control plane)** | RemediationPolicy hợp lệ + verified + branch protection, **hoặc** ApprovalRequest per finding |
-| Gửi thông báo ra kênh ngoài | Control plane | Chuyển trạng thái Incident; redact |
-| Merge PR, push `main`, deploy, sửa hạ tầng production thật | — | **`hard_deny`** với mọi worker và control plane; merge là việc của con người trên GitHub |
-| Đọc secret, sửa IAM/audit | — | **`hard_deny`** |
+| Hành động                                                     | Ai                                         | Điều kiện                                                                                              |
+| :--------------------------------------------------------------- | :----------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| Đọc worktree, chạy sandbox `--network=none`                 | Worker                                     | Capability grant                                                                                          |
+| Sửa code trong worktree finding                                 | Blue                                       | Finding `CONFIRMED`; cấm sửa test có sẵn; audit                                                     |
+| Bật containment trong playbook                                  | Control plane (Officer chỉ đề xuất)    | Playbook `active` + phạm vi + TTL                                                                      |
+| Bật containment ngoài playbook                                 | Control plane                              | `ApprovalRequest` được duyệt                                                                        |
+| Push nhánh `antflow/fix-*` + mở **Draft** PR           | **GitHub Publisher (control plane)** | RemediationPolicy hợp lệ + verified + branch protection, **hoặc** ApprovalRequest per finding    |
+| Gửi thông báo ra kênh ngoài                                 | Control plane                              | Chuyển trạng thái Incident; redact                                                                     |
+| Merge PR, push `main`, deploy, sửa hạ tầng production thật | —                                         | **`hard_deny`** với mọi worker và control plane; merge là việc của con người trên GitHub |
+| Đọc secret, sửa IAM/audit                                     | —                                         | **`hard_deny`**                                                                                   |
 
 ---
 
 ## 8. Target Demo [Đã chốt hướng; chi tiết kịch bản tạm hoãn]
 
-| Target | Vai trò | Trạng thái |
-| :--- | :--- | :--- |
-| **App Mobile Banking đơn giản** *(tên tạm `minibank-mobile`, [Đề xuất])* | Luồng A & C: backend Node.js/TS của một app ngân hàng di động đơn giản (tài khoản, số dư, chuyển tiền, hạn mức, hồ sơ), dùng **một thư viện npm có lỗ hổng prototype pollution thật ở phiên bản cũ** (ứng viên: lodash bản cũ). **Mã CVE, khoảng phiên bản và hàm lỗi phải được xác minh từ nguồn chính thức khi dựng fixture.** Có offline package cache chứa bản đã vá. Chạy sau Shield Gateway. | Mới |
-| `finledger-pay` | Luồng B: V1–V3 + D1–D2 như v4.2 | Đã có (F10) |
-| `superapp-mini-gateway`, `docflow-vault-py` | — | Hoãn (giữ quyết định F10) |
+| Target                                                                                     | Vai trò                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Trạng thái                   |
+| :----------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
+| **App Mobile Banking đơn giản** *(tên tạm `minibank-mobile`, [Đề xuất])* | Luồng A & C: backend Node.js/TS của một app ngân hàng di động đơn giản (tài khoản, số dư, chuyển tiền, hạn mức, hồ sơ), dùng **một thư viện npm có lỗ hổng prototype pollution thật ở phiên bản cũ** (ứng viên: lodash bản cũ). **Mã CVE, khoảng phiên bản và hàm lỗi phải được xác minh từ nguồn chính thức khi dựng fixture.** Có offline package cache chứa bản đã vá. Chạy sau Shield Gateway. | Mới                           |
+| `finledger-pay`                                                                          | Luồng B: V1–V3 + D1–D2 như v4.2                                                                                                                                                                                                                                                                                                                                                                                                                                        | Đã có (F10)                 |
+| `superapp-mini-gateway`, `docflow-vault-py`                                            | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Hoãn (giữ quyết định F10) |
 
 **Tạm hoãn theo yêu cầu người dùng:** kịch bản demo chi tiết, bộ test/kịch bản kiểm thử của fixture, và việc có làm giao diện "màn hình điện thoại" cho app ngân hàng hay không. Sẽ chốt sau khi kiến trúc được duyệt.
 
@@ -686,13 +693,13 @@ Giữ nguyên 8 mối đe dọa của v4.2 (prompt injection, git hooks, path tr
 
 ### 10.1 So sánh
 
-| Tiêu chí | Dependency scanner | SAST | AI Autofix / Coding Agent | AI SOC Copilot | **AntFlow v5.0** |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| CVE mới → "mình có thật sự bị không?" | Theo phiên bản | — | — | Một phần | **Phơi nhiễm + với tới + khai thác thật** |
-| Chặn tạm trong lúc chờ vá | — | — | — | Gợi ý | **Có, theo playbook ký trước, tự hết hạn** |
-| Kiểm chứng bản vá bằng tấn công | — | — | AI tự kiểm | — | **Red ↔ Blue + bộ ẩn + Frozen Oracle** |
-| Runtime → bằng chứng → PR | — | — | — | Dừng ở cảnh báo | **Có, khép vòng** |
-| Quản trị AI | — | — | Quyền máy dev | Tùy | **Worker có JD/IAM/người chịu trách nhiệm; policy ký trước; merge của người** |
+| Tiêu chí                                    | Dependency scanner | SAST | AI Autofix / Coding Agent | AI SOC Copilot      | **AntFlow v5.0**                                                                          |
+| :-------------------------------------------- | :----------------- | :--- | :------------------------ | :------------------ | :---------------------------------------------------------------------------------------------- |
+| CVE mới → "mình có thật sự bị không?" | Theo phiên bản   | —   | —                        | Một phần          | **Phơi nhiễm + với tới + khai thác thật**                                           |
+| Chặn tạm trong lúc chờ vá                | —                 | —   | —                        | Gợi ý             | **Có, theo playbook ký trước, tự hết hạn**                                         |
+| Kiểm chứng bản vá bằng tấn công        | —                 | —   | AI tự kiểm              | —                  | **Red ↔ Blue + bộ ẩn + Frozen Oracle**                                                 |
+| Runtime → bằng chứng → PR                 | —                 | —   | —                        | Dừng ở cảnh báo | **Có, khép vòng**                                                                      |
+| Quản trị AI                                 | —                 | —   | Quyền máy dev           | Tùy                | **Worker có JD/IAM/người chịu trách nhiệm; policy ký trước; merge của người** |
 
 *Lưu ý trung thực:* bảng này mô tả **nhóm** công cụ ở mức khái quát. Khi đưa vào slide, mọi nhận định về một sản phẩm cụ thể phải được kiểm chứng từ tài liệu công khai của sản phẩm đó.
 
@@ -705,6 +712,7 @@ Giữ nguyên 8 mối đe dọa của v4.2 (prompt injection, git hooks, path tr
 ### 10.3 Đánh giá định lượng (thiết kế, chưa có số)
 
 So trên cùng target giữa: (1) dependency scanner theo phiên bản, (2) agent đơn lẻ "vá rồi tự kiểm", (3) AntFlow. Bốn chỉ số:
+
 - số cảnh báo khẩn / số lỗ hổng thật sự khai thác được;
 - tỷ lệ patch vòng 1 bị bypass (chứng minh giá trị của Red ↔ Blue);
 - thời gian từ advisory tới containment và tới Draft PR;
@@ -719,6 +727,7 @@ So trên cùng target giữa: (1) dependency scanner theo phiên bản, (2) agen
 ### 11.1 Phân pha triển khai [Đề xuất, chốt khi lập plan]
 
 **Ràng buộc [Đã chốt]:** hạn nộp **2026-12-03**; 2 người (backend + frontend/Track B), có coding agent hỗ trợ. Mốc đề xuất:
+
 - **P1 xong ~2026-11-26**
 - **P2 xong ~2026-11-30**
 - **P3 làm trong 2026-12-01 → 12-02, cắt bớt nếu trễ**
@@ -733,6 +742,7 @@ Frontend (Incident Command, SOC Dashboard...) chạy song song theo hợp đồn
 ### 11.2 Hạng mục nộp thi
 
 Giữ 4 hạng mục của MoMo Techday (hướng dẫn 1 trang A4, mã nguồn + README minh bạch, slide ≤10 trang, video ≤3 phút). Nội dung slide và kịch bản video **sẽ viết lại theo định vị v5.0 sau khi chốt kịch bản demo** (đang tạm hoãn). Khung slide đề xuất:
+
 1. Bìa
 2. Bài toán: AI rút ngắn khoảng từ công bố tới khai thác; TT-77
 3. Khoảng trống công cụ
