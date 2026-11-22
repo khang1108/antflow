@@ -16,6 +16,7 @@ import { securityApi, useSecuritySessionEvents } from '@/shared/api/securityApi'
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { NewSecurityAuditModal } from './NewSecurityAuditModal';
+import { formatAuditSummary, summarizeAuditVerifications } from './auditSummary';
 
 const SAMPLE_OSV_JSON = JSON.stringify(
   {
@@ -179,6 +180,9 @@ export function AdvisoryImportPage() {
           <span className="font-mono text-slate-400">{security.activeSessionId}</span>
           <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px]">
             {security.sessionStatus ?? 'running'}
+          </span>
+          <span className="font-semibold text-slate-100">
+            {formatAuditSummary(summarizeAuditVerifications(security.verifications))}
           </span>
         </div>
       )}

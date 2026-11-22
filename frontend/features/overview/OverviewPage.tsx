@@ -2,6 +2,10 @@ import { Activity, ArrowRight, Bot, ShieldAlert, ShieldCheck } from 'lucide-reac
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { WorkerCard } from '@/features/workforce/WorkerCard';
+import {
+  formatAuditSummary,
+  summarizeAuditVerifications,
+} from '@/features/watchdog/auditSummary';
 
 export function OverviewPage() {
   const workers = useWorkforceStore((s) => s.workers);
@@ -10,12 +14,9 @@ export function OverviewPage() {
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const security = useWorkforceStore((s) => s.security);
 
-  const confirmedSecurityCount = security.verifications.filter(
-    (v) => v.verdict === 'CONFIRMED_EXPLOITABLE',
-  ).length;
-  const unsupportedSecurityCount = security.verifications.filter(
-    (v) => v.verdict === 'UNSUPPORTED_RUNTIME',
-  ).length;
+  const auditCounts = summarizeAuditVerifications(security.verifications);
+  const showAuditResult =
+    security.sessionStatus === 'completed' || security.verifications.length > 0;
 
   const activeWorkers = workers.filter((w) => w.lifecycle === 'active').length;
   const pendingApprovals = approvals.filter((a) => a.state === 'pending');
@@ -66,14 +67,15 @@ export function OverviewPage() {
                 failed
               </span>
             )}
-            {unsupportedSecurityCount > 0 && (
-              <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
-                UNSUPPORTED_RUNTIME ({unsupportedSecurityCount})
-              </span>
-            )}
-            {security.sessionStatus === 'completed' && confirmedSecurityCount === 0 && (
-              <span className="rounded-md border border-[#1f4a3c] bg-[#0f2922] px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7]">
-                0 Confirmed Vulns
+            {showAuditResult && (
+              <span
+                className={
+                  auditCounts.confirmed > 0
+                    ? 'rounded-md border border-[#5f3947] bg-[#2a1a24] px-2 py-0.5 text-[11px] font-medium text-[#ffc2c8]'
+                    : 'rounded-md border border-[#1f4a3c] bg-[#0f2922] px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7]'
+                }
+              >
+                {formatAuditSummary(auditCounts)}
               </span>
             )}
           </div>
