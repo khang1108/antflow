@@ -1,0 +1,196 @@
+name: Deploy Frontend to Azure VM
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "configs/**"
+      - ".github/workflows/deploy-frontend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-frontend-azure-vm
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  AZURE_RESOURCE_GROUP: "rg-antflow-prod"
+  AZURE_VM_NAME: "vm-antflow-prod"
+  VITE_API_BASE_URL: "/api/v1"
+  VITE_API_TIMEOUT_MS: "10000"
+  VITE_BACKEND_ORIGIN: "http://127.0.0.1:4310"
+  PORT: "4173"
+
+jobs:
+  validate-and-build:
+    name: Typecheck, Test & Build Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run frontend unit tests
+        run: npm test
+
+      - name: Build production web bundle
+        run: npm run build:web
+
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: antflow-frontend-dist-${{ github.sha }}
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy-azure-vm:
+    name: Deploy to Azure VM via Azure CLI
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate AZURE_CREDENTIALS secret
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          if [ -z "$AZURE_CREDENTIALS" ]; then
+            echo "::error::Missing required GitHub Secret: AZURE_CREDENTIALS."
+            exit 1
+          fi
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Deploy Frontend to Azure VM
+        uses: azure/cli@v2
+        env:
+          ANTFLOW_DOMAIN: ${{ vars.ANTFLOW_DOMAIN || '_' }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          TARGET_SHA: ${{ github.sha }}
+        with:
+          inlineScript: |
+            set -euo pipefail
+
+            cat <<'REMOTE_SCRIPT' > /tmp/deploy-remote.sh
+            set -euo pipefail
+
+            REPO_URL="$1"
+            TARGET_SHA="$2"
+            SERVER_NAME="$3"
+            APP_DIR="/opt/antflow"
+            WEB_ROOT="/var/www/antflow"
+
+            export DEBIAN_FRONTEND=noninteractive
+
+            if ! command -v nginx >/dev/null 2>&1; then
+              apt-get update -y
+              apt-get install -y nginx git curl ca-certificates
+            fi
+
+            if ! command -v node >/dev/null 2>&1;
+            then
+              curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+              apt-get install -y nodejs
+            fi
+
+            if [ ! -d "$APP_DIR/.git" ]; then
+              mkdir -p "$(dirname "$APP_DIR")"
+              git clone --no-checkout "$REPO_URL" "$APP_DIR"
+            fi
+
+            cd "$APP_DIR"
+            git remote set-url origin "$REPO_URL"
+            git fetch --depth 1 origin "$TARGET_SHA"
+            git checkout --force "$TARGET_SHA"
+
+            cd "$APP_DIR/frontend"
+            npm ci --prefer-offline --no-audit
+            VITE_API_BASE_URL="/api/v1" \
+            VITE_API_TIMEOUT_MS="10000" \
+            VITE_BACKEND_ORIGIN="http://127.0.0.1:4310" \
+            PORT="4173" \
+            npm run build:web
+
+            mkdir -p "$WEB_ROOT"
+            STAGE_DIR="$WEB_ROOT/dist.next.$$"
+            rm -rf "$STAGE_DIR"
+            cp -R "$APP_DIR/frontend/dist" "$STAGE_DIR"
+            chown -R www-data:www-data "$STAGE_DIR"
+
+            rm -rf "$WEB_ROOT/dist.prev"
+            if [ -d "$WEB_ROOT/dist" ]; then
+              mv "$WEB_ROOT/dist" "$WEB_ROOT/dist.prev"
+            fi
+            mv "$STAGE_DIR" "$WEB_ROOT/dist"
+            rm -rf "$WEB_ROOT/dist.prev"
+
+            NGINX_CONF="/etc/nginx/sites-available/antflow.conf"
+            if [ ! -f "$NGINX_CONF" ] || ! grep -q "managed by Certbot" "$NGINX_CONF"; then
+              sed "s/__SERVER_NAME__/${SERVER_NAME}/g" "$APP_DIR/configs/nginx/antflow.nginx.conf" > "$NGINX_CONF"
+              ln -sf "$NGINX_CONF" /etc/nginx/sites-enabled/antflow.conf
+              rm -f /etc/nginx/sites-enabled/default
+            fi
+
+            nginx -t
+            systemctl enable nginx
+            systemctl reload nginx
+            curl -fsS http://127.0.0.1/ >/dev/null
+            echo "Deployed commit ${TARGET_SHA} to ${WEB_ROOT}/dist successfully."
+            REMOTE_SCRIPT
+
+            RESULT_JSON=$(az vm run-command invoke \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_VM_NAME" \
+              --command-id RunShellScript \
+              --scripts @/tmp/deploy-remote.sh \
+              --parameters "$REPO_URL" "$TARGET_SHA" "$ANTFLOW_DOMAIN" \
+              --output json)
+
+            echo "$RESULT_JSON" | jq -r '.value[0].message'
+            if ! echo "$RESULT_JSON" | jq -r '.value[0].message' | grep -q "Deployed commit"; then
+              echo "::error::Remote deployment script failed on Azure VM."
+              exit 1
+            fi
+
+            PUBLIC_IP=$(az vm show -d \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_VM_NAME" \
+              --query publicIps \
+              --output tsv)
+
+            {
+              echo "### AntFlow Frontend Deployed to Azure VM"
+              echo "- **Resource Group:** \`${AZURE_RESOURCE_GROUP}\`"
+              echo "- **VM Name:** \`${AZURE_VM_NAME}\`"
+              echo "- **Public IP:** \`${PUBLIC_IP}\`"
+              echo "- **Direct URL:** http://${PUBLIC_IP}"
+              echo "- **Commit:** \`${TARGET_SHA}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
