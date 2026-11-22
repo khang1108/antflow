@@ -46,6 +46,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: npm ci
 
       - name: Run TypeScript typecheck
@@ -95,6 +97,7 @@ jobs:
           ANTFLOW_DOMAIN: ${{ vars.ANTFLOW_DOMAIN || '_' }}
           REPO_URL: https://github.com/${{ github.repository }}.git
           TARGET_SHA: ${{ github.sha }}
+          GH_READ_TOKEN: ${{ github.token }}
         with:
           inlineScript: |
             set -euo pipefail
@@ -107,6 +110,7 @@ jobs:
             REPO_URL="${1:-__DEFAULT_REPO_URL__}"
             TARGET_SHA="${2:-__DEFAULT_TARGET_SHA__}"
             SERVER_NAME="${3:-__DEFAULT_SERVER_NAME__}"
+            GH_READ_TOKEN="${4:-__DEFAULT_GH_READ_TOKEN__}"
             APP_DIR="/opt/antflow"
             WEB_ROOT="/var/www/antflow"
 
@@ -137,18 +141,31 @@ jobs:
             git config --global --get-all safe.directory 2>/dev/null | grep -Fxq "$APP_DIR" \
               || git config --global --add safe.directory "$APP_DIR" || true
 
+            mkdir -p "$APP_DIR"
+            cd "$APP_DIR"
             if [ ! -d "$APP_DIR/.git" ]; then
-              mkdir -p "$(dirname "$APP_DIR")"
-              git clone --no-checkout "$REPO_URL" "$APP_DIR"
+              git init
+            fi
+            if git remote get-url origin >/dev/null 2>&1; then
+              git remote set-url origin "$REPO_URL"
+            else
+              git remote add origin "$REPO_URL"
             fi
 
-            cd "$APP_DIR"
-            git remote set-url origin "$REPO_URL"
-            git fetch --depth 1 origin "$TARGET_SHA"
+            export GIT_TERMINAL_PROMPT=0
+            GIT_AUTH_B64=$(printf 'x-access-token:%s' "$GH_READ_TOKEN" | base64 | tr -d '\n')
+            if [ -n "$GH_READ_TOKEN" ]; then
+              sed -i "s|${GH_READ_TOKEN}|REDACTED|g" "$0" 2>/dev/null || true
+            fi
+            unset GH_READ_TOKEN
+
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${GIT_AUTH_B64}" \
+              fetch --depth 1 origin "$TARGET_SHA"
+            unset GIT_AUTH_B64
             git checkout --force "$TARGET_SHA"
 
             cd "$APP_DIR/frontend"
-            npm ci --prefer-offline --no-audit
+            ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefer-offline --no-audit
             VITE_API_BASE_URL="/api/v1" \
             VITE_API_TIMEOUT_MS="10000" \
             VITE_BACKEND_ORIGIN="http://127.0.0.1:4310" \
@@ -186,6 +203,7 @@ jobs:
               -e "s|__DEFAULT_REPO_URL__|${REPO_URL}|g" \
               -e "s|__DEFAULT_TARGET_SHA__|${TARGET_SHA}|g" \
               -e "s|__DEFAULT_SERVER_NAME__|${ANTFLOW_DOMAIN}|g" \
+              -e "s|__DEFAULT_GH_READ_TOKEN__|${GH_READ_TOKEN}|g" \
               /tmp/deploy-remote.sh
 
             RESULT_JSON=$(az vm run-command invoke \
