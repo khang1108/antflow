@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   ExternalLink,
@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { approvalsApi, type SecurityApproval } from '@/shared/api/policiesApi';
 import { securityApi, type FindingApprovalDto } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { Avatar } from '@/shared/ui/Avatar';
@@ -27,6 +28,48 @@ export function ApprovalsPage() {
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [securityApprovals, setSecurityApprovals] = useState<SecurityApproval[]>([]);
+  const [securityBusyIds, setSecurityBusyIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await approvalsApi.list();
+        if (!cancelled) setSecurityApprovals(list);
+      } catch {
+        // Ignore when backend session is not active
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleSecurityDecision(
+    approval: SecurityApproval,
+    decision: 'approved' | 'rejected',
+  ) {
+    if (securityBusyIds[approval.id]) return;
+    setSecurityBusyIds((prev) => ({ ...prev, [approval.id]: true }));
+    try {
+      const updated = await approvalsApi.decide(
+        approval.id,
+        decision,
+        decision === 'rejected' ? 'Rejected via Approval Inbox' : undefined,
+      );
+      setSecurityApprovals((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      showToast(
+        decision === 'approved'
+          ? `Approved ${approval.resource} — Draft PR published.`
+          : `Rejected ${approval.resource}.`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to decide PR approval.');
+    } finally {
+      setSecurityBusyIds((prev) => ({ ...prev, [approval.id]: false }));
+    }
+  }
 
   async function handleFindingDecision(
     approval: FindingApprovalDto,
@@ -74,7 +117,7 @@ export function ApprovalsPage() {
     }
   }
 
-  const totalCount = findingApprovals.length + approvals.length;
+  const totalCount = securityApprovals.length + findingApprovals.length + approvals.length;
 
   return (
     <div className="space-y-5">
@@ -82,6 +125,77 @@ export function ApprovalsPage() {
         title="Approval inbox"
         subtitle="Action-bound human approval gates — 1 confirmed finding = 1 isolated worktree = 1 independent Draft PR."
       />
+
+      {/* Security PR Approval Requests (B10 / F3) */}
+      {securityApprovals.length > 0 && (
+        <section className="space-y-3.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9cc2ff]">
+            Security PR Approval Requests ({securityApprovals.length})
+          </h2>
+          {securityApprovals.map((apr) => {
+            const isBusy = Boolean(securityBusyIds[apr.id]);
+            const diffMatch = apr.scope.match(/([a-f0-9]{12,64})/i);
+            const matchedHash = diffMatch?.[1];
+            const shortDiff = matchedHash ? `${matchedHash.slice(0, 12)}…` : apr.scope;
+
+            return (
+              <article
+                key={apr.id}
+                className="space-y-3 rounded-2xl border border-[#2d4163] bg-[#0e1729] p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-[#1d3154] px-2 py-0.5 font-mono text-xs font-semibold text-[#9cc2ff]">
+                        {apr.resource}
+                      </span>
+                      <span className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#b4c6e0]">
+                        publishMode: human_approval
+                      </span>
+                      <StatusPill status={apr.status} />
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8c9eb6]">
+                      <span className="font-mono" title={apr.scope}>
+                        diffSha256: {shortDiff}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono" title={apr.actionFingerprint}>
+                        <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                        fingerprint: {apr.actionFingerprint.slice(0, 16)}…
+                      </span>
+                    </div>
+                    {apr.decisionReason && (
+                      <p className="mt-1.5 text-xs text-[#9cb0cc]">{apr.decisionReason}</p>
+                    )}
+                  </div>
+
+                  {apr.status === 'pending' && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSecurityDecision(apr, 'approved')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Approve & Open Draft PR
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSecurityDecision(apr, 'rejected')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
 
       {/* Per-Finding AntFlow Approval Cards (U07) */}
       {findingApprovals.length > 0 && (

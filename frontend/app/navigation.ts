@@ -1,5 +1,6 @@
 import {
   ClipboardList,
+  FileCheck2,
   GitPullRequest,
   LayoutDashboard,
   MessageSquare,
@@ -25,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'sessions', label: 'Sessions', icon: MessageSquare },
   { id: 'assignments', label: 'Assignments', icon: ClipboardList },
   { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
+  { id: 'policies', label: 'Policies', icon: FileCheck2 },
   { id: 'deliverables', label: 'Deliverables / PRs', icon: GitPullRequest },
 ];
 
@@ -39,6 +41,7 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   sessions: 'Sessions',
   assignments: 'Assignments',
   approvals: 'Approvals',
+  policies: 'Remediation Policies',
   deliverables: 'Deliverables / PRs',
   settings: 'Settings',
 };

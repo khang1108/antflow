@@ -73,6 +73,7 @@ export type AppRoute =
   | 'assignments'
   | 'sessions'
   | 'approvals'
+  | 'policies'
   | 'deliverables'
   | 'settings';
 

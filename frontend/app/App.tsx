@@ -8,6 +8,7 @@ import { WorkforceCanvasPage } from '@/features/canvas/WorkforceCanvasPage';
 import { DeliverablesPage } from '@/features/deliverables/DeliverablesPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
+import { RemediationPoliciesPage } from '@/features/policies/RemediationPoliciesPage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { CreateSessionModal } from '@/features/sessions/CreateSessionModal';
@@ -101,6 +102,7 @@ export function App() {
             <AssignmentsPage onOpenNewAssignment={() => setNewAssignmentOpen(true)} />
           )}
           {route === 'approvals' && <ApprovalsPage />}
+          {route === 'policies' && <RemediationPoliciesPage />}
           {route === 'deliverables' && <DeliverablesPage />}
           {route === 'settings' && <SettingsPage />}
 

@@ -10,6 +10,7 @@ import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { useShortcut } from '@/shared/shortcuts';
 import { Avatar } from '@/shared/ui/Avatar';
 import { CommandPalette } from '@/shared/ui/CommandPalette';
+import { NotificationBell } from '@/shared/ui/NotificationBell';
 import { Toast } from '@/shared/ui/Toast';
 import { UserMenu } from '@/shared/ui/UserMenu';
 import { cn } from '@/shared/lib/cn';
@@ -342,6 +343,7 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
         </div>
 
         <div className="shrink-0">
+          <NotificationBell />
           <UserMenu
             displayName={principal.displayName}
             email={principal.email}
