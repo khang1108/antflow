@@ -77,12 +77,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate AZURE_CREDENTIALS secret
+      - name: Validate required secrets
         env:
           AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+          GH_READ_TOKEN: ${{ secrets.GH_READ_TOKEN }}
         run: |
           if [ -z "$AZURE_CREDENTIALS" ]; then
             echo "::error::Missing required GitHub Secret: AZURE_CREDENTIALS."
+            exit 1
+          fi
+          if [ -z "$GH_READ_TOKEN" ]; then
+            echo "::error::Missing required GitHub Secret: GH_READ_TOKEN."
             exit 1
           fi
 
@@ -97,7 +102,7 @@ jobs:
           ANTFLOW_DOMAIN: ${{ vars.ANTFLOW_DOMAIN || '_' }}
           REPO_URL: https://github.com/${{ github.repository }}.git
           TARGET_SHA: ${{ github.sha }}
-          GH_READ_TOKEN: ${{ github.token }}
+          GH_READ_TOKEN: ${{ secrets.GH_READ_TOKEN }}
         with:
           inlineScript: |
             set -euo pipefail
@@ -107,10 +112,10 @@ jobs:
             set -eu
 
             export HOME="${HOME:-/root}"
-            REPO_URL="${1:-__DEFAULT_REPO_URL__}"
-            TARGET_SHA="${2:-__DEFAULT_TARGET_SHA__}"
-            SERVER_NAME="${3:-__DEFAULT_SERVER_NAME__}"
-            GH_READ_TOKEN="${4:-__DEFAULT_GH_READ_TOKEN__}"
+            REPO_URL="$1"
+            TARGET_SHA="$2"
+            SERVER_NAME="$3"
+            GH_READ_TOKEN="$4"
             APP_DIR="/opt/antflow"
             WEB_ROOT="/var/www/antflow"
 
@@ -154,9 +159,6 @@ jobs:
 
             export GIT_TERMINAL_PROMPT=0
             GIT_AUTH_B64=$(printf 'x-access-token:%s' "$GH_READ_TOKEN" | base64 | tr -d '\n')
-            if [ -n "$GH_READ_TOKEN" ]; then
-              sed -i "s|${GH_READ_TOKEN}|REDACTED|g" "$0" 2>/dev/null || true
-            fi
             unset GH_READ_TOKEN
 
             git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${GIT_AUTH_B64}" \
@@ -199,19 +201,12 @@ jobs:
             echo "Deployed commit ${TARGET_SHA} to ${WEB_ROOT}/dist successfully."
             REMOTE_SCRIPT
 
-            sed -i \
-              -e "s|__DEFAULT_REPO_URL__|${REPO_URL}|g" \
-              -e "s|__DEFAULT_TARGET_SHA__|${TARGET_SHA}|g" \
-              -e "s|__DEFAULT_SERVER_NAME__|${ANTFLOW_DOMAIN}|g" \
-              -e "s|__DEFAULT_GH_READ_TOKEN__|${GH_READ_TOKEN}|g" \
-              /tmp/deploy-remote.sh
-
             RESULT_JSON=$(az vm run-command invoke \
               --resource-group "$AZURE_RESOURCE_GROUP" \
               --name "$AZURE_VM_NAME" \
               --command-id RunShellScript \
               --scripts @/tmp/deploy-remote.sh \
-              --parameters "$REPO_URL" "$TARGET_SHA" "$ANTFLOW_DOMAIN" \
+              --parameters "$REPO_URL" "$TARGET_SHA" "$ANTFLOW_DOMAIN" "$GH_READ_TOKEN" \
               --output json)
 
             echo "$RESULT_JSON" | jq -r '.value[0].message'
