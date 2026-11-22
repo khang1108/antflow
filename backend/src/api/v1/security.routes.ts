@@ -15,7 +15,11 @@ import type { OrganizationRepository } from '../../repositories/organizationRepo
 import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
 
+import type { NotificationOutbox } from '../../modules/notifications/notifications.outbox';
+import { notificationSchema } from '../../modules/security-engine/contracts/incident';
+
 export interface SecurityRoutesOptions {
+  notifications: NotificationOutbox;
   incidents: IncidentService;
   incidentsRepo: IncidentsRepository;
   targetsRepo: SecurityTargetsRepository;
@@ -58,6 +62,21 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const auth = request.authContext!;
     return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
   }
+
+  app.get('/notifications', async (request) => {
+    const query = z.object({
+      unreadOnly: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }).parse(request.query);
+    const notifications = await options.notifications.listInAppNotifications(toCtx(request).orgId, query);
+    return z.object({ notifications: z.array(notificationSchema) }).parse({ notifications });
+  });
+
+  app.post('/notifications/:id/read', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const notification = await options.notifications.markNotificationRead(toCtx(request).orgId, id, clock.now().toISOString());
+    return z.object({ notification: notificationSchema }).parse({ notification });
+  });
 
   app.get('/targets', async (request) => {
     const targets = await targetsRepo.listByOrg(toCtx(request).orgId);

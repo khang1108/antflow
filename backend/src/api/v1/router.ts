@@ -40,6 +40,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
   await app.register(securityRoutes, {
     prefix: '/security',
     incidents: services.incidents,
+    notifications: services.notifications,
     incidentsRepo: container.repositories.incidents,
     targetsRepo: container.repositories.securityTargets,
     orgRepo: container.repositories.organizations,

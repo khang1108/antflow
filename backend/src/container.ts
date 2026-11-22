@@ -99,6 +99,11 @@ export interface ContainerOptions {
   pipelineSteps?: readonly IncidentPipelineStep[];
 }
 
+import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
+import { createNotificationDispatcher } from './modules/notifications/notifications.dispatcher';
+import { createInAppChannel } from './modules/notifications/channels/inAppChannel';
+import { createOutboxDispatcherJob } from './jobs/outboxDispatcher';
+
 export interface AppContainer {
   dbClient: DatabaseClient;
   security: {
@@ -129,11 +134,12 @@ export interface AppContainer {
     llmProvider: LlmProviderService;
     incidents: IncidentService;
     intel: IntelService;
+    notifications: NotificationOutbox;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline };
-  close: () => void;
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob> };
+  close: () => Promise<void>;
 }
 
 export function createContainer(options: ContainerOptions = {}): AppContainer {
@@ -237,6 +243,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
   });
 
+  const notifications = createNotificationOutboxWriter({ dbClient, securityTargetsRepo, clock });
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
@@ -245,7 +252,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     orgRepo: organizations,
     auditRepo: audits,
     clock,
-    outboxWriter: options.outboxWriter,
+    outboxWriter: options.outboxWriter ?? notifications,
   });
 
   const fixturesRoot =
@@ -276,6 +283,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fixturesRoot,
   });
 
+  const notificationDispatcher = createNotificationDispatcher({
+    dbClient, channels: [createInAppChannel()], incidents: incidentService, audits, clock,
+  });
+  const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
+  outboxDispatcher.start();
   const guards = createAuthGuard(authService);
 
   return {
@@ -308,11 +320,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       llmProvider: llmProviderService,
       incidents: incidentService,
       intel: intelService,
+      notifications,
     },
     guards,
     fixturesRoot,
-    jobs: { queue: jobQueue, incidentPipeline },
-    close: () => {
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher },
+    close: async () => {
+      await outboxDispatcher.stop();
       dbClient.close();
     },
   };

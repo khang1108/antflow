@@ -46,7 +46,7 @@ export function buildApp(options: BuildAppOptions = {}): {
   app.register(apiRouter, { container });
 
   app.addHook('onClose', async () => {
-    container.close();
+    await container.close();
   });
 
   const deps: AppDependencies = {
