@@ -376,6 +376,9 @@ describe('GitHub App Installation authorization', () => {
           { status: 201 },
         );
       }
+      if (url.startsWith('https://api.github.com/repos/momo-org/finledger-pay/pulls?')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
       if (url === 'https://api.github.com/repos/momo-org/finledger-pay/pulls') {
         return new Response(
           JSON.stringify({
@@ -413,7 +416,7 @@ describe('GitHub App Installation authorization', () => {
       draft: true,
     });
     expect(requests[0]?.body).toEqual({ repositories: ['finledger-pay'] });
-    expect(requests[1]?.body).toMatchObject({ draft: true, base: 'main', head: 'antflow/fix-demo-v1-fl' });
+    expect(requests.find(request => request.url.endsWith('/pulls'))?.body).toMatchObject({ draft: true, base: 'main', head: 'antflow/fix-demo-v1-fl' });
 
     const { app, container } = buildApp({
       github: {

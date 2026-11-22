@@ -18,7 +18,15 @@ import type { Clock } from '../../core/security';
 import type { NotificationOutbox } from '../../modules/notifications/notifications.outbox';
 import { notificationSchema } from '../../modules/security-engine/contracts/incident';
 
+import type { PoliciesService } from '../../modules/policies/policies.service';
+import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
+import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
+import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
+
 export interface SecurityRoutesOptions {
+  policies: PoliciesService;
+  githubPublisher: GitHubPublisher;
+  requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
   incidentsRepo: IncidentsRepository;
@@ -62,6 +70,29 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const auth = request.authContext!;
     return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
   }
+
+  app.get('/policies/remediation', async (request) => {
+    const filters = listPoliciesQuerySchema.parse(request.query);
+    return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
+  });
+  app.post('/policies/remediation', { preHandler: options.requireRoles('admin', 'owner') }, async (request, reply) => {
+    const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
+    return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
+  });
+  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('admin', 'owner') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = revokeRemediationPolicySchema.parse(request.body ?? {});
+    return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+  });
+  app.get('/approvals', async (request) => {
+    z.object({}).strict().parse(request.query);
+    return z.object({ approvals: z.array(approvalSchema) }).parse({ approvals: await options.githubPublisher.listApprovals(toCtx(request)) });
+  });
+  app.post('/approvals/:id/decision', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = approvalDecisionSchema.parse(request.body);
+    return z.object({ approval: approvalSchema }).parse({ approval: await options.githubPublisher.decideApproval(toCtx(request), id, body.decision, body.note) });
+  });
 
   app.get('/notifications', async (request) => {
     const query = z.object({

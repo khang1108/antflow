@@ -214,8 +214,8 @@ export function validateDag(
   }
 
   // Guardrail 4: every path reaching a GitHub Draft PR Publisher tool node must
-  // pass through both a Dual Execution Oracle tool node and a human_approval_gate
-  // condition node upstream of it.
+  // pass through a Dual Execution Oracle and either a human approval or remediation
+  // policy condition. Runtime publisher eligibility remains mandatory.
   const reverseAdjacency = new Map<string, string[]>();
   for (const edge of edges) {
     const sources = reverseAdjacency.get(edge.target) ?? [];
@@ -228,7 +228,7 @@ export function validateDag(
   );
   const gateIds = new Set(
     nodes
-      .filter((node) => node.kind === 'condition' && node.predicateKey === 'human_approval_gate')
+      .filter((node) => node.kind === 'condition' && (node.predicateKey === 'human_approval_gate' || node.predicateKey === 'remediation_policy_gate'))
       .map((node) => node.id),
   );
   const prPublisherNodes = nodes.filter(
@@ -246,7 +246,7 @@ export function validateDag(
     .map((node) => node.id);
   if (missingGateNodeIds.length > 0) {
     return fail(
-      'Every path to a GitHub Draft PR Publisher tool node must pass through both a Dual Execution Oracle and a human_approval_gate condition',
+      'Every path to a GitHub Draft PR Publisher tool node must pass through both a Dual Execution Oracle and a human_approval_gate or remediation_policy_gate condition',
       missingGateNodeIds,
     );
   }

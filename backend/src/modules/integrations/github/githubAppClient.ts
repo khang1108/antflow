@@ -78,8 +78,11 @@ export interface GitHubAppClient {
     repositories?: string[],
   ): Promise<{ token: string; expiresAt: string }>;
   listInstallationRepositories(installationId: string): Promise<GitHubRepositorySummary[]>;
+  getBranchProtection(input: { token: string; owner: string; repo: string; branch: string }): Promise<{ requiresReview: boolean } | null>;
+  getPullRequest(input: { token: string; owner: string; repo: string; number: number }): Promise<{ state: 'open' | 'closed'; merged: boolean }>;
   createDraftPullRequest(input: {
-    installationId: string;
+    installationId?: string;
+    accessToken?: string;
     owner: string;
     repo: string;
     title: string;
@@ -240,9 +243,35 @@ export function createGitHubAppClient(options: GitHubAppClientOptions): GitHubAp
       }));
     },
 
+    async getBranchProtection(input) {
+      const res = await fetchFn(`${GITHUB_API_BASE}/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/branches/${encodeURIComponent(input.branch)}/protection`, { headers: buildGitHubHeaders(input.token), redirect: 'error' });
+      if (res.status === 403 || res.status === 404) return null;
+      if (!res.ok) throw new ValidationError(`Branch protection lookup failed (${res.status})`);
+      const parsed = z.object({ required_pull_request_reviews: z.object({ required_approving_review_count: z.number().int().nonnegative() }).nullable().optional() }).parse(await res.json());
+      return { requiresReview: (parsed.required_pull_request_reviews?.required_approving_review_count ?? 0) >= 1 };
+    },
+
+    async getPullRequest(input) {
+      const res = await fetchFn(`${GITHUB_API_BASE}/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/pulls/${input.number}`, { headers: buildGitHubHeaders(input.token), redirect: 'error' });
+      if (!res.ok) throw new ValidationError(`Pull request lookup failed (${res.status})`);
+      return z.object({ state: z.enum(['open', 'closed']), merged: z.boolean() }).parse(await res.json());
+    },
+
     async createDraftPullRequest(input) {
-      const id = assertNumericInstallationId(input.installationId);
-      const { token } = await this.mintInstallationToken(id, [input.repo]);
+      const token = input.accessToken ?? (await this.mintInstallationToken(assertNumericInstallationId(input.installationId ?? ''), [input.repo])).token;
+      const pullsUrl = `${GITHUB_API_BASE}/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/pulls`;
+      const adoptExisting = async () => {
+        const query = new URLSearchParams({ head: `${input.owner}:${input.head}`, base: input.base, state: 'open' });
+        const response = await fetchFn(`${pullsUrl}?${query}`, { headers: buildGitHubHeaders(token), redirect: 'error' });
+        if (!response.ok) throw new ValidationError(`Draft PR reconciliation failed (${response.status})`);
+        const rows = z.array(githubPullResponseSchema.extend({ draft: z.boolean(), head: z.object({ ref: z.string() }), base: z.object({ ref: z.string() }) })).parse(await response.json());
+        const existing = rows.find(row => row.head.ref === input.head && row.base.ref === input.base);
+        if (!existing) return null;
+        if (!existing.draft) throw new ValidationError('Existing pull request is not a draft');
+        return { number: existing.number, htmlUrl: existing.html_url, draft: true };
+      };
+      const existing = await adoptExisting();
+      if (existing) return existing;
       const res = await fetchFn(
         `${GITHUB_API_BASE}/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/pulls`,
         {
@@ -251,6 +280,7 @@ export function createGitHubAppClient(options: GitHubAppClientOptions): GitHubAp
             ...buildGitHubHeaders(token),
             'Content-Type': 'application/json',
           },
+          redirect: 'error',
           body: JSON.stringify({
             title: input.title,
             head: input.head,
@@ -260,15 +290,20 @@ export function createGitHubAppClient(options: GitHubAppClientOptions): GitHubAp
           }),
         },
       );
+      if (res.status === 422) {
+        const adopted = await adoptExisting();
+        if (adopted) return adopted;
+      }
       if (!res.ok) {
         throw new ValidationError(`GitHub Draft PR creation failed (${res.status}).`);
       }
 
       const parsed = githubPullResponseSchema.parse((await res.json()) as unknown);
+      if (parsed.draft !== true) throw new ValidationError('GitHub did not confirm a draft pull request');
       return {
         number: parsed.number,
         htmlUrl: parsed.html_url,
-        draft: parsed.draft ?? true,
+        draft: true,
       };
     },
 
