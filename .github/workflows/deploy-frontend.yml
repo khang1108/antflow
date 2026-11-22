@@ -209,11 +209,15 @@ jobs:
               --parameters "$REPO_URL" "$TARGET_SHA" "$ANTFLOW_DOMAIN" "$GH_READ_TOKEN" \
               --output json)
 
-            echo "$RESULT_JSON" | jq -r '.value[0].message'
-            if ! echo "$RESULT_JSON" | jq -r '.value[0].message' | grep -q "Deployed commit"; then
-              echo "::error::Remote deployment script failed on Azure VM."
-              exit 1
-            fi
+            MESSAGE=$(printf '%s\n' "$RESULT_JSON" | jq -r '.value[0].message')
+            printf '%s\n' "$MESSAGE"
+            case "$MESSAGE" in
+              *"Deployed commit"*) ;;
+              *)
+                echo "::error::Remote deployment script failed on Azure VM."
+                exit 1
+                ;;
+            esac
 
             PUBLIC_IP=$(az vm show -d \
               --resource-group "$AZURE_RESOURCE_GROUP" \
