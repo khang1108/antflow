@@ -424,7 +424,8 @@ export function createIncidentService(
             eventKind: notifyEventKind,
             severity: updated.severity ?? "HIGH",
             title: updated.title,
-            summary: `${updated.title} transitioned from ${existing.status} to ${options.to}: ${safeReason}`,
+            // Keep raw evidence and transition reasons out of notification payloads.
+            summary: `Incident transitioned from ${existing.status} to ${options.to}.`,
           });
         }
 

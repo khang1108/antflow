@@ -65,11 +65,15 @@ import {
 export type AppRoute =
   | 'canvas'
   | 'overview'
+  | 'incidents'
+  | 'incident-command'
+  | 'watchdog'
   | 'workforce'
   | 'profile'
   | 'assignments'
   | 'sessions'
   | 'approvals'
+  | 'policies'
   | 'deliverables'
   | 'settings';
 

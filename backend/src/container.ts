@@ -40,6 +40,7 @@ import {
 import type { WorkerModelResolver } from './modules/security-engine/llm/modelRegistry';
 import {
   createIncidentPipeline,
+  createPublishStep,
   type IncidentPipeline,
   type IncidentPipelineStep,
 } from './jobs/incidentPipeline';
@@ -103,7 +104,22 @@ export interface ContainerOptions {
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
   pipelineSteps?: readonly IncidentPipelineStep[];
+  githubPublisherPort?: GitHubPublisherPort;
+  worktreeResolver?: WorktreeResolver;
 }
+
+import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
+import { createNotificationDispatcher } from './modules/notifications/notifications.dispatcher';
+import { createInAppChannel } from './modules/notifications/channels/inAppChannel';
+import { createOutboxDispatcherJob } from './jobs/outboxDispatcher';
+
+import { createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
+import { createPoliciesService, type PoliciesService } from './modules/policies/policies.service';
+import { createGitHubAppClient } from './modules/integrations/github/githubAppClient';
+import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './modules/integrations/github/githubPublisherPort';
+import { createGitHubPublisher, type GitHubPublisher } from './modules/integrations/github/githubPublisher';
+import { createPrStatusPoller } from './jobs/prStatusPoller';
+import { ValidationError } from './core/errors';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -126,6 +142,7 @@ export interface AppContainer {
     incidents: IncidentsRepository;
     securityTargets: SecurityTargetsRepository;
     securityAdvisories: SecurityAdvisoriesRepository;
+    policies: PoliciesRepository;
   };
   services: {
     auth: AuthService;
@@ -135,11 +152,14 @@ export interface AppContainer {
     llmProvider: LlmProviderService;
     incidents: IncidentService;
     intel: IntelService;
+    notifications: NotificationOutbox;
+    policies: PoliciesService;
+    githubPublisher: GitHubPublisher;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline };
-  close: () => void;
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
+  close: () => Promise<void>;
 }
 
 export function createContainer(options: ContainerOptions = {}): AppContainer {
@@ -244,6 +264,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     llmProviderService,
   });
 
+  const notifications = createNotificationOutboxWriter({ dbClient, securityTargetsRepo, clock });
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
@@ -252,8 +273,19 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     orgRepo: organizations,
     auditRepo: audits,
     clock,
-    outboxWriter: options.outboxWriter,
+    outboxWriter: options.outboxWriter ?? notifications,
   });
+
+  const policyRepo = createPoliciesRepository(dbClient);
+  const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
+  const appConfig = options.github?.app;
+  const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
+  const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
+  const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
+    worktreeResolver: options.worktreeResolver ?? { async resolve() { throw new ValidationError('Finding worktree resolver is not configured'); } },
+  });
+  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
+  prStatusPoller.start();
 
   const fixturesRoot =
     options.fixturesRoot ??
@@ -266,7 +298,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
     queue: jobQueue,
-    steps: options.pipelineSteps ?? [
+    steps: [...(options.pipelineSteps ?? [
       createIntakeStep({
         advisories: securityAdvisoriesRepo,
         workers: workerService,
@@ -294,7 +326,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
             }),
           ]
         : []),
-    ],
+    ]), createPublishStep(githubPublisher)],
   });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
@@ -307,6 +339,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     worktreesRoot,
   });
 
+  const notificationDispatcher = createNotificationDispatcher({
+    dbClient, channels: [createInAppChannel()], incidents: incidentService, audits, clock,
+  });
+  const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
+  outboxDispatcher.start();
   const guards = createAuthGuard(authService);
 
   return {
@@ -330,6 +367,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       incidents: incidentsRepo,
       securityTargets: securityTargetsRepo,
       securityAdvisories: securityAdvisoriesRepo,
+      policies: policyRepo,
     },
     services: {
       auth: authService,
@@ -339,11 +377,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       llmProvider: llmProviderService,
       incidents: incidentService,
       intel: intelService,
+      notifications,
+      policies,
+      githubPublisher,
     },
     guards,
     fixturesRoot,
-    jobs: { queue: jobQueue, incidentPipeline },
-    close: () => {
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
+    close: async () => {
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop()]);
       dbClient.close();
     },
   };

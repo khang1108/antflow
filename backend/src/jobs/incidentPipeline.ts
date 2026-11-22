@@ -4,6 +4,7 @@ import type { IncidentRecord } from '../modules/incidents/incidents.repository';
 import { isTerminalIncidentStatus } from '../modules/incidents/incidents.stateMachine';
 import type { IncidentService } from '../modules/incidents/incidents.service';
 import type { JobQueue } from './jobQueue';
+import type { GitHubPublisher } from '../modules/integrations/github/githubPublisher';
 
 export interface PipelineContext {
   ctx: RequestContext;
@@ -24,6 +25,21 @@ export interface IncidentPipelineStep {
    */
   appliesTo?: readonly IncidentStatus[];
   run(context: PipelineContext): Promise<StepOutcome>;
+}
+
+export function createPublishStep(publisher: GitHubPublisher): IncidentPipelineStep {
+  return { name: 'publish', async run({ ctx, incident, incidents }) {
+    const detail = await incidents.get(ctx, incident.id);
+    for (const finding of detail.findings) {
+      if (finding.status !== 'verified') continue;
+      try { await publisher.publishFinding(ctx, { incidentId: incident.id, findingId: finding.id }); }
+      catch {
+        // A failed finding must not block other findings or erase retryable approval state.
+        await incidents.emitEvent(ctx, incident.id, 'AUDIT_FAILED', { findingId: finding.id, stage: 'publish', reason: 'Publication failed; retry or reconnect GitHub' });
+      }
+    }
+    return { kind: 'continue' };
+  } };
 }
 
 export interface IncidentPipeline {

@@ -298,6 +298,7 @@ export const dagPredicateKeySchema = z.enum([
   'has_high_or_critical',
   'dual_oracle_passed',
   'human_approval_gate',
+  'remediation_policy_gate',
 ]);
 export type DagPredicateKey = z.infer<typeof dagPredicateKeySchema>;
 

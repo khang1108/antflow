@@ -32,6 +32,15 @@ function minimalValidDag(): { nodes: DagCompilerNode[]; edges: DagCompilerEdge[]
 }
 
 describe('dagCompiler', () => {
+  it('allows a remediation policy gate but still rejects oracle and gate bypasses', () => {
+    const { nodes, edges } = minimalValidDag();
+    const policyNodes = nodes.map(node => node.id === 'cond_gate' ? { ...node, predicateKey: 'remediation_policy_gate' as const } : node);
+    expect(validateDag(policyNodes, edges, ACTIVE_WORKERS).valid).toBe(true);
+    expect(validateDag(policyNodes, [...edges, { source: 'trigger_1', target: 'tool_pr' }], ACTIVE_WORKERS).valid).toBe(false);
+    const noOracle = policyNodes.filter(node => node.id !== 'tool_oracle');
+    const noOracleEdges = edges.filter(edge => edge.source !== 'tool_oracle' && edge.target !== 'tool_oracle');
+    expect(validateDag(noOracle, [...noOracleEdges, { source: 'agent_recon', target: 'cond_gate' }], ACTIVE_WORKERS).valid).toBe(false);
+  });
   it('accepts a valid DAG and returns a deterministic execution order', () => {
     const { nodes, edges } = minimalValidDag();
     const result = validateDag(nodes, edges, ACTIVE_WORKERS);
