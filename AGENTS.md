@@ -34,7 +34,7 @@ Context windows reset across sessions; follow these 4 steps before designing or 
 - **Touch only what you must. Clean up only your own mess.**
 - Do not refactor, reformat, or "improve" adjacent comments/code that are already working. Match existing project style.
 - Remove dead imports/variables created by YOUR edits, never pre-existing dead code unless asked. Mention unrelated issues without editing them.
-- **Known untouched baseline noise:** `frontend/features/auth/ScrambleText.tsx` and `frontend/features/workforce/CreateWorkerModal.tsx` carry 4 pre-existing ESLint errors. **Do not touch them** unless specifically implementing `U03` in `CreateWorkerModal.tsx` or explicitly instructed.
+- **Known untouched baseline noise:** `frontend/features/auth/ScrambleText.tsx` carries pre-existing ESLint errors (`CreateWorkerModal.tsx` was deleted in P1.5). **Do not touch it** unless explicitly instructed.
 
 ### 1.4 Goal-Driven Execution
 - **Define success criteria. Loop until verified.**
@@ -79,7 +79,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 │   ├── vite.config.ts        # Standalone Web build (port 4173)
 │   ├── electron/             # Hardened Electron wrapper & electron.vite.config.ts
 │   ├── packages/{domain,contracts}/ & store/useWorkforceStore.ts
-│   └── features/             # overview/, office/, workforce/, canvas/, sessions/, approvals/, deliverables/, settings/, auth/, assignments/, worker-profile/, shortcuts/
+│   └── features/             # overview/, incidents/, watchdog/, policies/, approvals/, workforce/, worker-profile/, office/, settings/, admin/, auth/, shortcuts/ (canvas/sessions/assignments/deliverables removed in P1.5)
 ├── [Planned F06] docker/Dockerfile.sandbox
 ├── [Planned F02-F13] backend/src/modules/security-engine/   # incl. code-graph/ (Security Graphify)
 └── [Planned F10] backend/fixtures/targets/                  # finledger-pay, superapp-mini-gateway, docflow-vault-py
@@ -109,8 +109,8 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
    - Every managed repository carries `antflow.target.json` (`language`, `startCommand`, `healthUrl`, `testCommand`, synthetic `.env.sandbox`, `defaultSkillPacks`), supporting `full_service` (TT-77 3-month compliance) and `diff_scoped` (blast radius) audits.
    - Full-app Docker verification (`antflow-sandbox:latest`, `--network=none`) supports **Node.js/TS** & **Python**; `Go`/`Java`/`PHP`/`Rust` targets still execute `Security Graphify` + Recon (`ThreatModelArtifact`) and return `UNSUPPORTED_RUNTIME` truthfully without fabricating PoCs.
    - Hard flags: `--network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --memory=512m --cpus=1 --pids-limit=128 --user=65534:65534`, timeout `<=20s`, `maxConcurrentSandboxes = 2`. Local fallback requires explicit `ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK=true` for offline tests.
-6. **Core + Custom Digital Workers & Free-Form DAG (`WorkforceFlowCanvas`):**
-   - **4 Built-in Core Workers** + user-created **Custom Digital Workers** (versioned JD, Skill Packs, `fast|strong` tier encoded in `digital_workers.runtimeBindingRef`, IAM grants capped by `PLATFORM_GUARDRAIL_RULES` + `APPROVAL_CEILING_ACTIONS`, plus **3 1-click templates**).
+6. **Fixed Response Team & DAG (P1.5 update: the UI canvas, custom workers and custom templates were removed; the text below is partly historical):**
+   - **Fixed team of 8 core workers per org** (formerly 4 Core + user-created Custom Digital Workers) (versioned JD, Skill Packs, `fast|strong` tier encoded in `digital_workers.runtimeBindingRef`, IAM grants capped by `PLATFORM_GUARDRAIL_RULES` + `APPROVAL_CEILING_ACTIONS`, plus **3 1-click templates**).
    - `dagCompiler.ts` + `dagExecutor.ts` compile `canvas_graphs` over `AuditBlackboard` with 5 guardrails: *(a)* Kahn acyclic (`422`), *(b)* max `10` executable nodes / `1` `trigger` / `3` parallel branches / `12` steps per node / `180s` timeout, *(c)* `active` same-`orgId` worker check, *(d)* mandatory `Dual Execution Oracle` + `human_approval_gate` before any `GitHub Draft PR Publisher`, *(e)* immutable `workflow_snapshot`. Condition nodes use deterministic whitelist predicates only (never `eval()`).
 7. **1 Confirmed Finding = 1 Isolated Worktree = 1 ApprovalRequest = 1 Real Draft PR:**
    - Each `CONFIRMED_EXPLOITABLE` finding `V_i` gets worktree branch `antflow/fix-<sessionShort>-<findingId>`, its own Oracle loop (`maxRetries = 3`), and its own `ApprovalRequest` (`actionFingerprint = SHA256("github_draft_pr:" + sessionId + ":" + findingId + ":" + diffSha256)`, idempotency `pr:${sessionId}:${findingId}:${diffSha256}`).
@@ -166,7 +166,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 ## 8. Feature Roadmap & Current Status Checkpoint
 *Granular breakdown in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` Backend, `U01`–`U10` UI).*
 
-- **Last Updated:** `2026-11-21`
+- **Last Updated:** `2026-11-23`
 - **Completed:**
   - Spec `docs/momo_shieldops_spec.md` (`v4.2`), plan `docs/plans/2026-11-21-PLAN.md`, `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
   - **`F01`:** `backend/src/core/config/env.ts` (`parseBackendEnv()`, Bedrock-only `fast`/`strong`, sandbox/GitHub env, 10 tests).
@@ -176,6 +176,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
   - **`F10`–`F12`:** `backend/fixtures/targets/finledger-pay/` (1/3 vertical slice: V1–V3 + D1–D2, 18 tests); `workforce/{workerProfiles,dagCompiler,dagExecutor}.ts` (4 Core + 3 Custom templates, 5 DAG guardrails + bypass check, Core Blueprint pipeline, `UNSUPPORTED_RUNTIME`, Phase 1 Dual Oracle + `existingTestsUnmodified` check, `SHA256("github_draft_pr:...")`, `auditScope`/`onEvent`/`signal` hooks; 155/155 backend tests passing).
 - **P1 B10 (`feat/p1-response-fixtures-ui`):** RemediationPolicy repository/service and admin/owner signing routes, control-plane Draft PR publisher with org-scoped credentials/temporary askpass, policy eligibility and single-use approvals, TOCTOU checks via injected `WorktreeResolver`, open-PR reconciliation by head/base, PR status poller and DAG remediation-policy gate implemented. No merge method exists. Missing worktree resolver fails closed; real pushes require a clean committed verified branch. Tests use temporary Git repositories and fake GitHub transport; live GitHub push/PR/merge observation has not been run.
 - **P1 B11 (`feat/p1-response-fixtures-ui`):** Transactional notification outbox, severity routing, idempotency, redaction, in-app inbox/read API, three-attempt dispatcher with audit/runtime events, and non-overlapping background job implemented. Unknown adapter IDs fail immediately (P1); external delivery is not implemented. Verification details are recorded in the session handoff.
+- **P1.5 (`feat/p1.5-response-team`):** Every new org (sign-up and first OAuth login) auto-provisions a fixed response team of 8 core workers via `provisionResponseTeam` (idempotent; lazy provisioning in the pipeline remains for older orgs). `POST /workers`, `DELETE /workers/:id` and custom worker templates were removed; `PATCH`, lifecycle, `jd-versions` and grants remain for governance. `deploy:rollout:start` and `deploy:rollout:rollback` were added to `HARD_DENY_ACTIONS`. Frontend: canvas, sessions, assignments, deliverables, `CreateWorkerModal` and `CreateTeamModal` deleted; `NewSecurityAuditModal` moved to `features/watchdog`; routes renamed `canvas -> office` and `workforce -> response-team`. The Response Team panel allows changing model, accountable human, suspend/reactivate, adding only `deny`/`require_approval` grants and revoking only `allow` grants (IAM can only be tightened from the UI); the 3D Office shows the 8 agents at fixed desks with no drag/add. Verified by typecheck, unit tests (R-1 provisioning, R-2 hard-deny) and builds for backend and frontend. **Not yet browser-verified**: no manual run of the Response Team page or 3D Office in a real browser/Electron session.
 - **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT pending in `backend/.env`.
 - **Next Immediate Action:** Run live Bedrock/Docker test with real `.env` secrets, then implement `F13` (persistence, SSE routes, GitHub Draft PR, Phase 2 Oracle) and rebase/merge `feat/ui-shieldops` (`U01`–`U10`).
 

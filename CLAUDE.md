@@ -46,7 +46,7 @@ Always run the relevant typecheck/test/build commands after an edit — don't re
 ## Architecture
 
 ### Worker-first domain model
-The primary aggregate is `DigitalWorker`, not "agent" or "chat session." A worker is a persistent organizational entity — its identity (`workerId`) must never be aliased to a runtime session ID, model name, OAuth identity, or process ID. The canonical relationship chain (both in the AntFlow base product and the MoMo ShieldOps layer being added on top):
+The primary aggregate is `DigitalWorker`, not "agent" or "chat session." A worker is a persistent organizational entity — its identity (`workerId`) must never be aliased to a runtime session ID, model name, OAuth identity, or process ID. Every new org is auto-provisioned a fixed response team of 8 core workers (`provisionResponseTeam` in `backend/src/modules/security-engine/workforce/coreWorkers.ts`, hooked via `onOrganizationCreated`); `POST /workers` and `DELETE /workers/:id` no longer exist, and core workers are identified by `roleTitle`. The canonical relationship chain (both in the AntFlow base product and the MoMo ShieldOps layer being added on top):
 
 ```
 Organization -> DigitalWorker -> JobDescriptionVersion -> CapabilityGrant(s)
@@ -71,7 +71,7 @@ Four backend-enforced state machines gate this flow (full transition tables in `
 
 ### Frontend layout (`frontend/`)
 - `app/` — app shell, routing, sidebar navigation.
-- `features/<name>/` — feature-sliced views, one per core workflow: `overview`, `workforce`, `worker-profile`, `sessions`, `assignments`, `approvals`, `deliverables`, `settings`, `canvas`, `auth`, `office` (3D virtual office, Three.js), `shortcuts`.
+- `features/<name>/` — feature-sliced views, one per core workflow: `overview`, `incidents`, `watchdog` (Signal Sources, incl. `NewSecurityAuditModal`), `policies`, `approvals`, `workforce` + `worker-profile` (rendered as the `response-team` route: governance of the fixed team), `office` (3D virtual office, Three.js, 8 agents at fixed desks), `settings`, `admin`, `auth`, `shortcuts`. Users never create or delete workers in the UI.
 - `packages/domain/` — framework-free TypeScript entities and state machines mirroring the backend domain model; `packages/contracts/` — Zod schemas and IPC contract types shared between renderer and Electron main/preload.
 - `store/` — Zustand global state (`useWorkforceStore.ts`) plus a deterministic demo seed.
 - `shared/bridge/` — the only sanctioned channel to Electron main; typed `desktopBridge` client, Zod-validated at the IPC boundary.
@@ -85,6 +85,6 @@ Four backend-enforced state machines gate this flow (full transition tables in `
 
 ## Conventions worth knowing before editing
 - TypeScript `strict` everywhere; no `any` (`@typescript-eslint/no-explicit-any` is an ESLint error, not a warning). Validate every IPC/REST/LLM/tool boundary with Zod.
-- `frontend/features/auth/ScrambleText.tsx` and `frontend/features/workforce/CreateWorkerModal.tsx` carry known pre-existing ESLint errors — leave them alone unless your task specifically touches that file.
+- `frontend/features/auth/ScrambleText.tsx` carries known pre-existing ESLint errors — leave them alone unless your task specifically touches that file.
 - Match existing module structure (`*.schemas.ts` / `*.service.ts` / `*.repository.ts` / `*.test.ts`) when adding a new backend module rather than introducing a new layering convention.
 - Code, comments, and identifiers are English; `docs/momo_shieldops_spec.md` is the one Vietnamese-language exception. Per `AGENTS.md`, communicate with the user in Vietnamese unless they ask otherwise.
