@@ -100,7 +100,9 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[#2d4163] bg-[#0e1729] shadow-2xl">
+        // The bell sits at the bottom of the sidebar: open upward and to the right so the
+        // panel stays inside the viewport (same placement as the sidebar UserMenu).
+        <div className="absolute bottom-full left-0 z-50 mb-2 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-[#2d4163] bg-[#0e1729] shadow-2xl">
           <div className="flex items-center justify-between border-b border-[#1d2d4a] px-3.5 py-2.5">
             <span className="text-xs font-semibold text-[#edf3ff]">Notifications</span>
             <span className="inline-flex items-center gap-1 text-[10px] text-[#8c9eb6]">

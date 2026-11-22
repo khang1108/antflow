@@ -7,13 +7,22 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { approvalsApi, type SecurityApproval } from '@/shared/api/policiesApi';
+import {
+  approvalsApi,
+  parseSecurityApprovalResource,
+  type SecurityApproval,
+} from '@/shared/api/policiesApi';
 import { securityApi, type FindingApprovalDto } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { Avatar } from '@/shared/ui/Avatar';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
+
+function describeApprovalResource(approval: SecurityApproval): string {
+  const resource = parseSecurityApprovalResource(approval.resource);
+  return resource ? `${resource.githubRepo} · ${resource.branchName}` : 'security PR request';
+}
 
 export function ApprovalsPage() {
   const approvals = useWorkforceStore((s) => s.approvals);
@@ -59,10 +68,11 @@ export function ApprovalsPage() {
         decision === 'rejected' ? 'Rejected via Approval Inbox' : undefined,
       );
       setSecurityApprovals((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      const label = describeApprovalResource(approval);
       showToast(
         decision === 'approved'
-          ? `Approved ${approval.resource} — Draft PR published.`
-          : `Rejected ${approval.resource}.`,
+          ? `Approved ${label} — Draft PR published.`
+          : `Rejected ${label}.`,
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to decide PR approval.');
@@ -134,9 +144,8 @@ export function ApprovalsPage() {
           </h2>
           {securityApprovals.map((apr) => {
             const isBusy = Boolean(securityBusyIds[apr.id]);
-            const diffMatch = apr.scope.match(/([a-f0-9]{12,64})/i);
-            const matchedHash = diffMatch?.[1];
-            const shortDiff = matchedHash ? `${matchedHash.slice(0, 12)}…` : apr.scope;
+            const resource = parseSecurityApprovalResource(apr.resource);
+            const shortDiff = resource ? `${resource.diffSha256.slice(0, 12)}…` : 'unknown';
 
             return (
               <article
@@ -147,15 +156,22 @@ export function ApprovalsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-[#1d3154] px-2 py-0.5 font-mono text-xs font-semibold text-[#9cc2ff]">
-                        {apr.resource}
+                        {describeApprovalResource(apr)}
                       </span>
-                      <span className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#b4c6e0]">
+                      <span
+                        className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#b4c6e0]"
+                        title={
+                          resource?.policyId
+                            ? `Policy ${resource.policyId} matched but was not eligible for auto-publish`
+                            : 'No active remediation policy covers this finding'
+                        }
+                      >
                         publishMode: human_approval
                       </span>
                       <StatusPill status={apr.status} />
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8c9eb6]">
-                      <span className="font-mono" title={apr.scope}>
+                      <span className="font-mono" title={resource?.diffSha256}>
                         diffSha256: {shortDiff}
                       </span>
                       <span className="inline-flex items-center gap-1 font-mono" title={apr.actionFingerprint}>

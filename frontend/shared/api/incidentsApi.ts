@@ -18,6 +18,7 @@ import { securitySseEventTypeSchema } from './securityApi';
 const rawIncidentRecordSchema = z
   .object({
     id: z.string().min(1),
+    orgId: z.string().min(1),
     source: incidentSourceSchema,
     targetId: z.string().min(1),
     advisoryId: z.string().nullable(),
@@ -27,7 +28,7 @@ const rawIncidentRecordSchema = z
     status: incidentStatusSchema,
     severity: advisorySeveritySchema.nullable(),
     title: z.string().optional(),
-    containmentMode: z.enum(['none', 'block_signature', 'disable_route', 'rate_limit']).optional(),
+    containmentMode: z.enum(['none', 'active', 'lifted', 'expired']).optional(),
     findingsCount: z.number().int().nonnegative().optional(),
     openedAt: z.string().optional(),
     createdAt: z.string().optional(),
@@ -40,6 +41,7 @@ function toIncidentSummary(raw: z.infer<typeof rawIncidentRecordSchema>): Incide
   const openedAt = raw.openedAt ?? raw.createdAt ?? raw.updatedAt;
   return incidentSummarySchema.parse({
     id: raw.id,
+    orgId: raw.orgId,
     source: raw.source,
     targetId: raw.targetId,
     advisoryId: raw.advisoryId,
@@ -97,8 +99,7 @@ export const advisoryRecordSummarySchema = z.object({
   ecosystem: z.enum(['npm', 'pypi']),
   packageName: z.string(),
   severity: advisorySeveritySchema,
-  publishedAt: z.string(),
-  createdAt: z.string(),
+  receivedAt: z.string(),
 });
 export type AdvisoryRecordSummary = z.infer<typeof advisoryRecordSummarySchema>;
 
@@ -134,13 +135,13 @@ export const incidentsApi = {
     if (filter?.source) params.set('source', filter.source);
     if (filter?.targetId?.trim()) params.set('targetId', filter.targetId.trim());
     const qs = params.toString();
-    const raw = await httpClient.get<unknown>(`/api/v1/security/incidents${qs ? `?${qs}` : ''}`);
+    const raw = await httpClient.get<unknown>(`/security/incidents${qs ? `?${qs}` : ''}`);
     const parsed = listIncidentsResponseSchema.parse(raw);
     return parsed.incidents.map(toIncidentSummary);
   },
 
   async get(id: string): Promise<IncidentDetail> {
-    const raw = await httpClient.get<unknown>(`/api/v1/security/incidents/${encodeURIComponent(id)}`);
+    const raw = await httpClient.get<unknown>(`/security/incidents/${encodeURIComponent(id)}`);
     const parsed = rawIncidentDetailResponseSchema.parse(raw);
     const summary = toIncidentSummary(parsed.incident);
 
@@ -178,18 +179,18 @@ export const incidentsApi = {
 
   async importAdvisory(advisory: unknown, targetIds?: string[]): Promise<ImportAdvisoryResponse> {
     const body = targetIds && targetIds.length > 0 ? { advisory, targetIds } : { advisory };
-    const raw = await httpClient.post<unknown>('/api/v1/security/advisories', body);
+    const raw = await httpClient.post<unknown>('/security/advisories', body);
     return importAdvisoryResponseSchema.parse(raw);
   },
 
   async listAdvisories(): Promise<AdvisoryRecordSummary[]> {
-    const raw = await httpClient.get<unknown>('/api/v1/security/advisories');
+    const raw = await httpClient.get<unknown>('/security/advisories');
     return listAdvisoriesResponseSchema.parse(raw).advisories;
   },
 
   async close(id: string, reason: string): Promise<IncidentSummary> {
     const raw = await httpClient.post<unknown>(
-      `/api/v1/security/incidents/${encodeURIComponent(id)}/close`,
+      `/security/incidents/${encodeURIComponent(id)}/close`,
       { reason },
     );
     const parsed = z.object({ incident: rawIncidentRecordSchema }).parse(raw);
@@ -198,7 +199,7 @@ export const incidentsApi = {
 
   async rerun(id: string): Promise<{ incidentId: string; enqueued: boolean }> {
     const raw = await httpClient.post<unknown>(
-      `/api/v1/security/incidents/${encodeURIComponent(id)}/rerun`,
+      `/security/incidents/${encodeURIComponent(id)}/rerun`,
       {},
     );
     return z.object({ incidentId: z.string(), enqueued: z.boolean() }).parse(raw);
@@ -213,7 +214,7 @@ export const incidentsApi = {
     const controller = new AbortController();
     const baseUrl = apiConfig.baseUrl.replace(/\/+$/, '');
     const token = getStoredBrowserToken();
-    const url = `${baseUrl}/api/v1/security/incidents/${encodeURIComponent(id)}/events?cursor=${cursor}`;
+    const url = `${baseUrl}/security/incidents/${encodeURIComponent(id)}/events?cursor=${cursor}`;
 
     void (async () => {
       try {

@@ -119,7 +119,7 @@ import { createGitHubAppClient } from './modules/integrations/github/githubAppCl
 import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './modules/integrations/github/githubPublisherPort';
 import { createGitHubPublisher, type GitHubPublisher } from './modules/integrations/github/githubPublisher';
 import { createPrStatusPoller } from './jobs/prStatusPoller';
-import { ValidationError } from './core/errors';
+import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -276,21 +276,21 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     outboxWriter: options.outboxWriter ?? notifications,
   });
 
+  const fixturesRoot =
+    options.fixturesRoot ??
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
+  const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
   const policyRepo = createPoliciesRepository(dbClient);
   const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
   const appConfig = options.github?.app;
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
-    worktreeResolver: options.worktreeResolver ?? { async resolve() { throw new ValidationError('Finding worktree resolver is not configured'); } },
+    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targets: securityTargetsRepo }),
   });
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
   prStatusPoller.start();
 
-  const fixturesRoot =
-    options.fixturesRoot ??
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
-  const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
   const resolveWorkerModel: WorkerModelResolver =
     options.resolveWorkerModel ??
     ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));

@@ -15,6 +15,7 @@ import type { IntelService } from '../../modules/security-engine/intel/intel.ser
 import type { Clock } from '../../core/security';
 import { createSecretRedactor } from '../../modules/security-engine/guardrails/secretRedactor';
 
+import { buildIncidentDetailView } from '../../modules/incidents/incidentDetailView';
 import type { NotificationOutbox } from '../../modules/notifications/notifications.outbox';
 import { notificationSchema } from '../../modules/security-engine/contracts/incident';
 
@@ -22,6 +23,7 @@ import type { PoliciesService } from '../../modules/policies/policies.service';
 import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
 import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
+import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -45,7 +47,11 @@ const eventsQuerySchema = z.object({ cursor: z.coerce.number().int().min(0).defa
 const closeBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
 const registerTargetBodySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
-  ownerPrincipalId: z.string().trim().min(1).max(120),
+  // Defaults to the registering human (spec §6.3: assigned at registration, never from a file).
+  ownerPrincipalId: z.string().trim().min(1).max(120).optional(),
+  // Spec §6.3 / plan §6 step 2: the GitHub repo can be set at registration when the on-disk
+  // manifest does not declare it. If both are set they must agree.
+  githubRepo: targetManifestSchema.shape.githubRepo,
 });
 
 const importAdvisoryBodySchema = z.object({
@@ -77,11 +83,11 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const filters = listPoliciesQuerySchema.parse(request.query);
     return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
   });
-  app.post('/policies/remediation', { preHandler: options.requireRoles('admin', 'owner') }, async (request, reply) => {
+  app.post('/policies/remediation', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
     const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
     return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
   });
-  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('admin', 'owner') }, async (request) => {
+  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('org_admin') }, async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
     const body = revokeRemediationPolicySchema.parse(request.body ?? {});
     return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
@@ -127,7 +133,8 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const ctx = toCtx(request);
     const body = registerTargetBodySchema.parse(request.body);
 
-    const principal = await orgRepo.getPrincipalById(ctx.orgId, body.ownerPrincipalId);
+    const ownerPrincipalId = body.ownerPrincipalId ?? ctx.actorId;
+    const principal = await orgRepo.getPrincipalById(ctx.orgId, ownerPrincipalId);
     if (!principal || principal.isActive === false) {
       throw new ValidationError('ownerPrincipalId must be an active principal of this organization');
     }
@@ -140,17 +147,28 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       throw new ValidationError('manifest.targetId must equal targetId');
     }
     assertRepoRefIsNotInternal(manifest.repoRef);
+    if (body.githubRepo && manifest.githubRepo && body.githubRepo !== manifest.githubRepo) {
+      throw new ValidationError('githubRepo conflicts with the githubRepo declared in the target manifest');
+    }
+    const githubRepo = manifest.githubRepo ?? body.githubRepo;
 
     if (await targetsRepo.getByTargetId(ctx.orgId, body.targetId)) {
       throw new ConflictError(`Target '${body.targetId}' is already registered`);
     }
 
     const created = await targetsRepo.create(ctx, {
-      manifest,
-      ownerPrincipalId: body.ownerPrincipalId,
+      manifest: githubRepo ? { ...manifest, githubRepo } : manifest,
+      ownerPrincipalId,
       nowIso: clock.now().toISOString(),
     });
-    return reply.status(201).send(created);
+    // `target` is the frontend contract; `language`/`defaultSkillPacks` are flattened for it.
+    return reply.status(201).send({
+      target: {
+        ...created,
+        language: created.manifest.runtime.language,
+        defaultSkillPacks: created.manifest.defaultSkillPacks,
+      },
+    });
   });
 
   app.get('/advisories', async (request) => {
@@ -167,12 +185,21 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/incidents', async (request) => {
     const filter = listIncidentsFilterSchema.parse(request.query);
-    return responseRedactor.redactObject({ incidents: await incidents.list(toCtx(request), filter) });
+    const ctx = toCtx(request);
+    const [rows, counts] = await Promise.all([
+      incidents.list(ctx, filter),
+      incidentsRepo.countFindingsByIncident(ctx.orgId),
+    ]);
+    return responseRedactor.redactObject({
+      incidents: rows.map((row) => ({ ...row, findingsCount: counts.get(row.id) ?? 0 })),
+    });
   });
 
   app.get('/incidents/:id', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    return responseRedactor.redactObject(await incidents.get(toCtx(request), id));
+    const detail = await incidents.get(toCtx(request), id);
+    // Raw aggregate (findings/artifacts) plus the four Incident Command blocks (§6.8).
+    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail) });
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {

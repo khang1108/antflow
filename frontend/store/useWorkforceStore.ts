@@ -31,7 +31,7 @@ import {
   type SignUpInput,
 } from '@contracts/index';
 import { authClient } from '@/shared/bridge/authClient';
-import type { CreateWorkerApiResponse } from '@/shared/api/workersApi';
+import { workersApi, type CreateWorkerApiResponse } from '@/shared/api/workersApi';
 import type {
   AdvisoryReviewDto,
   ApprovalDecisionResponseDto,
@@ -209,6 +209,8 @@ interface WorkforceState extends StoredWorkspace {
     accountableHumanName: string,
     avatarUrl?: string,
   ) => DigitalWorker;
+  /** Pulls the org's workers from the backend (source of truth) into the local roster. */
+  syncBackendWorkers: () => Promise<void>;
   updateWorkerRuntimeBinding: (
     workerId: string,
     runtimeBindingRef: string | null,
@@ -719,6 +721,59 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
     get().showToast(`Created worker ${worker.name} (${bw.lifecycleState})`);
     return worker;
+  },
+
+  syncBackendWorkers: async () => {
+    const [{ workers: backendWorkers }, { principals }] = await Promise.all([
+      workersApi.listWorkers(),
+      workersApi.listPrincipals(),
+    ]);
+    const humanNames = new Map(principals.map((p) => [p.id, p.displayName]));
+    set((state) => {
+      const localById = new Map(state.workers.map((w) => [w.id, w]));
+      const backendIds = new Set(backendWorkers.map((bw) => bw.id));
+      // The backend is the source of truth for every worker it knows (incl. the core security
+      // workers it provisions); local display-only fields (avatar, metrics) are kept.
+      const synced = backendWorkers.map((bw): DigitalWorker => {
+        const local = localById.get(bw.id);
+        return {
+          id: bw.id,
+          orgId: bw.orgId,
+          name: bw.displayName,
+          role: bw.roleTitle,
+          department: bw.department || 'General',
+          accountableHumanId: bw.accountableHumanId,
+          accountableHumanName:
+            humanNames.get(bw.accountableHumanId) ?? local?.accountableHumanName ?? 'Unassigned',
+          lifecycle: bw.lifecycleState,
+          activeJobDescriptionVersion: local?.activeJobDescriptionVersion ?? 1,
+          runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
+          accentColor: bw.accentColor,
+          avatarUrl: local?.avatarUrl,
+          initials: bw.displayName.slice(0, 2).toUpperCase(),
+          summary: bw.summary || local?.summary || bw.roleTitle,
+          demoMetrics: local?.demoMetrics ?? { successRate: 0, assignmentCount: 0 },
+          createdAt: bw.createdAt,
+          updatedAt: bw.updatedAt,
+        };
+      });
+      // Keep local-only workers of the current org; drop ones left over from another org.
+      const localOnly = state.workers.filter(
+        (w) => !backendIds.has(w.id) && w.orgId === state.organization.id,
+      );
+      const next: StoredWorkspace = {
+        organization: state.organization,
+        principal: state.principal,
+        workers: [...synced, ...localOnly],
+        jobDescriptions: state.jobDescriptions,
+        assignments: state.assignments,
+        sessions: state.sessions,
+        approvals: state.approvals,
+        pullRequests: state.pullRequests,
+      };
+      persistDataset(next);
+      return next;
+    });
   },
 
   updateWorkerRuntimeBinding: (workerId, runtimeBindingRef) => {

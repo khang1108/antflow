@@ -20,6 +20,26 @@ export interface WorktreeResolver {
 }
 export const safeGitArgs = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'submodule.recurse=false'];
 const run = promisify(execFile);
+
+/**
+ * GIT_CONFIG_GLOBAL/NOSYSTEM do not cover the repository's own config, which could rewrite the
+ * push URL (url.*.insteadOf / pushInsteadOf) or transport and leak the token to another host.
+ * Refuse to push when any such key is set in repo or worktree config (includes resolved).
+ */
+// remote.* is irrelevant (we push to an explicit URL) and credential.helper is reset with -c.
+const TRANSPORT_OVERRIDE_KEYS = '^(url\\..*|http\\..*|include\\..*|includeif\\..*)$';
+async function assertNoTransportOverrides(worktreePath: string) {
+  const env = { ...buildSafeChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  let output = '';
+  try {
+    output = (await run('git', [...safeGitArgs, 'config', '--includes', '--get-regexp', TRANSPORT_OVERRIDE_KEYS], { cwd: worktreePath, env, timeout: 10000 })).stdout;
+  } catch (error) {
+    // Exit code 1 = no matching key, which is the safe outcome.
+    if ((error as { code?: unknown }).code !== 1) throw error;
+  }
+  // safeGitArgs (-c core.fsmonitor / core.hooksPath / submodule.recurse) never match the pattern.
+  if (output.trim()) throw new ValidationError('Repository config overrides git transport; refusing to push');
+}
 export function createGitHubPublisherPort(deps: { orgId: string; integration: GitHubIntegrationService; client: GitHubAppClient }) : GitHubPublisherPort {
   async function access(repo: string) {
     const normalized = z.string().regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/).parse(repo);
@@ -50,6 +70,7 @@ export function createGitHubPublisherPort(deps: { orgId: string; integration: Gi
         const branchResult = await run('git', [...safeGitArgs, 'branch', '--show-current'], { cwd: worktreePath, env: buildSafeChildEnv(), timeout: 10000 });
         const status = await run('git', [...safeGitArgs, 'status', '--porcelain', '--untracked-files=all'], { cwd: worktreePath, env: buildSafeChildEnv(), timeout: 10000 });
         if (branchResult.stdout.trim() !== branch || status.stdout.trim()) throw new ValidationError('Publication requires the verified branch and a clean committed worktree');
+        await assertNoTransportOverrides(worktreePath);
         const commit = await run('git', [...safeGitArgs, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`], { cwd: worktreePath, env: buildSafeChildEnv(), timeout: 10000 });
         const sha = z.string().regex(/^[a-f0-9]{40,64}$/).parse(commit.stdout.trim());
         await run('git', [...safeGitArgs, '-c', 'credential.helper=', '-c', 'http.followRedirects=false', 'push', '--', `https://github.com/${auth.owner}/${auth.repo}.git`, `${sha}:refs/heads/${branch}`], { cwd: worktreePath, env, timeout: 30000, maxBuffer: 1024 * 1024 });

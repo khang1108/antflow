@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
 import {
   engagementRounds,
@@ -185,6 +185,8 @@ export interface IncidentsRepository {
     orgId: string,
     filter?: { status?: IncidentStatus; source?: IncidentSource; targetId?: string },
   ): Promise<IncidentRecord[]>;
+  /** incidentId -> number of findings, for list views. */
+  countFindingsByIncident(orgId: string): Promise<Map<string, number>>;
   updateIncidentStatus(
     ctx: RequestContext,
     input: {
@@ -562,6 +564,16 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         .orderBy(desc(securityIncidents.openedAt))
         .all();
       return rows.map(mapIncidentRow);
+    },
+
+    async countFindingsByIncident(orgId) {
+      const rows = await client.db
+        .select({ incidentId: securityFindings.incidentId, total: count() })
+        .from(securityFindings)
+        .where(eq(securityFindings.orgId, orgId))
+        .groupBy(securityFindings.incidentId)
+        .all();
+      return new Map(rows.map((row) => [row.incidentId, row.total]));
     },
 
     async updateIncidentStatus(ctx, input) {

@@ -17,8 +17,8 @@ export function createPoliciesService(deps: {
   const { dbClient, repo, targets, organizations, audits, clock } = deps;
   async function requireSigner(ctx: RequestContext) {
     const principal = await organizations.getPrincipalById(ctx.orgId, ctx.actorId);
-    if (!principal || principal.isActive === false || !principal.roles.some(r => r === 'admin' || r === 'owner')) {
-      throw new ForbiddenError('Only an organization admin or owner may manage remediation policies');
+    if (!principal || principal.isActive === false || !principal.roles.includes('org_admin')) {
+      throw new ForbiddenError('Only an organization admin (org_admin) may manage remediation policies');
     }
   }
   return {
@@ -48,7 +48,16 @@ export function createPoliciesService(deps: {
         return (await repo.findById(ctx.orgId, id))!;
       });
     },
-    async listPolicies(ctx: RequestContext, filters: unknown = {}) { return repo.listByOrg(ctx.orgId, listPoliciesQuerySchema.parse(filters)); },
+    async listPolicies(ctx: RequestContext, filters: unknown = {}) {
+      const parsed = listPoliciesQuerySchema.parse(filters);
+      return dbClient.withTransaction(async () => {
+        // Expiry is time-based; record it lazily so status filters and the UI agree with the gate.
+        for (const id of await repo.expireStale(ctx.orgId, clock.now().toISOString())) {
+          await audits.append(ctx, { action: 'policy.remediation.expired', targetType: 'remediation_policy', targetId: id, outcome: 'success', evidence: { policyId: id } });
+        }
+        return repo.listByOrg(ctx.orgId, parsed);
+      });
+    },
     async getActivePolicy(ctx: RequestContext, targetId: string, githubRepo: string, nowIso: string) { return repo.findActiveForRepo(ctx.orgId, targetId, githubRepo, nowIso); },
   };
 }

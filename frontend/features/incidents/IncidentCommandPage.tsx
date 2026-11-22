@@ -8,6 +8,17 @@ import { EvidenceBlock } from './blocks/EvidenceBlock';
 import { ImpactBlock } from './blocks/ImpactBlock';
 import { RemediationBlock } from './blocks/RemediationBlock';
 
+/** Statuses with no outgoing transitions in the incident state machine. */
+const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
+  'not_affected',
+  'not_reachable',
+  'unsupported_runtime',
+  'not_exploitable',
+  'resolved',
+  'failed',
+  'cancelled',
+]);
+
 export function IncidentCommandPage() {
   const selectedIncidentId = useIncidentsStore((s) => s.selectedIncidentId);
   const byId = useIncidentsStore((s) => s.byId);
@@ -29,12 +40,24 @@ export function IncidentCommandPage() {
     if (!selectedIncidentId) return;
     void loadDetail(selectedIncidentId);
 
+    // Blocks (digest, exposure, oracle, rounds, PR link) only change server-side, so any pipeline
+    // event triggers one debounced detail reload (the initial cursor=0 replay collapses into one).
+    let refreshTimer: number | undefined;
+    const scheduleRefresh = () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        void loadDetail(selectedIncidentId);
+      }, 500);
+    };
+
     const stop = incidentsApi.streamEvents(
       selectedIncidentId,
       0,
       (event) => {
         setLiveEvents((prev) => [...prev.slice(-19), event]);
         applyEvent(selectedIncidentId, event);
+        if (!event.eventType.startsWith('NOTIFICATION_')) scheduleRefresh();
       },
       () => {
         // SSE stream closed or failed; user can refresh manually
@@ -42,6 +65,7 @@ export function IncidentCommandPage() {
     );
 
     return () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       stop();
     };
   }, [applyEvent, loadDetail, selectedIncidentId]);
@@ -92,8 +116,11 @@ export function IncidentCommandPage() {
     }
   };
 
-  const canRerun =
-    detail?.incident.status === 'received' || detail?.incident.status === 'escalated';
+  // Spec §6.4: re-run is only for incidents not yet started or escalated; terminal states
+  // (incl. `failed`, state machine I-1) cannot be re-run or closed.
+  const status = detail?.incident.status;
+  const canRerun = status === 'received' || status === 'escalated';
+  const isTerminal = status !== undefined && TERMINAL_STATUSES.has(status);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5 p-6 text-slate-100">
@@ -153,18 +180,27 @@ export function IncidentCommandPage() {
               Re-run
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setClosing((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
-          >
-            <XCircle className="h-3.5 w-3.5" />
-            Close
-          </button>
+          {!isTerminal && (
+            <button
+              type="button"
+              onClick={() => setClosing((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Close
+            </button>
+          )}
         </div>
       </div>
 
-      {closing && (
+      {status === 'failed' && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+          This incident failed on an environment error (Docker, LLM or GitHub) and is final. Fix
+          the cause, then re-import the advisory from Watchdog to open a new incident.
+        </div>
+      )}
+
+      {closing && !isTerminal && (
         <form
           onSubmit={(e) => void handleClose(e)}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3"

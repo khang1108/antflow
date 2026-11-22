@@ -7,7 +7,7 @@ import type { Clock } from '../../core/security';
 import type { NotificationOutboxWriter } from '../incidents/incidents.service';
 import type { SecurityTargetsRepository } from '../incidents/securityTargets.repository';
 import { createSecretRedactor } from '../security-engine/guardrails/secretRedactor';
-import { notificationSchema, type Notification, type NotificationChannelKind } from '../security-engine/contracts/incident';
+import { notificationChannelKindSchema, notificationSchema, type Notification, type NotificationChannelKind } from '../security-engine/contracts/incident';
 
 export type NotificationMessage = Pick<Notification, 'id' | 'orgId' | 'incidentId' | 'eventKind' | 'channelId' | 'channelKind' | 'severity' | 'title' | 'summary' | 'deepLink'>;
 export interface NotificationChannel {
@@ -34,7 +34,10 @@ export function createNotificationOutboxWriter(deps: {
         }
         for (const channelId of channels) {
           const prefix = /^(in_app|slack|teams|jira|github)(?:$|[:_\-/.])/i.exec(channelId)?.[1]?.toLowerCase();
-          const channelKind = (prefix ?? 'in_app') as NotificationChannelKind;
+          const parsedKind = notificationChannelKindSchema.safeParse(prefix);
+          // The manifest schema rejects unknown kinds; a legacy row must not masquerade as in_app.
+          if (!parsedKind.success) continue;
+          const channelKind: NotificationChannelKind = parsedKind.data;
           await dbClient.db.insert(table).values({
             id: `ntf_${randomUUID()}`, orgId: ctx.orgId, incidentId: input.incidentId,
             eventKind: input.eventKind, channelId, channelKind, severity: input.severity,

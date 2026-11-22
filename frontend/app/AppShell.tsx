@@ -52,6 +52,12 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const showToast = useWorkforceStore((s) => s.showToast);
   const signOut = useWorkforceStore((s) => s.signOut);
+  const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
+
+  useEffect(() => {
+    // Offline/preview mode keeps the local roster; the next mount retries.
+    void syncBackendWorkers().catch(() => undefined);
+  }, [organization.id, syncBackendWorkers]);
 
   const pendingApprovalsCount =
     approvals.filter((a) => a.state === 'pending').length +

@@ -68,16 +68,18 @@ export const httpBaseUrlSchema = z.preprocess(
     .optional(),
 );
 
+const optionalApiKeySchema = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().trim().min(1).max(4096).optional(),
+);
+
 export const createLlmProviderSchema = z
   .object({
     displayName: z.string().trim().min(1).max(80),
     provider: llmProviderTypeSchema,
     baseUrl: httpBaseUrlSchema,
     awsRegion: optionalShortTrimmed,
-    apiKey: z.preprocess(
-      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-      z.string().trim().min(1).max(500).optional(),
-    ),
+    apiKey: optionalApiKeySchema,
     defaultModel: optionalShortTrimmed,
     allowedModels: allowedModelsSchema.default([]),
     isDefault: z.boolean().default(false),
@@ -103,10 +105,7 @@ export const updateLlmProviderSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   baseUrl: httpBaseUrlSchema.nullable().optional(),
   awsRegion: optionalShortTrimmed.nullable().optional(),
-  apiKey: z.preprocess(
-    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-    z.string().trim().min(1).max(500).optional(),
-  ),
+  apiKey: optionalApiKeySchema,
   clearApiKey: z.boolean().optional(),
   defaultModel: optionalShortTrimmed.nullable().optional(),
   allowedModels: allowedModelsSchema.optional(),

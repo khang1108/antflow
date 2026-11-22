@@ -28,6 +28,27 @@ export const securityApprovalSchema = z.object({
 
 export type SecurityApproval = z.infer<typeof securityApprovalSchema>;
 
+/** JSON stored in `SecurityApproval.resource` by the backend publisher (B10). */
+export const securityApprovalResourceSchema = z.object({
+  incidentId: z.string(),
+  findingId: z.string(),
+  diffSha256: z.string(),
+  policyId: z.string().nullable(),
+  githubRepo: z.string(),
+  branchName: z.string(),
+  baseBranch: z.string(),
+});
+export type SecurityApprovalResource = z.infer<typeof securityApprovalResourceSchema>;
+
+export function parseSecurityApprovalResource(raw: string): SecurityApprovalResource | null {
+  try {
+    const parsed = securityApprovalResourceSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export const securityTargetSummarySchema = z.object({
   id: z.string(),
   targetId: z.string(),
@@ -81,13 +102,13 @@ export const policiesApi = {
     if (params?.status) search.set('status', params.status);
     const qs = search.toString();
     const raw = await httpClient.get<unknown>(
-      `/api/v1/security/policies/remediation${qs ? `?${qs}` : ''}`,
+      `/security/policies/remediation${qs ? `?${qs}` : ''}`,
     );
     return listPoliciesResponseSchema.parse(raw).policies;
   },
 
   async sign(input: SignRemediationPolicyInput): Promise<RemediationPolicy> {
-    const raw = await httpClient.post<unknown>('/api/v1/security/policies/remediation', {
+    const raw = await httpClient.post<unknown>('/security/policies/remediation', {
       ...input,
       branchPrefix: 'antflow/fix-',
     });
@@ -96,21 +117,21 @@ export const policiesApi = {
 
   async revoke(id: string, reason?: string): Promise<RemediationPolicy> {
     const raw = await httpClient.post<unknown>(
-      `/api/v1/security/policies/remediation/${encodeURIComponent(id)}/revoke`,
+      `/security/policies/remediation/${encodeURIComponent(id)}/revoke`,
       reason ? { reason } : {},
     );
     return policyResponseSchema.parse(raw).policy;
   },
 
   async listTargets(): Promise<SecurityTargetSummary[]> {
-    const raw = await httpClient.get<unknown>('/api/v1/security/targets');
+    const raw = await httpClient.get<unknown>('/security/targets');
     return listTargetsResponseSchema.parse(raw).targets;
   },
 };
 
 export const approvalsApi = {
   async list(): Promise<SecurityApproval[]> {
-    const raw = await httpClient.get<unknown>('/api/v1/security/approvals');
+    const raw = await httpClient.get<unknown>('/security/approvals');
     return listApprovalsResponseSchema.parse(raw).approvals;
   },
 
@@ -120,7 +141,7 @@ export const approvalsApi = {
     note?: string,
   ): Promise<SecurityApproval> {
     const raw = await httpClient.post<unknown>(
-      `/api/v1/security/approvals/${encodeURIComponent(id)}/decision`,
+      `/security/approvals/${encodeURIComponent(id)}/decision`,
       note ? { decision, note } : { decision },
     );
     return approvalResponseSchema.parse(raw).approval;
@@ -134,14 +155,14 @@ export const notificationsApi = {
     if (params?.limit !== undefined) search.set('limit', String(params.limit));
     const qs = search.toString();
     const raw = await httpClient.get<unknown>(
-      `/api/v1/security/notifications${qs ? `?${qs}` : ''}`,
+      `/security/notifications${qs ? `?${qs}` : ''}`,
     );
     return listNotificationsResponseSchema.parse(raw).notifications;
   },
 
   async markRead(id: string): Promise<Notification> {
     const raw = await httpClient.post<unknown>(
-      `/api/v1/security/notifications/${encodeURIComponent(id)}/read`,
+      `/security/notifications/${encodeURIComponent(id)}/read`,
       {},
     );
     return notificationResponseSchema.parse(raw).notification;

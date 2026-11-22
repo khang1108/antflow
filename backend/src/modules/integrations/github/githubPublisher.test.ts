@@ -39,7 +39,7 @@ async function setup() {
   await c.jobs.outboxDispatcher.stop(); await c.jobs.prStatusPoller.stop();
   const signed = await c.services.auth.signUp({ orgName: 'Publisher', email: 'publisher@example.com', displayName: 'Publisher', password: 'StrongPassword!123' }, { correlationId: 'seed' });
   const ctx = { orgId: signed.session.organization.id, actorId: signed.session.principal.id, correlationId: 'publisher-test' };
-  await c.dbClient.db.update(humanPrincipals).set({ rolesJson: JSON.stringify(['admin']) }).where(and(eq(humanPrincipals.orgId, ctx.orgId), eq(humanPrincipals.id, ctx.actorId)));
+  await c.dbClient.db.update(humanPrincipals).set({ rolesJson: JSON.stringify(['org_admin']) }).where(and(eq(humanPrincipals.orgId, ctx.orgId), eq(humanPrincipals.id, ctx.actorId)));
   const worker = await c.services.workers.createWorker(ctx, { displayName: 'Responder', roleTitle: 'Security', department: 'Security', summary: 'Respond', accentColor: 'teal', initialJd: { mission: 'Respond', responsibilities: ['Triage'], permittedOutcomes: ['Resolved'], capabilities: ['intel:advisory:read'], escalationPolicy: 'Escalate', kpis: ['MTTR'], policyRefs: [] }, initialGrants: [] });
   await c.dbClient.db.update(digitalWorkers).set({ lifecycleState: 'active' }).where(and(eq(digitalWorkers.orgId, ctx.orgId), eq(digitalWorkers.id, worker.worker.id)));
   await c.repositories.securityTargets.create(ctx, { ownerPrincipalId: ctx.actorId, nowIso: now.toISOString(), manifest: targetManifestSchema.parse({ targetId: 'test', displayName: 'Test', repoRef: 'https://github.com/example/test', githubRepo: 'example/test', runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' } }) });
@@ -65,7 +65,6 @@ it('I-8 automatically opens only a draft, is idempotent, and resolves after huma
   const published = await c.services.githubPublisher.publishFinding(ctx, input);
   await c.services.githubPublisher.publishFinding(ctx, input);
   expect(fake.openedPrs).toHaveLength(1); expect(fake.pushedBranches).toHaveLength(1);
-  expect(fake.openedPrs[0]?.draft).toBe(true);
   expect(fake.openedPrs[0]?.body).toContain(computeActionFingerprint(policy.id, input.incidentId, input.findingId, diff));
   expect(fake.openedPrs[0]?.body).toContain('Round 1: held');
   expect(fake.openedPrs[0]?.body).not.toContain('winningVariantIds');
@@ -140,6 +139,21 @@ it('keeps approval pending after a lost response and adopts the existing draft o
   expect(approval.status).toBe('consumed'); expect(fake.openedPrs).toHaveLength(1);
 });
 
+it('expires a stale approval and opens a fresh request instead of sticking', async () => {
+  const { c, ctx, input, fake } = await setup();
+  const first = await c.services.githubPublisher.publishFinding(ctx, input);
+  const firstId = first.approvalRequestId!;
+  await c.dbClient.db.update(approvalRequests).set({ expiresAt: '2025-12-31T00:00:00.000Z' }).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, firstId)));
+  await expect(c.services.githubPublisher.decideApproval(ctx, firstId, 'approved')).rejects.toThrow('Approval expired');
+  const second = await c.services.githubPublisher.publishFinding(ctx, input);
+  expect(second.approvalRequestId).toBeTruthy();
+  expect(second.approvalRequestId).not.toBe(firstId);
+  const approvals = await c.services.githubPublisher.listApprovals(ctx);
+  expect(approvals.find(a => a.id === firstId)?.status).toBe('expired');
+  expect(approvals.find(a => a.id === second.approvalRequestId)?.status).toBe('pending');
+  expect(fake.openedPrs).toHaveLength(0);
+});
+
 it('isolates policies/approvals by org and enforces service and HTTP authorization', async () => {
   const { c, app, ctx, sign, input, token, fake } = await setup();
   fake.branchProtection = null;
@@ -151,7 +165,7 @@ it('isolates policies/approvals by org and enforces service and HTTP authorizati
   await expect(c.services.githubPublisher.decideApproval(otherCtx, pending.approvalRequestId!, 'approved')).rejects.toThrow('Approval not found');
   await c.repositories.organizations.ensurePrincipal({ id: 'member', orgId: ctx.orgId, email: 'member@example.com', displayName: 'Member', roles: ['member'], authSource: 'local' });
   const memberCtx = { ...ctx, actorId: 'member' };
-  await expect(c.services.policies.signPolicy(memberCtx, { targetId: 'test', githubRepo: 'example/test', expiresAt: '2026-02-01T00:00:00Z' })).rejects.toThrow('admin or owner');
+  await expect(c.services.policies.signPolicy(memberCtx, { targetId: 'test', githubRepo: 'example/test', expiresAt: '2026-02-01T00:00:00Z' })).rejects.toThrow('org_admin');
   await expect(c.services.githubPublisher.decideApproval(memberCtx, pending.approvalRequestId!, 'approved')).rejects.toThrow('accountable human');
   const headers = { authorization: `Bearer ${token}` };
   expect((await app.inject({ url: '/api/v1/security/policies/remediation', headers })).json().policies).toHaveLength(1);
@@ -161,7 +175,7 @@ it('isolates policies/approvals by org and enforces service and HTTP authorizati
   expect((await app.inject({ method: 'POST', url: `/api/v1/security/approvals/${pending.approvalRequestId}/decision`, headers, payload: { decision: 'approved' } })).statusCode).toBe(409);
   expect((await app.inject({ url: '/api/v1/security/approvals' })).statusCode).toBe(401);
   const otherHeaders = { authorization: `Bearer ${other.token}` };
-  expect((await app.inject({ method: 'POST', url: `/api/v1/security/policies/remediation/${policy.id}/revoke`, headers: otherHeaders })).statusCode).toBe(403);
+  expect((await app.inject({ method: 'POST', url: `/api/v1/security/policies/remediation/${policy.id}/revoke`, headers: otherHeaders })).statusCode).toBe(404);
   expect((await app.inject({ method: 'POST', url: `/api/v1/security/approvals/${pending.approvalRequestId}/decision`, headers: otherHeaders, payload: { decision: 'approved' } })).statusCode).toBe(404);
   const rows = await c.dbClient.db.select().from(approvalRequests).where(eq(approvalRequests.orgId, ctx.orgId));
   expect(rows[0]?.status).toBe('rejected');

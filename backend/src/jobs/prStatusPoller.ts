@@ -5,6 +5,8 @@ import type { SecurityTargetsRepository } from '../modules/incidents/securityTar
 import type { GitHubPublisherPort } from '../modules/integrations/github/githubPublisherPort';
 import type { AuditRepository } from '../repositories/auditRepository';
 
+const RESOLVABLE_FINDING_STATUSES: ReadonlySet<string> = new Set(['merged', 'rejected', 'escalated']);
+
 export function createPrStatusPoller(deps: {
   dbClient: DatabaseClient; incidents: IncidentService; targets: SecurityTargetsRepository;
   audits: AuditRepository; portForOrg: (orgId: string) => GitHubPublisherPort; intervalMs?: number;
@@ -35,7 +37,9 @@ export function createPrStatusPoller(deps: {
               await deps.audits.append(ctx, { action: 'publisher.pr.merged', targetType: 'security_finding', targetId: id, outcome: 'success', evidence: { incidentId: incident.id, prNumber: finding.prNumber } });
             }
             const updated = await deps.incidents.get(ctx, incident.id);
-            if (updated.findings.some(f => f.status === 'merged') && updated.findings.every(f => f.status === 'merged' || f.status === 'rejected')) {
+            // Resolve once every PR is merged and no finding is still on its way to a PR. An
+            // escalated finding is a human's to handle and must not keep the incident open.
+            if (updated.findings.some(f => f.status === 'merged') && updated.findings.every(f => RESOLVABLE_FINDING_STATUSES.has(f.status))) {
               await deps.incidents.transition(ctx, incident.id, 'resolved', { reason: 'All published pull requests have been merged by humans on GitHub' });
             }
           });

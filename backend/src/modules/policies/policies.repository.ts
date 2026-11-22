@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, lte } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
 import { remediationPolicies as table } from '../../db/schema';
 import { remediationPolicySchema, type RemediationPolicy } from '../security-engine/contracts/incident';
@@ -32,6 +32,13 @@ export function createPoliciesRepository(client: DatabaseClient) {
         eq(table.githubRepo, githubRepo), eq(table.status, 'active'), gt(table.expiresAt, nowIso)))
         .orderBy(desc(table.signedAt), desc(table.id)).get();
       return row ? map(row) : null;
+    },
+    /** Marks active policies past their expiry as `expired`; returns the ids that changed. */
+    async expireStale(orgId: string, nowIso: string) {
+      const stale = and(eq(table.orgId, orgId), eq(table.status, 'active'), lte(table.expiresAt, nowIso));
+      const rows = await client.db.select({ id: table.id }).from(table).where(stale);
+      if (rows.length) await client.db.update(table).set({ status: 'expired', updatedAt: nowIso }).where(stale);
+      return rows.map(row => row.id);
     },
     async revoke(ctx: RequestContext, id: string, nowIso: string) {
       await client.db.update(table).set({ status: 'revoked', revokedAt: nowIso, revokedBy: ctx.actorId, updatedAt: nowIso })

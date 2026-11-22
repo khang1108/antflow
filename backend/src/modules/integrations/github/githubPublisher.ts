@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { Clock } from '../../../core/security';
@@ -69,12 +69,41 @@ export function renderDraftPrBody(detail: IncidentDetailResult, finding: Securit
 
 const publishInputSchema = z.object({ incidentId: z.string().min(1), findingId: z.string().min(1) });
 const resolverResultSchema = z.object({ worktreePath: z.string().min(1), currentDiffSha256: z.string().regex(/^[a-f0-9]{64}$/) });
+const draftPrResultSchema = z.object({ number: z.number().int().positive(), htmlUrl: z.string().url() });
+const approvalResourceSchema = z.object({
+  incidentId: z.string(), findingId: z.string(), diffSha256: z.string(), policyId: z.string().nullable(),
+  githubRepo: z.string(), branchName: z.string(), baseBranch: z.string(),
+});
+const PUBLISHABLE_INCIDENT_STATUSES: readonly string[] = ['contained_remediating', 'awaiting_approval', 'pr_opened'];
+const APPROVAL_TTL_MS = 86_400_000;
+
+/**
+ * Control-plane Draft PR publisher. Every operation runs in three phases:
+ *   1. a short transaction that reads and validates state,
+ *   2. network work (git push, GitHub API) with NO transaction held — the SQLite connection is
+ *      shared, so an open transaction would stall every other writer and roll back their writes,
+ *   3. a short transaction that re-checks the state from phase 1 and records the result.
+ * Phase 2 is idempotent (push of the same commit, Draft PR adoption by head/base), so a crash or a
+ * lost response between phases is safe to retry. Work on one finding is serialized in-process.
+ */
 export function createGitHubPublisher(deps: {
   dbClient: DatabaseClient; incidents: IncidentService; repo: IncidentsRepository; targets: SecurityTargetsRepository;
   policies: PoliciesService; audits: AuditRepository; organizations: OrganizationRepository; clock: Clock;
   portForOrg: (orgId: string) => GitHubPublisherPort; worktreeResolver: WorktreeResolver;
 }) {
   const { dbClient, incidents, repo, targets, policies, audits, organizations, clock, portForOrg, worktreeResolver } = deps;
+  const redactor = createSecretRedactor();
+
+  const inflight = new Map<string, Promise<unknown>>();
+  function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = inflight.get(key) ?? Promise.resolve();
+    const result = previous.then(fn, fn);
+    const tail = result.then(() => undefined, () => undefined);
+    inflight.set(key, tail);
+    void tail.then(() => { if (inflight.get(key) === tail) inflight.delete(key); });
+    return result;
+  }
+
   async function load(ctx: RequestContext, incidentId: string, findingId: string) {
     const detail = await incidents.get(ctx, incidentId);
     const finding = detail.findings.find(f => f.id === findingId);
@@ -82,93 +111,204 @@ export function createGitHubPublisher(deps: {
     const target = await targets.getByTargetId(ctx.orgId, detail.incident.targetId);
     if (!target?.githubRepo) throw new ValidationError('Registered GitHub target is not connected');
     if (!finding.branchName || !/^antflow\/fix-[A-Za-z0-9/_-]+$/.test(finding.branchName)) throw new ValidationError('Finding has no valid publication branch');
-    return { detail, finding, target, githubRepo: target.githubRepo };
+    return { detail, finding, target, githubRepo: target.githubRepo, branchName: finding.branchName };
   }
-  async function resolve(ctx: RequestContext, data: Awaited<ReturnType<typeof load>>) {
-    const resolved = resolverResultSchema.parse(await worktreeResolver.resolve({ orgId: ctx.orgId, targetId: data.target.targetId, incidentId: data.detail.incident.id, findingId: data.finding.id, branchName: data.finding.branchName! }));
+  type Loaded = Awaited<ReturnType<typeof load>>;
+
+  async function resolveWorktree(ctx: RequestContext, data: Loaded) {
+    const resolved = resolverResultSchema.parse(await worktreeResolver.resolve({ orgId: ctx.orgId, targetId: data.target.targetId, incidentId: data.detail.incident.id, findingId: data.finding.id, branchName: data.branchName }));
     if (resolved.currentDiffSha256 !== data.finding.diffSha256) throw new ConflictError('Worktree diff changed after verification');
     return resolved;
   }
-  async function openPr(ctx: RequestContext, data: Awaited<ReturnType<typeof load>>, policyId: string | null, approvalId?: string) {
-    const { detail, finding, target, githubRepo } = data;
-    if (!['contained_remediating', 'awaiting_approval', 'pr_opened'].includes(detail.incident.status)) throw new ConflictError('Incident is not ready to publish');
-    if (finding.status !== 'verified') throw new ConflictError('Finding must be verified');
-    const worktree = await resolve(ctx, data);
-    const fingerprint = computeActionFingerprint(policyId, detail.incident.id, finding.id, worktree.currentDiffSha256);
-    const key = publishIdempotencyKey(detail.incident.id, finding.id, worktree.currentDiffSha256);
+
+  /** Phase 3 guard: the finding must still be exactly what phases 1-2 acted on. */
+  function assertUnchanged(fresh: Loaded, snapshot: Loaded) {
+    if (fresh.finding.status !== 'verified' || fresh.finding.diffSha256 !== snapshot.finding.diffSha256 ||
+      fresh.branchName !== snapshot.branchName || fresh.githubRepo !== snapshot.githubRepo ||
+      fresh.target.baseBranch !== snapshot.target.baseBranch) {
+      throw new ConflictError('Finding changed during publication');
+    }
+    if (!PUBLISHABLE_INCIDENT_STATUSES.includes(fresh.detail.incident.status)) throw new ConflictError('Incident is not ready to publish');
+  }
+
+  /** Phase 2: push the verified commit and open (or adopt) the Draft PR. No transaction is held. */
+  async function pushAndOpenDraft(ctx: RequestContext, data: Loaded, fingerprint: string, beforeCreate?: () => Promise<void>) {
+    const worktree = await resolveWorktree(ctx, data);
     const port = portForOrg(ctx.orgId);
-    await port.pushBranch(worktree.worktreePath, githubRepo, finding.branchName!);
-    await resolve(ctx, data);
-    if (!approvalId) {
-      const active = await policies.getActivePolicy(ctx, target.targetId, githubRepo, clock.now().toISOString());
-      if (active?.id !== policyId) throw new ConflictError('Policy is no longer active');
-    }
-    const pr = z.object({ number: z.number().int().positive(), htmlUrl: z.string().url() }).parse(await port.createDraftPullRequest({ repo: githubRepo, title: createSecretRedactor().redact(finding.title).slice(0, 200), head: finding.branchName!, base: target.baseBranch, body: renderDraftPrBody(detail, finding, fingerprint) }));
-    const updated = await incidents.transitionFinding(ctx, detail.incident.id, finding.id, 'published', { prNumber: pr.number, prUrl: pr.htmlUrl, publishedIdempotencyKey: key, publishMode: approvalId ? 'human_approval' : 'auto_policy', policyId: policyId ?? undefined, approvalRequestId: approvalId });
-    if (detail.incident.status !== 'pr_opened') {
-      await incidents.transition(ctx, detail.incident.id, 'pr_opened', { reason: 'Draft pull request opened', eventType: 'DRAFT_PR_AUTO_OPENED', evidence: { findingId: finding.id, actionFingerprint: fingerprint, prNumber: pr.number } });
+    await port.pushBranch(worktree.worktreePath, data.githubRepo, data.branchName);
+    await resolveWorktree(ctx, data);
+    if (beforeCreate) await beforeCreate();
+    return draftPrResultSchema.parse(await port.createDraftPullRequest({
+      repo: data.githubRepo, title: redactor.redact(data.finding.title).slice(0, 200), head: data.branchName,
+      base: data.target.baseBranch, body: renderDraftPrBody(data.detail, data.finding, fingerprint),
+    }));
+  }
+
+  /** Phase 3 write; the caller holds the transaction and has run assertUnchanged. */
+  async function recordPublished(ctx: RequestContext, data: Loaded, pr: { number: number; htmlUrl: string }, policyId: string | null, approvalId: string | null, fingerprint: string) {
+    const key = publishIdempotencyKey(data.detail.incident.id, data.finding.id, data.finding.diffSha256!);
+    const updated = await incidents.transitionFinding(ctx, data.detail.incident.id, data.finding.id, 'published', { prNumber: pr.number, prUrl: pr.htmlUrl, publishedIdempotencyKey: key, publishMode: approvalId ? 'human_approval' : 'auto_policy', policyId: policyId ?? undefined, approvalRequestId: approvalId ?? undefined });
+    if (data.detail.incident.status !== 'pr_opened') {
+      await incidents.transition(ctx, data.detail.incident.id, 'pr_opened', { reason: 'Draft pull request opened', eventType: 'DRAFT_PR_AUTO_OPENED', evidence: { findingId: data.finding.id, actionFingerprint: fingerprint, prNumber: pr.number } });
     } else {
-      await incidents.emitEvent(ctx, detail.incident.id, 'DRAFT_PR_AUTO_OPENED', { findingId: finding.id, prNumber: pr.number, actionFingerprint: fingerprint });
+      await incidents.emitEvent(ctx, data.detail.incident.id, 'DRAFT_PR_AUTO_OPENED', { findingId: data.finding.id, prNumber: pr.number, actionFingerprint: fingerprint });
     }
-    await audits.append(ctx, { action: 'publisher.draft_pr.opened', targetType: 'security_finding', targetId: finding.id, outcome: 'success', evidence: { actionFingerprint: fingerprint, idempotencyKey: key, prNumber: pr.number, publishMode: updated.publishMode } });
+    await audits.append(ctx, { action: 'publisher.draft_pr.opened', targetType: 'security_finding', targetId: data.finding.id, outcome: 'success', evidence: { actionFingerprint: fingerprint, idempotencyKey: key, prNumber: pr.number, publishMode: updated.publishMode } });
     return updated;
   }
+
+  async function getApproval(orgId: string, approvalId: string) {
+    return dbClient.db.select().from(approvalRequests).where(and(eq(approvalRequests.orgId, orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.scope, 'github_draft_pr'))).get();
+  }
+
+  async function markApprovalExpired(ctx: RequestContext, approvalId: string, nowIso: string) {
+    await dbClient.db.update(approvalRequests).set({ status: 'expired', decidedAt: nowIso, decisionReason: 'Approval expired before a decision' })
+      .where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.status, 'pending')));
+    await audits.append(ctx, { action: 'publisher.approval.expired', targetType: 'approval_request', targetId: approvalId, outcome: 'success', evidence: { approvalId } });
+  }
+
+  /**
+   * Inside a transaction: true when the finding's approval is still live (pending, unexpired).
+   * An expired or dangling approval is closed and detached so a fresh request can be created.
+   */
+  async function approvalStillLive(ctx: RequestContext, data: Loaded): Promise<boolean> {
+    const approvalId = data.finding.approvalRequestId;
+    if (!approvalId) return false;
+    const row = await getApproval(ctx.orgId, approvalId);
+    const nowIso = clock.now().toISOString();
+    if (row?.status === 'pending' && Date.parse(row.expiresAt) > Date.parse(nowIso)) return true;
+    if (row && row.status !== 'pending' && row.status !== 'expired') return true;
+    if (row?.status === 'pending') await markApprovalExpired(ctx, approvalId, nowIso);
+    await repo.updateFinding(ctx, { incidentId: data.detail.incident.id, findingId: data.finding.id, status: data.finding.status, approvalRequestId: null, nowIso });
+    return false;
+  }
+
+  async function publishFindingLocked(ctx: RequestContext, input: z.infer<typeof publishInputSchema>): Promise<SecurityFindingRecord> {
+    // Phase 1: validate and settle stale approvals.
+    const pre = await dbClient.withTransaction(async () => {
+      let data = await load(ctx, input.incidentId, input.findingId);
+      if (data.finding.publishedIdempotencyKey) {
+        if (!data.finding.diffSha256 || data.finding.publishedIdempotencyKey !== publishIdempotencyKey(input.incidentId, input.findingId, data.finding.diffSha256)) throw new ConflictError('Published finding diff changed');
+        return { kind: 'done', finding: data.finding } as const;
+      }
+      if (data.finding.approvalRequestId) {
+        if (await approvalStillLive(ctx, data)) return { kind: 'done', finding: data.finding } as const;
+        data = await load(ctx, input.incidentId, input.findingId);
+      }
+      if (!PUBLISHABLE_INCIDENT_STATUSES.includes(data.detail.incident.status)) throw new ConflictError('Incident is not ready to publish');
+      const policy = await policies.getActivePolicy(ctx, data.target.targetId, data.githubRepo, clock.now().toISOString());
+      return { kind: 'proceed', data, policy } as const;
+    });
+    if (pre.kind === 'done') return pre.finding;
+    const { data, policy } = pre;
+
+    // Phase 2: worktree + branch protection, no transaction.
+    await resolveWorktree(ctx, data);
+    let protection: { requiresReview: boolean } | null = null;
+    try { protection = await portForOrg(ctx.orgId).getBranchProtection(data.githubRepo, data.target.baseBranch); } catch { /* Unavailable protection fails closed to human approval. */ }
+    const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: data.finding.diffSha256!, protection, nowIso: clock.now().toISOString() });
+    if (result.kind === 'rejected') throw new ConflictError(result.reason);
+
+    if (result.kind === 'auto_draft_pr') {
+      const fingerprint = computeActionFingerprint(result.policyId, input.incidentId, input.findingId, data.finding.diffSha256!);
+      const pr = await pushAndOpenDraft(ctx, data, fingerprint, async () => {
+        const active = await policies.getActivePolicy(ctx, data.target.targetId, data.githubRepo, clock.now().toISOString());
+        if (active?.id !== result.policyId) throw new ConflictError('Policy is no longer active');
+      });
+      // Phase 3: record.
+      return dbClient.withTransaction(async () => {
+        const fresh = await load(ctx, input.incidentId, input.findingId);
+        if (fresh.finding.publishedIdempotencyKey) return fresh.finding;
+        assertUnchanged(fresh, data);
+        return recordPublished(ctx, fresh, pr, result.policyId, null, fingerprint);
+      });
+    }
+
+    // Phase 3: open an ApprovalRequest instead.
+    return dbClient.withTransaction(async () => {
+      const fresh = await load(ctx, input.incidentId, input.findingId);
+      if (fresh.finding.publishedIdempotencyKey || fresh.finding.approvalRequestId) return fresh.finding;
+      assertUnchanged(fresh, data);
+      const session = await dbClient.db.select().from(workSessions).where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, fresh.detail.incident.sessionId))).get();
+      if (!session) throw new NotFoundError('Incident session not found');
+      const now = clock.now();
+      const id = `apr_${randomUUID()}`;
+      await dbClient.db.insert(approvalRequests).values({ id, orgId: ctx.orgId, sessionId: session.id, workerId: session.workerId,
+        actionFingerprint: computeActionFingerprint(policy?.id, input.incidentId, input.findingId, fresh.finding.diffSha256!),
+        subject: 'Open GitHub Draft PR', resource: JSON.stringify({ ...input, diffSha256: fresh.finding.diffSha256, policyId: policy?.id ?? null, githubRepo: fresh.githubRepo, branchName: fresh.branchName, baseBranch: fresh.target.baseBranch }), scope: 'github_draft_pr', policyVersion: 'B10-v1', status: 'pending',
+        decisionReason: result.reason, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS).toISOString() });
+      const updated = await repo.updateFinding(ctx, { ...input, status: 'verified', approvalRequestId: id, nowIso: now.toISOString() });
+      if (fresh.detail.incident.status === 'contained_remediating') await incidents.transition(ctx, input.incidentId, 'awaiting_approval', { reason: result.reason });
+      await audits.append(ctx, { action: 'publisher.approval.created', targetType: 'approval_request', targetId: id, outcome: 'success', evidence: { reason: result.reason, findingId: input.findingId } });
+      return updated;
+    });
+  }
+
   const publisher = {
     async publishFinding(ctx: RequestContext, raw: unknown) {
       const input = publishInputSchema.parse(raw);
+      return serialize(`${ctx.orgId}:${input.findingId}`, () => publishFindingLocked(ctx, input));
+    },
+
+    async listApprovals(ctx: RequestContext) {
+      const nowIso = clock.now().toISOString();
       return dbClient.withTransaction(async () => {
-        const data = await load(ctx, input.incidentId, input.findingId);
-        if (data.finding.publishedIdempotencyKey) {
-          if (!data.finding.diffSha256 || data.finding.publishedIdempotencyKey !== publishIdempotencyKey(input.incidentId, input.findingId, data.finding.diffSha256)) throw new ConflictError('Published finding diff changed');
-          return data.finding;
-        }
-        await resolve(ctx, data);
-        if (data.finding.approvalRequestId) return data.finding;
-        if (!['contained_remediating', 'awaiting_approval', 'pr_opened'].includes(data.detail.incident.status)) throw new ConflictError('Incident is not ready to publish');
-        const policy = await policies.getActivePolicy(ctx, data.target.targetId, data.githubRepo, clock.now().toISOString());
-        let protection: { requiresReview: boolean } | null = null;
-        try { protection = await portForOrg(ctx.orgId).getBranchProtection(data.githubRepo, data.target.baseBranch); } catch { /* Unavailable protection fails closed to human approval. */ }
-        const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: data.finding.diffSha256!, protection, nowIso: clock.now().toISOString() });
-        if (result.kind === 'rejected') throw new ConflictError(result.reason);
-        if (result.kind === 'auto_draft_pr') return openPr(ctx, data, result.policyId);
-        const session = await dbClient.db.select().from(workSessions).where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, data.detail.incident.sessionId))).get();
-        if (!session) throw new NotFoundError('Incident session not found');
-        const nowIso = clock.now().toISOString();
-        const id = `apr_${randomUUID()}`;
-        await dbClient.db.insert(approvalRequests).values({ id, orgId: ctx.orgId, sessionId: session.id, workerId: session.workerId,
-          actionFingerprint: computeActionFingerprint(policy?.id, input.incidentId, input.findingId, data.finding.diffSha256!),
-          subject: 'Open GitHub Draft PR', resource: JSON.stringify({ ...input, diffSha256: data.finding.diffSha256, policyId: policy?.id ?? null, githubRepo: data.githubRepo, branchName: data.finding.branchName, baseBranch: data.target.baseBranch }), scope: 'github_draft_pr', policyVersion: 'B10-v1', status: 'pending',
-          decisionReason: result.reason, createdAt: nowIso, expiresAt: new Date(clock.now().getTime() + 86400000).toISOString() });
-        const updated = await repo.updateFinding(ctx, { ...input, status: 'verified', approvalRequestId: id, nowIso });
-        if (data.detail.incident.status === 'contained_remediating') await incidents.transition(ctx, input.incidentId, 'awaiting_approval', { reason: result.reason });
-        await audits.append(ctx, { action: 'publisher.approval.created', targetType: 'approval_request', targetId: id, outcome: 'success', evidence: { reason: result.reason, findingId: input.findingId } });
-        return updated;
+        const stale = await dbClient.db.select({ id: approvalRequests.id }).from(approvalRequests).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.scope, 'github_draft_pr'), eq(approvalRequests.status, 'pending'), lte(approvalRequests.expiresAt, nowIso)));
+        for (const row of stale) await markApprovalExpired(ctx, row.id, nowIso);
+        const rows = await dbClient.db.select().from(approvalRequests).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.scope, 'github_draft_pr'))).orderBy(desc(approvalRequests.createdAt));
+        return rows.map(row => approvalSchema.parse(row));
       });
     },
-    async listApprovals(ctx: RequestContext) {
-      const rows = await dbClient.db.select().from(approvalRequests).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.scope, 'github_draft_pr')));
-      return rows.map(row => approvalSchema.parse(row));
-    },
-    async decideApproval(ctx: RequestContext, approvalId: string, decision: 'approved' | 'rejected', note?: string) {
+
+    async decideApproval(ctx: RequestContext, approvalId: string, decision: 'approved' | 'rejected', note?: string): Promise<z.infer<typeof approvalSchema>> {
       const input = approvalDecisionSchema.parse({ decision, note });
-      return dbClient.withTransaction(async () => {
-        const approval = await dbClient.db.select().from(approvalRequests).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.scope, 'github_draft_pr'))).get();
+      // Phase 1: authorize, check integrity; a rejection completes here (no network).
+      const pre = await dbClient.withTransaction(async () => {
+        const approval = await getApproval(ctx.orgId, approvalId);
         if (!approval) throw new NotFoundError('Approval not found');
-        const resource = z.object({ incidentId: z.string(), findingId: z.string(), diffSha256: z.string(), policyId: z.string().nullable(), githubRepo: z.string(), branchName: z.string(), baseBranch: z.string() }).parse(JSON.parse(approval.resource) as unknown);
+        const resource = approvalResourceSchema.parse(JSON.parse(approval.resource) as unknown);
         const data = await load(ctx, resource.incidentId, resource.findingId);
         const principal = await organizations.getPrincipalById(ctx.orgId, ctx.actorId);
-        if (!principal || principal.isActive === false || (ctx.actorId !== data.detail.incident.accountableHumanId && !principal.roles.some(r => r === 'admin' || r === 'owner'))) throw new ForbiddenError('Only an admin, owner or accountable human may decide this approval');
+        if (!principal || principal.isActive === false || (ctx.actorId !== data.detail.incident.accountableHumanId && !principal.roles.includes('org_admin'))) throw new ForbiddenError('Only an organization admin (org_admin) or the accountable human may decide this approval');
         if (approval.status !== 'pending' || data.finding.publishedIdempotencyKey) throw new ConflictError('Approval is no longer pending');
-        if (Date.parse(approval.expiresAt) <= clock.now().getTime()) throw new ConflictError('Approval expired');
-        if (data.finding.approvalRequestId !== approvalId || data.finding.diffSha256 !== resource.diffSha256 || data.githubRepo !== resource.githubRepo || data.finding.branchName !== resource.branchName || data.target.baseBranch !== resource.baseBranch || approval.actionFingerprint !== computeActionFingerprint(resource.policyId, resource.incidentId, resource.findingId, resource.diffSha256)) throw new ConflictError('Approval action changed');
-        await resolve(ctx, data);
-        if (input.decision === 'approved') await openPr(ctx, data, resource.policyId, approvalId);
-        else await incidents.transitionFinding(ctx, resource.incidentId, resource.findingId, 'rejected', { reason: 'Human rejected publication' });
         const nowIso = clock.now().toISOString();
-        await dbClient.db.update(approvalRequests).set({ status: input.decision === 'approved' ? 'consumed' : 'rejected', consumedAt: input.decision === 'approved' ? nowIso : null, decidedAt: nowIso, decisionByPrincipalId: ctx.actorId, decisionReason: createSecretRedactor().redact(input.note ?? '') }).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.status, 'pending')));
-        await audits.append(ctx, { action: `publisher.approval.${input.decision}`, targetType: 'approval_request', targetId: approvalId, outcome: 'success', evidence: { actionFingerprint: approval.actionFingerprint } });
-        const updated = await dbClient.db.select().from(approvalRequests).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId))).get();
-        return approvalSchema.parse(updated);
+        if (Date.parse(approval.expiresAt) <= Date.parse(nowIso)) {
+          await markApprovalExpired(ctx, approvalId, nowIso);
+          return { kind: 'expired' } as const;
+        }
+        if (data.finding.approvalRequestId !== approvalId || data.finding.diffSha256 !== resource.diffSha256 || data.githubRepo !== resource.githubRepo || data.branchName !== resource.branchName || data.target.baseBranch !== resource.baseBranch || approval.actionFingerprint !== computeActionFingerprint(resource.policyId, resource.incidentId, resource.findingId, resource.diffSha256)) throw new ConflictError('Approval action changed');
+        if (input.decision === 'rejected') {
+          await incidents.transitionFinding(ctx, resource.incidentId, resource.findingId, 'rejected', { reason: 'Human rejected publication' });
+          await dbClient.db.update(approvalRequests).set({ status: 'rejected', decidedAt: nowIso, decisionByPrincipalId: ctx.actorId, decisionReason: redactor.redact(input.note ?? '') }).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.status, 'pending')));
+          await audits.append(ctx, { action: 'publisher.approval.rejected', targetType: 'approval_request', targetId: approvalId, outcome: 'success', evidence: { actionFingerprint: approval.actionFingerprint } });
+          return { kind: 'final', approval: approvalSchema.parse(await getApproval(ctx.orgId, approvalId)) } as const;
+        }
+        return { kind: 'proceed', resource, data, fingerprint: approval.actionFingerprint } as const;
+      });
+      if (pre.kind === 'expired') throw new ConflictError('Approval expired');
+      if (pre.kind === 'final') return pre.approval;
+      const { resource, data, fingerprint } = pre;
+
+      return serialize(`${ctx.orgId}:${resource.findingId}`, async () => {
+        // Phase 2: push + Draft PR, no transaction.
+        const pr = await pushAndOpenDraft(ctx, data, fingerprint);
+        // Phase 3: consume the approval exactly once.
+        return dbClient.withTransaction(async () => {
+          const approval = await getApproval(ctx.orgId, approvalId);
+          if (!approval) throw new NotFoundError('Approval not found');
+          const fresh = await load(ctx, resource.incidentId, resource.findingId);
+          if (approval.status !== 'pending') {
+            if (approval.status === 'consumed' && fresh.finding.publishedIdempotencyKey) return approvalSchema.parse(approval);
+            throw new ConflictError('Approval is no longer pending');
+          }
+          if (fresh.finding.approvalRequestId !== approvalId) throw new ConflictError('Approval action changed');
+          assertUnchanged(fresh, data);
+          await recordPublished(ctx, fresh, pr, resource.policyId, approvalId, fingerprint);
+          const nowIso = clock.now().toISOString();
+          await dbClient.db.update(approvalRequests).set({ status: 'consumed', consumedAt: nowIso, decidedAt: nowIso, decisionByPrincipalId: ctx.actorId, decisionReason: redactor.redact(input.note ?? '') }).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.status, 'pending')));
+          await audits.append(ctx, { action: 'publisher.approval.approved', targetType: 'approval_request', targetId: approvalId, outcome: 'success', evidence: { actionFingerprint: fingerprint } });
+          return approvalSchema.parse(await getApproval(ctx.orgId, approvalId));
+        });
       });
     },
   };
