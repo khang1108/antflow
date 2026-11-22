@@ -1,12 +1,14 @@
-import type { OAuthBackendConfig } from './core/config';
+import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
 import { createAuthGuard } from './core/http';
 import {
+  createVaultCrypto,
   CryptoTokenGenerator,
   ScryptPasswordHasher,
   SystemClock,
   type Clock,
   type PasswordHasher,
   type TokenGenerator,
+  type VaultCrypto,
 } from './core/security';
 import { createDatabaseClient, type DatabaseClient } from './db/client';
 import { createAuthRepository, type AuthRepository } from './modules/auth/auth.repository';
@@ -17,6 +19,22 @@ import {
   createOAuthProviderRegistry,
   type OAuthProviderRegistry,
 } from './modules/auth/providers/registry';
+import {
+  createGitHubIntegrationRepository,
+  type GitHubIntegrationRepository,
+} from './modules/integrations/github/githubIntegration.repository';
+import {
+  createGitHubIntegrationService,
+  type GitHubIntegrationService,
+} from './modules/integrations/github/githubIntegration.service';
+import {
+  createLlmProviderRepository,
+  type LlmProviderRepository,
+} from './modules/integrations/llm/llmProvider.repository';
+import {
+  createLlmProviderService,
+  type LlmProviderService,
+} from './modules/integrations/llm/llmProvider.service';
 import { createWorkerService, type WorkerService } from './modules/workers/workers.service';
 import {
   createAssignmentRepository,
@@ -40,6 +58,10 @@ export interface ContainerOptions {
   sessionTtlMs?: number;
   oauth?: OAuthBackendConfig;
   oauthFetchImpl?: typeof fetch;
+  github?: SecurityEngineConfig['github'];
+  githubFetchImpl?: typeof fetch;
+  llmFetchImpl?: typeof fetch;
+  vaultMasterKey?: Buffer;
 }
 
 export interface AppContainer {
@@ -48,6 +70,7 @@ export interface AppContainer {
     passwordHasher: PasswordHasher;
     tokenGenerator: TokenGenerator;
     clock: Clock;
+    vaultCrypto: VaultCrypto;
   };
   repositories: {
     organizations: OrganizationRepository;
@@ -57,11 +80,15 @@ export interface AppContainer {
     audits: AuditRepository;
     canvas: CanvasRepository;
     auth: AuthRepository;
+    githubIntegration: GitHubIntegrationRepository;
+    llmProviders: LlmProviderRepository;
   };
   services: {
     auth: AuthService;
     oauthProviders: OAuthProviderRegistry;
     workers: WorkerService;
+    githubIntegration: GitHubIntegrationService;
+    llmProvider: LlmProviderService;
   };
   guards: ReturnType<typeof createAuthGuard>;
   close: () => void;
@@ -74,6 +101,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const passwordHasher = new ScryptPasswordHasher();
   const tokenGenerator = new CryptoTokenGenerator();
   const clock = options.clock ?? new SystemClock();
+  const vaultCrypto = createVaultCrypto({
+    masterKey: options.vaultMasterKey,
+    inMemory: dbPath === ':memory:',
+  });
 
   const organizations = createOrganizationRepository(dbClient);
   const workers = createWorkerRepository(dbClient);
@@ -82,6 +113,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const audits = createAuditRepository(dbClient);
   const canvas = createCanvasRepository(dbClient);
   const authRepo = createAuthRepository(dbClient);
+  const githubIntegrationRepo = createGitHubIntegrationRepository(dbClient);
+  const llmProvidersRepo = createLlmProviderRepository(dbClient);
 
   const oauthProviders = createOAuthProviderRegistry([
     new OidcProvider({
@@ -139,6 +172,26 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock,
   });
 
+  const githubIntegrationService = createGitHubIntegrationService({
+    repo: githubIntegrationRepo,
+    auditRepo: audits,
+    tokenGenerator,
+    clock,
+    githubConfig: options.github,
+    webAppUrl: options.oauth?.webAppUrl,
+    fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl,
+  });
+
+  const llmProviderService = createLlmProviderService({
+    dbClient,
+    repo: llmProvidersRepo,
+    auditRepo: audits,
+    vaultCrypto,
+    tokenGenerator,
+    clock,
+    fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
+  });
+
   const guards = createAuthGuard(authService);
 
   return {
@@ -147,6 +200,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       passwordHasher,
       tokenGenerator,
       clock,
+      vaultCrypto,
     },
     repositories: {
       organizations,
@@ -156,11 +210,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       audits,
       canvas,
       auth: authRepo,
+      githubIntegration: githubIntegrationRepo,
+      llmProviders: llmProvidersRepo,
     },
     services: {
       auth: authService,
       oauthProviders,
       workers: workerService,
+      githubIntegration: githubIntegrationService,
+      llmProvider: llmProviderService,
     },
     guards,
     close: () => {

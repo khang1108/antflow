@@ -300,3 +300,52 @@ export const canvasGraphs = sqliteTable('canvas_graphs', {
   updatedBy: text('updated_by').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const githubInstallations = sqliteTable('github_installations', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .unique()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  installationId: text('installation_id').notNull(),
+  accountLogin: text('account_login').notNull(),
+  accountType: text('account_type').notNull(),
+  repositorySelection: text('repository_selection').notNull(),
+  permissionsJson: text('permissions_json').notNull(),
+  connectedByPrincipalId: text('connected_by_principal_id').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const githubInstallStates = sqliteTable('github_install_states', {
+  state: text('state').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => humanPrincipals.id, { onDelete: 'cascade' }),
+  expiresAt: text('expires_at').notNull(),
+  consumedAt: text('consumed_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const llmProviderConfigs = sqliteTable('llm_provider_configs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => humanPrincipals.id, { onDelete: 'cascade' }),
+  displayName: text('display_name').notNull(),
+  provider: text('provider').notNull(),
+  baseUrl: text('base_url'),
+  awsRegion: text('aws_region'),
+  encryptedApiKey: text('encrypted_api_key'),
+  apiKeyHint: text('api_key_hint'),
+  defaultModel: text('default_model'),
+  isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

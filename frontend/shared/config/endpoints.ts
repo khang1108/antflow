@@ -19,6 +19,7 @@ export const API_ENDPOINTS = {
     principals: '/workers/principals',
     detail: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
     create: '/workers',
+    delete: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
     updateProfile: (workerId: string) => `/workers/${encodeURIComponent(workerId)}`,
     transitionLifecycle: (workerId: string) =>
       `/workers/${encodeURIComponent(workerId)}/lifecycle`,
@@ -56,5 +57,19 @@ export const API_ENDPOINTS = {
       }
       return `/security/sessions/${encodeURIComponent(sessionId)}/report/tt77?${params.toString()}`;
     },
+  },
+  integrations: {
+    githubStatus: '/integrations/github/status',
+    githubInstallStart: '/integrations/github/install/start',
+    githubRepos: '/integrations/github/repos',
+    githubDisconnect: '/integrations/github',
+    llmAvailableModels: '/integrations/llm/available-models',
+    llmProviders: '/integrations/llm/providers',
+    llmProviderDetail: (id: string) =>
+      `/integrations/llm/providers/${encodeURIComponent(id)}`,
+    llmProviderModels: (id: string) =>
+      `/integrations/llm/providers/${encodeURIComponent(id)}/models`,
+    llmProviderTest: (id: string) =>
+      `/integrations/llm/providers/${encodeURIComponent(id)}/test`,
   },
 } as const;

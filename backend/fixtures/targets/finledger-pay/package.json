@@ -1,0 +1,22 @@
+{
+  "name": "finledger-pay",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AntFlow MoMo ShieldOps Registered Complex Target #1 — deliberately-vulnerable fintech ledger fixture (V1-FL/V2-FL/V3-FL + D1-FL/D2-FL decoys). Not a real service — never deploy or expose this outside an isolated sandbox.",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "vitest run tests",
+    "poc": "vitest run poc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fastify": "^5.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}

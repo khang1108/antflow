@@ -1,6 +1,11 @@
-import { Plus, Search, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Plus, Search, Trash2, Users } from 'lucide-react';
+import type { DigitalWorker } from '@domain/index';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { ApiError } from '@/shared/api/httpClient';
+import { workersApi } from '@/shared/api/workersApi';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { Modal } from '@/shared/ui/Modal';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { cn } from '@/shared/lib/cn';
 import { WorkerCard } from './WorkerCard';
@@ -25,6 +30,36 @@ export function WorkforcePage({ onOpenNewWorker }: WorkforcePageProps) {
   const setSearch = useWorkforceStore((s) => s.setWorkerSearch);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const createSession = useWorkforceStore((s) => s.createSession);
+  const removeWorker = useWorkforceStore((s) => s.removeWorker);
+
+  const [workerToDelete, setWorkerToDelete] = useState<DigitalWorker | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!workerToDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await workersApi.deleteWorker(workerToDelete.id);
+      removeWorker(workerToDelete.id);
+      setWorkerToDelete(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 404) {
+        // Local-only worker without a backend record can still be removed locally
+        removeWorker(workerToDelete.id);
+        setWorkerToDelete(null);
+      } else if (err instanceof ApiError) {
+        setDeleteError(`${err.code}: ${err.message}`);
+      } else {
+        setDeleteError(
+          err instanceof Error ? err.message : 'Failed to delete digital worker.',
+        );
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const filtered = workers.filter((w) => {
     const matchesFilter = filter === 'all' || w.lifecycle === filter;
@@ -59,7 +94,7 @@ export function WorkforcePage({ onOpenNewWorker }: WorkforcePageProps) {
               className={cn(
                 'rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors',
                 filter === f.id
-                  ? 'border-[#62528c] bg-[#292542] text-[#f0eaff]'
+                  ? 'border-[#a28cff] bg-[#a28cff] font-semibold text-[#141329]'
                   : 'border-[#26344c] bg-[#111c2f] text-[#91a5be] hover:text-white',
               )}
             >
@@ -96,6 +131,10 @@ export function WorkforcePage({ onOpenNewWorker }: WorkforcePageProps) {
                   project: 'General Operations',
                 })
               }
+              onDelete={(w) => {
+                setDeleteError(null);
+                setWorkerToDelete(w);
+              }}
             />
           ))}
         </div>
@@ -106,6 +145,50 @@ export function WorkforcePage({ onOpenNewWorker }: WorkforcePageProps) {
           description="Try another lifecycle filter or create your first digital worker."
         />
       )}
+
+      <Modal
+        open={workerToDelete !== null}
+        title="Delete digital worker"
+        onClose={() => {
+          if (!deleting) setWorkerToDelete(null);
+        }}
+        maxWidthClassName="max-w-[440px]"
+      >
+        {workerToDelete && (
+          <div className="space-y-4">
+            {deleteError && (
+              <div className="rounded-lg border border-[#5f3947] bg-[#3a2430] px-3 py-2 text-xs text-[#ffc2c8]">
+                {deleteError}
+              </div>
+            )}
+            <p className="text-xs leading-relaxed text-[#cfdcf0]">
+              Are you sure you want to delete{' '}
+              <strong className="text-white">{workerToDelete.name}</strong> (
+              {workerToDelete.role})? This permanently removes the worker along with
+              its job descriptions, capability grants, and local sessions.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setWorkerToDelete(null)}
+                className="rounded-lg border border-[#26344c] bg-[#121e34] px-3.5 py-2 text-xs font-semibold text-[#cfdcf0] hover:bg-[#1c2a43] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#b91c1c] bg-[#dc2626] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#ef4444] disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? 'Deleting...' : 'Delete worker'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

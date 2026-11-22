@@ -1,24 +1,35 @@
-import { Plus, UserCheck } from 'lucide-react';
+import { Plus, Trash2, UserCheck } from 'lucide-react';
 import type { DigitalWorker } from '@domain/index';
 import { Avatar } from '@/shared/ui/Avatar';
-import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerCardProps {
   worker: DigitalWorker;
   onViewProfile: (workerId: string) => void;
   onStartSession: (worker: DigitalWorker) => void;
+  onDelete?: (worker: DigitalWorker) => void;
 }
 
 export function WorkerCard({
   worker,
   onViewProfile,
   onStartSession,
+  onDelete,
 }: WorkerCardProps) {
   return (
     <article className="flex min-w-0 flex-col gap-4 rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5 transition-colors hover:border-[#455373]">
       <div className="flex items-start justify-between gap-2">
         <Avatar initials={worker.initials} src={worker.avatarUrl} color={worker.accentColor} size="md" className="h-11 w-11 text-[15px]" />
-        <StatusPill status={worker.lifecycle} />
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(worker)}
+            aria-label={`Delete ${worker.name}`}
+            title={`Delete ${worker.name}`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#26344c] bg-[#121e34] text-[#8c9eb6] transition-colors hover:border-[#7f3947] hover:bg-[#3a2430] hover:text-[#ffc2c8]"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       <div>

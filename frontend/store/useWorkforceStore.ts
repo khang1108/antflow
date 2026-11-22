@@ -205,6 +205,7 @@ interface WorkforceState extends StoredWorkspace {
     accountableHumanName: string,
     avatarUrl?: string,
   ) => DigitalWorker;
+  removeWorker: (workerId: string) => void;
   teams: WorkforceTeam[];
   createTeam: (input: {
     name: string;
@@ -710,6 +711,43 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
     get().showToast(`Created worker ${worker.name} (${bw.lifecycleState})`);
     return worker;
+  },
+
+  removeWorker: (workerId) => {
+    const target = get().workers.find((w) => w.id === workerId);
+    set((state) => {
+      const workers = state.workers.filter((w) => w.id !== workerId);
+      const next: StoredWorkspace = {
+        organization: state.organization,
+        principal: state.principal,
+        workers,
+        jobDescriptions: state.jobDescriptions.filter((jd) => jd.workerId !== workerId),
+        assignments: state.assignments.filter((a) => a.workerId !== workerId),
+        sessions: state.sessions.filter((s) => s.workerId !== workerId),
+        approvals: state.approvals.filter((a) => a.workerId !== workerId),
+        pullRequests: state.pullRequests.filter((pr) => pr.workerId !== workerId),
+      };
+      persistDataset(next);
+
+      const nextTeams = state.teams.map((team) => ({
+        ...team,
+        workerIds: team.workerIds.filter((id) => id !== workerId),
+      }));
+      persistTeams(nextTeams);
+
+      const selectedWorkerId =
+        state.selectedWorkerId === workerId ? workers[0]?.id : state.selectedWorkerId;
+      const route =
+        state.selectedWorkerId === workerId && state.route === 'profile'
+          ? 'workforce'
+          : state.route;
+
+      return { ...next, teams: nextTeams, selectedWorkerId, route };
+    });
+
+    if (target) {
+      get().showToast(`Deleted worker ${target.name}.`);
+    }
   },
 
   createTeam: (raw) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AdminPage } from '@/features/admin/AdminPage';
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
 import { AssignmentsPage } from '@/features/assignments/AssignmentsPage';
 import { CreateAssignmentModal } from '@/features/assignments/CreateAssignmentModal';
@@ -19,24 +20,48 @@ import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
 
+function checkIsAdminPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.pathname === '/admin' ||
+    window.location.pathname.startsWith('/admin/')
+  );
+}
+
 export function App() {
   const route = useWorkforceStore((s) => s.route);
   const authSession = useWorkforceStore((s) => s.authSession);
   const authInitialized = useWorkforceStore((s) => s.authInitialized);
   const initAuth = useWorkforceStore((s) => s.initAuth);
 
+  const [isAdminRoute, setIsAdminRoute] = useState(checkIsAdminPath);
   const [newWorkerOpen, setNewWorkerOpen] = useState(false);
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newAssignmentOpen, setNewAssignmentOpen] = useState(false);
 
   useEffect(() => {
+    const onPopState = () => setIsAdminRoute(checkIsAdminPath());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     void initAuth();
   }, [initAuth]);
 
   useEffect(() => {
+    if (isAdminRoute) {
+      document.title = authSession ? 'Admin Portal · AntFlow' : 'Admin Sign In · AntFlow';
+      return;
+    }
     document.title = authSession ? `${ROUTE_TITLES[route]} · AntFlow` : 'Sign In · AntFlow';
-  }, [authSession, route]);
+  }, [authSession, isAdminRoute, route]);
+
+  const exitAdminRoute = () => {
+    window.history.pushState(null, '', '/');
+    setIsAdminRoute(false);
+  };
 
   if (!authInitialized) {
     return (
@@ -51,6 +76,8 @@ export function App() {
       <WindowShortcuts />
       {!authSession ? (
         <LoginPage />
+      ) : isAdminRoute ? (
+        <AdminPage onExitAdmin={exitAdminRoute} />
       ) : (
         <AppShell onOpenNewTeam={() => setNewTeamOpen(true)}>
           {route === 'canvas' && <WorkforceCanvasPage />}

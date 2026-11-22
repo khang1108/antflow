@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
+import { integrationsRoutes } from './integrations.routes';
 import { workersRoutes } from './workers.routes';
 
 export interface V1RouterOptions {
@@ -24,5 +25,13 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     prefix: '/workers',
     workerService: services.workers,
     authenticate: guards.authenticate,
+  });
+
+  await app.register(integrationsRoutes, {
+    prefix: '/integrations',
+    githubIntegrationService: services.githubIntegration,
+    llmProviderService: services.llmProvider,
+    authenticate: guards.authenticate,
+    requireRoles: guards.requireRoles,
   });
 };

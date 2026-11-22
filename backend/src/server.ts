@@ -7,6 +7,7 @@ const { app } = buildApp({
   dbPath: env.dbPath,
   sessionTtlMs: env.sessionTtlMs,
   oauth: env.oauth,
+  github: env.security.github,
   logger: true,
 });
 

@@ -33,5 +33,5 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   assignments: 'Assignments',
   approvals: 'Approvals',
   deliverables: 'Deliverables / PRs',
-  settings: 'Settings & Integrations',
+  settings: 'Settings',
 };

@@ -100,6 +100,7 @@ export interface WorkerRepository {
     ctx: RequestContext,
     input: CreateJdVersionInput,
   ): Promise<JobDescriptionVersionRecord>;
+  deleteById(orgId: string, workerId: string): Promise<boolean>;
 }
 
 function mapJdRow(
@@ -373,6 +374,17 @@ export function createWorkerRepository(client: DatabaseClient): WorkerRepository
         createdBy: ctx.actorId,
         createdAt: now,
       };
+    },
+
+    async deleteById(orgId, workerId) {
+      const existing = await this.getById(orgId, workerId);
+      if (!existing) {
+        return false;
+      }
+      await client.db
+        .delete(digitalWorkers)
+        .where(and(eq(digitalWorkers.orgId, orgId), eq(digitalWorkers.id, workerId)));
+      return true;
     },
   };
 }

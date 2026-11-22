@@ -24,7 +24,7 @@ export const createWorkerApiPayloadSchema = z.object({
   summary: z.string().trim().max(500).default(''),
   accentColor: workerAccentColorSchema.default('purple'),
   accountableHumanId: z.string().trim().min(1).max(120).optional(),
-  runtimeBindingRef: z.string().trim().min(1).max(120).nullable().optional(),
+  runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
   initialJd: z.object({
     mission: z.string().trim().min(1).max(1000),
     responsibilities: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
@@ -149,6 +149,10 @@ export function createWorkersApi(http: HttpClient) {
     async createWorker(payload: CreateWorkerApiPayload): Promise<CreateWorkerApiResponse> {
       const validated = createWorkerApiPayloadSchema.parse(payload);
       return http.post<CreateWorkerApiResponse>(API_ENDPOINTS.workers.create, validated);
+    },
+
+    async deleteWorker(workerId: string): Promise<{ deletedWorkerId: string }> {
+      return http.delete<{ deletedWorkerId: string }>(API_ENDPOINTS.workers.delete(workerId));
     },
   };
 }

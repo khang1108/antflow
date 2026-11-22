@@ -7,6 +7,10 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  integrationsApi,
+  type AvailableLlmModelProviderDto,
+} from '@/shared/api/integrationsApi';
+import {
   createWorkerApiPayloadSchema,
   workersApi,
   type CapabilityGrantInputDto,
@@ -84,131 +88,6 @@ const ATLAS_TEMPLATE: CreateWorkerApiPayload = {
   ],
 };
 
-const ANTFLOW_WORKER_TEMPLATES: Array<{
-  id: string;
-  label: string;
-  badge: string;
-  payload: CreateWorkerApiPayload;
-}> = [
-  {
-    id: 'vn-antiscam-auditor',
-    label: 'VN Anti-Scam & Prompt Auditor',
-    badge: 'Read-Only · Fast',
-    payload: {
-      displayName: 'VN Anti-Scam Auditor',
-      roleTitle: 'Anti-Scam & Prompt Injection Specialist',
-      department: 'AntFlow / Anti-Scam',
-      summary:
-        'Hunts OTP phishing redirects, JSBridge origin desync, consent polarity traps, and Indirect Prompt Injection.',
-      accentColor: 'pink',
-      runtimeBindingRef: 'antflow:custom:fast|anti-scam-patterns,owasp-deep',
-      initialJd: {
-        mission:
-          'Detect Vietnamese/English anti-scam and AI Copilot prompt-injection vectors across WebView, OAuth callbacks, and payment assistants.',
-        responsibilities: [
-          'Inspect OAuth/return URL validators for 302 open redirect and protocol-relative bypasses',
-          'Audit AI Copilot prompts and tool bindings for Indirect Prompt Injection',
-          'Emit structured AdvisoryReviewArtifact findings before Human Approval Gate',
-        ],
-        permittedOutcomes: ['Read-only threat hypotheses and AdvisoryReviewArtifact'],
-        capabilities: ['Anti-Scam', 'Prompt Injection', 'OAuth Redirect', 'JSBridge'],
-        escalationPolicy:
-          'Escalate any unguarded redirect or prompt-injection path to the accountable security engineer.',
-        kpis: ['Zero unverified alerts', '100% policy compliance'],
-        policyRefs: ['iam-policy.v1', 'anti-scam-patterns'],
-      },
-      initialGrants: [
-        {
-          effect: 'allow',
-          actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/*',
-          conditions: {},
-        },
-      ],
-    },
-  },
-  {
-    id: 'tt77-compliance-reviewer',
-    label: 'TT-77 Legal & Compliance Reviewer',
-    badge: 'Read-Only · Fast',
-    payload: {
-      displayName: 'TT-77 Compliance Reviewer',
-      roleTitle: 'Circular 77/2025/TT-NHNN Auditor',
-      department: 'AntFlow / Compliance',
-      summary:
-        'Reviews confirmed findings and unified diffs against SBV Circular 77/2025/TT-NHNN before human approval.',
-      accentColor: 'teal',
-      runtimeBindingRef: 'antflow:custom:fast|fintech-superapp-tt77',
-      initialJd: {
-        mission:
-          'Verify that High/Critical vulnerabilities, anti-downgrade controls, and 3-month assessment evidence satisfy Circular 77/2025/TT-NHNN.',
-        responsibilities: [
-          'Cross-check confirmed findings against TT-77/2025/TT-NHNN High/Critical blocking mandates',
-          'Review proposed Git diffs and Dual Oracle evidence prior to release approval',
-          'Produce AdvisoryReviewArtifact summary attached to Draft PR and TT-77 report',
-        ],
-        permittedOutcomes: ['AdvisoryReviewArtifact and TT-77 compliance checklist'],
-        capabilities: ['TT-77/2025/TT-NHNN', 'Fintech Compliance', 'Diff Audit'],
-        escalationPolicy:
-          'Recommend BLOCK_RELEASE_UNTIL_MERGED for any unresolved High/Critical finding.',
-        kpis: ['100% TT-77 traceability'],
-        policyRefs: ['iam-policy.v1', 'TT-77/2025/TT-NHNN'],
-      },
-      initialGrants: [
-        {
-          effect: 'allow',
-          actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/*',
-          conditions: {},
-        },
-      ],
-    },
-  },
-  {
-    id: 'auth-ledger-race-specialist',
-    label: 'Auth & Ledger Race Specialist',
-    badge: 'Sandbox · Strong',
-    payload: {
-      displayName: 'Ledger Race Specialist',
-      roleTitle: 'Auth, BOLA & Concurrency Verifier',
-      department: 'AntFlow / AppSec',
-      summary:
-        'Verifies multi-tenant BOLA, JWT context confusion, and cross-endpoint wallet/settlement race conditions in Docker.',
-      accentColor: 'blue',
-      runtimeBindingRef: 'antflow:custom:strong|owasp-deep,fintech-superapp-tt77',
-      initialJd: {
-        mission:
-          'Prove or disprove multi-tenant BOLA and async ledger race conditions using real full-app Docker PoCs.',
-        responsibilities: [
-          'Query Security Graphify sharedStateContention and attackPaths',
-          'Execute concurrent HTTP PoCs inside --network=none Docker sandbox',
-          'Filter out safe decoys as DISPROVED_FALSE_POSITIVE',
-        ],
-        permittedOutcomes: ['Verified PoC traces in isolated Docker sandbox'],
-        capabilities: ['Race Conditions', 'BOLA/IDOR', 'Double-Entry Ledger', 'Docker PoC'],
-        escalationPolicy:
-          'Hand off confirmed exploitable findings to Patch Engineer; never push code directly.',
-        kpis: ['Zero false positive PRs'],
-        policyRefs: ['iam-policy.v1', 'owasp-deep'],
-      },
-      initialGrants: [
-        {
-          effect: 'allow',
-          actionScope: 'workspace:files:read',
-          resourceScope: 'workspace:/*',
-          conditions: {},
-        },
-        {
-          effect: 'allow',
-          actionScope: 'sandbox:exec:run',
-          resourceScope: 'sandbox:sess*',
-          conditions: {},
-        },
-      ],
-    },
-  },
-];
-
 function splitLines(raw: string): string[] {
   return raw
     .split(/\r?\n/)
@@ -250,6 +129,12 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
   const [runtimeBindingRef, setRuntimeBindingRef] = useState('codex:default');
   const [summary, setSummary] = useState('');
 
+  // Dynamic LLM Provider & Model selection (secret-blind)
+  const [availableProviders, setAvailableProviders] = useState<AvailableLlmModelProviderDto[]>([]);
+  const [selectedProviderConfigId, setSelectedProviderConfigId] = useState('');
+  const [selectedModelId, setSelectedModelId] = useState('');
+  const [providerModels, setProviderModels] = useState<string[]>([]);
+
   // Job Description v1
   const [mission, setMission] = useState('');
   const [responsibilitiesText, setResponsibilitiesText] = useState('');
@@ -280,35 +165,80 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
     setError(null);
     setBackendWarning(null);
 
-    Promise.allSettled([workersApi.getCapabilityCatalog(), workersApi.listPrincipals()]).then(
-      ([catalogRes, principalsRes]) => {
-        if (!active) return;
-        if (catalogRes.status === 'fulfilled') {
-          setCatalog(catalogRes.value);
+    Promise.allSettled([
+      workersApi.getCapabilityCatalog(),
+      workersApi.listPrincipals(),
+      integrationsApi.listAvailableModels(),
+    ]).then(([catalogRes, principalsRes, llmRes]) => {
+      if (!active) return;
+      if (catalogRes.status === 'fulfilled') {
+        setCatalog(catalogRes.value);
+      }
+      if (principalsRes.status === 'fulfilled') {
+        setPrincipals(principalsRes.value.principals);
+        const hasCurrent = principalsRes.value.principals.some(
+          (p) => p.id === currentPrincipal.id,
+        );
+        if (hasCurrent) {
+          setAccountableHumanId(currentPrincipal.id);
+        } else if (principalsRes.value.principals[0]) {
+          setAccountableHumanId(principalsRes.value.principals[0].id);
         }
-        if (principalsRes.status === 'fulfilled') {
-          setPrincipals(principalsRes.value.principals);
-          const hasCurrent = principalsRes.value.principals.some(
-            (p) => p.id === currentPrincipal.id,
-          );
-          if (hasCurrent) {
-            setAccountableHumanId(currentPrincipal.id);
-          } else if (principalsRes.value.principals[0]) {
-            setAccountableHumanId(principalsRes.value.principals[0].id);
-          }
-        }
-        if (catalogRes.status === 'rejected' || principalsRes.status === 'rejected') {
-          setBackendWarning(
-            'Could not load live IAM catalog/principals from backend. Sign in or ensure local API is running before creating.',
-          );
-        }
-      },
-    );
+      }
+      if (llmRes.status === 'fulfilled') {
+        setAvailableProviders(llmRes.value.providers);
+      }
+      if (catalogRes.status === 'rejected' || principalsRes.status === 'rejected') {
+        setBackendWarning(
+          'Could not load live IAM catalog/principals from backend. Sign in or ensure local API is running before creating.',
+        );
+      }
+    });
 
     return () => {
       active = false;
     };
   }, [open, currentPrincipal.id]);
+
+  const buildDynamicRuntimeBinding = (
+    providerConfigId: string,
+    modelId: string,
+    providersList: AvailableLlmModelProviderDto[] = availableProviders,
+  ): string | null => {
+    const cfg = providersList.find((p) => p.id === providerConfigId);
+    const trimmedModel = modelId.trim();
+    if (!cfg && !trimmedModel) {
+      return null;
+    }
+    return JSON.stringify({
+      ...(cfg ? { providerConfigId: cfg.id, provider: cfg.provider } : {}),
+      ...(trimmedModel ? { modelId: trimmedModel } : {}),
+      skillPacks: [],
+    });
+  };
+
+  const handleSelectLlmProvider = (configId: string) => {
+    setSelectedProviderConfigId(configId);
+    if (!configId) {
+      setProviderModels([]);
+      return;
+    }
+    const cfg = availableProviders.find((p) => p.id === configId);
+    if (!cfg) return;
+    const fallbackModel = cfg.defaultModel ?? (cfg.models[0] ?? '');
+    setSelectedModelId(fallbackModel);
+    setProviderModels(cfg.models);
+    const encoded = buildDynamicRuntimeBinding(configId, fallbackModel);
+    if (encoded) setRuntimeBindingRef(encoded);
+  };
+
+  const handleSelectModelId = (nextModel: string) => {
+    setSelectedModelId(nextModel);
+    if (selectedProviderConfigId || nextModel.trim()) {
+      const encoded = buildDynamicRuntimeBinding(selectedProviderConfigId, nextModel);
+      if (encoded) setRuntimeBindingRef(encoded);
+    }
+  };
 
   const toggleCatalogCapability = (
     cap: CapabilityCatalogResponse['capabilities'][number],
@@ -420,6 +350,9 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
     setKpisText('');
     setGrants([]);
     setJsonPreview(null);
+    setSelectedProviderConfigId('');
+    setSelectedModelId('');
+    setProviderModels([]);
     setError(null);
   };
 
@@ -501,7 +434,7 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
             className={cn(
               'rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
               mode === 'form'
-                ? 'bg-[#292542] text-[#f0eaff]'
+                ? 'bg-[#a28cff] text-[#141329]'
                 : 'text-[#8c9eb6] hover:text-white',
             )}
           >
@@ -516,7 +449,7 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
               mode === 'json'
-                ? 'bg-[#292542] text-[#f0eaff]'
+                ? 'bg-[#a28cff] text-[#141329]'
                 : 'text-[#8c9eb6] hover:text-white',
             )}
           >
@@ -541,52 +474,6 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
         <div className="max-h-[64vh] space-y-5 overflow-y-auto pr-1">
           {mode === 'form' ? (
             <>
-              {/* AntFlow 1-Click Custom Worker Templates (U03) */}
-              <section className="space-y-2.5 rounded-xl border border-[#2c436b] bg-[#101e36] p-3.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[11px] font-bold tracking-wide text-[#9cc2ff] uppercase">
-                    AntFlow 1-Click Custom Worker Templates
-                  </h3>
-                  <span className="text-[10px] text-[#7e94b5]">
-                    Pre-fills JD, Skill Packs &amp; IAM Grants
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {ANTFLOW_WORKER_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        const p = tpl.payload;
-                        setDisplayName(p.displayName);
-                        setRoleTitle(p.roleTitle);
-                        setBu('AntFlow');
-                        setFsu(p.department.split('/').pop()?.trim() || 'AppSec');
-                        setSummary(p.summary);
-                        setRuntimeBindingRef(p.runtimeBindingRef ?? 'antflow:custom:fast');
-                        setMission(p.initialJd.mission);
-                        setResponsibilitiesText(p.initialJd.responsibilities.join('\n'));
-                        setOutcomesText(p.initialJd.permittedOutcomes.join('\n'));
-                        setCapabilitiesCsv(p.initialJd.capabilities.join(', '));
-                        setKpisText(p.initialJd.kpis.join('\n'));
-                        setEscalationPolicy(p.initialJd.escalationPolicy);
-                        setPolicyRefsCsv(p.initialJd.policyRefs.join(', '));
-                        setGrants(p.initialGrants);
-                        setJsonText(JSON.stringify(p, null, 2));
-                      }}
-                      className="rounded-lg border border-[#314a75] bg-[#162745] p-2.5 text-left transition hover:border-[#5a8dee] hover:bg-[#1c3359]"
-                    >
-                      <div className="text-xs font-semibold text-[#edf3ff]">
-                        {tpl.label}
-                      </div>
-                      <div className="mt-1 text-[10px] font-medium text-[#8fb4ec]">
-                        {tpl.badge}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-
               {/* Section 1: Identity & Accountability */}
               <section className="space-y-3 rounded-xl border border-[#26344c] bg-[#0e1729]/70 p-4">
                 <h3 className="text-xs font-bold tracking-wide text-[#cfdcf0] uppercase">
@@ -677,10 +564,10 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                   <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
                     Runtime binding (optional)
                     <input
-                      maxLength={120}
+                      maxLength={512}
                       value={runtimeBindingRef}
                       onChange={(e) => setRuntimeBindingRef(e.target.value)}
-                      placeholder="e.g. codex:default"
+                      placeholder="e.g. codex:default or dynamic JSON"
                       className={inputClass}
                     />
                   </label>
@@ -716,6 +603,45 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                     ))}
                   </div>
                 </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
+                    AI Model Provider
+                    <select
+                      value={selectedProviderConfigId}
+                      onChange={(e) => handleSelectLlmProvider(e.target.value)}
+                      className={inputClass}
+                    >
+                      <option value="">Default Platform / Custom Binding</option>
+                      {availableProviders.map((cfg) => (
+                        <option key={cfg.id} value={cfg.id}>
+                          {cfg.displayName} ({cfg.provider}){cfg.isDefault ? ' ★ Default' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
+                    Model ID (select or type custom)
+                    <input
+                      list="create-worker-model-options"
+                      value={selectedModelId}
+                      onChange={(e) => handleSelectModelId(e.target.value)}
+                      placeholder="e.g. gpt-4o, deepseek-chat, claude-sonnet-4-5"
+                      className={cn(inputClass, 'font-mono')}
+                    />
+                    <datalist id="create-worker-model-options">
+                      {Array.from(
+                        new Set(
+                          providerModels.length > 0
+                            ? providerModels
+                            : availableProviders.flatMap((p) => p.models),
+                        ),
+                      ).map((model) => (
+                        <option key={model} value={model} />
+                      ))}
+                    </datalist>
+                  </label>
                 </div>
 
                 <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">

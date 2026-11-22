@@ -243,18 +243,23 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
                   onClick={() => setRoute(item.id)}
                   className={cn(
                     'flex min-h-[38px] w-full items-center gap-3 rounded-[9px] border border-transparent px-3 py-2 text-left text-xs font-medium text-[#9caec8] transition-colors hover:bg-[#17243a] hover:text-white',
-                    active && 'border-[#424269] bg-[#222947] text-[#ede9ff]',
+                    active && 'border-[#a28cff] bg-[#a28cff] font-semibold text-[#141329] hover:bg-[#a28cff] hover:text-[#141329]',
                   )}
                 >
                   <item.icon
                     className={cn(
                       'h-4 w-4 flex-none text-[#92a3bd]',
-                      active && 'text-[#b5a3ff]',
+                      active && 'text-[#141329]',
                     )}
                   />
                   <span className="flex-1 truncate">{item.label}</span>
                   {badge !== null && (
-                    <span className="min-w-[20px] rounded-md bg-[#24324a] px-1.5 py-0.5 text-center text-[10px] text-[#aebbd2]">
+                    <span
+                      className={cn(
+                        'min-w-[20px] rounded-md bg-[#24324a] px-1.5 py-0.5 text-center text-[10px] text-[#aebbd2]',
+                        active && 'bg-[#141329]/15 text-[#141329]',
+                      )}
+                    >
                       {badge}
                     </span>
                   )}

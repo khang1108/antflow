@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseBackendEnv } from './env';
 
@@ -140,5 +143,53 @@ describe('parseBackendEnv security engine config', () => {
 
   it('still rejects missing required ANTFLOW vars', () => {
     expect(() => parseBackendEnv({})).toThrow();
+  });
+
+  it('parses GitHub App config from inline PEM (unescaping \\n) or key file path and rejects partial setup', () => {
+    const inlineEnv = parseBackendEnv({
+      ...BASE_ENV,
+      ANTFLOW_GITHUB_APP_ID: '123456',
+      ANTFLOW_GITHUB_APP_SLUG: 'antflow-security',
+      ANTFLOW_GITHUB_APP_PRIVATE_KEY:
+        '-----BEGIN RSA PRIVATE KEY-----\\nTESTKEYLINE\\n-----END RSA PRIVATE KEY-----',
+    });
+
+    expect(inlineEnv.security.github.app).toEqual({
+      appId: '123456',
+      slug: 'antflow-security',
+      privateKey: '-----BEGIN RSA PRIVATE KEY-----\nTESTKEYLINE\n-----END RSA PRIVATE KEY-----',
+    });
+
+    const dir = mkdtempSync(path.join(tmpdir(), 'antflow-gh-env-'));
+    try {
+      const pemPath = path.join(dir, 'app.pem');
+      writeFileSync(pemPath, '-----BEGIN PRIVATE KEY-----\nPEMDATA\n-----END PRIVATE KEY-----\n', 'utf-8');
+
+      const fileEnv = parseBackendEnv({
+        ...BASE_ENV,
+        ANTFLOW_GITHUB_APP_ID: '123456',
+        ANTFLOW_GITHUB_APP_SLUG: 'antflow-security',
+        ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH: pemPath,
+      });
+      expect(fileEnv.security.github.app?.privateKey).toContain('PEMDATA');
+
+      expect(() =>
+        parseBackendEnv({
+          ...BASE_ENV,
+          ANTFLOW_GITHUB_APP_ID: '123456',
+          ANTFLOW_GITHUB_APP_SLUG: 'antflow-security',
+          ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH: path.join(dir, 'missing.pem'),
+        }),
+      ).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    expect(() =>
+      parseBackendEnv({
+        ...BASE_ENV,
+        ANTFLOW_GITHUB_APP_ID: '123456',
+      }),
+    ).toThrow();
   });
 });

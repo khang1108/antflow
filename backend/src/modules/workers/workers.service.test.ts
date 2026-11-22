@@ -403,6 +403,31 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
       ),
     ).rejects.toThrow(NotFoundError);
 
+    // User B cannot delete User A's worker
+    const crossOrgDelete = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/workers/${createdBody.worker.id}`,
+      headers: { authorization: `Bearer ${userB.accessToken}` },
+    });
+    expect(crossOrgDelete.statusCode).toBe(404);
+
+    // User A can delete their own worker
+    const deleteRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/workers/${createdBody.worker.id}`,
+      headers: { authorization: `Bearer ${userA.accessToken}` },
+    });
+    expect(deleteRes.statusCode).toBe(200);
+    expect(deleteRes.json()).toEqual({ deletedWorkerId: createdBody.worker.id });
+
+    // Deleted worker is no longer retrievable
+    const afterDeleteRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/workers/${createdBody.worker.id}`,
+      headers: { authorization: `Bearer ${userA.accessToken}` },
+    });
+    expect(afterDeleteRes.statusCode).toBe(404);
+
     await app.close();
   });
 });

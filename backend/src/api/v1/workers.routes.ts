@@ -157,4 +157,17 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
     );
     return { grant };
   });
+
+  app.delete('/:workerId', async (request) => {
+    const ctx = request.authContext!;
+    const { workerId } = workerIdParamsSchema.parse(request.params);
+    return workerService.deleteWorker(
+      {
+        orgId: ctx.orgId,
+        actorId: ctx.actorId,
+        correlationId: ctx.correlationId,
+      },
+      workerId,
+    );
+  });
 };

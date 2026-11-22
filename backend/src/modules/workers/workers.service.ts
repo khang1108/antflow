@@ -88,6 +88,10 @@ export interface WorkerService {
     workerId: string,
     grantId: string,
   ): Promise<CapabilityGrantRecord>;
+  deleteWorker(
+    ctx: RequestContext,
+    workerId: string,
+  ): Promise<{ deletedWorkerId: string }>;
 }
 
 export interface WorkerServiceDependencies {
@@ -409,6 +413,31 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
         });
 
         return revoked;
+      });
+    },
+
+    async deleteWorker(ctx, workerId) {
+      const existing = await requireWorkerInOrg(ctx.orgId, workerId);
+
+      return dbClient.withTransaction(async () => {
+        const deleted = await workerRepo.deleteById(ctx.orgId, workerId);
+        if (!deleted) {
+          throw new NotFoundError(`Worker ${workerId} not found in org ${ctx.orgId}`);
+        }
+
+        await auditRepo.append(ctx, {
+          workerId,
+          action: 'worker.deleted',
+          targetType: 'digital_worker',
+          targetId: workerId,
+          outcome: 'success',
+          evidence: {
+            displayName: existing.displayName,
+            lifecycleState: existing.lifecycleState,
+          },
+        });
+
+        return { deletedWorkerId: workerId };
       });
     },
   };

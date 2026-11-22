@@ -21,6 +21,7 @@ export const jobDescriptionInputSchema = z.object({
   kpis: nonEmptyStringList.default([]),
   policyRefs: nonEmptyStringList.default([]),
 });
+export type JobDescriptionInput = z.infer<typeof jobDescriptionInputSchema>;
 
 export const grantEffectSchema = z.enum(['allow', 'require_approval', 'deny']);
 
@@ -42,7 +43,7 @@ export const createWorkerSchema = z.object({
   summary: z.string().trim().max(500).default(''),
   accentColor: workerAccentColorSchema.default('purple'),
   accountableHumanId: z.string().trim().min(1).max(120).optional(),
-  runtimeBindingRef: z.string().trim().min(1).max(120).nullable().optional(),
+  runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
   initialJd: jobDescriptionInputSchema,
   initialGrants: z.array(capabilityGrantInputSchema).max(25).default([]),
 });
@@ -56,7 +57,7 @@ export const updateWorkerProfileSchema = z
     summary: z.string().trim().max(500).optional(),
     accentColor: workerAccentColorSchema.optional(),
     accountableHumanId: z.string().trim().min(1).max(120).optional(),
-    runtimeBindingRef: z.string().trim().min(1).max(120).nullable().optional(),
+    runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
   })
   .refine(
     (val) =>

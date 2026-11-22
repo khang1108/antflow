@@ -1,8 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { ValidationError } from '../errors';
 
 const optionalTrimmedString = z
   .string()
@@ -75,6 +76,10 @@ const backendEnvSchema = z.object({
       .optional(),
   ),
   ANTFLOW_GITHUB_SANDBOX_BASE_BRANCH: optionalTrimmedString,
+  ANTFLOW_GITHUB_APP_ID: optionalTrimmedString,
+  ANTFLOW_GITHUB_APP_SLUG: optionalTrimmedString,
+  ANTFLOW_GITHUB_APP_PRIVATE_KEY: optionalTrimmedString,
+  ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH: optionalTrimmedString,
 }).superRefine((value, ctx) => {
   if (Boolean(value.ANTFLOW_AWS_ACCESS_KEY_ID) !== Boolean(value.ANTFLOW_AWS_SECRET_ACCESS_KEY)) {
     ctx.addIssue({
@@ -83,6 +88,37 @@ const backendEnvSchema = z.object({
       message:
         'ANTFLOW_AWS_ACCESS_KEY_ID and ANTFLOW_AWS_SECRET_ACCESS_KEY must be set together',
     });
+  }
+
+  const hasAnyGithubApp = Boolean(
+    value.ANTFLOW_GITHUB_APP_ID ||
+      value.ANTFLOW_GITHUB_APP_SLUG ||
+      value.ANTFLOW_GITHUB_APP_PRIVATE_KEY ||
+      value.ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH,
+  );
+  if (hasAnyGithubApp) {
+    if (!value.ANTFLOW_GITHUB_APP_ID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ANTFLOW_GITHUB_APP_ID'],
+        message: 'ANTFLOW_GITHUB_APP_ID is required when GitHub App auth is configured',
+      });
+    }
+    if (!value.ANTFLOW_GITHUB_APP_SLUG) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ANTFLOW_GITHUB_APP_SLUG'],
+        message: 'ANTFLOW_GITHUB_APP_SLUG is required when GitHub App auth is configured',
+      });
+    }
+    if (!value.ANTFLOW_GITHUB_APP_PRIVATE_KEY && !value.ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH'],
+        message:
+          'Either ANTFLOW_GITHUB_APP_PRIVATE_KEY or ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH is required when GitHub App auth is configured',
+      });
+    }
   }
 });
 
@@ -114,6 +150,11 @@ export interface SecurityEngineConfig {
     token?: string;
     repo?: string;
     baseBranch: string;
+    app?: {
+      appId: string;
+      slug: string;
+      privateKey: string;
+    };
   };
 }
 
@@ -159,6 +200,39 @@ function expandHomePath(rawPath: string): string {
     return join(homedir(), rawPath.slice(2));
   }
   return rawPath;
+}
+
+function resolveGitHubAppConfig(
+  parsed: z.infer<typeof backendEnvSchema>,
+): SecurityEngineConfig['github']['app'] {
+  const appId = parsed.ANTFLOW_GITHUB_APP_ID;
+  const slug = parsed.ANTFLOW_GITHUB_APP_SLUG;
+  if (!appId || !slug) {
+    return undefined;
+  }
+
+  let privateKey: string;
+  if (parsed.ANTFLOW_GITHUB_APP_PRIVATE_KEY) {
+    privateKey = parsed.ANTFLOW_GITHUB_APP_PRIVATE_KEY.replace(/\\n/g, '\n');
+  } else if (parsed.ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH) {
+    const resolvedPath = expandHomePath(parsed.ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH);
+    if (!existsSync(resolvedPath)) {
+      throw new ValidationError(
+        `ANTFLOW_GITHUB_APP_PRIVATE_KEY_PATH file does not exist: ${resolvedPath}`,
+      );
+    }
+    privateKey = readFileSync(resolvedPath, 'utf-8');
+  } else {
+    return undefined;
+  }
+
+  if (!privateKey.includes('PRIVATE KEY')) {
+    throw new ValidationError(
+      'GitHub App private key must be a valid PEM-encoded private key',
+    );
+  }
+
+  return { appId, slug, privateKey };
 }
 
 const PACKAGE_ROOT_ENV = resolve(
@@ -255,6 +329,7 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
         token: parsed.ANTFLOW_GITHUB_SANDBOX_TOKEN,
         repo: parsed.ANTFLOW_GITHUB_SANDBOX_REPO,
         baseBranch: parsed.ANTFLOW_GITHUB_SANDBOX_BASE_BRANCH ?? 'main',
+        app: resolveGitHubAppConfig(parsed),
       },
     },
   };

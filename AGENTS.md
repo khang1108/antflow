@@ -164,20 +164,18 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 ---
 
 ## 8. Feature Roadmap & Current Status Checkpoint
+*Granular breakdown in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` Backend, `U01`–`U10` UI).*
 
-### Parallel Execution Plan (`docs/plans/2026-11-21-PLAN.md`)
-- **Track A — AI / Backend (`F01`–`F13`):** Env (`F01`), Zod schemas (`F02`), `SecretRedactor` (`F03`), `PathContainment` (`F04`), Native `Security Graphify` (`F05`), Target Registry + `antflow.target.json` + Worktrees (`F06`), `DockerSandboxExecutor` (`F07`), `ModelRegistry` + Skill Packs (`F08`), 7 IAM Tools (`F09`), 3 Complex Targets (`F10`), Core+Custom Worker Compiler & `dagCompiler` (`F11`), `dagExecutor` + 1-Finding-1-Worktree + Phase 1 Dual Oracle (`F12`), Persistence/SSE/GitHub Draft PR (`F13` + Phase 2 Research Oracle backlog).
-- **Track B — Frontend UI/UX (`U01`–`U10`):** Shared API/SSE client (`U01`), New Audit Modal + Register Target (`U02`), Custom Worker 3 Templates + IAM (`U03`), Free-Form Canvas (`U04`), Code Graph & Sessions Telemetry (`U05`), 3D Virtual Office (`U06`), Per-Finding Approvals & Draft PR (`U07`), Deliverables & TT-77 (`U08`), Settings Health (`U09`), Honest States (`U10`).
-
-### Current Status Checkpoint (Update at Feature Completion!)
 - **Last Updated:** `2026-11-21`
 - **Completed:**
-  - `docs/momo_shieldops_spec.md` (`v4.2`) finalized: Registered Product Targets (`antflow.target.json`), Native `Security Graphify` (`code-graph/`, 7th tool `query_code_graph`), 1 Finding = 1 Worktree = 1 Approval = 1 Real Draft PR, Phased Dual Oracle (Phase 1 PoC / Phase 2 Anti-Reward-Hacking).
-  - Granular parallel plan synced in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` & `U01`–`U10`).
-  - Slice 1 foundation packages & IAM baseline committed (`ai@^7.0.179`, `@ai-sdk/*`, `listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
-  - **`F01` done:** `backend/src/core/config/env.ts` (`parseBackendEnv()` + `security` config: `ANTFLOW_{FAST,STRONG}_{PROVIDER,MODEL}` with provider `bedrock` only, `ANTFLOW_AWS_*` bearer-token OR IAM pair, `ANTFLOW_SANDBOX_*`, `ANTFLOW_MAX_CONCURRENT_SANDBOXES` 1–2, `ANTFLOW_GITHUB_SANDBOX_*`), `backend/.env.example`, `env.test.ts` (10 tests). Bedrock SDK package (`@ai-sdk/amazon-bedrock`) is NOT installed yet — add in `F08`.
-- **Environment Constraints Observed:** Local machine has `docker` CLI without a running Docker daemon (`unix:///var/run/docker.sock` absent); `rg`, `git`, `node` (`v26`), `python3`, `sqlite3` are installed.
-- **Next Immediate Action:** Continue **Track A `F02` → `F05`** (`types.ts`, `secretRedactor.ts`, `pathContainment.ts`, `code-graph/` Security Graphify) while teammate works on **Track B `U01`–`U10`**.
+  - Spec `docs/momo_shieldops_spec.md` (`v4.2`), plan `docs/plans/2026-11-21-PLAN.md`, `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
+  - **`F01`:** `backend/src/core/config/env.ts` (`parseBackendEnv()`, Bedrock-only `fast`/`strong`, sandbox/GitHub env, 10 tests).
+  - **`F02`–`F05`:** `backend/src/modules/security-engine/` (`contracts/types.ts`, `guardrails/{secretRedactor,pathContainment}.ts`, `code-graph/` TS Compiler + Python `ast` + Fastify/Express `GUARDED_BY` + `sharedStateContention`).
+  - **`F06`–`F07`:** `targets/targetRegistry.ts` (`antflow.target.json`, SSRF guard blocking `file:` + private IPv4/IPv6, git worktrees); `docker/Dockerfile.sandbox` + `sandbox/dockerSandbox.ts` (hardened `--network=none`, semaphore `<=2`, `.env.sandbox` host-fallback loader; Docker Desktop bind mounts must stay under repo tree, build `antflow-sandbox:latest` with internet).
+  - **`F08`–`F09`:** `@ai-sdk/amazon-bedrock` + `llm/modelRegistry.ts`; `skills/{owasp-deep,fintech-superapp-tt77,anti-scam-patterns}/SKILL.md`; `tools/tools.ts` (7 IAM tools, `SecretRedactor` scrubbing, pre-existing test diff guard).
+  - **`F10`–`F12`:** `backend/fixtures/targets/finledger-pay/` (1/3 vertical slice: V1–V3 + D1–D2, 18 tests); `workforce/{workerProfiles,dagCompiler,dagExecutor}.ts` (4 Core + 3 Custom templates, 5 DAG guardrails + bypass check, Core Blueprint pipeline, `UNSUPPORTED_RUNTIME`, Phase 1 Dual Oracle + `existingTestsUnmodified` check, `SHA256("github_draft_pr:...")`, `auditScope`/`onEvent`/`signal` hooks; 155/155 backend tests passing).
+- **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT pending in `backend/.env`.
+- **Next Immediate Action:** Run live Bedrock/Docker test with real `.env` secrets, then implement `F13` (persistence, SSE routes, GitHub Draft PR, Phase 2 Oracle) and rebase/merge `feat/ui-shieldops` (`U01`–`U10`).
 
 ---
 
