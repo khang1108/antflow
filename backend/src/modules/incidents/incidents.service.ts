@@ -806,6 +806,35 @@ export function createIncidentService(
           });
         }
 
+        if (partial.winningExploit) {
+          const winning = partial.winningExploit;
+          const prior = nextDetail.winningExploits ?? [];
+          if (
+            prior.some(
+              (p) => p.findingId === winning.findingId && p.exploit.id === winning.exploit.id,
+            )
+          ) {
+            throw new ConflictError(
+              `Winning exploit ${winning.exploit.id} for finding ${winning.findingId} is already recorded`,
+            );
+          }
+          nextDetail.winningExploits = [...prior, winning];
+          persistedTypes.push("winning_exploit");
+          await incidentsRepo.createWorkArtifact(ctx, {
+            assignmentId: existing.assignmentId,
+            sessionId: existing.sessionId,
+            artifactType: "winning_exploit",
+            uriOrPath: `incident://${incidentId}/winning_exploits/${winning.findingId}/${winning.exploit.id}`,
+            checksum: sha256Json(winning),
+            provenance: {
+              incidentId,
+              artifactType: "winning_exploit",
+              data: winning,
+            },
+            nowIso,
+          });
+        }
+
         if (partial.tt77SeverityRef !== undefined) {
           nextDetail.tt77SeverityRef = partial.tt77SeverityRef;
         }

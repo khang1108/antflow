@@ -14,6 +14,7 @@ import {
   reachablePathSchema,
   remediationPlanSchema,
   vulnClassSchema,
+  winningExploitSchema,
 } from '../security-engine/contracts/incident';
 import { securityEventTypeSchema } from '../security-engine/contracts/types';
 
@@ -91,6 +92,7 @@ export const patchIncidentDetailInputSchema = z.object({
   exposure: exposureReportSchema.optional(),
   reachability: z.array(reachablePathSchema).optional(),
   oracle: frozenImpactOracleSchema.optional(),
+  winningExploit: winningExploitSchema.optional(),
   tt77SeverityRef: z.string().trim().min(1).max(120).optional(),
   huntSummary: z
     .object({

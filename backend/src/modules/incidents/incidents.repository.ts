@@ -19,6 +19,7 @@ import type {
   FinalVerification,
   FindingStatus,
   FrozenImpactOracle,
+  WinningExploit,
   IncidentSource,
   IncidentStatus,
   PublishMode,
@@ -33,6 +34,7 @@ export interface IncidentDetailMetadata {
   exposure?: ExposureReport | null;
   reachability?: ReachablePath[];
   oracles?: FrozenImpactOracle[];
+  winningExploits?: WinningExploit[];
   tt77SeverityRef?: string | null;
   huntSummary?: {
     status: 'not_run' | 'clean' | 'hits_found';

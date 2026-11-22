@@ -158,6 +158,15 @@ export const variantScenarioSchema = z.object({
 });
 export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 
+/** A scenario that demonstrably flipped the frozen impact check; replayed against Blue's patches. */
+export const winningExploitSchema = z.object({
+  findingId: z.string().trim().min(1),
+  /** 0 = Red's first exploit; 1-3 = a winning variant from that Red/Blue round. */
+  round: z.number().int().min(0).max(3),
+  exploit: variantScenarioSchema,
+});
+export type WinningExploit = z.infer<typeof winningExploitSchema>;
+
 export const advisoryDigestSchema = z.object({
   advisoryId: z.string().trim().min(1).max(120),
   aliases: z.array(z.string().trim().min(1).max(120)),
