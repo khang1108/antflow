@@ -2,7 +2,6 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   FileJson,
   Plus,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -84,6 +83,131 @@ const ATLAS_TEMPLATE: CreateWorkerApiPayload = {
     },
   ],
 };
+
+const ANTFLOW_WORKER_TEMPLATES: Array<{
+  id: string;
+  label: string;
+  badge: string;
+  payload: CreateWorkerApiPayload;
+}> = [
+  {
+    id: 'vn-antiscam-auditor',
+    label: 'VN Anti-Scam & Prompt Auditor',
+    badge: 'Read-Only · Fast',
+    payload: {
+      displayName: 'VN Anti-Scam Auditor',
+      roleTitle: 'Anti-Scam & Prompt Injection Specialist',
+      department: 'AntFlow / Anti-Scam',
+      summary:
+        'Hunts OTP phishing redirects, JSBridge origin desync, consent polarity traps, and Indirect Prompt Injection.',
+      accentColor: 'pink',
+      runtimeBindingRef: 'antflow:custom:fast|anti-scam-patterns,owasp-deep',
+      initialJd: {
+        mission:
+          'Detect Vietnamese/English anti-scam and AI Copilot prompt-injection vectors across WebView, OAuth callbacks, and payment assistants.',
+        responsibilities: [
+          'Inspect OAuth/return URL validators for 302 open redirect and protocol-relative bypasses',
+          'Audit AI Copilot prompts and tool bindings for Indirect Prompt Injection',
+          'Emit structured AdvisoryReviewArtifact findings before Human Approval Gate',
+        ],
+        permittedOutcomes: ['Read-only threat hypotheses and AdvisoryReviewArtifact'],
+        capabilities: ['Anti-Scam', 'Prompt Injection', 'OAuth Redirect', 'JSBridge'],
+        escalationPolicy:
+          'Escalate any unguarded redirect or prompt-injection path to the accountable security engineer.',
+        kpis: ['Zero unverified alerts', '100% policy compliance'],
+        policyRefs: ['iam-policy.v1', 'anti-scam-patterns'],
+      },
+      initialGrants: [
+        {
+          effect: 'allow',
+          actionScope: 'workspace:files:read',
+          resourceScope: 'workspace:/*',
+          conditions: {},
+        },
+      ],
+    },
+  },
+  {
+    id: 'tt77-compliance-reviewer',
+    label: 'TT-77 Legal & Compliance Reviewer',
+    badge: 'Read-Only · Fast',
+    payload: {
+      displayName: 'TT-77 Compliance Reviewer',
+      roleTitle: 'Circular 77/2025/TT-NHNN Auditor',
+      department: 'AntFlow / Compliance',
+      summary:
+        'Reviews confirmed findings and unified diffs against SBV Circular 77/2025/TT-NHNN before human approval.',
+      accentColor: 'teal',
+      runtimeBindingRef: 'antflow:custom:fast|fintech-superapp-tt77',
+      initialJd: {
+        mission:
+          'Verify that High/Critical vulnerabilities, anti-downgrade controls, and 3-month assessment evidence satisfy Circular 77/2025/TT-NHNN.',
+        responsibilities: [
+          'Cross-check confirmed findings against TT-77/2025/TT-NHNN High/Critical blocking mandates',
+          'Review proposed Git diffs and Dual Oracle evidence prior to release approval',
+          'Produce AdvisoryReviewArtifact summary attached to Draft PR and TT-77 report',
+        ],
+        permittedOutcomes: ['AdvisoryReviewArtifact and TT-77 compliance checklist'],
+        capabilities: ['TT-77/2025/TT-NHNN', 'Fintech Compliance', 'Diff Audit'],
+        escalationPolicy:
+          'Recommend BLOCK_RELEASE_UNTIL_MERGED for any unresolved High/Critical finding.',
+        kpis: ['100% TT-77 traceability'],
+        policyRefs: ['iam-policy.v1', 'TT-77/2025/TT-NHNN'],
+      },
+      initialGrants: [
+        {
+          effect: 'allow',
+          actionScope: 'workspace:files:read',
+          resourceScope: 'workspace:/*',
+          conditions: {},
+        },
+      ],
+    },
+  },
+  {
+    id: 'auth-ledger-race-specialist',
+    label: 'Auth & Ledger Race Specialist',
+    badge: 'Sandbox · Strong',
+    payload: {
+      displayName: 'Ledger Race Specialist',
+      roleTitle: 'Auth, BOLA & Concurrency Verifier',
+      department: 'AntFlow / AppSec',
+      summary:
+        'Verifies multi-tenant BOLA, JWT context confusion, and cross-endpoint wallet/settlement race conditions in Docker.',
+      accentColor: 'blue',
+      runtimeBindingRef: 'antflow:custom:strong|owasp-deep,fintech-superapp-tt77',
+      initialJd: {
+        mission:
+          'Prove or disprove multi-tenant BOLA and async ledger race conditions using real full-app Docker PoCs.',
+        responsibilities: [
+          'Query Security Graphify sharedStateContention and attackPaths',
+          'Execute concurrent HTTP PoCs inside --network=none Docker sandbox',
+          'Filter out safe decoys as DISPROVED_FALSE_POSITIVE',
+        ],
+        permittedOutcomes: ['Verified PoC traces in isolated Docker sandbox'],
+        capabilities: ['Race Conditions', 'BOLA/IDOR', 'Double-Entry Ledger', 'Docker PoC'],
+        escalationPolicy:
+          'Hand off confirmed exploitable findings to Patch Engineer; never push code directly.',
+        kpis: ['Zero false positive PRs'],
+        policyRefs: ['iam-policy.v1', 'owasp-deep'],
+      },
+      initialGrants: [
+        {
+          effect: 'allow',
+          actionScope: 'workspace:files:read',
+          resourceScope: 'workspace:/*',
+          conditions: {},
+        },
+        {
+          effect: 'allow',
+          actionScope: 'sandbox:exec:run',
+          resourceScope: 'sandbox:sess*',
+          conditions: {},
+        },
+      ],
+    },
+  },
+];
 
 function splitLines(raw: string): string[] {
   return raw
@@ -417,6 +541,52 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
         <div className="max-h-[64vh] space-y-5 overflow-y-auto pr-1">
           {mode === 'form' ? (
             <>
+              {/* AntFlow 1-Click Custom Worker Templates (U03) */}
+              <section className="space-y-2.5 rounded-xl border border-[#2c436b] bg-[#101e36] p-3.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-bold tracking-wide text-[#9cc2ff] uppercase">
+                    AntFlow 1-Click Custom Worker Templates
+                  </h3>
+                  <span className="text-[10px] text-[#7e94b5]">
+                    Pre-fills JD, Skill Packs &amp; IAM Grants
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {ANTFLOW_WORKER_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        const p = tpl.payload;
+                        setDisplayName(p.displayName);
+                        setRoleTitle(p.roleTitle);
+                        setBu('AntFlow');
+                        setFsu(p.department.split('/').pop()?.trim() || 'AppSec');
+                        setSummary(p.summary);
+                        setRuntimeBindingRef(p.runtimeBindingRef ?? 'antflow:custom:fast');
+                        setMission(p.initialJd.mission);
+                        setResponsibilitiesText(p.initialJd.responsibilities.join('\n'));
+                        setOutcomesText(p.initialJd.permittedOutcomes.join('\n'));
+                        setCapabilitiesCsv(p.initialJd.capabilities.join(', '));
+                        setKpisText(p.initialJd.kpis.join('\n'));
+                        setEscalationPolicy(p.initialJd.escalationPolicy);
+                        setPolicyRefsCsv(p.initialJd.policyRefs.join(', '));
+                        setGrants(p.initialGrants);
+                        setJsonText(JSON.stringify(p, null, 2));
+                      }}
+                      className="rounded-lg border border-[#314a75] bg-[#162745] p-2.5 text-left transition hover:border-[#5a8dee] hover:bg-[#1c3359]"
+                    >
+                      <div className="text-xs font-semibold text-[#edf3ff]">
+                        {tpl.label}
+                      </div>
+                      <div className="mt-1 text-[10px] font-medium text-[#8fb4ec]">
+                        {tpl.badge}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
               {/* Section 1: Identity & Accountability */}
               <section className="space-y-3 rounded-xl border border-[#26344c] bg-[#0e1729]/70 p-4">
                 <h3 className="text-xs font-bold tracking-wide text-[#cfdcf0] uppercase">
@@ -654,6 +824,54 @@ export function CreateWorkerModal({ open, onClose }: CreateWorkerModalProps) {
                   <h3 className="text-xs font-bold tracking-wide text-[#cfdcf0] uppercase">
                     3. IAM Capability Grants ({grants.length} selected)
                   </h3>
+                </div>
+
+                {/* AntFlow 7-Tool Policy Guardrails (locked hard_deny & approval_ceiling) */}
+                <div className="space-y-2 rounded-lg border border-[#243652] bg-[#0b1322] p-3 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#c5d6ee]">
+                      AntFlow 7-Tool ACI &amp; Platform Guardrails
+                    </span>
+                    <span className="text-[10px] text-[#7f91ad]">
+                      Enforced by backend IAM (cannot be bypassed by UI)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-[#9eb2cc]">
+                    {[
+                      'query_code_graph',
+                      'list_repo_tree',
+                      'search_code',
+                      'read_file_slice',
+                      'run_in_sandbox',
+                      'apply_worktree_patch',
+                      'submit_approval_gate',
+                    ].map((toolName) => (
+                      <span
+                        key={toolName}
+                        className="rounded border border-[#253653] bg-[#101a2e] px-1.5 py-0.5"
+                      >
+                        {toolName}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 pt-1 sm:grid-cols-2">
+                    <div className="flex items-center justify-between rounded border border-[#5f3947] bg-[#2a1a24]/60 px-2.5 py-1.5 text-[10px]">
+                      <span className="font-mono text-[#ffc2c8]">
+                        infra:prod:mutate · secrets:raw:read · sandbox:network:egress
+                      </span>
+                      <span className="ml-2 shrink-0 rounded bg-[#5f3947] px-1.5 py-0.5 font-semibold text-[#ffe2e5]">
+                        hard_deny (locked)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded border border-[#614a1e] bg-[#3b2d12]/50 px-2.5 py-1.5 text-[10px]">
+                      <span className="font-mono text-[#fde68a]">
+                        scm:branch:push · scm:pr:create · governance:patch:apply
+                      </span>
+                      <span className="ml-2 shrink-0 rounded bg-[#614a1e] px-1.5 py-0.5 font-semibold text-[#fef3c7]">
+                        approval_ceiling (locked)
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 {Object.keys(groupedCapabilities).length > 0 ? (
