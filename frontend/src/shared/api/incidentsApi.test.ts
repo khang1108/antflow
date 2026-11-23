@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { httpClient } from '../bridge/authClient';
+import { httpClient } from '../auth/authClient';
 import { trustReportSchema } from '@contracts/index';
 import { incidentsApi } from './incidentsApi';
 

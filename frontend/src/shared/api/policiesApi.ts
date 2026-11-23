@@ -5,7 +5,7 @@ import {
   type Notification,
   type RemediationPolicy,
 } from '@contracts/index';
-import { httpClient } from '@/shared/bridge/authClient';
+import { httpClient } from '@/shared/auth/authClient';
 
 export const securityApprovalSchema = z.object({
   id: z.string(),

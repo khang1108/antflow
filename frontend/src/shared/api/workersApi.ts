@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
-import { httpClient } from '@/shared/bridge/authClient';
+import { httpClient } from '@/shared/auth/authClient';
 import type { HttpClient } from './httpClient';
 
 export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;

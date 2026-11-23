@@ -13,13 +13,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: [
-      'app/**/*.{ts,tsx}',
-      'features/**/*.{ts,tsx}',
-      'shared/**/*.{ts,tsx}',
-      'store/**/*.ts',
-      'main.tsx',
-    ],
+    files: ['src/**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': reactHooks,
       'react-refresh': reactRefresh,

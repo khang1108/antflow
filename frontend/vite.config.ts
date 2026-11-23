@@ -23,9 +23,9 @@ export default defineConfig(({ mode }) => {
     root: __dirname,
     resolve: {
       alias: {
-        '@': __dirname,
-        '@domain': resolve(__dirname, 'packages/domain'),
-        '@contracts': resolve(__dirname, 'packages/contracts'),
+        '@': resolve(__dirname, 'src'),
+        '@domain': resolve(__dirname, 'src/domain'),
+        '@contracts': resolve(__dirname, 'src/contracts'),
       },
     },
     plugins: [react(), tailwindcss()],

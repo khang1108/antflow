@@ -3,7 +3,7 @@ import { Lock, LogIn, UserPlus } from 'lucide-react';
 import type { OAuthProviderId, OAuthProviderStatus } from '@contracts/index';
 import fptLogoUrl from '../../assets/fpt-logo.svg';
 import logoUrl from '../../assets/Logo.png';
-import { authClient } from '@/shared/bridge/authClient';
+import { authClient } from '@/shared/auth/authClient';
 import { cn } from '@/shared/lib/cn';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AntMascot3D } from './AntMascot3D';
@@ -157,7 +157,7 @@ export function LoginPage() {
                 {mode === 'signup' ? 'Create AntFlow Workspace' : 'Sign In to AntFlow'}
               </h2>
               <p className="text-xs text-white/50">
-                Desktop Workspace Authentication
+                Workspace Authentication
               </p>
             </div>
           </div>

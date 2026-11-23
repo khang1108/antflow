@@ -12,7 +12,7 @@ import {
   type SignInInput,
   type SignUpInput,
 } from '@contracts/index';
-import { authClient } from '@/shared/bridge/authClient';
+import { authClient } from '@/shared/auth/authClient';
 import { workersApi } from '@/shared/api/workersApi';
 import type {
   AdvisoryReviewDto,
@@ -242,7 +242,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
   initAuth: async () => {
     try {
-      if (typeof window !== 'undefined' && !window.desktopBridge?.auth) {
+      if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         const ticket = params.get('oauth_ticket');
         if (ticket) {
@@ -315,19 +315,10 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   },
 
   signInWithOAuth: async (provider) => {
-    const session = await authClient.signInWithOAuth(provider);
-    if (session) {
-      set({
-        authSession: session,
-        hasAccounts: true,
-        authInitialized: true,
-        organization: session.organization,
-        principal: session.principal,
-        route: 'office',
-      });
-      get().showToast(`Signed in as ${session.principal.displayName}`);
-    }
+    // Redirects to the provider; the session is completed by initAuth via ?oauth_ticket.
+    await authClient.signInWithOAuth(provider);
   },
+
 
   signOut: async () => {
     await authClient.signOut();

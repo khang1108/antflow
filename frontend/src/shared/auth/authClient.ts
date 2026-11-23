@@ -46,17 +46,10 @@ const authApi = createAuthApi(httpClient);
 
 export const authClient = {
   async getProviders(): Promise<AuthProvidersResponse> {
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.getProviders();
-    }
     return authApi.getProviders();
   },
 
   async getSession(): Promise<AuthStateResponse> {
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.getSession();
-    }
-
     const status = await authApi.getStatus();
     const token = getStoredBrowserToken();
     if (!token) {
@@ -77,10 +70,6 @@ export const authClient = {
 
   async signUp(rawInput: SignUpInput): Promise<AuthSession> {
     const input = signUpInputSchema.parse(rawInput);
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.signUp(input);
-    }
-
     const result = await authApi.signUp(input);
     setStoredBrowserToken(result.token);
     return result.session;
@@ -88,23 +77,14 @@ export const authClient = {
 
   async signIn(rawInput: SignInInput): Promise<AuthSession> {
     const input = signInInputSchema.parse(rawInput);
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.signIn(input);
-    }
-
     const result = await authApi.signIn(input);
     setStoredBrowserToken(result.token);
     return result.session;
   },
 
-  async signInWithOAuth(provider: OAuthProviderId): Promise<AuthSession | null> {
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.signInWithOAuth(provider);
-    }
-
+  async signInWithOAuth(provider: OAuthProviderId): Promise<void> {
     const authorizeUrl = await authApi.startWebOAuth(provider);
     window.location.assign(authorizeUrl);
-    return null;
   },
 
   async completeWebOAuth(ticket: string): Promise<AuthSession> {
@@ -114,10 +94,6 @@ export const authClient = {
   },
 
   async signOut(): Promise<void> {
-    if (window.desktopBridge?.auth) {
-      return window.desktopBridge.auth.signOut();
-    }
-
     const token = getStoredBrowserToken();
     try {
       if (token) {

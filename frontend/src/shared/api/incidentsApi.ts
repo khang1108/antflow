@@ -17,7 +17,7 @@ import {
   type TrustReport,
 } from '@contracts/index';
 import { apiConfig } from '@/shared/config/apiConfig';
-import { getStoredBrowserToken, httpClient } from '@/shared/bridge/authClient';
+import { getStoredBrowserToken, httpClient } from '@/shared/auth/authClient';
 import { securitySseEventTypeSchema } from './securityApi';
 
 const rawIncidentRecordSchema = z

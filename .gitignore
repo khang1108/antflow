@@ -6,7 +6,6 @@ dist/
 build/
 out/
 frontend/dist/
-frontend/electron/dist/
 backend/dist/
 *.tsbuildinfo
 

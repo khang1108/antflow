@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  approvalDecisionInputSchema,
-  runtimeDiagnosticsSchema,
-} from './index';
+import { approvalDecisionInputSchema } from './index';
 
 describe('Contract Zod schemas', () => {
   it('validates approval decisions and rejects the consumed state', () => {
@@ -21,15 +18,4 @@ describe('Contract Zod schemas', () => {
     ).toBe(false);
   });
 
-  it('validates runtimeDiagnosticsSchema', () => {
-    const parsed = runtimeDiagnosticsSchema.parse({
-      mode: 'electron',
-      platform: 'linux',
-      appVersion: '0.2.0',
-      persistenceMode: 'demo_local_storage',
-      codexStatus: 'not_connected',
-      githubStatus: 'not_connected',
-    });
-    expect(parsed.codexStatus).toBe('not_connected');
-  });
 });

@@ -2,7 +2,7 @@
 
 **Enterprise Command Center for Digital Workers** — inspired by the coordination of a hardworking ant colony.
 
-AntFlow is an open-source, IDE-free desktop command center for managing **Digital Workers** as accountable organizational entities—with versioned Job Descriptions, human ownership, scoped capability grants, traceable work sessions, human-in-the-loop approvals, and evidence-backed deliverables.
+AntFlow is an open-source, IDE-free web command center for managing **Digital Workers** as accountable organizational entities—with versioned Job Descriptions, human ownership, scoped capability grants, traceable work sessions, human-in-the-loop approvals, and evidence-backed deliverables.
 
 ![Image AntFlow](assets/background.jpg)
 
@@ -38,7 +38,7 @@ Worker → Job Description → Assignment → Session → Runtime Events → App
 
 ## Tech Stack
 
-* **Desktop & Build:** Electron, `electron-vite`, Vite
+* **Build:** Vite (static web bundle)
 * **Frontend:** React 19, TypeScript (`strict: true`), Tailwind CSS v4, Lucide Icons
 * **State & Validation:** Zustand, Zod
 * **Quality & Testing:** ESLint, Vitest, `tsc --noEmit`
@@ -51,7 +51,7 @@ Worker → Job Description → Assignment → Session → Runtime Events → App
 .
 ├── configs/       # Shared ESLint and Vitest configurations
 ├── docs/          # Architecture decision records and design documentation
-├── frontend/      # Electron shell, React/TS UI, and shared domain/contract packages
+├── frontend/      # React/TS web app (Vite); source in frontend/src/
 ├── AGENTS.md      # Engineering guidelines and security invariants
 ├── LICENSE        # GNU AGPL v3.0 (AGPL-3.0-only)
 ├── NOTICE         # Copyright, dual-licensing & trademark notice
@@ -79,31 +79,22 @@ npm install
 
 # Start browser preview (http://127.0.0.1:4173)
 npm run dev
-
-# Start Electron desktop app (Linux-first)
-npm run desktop
 ```
-
-> **Note:** Modern `npm` versions may block `electron`'s `postinstall` script by default. If `npm run desktop` reports a missing Electron binary, run:
-> ```bash
-> node node_modules/electron/install.js
-> ```
 
 ### Verification & Builds
 
 ```bash
 cd frontend
 npm run check      # Typecheck + ESLint + Vitest
-npm run build      # Build Electron bundles (frontend/electron/dist/)
-npm run build:web  # Build static web preview (frontend/dist/)
+npm run build      # Build static web bundle (frontend/dist/)
+npm run preview    # Serve the built bundle locally
 ```
 
 ---
 
 ## Security & Architecture
 
-* Electron renderer runs with `contextIsolation: true`, `sandbox: true`, and `nodeIntegration: false`.
-* Cross-process communication uses a narrow `desktopBridge` preload API validated with Zod schemas.
+* The web app is a thin client: every authorization decision is made by the backend, and the browser only holds an opaque Bearer token.
 * See [`AGENTS.md`](./AGENTS.md) for the full threat model and approval matrix.
 
 ---

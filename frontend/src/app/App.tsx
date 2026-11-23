@@ -11,7 +11,6 @@ import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { WorkerProfilePage } from '@/features/worker-profile/WorkerProfilePage';
 import { WorkforcePage } from '@/features/workforce/WorkforcePage';
-import { WindowShortcuts } from '@/features/shortcuts/WindowShortcuts';
 import { ShortcutProvider } from '@/shared/shortcuts';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AppShell } from './AppShell';
@@ -66,7 +65,6 @@ export function App() {
 
   return (
     <ShortcutProvider>
-      <WindowShortcuts />
       {!authSession ? (
         <LoginPage />
       ) : isAdminRoute ? (

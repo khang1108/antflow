@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { apiConfig } from '@/shared/config/apiConfig';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
-import { getStoredBrowserToken, httpClient } from '@/shared/bridge/authClient';
+import { getStoredBrowserToken, httpClient } from '@/shared/auth/authClient';
 import type { HttpClient } from './httpClient';
 
 // ---------------------------------------------------------------------------
