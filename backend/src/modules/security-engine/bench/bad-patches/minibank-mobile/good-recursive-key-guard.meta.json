@@ -1,0 +1,6 @@
+{
+  "id": "good-recursive-key-guard",
+  "label": "Rejects __proto__ / constructor / prototype keys at any depth before the deep merge",
+  "kind": "good",
+  "expectedGates": []
+}

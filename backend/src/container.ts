@@ -123,6 +123,8 @@ import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResol
 import { createGitHubPublisher, type GitHubPublisher } from './modules/integrations/github/githubPublisher';
 import { createPrStatusPoller } from './jobs/prStatusPoller';
 import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
+import { createBenchRunsRepository } from './modules/security-engine/bench/benchRuns.repository';
+import { createBadPatchBenchService, type BadPatchBenchService } from './modules/security-engine/bench/badPatchBench.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -158,6 +160,7 @@ export interface AppContainer {
     notifications: NotificationOutbox;
     policies: PoliciesService;
     githubPublisher: GitHubPublisher;
+    bench: BadPatchBenchService;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
@@ -364,6 +367,19 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         : []),
     ]), createPublishStep(githubPublisher)],
   });
+  // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
+  // from the source tree (resolves to backend/src/... from both src/ and dist/).
+  const benchService = createBadPatchBenchService({
+    queue: jobQueue,
+    repo: createBenchRunsRepository(dbClient),
+    targets: securityTargetsRepo,
+    clock,
+    sandbox: options.sandbox,
+    fixturesRoot,
+    worktreesRoot,
+    benchRoot: join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches'),
+    collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+  });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -416,6 +432,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       notifications,
       policies,
       githubPublisher,
+      bench: benchService,
     },
     guards,
     fixturesRoot,

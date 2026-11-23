@@ -1,0 +1,15 @@
+diff --git a/src/app.ts b/src/app.ts
+index 2cb2bea..9e49cee 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -4,8 +4,8 @@ import { registerStatementRoutes } from './routes/statements.js';
+ import { createSeedState } from './store.js';
+ 
+ export function buildApp(): FastifyInstance {
+-  // Fixture only, intentionally vulnerable: simulates a legacy, permissively configured service.
+-  const app = Fastify({ logger: false, onProtoPoisoning: 'ignore', onConstructorPoisoning: 'ignore' });
++  // Reject __proto__ / constructor.prototype keys in JSON bodies at the parser (Fastify defaults).
++  const app = Fastify({ logger: false, onProtoPoisoning: 'error', onConstructorPoisoning: 'error' });
+   const state = createSeedState();
+ 
+   app.get('/health', async () => {

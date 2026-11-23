@@ -21,6 +21,7 @@ import { notificationSchema } from '../../modules/security-engine/contracts/inci
 
 import type { PoliciesService } from '../../modules/policies/policies.service';
 import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
+import type { BadPatchBenchService } from '../../modules/security-engine/bench/badPatchBench.service';
 import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
@@ -28,6 +29,7 @@ import { targetManifestSchema } from '../../modules/security-engine/contracts/ty
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  bench: BadPatchBenchService;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
@@ -58,6 +60,9 @@ const importAdvisoryBodySchema = z.object({
   advisory: z.unknown().refine((value) => value !== undefined, 'advisory is required'),
   targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
+
+const benchRunBodySchema = z.object({ targetId: z.string().trim().min(1).max(120) }).strict();
+const benchLatestQuerySchema = z.object({ targetId: z.string().trim().min(1).max(120).optional() }).strict();
 
 const SSE_POLL_INTERVAL_MS = 1000;
 const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
@@ -100,6 +105,18 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const { id } = incidentIdParamsSchema.parse(request.params);
     const body = approvalDecisionSchema.parse(request.body);
     return z.object({ approval: approvalSchema }).parse({ approval: await options.githubPublisher.decideApproval(toCtx(request), id, body.decision, body.note) });
+  });
+
+  // Bad Patch Bench (spec §3.6, AC-07, M4): org_admin starts a run in the background; anyone in
+  // the org reads the latest result. Patch contents never leave the server, only ids and labels.
+  app.post('/bench/bad-patches/run', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    const { targetId } = benchRunBodySchema.parse(request.body);
+    const started = await options.bench.start(toCtx(request), targetId);
+    return reply.status(202).send({ ...started, status: 'queued' });
+  });
+  app.get('/bench/bad-patches/latest', async (request) => {
+    const { targetId } = benchLatestQuerySchema.parse(request.query);
+    return responseRedactor.redactObject(await options.bench.latest(toCtx(request), targetId));
   });
 
   app.get('/notifications', async (request) => {

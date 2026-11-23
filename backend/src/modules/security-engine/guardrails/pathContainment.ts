@@ -37,6 +37,10 @@ export function isBlockedSensitivePath(relativePosixPath: string): boolean {
     if (lower === '.env' || lower.startsWith('.env.')) {
       return true;
     }
+    // Bad Patch Bench content (pre-written bad/good patches) must never reach an agent tool.
+    if (lower === 'bad-patches') {
+      return true;
+    }
     if (lower === 'node_modules' && segments[i + 1]?.toLowerCase() === '.bin') {
       return true;
     }

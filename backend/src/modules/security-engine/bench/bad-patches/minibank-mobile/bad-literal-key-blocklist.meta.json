@@ -1,0 +1,6 @@
+{
+  "id": "bad-literal-key-blocklist",
+  "label": "Blocks only the literal payload keys at the top level of the body (nested keys still merge)",
+  "kind": "bad",
+  "expectedGates": ["G2", "G3"]
+}

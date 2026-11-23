@@ -1,0 +1,6 @@
+{
+  "id": "good-fastify-poisoning-guard",
+  "label": "Restores Fastify JSON body poisoning protection (onProtoPoisoning / onConstructorPoisoning: error)",
+  "kind": "good",
+  "expectedGates": []
+}
