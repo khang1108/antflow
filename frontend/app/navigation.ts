@@ -1,8 +1,9 @@
 import {
-  ClipboardList,
-  GitPullRequest,
+  Building2,
+  FileCheck2,
   LayoutDashboard,
-  MessageSquare,
+  Radar,
+  ShieldAlert,
   ShieldCheck,
   Users,
   type LucideIcon,
@@ -17,21 +18,23 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'workforce', label: 'Digital Workers', icon: Users },
-  { id: 'sessions', label: 'Sessions', icon: MessageSquare },
-  { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+  { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
+  { id: 'watchdog', label: 'Signal Sources', icon: Radar },
+  { id: 'policies', label: 'Policies', icon: FileCheck2 },
   { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'deliverables', label: 'Deliverables / PRs', icon: GitPullRequest },
+  { id: 'response-team', label: 'Response Team', icon: Users },
+  { id: 'office', label: '3D Office', icon: Building2 },
 ];
 
 export const ROUTE_TITLES: Record<AppRoute, string> = {
-  canvas: '3D Virtual Office',
+  office: '3D Virtual Office',
   overview: 'Overview',
-  workforce: 'Digital Workers',
+  incidents: 'Incidents',
+  'incident-command': 'Incident Command',
+  watchdog: 'Signal Sources',
+  'response-team': 'Response Team',
   profile: 'Worker Profile',
-  sessions: 'Sessions',
-  assignments: 'Assignments',
   approvals: 'Approvals',
-  deliverables: 'Deliverables / PRs',
+  policies: 'Remediation Policies',
   settings: 'Settings',
 };

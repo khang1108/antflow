@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app';
 import { createContainer, type AppContainer } from '../../container';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
+import { decodeRuntimeBindingRef } from '../security-engine/workforce/workerProfiles';
 import { evaluateWorkerGrantDecision } from './workers.capabilities';
 
 describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
@@ -356,42 +357,29 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     const unauth = await app.inject({ method: 'GET', url: '/api/v1/workers' });
     expect(unauth.statusCode).toBe(401);
 
-    // Create worker via HTTP as User A
-    const createRes = await app.inject({
+    // The response team is fixed: there is no HTTP route to create or delete workers.
+    const createAttempt = await app.inject({
       method: 'POST',
       url: '/api/v1/workers',
       headers: { authorization: `Bearer ${userA.accessToken}` },
-      payload: {
-        displayName: 'Atlas HTTP',
-        roleTitle: 'Digital Software Engineer',
-        department: 'Platform',
-        initialJd: {
-          mission: 'Maintain platform reliability',
-          responsibilities: ['Fix bugs'],
-          permittedOutcomes: ['Verified PRs'],
-          capabilities: ['TypeScript'],
-          escalationPolicy: 'Notify owner',
-          kpis: ['Zero regressions'],
-          policyRefs: ['policy.v1'],
-        },
-        initialGrants: [
-          {
-            effect: 'allow',
-            actionScope: 'scm:repo:read',
-            resourceScope: 'scm:git3:alpha/platform',
-            conditions: {},
-          },
-        ],
-      },
+      payload: {},
     });
-    expect(createRes.statusCode).toBe(201);
-    const createdBody = createRes.json();
-    expect(createdBody.worker.displayName).toBe('Atlas HTTP');
+    expect(createAttempt.statusCode).toBe(404);
+
+    // Every org already has its provisioned response team; take one worker of Org Alpha.
+    const listA = await app.inject({
+      method: 'GET',
+      url: '/api/v1/workers',
+      headers: { authorization: `Bearer ${userA.accessToken}` },
+    });
+    expect(listA.statusCode).toBe(200);
+    const alphaWorker = listA.json().workers[0];
+    expect(alphaWorker).toBeDefined();
 
     // User B cannot access User A's worker
     const crossOrg = await app.inject({
       method: 'GET',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userB.accessToken}` },
     });
     expect(crossOrg.statusCode).toBe(404);
@@ -399,35 +387,187 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
     await expect(
       container.services.workers.getWorkerDetail(
         { orgId: userB.org.id, actorId: userB.principal.id, correlationId: 'corr-4' },
-        createdBody.worker.id,
+        alphaWorker.id,
       ),
     ).rejects.toThrow(NotFoundError);
 
-    // User B cannot delete User A's worker
-    const crossOrgDelete = await app.inject({
+    // DELETE is no longer routed, so the worker survives it
+    const deleteAttempt = await app.inject({
       method: 'DELETE',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
-      headers: { authorization: `Bearer ${userB.accessToken}` },
-    });
-    expect(crossOrgDelete.statusCode).toBe(404);
-
-    // User A can delete their own worker
-    const deleteRes = await app.inject({
-      method: 'DELETE',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userA.accessToken}` },
     });
-    expect(deleteRes.statusCode).toBe(200);
-    expect(deleteRes.json()).toEqual({ deletedWorkerId: createdBody.worker.id });
-
-    // Deleted worker is no longer retrievable
-    const afterDeleteRes = await app.inject({
+    expect(deleteAttempt.statusCode).toBe(404);
+    const stillThere = await app.inject({
       method: 'GET',
-      url: `/api/v1/workers/${createdBody.worker.id}`,
+      url: `/api/v1/workers/${alphaWorker.id}`,
       headers: { authorization: `Bearer ${userA.accessToken}` },
     });
-    expect(afterDeleteRes.statusCode).toBe(404);
+    expect(stillThere.statusCode).toBe(200);
 
     await app.close();
+  });
+
+  it('stores only admin-allowed model selections and never trusts a client-supplied model ref', async () => {
+    const container = setupContainer();
+    const { principal, org } = await seedOrgUser(container, {
+      orgName: 'Org Catalog',
+      email: 'catalog@alpha.dev',
+      displayName: 'Catalog Owner',
+    });
+    const other = await seedOrgUser(container, {
+      orgName: 'Org Other',
+      email: 'other@beta.dev',
+      displayName: 'Other Owner',
+    });
+    const ctx = { orgId: org.id, actorId: principal.id, correlationId: 'corr-llm-1' };
+    const otherCtx = { orgId: other.org.id, actorId: other.principal.id, correlationId: 'corr-llm-2' };
+
+    const cfg = await container.services.llmProvider.createConfig(ctx, {
+      displayName: 'Org Bedrock',
+      provider: 'bedrock',
+      awsRegion: 'us-east-1',
+      apiKey: 'bedrock-catalog-secret',
+      defaultModel: 'model-a',
+      allowedModels: ['model-a', 'model-b'],
+      isDefault: true,
+    });
+    const foreignCfg = await container.services.llmProvider.createConfig(otherCtx, {
+      displayName: 'Foreign',
+      provider: 'openai',
+      apiKey: 'sk-foreign-secret',
+      allowedModels: ['gpt-4.1'],
+      isDefault: true,
+    });
+
+    const baseInput = {
+      displayName: 'Picker',
+      roleTitle: 'Red Team Operator',
+      department: 'Security',
+      summary: '',
+      accentColor: 'pink' as const,
+      initialJd: {
+        mission: 'Verify exploits safely.',
+        responsibilities: [],
+        permittedOutcomes: [],
+        capabilities: [],
+        escalationPolicy: 'Escalate',
+        kpis: [],
+        policyRefs: [],
+      },
+      initialGrants: [],
+    };
+
+    // A forged ref naming a model is reduced to its skillPacks.
+    const created = await container.services.workers.createWorker(ctx, {
+      ...baseInput,
+      runtimeBindingRef: JSON.stringify({
+        model: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+        skillPacks: ['owasp-deep'],
+      }),
+      modelSelection: { providerConfigId: cfg.provider.id, modelId: 'model-b', effort: 'high' },
+    });
+    expect(decodeRuntimeBindingRef(created.worker.runtimeBindingRef)).toEqual({
+      model: { providerConfigId: cfg.provider.id, modelId: 'model-b', effort: 'high' },
+      skillPacks: ['owasp-deep'],
+    });
+
+    const forgedOnly = await container.services.workers.createWorker(ctx, {
+      ...baseInput,
+      displayName: 'Forger',
+      runtimeBindingRef: JSON.stringify({
+        model: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+        skillPacks: [],
+      }),
+    });
+    expect(forgedOnly.worker.runtimeBindingRef).toBeNull();
+
+    // Not allowed / other org's config -> rejected.
+    await expect(
+      container.services.workers.createWorker(ctx, {
+        ...baseInput,
+        modelSelection: { providerConfigId: cfg.provider.id, modelId: 'model-z' },
+      }),
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      container.services.workers.createWorker(ctx, {
+        ...baseInput,
+        modelSelection: { providerConfigId: foreignCfg.provider.id, modelId: 'gpt-4.1' },
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // Profile edits without modelSelection keep the model; null clears it to the org default.
+    const renamed = await container.services.workers.updateWorkerProfile(ctx, created.worker.id, {
+      expectedVersion: created.worker.version,
+      displayName: 'Picker 2',
+    });
+    expect(renamed.runtimeBindingRef).toBe(created.worker.runtimeBindingRef);
+    const cleared = await container.services.workers.updateWorkerProfile(ctx, created.worker.id, {
+      expectedVersion: renamed.version,
+      modelSelection: null,
+    });
+    expect(decodeRuntimeBindingRef(cleared.runtimeBindingRef)).toEqual({ skillPacks: ['owasp-deep'] });
+
+    const audits = JSON.stringify(await container.repositories.audits.listByOrg(org.id));
+    expect(audits).not.toContain('bedrock-catalog-secret');
+  });
+
+  it('locks core role titles: a core worker cannot be retitled and nothing can be renamed to a core title', async () => {
+    const container = setupContainer();
+    const { principal, org } = await seedOrgUser(container, {
+      orgName: 'Org Lock',
+      email: 'lock@lock.dev',
+      displayName: 'Lock Owner',
+    });
+    const ctx = { orgId: org.id, actorId: principal.id, correlationId: 'corr-lock' };
+
+    const team = await container.services.workers.listWorkers(ctx);
+    const core = team[0]!;
+
+    await expect(
+      container.services.workers.updateWorkerProfile(ctx, core.id, {
+        expectedVersion: core.version,
+        roleTitle: 'Renamed Role',
+      }),
+    ).rejects.toThrow(ConflictError);
+
+    // Other profile fields still update, and re-sending the unchanged title is harmless.
+    const updated = await container.services.workers.updateWorkerProfile(ctx, core.id, {
+      expectedVersion: core.version,
+      summary: 'Edited summary',
+      roleTitle: core.roleTitle,
+    });
+    expect(updated.summary).toBe('Edited summary');
+    expect(updated.roleTitle).toBe(core.roleTitle);
+
+    // A custom worker cannot be renamed into a core role title.
+    const custom = await container.services.workers.createWorker(ctx, {
+      displayName: 'Custom',
+      roleTitle: 'Custom Role',
+      department: 'Engineering',
+      summary: 'Custom worker',
+      accentColor: 'purple',
+      initialJd: {
+        mission: 'Do custom things.',
+        responsibilities: ['Custom'],
+        permittedOutcomes: ['Custom'],
+        capabilities: ['Custom'],
+        escalationPolicy: 'Escalate to owner.',
+        kpis: ['Custom'],
+        policyRefs: [],
+      },
+      initialGrants: [],
+    });
+    await expect(
+      container.services.workers.updateWorkerProfile(ctx, custom.worker.id, {
+        expectedVersion: custom.worker.version,
+        roleTitle: core.roleTitle,
+      }),
+    ).rejects.toThrow(ConflictError);
+    const renamed = await container.services.workers.updateWorkerProfile(ctx, custom.worker.id, {
+      expectedVersion: custom.worker.version,
+      roleTitle: 'Another Custom Role',
+    });
+    expect(renamed.roleTitle).toBe('Another Custom Role');
   });
 });

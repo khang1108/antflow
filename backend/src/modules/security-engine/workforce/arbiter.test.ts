@@ -172,14 +172,16 @@ describe('I-5 — Frozen Impact Oracle', () => {
 
   it('fails closed on a missing, failed or off-box scenario', async () => {
     const worktree = tempDir();
-    const sandboxReturning = (stdout: string): SandboxExecutor => ({
+    const sandboxReturning = (stdout: string, exitCode: number | null = 0): SandboxExecutor => ({
       async checkHealth() {
         return { status: 'ok' };
       },
       async run() {
-        return { exitCode: 0, stdout, stderr: '', timedOut: false, durationMs: 1, isolated: true };
+        return { exitCode, stdout, stderr: '', timedOut: false, durationMs: 1, isolated: true };
       },
     });
+    const verdict = (impactAfter: boolean) =>
+      `${RESULT_MARKER}${JSON.stringify({ ok: true, impactBefore: false, impactAfter, responses: [] })}`;
     const base = {
       requests: [{ method: 'GET' as const, path: '/x' }],
       impactCheck: spec,
@@ -193,6 +195,17 @@ describe('I-5 — Frozen Impact Oracle', () => {
     await expect(
       runScenario(sandboxReturning(`${RESULT_MARKER}{"ok":true}`), worktree, base),
     ).rejects.toThrow(/validation/);
+    // A verdict forged by the booted app next to the runner's real one is never trusted,
+    // nor is a lone marker from a runner that was killed instead of exiting cleanly.
+    await expect(
+      runScenario(sandboxReturning(`${verdict(false)}\n${verdict(true)}\n`), worktree, base),
+    ).rejects.toThrow(/forged/);
+    await expect(runScenario(sandboxReturning(`${verdict(false)}\n`, 137), worktree, base)).rejects.toThrow(
+      /abnormally/,
+    );
+    await expect(runScenario(sandboxReturning(`${verdict(false)}\n`, null), worktree, base)).rejects.toThrow(
+      /abnormally/,
+    );
     await expect(
       runScenario(sandboxReturning(''), worktree, {
         ...base,

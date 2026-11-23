@@ -61,6 +61,8 @@ export interface OfficeWorker {
   workerId: string;
   displayName: string;
   role: string;
+  /** Model the agent runs on, or a label when it follows the org default. */
+  modelLabel: string;
   department: string;
   characterId: string;
   deskAnchorId: string;
@@ -89,23 +91,6 @@ export interface OfficeWorkerEvent {
   activity?: string;
   message?: string;
   source: 'studio';
-}
-
-export interface TaskCommand {
-  workerId: string;
-  title: string;
-  instructions: string;
-  priority: 'low' | 'normal' | 'high' | 'critical';
-  project: string;
-  idempotencyKey: string;
-}
-
-export interface TaskAck {
-  taskId: string;
-  workerId: string;
-  status: 'accepted';
-  acceptedAt: string;
-  message: string;
 }
 
 export interface ProjectedWorkerLabel {

@@ -1,25 +1,27 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import {
   createJdVersionBodySchema,
-  createWorkerSchema,
   grantCapabilitiesBodySchema,
   transitionWorkerLifecycleSchema,
   updateWorkerProfileSchema,
   workerGrantParamsSchema,
   workerIdParamsSchema,
 } from '../../modules/workers/workers.schemas';
+import { ensureResponseTeam } from '../../modules/security-engine/workforce/coreWorkers';
 import type { WorkerService } from '../../modules/workers/workers.service';
 
 export interface WorkersRoutesOptions {
   workerService: WorkerService;
   authenticate: preHandlerHookHandler;
+  /** Root under which finding worktrees live; scopes the self-healed core workers' workspace grants. */
+  worktreesRoot: string;
 }
 
 export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
   app: FastifyInstance,
   options,
 ) => {
-  const { workerService, authenticate } = options;
+  const { workerService, authenticate, worktreesRoot } = options;
 
   app.addHook('preHandler', authenticate);
 
@@ -44,11 +46,22 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
 
   app.get('/', async (request) => {
     const ctx = request.authContext!;
-    const workers = await workerService.listWorkers({
+    const requestCtx = {
       orgId: ctx.orgId,
       actorId: ctx.actorId,
       correlationId: ctx.correlationId,
+    };
+    // Self-heal orgs that missed the on-create hook before listing the fixed response team.
+    const provisioning = await ensureResponseTeam(workerService, requestCtx, ctx.actorId, {
+      workspaceRoot: worktreesRoot,
     });
+    for (const failure of provisioning?.failures ?? []) {
+      request.log.warn(
+        { orgId: ctx.orgId, slug: failure.slug, reason: failure.error instanceof Error ? failure.error.message : 'unknown' },
+        'response team role could not be provisioned',
+      );
+    }
+    const workers = await workerService.listWorkers(requestCtx);
     return { workers };
   });
 
@@ -63,20 +76,6 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
       },
       workerId,
     );
-  });
-
-  app.post('/', async (request, reply) => {
-    const ctx = request.authContext!;
-    const body = createWorkerSchema.parse(request.body);
-    const created = await workerService.createWorker(
-      {
-        orgId: ctx.orgId,
-        actorId: ctx.actorId,
-        correlationId: ctx.correlationId,
-      },
-      body,
-    );
-    return reply.status(201).send(created);
   });
 
   app.patch('/:workerId', async (request) => {
@@ -156,18 +155,5 @@ export const workersRoutes: FastifyPluginAsync<WorkersRoutesOptions> = async (
       grantId,
     );
     return { grant };
-  });
-
-  app.delete('/:workerId', async (request) => {
-    const ctx = request.authContext!;
-    const { workerId } = workerIdParamsSchema.parse(request.params);
-    return workerService.deleteWorker(
-      {
-        orgId: ctx.orgId,
-        actorId: ctx.actorId,
-        correlationId: ctx.correlationId,
-      },
-      workerId,
-    );
   });
 };

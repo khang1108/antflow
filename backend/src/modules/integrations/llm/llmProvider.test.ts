@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app';
 import { createVaultCrypto, maskSecretHint } from '../../../core/security';
 import { humanPrincipals } from '../../../db/schema';
-import { createDynamicLanguageModel } from '../../security-engine/llm/modelRegistry';
+import {
+  buildModelCallSettings,
+  createDynamicLanguageModel,
+} from '../../security-engine/llm/modelRegistry';
+import { encodeRuntimeBindingRef } from '../../security-engine/workforce/workerProfiles';
+import { ValidationError } from '../../../core/errors';
 
 async function signUpUser(
   app: ReturnType<typeof buildApp>['app'],
@@ -22,7 +27,7 @@ async function signUpUser(
   };
 }
 
-describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
+describe('VaultCrypto & org-level LLM provider catalog', () => {
   it('encrypts/decrypts round-trip with AES-256-GCM and rejects tampered ciphertexts', () => {
     const masterKey = randomBytes(32);
     const vault = createVaultCrypto({ masterKey });
@@ -46,7 +51,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     expect(maskSecretHint('short')).toBe('****');
   });
 
-  it('supports CRUD, strict per-engineer isolation, live /models fetch, connection test, and dynamic model instantiation without ever leaking keys', async () => {
+  it('supports CRUD shared by org admins, cross-org isolation, live /models fetch, connection test, and model resolution without ever leaking keys', async () => {
     const rawGatewayKey = 'sk-gateway-live-secret-abcdef123456';
     const rawAnthropicKey = 'sk-ant-engineer-b-secret-xyz98765';
 
@@ -117,6 +122,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
         baseUrl: 'https://gateway.internal.example/v1/',
         apiKey: rawGatewayKey,
         defaultModel: 'gpt-4o',
+        allowedModels: ['gpt-4o', 'deepseek-r1'],
         isDefault: true,
       },
     });
@@ -146,7 +152,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
 
     const cfgId = createdBody.provider.id;
 
-    // 2. List configs for User A vs User B (same org, strictly isolated per engineer!)
+    // 2. Provider configs are org-level: every admin of the org sees the same catalog
     const listARes = await app.inject({
       method: 'GET',
       url: '/api/v1/integrations/llm/providers',
@@ -162,9 +168,15 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
       headers: { Authorization: `Bearer ${userB.token}` },
     });
     expect(listBRes.statusCode).toBe(200);
-    expect(listBRes.json().providers).toHaveLength(0);
+    expect(listBRes.json().providers).toHaveLength(1);
 
-    // 3. Same-org Engineer B CANNOT access, update, list models, test, or delete Engineer A's config
+    // 3. An admin of ANOTHER org cannot access, update, list models, test, or delete it
+    const outsider = await signUpUser(app, {
+      orgName: 'Other Org',
+      displayName: 'Outsider Admin',
+      email: 'outsider@other.example',
+      password: 'Password123!',
+    });
     for (const req of [
       { method: 'PATCH' as const, url: `/api/v1/integrations/llm/providers/${cfgId}`, payload: { displayName: 'Hijacked' } },
       { method: 'GET' as const, url: `/api/v1/integrations/llm/providers/${cfgId}/models` },
@@ -173,7 +185,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     ]) {
       const blocked = await app.inject({
         ...req,
-        headers: { Authorization: `Bearer ${userB.token}` },
+        headers: { Authorization: `Bearer ${outsider.token}` },
       });
       expect(blocked.statusCode).toBe(404);
     }
@@ -186,7 +198,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     });
     expect(modelsRes.statusCode).toBe(200);
     expect(modelsRes.json()).toEqual({
-      models: ['gpt-4o', 'qwen2.5-coder:32b', 'deepseek-r1'],
+      models: ['gpt-4o', 'deepseek-r1', 'qwen2.5-coder:32b'],
       source: 'live',
     });
 
@@ -199,12 +211,16 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     expect(testRes.json()).toMatchObject({ ok: true });
     expect(JSON.stringify(testRes.json())).not.toContain(rawGatewayKey);
 
-    // 5. Dynamic model resolution instantiates models for both User A's gateway and Bedrock
-    const resolvedGateway = await container.services.llmProvider.resolveLanguageModel(
-      { orgId, principalId: userA.session.principal.id },
-      { providerConfigId: cfgId, modelId: 'deepseek-r1' },
+    // 5. A worker's allowed selection resolves to that model with its effort
+    const resolvedGateway = await container.services.llmProvider.resolveWorkerModel(
+      orgId,
+      encodeRuntimeBindingRef({
+        model: { providerConfigId: cfgId, modelId: 'deepseek-r1', effort: 'high' },
+        skillPacks: [],
+      }),
     );
-    expect(resolvedGateway?.modelId).toBe('deepseek-r1');
+    expect(resolvedGateway.model.modelId).toBe('deepseek-r1');
+    expect(resolvedGateway.callSettings).toEqual({ reasoning: 'high' });
 
     const dynamicBedrock = createDynamicLanguageModel({
       provider: 'bedrock',
@@ -214,7 +230,7 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     });
     expect(dynamicBedrock.modelId).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
 
-    // User B adds own Anthropic config; collectPrincipalSecrets gathers only own decrypted keys
+    // Admin B adds an Anthropic config as the new default; the default stays unique per org
     await app.inject({
       method: 'POST',
       url: '/api/v1/integrations/llm/providers',
@@ -227,11 +243,12 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
         isDefault: true,
       },
     });
-    const secretsA = await container.services.llmProvider.collectPrincipalSecrets(
-      orgId,
-      userA.session.principal.id,
-    );
-    expect(secretsA).toEqual([rawGatewayKey]);
+    const configs = await container.repositories.llmProviders.listByOrg(orgId);
+    expect(configs.filter((cfg) => cfg.isDefault).map((cfg) => cfg.displayName)).toEqual([
+      'Personal Claude',
+    ]);
+    const orgSecrets = await container.services.llmProvider.collectOrgSecrets(orgId);
+    expect(orgSecrets).toEqual(expect.arrayContaining([rawGatewayKey, rawAnthropicKey]));
 
     // 6. Update & Delete + audit trail never leaks API key
     const updateRes = await app.inject({
@@ -349,12 +366,106 @@ describe('VaultCrypto & Per-Engineer Dynamic LLM Providers', () => {
     expect(providerEntry.displayName).toBe('Corp OpenAI');
     expect(providerEntry.provider).toBe('openai');
     expect(providerEntry.defaultModel).toBe('gpt-4.1');
-    expect(providerEntry.models).toContain('gpt-4.1');
+    // Only what the admin allowed — never the curated list.
+    expect(providerEntry.models).toEqual(['gpt-4.1']);
     expect(providerEntry).not.toHaveProperty('apiKeyHint');
     expect(providerEntry).not.toHaveProperty('encryptedApiKey');
     expect(providerEntry).not.toHaveProperty('baseUrl');
     expect(providerEntry).not.toHaveProperty('hasApiKey');
 
     await app.close();
+  });
+
+  it('resolves worker models only from the admin-allowed catalog and fails closed otherwise', async () => {
+    const { app, container } = buildApp({ dbPath: ':memory:' });
+    const llm = container.services.llmProvider;
+
+    const orgA = await signUpUser(app, {
+      orgName: 'Org Alpha',
+      displayName: 'Alpha Admin',
+      email: 'alpha@example.com',
+      password: 'Password123!',
+    });
+    const orgB = await signUpUser(app, {
+      orgName: 'Org Beta',
+      displayName: 'Beta Admin',
+      email: 'beta@example.com',
+      password: 'Password123!',
+    });
+    const orgAId = orgA.session.organization.id;
+    const orgBId = orgB.session.organization.id;
+    const ctxA = { orgId: orgAId, actorId: orgA.session.principal.id, correlationId: 'c1' };
+
+    // No selection and no org default -> no silent env fallback.
+    await expect(
+      llm.resolveWorkerModel(orgAId, encodeRuntimeBindingRef({ skillPacks: [] })),
+    ).rejects.toThrow(ValidationError);
+
+    const gateway = await llm.createConfig(ctxA, {
+      displayName: 'Worker Gateway',
+      provider: 'openai_compatible',
+      baseUrl: 'https://gw.alpha.internal/v1',
+      apiKey: 'sk-alpha-worker-1234',
+      defaultModel: 'qwen2.5-coder:32b',
+      allowedModels: ['qwen2.5-coder:32b', 'deepseek-chat'],
+      isDefault: false,
+    });
+    const pick = (modelId: string) =>
+      encodeRuntimeBindingRef({
+        model: { providerConfigId: gateway.provider.id, modelId, effort: 'low' },
+        skillPacks: ['owasp-deep'],
+      });
+
+    const resolved = await llm.resolveWorkerModel(orgAId, pick('deepseek-chat'));
+    expect(resolved.model.modelId).toBe('deepseek-chat');
+    expect(resolved.effort).toBe('low');
+
+    // A model the admin never allowed is rejected, even if the provider serves it.
+    await expect(llm.resolveWorkerModel(orgAId, pick('gpt-4o'))).rejects.toThrow(ValidationError);
+    await expect(
+      llm.assertSelectableModel(orgAId, { providerConfigId: gateway.provider.id, modelId: 'gpt-4o' }),
+    ).rejects.toThrow(ValidationError);
+
+    // Another org can never use Org A's config.
+    await expect(llm.resolveWorkerModel(orgBId, pick('deepseek-chat'))).rejects.toThrow(ValidationError);
+
+    // Removing a model from the allowed list makes existing selections fail closed.
+    await llm.updateConfig(ctxA, gateway.provider.id, { allowedModels: ['qwen2.5-coder:32b'] });
+    await expect(llm.resolveWorkerModel(orgAId, pick('deepseek-chat'))).rejects.toThrow(ValidationError);
+
+    // A default outside the allowed list is rejected.
+    await expect(
+      llm.updateConfig(ctxA, gateway.provider.id, { defaultModel: 'not-allowed' }),
+    ).rejects.toThrow(ValidationError);
+
+    // No selection (and legacy tier-only refs) -> org default provider's default model.
+    await llm.createConfig(ctxA, {
+      displayName: 'Org Default Bedrock',
+      provider: 'bedrock',
+      awsRegion: 'us-east-1',
+      apiKey: 'bedrock-default-secret',
+      defaultModel: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+      allowedModels: [],
+      isDefault: true,
+    });
+    const legacy = await llm.resolveWorkerModel(
+      orgAId,
+      JSON.stringify({ tier: 'fast', skillPacks: [] }),
+    );
+    expect(legacy.model.modelId).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
+    expect(legacy.callSettings).toEqual({});
+
+    const secrets = await llm.collectOrgSecrets(orgAId);
+    expect(secrets).toEqual(expect.arrayContaining(['sk-alpha-worker-1234', 'bedrock-default-secret']));
+
+    await app.close();
+  });
+
+  it('maps effort to Bedrock reasoningConfig and to the generic reasoning setting elsewhere', () => {
+    expect(buildModelCallSettings('bedrock', 'high')).toEqual({
+      providerOptions: { bedrock: { reasoningConfig: { maxReasoningEffort: 'high' } } },
+    });
+    expect(buildModelCallSettings('anthropic', 'max')).toEqual({ reasoning: 'max' });
+    expect(buildModelCallSettings('openai', undefined)).toEqual({});
   });
 });

@@ -81,6 +81,48 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
   }
 }
 
+/** Reasoning effort a worker runs its model at; absent means the provider's own default. */
+export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type LlmReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number];
+
+/** Extra generateText settings carrying a worker's effort to its provider. */
+export interface ModelCallSettings {
+  reasoning?: LlmReasoningEffort;
+  providerOptions?: { bedrock: { reasoningConfig: { maxReasoningEffort: LlmReasoningEffort } } };
+}
+
+/**
+ * Bedrock ignores the generic `reasoning` setting and only reads its own reasoningConfig (which
+ * it maps to output_config.effort for Claude); every other provider maps `reasoning` itself.
+ */
+export function buildModelCallSettings(
+  provider: LlmProviderType,
+  effort: LlmReasoningEffort | undefined,
+): ModelCallSettings {
+  if (!effort) return {};
+  if (provider === 'bedrock') {
+    return { providerOptions: { bedrock: { reasoningConfig: { maxReasoningEffort: effort } } } };
+  }
+  return { reasoning: effort };
+}
+
+/** A worker's model, resolved from the admin-curated DB catalog. */
+export interface ResolvedWorkerModel {
+  model: LanguageModelV3;
+  providerConfigId: string;
+  provider: LlmProviderType;
+  modelId: string;
+  effort?: LlmReasoningEffort;
+  /** Spread into generateText so the worker's effort reaches the provider. */
+  callSettings: ModelCallSettings;
+}
+
+export type WorkerModelResolver = (
+  orgId: string,
+  runtimeBindingRef: string | null | undefined,
+) => Promise<ResolvedWorkerModel>;
+
+/** Legacy v4.2 audit pipeline (dagExecutor) tiers, still read from env; v5.0 workers use the DB catalog. */
 export type ModelTierName = 'fast' | 'strong';
 
 const MODEL_TIER_NAMES: readonly ModelTierName[] = ['fast', 'strong'];

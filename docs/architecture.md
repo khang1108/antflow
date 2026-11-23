@@ -149,6 +149,18 @@ Runtime provider differences should remain confined to adapters. Provider events
 
 A standalone desktop app lets us remove editor/debugger/workbench complexity and express a workforce-first information architecture. Keep VS Code/Codex/Claude as external work surfaces and runtime connectors. Reconsider Code - OSS only if rich editor/extension-host reuse becomes a core requirement.
 
+## ADR 003 — Fixed response team
+
+**Context.** The product was a generic digital-worker platform where users created workers, teams, canvases and assignments. MoMo ShieldOps is a 24/7 security response team with a known set of roles; ad-hoc agents widen the attack surface and make IAM hard to reason about.
+
+**Decision.** Every new organization is auto-provisioned a fixed team of 8 core workers (`provisionResponseTeam`, idempotent, called on org creation and seeding each role independently so one failing role does not block the rest). The team self-heals: `GET /workers` runs `ensureResponseTeam` first, re-seeding any missing or retired core role for orgs that predate the hook or hit a transient error. A suspended core worker stays suspended and is never reseeded, and core `roleTitle`s are locked against `PATCH` (a core worker cannot be retitled and no worker can be renamed to a core title). Worker creation and deletion routes and custom worker templates are removed. The backend worker foundation (JD versions, capability grants, `accountableHumanId`, `listEffectiveByWorker()`, worker state machine) is unchanged. The UI offers governance only: change model, accountable human, suspend/reactivate, add `deny`/`require_approval` grants, revoke `allow` grants. `deploy:rollout:start` and `deploy:rollout:rollback` are hard-denied.
+
+**Consequences.**
+- Users never create agents; the roster is the same for every org.
+- IAM can only be tightened from the UI; loosening is not exposed.
+- Core workers are identified by `roleTitle`, which is unique across the core profiles, not by a user-chosen name.
+- The canvas, sessions, assignments and deliverables screens no longer exist; the 3D Office renders the fixed roster at fixed desks.
+
 ## Sources for integration design (verified November 2026)
 
 - Code - OSS license: https://github.com/microsoft/vscode

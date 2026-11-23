@@ -119,6 +119,38 @@ describe('dependency reachability (I-4)', () => {
     ]);
   });
 
+  it('follows local aliases and chained/wrapped calls to the vulnerable symbol', () => {
+    const graph = graphOf({
+      'src/routes/aliases.ts': `
+        import _ from 'lodash';
+        const dd = _.defaultsDeep;
+        const L = _;
+        const { defaultsDeep: fromDestructure } = _;
+        const twice = dd;
+        export function register(app: any) {
+          app.post('/h-member-alias', async (req: any) => dd({}, req.body));
+          app.post('/i-whole-alias', async (req: any) => L.defaultsDeep({}, req.body));
+          app.post('/j-destructured-binding', async (req: any) => fromDestructure({}, req.body));
+          app.post('/k-alias-chain', async (req: any) => twice({}, req.body));
+          app.post('/l-chain', async (req: any) => _.chain({}).defaultsDeep(req.body).value());
+          app.post('/m-safe-alias', async (req: any) => L.get(req.body, 'x'));
+        }
+      `,
+    });
+
+    const entrypoints = findDependencyReachability(graph, lodashDefaultsDeep)
+      .map((p) => p.entrypoint)
+      .sort();
+
+    expect(entrypoints).toEqual([
+      'POST /h-member-alias',
+      'POST /i-whole-alias',
+      'POST /j-destructured-binding',
+      'POST /k-alias-chain',
+      'POST /l-chain',
+    ]);
+  });
+
   it('does not flag a different package that exposes a symbol with the same name', () => {
     const graph = graphOf({
       'src/routes/other.ts': `

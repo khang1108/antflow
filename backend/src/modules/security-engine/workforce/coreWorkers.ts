@@ -1,4 +1,5 @@
 import { ConflictError } from '../../../core/errors';
+import type { CapabilityGrantRecord } from '../../../repositories/capabilityGrantRepository';
 import type { WorkerRecord } from '../../../repositories/workerRepository';
 import type { RequestContext } from '../../../repositories/types';
 import type { WorkerService } from '../../workers/workers.service';
@@ -44,6 +45,42 @@ export function requireCoreProfile(slug: CoreWorkerSlug): CoreWorkerProfile {
   return profile;
 }
 
+const EFFECT_STRICTNESS = { allow: 0, require_approval: 1, deny: 2 } as const;
+
+/**
+ * A pre-existing worker is only trusted as a core role if its live grants are no broader than
+ * the profile: every allow/require_approval grant must be one the profile issues — same action
+ * (no wildcards), same resource scope, and an effect at least as strict. Anyone can create a
+ * worker titled "Red Team Operator"; matching the title alone would let it carry extra powers
+ * into the pipeline. Extra deny grants only narrow the worker and are fine.
+ */
+function assertGrantsWithinProfile(
+  profile: CoreWorkerProfile,
+  grants: readonly CapabilityGrantRecord[],
+  workspaceRoot: string,
+): void {
+  for (const grant of grants) {
+    if (grant.revokedAt || grant.effect === 'deny') continue;
+    const template = profile.capabilities.find(
+      (capability) => capability.actionScope === grant.actionScope && capability.effect !== 'deny',
+    );
+    const expectedScope = template ? resourceScopeFor(template.actionScope, workspaceRoot) : null;
+    if (
+      !template ||
+      grant.resourceScope !== expectedScope ||
+      EFFECT_STRICTNESS[grant.effect] < EFFECT_STRICTNESS[template.effect]
+    ) {
+      throw new ConflictError(
+        `Existing worker '${profile.roleTitle}' holds grant ${grant.effect} ${grant.actionScope} on ` +
+          `${grant.resourceScope}, which its core profile does not issue; retire it so a clean core worker is seeded`,
+      );
+    }
+  }
+}
+
+/** Serialises ensureCoreWorker per (org, role) so concurrent pipelines cannot seed duplicates. */
+const seedLocks = new Map<string, Promise<unknown>>();
+
 /**
  * Returns the org's active DigitalWorker for a core role, creating it (JD + grants) and
  * walking it through the normal lifecycle (draft -> qualifying -> active) when absent.
@@ -51,6 +88,26 @@ export function requireCoreProfile(slug: CoreWorkerSlug): CoreWorkerProfile {
  * Idempotent; a suspended or retired match is never silently replaced.
  */
 export async function ensureCoreWorker(
+  workers: WorkerService,
+  ctx: RequestContext,
+  slug: CoreWorkerSlug,
+  accountableHumanId: string,
+  scopes: CoreWorkerScopes,
+): Promise<WorkerRecord> {
+  const key = `${ctx.orgId}:${slug}`;
+  const previous = seedLocks.get(key) ?? Promise.resolve();
+  const run = previous
+    .catch(() => undefined)
+    .then(() => ensureCoreWorkerUnlocked(workers, ctx, slug, accountableHumanId, scopes));
+  seedLocks.set(key, run);
+  try {
+    return await run;
+  } finally {
+    if (seedLocks.get(key) === run) seedLocks.delete(key);
+  }
+}
+
+async function ensureCoreWorkerUnlocked(
   workers: WorkerService,
   ctx: RequestContext,
   slug: CoreWorkerSlug,
@@ -67,6 +124,8 @@ export async function ensureCoreWorker(
     if (existing.lifecycleState === 'suspended') {
       throw new ConflictError(`Core worker '${profile.roleTitle}' is suspended; reactivate it before use`);
     }
+    const detail = await workers.getWorkerDetail(ctx, existing.id);
+    assertGrantsWithinProfile(profile, detail.grants, scopes.workspaceRoot);
     record = existing;
   } else {
     const created = await workers.createWorker(ctx, {
@@ -76,7 +135,7 @@ export async function ensureCoreWorker(
       summary: profile.summary,
       accentColor: profile.accentColor,
       accountableHumanId,
-      runtimeBindingRef: encodeRuntimeBindingRef({ tier: profile.modelTier, skillPacks: profile.skillPacks }),
+      runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
       initialJd: profile.jd,
       initialGrants: profile.capabilities.map((capability) => ({
         effect: capability.effect,
@@ -103,6 +162,64 @@ export async function ensureCoreWorker(
     });
   }
   return record;
+}
+
+/**
+ * The fixed response team (spec v6.0 §4.1). Users never create agents; every org gets exactly
+ * these roles. `security-gatekeeper` stays because the Luồng B audit DAG still runs it.
+ */
+export const RESPONSE_TEAM_SLUGS: readonly CoreWorkerSlug[] = CORE_WORKER_PROFILES.map(
+  (profile) => profile.slug,
+);
+
+export interface ResponseTeamProvisioning {
+  team: WorkerRecord[];
+  /** Roles that could not be seeded (e.g. suspended, or an over-privileged lookalike worker). */
+  failures: { slug: CoreWorkerSlug; error: unknown }[];
+}
+
+/**
+ * Seeds the whole response team for an org. Idempotent (see ensureCoreWorker). Each role is
+ * seeded independently: a ConflictError on one slug (suspended core worker, custom worker with a
+ * core title and extra grants) is collected in `failures` and never stops the remaining roles.
+ * A suspended core worker stays suspended; it is never reseeded.
+ */
+export async function provisionResponseTeam(
+  workers: WorkerService,
+  ctx: RequestContext,
+  accountableHumanId: string,
+  scopes: CoreWorkerScopes,
+): Promise<ResponseTeamProvisioning> {
+  const team: WorkerRecord[] = [];
+  const failures: ResponseTeamProvisioning['failures'] = [];
+  for (const slug of RESPONSE_TEAM_SLUGS) {
+    try {
+      team.push(await ensureCoreWorker(workers, ctx, slug, accountableHumanId, scopes));
+    } catch (error) {
+      failures.push({ slug, error });
+    }
+  }
+  return { team, failures };
+}
+
+/**
+ * Self-healing entry point for orgs that missed the on-create hook (pre-P1.5 databases, transient
+ * hook errors). Cheap path: when every core roleTitle already has an active or suspended worker,
+ * nothing is touched. Otherwise the missing roles are seeded via provisionResponseTeam.
+ */
+export async function ensureResponseTeam(
+  workers: WorkerService,
+  ctx: RequestContext,
+  accountableHumanId: string,
+  scopes: CoreWorkerScopes,
+): Promise<ResponseTeamProvisioning | null> {
+  const present = new Set(
+    (await workers.listWorkers(ctx))
+      .filter((worker) => worker.lifecycleState === 'active' || worker.lifecycleState === 'suspended')
+      .map((worker) => worker.roleTitle),
+  );
+  if (CORE_WORKER_PROFILES.every((profile) => present.has(profile.roleTitle))) return null;
+  return provisionResponseTeam(workers, ctx, accountableHumanId, scopes);
 }
 
 /** Ensures every v5.0 core role exists and is active. */

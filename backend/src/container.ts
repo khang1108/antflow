@@ -31,15 +31,17 @@ import {
 } from './modules/integrations/github/githubIntegration.service';
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
+import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
 import {
   createIntelService,
   type IntelService,
 } from './modules/security-engine/intel/intel.service';
-import type { ModelRegistry } from './modules/security-engine/llm/modelRegistry';
+import type { WorkerModelResolver } from './modules/security-engine/llm/modelRegistry';
 import {
   createIncidentPipeline,
+  createPublishStep,
   type IncidentPipeline,
   type IncidentPipelineStep,
 } from './jobs/incidentPipeline';
@@ -98,11 +100,27 @@ export interface ContainerOptions {
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
   fixturesRoot?: string;
-  models?: ModelRegistry;
-  /** Needed (with `models`) for the exploit step; without it the pipeline ends after reachability. */
+  /** Test override; by default workers resolve their model from the admin-curated DB catalog. */
+  resolveWorkerModel?: WorkerModelResolver;
+  /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
   pipelineSteps?: readonly IncidentPipelineStep[];
+  githubPublisherPort?: GitHubPublisherPort;
+  worktreeResolver?: WorktreeResolver;
 }
+
+import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
+import { createNotificationDispatcher } from './modules/notifications/notifications.dispatcher';
+import { createInAppChannel } from './modules/notifications/channels/inAppChannel';
+import { createOutboxDispatcherJob } from './jobs/outboxDispatcher';
+
+import { createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
+import { createPoliciesService, type PoliciesService } from './modules/policies/policies.service';
+import { createGitHubAppClient } from './modules/integrations/github/githubAppClient';
+import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './modules/integrations/github/githubPublisherPort';
+import { createGitHubPublisher, type GitHubPublisher } from './modules/integrations/github/githubPublisher';
+import { createPrStatusPoller } from './jobs/prStatusPoller';
+import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -125,6 +143,7 @@ export interface AppContainer {
     incidents: IncidentsRepository;
     securityTargets: SecurityTargetsRepository;
     securityAdvisories: SecurityAdvisoriesRepository;
+    policies: PoliciesRepository;
   };
   services: {
     auth: AuthService;
@@ -134,11 +153,15 @@ export interface AppContainer {
     llmProvider: LlmProviderService;
     incidents: IncidentService;
     intel: IntelService;
+    notifications: NotificationOutbox;
+    policies: PoliciesService;
+    githubPublisher: GitHubPublisher;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline };
-  close: () => void;
+  worktreesRoot: string;
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
+  close: () => Promise<void>;
 }
 
 export function createContainer(options: ContainerOptions = {}): AppContainer {
@@ -200,6 +223,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     }),
   ]);
 
+  // Late-bound: the worker service and worktrees root are created after the auth service.
+  let provisionTeamForOrg: (input: { orgId: string; ownerPrincipalId: string; correlationId: string }) => Promise<void> =
+    async () => undefined;
+
   const authService = createAuthService({
     dbClient,
     authRepo,
@@ -211,15 +238,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     oauthProviders,
     publicBaseUrl: options.oauth?.publicUrl,
     webAppUrl: options.oauth?.webAppUrl,
-  });
-
-  const workerService = createWorkerService({
-    dbClient,
-    workerRepo: workers,
-    grantRepo: capabilityGrants,
-    orgRepo: organizations,
-    auditRepo: audits,
-    clock,
+    onOrganizationCreated: (input) => provisionTeamForOrg(input),
   });
 
   const githubIntegrationService = createGitHubIntegrationService({
@@ -242,6 +261,17 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
   });
 
+  const workerService = createWorkerService({
+    dbClient,
+    workerRepo: workers,
+    grantRepo: capabilityGrants,
+    orgRepo: organizations,
+    auditRepo: audits,
+    clock,
+    llmProviderService,
+  });
+
+  const notifications = createNotificationOutboxWriter({ dbClient, securityTargetsRepo, clock });
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
@@ -250,42 +280,72 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     orgRepo: organizations,
     auditRepo: audits,
     clock,
-    outboxWriter: options.outboxWriter,
+    outboxWriter: options.outboxWriter ?? notifications,
   });
 
   const fixturesRoot =
     options.fixturesRoot ??
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
+  const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
+    const { failures } = await provisionResponseTeam(
+      workerService,
+      { orgId, actorId: ownerPrincipalId, correlationId },
+      ownerPrincipalId,
+      { workspaceRoot: worktreesRoot },
+    );
+    if (failures.length > 0) {
+      // GET /workers self-heals the remainder; surface which roles failed (no secrets involved).
+      throw new Error(`Response team provisioning incomplete for roles: ${failures.map((f) => f.slug).join(', ')}`);
+    }
+  };
+  const policyRepo = createPoliciesRepository(dbClient);
+  const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
+  const appConfig = options.github?.app;
+  const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
+  const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
+  const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
+    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targets: securityTargetsRepo }),
+  });
+  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
+  prStatusPoller.start();
+
+  const resolveWorkerModel: WorkerModelResolver =
+    options.resolveWorkerModel ??
+    ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
   const jobQueue = createJobQueue({ concurrency: 2 });
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
     queue: jobQueue,
-    steps: options.pipelineSteps ?? [
+    steps: [...(options.pipelineSteps ?? [
       createIntakeStep({
         advisories: securityAdvisoriesRepo,
-        assignments,
+        workers: workerService,
         capabilityGrantRepository: capabilityGrants,
         auditRepository: audits,
         clock,
         fixturesRoot,
-        models: options.models,
+        worktreesRoot,
+        resolveWorkerModel,
       }),
       createReachabilityStep({ fixturesRoot }),
-      ...(options.models && options.sandbox
+      ...(options.sandbox
         ? [
             createExploitStep({
               workers: workerService,
+              targets: securityTargetsRepo,
               capabilityGrantRepository: capabilityGrants,
               auditRepository: audits,
               clock,
-              models: options.models,
               sandbox: options.sandbox,
               fixturesRoot,
-              worktreesRoot: join(dirname(fixturesRoot), '.antflow-worktrees'),
+              worktreesRoot,
+              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              resolveWorkerModel,
             }),
           ]
         : []),
-    ],
+    ]), createPublishStep(githubPublisher)],
   });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
@@ -294,8 +354,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline,
     clock,
     fixturesRoot,
+    workers: workerService,
+    worktreesRoot,
   });
 
+  const notificationDispatcher = createNotificationDispatcher({
+    dbClient, channels: [createInAppChannel()], incidents: incidentService, audits, clock,
+  });
+  const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
+  outboxDispatcher.start();
   const guards = createAuthGuard(authService);
 
   return {
@@ -319,6 +386,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       incidents: incidentsRepo,
       securityTargets: securityTargetsRepo,
       securityAdvisories: securityAdvisoriesRepo,
+      policies: policyRepo,
     },
     services: {
       auth: authService,
@@ -328,11 +396,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       llmProvider: llmProviderService,
       incidents: incidentService,
       intel: intelService,
+      notifications,
+      policies,
+      githubPublisher,
     },
     guards,
     fixturesRoot,
-    jobs: { queue: jobQueue, incidentPipeline },
-    close: () => {
+    worktreesRoot,
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
+    close: async () => {
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop()]);
       dbClient.close();
     },
   };

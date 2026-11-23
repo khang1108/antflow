@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../../../app';
+import { createContainer, type AppContainer } from '../../../container';
+import { ConflictError } from '../../../core/errors';
+import { provisionResponseTeam, RESPONSE_TEAM_SLUGS } from './coreWorkers';
+import { CORE_WORKER_PROFILES } from './workerProfiles';
+
+// The container derives its worktrees root from the fixtures root's parent directory.
+const TEST_ROOT = '/tmp/antflow-response-team-test';
+const WORKTREES_ROOT = `${TEST_ROOT}/.antflow-worktrees`;
+
+describe('Response team provisioning (spec v6.0 §4.1)', () => {
+  const containers: AppContainer[] = [];
+
+  afterEach(() => {
+    while (containers.length > 0) containers.pop()?.close();
+  });
+
+  async function signUpOrg() {
+    const container = createContainer({ dbPath: ':memory:', fixturesRoot: `${TEST_ROOT}/targets` });
+    containers.push(container);
+    const signedUp = await container.services.auth.signUp(
+      {
+        orgName: 'Team Org',
+        email: 'owner@team.dev',
+        displayName: 'Team Owner',
+        password: 'StrongPassword!123',
+      },
+      { userAgent: 'vitest', ipAddress: '127.0.0.1', correlationId: 'corr-team' },
+    );
+    const ctx = {
+      orgId: signedUp.session.organization.id,
+      actorId: signedUp.session.principal.id,
+      correlationId: 'corr-team',
+    };
+    return { container, ctx, ownerId: signedUp.session.principal.id };
+  }
+
+  it('provisions every core role as an active worker when the org is created', async () => {
+    const { container, ctx } = await signUpOrg();
+    const workers = await container.services.workers.listWorkers(ctx);
+
+    expect(RESPONSE_TEAM_SLUGS).toHaveLength(CORE_WORKER_PROFILES.length);
+    expect(workers).toHaveLength(RESPONSE_TEAM_SLUGS.length);
+    expect(new Set(workers.map((w) => w.roleTitle))).toEqual(
+      new Set(CORE_WORKER_PROFILES.map((p) => p.roleTitle)),
+    );
+    expect(workers.every((w) => w.lifecycleState === 'active')).toBe(true);
+  });
+
+  it('is idempotent: provisioning again creates no duplicates', async () => {
+    const { container, ctx, ownerId } = await signUpOrg();
+    await provisionResponseTeam(container.services.workers, ctx, ownerId, {
+      workspaceRoot: WORKTREES_ROOT,
+    });
+    const workers = await container.services.workers.listWorkers(ctx);
+    expect(workers).toHaveLength(RESPONSE_TEAM_SLUGS.length);
+  });
+
+  it('never grants scm or deploy actions to any team member', async () => {
+    const { container, ctx } = await signUpOrg();
+    const workers = await container.services.workers.listWorkers(ctx);
+    for (const worker of workers) {
+      const detail = await container.services.workers.getWorkerDetail(ctx, worker.id);
+      const risky = detail.grants.filter(
+        (g) => g.effect !== 'deny' && /^(scm|deploy):/.test(g.actionScope),
+      );
+      expect(risky).toEqual([]);
+    }
+  });
+
+  describe('self-healing provisioning', () => {
+    async function signUpViaApp() {
+      const built = buildApp({ dbPath: ':memory:', fixturesRoot: `${TEST_ROOT}/targets` });
+      containers.push(built.container);
+      const signedUp = await built.container.services.auth.signUp(
+        {
+          orgName: 'Heal Org',
+          email: 'owner@heal.dev',
+          displayName: 'Heal Owner',
+          password: 'StrongPassword!123',
+        },
+        { userAgent: 'vitest', ipAddress: '127.0.0.1', correlationId: 'corr-heal' },
+      );
+      const ctx = {
+        orgId: signedUp.session.organization.id,
+        actorId: signedUp.session.principal.id,
+        correlationId: 'corr-heal',
+      };
+      return { ...built, ctx, token: signedUp.token };
+    }
+
+    async function listViaRoute(
+      app: ReturnType<typeof buildApp>['app'],
+      token: string,
+    ): Promise<{ id: string; roleTitle: string; lifecycleState: string }[]> {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/v1/workers',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json().workers;
+    }
+
+    it('GET /workers restores a retired core role without touching the others', async () => {
+      const { app, container, ctx, token } = await signUpViaApp();
+      const before = await container.services.workers.listWorkers(ctx);
+      const victim = before.find((w) => w.roleTitle === CORE_WORKER_PROFILES[0]!.roleTitle)!;
+      await container.services.workers.transitionLifecycle(ctx, victim.id, {
+        expectedVersion: victim.version,
+        nextState: 'retired',
+        reason: 'test',
+      });
+
+      const listed = await listViaRoute(app, token);
+      const live = listed.filter((w) => w.lifecycleState !== 'retired');
+      expect(live).toHaveLength(RESPONSE_TEAM_SLUGS.length);
+      expect(live.every((w) => w.lifecycleState === 'active')).toBe(true);
+      expect(new Set(live.map((w) => w.roleTitle))).toEqual(
+        new Set(CORE_WORKER_PROFILES.map((p) => p.roleTitle)),
+      );
+      // The other seven keep their ids.
+      const keptIds = before.filter((w) => w.id !== victim.id).map((w) => w.id);
+      for (const id of keptIds) expect(live.some((w) => w.id === id)).toBe(true);
+    });
+
+    it('GET /workers keeps a suspended core worker suspended and seeds no duplicate', async () => {
+      const { app, container, ctx, token } = await signUpViaApp();
+      const before = await container.services.workers.listWorkers(ctx);
+      const [suspendedTarget, retiredTarget] = [before[0]!, before[1]!];
+      await container.services.workers.transitionLifecycle(ctx, suspendedTarget.id, {
+        expectedVersion: suspendedTarget.version,
+        nextState: 'suspended',
+        reason: 'test',
+      });
+      await container.services.workers.transitionLifecycle(ctx, retiredTarget.id, {
+        expectedVersion: retiredTarget.version,
+        nextState: 'retired',
+        reason: 'test',
+      });
+
+      const listed = await listViaRoute(app, token);
+      const live = listed.filter((w) => w.lifecycleState !== 'retired');
+      const sameRole = live.filter((w) => w.roleTitle === suspendedTarget.roleTitle);
+      expect(sameRole).toHaveLength(1);
+      expect(sameRole[0]!.id).toBe(suspendedTarget.id);
+      expect(sameRole[0]!.lifecycleState).toBe('suspended');
+      // The suspended role did not stop the retired role from being re-seeded.
+      const restored = live.filter((w) => w.roleTitle === retiredTarget.roleTitle);
+      expect(restored).toHaveLength(1);
+      expect(restored[0]!.lifecycleState).toBe('active');
+    });
+
+    it('provisionResponseTeam seeds the remaining roles when one slug fails', async () => {
+      const { container, ctx, ownerId } = await (async () => {
+        const r = await signUpOrg();
+        return r;
+      })();
+      const before = await container.services.workers.listWorkers(ctx);
+      const suspended = before[0]!;
+      const retired = before[1]!;
+      await container.services.workers.transitionLifecycle(ctx, suspended.id, {
+        expectedVersion: suspended.version,
+        nextState: 'suspended',
+        reason: 'test',
+      });
+      await container.services.workers.transitionLifecycle(ctx, retired.id, {
+        expectedVersion: retired.version,
+        nextState: 'retired',
+        reason: 'test',
+      });
+
+      const result = await provisionResponseTeam(container.services.workers, ctx, ownerId, {
+        workspaceRoot: WORKTREES_ROOT,
+      });
+      expect(result.failures).toHaveLength(1);
+      expect(result.failures[0]!.error).toBeInstanceOf(ConflictError);
+      expect(result.team).toHaveLength(RESPONSE_TEAM_SLUGS.length - 1);
+      const live = (await container.services.workers.listWorkers(ctx)).filter(
+        (w) => w.lifecycleState !== 'retired',
+      );
+      expect(live).toHaveLength(RESPONSE_TEAM_SLUGS.length);
+    });
+  });
+});

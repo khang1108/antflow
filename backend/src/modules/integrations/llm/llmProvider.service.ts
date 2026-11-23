@@ -1,3 +1,4 @@
+import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import {
   maskSecretHint,
@@ -9,10 +10,16 @@ import type { DatabaseClient } from '../../../db/client';
 import type { AuditRepository } from '../../../repositories/auditRepository';
 import type { RequestContext } from '../../../repositories/types';
 import {
+  buildModelCallSettings,
   createDynamicLanguageModel,
-  type DynamicLanguageModel,
   type LlmProviderType,
+  type LlmReasoningEffort,
+  type ResolvedWorkerModel,
 } from '../../security-engine/llm/modelRegistry';
+import {
+  decodeRuntimeBindingRef,
+  type WorkerModelSelection,
+} from '../../security-engine/workforce/workerProfiles';
 import type { LlmProviderRepository, StoredLlmProviderConfig } from './llmProvider.repository';
 import {
   CURATED_MODELS_BY_PROVIDER,
@@ -29,11 +36,13 @@ export interface PublicLlmProviderConfig {
   hasApiKey: boolean;
   apiKeyHint: string | null;
   defaultModel: string | null;
+  allowedModels: string[];
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
+/** Secret-blind catalog entry members pick a worker model from. */
 export interface AvailableLlmModelProvider {
   id: string;
   displayName: string;
@@ -42,6 +51,8 @@ export interface AvailableLlmModelProvider {
   isDefault: boolean;
   models: string[];
 }
+
+export type { ResolvedWorkerModel };
 
 export interface LlmProviderServiceDeps {
   dbClient: DatabaseClient;
@@ -79,12 +90,14 @@ export interface LlmProviderService {
     ctx: RequestContext,
     id: string,
   ): Promise<{ ok: boolean; latencyMs: number; message: string }>;
-  /** Internal backend-only model instantiation using an engineer's encrypted config. */
-  resolveLanguageModel(
-    owner: { orgId: string; principalId: string },
-    binding?: { providerConfigId?: string; modelId?: string },
-  ): Promise<DynamicLanguageModel | null>;
-  collectPrincipalSecrets(orgId: string, principalId: string): Promise<string[]>;
+  /** Throws unless the config is in this org and still allows the model. */
+  assertSelectableModel(orgId: string, selection: WorkerModelSelection): Promise<void>;
+  /**
+   * Resolves a worker's model: its own selection, else the org default provider's default
+   * model. Fails closed if the config is gone or the model is no longer allowed.
+   */
+  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null): Promise<ResolvedWorkerModel>;
+  collectOrgSecrets(orgId: string): Promise<string[]>;
 }
 
 function toPublicConfig(row: StoredLlmProviderConfig): PublicLlmProviderConfig {
@@ -97,6 +110,7 @@ function toPublicConfig(row: StoredLlmProviderConfig): PublicLlmProviderConfig {
     hasApiKey: Boolean(row.encryptedApiKey),
     apiKeyHint: row.apiKeyHint,
     defaultModel: row.defaultModel,
+    allowedModels: row.allowedModels,
     isDefault: row.isDefault,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -113,6 +127,40 @@ function deduplicateNonEmpty(values: Array<string | null | undefined>): string[]
     out.push(trimmed);
   }
   return out;
+}
+
+/**
+ * The default model is always one of the allowed models: an empty list with a default becomes
+ * [default]; a default outside a non-empty list is rejected.
+ */
+function normalizeModelCatalog(
+  allowedModels: readonly string[],
+  defaultModel: string | null,
+): { allowedModels: string[]; defaultModel: string | null } {
+  const allowed = deduplicateNonEmpty([...allowedModels]);
+  if (!defaultModel) return { allowedModels: allowed, defaultModel: null };
+  if (allowed.length === 0) return { allowedModels: [defaultModel], defaultModel };
+  if (!allowed.includes(defaultModel)) {
+    throw new ValidationError(`defaultModel '${defaultModel}' must be one of the allowed models.`);
+  }
+  return { allowedModels: allowed, defaultModel };
+}
+
+function decryptSecretsFromConfigs(
+  vaultCrypto: VaultCrypto,
+  rows: readonly StoredLlmProviderConfig[],
+): string[] {
+  const secrets: string[] = [];
+  for (const row of rows) {
+    if (!row.encryptedApiKey) continue;
+    try {
+      const decrypted = vaultCrypto.decrypt(row.encryptedApiKey);
+      if (decrypted) secrets.push(decrypted);
+    } catch {
+      // Skip rows encrypted with a rotated/unavailable key rather than crashing redaction
+    }
+  }
+  return secrets;
 }
 
 function extractOpenAIModelIds(payload: unknown): string[] {
@@ -133,12 +181,27 @@ function extractOpenAIModelIds(payload: unknown): string[] {
 export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProviderService {
   const fetchFn = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function requireOwned(ctx: RequestContext, id: string): Promise<StoredLlmProviderConfig> {
-    const existing = await deps.repo.findById(ctx.orgId, ctx.actorId, id);
+  async function requireInOrg(ctx: RequestContext, id: string): Promise<StoredLlmProviderConfig> {
+    const existing = await deps.repo.findById(ctx.orgId, id);
     if (!existing) {
       throw new NotFoundError(`LLM provider configuration '${id}' not found.`);
     }
     return existing;
+  }
+
+  function decryptApiKey(cfg: StoredLlmProviderConfig): string | undefined {
+    return cfg.encryptedApiKey ? deps.vaultCrypto.decrypt(cfg.encryptedApiKey) : undefined;
+  }
+
+  function catalogEvidence(cfg: StoredLlmProviderConfig) {
+    return {
+      displayName: cfg.displayName,
+      provider: cfg.provider,
+      hasApiKey: Boolean(cfg.encryptedApiKey),
+      defaultModel: cfg.defaultModel,
+      allowedModels: cfg.allowedModels,
+      isDefault: cfg.isDefault,
+    };
   }
 
   async function fetchLiveOpenAIModels(
@@ -169,9 +232,27 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
     }
   }
 
+  async function requireSelectable(
+    orgId: string,
+    selection: WorkerModelSelection,
+  ): Promise<StoredLlmProviderConfig> {
+    const cfg = await deps.repo.findById(orgId, selection.providerConfigId);
+    if (!cfg) {
+      throw new ValidationError(
+        `LLM provider '${selection.providerConfigId}' was not found in this organization.`,
+      );
+    }
+    if (!cfg.allowedModels.includes(selection.modelId)) {
+      throw new ValidationError(
+        `Model '${selection.modelId}' is not allowed for provider '${cfg.displayName}'. Ask an org admin to allow it.`,
+      );
+    }
+    return cfg;
+  }
+
   return {
     async listConfigs(ctx) {
-      const rows = await deps.repo.listByPrincipal(ctx.orgId, ctx.actorId);
+      const rows = await deps.repo.listByOrg(ctx.orgId);
       return {
         providers: rows.map(toPublicConfig),
         curatedModels: CURATED_MODELS_BY_PROVIDER,
@@ -181,17 +262,16 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
     async listAvailableModels(orgId) {
       const rows = await deps.repo.listByOrg(orgId);
       return {
-        providers: rows.map((row) => ({
-          id: row.id,
-          displayName: row.displayName,
-          provider: row.provider,
-          defaultModel: row.defaultModel,
-          isDefault: row.isDefault,
-          models: deduplicateNonEmpty([
-            row.defaultModel,
-            ...(CURATED_MODELS_BY_PROVIDER[row.provider] ?? []),
-          ]),
-        })),
+        providers: rows
+          .filter((row) => row.allowedModels.length > 0)
+          .map((row) => ({
+            id: row.id,
+            displayName: row.displayName,
+            provider: row.provider,
+            defaultModel: row.defaultModel,
+            isDefault: row.isDefault,
+            models: row.allowedModels,
+          })),
       };
     },
 
@@ -200,10 +280,11 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       const id = deps.tokenGenerator.generateId('llmcfg');
       const encryptedApiKey = input.apiKey ? deps.vaultCrypto.encrypt(input.apiKey) : null;
       const apiKeyHint = input.apiKey ? maskSecretHint(input.apiKey) : null;
+      const catalog = normalizeModelCatalog(input.allowedModels, input.defaultModel ?? null);
 
       const saved = await deps.dbClient.withTransaction(async () => {
         if (input.isDefault) {
-          await deps.repo.clearDefault(ctx.orgId, ctx.actorId);
+          await deps.repo.clearDefault(ctx.orgId);
         }
         return deps.repo.create({
           id,
@@ -215,7 +296,8 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
           awsRegion: input.awsRegion ?? null,
           encryptedApiKey,
           apiKeyHint,
-          defaultModel: input.defaultModel ?? null,
+          defaultModel: catalog.defaultModel,
+          allowedModels: catalog.allowedModels,
           isDefault: input.isDefault,
           nowIso,
         });
@@ -226,20 +308,14 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         targetType: 'llm_provider_config',
         targetId: saved.id,
         outcome: 'success',
-        evidence: {
-          displayName: saved.displayName,
-          provider: saved.provider,
-          hasApiKey: Boolean(saved.encryptedApiKey),
-          defaultModel: saved.defaultModel,
-          isDefault: saved.isDefault,
-        },
+        evidence: catalogEvidence(saved),
       });
 
       return { provider: toPublicConfig(saved) };
     },
 
     async updateConfig(ctx, id, input) {
-      await requireOwned(ctx, id);
+      const existing = await requireInOrg(ctx, id);
       const nowIso = deps.clock.now().toISOString();
 
       let nextEncryptedKey: string | null | undefined;
@@ -252,17 +328,26 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         nextHint = maskSecretHint(input.apiKey);
       }
 
+      const catalog =
+        input.allowedModels !== undefined || input.defaultModel !== undefined
+          ? normalizeModelCatalog(
+              input.allowedModels ?? existing.allowedModels,
+              input.defaultModel !== undefined ? input.defaultModel : existing.defaultModel,
+            )
+          : undefined;
+
       const updated = await deps.dbClient.withTransaction(async () => {
         if (input.isDefault) {
-          await deps.repo.clearDefault(ctx.orgId, ctx.actorId);
+          await deps.repo.clearDefault(ctx.orgId);
         }
-        return deps.repo.update(ctx.orgId, ctx.actorId, id, {
+        return deps.repo.update(ctx.orgId, id, {
           displayName: input.displayName,
           baseUrl: input.baseUrl,
           awsRegion: input.awsRegion,
           encryptedApiKey: nextEncryptedKey,
           apiKeyHint: nextHint,
-          defaultModel: input.defaultModel,
+          defaultModel: catalog?.defaultModel,
+          allowedModels: catalog?.allowedModels,
           isDefault: input.isDefault,
           updatedAt: nowIso,
         });
@@ -277,21 +362,15 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         targetType: 'llm_provider_config',
         targetId: updated.id,
         outcome: 'success',
-        evidence: {
-          displayName: updated.displayName,
-          provider: updated.provider,
-          hasApiKey: Boolean(updated.encryptedApiKey),
-          defaultModel: updated.defaultModel,
-          isDefault: updated.isDefault,
-        },
+        evidence: catalogEvidence(updated),
       });
 
       return { provider: toPublicConfig(updated) };
     },
 
     async deleteConfig(ctx, id) {
-      const existing = await requireOwned(ctx, id);
-      const deleted = await deps.repo.delete(ctx.orgId, ctx.actorId, id);
+      const existing = await requireInOrg(ctx, id);
+      const deleted = await deps.repo.delete(ctx.orgId, id);
       if (!deleted) {
         throw new NotFoundError(`LLM provider configuration '${id}' not found.`);
       }
@@ -308,15 +387,18 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
     },
 
     async listModels(ctx, id) {
-      const cfg = await requireOwned(ctx, id);
-      const apiKey = cfg.encryptedApiKey ? deps.vaultCrypto.decrypt(cfg.encryptedApiKey) : undefined;
-      const curated = deduplicateNonEmpty([cfg.defaultModel, ...CURATED_MODELS_BY_PROVIDER[cfg.provider]]);
+      const cfg = await requireInOrg(ctx, id);
+      const apiKey = decryptApiKey(cfg);
+      const curated = deduplicateNonEmpty([
+        ...cfg.allowedModels,
+        ...CURATED_MODELS_BY_PROVIDER[cfg.provider],
+      ]);
 
       if (cfg.provider === 'openai_compatible' || cfg.provider === 'openai') {
         const base = cfg.baseUrl ?? 'https://api.openai.com/v1';
         const live = await fetchLiveOpenAIModels(base, apiKey);
         if (live.ok) {
-          const merged = deduplicateNonEmpty([cfg.defaultModel, ...live.models]);
+          const merged = deduplicateNonEmpty([...cfg.allowedModels, ...live.models]);
           return {
             models: merged.length > 0 ? merged : curated,
             source: 'live',
@@ -336,9 +418,9 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
     },
 
     async testConnection(ctx, id) {
-      const cfg = await requireOwned(ctx, id);
+      const cfg = await requireInOrg(ctx, id);
       const started = deps.clock.now().getTime();
-      const apiKey = cfg.encryptedApiKey ? deps.vaultCrypto.decrypt(cfg.encryptedApiKey) : undefined;
+      const apiKey = decryptApiKey(cfg);
 
       if (cfg.provider === 'openai_compatible' || cfg.provider === 'openai') {
         const base = cfg.baseUrl ?? 'https://api.openai.com/v1';
@@ -374,7 +456,8 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         };
       }
 
-      const modelId = cfg.defaultModel ?? CURATED_MODELS_BY_PROVIDER[cfg.provider][0];
+      const modelId =
+        cfg.defaultModel ?? cfg.allowedModels[0] ?? CURATED_MODELS_BY_PROVIDER[cfg.provider][0];
       if (!modelId) {
         return {
           ok: false,
@@ -404,46 +487,55 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       }
     },
 
-    async resolveLanguageModel(owner, binding) {
-      const cfg = binding?.providerConfigId
-        ? await deps.repo.findById(owner.orgId, owner.principalId, binding.providerConfigId)
-        : await deps.repo.findDefaultByPrincipal(owner.orgId, owner.principalId);
-
-      if (!cfg) {
-        return null;
-      }
-
-      const modelId =
-        binding?.modelId?.trim() ||
-        cfg.defaultModel ||
-        CURATED_MODELS_BY_PROVIDER[cfg.provider][0];
-      if (!modelId) {
-        throw new ValidationError(`No modelId available for provider config '${cfg.id}'.`);
-      }
-
-      const apiKey = cfg.encryptedApiKey ? deps.vaultCrypto.decrypt(cfg.encryptedApiKey) : undefined;
-      return createDynamicLanguageModel({
-        provider: cfg.provider,
-        modelId,
-        apiKey,
-        baseUrl: cfg.baseUrl ?? undefined,
-        awsRegion: cfg.awsRegion ?? undefined,
-      });
+    async assertSelectableModel(orgId, selection) {
+      await requireSelectable(orgId, selection);
     },
 
-    async collectPrincipalSecrets(orgId, principalId) {
-      const rows = await deps.repo.listByPrincipal(orgId, principalId);
-      const secrets: string[] = [];
-      for (const row of rows) {
-        if (!row.encryptedApiKey) continue;
-        try {
-          const decrypted = deps.vaultCrypto.decrypt(row.encryptedApiKey);
-          if (decrypted) secrets.push(decrypted);
-        } catch {
-          // Skip rows encrypted with a rotated/unavailable key rather than crashing redaction
+    async resolveWorkerModel(orgId, runtimeBindingRef) {
+      const binding = decodeRuntimeBindingRef(runtimeBindingRef);
+      let cfg: StoredLlmProviderConfig;
+      let modelId: string;
+      let effort: LlmReasoningEffort | undefined;
+      if (binding?.model) {
+        cfg = await requireSelectable(orgId, binding.model);
+        modelId = binding.model.modelId;
+        effort = binding.model.effort;
+      } else {
+        const fallback = await deps.repo.findDefault(orgId);
+        if (!fallback) {
+          throw new ValidationError(
+            'This worker has no model selected and the organization has no default LLM provider. Ask an org admin to set one.',
+          );
         }
+        const fallbackModel = fallback.defaultModel ?? fallback.allowedModels[0];
+        if (!fallbackModel || !fallback.allowedModels.includes(fallbackModel)) {
+          throw new ValidationError(
+            `Default LLM provider '${fallback.displayName}' has no allowed model. Ask an org admin to add one.`,
+          );
+        }
+        cfg = fallback;
+        modelId = fallbackModel;
       }
-      return secrets;
+
+      const model = createDynamicLanguageModel({
+        provider: cfg.provider,
+        modelId,
+        apiKey: decryptApiKey(cfg),
+        baseUrl: cfg.baseUrl ?? undefined,
+        awsRegion: cfg.awsRegion ?? undefined,
+      }) as LanguageModelV3;
+      return {
+        model,
+        providerConfigId: cfg.id,
+        provider: cfg.provider,
+        modelId,
+        ...(effort ? { effort } : {}),
+        callSettings: buildModelCallSettings(cfg.provider, effort),
+      };
+    },
+
+    async collectOrgSecrets(orgId) {
+      return decryptSecretsFromConfigs(deps.vaultCrypto, await deps.repo.listByOrg(orgId));
     },
   };
 }

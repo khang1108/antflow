@@ -6,7 +6,6 @@ import { listIncidentsFilterSchema } from '../../modules/incidents/incidents.sch
 import type { IncidentService } from '../../modules/incidents/incidents.service';
 import type { IncidentsRepository } from '../../modules/incidents/incidents.repository';
 import type { SecurityTargetsRepository } from '../../modules/incidents/securityTargets.repository';
-import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 import {
   assertRepoRefIsNotInternal,
   loadTargetManifest,
@@ -14,8 +13,23 @@ import {
 import type { OrganizationRepository } from '../../repositories/organizationRepository';
 import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
+import { createSecretRedactor } from '../../modules/security-engine/guardrails/secretRedactor';
+
+import { buildIncidentDetailView } from '../../modules/incidents/incidentDetailView';
+import type { NotificationOutbox } from '../../modules/notifications/notifications.outbox';
+import { notificationSchema } from '../../modules/security-engine/contracts/incident';
+
+import type { PoliciesService } from '../../modules/policies/policies.service';
+import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
+import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
+import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
+import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 
 export interface SecurityRoutesOptions {
+  policies: PoliciesService;
+  githubPublisher: GitHubPublisher;
+  requireRoles: (...roles: string[]) => preHandlerHookHandler;
+  notifications: NotificationOutbox;
   incidents: IncidentService;
   incidentsRepo: IncidentsRepository;
   targetsRepo: SecurityTargetsRepository;
@@ -33,8 +47,11 @@ const eventsQuerySchema = z.object({ cursor: z.coerce.number().int().min(0).defa
 const closeBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
 const registerTargetBodySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
-  ownerPrincipalId: z.string().trim().min(1).max(120),
-  manifest: targetManifestSchema.optional(),
+  // Defaults to the registering human (spec §6.3: assigned at registration, never from a file).
+  ownerPrincipalId: z.string().trim().min(1).max(120).optional(),
+  // Spec §6.3 / plan §6 step 2: the GitHub repo can be set at registration when the on-disk
+  // manifest does not declare it. If both are set they must agree.
+  githubRepo: targetManifestSchema.shape.githubRepo,
 });
 
 const importAdvisoryBodySchema = z.object({
@@ -44,6 +61,9 @@ const importAdvisoryBodySchema = z.object({
 
 const SSE_POLL_INTERVAL_MS = 1000;
 const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
+// Model-written exploit scenarios are stored verbatim for replay fidelity; anything leaving the
+// API goes through the redactor so a secret echoed into a scenario never reaches the renderer.
+const responseRedactor = createSecretRedactor();
 
 export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   app: FastifyInstance,
@@ -58,6 +78,44 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const auth = request.authContext!;
     return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
   }
+
+  app.get('/policies/remediation', async (request) => {
+    const filters = listPoliciesQuerySchema.parse(request.query);
+    return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
+  });
+  app.post('/policies/remediation', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
+    return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
+  });
+  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = revokeRemediationPolicySchema.parse(request.body ?? {});
+    return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+  });
+  app.get('/approvals', async (request) => {
+    z.object({}).strict().parse(request.query);
+    return z.object({ approvals: z.array(approvalSchema) }).parse({ approvals: await options.githubPublisher.listApprovals(toCtx(request)) });
+  });
+  app.post('/approvals/:id/decision', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = approvalDecisionSchema.parse(request.body);
+    return z.object({ approval: approvalSchema }).parse({ approval: await options.githubPublisher.decideApproval(toCtx(request), id, body.decision, body.note) });
+  });
+
+  app.get('/notifications', async (request) => {
+    const query = z.object({
+      unreadOnly: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }).parse(request.query);
+    const notifications = await options.notifications.listInAppNotifications(toCtx(request).orgId, query);
+    return z.object({ notifications: z.array(notificationSchema) }).parse({ notifications });
+  });
+
+  app.post('/notifications/:id/read', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const notification = await options.notifications.markNotificationRead(toCtx(request).orgId, id, clock.now().toISOString());
+    return z.object({ notification: notificationSchema }).parse({ notification });
+  });
 
   app.get('/targets', async (request) => {
     const targets = await targetsRepo.listByOrg(toCtx(request).orgId);
@@ -75,28 +133,42 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const ctx = toCtx(request);
     const body = registerTargetBodySchema.parse(request.body);
 
-    const principal = await orgRepo.getPrincipalById(ctx.orgId, body.ownerPrincipalId);
+    const ownerPrincipalId = body.ownerPrincipalId ?? ctx.actorId;
+    const principal = await orgRepo.getPrincipalById(ctx.orgId, ownerPrincipalId);
     if (!principal || principal.isActive === false) {
       throw new ValidationError('ownerPrincipalId must be an active principal of this organization');
     }
 
-    // Manifest comes from the API body or the on-disk fixture; ownerPrincipalId is never read from a file.
-    const manifest = body.manifest ?? loadTargetManifest({ fixturesRoot, targetId: body.targetId });
+    // The manifest (start command, env file, lockfiles) is only ever read from the on-disk
+    // target, never from the request: exposure and the sandbox must see the same manifest.
+    // ownerPrincipalId is never read from a file.
+    const manifest = loadTargetManifest({ fixturesRoot, targetId: body.targetId });
     if (manifest.targetId !== body.targetId) {
       throw new ValidationError('manifest.targetId must equal targetId');
     }
     assertRepoRefIsNotInternal(manifest.repoRef);
+    if (body.githubRepo && manifest.githubRepo && body.githubRepo !== manifest.githubRepo) {
+      throw new ValidationError('githubRepo conflicts with the githubRepo declared in the target manifest');
+    }
+    const githubRepo = manifest.githubRepo ?? body.githubRepo;
 
     if (await targetsRepo.getByTargetId(ctx.orgId, body.targetId)) {
       throw new ConflictError(`Target '${body.targetId}' is already registered`);
     }
 
     const created = await targetsRepo.create(ctx, {
-      manifest,
-      ownerPrincipalId: body.ownerPrincipalId,
+      manifest: githubRepo ? { ...manifest, githubRepo } : manifest,
+      ownerPrincipalId,
       nowIso: clock.now().toISOString(),
     });
-    return reply.status(201).send(created);
+    // `target` is the frontend contract; `language`/`defaultSkillPacks` are flattened for it.
+    return reply.status(201).send({
+      target: {
+        ...created,
+        language: created.manifest.runtime.language,
+        defaultSkillPacks: created.manifest.defaultSkillPacks,
+      },
+    });
   });
 
   app.get('/advisories', async (request) => {
@@ -113,20 +185,31 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/incidents', async (request) => {
     const filter = listIncidentsFilterSchema.parse(request.query);
-    return { incidents: await incidents.list(toCtx(request), filter) };
+    const ctx = toCtx(request);
+    const [rows, counts] = await Promise.all([
+      incidents.list(ctx, filter),
+      incidentsRepo.countFindingsByIncident(ctx.orgId),
+    ]);
+    return responseRedactor.redactObject({
+      incidents: rows.map((row) => ({ ...row, findingsCount: counts.get(row.id) ?? 0 })),
+    });
   });
 
   app.get('/incidents/:id', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    return incidents.get(toCtx(request), id);
+    const detail = await incidents.get(toCtx(request), id);
+    // Raw aggregate (findings/artifacts) plus the four Incident Command blocks (§6.8).
+    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail) });
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {
     const ctx = toCtx(request);
     const { id } = incidentIdParamsSchema.parse(request.params);
+    // On reconnect the browser sends Last-Event-ID but keeps the original URL (with its initial
+    // ?cursor), so the header wins; otherwise events since the first connect are replayed.
     const lastEventId = request.headers['last-event-id'];
     const query = eventsQuerySchema.parse({
-      cursor: (request.query as { cursor?: string }).cursor ?? lastEventId ?? 0,
+      cursor: lastEventId ?? (request.query as { cursor?: string }).cursor ?? 0,
     });
     const { incident } = await incidents.get(ctx, id);
 
@@ -152,7 +235,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
         const events = await incidentsRepo.listRuntimeEvents(ctx.orgId, incident.sessionId, cursor);
         for (const event of events) {
           raw.write(
-            `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(event)}\n\n`,
+            `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(responseRedactor.redactObject(event))}\n\n`,
           );
           cursor = event.sequenceNumber;
         }
@@ -181,7 +264,11 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const ctx = toCtx(request);
     const { id } = incidentIdParamsSchema.parse(request.params);
     const { reason } = closeBodySchema.parse(request.body);
-    const updated = await incidents.transition(ctx, id, 'cancelled', {
+    // Spec §5.2: a human closes an escalated incident as `resolved` (reason required); any
+    // other open incident can only be cancelled.
+    const { incident } = await incidents.get(ctx, id);
+    const to = incident.status === 'escalated' ? 'resolved' : 'cancelled';
+    const updated = await incidents.transition(ctx, id, to, {
       reason,
       evidence: { closedBy: ctx.actorId },
     });
@@ -195,12 +282,17 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     if (!RERUNNABLE_STATUSES.has(incident.status)) {
       throw new ConflictError(`Incident in status '${incident.status}' cannot be re-run`);
     }
+    if (pipeline.isQueued(id)) {
+      throw new ConflictError(`Incident ${id} is already being processed`);
+    }
     if (incident.status === 'escalated') {
       await incidents.transition(ctx, id, 'contained_remediating', {
         reason: `Re-run requested by ${ctx.actorId}`,
       });
     }
-    pipeline.enqueue(ctx.orgId, id);
+    if (!pipeline.enqueue(ctx.orgId, id)) {
+      throw new ConflictError(`Incident ${id} is already being processed`);
+    }
     return reply.status(202).send({ incidentId: id, enqueued: true });
   });
 };

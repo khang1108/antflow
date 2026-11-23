@@ -27,15 +27,22 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function wordPattern(word: string): RegExp {
+  return new RegExp(`(^|[^\\w$])${escapeRegExp(word)}([^\\w$]|$)`);
+}
+
 /**
- * Statically checks that an LLM-proposed symbol really exists in the installed package.
+ * Statically checks that an LLM-proposed symbol is grounded twice: it is named in the advisory
+ * text itself (so a prompt-injected or hallucinated symbol that merely exists somewhere in the
+ * package is not accepted) and it really exists in the installed package source.
  * Never `require()`s package code (that would execute untrusted code in the control plane);
- * it only searches the package's source text for the identifier.
+ * it only searches source text for the identifier.
  */
 export function verifyPackageSymbols(
   targetRoot: string,
   packageName: string,
   symbols: readonly string[],
+  advisoryText: string,
 ): SymbolVerification {
   const none: SymbolVerification = { verified: [], unverified: [...symbols] };
   if (!PACKAGE_NAME_REGEX.test(packageName) || symbols.length === 0) return none;
@@ -65,8 +72,9 @@ export function verifyPackageSymbols(
   const unverified: string[] = [];
   for (const symbol of symbols) {
     const leaf = symbol.split('.').pop() ?? symbol;
-    const pattern = new RegExp(`(^|[^\\w$])${escapeRegExp(leaf)}([^\\w$]|$)`);
-    (sources.some((source) => pattern.test(source)) ? verified : unverified).push(symbol);
+    const pattern = wordPattern(leaf);
+    const grounded = pattern.test(advisoryText) && sources.some((source) => pattern.test(source));
+    (grounded ? verified : unverified).push(symbol);
   }
   return { verified, unverified };
 }

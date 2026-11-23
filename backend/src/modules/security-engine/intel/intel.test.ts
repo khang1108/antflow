@@ -72,6 +72,7 @@ describe('I-3 — deterministic OSV import and lockfile exposure', () => {
     expect(Object.keys(parsed).sort()).toEqual(
       [
         'advisoryId',
+        'affectedPackages',
         'affectedRanges',
         'aliases',
         'cvss',
@@ -118,6 +119,8 @@ describe('I-3 — deterministic OSV import and lockfile exposure', () => {
     const affected = assessExposure(core, manifest, targetWithLockfile(v3Lock('4.17.11')));
     expect(affected).toEqual({
       affected: true,
+      package: 'lodash',
+      affectedRanges: ['>=0.0.0 <4.17.12'],
       resolvedVersion: '4.17.11',
       lockfilePath: 'package-lock.json',
     });
@@ -152,5 +155,69 @@ describe('I-3 — deterministic OSV import and lockfile exposure', () => {
     expect(() => assessExposure(core, noLock, targetWithLockfile(v3Lock('4.17.11')))).toThrow(
       ValidationError,
     );
+  });
+
+  it('checks every affected package of a multi-package advisory, not just the first', () => {
+    const multi = parseOsvAdvisory({
+      ...rawOsv,
+      affected: [
+        rawOsv.affected[0],
+        {
+          package: { ecosystem: 'npm', name: 'lodash.merge' },
+          ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.6.2' }] }],
+        },
+      ],
+    });
+    expect(multi.affectedPackages.map((entry) => entry.package)).toEqual(['lodash', 'lodash.merge']);
+
+    // lodash itself is patched; only the second package is vulnerable — must still be flagged.
+    const exposure = assessExposure(
+      multi,
+      manifest,
+      targetWithLockfile({
+        lockfileVersion: 3,
+        packages: {
+          'node_modules/lodash': { version: '4.17.21' },
+          'node_modules/lodash.merge': { version: '4.6.1' },
+        },
+      }),
+    );
+    expect(exposure).toMatchObject({
+      affected: true,
+      package: 'lodash.merge',
+      resolvedVersion: '4.6.1',
+      affectedRanges: ['>=0.0.0 <4.6.2'],
+    });
+  });
+
+  it('sees through npm aliases and fails closed on versions it cannot compare', () => {
+    const aliasedV3 = targetWithLockfile({
+      lockfileVersion: 3,
+      packages: { 'node_modules/my-lodash': { name: 'lodash', version: '4.17.11' } },
+    });
+    expect(assessExposure(core, manifest, aliasedV3)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
+
+    const aliasedV1 = targetWithLockfile({
+      lockfileVersion: 1,
+      dependencies: { 'my-lodash': { version: 'npm:lodash@4.17.11' } },
+    });
+    expect(assessExposure(core, manifest, aliasedV1)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
+
+    // A git/tarball install cannot be range-checked: "unknown" must never become "not affected".
+    const gitInstall = targetWithLockfile({
+      lockfileVersion: 1,
+      dependencies: { lodash: { version: 'github:lodash/lodash#abc123' } },
+    });
+    expect(() => assessExposure(core, manifest, gitInstall)).toThrow(/non-semver/);
+
+    // ...but an affected semver copy next to it is still reported as affected.
+    const mixed = targetWithLockfile({
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/lodash': { version: 'file:../vendored-lodash' },
+        'node_modules/foo/node_modules/lodash': { version: '4.17.11' },
+      },
+    });
+    expect(assessExposure(core, manifest, mixed)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
   });
 });

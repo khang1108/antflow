@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import {
-  Hammer,
-  PanelLeft,
-  Play,
-  Plus,
-} from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
 import logoUrl from '../assets/Logo.png';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { useShortcut } from '@/shared/shortcuts';
 import { Avatar } from '@/shared/ui/Avatar';
 import { CommandPalette } from '@/shared/ui/CommandPalette';
+import { NotificationBell } from '@/shared/ui/NotificationBell';
 import { Toast } from '@/shared/ui/Toast';
 import { UserMenu } from '@/shared/ui/UserMenu';
 import { cn } from '@/shared/lib/cn';
@@ -36,26 +32,29 @@ function readInitialSidebarWidth(): number {
 
 interface AppShellProps {
   children: ReactNode;
-  onOpenNewTeam: () => void;
 }
 
-export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
   const route = useWorkforceStore((s) => s.route);
   const organization = useWorkforceStore((s) => s.organization);
   const principal = useWorkforceStore((s) => s.principal);
   const workers = useWorkforceStore((s) => s.workers);
-  const teams = useWorkforceStore((s) => s.teams);
   const approvals = useWorkforceStore((s) => s.approvals);
   const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
-  const showToast = useWorkforceStore((s) => s.showToast);
   const signOut = useWorkforceStore((s) => s.signOut);
+  const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
+
+  useEffect(() => {
+    // Offline/preview mode keeps the local roster; the next mount retries.
+    void syncBackendWorkers().catch(() => undefined);
+  }, [organization.id, syncBackendWorkers]);
 
   const pendingApprovalsCount =
     approvals.filter((a) => a.state === 'pending').length +
     findingApprovals.filter((a) => a.status === 'pending').length;
-  const isCanvas = route === 'canvas';
+  const isOffice = route === 'office';
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches,
   );
@@ -126,48 +125,6 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
     handler: () => setSidebarCollapsed((prev) => !prev),
   });
 
-  const modeSwitcher = (
-    <div
-      role="tablist"
-      aria-label="Workspace mode"
-      className="relative grid grid-cols-2 rounded-lg border border-white/[0.08] bg-[#121318] p-0.5"
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-[#242731] shadow-[0_1px_2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] transition-transform duration-[180ms] ease-[var(--ease-out)] motion-reduce:transition-none',
-          isCanvas ? 'translate-x-0' : 'translate-x-full',
-        )}
-      />
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isCanvas}
-        onClick={() => setRoute('canvas')}
-        className={cn(
-          'relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-[120ms]',
-          isCanvas ? 'text-white' : 'text-[#8898b3] hover:text-[#e2e8f0]',
-        )}
-      >
-        <Hammer className="h-3.5 w-3.5" />
-        Build
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={!isCanvas}
-        onClick={() => setRoute('sessions')}
-        className={cn(
-          'relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-[120ms]',
-          !isCanvas ? 'text-white' : 'text-[#8898b3] hover:text-[#e2e8f0]',
-        )}
-      >
-        <Play className="h-3.5 w-3.5" />
-        Run
-      </button>
-    </div>
-  );
-
   return (
     <div
       style={
@@ -177,7 +134,7 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
       }
       className={cn(
         'grid grid-cols-[var(--sidebar-w)_minmax(0,1fr)] motion-reduce:transition-none',
-        isCanvas ? 'h-dvh overflow-hidden' : 'min-h-dvh',
+        isOffice ? 'h-dvh overflow-hidden' : 'min-h-dvh',
         isResizing
           ? 'select-none transition-none'
           : 'transition-[grid-template-columns] duration-[220ms] ease-[var(--ease-drawer)]',
@@ -228,9 +185,9 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
           <nav className="grid gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active =
-                route === item.id || (item.id === 'workforce' && route === 'profile');
+                route === item.id || (item.id === 'response-team' && route === 'profile');
               const badge =
-                item.id === 'workforce'
+                item.id === 'response-team'
                   ? workers.length
                   : item.id === 'approvals'
                     ? pendingApprovalsCount
@@ -269,53 +226,6 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
           </nav>
 
           <div className="mt-7 mb-2 flex items-center justify-between px-3 text-[10px] font-bold tracking-[1.1px] text-[#70819b]">
-            <span>YOUR TEAMS</span>
-            <button
-              type="button"
-              onClick={onOpenNewTeam}
-              title="Create team"
-              aria-label="Create team"
-              className="rounded p-0.5 text-[#aebdd4] hover:bg-[#17243a] hover:text-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="grid gap-0.5">
-            {teams.length > 0 ? (
-              teams.map((team) => (
-                <button
-                  key={team.id}
-                  type="button"
-                  onClick={() => {
-                    setRoute('workforce');
-                    showToast(
-                      `${team.name}: ${team.workerIds.length} worker(s) · ${team.mission}`,
-                    );
-                  }}
-                  className="flex min-h-[36px] w-full items-center gap-2 rounded-[9px] px-3 py-1.5 text-left text-xs text-[#9caec8] hover:bg-[#17243a] hover:text-white"
-                >
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#9c82ff]" />
-                  <span className="min-w-0 flex-1 truncate font-medium text-[#dce5f5]">
-                    {team.name}
-                  </span>
-                  <span className="rounded bg-[#1a2840] px-1.5 py-0.5 text-[10px] text-[#9fb2cc]">
-                    {team.workerIds.length}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenNewTeam}
-                className="px-3 py-1.5 text-left text-[11px] text-[#6d7f9c] hover:text-[#aebdd4]"
-              >
-                No teams yet · click + to create
-              </button>
-            )}
-          </div>
-
-          <div className="mt-5 mb-2 flex items-center justify-between px-3 text-[10px] font-bold tracking-[1.1px] text-[#70819b]">
             <span>DIGITAL WORKERS</span>
           </div>
 
@@ -342,6 +252,7 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
         </div>
 
         <div className="shrink-0">
+          <NotificationBell />
           <UserMenu
             displayName={principal.displayName}
             email={principal.email}
@@ -380,7 +291,7 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-col">
-        <header className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-[#1c2a42] px-4 sm:h-16 sm:gap-4 sm:px-6 lg:px-9">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[#1c2a42] px-4 sm:h-16 sm:gap-4 sm:px-6 lg:px-9">
           <div className="flex min-w-0 items-center gap-2.5 text-xs text-[#aebbd1]">
             {sidebarCollapsed && (
               <button
@@ -403,14 +314,12 @@ export function AppShell({ children, onOpenNewTeam }: AppShellProps) {
             <b className="truncate font-semibold text-[#e9effb]">{ROUTE_TITLES[route]}</b>
           </div>
 
-          <div className="flex justify-center">{modeSwitcher}</div>
-          <div />
         </header>
 
         <main
-          key={isCanvas ? 'mode-build' : 'mode-run'}
+          key={isOffice ? 'view-office' : 'view-page'}
           className={
-            isCanvas
+            isOffice
               ? 'workspace-mode-enter relative z-0 h-[calc(100dvh-3.5rem)] min-h-0 flex-1 overflow-hidden sm:h-[calc(100dvh-4rem)]'
               : 'workspace-mode-enter mx-auto w-full max-w-[1560px] flex-1 px-4 pt-6 pb-14 sm:px-6 sm:pt-8 sm:pb-16 lg:px-9'
           }

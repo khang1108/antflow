@@ -1,21 +1,15 @@
 import type {
   ApprovalRequest,
-  Assignment,
   DigitalWorker,
   HumanPrincipal,
   JobDescriptionVersion,
   Organization,
-  PullRequestRecord,
-  WorkSession,
 } from '@domain/index';
 
 export interface WorkspaceDataset {
   workers: DigitalWorker[];
   jobDescriptions: JobDescriptionVersion[];
-  assignments: Assignment[];
-  sessions: WorkSession[];
   approvals: ApprovalRequest[];
-  pullRequests: PullRequestRecord[];
 }
 
 export const DEFAULT_ORGANIZATION: Organization = {
@@ -38,8 +32,5 @@ export const DEFAULT_PRINCIPAL: HumanPrincipal = {
 export const EMPTY_DATASET: WorkspaceDataset = {
   workers: [],
   jobDescriptions: [],
-  assignments: [],
-  sessions: [],
   approvals: [],
-  pullRequests: [],
 };

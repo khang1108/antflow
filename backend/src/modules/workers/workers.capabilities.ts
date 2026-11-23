@@ -271,7 +271,11 @@ const ACTION_SCOPE_REGEX = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*:(\*|[a-z][a-z0-9_
 
 const HARD_DENY_DOMAINS = new Set(['secrets', 'iam', 'policy', 'audit']);
 const HARD_DENY_VERBS = new Set(['delete', 'force_push', 'deploy_prod', 'admin']);
-export const HARD_DENY_ACTIONS: ReadonlySet<string> = new Set(['scm:pr:merge']);
+export const HARD_DENY_ACTIONS: ReadonlySet<string> = new Set([
+  'scm:pr:merge',
+  'deploy:rollout:start',
+  'deploy:rollout:rollback',
+]);
 export const APPROVAL_CEILING_ACTIONS: ReadonlySet<string> = new Set([
   'scm:branch:push',
   'scm:pr:create',
@@ -344,7 +348,7 @@ export function evaluatePlatformGuardrail(
   if (HARD_DENY_ACTIONS.has(actionScope)) {
     return {
       disposition: 'hard_deny',
-      reason: `Action '${actionScope}' is permanently blocked for digital workers and control plane (merge is human-only)`,
+      reason: `Action '${actionScope}' is permanently blocked for digital workers and control plane (merge and rollout are human-only)`,
     };
   }
   if (

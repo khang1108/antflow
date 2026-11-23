@@ -83,7 +83,11 @@ export const targetManifestSchema = z.object({
     .array(
       z.object({
         minSeverity: z.enum(['MEDIUM', 'HIGH', 'CRITICAL']),
-        channelIds: z.array(z.string().trim().min(1).max(120)),
+        // `<kind>` or `<kind><sep><name>`, e.g. `slack:alerts`; the kind picks the adapter.
+        channelIds: z.array(
+          z.string().trim().min(1).max(120)
+            .regex(/^(in_app|slack|teams|jira|github)(?:$|[:_\-/.])/i, 'channelId must start with in_app, slack, teams, jira or github'),
+        ),
       }),
     )
     .default([]),
@@ -298,6 +302,7 @@ export const dagPredicateKeySchema = z.enum([
   'has_high_or_critical',
   'dual_oracle_passed',
   'human_approval_gate',
+  'remediation_policy_gate',
 ]);
 export type DagPredicateKey = z.infer<typeof dagPredicateKeySchema>;
 

@@ -24,7 +24,6 @@ export interface DigitalWorker {
   summary: string;
   demoMetrics: {
     successRate: number;
-    assignmentCount: number;
   };
   createdAt: string;
   updatedAt: string;

@@ -1,7 +1,11 @@
 import { ValidationError } from '../../../core/errors';
 import type { GrantEffect } from '../../../repositories/capabilityGrantRepository';
-import type { CreateWorkerInput, JobDescriptionInput } from '../../workers/workers.schemas';
-import { LLM_PROVIDER_TYPES, type LlmProviderType, type ModelTierName } from '../llm/modelRegistry';
+import type { JobDescriptionInput } from '../../workers/workers.schemas';
+import {
+  LLM_REASONING_EFFORTS,
+  type LlmReasoningEffort,
+  type ModelTierName,
+} from '../llm/modelRegistry';
 import { loadSkillPacks, type SkillPackId } from '../skills/index';
 
 /** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
@@ -341,179 +345,65 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
   },
 ];
 
-export interface CustomWorkerTemplate extends Omit<CreateWorkerInput, 'accountableHumanId'> {
-  id: string;
+/**
+ * A worker's pick from the admin-curated model catalog. Absent means "org default provider,
+ * its default model, provider-default effort". Only the backend writes this (after checking the
+ * pick against the config's allowed models); client-supplied refs keep only their skillPacks.
+ */
+export interface WorkerModelSelection {
+  providerConfigId: string;
+  modelId: string;
+  effort?: LlmReasoningEffort;
 }
 
-/**
- * The 3 one-click Custom Worker templates (docs/momo_shieldops_spec.md
- * §3.1.2) exposed verbatim by GET /api/v1/workers/templates (F13) — each
- * object already matches createWorkerSchema's input shape bar
- * accountableHumanId, which the requester supplies at creation time.
- */
-export const CUSTOM_WORKER_TEMPLATES: readonly CustomWorkerTemplate[] = [
-  {
-    id: 'vn-anti-scam-prompt-auditor',
-    displayName: 'VN Anti-Scam & Prompt Auditor',
-    roleTitle: 'VN Anti-Scam & Prompt Auditor',
-    department: 'Security',
-    summary:
-      'Read-only specialist hunting OTP-harvesting traps, fake 302 redirects, CMRF, and indirect prompt injection against AI payment copilots.',
-    accentColor: 'pink',
-    runtimeBindingRef: encodeRuntimeBindingRef({ tier: 'strong', skillPacks: ['anti-scam-patterns'] }),
-    initialJd: {
-      mission:
-        'Review findings and diffs for Vietnamese anti-scam patterns — OTP/consent traps, open-redirect callback hijacks, and indirect prompt injection against AI payment features — before they reach the human approval gate.',
-      responsibilities: [
-        'Read the ThreatModelArtifact and PatchArtifact for each finding assigned to this review.',
-        'Flag any pattern matching the anti-scam-patterns skill pack that the Core Workers may have missed.',
-        'Produce an AdvisoryReviewArtifact verdict (PASS_ADVISORY, WARN_NEEDS_ATTENTION, or BLOCK_RECOMMENDED) with a short rationale.',
-      ],
-      permittedOutcomes: ['Emit an AdvisoryReviewArtifact for the finding under review.'],
-      capabilities: ['workspace:files:read'],
-      escalationPolicy: 'Escalate to the accountable human on any WARN_NEEDS_ATTENTION or BLOCK_RECOMMENDED verdict before approval.',
-      kpis: ['Anti-scam patterns caught that the Core Worker pipeline missed.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-    ],
-  },
-  {
-    id: 'tt77-legal-compliance-reviewer',
-    displayName: 'TT-77 Legal & Compliance Reviewer',
-    roleTitle: 'TT-77 Legal & Compliance Reviewer',
-    department: 'Compliance',
-    summary:
-      'Read-only specialist checking findings and their diffs against Circular 77/2025/TT-NHNN before a Draft PR is opened.',
-    accentColor: 'teal',
-    runtimeBindingRef: encodeRuntimeBindingRef({
-      tier: 'strong',
-      skillPacks: ['fintech-superapp-tt77'],
-    }),
-    initialJd: {
-      mission:
-        'Assess each confirmed finding and its patch diff against Circular 77/2025/TT-NHNN (audit cadence, High/Critical severity gating, no quiet downgrades) before the human approval gate.',
-      responsibilities: [
-        'Read the VerificationArtifact, PatchArtifact and ApprovalGateArtifact for the finding under review.',
-        'Check severity classification and audit-cadence claims against the fintech-superapp-tt77 skill pack.',
-        'Produce an AdvisoryReviewArtifact verdict (PASS_ADVISORY, WARN_NEEDS_ATTENTION, or BLOCK_RECOMMENDED) referencing the specific TT-77 control.',
-      ],
-      permittedOutcomes: ['Emit an AdvisoryReviewArtifact for the finding under review.'],
-      capabilities: ['workspace:files:read'],
-      escalationPolicy: 'Escalate to the accountable human on any WARN_NEEDS_ATTENTION or BLOCK_RECOMMENDED verdict before approval.',
-      kpis: ['TT-77 control violations caught before a Draft PR is opened.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-    ],
-  },
-  {
-    id: 'auth-ledger-race-specialist',
-    displayName: 'Auth & Ledger Race Specialist',
-    roleTitle: 'Auth & Ledger Race Specialist',
-    department: 'Security',
-    summary:
-      'Sandbox-capable specialist focused on multi-tenant JWT/BOLA confusion and asynchronous ledger-saga race conditions.',
-    accentColor: 'blue',
-    runtimeBindingRef: encodeRuntimeBindingRef({ tier: 'strong', skillPacks: ['owasp-deep'] }),
-    initialJd: {
-      mission:
-        'Specialize the Red-Team Verifier\'s general sweep on multi-tenant auth confusion (JWT/BOLA) and asynchronous ledger-saga race conditions, running additional concurrency PoCs where warranted.',
-      responsibilities: [
-        'Read the ThreatModelArtifact for hypotheses tagged with auth or shared-ledger-state patterns.',
-        'Run additional run_in_sandbox PoCs to pressure-test concurrency/race hypotheses the Core pipeline left ambiguous.',
-        'Contribute findings back onto the AuditBlackboard as additional VerificationArtifact evidence.',
-      ],
-      permittedOutcomes: [
-        'Emit additional VerificationArtifact evidence for auth/race hypotheses.',
-        'Report that no additional race condition could be reproduced beyond what the Core pipeline found.',
-      ],
-      capabilities: ['workspace:files:read', 'sandbox:exec:run'],
-      escalationPolicy: 'Escalate to the accountable human if a reproduced race condition implies a design-level fix.',
-      kpis: ['Additional race/BOLA findings confirmed beyond the Core pipeline\'s baseline sweep.'],
-      policyRefs: ['docs/momo_shieldops_spec.md#3.1.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'workspace:files:read',
-        resourceScope: 'workspace:/repos/*',
-        conditions: {},
-      },
-      {
-        effect: 'allow',
-        actionScope: 'sandbox:exec:run',
-        resourceScope: 'sandbox:session:finledger-pay-demo',
-        conditions: {},
-      },
-    ],
-  },
-];
-
 export interface RuntimeBinding {
-  tier?: ModelTierName;
-  providerConfigId?: string;
-  provider?: LlmProviderType;
-  modelId?: string;
+  model?: WorkerModelSelection;
   skillPacks: SkillPackId[];
 }
 
-/** Opaque digital_workers.runtime_binding_ref payload — compact JSON supporting dynamic provider/model selection. */
+/** Opaque digital_workers.runtime_binding_ref payload (compact JSON). */
 export function encodeRuntimeBindingRef(binding: RuntimeBinding): string {
   return JSON.stringify(binding);
 }
 
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Returns null for anything malformed. Fields of older payloads (`tier`, `provider`, a flat
+ * `providerConfigId`/`modelId`) are ignored, so those workers fall back to the org default.
+ */
 export function decodeRuntimeBindingRef(ref: string | null | undefined): RuntimeBinding | null {
   if (!ref) return null;
   try {
-    const parsed = JSON.parse(ref) as Partial<RuntimeBinding>;
+    const parsed = JSON.parse(ref) as { model?: unknown; skillPacks?: unknown } | null;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.skillPacks)) {
       return null;
     }
-    if (parsed.tier !== undefined && parsed.tier !== 'fast' && parsed.tier !== 'strong') {
-      return null;
-    }
-    if (
-      parsed.provider !== undefined &&
-      !(LLM_PROVIDER_TYPES as readonly string[]).includes(parsed.provider)
-    ) {
-      return null;
-    }
-    if (
-      parsed.providerConfigId !== undefined &&
-      (typeof parsed.providerConfigId !== 'string' || parsed.providerConfigId.trim().length === 0)
-    ) {
-      return null;
-    }
-    if (
-      parsed.modelId !== undefined &&
-      (typeof parsed.modelId !== 'string' || parsed.modelId.trim().length === 0)
-    ) {
-      return null;
-    }
-    if (!parsed.tier && !parsed.providerConfigId && !parsed.modelId) {
+    if (!parsed.skillPacks.every((pack): pack is SkillPackId => typeof pack === 'string')) {
       return null;
     }
 
-    return {
-      ...(parsed.tier ? { tier: parsed.tier } : {}),
-      ...(parsed.providerConfigId ? { providerConfigId: parsed.providerConfigId } : {}),
-      ...(parsed.provider ? { provider: parsed.provider } : {}),
-      ...(parsed.modelId ? { modelId: parsed.modelId } : {}),
-      skillPacks: parsed.skillPacks,
-    };
+    let model: WorkerModelSelection | undefined;
+    if (parsed.model !== undefined) {
+      const raw = parsed.model as Partial<Record<keyof WorkerModelSelection, unknown>> | null;
+      if (!raw || typeof raw !== 'object') return null;
+      if (!nonEmptyString(raw.providerConfigId) || !nonEmptyString(raw.modelId)) return null;
+      if (
+        raw.effort !== undefined &&
+        !(LLM_REASONING_EFFORTS as readonly unknown[]).includes(raw.effort)
+      ) {
+        return null;
+      }
+      model = {
+        providerConfigId: raw.providerConfigId,
+        modelId: raw.modelId,
+        ...(raw.effort !== undefined ? { effort: raw.effort as LlmReasoningEffort } : {}),
+      };
+    }
+
+    return { ...(model ? { model } : {}), skillPacks: parsed.skillPacks };
   } catch {
     return null;
   }
@@ -546,12 +436,6 @@ export function compileSystemPrompt(input: {
   ];
 
   if (binding) {
-    if (binding.tier) {
-      sections.push(`## Model Tier\n${binding.tier}`);
-    }
-    if (binding.modelId) {
-      sections.push(`## Model ID\n${binding.modelId}`);
-    }
     if (binding.skillPacks.length > 0) {
       const packs = loadSkillPacks(binding.skillPacks);
       for (const [index, content] of packs.entries()) {

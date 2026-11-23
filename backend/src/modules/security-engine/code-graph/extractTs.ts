@@ -273,11 +273,64 @@ function collectPackageBindings(sourceFile: ts.SourceFile): Map<string, PackageB
   };
 
   walk(sourceFile);
+
+  // Second pass: local aliases of already-bound names, e.g. `const dd = _.defaultsDeep`,
+  // `const L = _` or `const { defaultsDeep } = _`. Repeated until stable so alias chains resolve
+  // (bounded: each round must add a binding, and there are finitely many declarations).
+  const aliasDeclarations: ts.VariableDeclaration[] = [];
+  const collectAliases = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer && !requireSpecifier(node.initializer)) {
+      aliasDeclarations.push(node);
+    }
+    node.forEachChild(collectAliases);
+  };
+  collectAliases(sourceFile);
+
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const decl of aliasDeclarations) {
+      const ref = resolveExternalRef(decl.initializer!, bindings);
+      if (!ref) continue;
+      const base = skipWrappers(decl.initializer!);
+      const source = ts.isIdentifier(base) ? bindings.get(base.text) : undefined;
+      if (ts.isIdentifier(decl.name)) {
+        if (bindings.has(decl.name.text)) continue;
+        // `const L = _` copies the binding as is; `const dd = _.defaultsDeep` names a member.
+        bindings.set(
+          decl.name.text,
+          source
+            ? { ...source }
+            : ref.member
+              ? { packageName: ref.packageName, member: ref.member, whole: false }
+              : { packageName: ref.packageName, whole: true },
+        );
+        changed = true;
+      } else if (ts.isObjectBindingPattern(decl.name) && ref.member === undefined) {
+        for (const el of decl.name.elements) {
+          if (!ts.isIdentifier(el.name) || el.dotDotDotToken || bindings.has(el.name.text)) continue;
+          const exported =
+            el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+          bindings.set(el.name.text, { packageName: ref.packageName, member: exported, whole: false });
+          changed = true;
+        }
+      }
+    }
+  }
   return bindings;
 }
 
-// Resolves an expression to the external package member it denotes, or null. Never looks
-// through intermediate calls: those calls are recorded on their own when visited.
+function skipWrappers(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (ts.isParenthesizedExpression(cur) || ts.isNonNullExpression(cur) || ts.isAsExpression(cur)) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+// Resolves an expression to the external package member it denotes, or null. A member read off
+// the result of a package call (`_.chain(x).defaultsDeep`, `_(x).merge`) is attributed to the
+// package: wrapper/chain objects expose the same method names. The inner call itself is still
+// recorded separately when visited.
 function resolveExternalRef(
   expr: ts.Expression,
   bindings: ReadonlyMap<string, PackageBinding>,
@@ -302,6 +355,12 @@ function resolveExternalRef(
     } else {
       break;
     }
+  }
+
+  if (sawProp && ts.isCallExpression(cur) && !requireSpecifier(cur)) {
+    const callee = resolveExternalRef(cur.expression, bindings);
+    if (!callee) return null;
+    return { packageName: callee.packageName, ...(firstProp ? { member: firstProp } : {}) };
   }
 
   const required = requireSpecifier(cur);

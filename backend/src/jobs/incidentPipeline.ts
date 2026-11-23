@@ -4,6 +4,8 @@ import type { IncidentRecord } from '../modules/incidents/incidents.repository';
 import { isTerminalIncidentStatus } from '../modules/incidents/incidents.stateMachine';
 import type { IncidentService } from '../modules/incidents/incidents.service';
 import type { JobQueue } from './jobQueue';
+import { AppError } from '../core/errors';
+import type { GitHubPublisher } from '../modules/integrations/github/githubPublisher';
 
 export interface PipelineContext {
   ctx: RequestContext;
@@ -17,11 +19,36 @@ export type StepOutcome =
 
 export interface IncidentPipelineStep {
   name: string;
+  /**
+   * Incident statuses this step acts on; any other status skips it. Without this, a re-run
+   * from a later stage (e.g. escalated -> contained_remediating) would replay intake/exploit
+   * and fail on an illegal transition.
+   */
+  appliesTo?: readonly IncidentStatus[];
   run(context: PipelineContext): Promise<StepOutcome>;
 }
 
+export function createPublishStep(publisher: GitHubPublisher): IncidentPipelineStep {
+  return { name: 'publish', appliesTo: ['contained_remediating', 'awaiting_approval', 'pr_opened'], async run({ ctx, incident, incidents }) {
+    const detail = await incidents.get(ctx, incident.id);
+    for (const finding of detail.findings) {
+      if (finding.status !== 'verified') continue;
+      try { await publisher.publishFinding(ctx, { incidentId: incident.id, findingId: finding.id }); }
+      catch (error) {
+        // A failed finding must not block other findings or erase retryable approval state.
+        // AppError messages are our own (no argv/stderr/token); anything else stays generic.
+        const reason = error instanceof AppError ? error.message.slice(0, 300) : 'Publication failed; retry or reconnect GitHub';
+        await incidents.emitEvent(ctx, incident.id, 'AUDIT_FAILED', { findingId: finding.id, stage: 'publish', reason });
+      }
+    }
+    return { kind: 'continue' };
+  } };
+}
+
 export interface IncidentPipeline {
-  enqueue(orgId: string, incidentId: string): void;
+  /** False when the incident's pipeline is already queued or running. */
+  enqueue(orgId: string, incidentId: string): boolean;
+  isQueued(incidentId: string): boolean;
   runNow(orgId: string, incidentId: string): Promise<void>;
 }
 
@@ -53,6 +80,7 @@ export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipe
       for (const step of steps) {
         const current = (await incidents.get(ctx, incidentId)).incident;
         if (isTerminalIncidentStatus(current.status)) return;
+        if (step.appliesTo && !step.appliesTo.includes(current.status)) continue;
 
         const outcome = await step.run({ ctx, incident: current, incidents });
         if (outcome.kind === 'terminal') {
@@ -77,7 +105,10 @@ export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipe
   return {
     runNow,
     enqueue(orgId, incidentId) {
-      queue.enqueue(`incident:${incidentId}`, () => runNow(orgId, incidentId));
+      return queue.enqueue(`incident:${incidentId}`, () => runNow(orgId, incidentId));
+    },
+    isQueued(incidentId) {
+      return queue.has(`incident:${incidentId}`);
     },
   };
 }

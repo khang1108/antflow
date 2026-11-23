@@ -1,14 +1,15 @@
-import { ForbiddenError, NotFoundError } from '../../../core/errors';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../../core/errors';
 import type { Clock } from '../../../core/security/ports';
 import type { IncidentPipelineStep } from '../../../jobs/incidentPipeline';
 import type { AuditRepository } from '../../../repositories/auditRepository';
-import type { AssignmentRepository } from '../../../repositories/assignmentRepository';
 import type { CapabilityGrantRepository } from '../../../repositories/capabilityGrantRepository';
 import type { SecurityAdvisoriesRepository } from '../../incidents/securityAdvisories.repository';
+import type { WorkerService } from '../../workers/workers.service';
 import { advisoryDigestSchema } from '../contracts/incident';
 import { enforceWorkerGate } from '../guardrails/iamGate';
 import { resolveContainedPath } from '../guardrails/pathContainment';
-import type { ModelRegistry } from '../llm/modelRegistry';
+import type { WorkerModelResolver } from '../llm/modelRegistry';
+import { ensureCoreWorker } from '../workforce/coreWorkers';
 import { parseOsvAdvisory } from './osv';
 import { verifyPackageSymbols } from './symbolVerifier';
 import {
@@ -19,12 +20,15 @@ import {
 
 export interface IntakeStepDeps {
   advisories: SecurityAdvisoriesRepository;
-  assignments: AssignmentRepository;
+  workers: WorkerService;
   capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
   fixturesRoot: string;
-  models?: ModelRegistry;
+  /** Root of per-finding worktrees; core workers' workspace grants are limited to it. */
+  worktreesRoot: string;
+  /** The analyst's model + effort from the admin-curated catalog. */
+  resolveWorkerModel: WorkerModelResolver;
 }
 
 /**
@@ -35,6 +39,7 @@ export interface IntakeStepDeps {
 export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
   return {
     name: 'intake',
+    appliesTo: ['received', 'triaging'],
     async run({ ctx, incident, incidents }) {
       if (!incident.advisoryId) {
         return { kind: 'terminal', status: 'failed', reason: 'CVE incident has no advisoryId' };
@@ -49,16 +54,24 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
         });
       }
 
-      const assignment = await deps.assignments.getById(ctx.orgId, incident.assignmentId);
-      if (!assignment) throw new NotFoundError(`Assignment ${incident.assignmentId} not found`);
-
+      // The advisory is read by the Threat Intel Analyst, so the IAM gate checks that worker's
+      // grants — not the incident's assignee (the Arbiter), which holds no intel grant.
       let fields: ThreatIntelFields = deterministicThreatIntelFallback(core);
       let intelMode: 'llm' | 'fallback_no_grant' | 'fallback_llm_unavailable' = 'llm';
+      let analystId: string | null = null;
       try {
+        const analyst = await ensureCoreWorker(
+          deps.workers,
+          ctx,
+          'threat-intel-analyst',
+          incident.accountableHumanId,
+          { workspaceRoot: deps.worktreesRoot },
+        );
+        analystId = analyst.id;
         await enforceWorkerGate(
           {
             orgId: ctx.orgId,
-            workerId: assignment.workerId,
+            workerId: analyst.id,
             correlationId: ctx.correlationId,
             capabilityGrantRepository: deps.capabilityGrantRepository,
             auditRepository: deps.auditRepository,
@@ -71,26 +84,43 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
             targetId: core.advisoryId,
           },
         );
-        if (!deps.models) throw new Error('model registry not configured');
-        fields = await runThreatIntel(deps.models.getModel('fast'), core);
+        const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
+        fields = await runThreatIntel(resolved.model, core, { callSettings: resolved.callSettings });
       } catch (error) {
-        intelMode = error instanceof ForbiddenError ? 'fallback_no_grant' : 'fallback_llm_unavailable';
+        // A suspended analyst or a missing/denied grant both mean "no LLM", never "skip triage".
+        intelMode =
+          error instanceof ForbiddenError || error instanceof ConflictError
+            ? 'fallback_no_grant'
+            : 'fallback_llm_unavailable';
       }
 
       const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, {
         mustExist: true,
         allowRoot: false,
       });
-      const symbols = verifyPackageSymbols(targetRoot, core.package, fields.vulnerableSymbols);
-      const symbolsVerified = symbols.verified.length > 0;
+      // Digest the package the exposure check actually matched (an advisory can cover several).
+      const matchedName = incident.detail.exposure?.package ?? core.package;
+      const matched = core.affectedPackages.find((entry) => entry.package === matchedName);
+      if (!matched) {
+        throw new NotFoundError(`Advisory ${core.advisoryId} does not cover package '${matchedName}'`);
+      }
+      const symbols = verifyPackageSymbols(
+        targetRoot,
+        matched.package,
+        fields.vulnerableSymbols,
+        `${core.summary}\n${core.details}`,
+      );
+      // Any symbol that fails verification makes the whole list suspect: reachability then runs
+      // in conservative mode (every import of the package counts) instead of trusting a subset.
+      const symbolsVerified = symbols.verified.length > 0 && symbols.unverified.length === 0;
 
       const digest = advisoryDigestSchema.parse({
         advisoryId: core.advisoryId,
         aliases: core.aliases,
-        ecosystem: core.ecosystem,
-        package: core.package,
-        affectedRanges: core.affectedRanges,
-        fixedVersions: core.fixedVersions,
+        ecosystem: matched.ecosystem,
+        package: matched.package,
+        affectedRanges: matched.affectedRanges,
+        fixedVersions: matched.fixedVersions,
         vulnerableSymbols: symbols.verified,
         symbolsVerified,
         vulnClass: fields.vulnClass,
@@ -104,6 +134,7 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
       await incidents.patchDetail(ctx, incident.id, { digest });
       await incidents.emitEvent(ctx, incident.id, 'NODE_COMPLETED', {
         step: 'intake',
+        workerId: analystId,
         intelMode,
         symbolsVerified,
         unverifiedSymbols: symbols.unverified.length,

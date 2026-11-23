@@ -122,7 +122,7 @@ function systemPromptFor(profile: CoreWorkerProfile): string {
     displayName: profile.displayName,
     roleTitle: profile.roleTitle,
     jd: profile.jd,
-    runtimeBindingRef: encodeRuntimeBindingRef({ tier: profile.modelTier, skillPacks: profile.skillPacks }),
+    runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
   });
 }
 

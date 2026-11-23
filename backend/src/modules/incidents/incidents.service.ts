@@ -359,13 +359,16 @@ export function createIncidentService(
         }
 
         assertIncidentTransition(existing.status, options.to);
+        // The reason is persisted on the incident row, the audit/outbox and the runtime event;
+        // every copy is redacted (pipeline failure reasons can echo tool or app output).
+        const safeReason = redactor.redact(options.reason);
 
         const terminal = isTerminalIncidentStatus(options.to);
         const updated = await incidentsRepo.updateIncidentStatus(ctx, {
           incidentId,
           expectedVersion: existing.version,
           status: options.to,
-          statusReason: options.reason,
+          statusReason: safeReason,
           containmentMode: options.containmentMode,
           containmentNote: options.containmentNote,
           closedAt: terminal ? nowIso : null,
@@ -406,7 +409,7 @@ export function createIncidentService(
           evidence: {
             from: existing.status,
             to: options.to,
-            reason: redactor.redact(options.reason),
+            reason: safeReason,
             evidence: redactor.redactObject(options.evidence ?? {}),
           },
         });
@@ -421,7 +424,8 @@ export function createIncidentService(
             eventKind: notifyEventKind,
             severity: updated.severity ?? "HIGH",
             title: updated.title,
-            summary: `${updated.title} transitioned from ${existing.status} to ${options.to}: ${options.reason}`,
+            // Keep raw evidence and transition reasons out of notification payloads.
+            summary: `Incident transitioned from ${existing.status} to ${options.to}.`,
           });
         }
 
@@ -436,7 +440,7 @@ export function createIncidentService(
             incidentId,
             fromStatus: existing.status,
             toStatus: options.to,
-            reason: redactor.redact(options.reason),
+            reason: safeReason,
             evidence: redactor.redactObject(options.evidence ?? {}),
           },
           nowIso,
@@ -818,8 +822,12 @@ export function createIncidentService(
               `Winning exploit ${winning.exploit.id} for finding ${winning.findingId} is already recorded`,
             );
           }
+          // detail.winningExploits keeps the scenario byte-exact: the patch regression replay must
+          // send exactly what confirmed the exploit. The artifact copy is a display/provenance
+          // record, so it is redacted; HTTP responses are redacted at the route boundary.
           nextDetail.winningExploits = [...prior, winning];
           persistedTypes.push("winning_exploit");
+          const displayCopy = redactor.redactObject(winning);
           await incidentsRepo.createWorkArtifact(ctx, {
             assignmentId: existing.assignmentId,
             sessionId: existing.sessionId,
@@ -829,7 +837,7 @@ export function createIncidentService(
             provenance: {
               incidentId,
               artifactType: "winning_exploit",
-              data: winning,
+              data: displayCopy,
             },
             nowIso,
           });

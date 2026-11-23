@@ -25,6 +25,14 @@ import {
   type ConnectorCapabilityDescriptor,
   type PlatformGuardrailRule,
 } from './workers.capabilities';
+import type { LlmProviderService } from '../integrations/llm/llmProvider.service';
+import type { WorkerModelSelectionInput } from '../integrations/llm/llmProvider.schemas';
+import {
+  CORE_WORKER_PROFILES,
+  decodeRuntimeBindingRef,
+  encodeRuntimeBindingRef,
+  type WorkerModelSelection,
+} from '../security-engine/workforce/workerProfiles';
 import type {
   CreateJdVersionBodyInput,
   CreateWorkerInput,
@@ -36,6 +44,10 @@ import {
   assertLifecyclePreconditions,
   assertWorkerLifecycleTransition,
 } from './workers.stateMachine';
+
+const CORE_ROLE_TITLES: ReadonlySet<string> = new Set(
+  CORE_WORKER_PROFILES.map((profile) => profile.roleTitle),
+);
 
 export interface WorkerDetailResult {
   worker: WorkerRecord;
@@ -102,11 +114,53 @@ export interface WorkerServiceDependencies {
   auditRepo: AuditRepository;
   clock: Clock;
   connectorCatalog?: ConnectorCatalogPort;
+  llmProviderService?: LlmProviderService;
 }
 
 export function createWorkerService(deps: WorkerServiceDependencies): WorkerService {
-  const { dbClient, workerRepo, grantRepo, orgRepo, auditRepo, clock } = deps;
+  const { dbClient, workerRepo, grantRepo, orgRepo, auditRepo, clock, llmProviderService } = deps;
   const connectorCatalog = deps.connectorCatalog ?? createDefaultConnectorCatalog();
+
+  /**
+   * Builds the stored runtimeBindingRef. Client-supplied refs contribute only their skillPacks;
+   * the model part is either kept from the stored ref (selection undefined), cleared (null) or
+   * replaced by a selection checked against the admin-curated allowed models.
+   */
+  async function buildRuntimeBindingRef(
+    ctx: RequestContext,
+    input: {
+      clientRef: string | null | undefined;
+      storedRef: string | null | undefined;
+      selection: WorkerModelSelectionInput | null | undefined;
+    },
+  ): Promise<string | null> {
+    let skillPacks = decodeRuntimeBindingRef(input.storedRef)?.skillPacks ?? [];
+    if (input.clientRef !== undefined) {
+      const fromClient = decodeRuntimeBindingRef(input.clientRef);
+      if (input.clientRef !== null && !fromClient) {
+        throw new ValidationError('runtimeBindingRef is malformed');
+      }
+      skillPacks = fromClient?.skillPacks ?? [];
+    }
+
+    let model: WorkerModelSelection | undefined;
+    if (input.selection === undefined) {
+      model = decodeRuntimeBindingRef(input.storedRef)?.model;
+    } else if (input.selection !== null) {
+      if (!llmProviderService) {
+        throw new ValidationError('LLM provider catalog is not available.');
+      }
+      await llmProviderService.assertSelectableModel(ctx.orgId, input.selection);
+      model = {
+        providerConfigId: input.selection.providerConfigId,
+        modelId: input.selection.modelId,
+        ...(input.selection.effort ? { effort: input.selection.effort } : {}),
+      };
+    }
+
+    if (!model && skillPacks.length === 0) return null;
+    return encodeRuntimeBindingRef({ ...(model ? { model } : {}), skillPacks });
+  }
 
   async function requireActivePrincipalInOrg(
     orgId: string,
@@ -201,6 +255,11 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
       const accountableHumanId = input.accountableHumanId ?? ctx.actorId;
       await requireActivePrincipalInOrg(ctx.orgId, accountableHumanId);
       const validatedGrants = resolveValidatedGrants(input.initialGrants, nowIso);
+      const runtimeBindingRef = await buildRuntimeBindingRef(ctx, {
+        clientRef: input.runtimeBindingRef,
+        storedRef: null,
+        selection: input.modelSelection,
+      });
 
       return dbClient.withTransaction(async () => {
         const { worker, jdVersion } = await workerRepo.createWithInitialJd(ctx, {
@@ -211,7 +270,7 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
           accentColor: input.accentColor,
           accountableHumanId,
           lifecycleState: 'draft',
-          runtimeBindingRef: input.runtimeBindingRef ?? null,
+          runtimeBindingRef,
           initialJd: input.initialJd,
         });
 
@@ -241,9 +300,30 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
         throw new ConflictError(`Retired worker ${workerId} cannot be edited`);
       }
 
+      // Core workers are identified by roleTitle; retitling one (or renaming another worker into a
+      // core title) would let the pipeline reseed a duplicate with default grants, bypassing
+      // suspension and any extra denies.
+      if (input.roleTitle !== undefined && input.roleTitle !== existing.roleTitle) {
+        if (CORE_ROLE_TITLES.has(existing.roleTitle)) {
+          throw new ConflictError(`Core worker role title '${existing.roleTitle}' cannot be changed`);
+        }
+        if (CORE_ROLE_TITLES.has(input.roleTitle)) {
+          throw new ConflictError(`Role title '${input.roleTitle}' is reserved for a core response team worker`);
+        }
+      }
+
       if (input.accountableHumanId) {
         await requireActivePrincipalInOrg(ctx.orgId, input.accountableHumanId);
       }
+
+      const runtimeBindingRef =
+        input.runtimeBindingRef !== undefined || input.modelSelection !== undefined
+          ? await buildRuntimeBindingRef(ctx, {
+              clientRef: input.runtimeBindingRef,
+              storedRef: existing.runtimeBindingRef,
+              selection: input.modelSelection,
+            })
+          : undefined;
 
       return dbClient.withTransaction(async () => {
         const updated = await workerRepo.updateProfile(ctx, {
@@ -255,7 +335,7 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
           summary: input.summary,
           accentColor: input.accentColor,
           accountableHumanId: input.accountableHumanId,
-          runtimeBindingRef: input.runtimeBindingRef,
+          runtimeBindingRef,
         });
 
         await auditRepo.append(ctx, {

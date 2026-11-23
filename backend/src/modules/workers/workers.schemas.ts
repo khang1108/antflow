@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { workerModelSelectionSchema } from '../integrations/llm/llmProvider.schemas';
 
 export const workerLifecycleStateSchema = z.enum([
   'draft',
@@ -34,6 +35,12 @@ export const capabilityGrantInputSchema = z.object({
 });
 
 /**
+ * Pick from the admin-curated catalog (GET /integrations/llm/available-models); null clears it
+ * so the worker follows the org default. Raw runtimeBindingRef input only carries skillPacks.
+ */
+const modelSelectionInputSchema = workerModelSelectionSchema.nullable().optional();
+
+/**
  * Unified worker creation schema used by both the detailed UI form and JSON import.
  */
 export const createWorkerSchema = z.object({
@@ -44,6 +51,7 @@ export const createWorkerSchema = z.object({
   accentColor: workerAccentColorSchema.default('purple'),
   accountableHumanId: z.string().trim().min(1).max(120).optional(),
   runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
+  modelSelection: modelSelectionInputSchema,
   initialJd: jobDescriptionInputSchema,
   initialGrants: z.array(capabilityGrantInputSchema).max(25).default([]),
 });
@@ -58,6 +66,7 @@ export const updateWorkerProfileSchema = z
     accentColor: workerAccentColorSchema.optional(),
     accountableHumanId: z.string().trim().min(1).max(120).optional(),
     runtimeBindingRef: z.string().trim().min(1).max(512).nullable().optional(),
+    modelSelection: modelSelectionInputSchema,
   })
   .refine(
     (val) =>
@@ -67,7 +76,8 @@ export const updateWorkerProfileSchema = z
       val.summary !== undefined ||
       val.accentColor !== undefined ||
       val.accountableHumanId !== undefined ||
-      val.runtimeBindingRef !== undefined,
+      val.runtimeBindingRef !== undefined ||
+      val.modelSelection !== undefined,
     { message: 'At least one profile field must be provided for update' },
   );
 

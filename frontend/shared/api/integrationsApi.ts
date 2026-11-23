@@ -18,6 +18,7 @@ export interface PublicLlmProviderDto {
   hasApiKey: boolean;
   apiKeyHint: string | null;
   defaultModel: string | null;
+  allowedModels: string[];
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -30,6 +31,7 @@ export interface CreateLlmProviderPayload {
   awsRegion?: string;
   apiKey?: string;
   defaultModel?: string;
+  allowedModels?: string[];
   isDefault?: boolean;
 }
 
@@ -40,6 +42,7 @@ export interface UpdateLlmProviderPayload {
   apiKey?: string;
   clearApiKey?: boolean;
   defaultModel?: string | null;
+  allowedModels?: string[];
   isDefault?: boolean;
 }
 
@@ -48,6 +51,7 @@ export interface ListLlmProvidersResponseDto {
   curatedModels: Record<LlmProviderTypeDto, string[]>;
 }
 
+/** Secret-blind catalog entry; `models` are exactly the ones an org admin allowed. */
 export interface AvailableLlmModelProviderDto {
   id: string;
   displayName: string;

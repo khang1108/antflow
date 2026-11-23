@@ -24,6 +24,7 @@ import {
 } from '@/shared/api/integrationsApi';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { LlmAllowedModelsEditor } from './LlmAllowedModelsEditor';
 
 interface AdminPageProps {
   onExitAdmin: () => void;
@@ -49,6 +50,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const [llmIsDefault, setLlmIsDefault] = useState(true);
   const [llmSaving, setLlmSaving] = useState(false);
   const [llmTestResults, setLlmTestResults] = useState<Record<string, TestLlmConnectionResponseDto>>({});
+  const [editingModelsFor, setEditingModelsFor] = useState<string | null>(null);
 
   // Organization GitHub App Connection
   const [githubStatus, setGithubStatus] = useState<GitHubIntegrationStatusDto | null>(null);
@@ -357,7 +359,9 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
               )}
 
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-[#8898b3]">Default Model ID (optional)</span>
+                <span className="text-[11px] font-medium text-[#8898b3]">
+                  Default Model ID (optional, becomes the first allowed model)
+                </span>
                 <input
                   list="admin-curated-models"
                   value={llmDefaultModel}
@@ -443,6 +447,15 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() =>
+                          setEditingModelsFor((prev) => (prev === cfg.id ? null : cfg.id))
+                        }
+                        className="rounded-md border border-[#2c3f61] bg-[#13223b] px-2.5 py-1 text-[11px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
+                      >
+                        {editingModelsFor === cfg.id ? 'Close models' : 'Allowed models'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleTestLlmProvider(cfg.id)}
                         className="rounded-md border border-[#2c3f61] bg-[#13223b] px-2.5 py-1 text-[11px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
                       >
@@ -470,8 +483,36 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                   <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[#8ca0bd]">
                     {cfg.baseUrl && <span>URL: {cfg.baseUrl}</span>}
                     {cfg.awsRegion && <span>Region: {cfg.awsRegion}</span>}
-                    {cfg.defaultModel && <span>Model: {cfg.defaultModel}</span>}
+                    {cfg.defaultModel && <span>Default: {cfg.defaultModel}</span>}
                   </div>
+                  {cfg.allowedModels.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {cfg.allowedModels.map((modelId) => (
+                        <span
+                          key={modelId}
+                          className="rounded border border-[#2c3f61] bg-[#13223b] px-2 py-0.5 font-mono text-[10px] text-[#c4cafa]"
+                        >
+                          {modelId}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-amber-300">
+                      No models allowed yet — members cannot pick this provider for their workers.
+                    </p>
+                  )}
+                  {editingModelsFor === cfg.id && (
+                    <LlmAllowedModelsEditor
+                      config={cfg}
+                      onCancel={() => setEditingModelsFor(null)}
+                      onSaved={(updated) => {
+                        setLlmProviders((prev) =>
+                          prev.map((entry) => (entry.id === updated.id ? updated : entry)),
+                        );
+                        setEditingModelsFor(null);
+                      }}
+                    />
+                  )}
                   {testRes && (
                     <div
                       className={`rounded-md px-2.5 py-1.5 text-[11px] ${

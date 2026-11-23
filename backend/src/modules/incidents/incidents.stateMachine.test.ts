@@ -190,6 +190,42 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
     );
     expect(assertIncidentTransition('escalated', 'resolved')).toBe('resolved');
   });
+
+  it('matches the spec §5.2 incident diagram edge-for-edge (not just the table against itself)', () => {
+    // Transcribed by hand from docs/diagrams/src/incident-states.dot, plus the diagram note
+    // "every non-terminal state can go to failed or cancelled". Any drift in either direction fails.
+    const specEdges: Record<IncidentStatus, readonly IncidentStatus[]> = {
+      received: ['triaging'],
+      triaging: ['not_affected', 'not_reachable', 'unsupported_runtime', 'exploiting'],
+      exploiting: ['not_exploitable', 'contained_remediating'],
+      contained_remediating: ['pr_opened', 'awaiting_approval', 'escalated'],
+      awaiting_approval: ['pr_opened', 'escalated'],
+      pr_opened: ['resolved', 'escalated'],
+      escalated: ['contained_remediating', 'resolved'],
+      not_affected: [],
+      not_reachable: [],
+      unsupported_runtime: [],
+      not_exploitable: [],
+      resolved: [],
+      failed: [],
+      cancelled: [],
+    };
+    const states = Object.keys(specEdges) as IncidentStatus[];
+    expect(new Set(Object.keys(INCIDENT_TRANSITIONS))).toEqual(new Set(states));
+    for (const from of states) {
+      const terminal = specEdges[from].length === 0;
+      const expected = new Set<IncidentStatus>(
+        terminal ? [] : [...specEdges[from], 'failed', 'cancelled'],
+      );
+      for (const to of states) {
+        if (expected.has(to)) {
+          expect(assertIncidentTransition(from, to)).toBe(to);
+        } else {
+          expect(() => assertIncidentTransition(from, to)).toThrow(InvalidTransition);
+        }
+      }
+    }
+  });
 });
 
 describe('B2 — Migration 0008 & IncidentService SQLite Persistence', () => {
@@ -541,6 +577,18 @@ describe('B2 — Migration 0008 & IncidentService SQLite Persistence', () => {
       },
       { userAgent: 'vitest', ipAddress: '127.0.0.1', correlationId: 'corr-lonely' },
     );
+    // (sign-up now provisions the response team, so suspend every worker of this org first)
+    const lonelyCtx = {
+      orgId: lonely.session.organization.id,
+      actorId: lonely.session.principal.id,
+      correlationId: 'corr-lonely-suspend',
+    };
+    for (const worker of await container.services.workers.listWorkers(lonelyCtx)) {
+      await container.services.workers.transitionLifecycle(lonelyCtx, worker.id, {
+        expectedVersion: worker.version,
+        nextState: 'suspended',
+      });
+    }
     await expect(
       container.services.incidents.open(
         {
