@@ -1,15 +1,20 @@
 import { z } from 'zod';
 import {
   advisorySeveritySchema,
+  benchRunSchema,
+  costRecordSchema,
   incidentDetailSchema,
   incidentSourceSchema,
   incidentStatusSchema,
   incidentSummarySchema,
   type AdvisorySeverity,
+  type BenchRun,
+  type CostRecord,
   type IncidentDetail,
   type IncidentSource,
   type IncidentStatus,
   type IncidentSummary,
+  type TrustReport,
 } from '@contracts/index';
 import { apiConfig } from '@/shared/config/apiConfig';
 import { getStoredBrowserToken, httpClient } from '@/shared/bridge/authClient';
@@ -122,6 +127,48 @@ export const incidentStreamEventSchema = z.object({
 });
 export type IncidentStreamEvent = z.infer<typeof incidentStreamEventSchema>;
 
+const costTotalsSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  estimatedUsd: z.number().nonnegative(),
+  sandboxRuns: z.number().int().nonnegative(),
+  sandboxMs: z.number().int().nonnegative(),
+});
+
+const roleCostBreakdownSchema = costTotalsSchema.extend({
+  role: z.string().min(1),
+});
+
+const incidentCostResponseSchema = z.object({
+  incidentId: z.string(),
+  totals: costTotalsSchema,
+  byRole: z.array(roleCostBreakdownSchema),
+  records: z.array(costRecordSchema),
+});
+export type IncidentCostResponse = z.infer<typeof incidentCostResponseSchema>;
+
+const latestBenchResponseSchema = z.object({
+  run: benchRunSchema.nullable(),
+  unexpectedCatchPatchIds: z.array(z.string()),
+  running: z.array(z.object({ runId: z.string(), targetId: z.string() })),
+  lastFailure: z
+    .object({
+      runId: z.string(),
+      targetId: z.string(),
+      failedAt: z.string(),
+      reason: z.string(),
+    })
+    .nullable(),
+});
+export type LatestBenchResponse = z.infer<typeof latestBenchResponseSchema>;
+
+const runBenchResponseSchema = z.object({
+  runId: z.string(),
+  targetId: z.string(),
+  status: z.string(),
+});
+export type RunBenchResponse = z.infer<typeof runBenchResponseSchema>;
+
 export interface IncidentListFilter {
   status?: IncidentStatus;
   source?: IncidentSource;
@@ -205,6 +252,24 @@ export const incidentsApi = {
     return z.object({ incidentId: z.string(), enqueued: z.boolean() }).parse(raw);
   },
 
+  async getCost(id: string): Promise<IncidentCostResponse> {
+    const raw = await httpClient.get<unknown>(
+      `/security/incidents/${encodeURIComponent(id)}/cost`,
+    );
+    return incidentCostResponseSchema.parse(raw);
+  },
+
+  async latestBench(targetId?: string): Promise<LatestBenchResponse> {
+    const suffix = targetId ? `?targetId=${encodeURIComponent(targetId)}` : '';
+    const raw = await httpClient.get<unknown>(`/security/bench/bad-patches/latest${suffix}`);
+    return latestBenchResponseSchema.parse(raw);
+  },
+
+  async runBench(targetId: string): Promise<RunBenchResponse> {
+    const raw = await httpClient.post<unknown>('/security/bench/bad-patches/run', { targetId });
+    return runBenchResponseSchema.parse(raw);
+  },
+
   streamEvents(
     id: string,
     cursor: number,
@@ -264,4 +329,13 @@ export const incidentsApi = {
   },
 };
 
-export type { AdvisorySeverity, IncidentDetail, IncidentSource, IncidentStatus, IncidentSummary };
+export type {
+  AdvisorySeverity,
+  BenchRun,
+  CostRecord,
+  IncidentDetail,
+  IncidentSource,
+  IncidentStatus,
+  IncidentSummary,
+  TrustReport,
+};

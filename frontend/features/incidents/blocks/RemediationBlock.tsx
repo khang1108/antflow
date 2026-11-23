@@ -1,5 +1,6 @@
 import { CheckCircle2, ExternalLink, GitPullRequest, Swords } from 'lucide-react';
 import type { IncidentDetail } from '@contracts/index';
+import { TrustReportBlock } from './TrustReportBlock';
 
 interface RemediationBlockProps {
   detail: IncidentDetail;
@@ -105,6 +106,14 @@ export function RemediationBlock({ detail }: RemediationBlockProps) {
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {finding.trustReport ? (
+                <TrustReportBlock report={finding.trustReport} />
+              ) : (
+                <div className="rounded-lg border border-white/[0.06] bg-[#080e1a] px-3 py-2 text-[11px] text-slate-400">
+                  Trust Gate G1–G7 verification pending.
                 </div>
               )}
 

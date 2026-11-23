@@ -1,6 +1,16 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Play, RefreshCw, XCircle } from 'lucide-react';
-import { incidentsApi, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Cpu,
+  DollarSign,
+  Play,
+  RefreshCw,
+  TerminalSquare,
+  XCircle,
+} from 'lucide-react';
+import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { CveBlock } from './blocks/CveBlock';
@@ -19,6 +29,9 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'cancelled',
 ]);
 
+const EMPTY_EVENTS: IncidentStreamEvent[] = [];
+const THINKING_TTL_MS = 5 * 60 * 1000;
+
 export function IncidentCommandPage() {
   const selectedIncidentId = useIncidentsStore((s) => s.selectedIncidentId);
   const byId = useIncidentsStore((s) => s.byId);
@@ -28,17 +41,82 @@ export function IncidentCommandPage() {
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
 
-  const [liveEvents, setLiveEvents] = useState<IncidentStreamEvent[]>([]);
+  const [liveFeed, setLiveFeed] = useState<{ incidentId: string; events: IncidentStreamEvent[] }>({
+    incidentId: '',
+    events: [],
+  });
+  // Events from a previously selected incident are never shown.
+  const liveEvents = liveFeed.incidentId === selectedIncidentId ? liveFeed.events : EMPTY_EVENTS;
+  const [costSummary, setCostSummary] = useState<IncidentCostResponse | null>(null);
   const [closing, setClosing] = useState(false);
   const [closeReason, setCloseReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [costError, setCostError] = useState<{ incidentId: string; message: string } | null>(null);
+  // Ticks so a "Thinking" pill whose FINISHED event never arrived expires on its own.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const detail = selectedIncidentId ? byId[selectedIncidentId] : undefined;
+  const visibleCost =
+    costSummary && costSummary.incidentId === selectedIncidentId ? costSummary : null;
+  const visibleCostError =
+    costError && costError.incidentId === selectedIncidentId ? costError.message : null;
+  const activeThinking = (() => {
+    const activeByKey = new Map<string, { role: string; round?: number }>();
+    for (const ev of liveEvents) {
+      if (ev.eventType !== 'AGENT_THINKING_STARTED' && ev.eventType !== 'AGENT_THINKING_FINISHED') continue;
+      const payload = ev.payload ?? {};
+      const role = typeof payload.role === 'string' ? payload.role : 'agent';
+      const round = typeof payload.round === 'number' ? payload.round : undefined;
+      const key = `${role}:${typeof payload.findingKey === 'string' ? payload.findingKey : ''}:${round ?? ''}`;
+      if (ev.eventType === 'AGENT_THINKING_STARTED') {
+        // A STARTED older than the TTL with no FINISHED (e.g. lost across a replay) is stale: ignore it.
+        const startedMs = ev.createdAt ? Date.parse(ev.createdAt) : Number.NaN;
+        if (Number.isFinite(startedMs) && nowMs - startedMs > THINKING_TTL_MS) continue;
+        activeByKey.set(key, { role, round });
+      }
+      else activeByKey.delete(key);
+    }
+    const items = [...activeByKey.values()];
+    return items.length > 0 ? items[items.length - 1] : null;
+  })();
+
+  const fetchCost = useCallback(async (incidentId: string) => {
+    try {
+      const next = await incidentsApi.getCost(incidentId);
+      setCostSummary(next);
+      setCostError(null);
+    } catch (err) {
+      setCostError({
+        incidentId,
+        message: err instanceof Error ? err.message : 'Unable to load cost',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (!selectedIncidentId) return;
     void loadDetail(selectedIncidentId);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await incidentsApi.getCost(selectedIncidentId);
+        if (cancelled) return;
+        setCostSummary(next);
+        setCostError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setCostError({
+          incidentId: selectedIncidentId,
+          message: err instanceof Error ? err.message : 'Unable to load cost',
+        });
+      }
+    })();
 
     // Blocks (digest, exposure, oracle, rounds, PR link) only change server-side, so any pipeline
     // event triggers one debounced detail reload (the initial cursor=0 replay collapses into one).
@@ -48,6 +126,7 @@ export function IncidentCommandPage() {
       refreshTimer = window.setTimeout(() => {
         refreshTimer = undefined;
         void loadDetail(selectedIncidentId);
+        void fetchCost(selectedIncidentId);
       }, 500);
     };
 
@@ -55,8 +134,14 @@ export function IncidentCommandPage() {
       selectedIncidentId,
       0,
       (event) => {
-        setLiveEvents((prev) => [...prev.slice(-19), event]);
+        setLiveFeed((prev) => ({
+          incidentId: selectedIncidentId,
+          events: [...(prev.incidentId === selectedIncidentId ? prev.events : []).slice(-19), event],
+        }));
         applyEvent(selectedIncidentId, event);
+        if (event.eventType === 'COST_RECORDED') {
+          void fetchCost(selectedIncidentId);
+        }
         if (!event.eventType.startsWith('NOTIFICATION_')) scheduleRefresh();
       },
       () => {
@@ -65,10 +150,11 @@ export function IncidentCommandPage() {
     );
 
     return () => {
+      cancelled = true;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       stop();
     };
-  }, [applyEvent, loadDetail, selectedIncidentId]);
+  }, [applyEvent, fetchCost, loadDetail, selectedIncidentId]);
 
   if (!selectedIncidentId) {
     return (
@@ -226,6 +312,59 @@ export function IncidentCommandPage() {
         <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{actionError ?? error}</span>
+        </div>
+      )}
+
+      {visibleCostError && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-[11px] text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>Cost summary unavailable: {visibleCostError}</span>
+        </div>
+      )}
+
+      {visibleCost && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0d1526] px-4 py-2.5 text-xs text-slate-300">
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <Cpu className="h-3.5 w-3.5 text-cyan-400" />
+              <span className="text-slate-400">Tokens:</span>
+              <strong className="text-white">
+                {visibleCost.totals.inputTokens.toLocaleString()} in /{' '}
+                {visibleCost.totals.outputTokens.toLocaleString()} out
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="text-slate-400">Est. Cost:</span>
+              <strong className="font-mono text-emerald-300">
+                ${visibleCost.totals.estimatedUsd.toFixed(4)}
+              </strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <TerminalSquare className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-slate-400">Sandbox:</span>
+              <strong className="text-white">
+                {visibleCost.totals.sandboxRuns} runs · {visibleCost.totals.sandboxMs} ms
+              </strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeThinking && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200">
+                <Activity className="h-3 w-3 animate-pulse" />
+                Thinking: {activeThinking.role}
+                {activeThinking.round !== undefined ? ` · R${activeThinking.round}` : ''}
+              </span>
+            )}
+            {visibleCost.byRole.map((bucket) => (
+              <span
+                key={bucket.role}
+                className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+              >
+                {bucket.role}: ${bucket.estimatedUsd.toFixed(4)}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
