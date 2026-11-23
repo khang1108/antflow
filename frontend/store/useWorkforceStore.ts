@@ -393,7 +393,10 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       const backendIds = new Set(backendWorkers.map((bw) => bw.id));
       // The backend is the source of truth for every worker it knows (incl. the core security
       // workers it provisions); local display-only fields (avatar, metrics) are kept.
-      const synced = backendWorkers.map((bw): DigitalWorker => {
+      // Retired workers are history: a re-seeded core role replaces them, so they are not shown.
+      const synced = backendWorkers
+        .filter((bw) => bw.lifecycleState !== 'retired')
+        .map((bw): DigitalWorker => {
         const local = localById.get(bw.id);
         return {
           id: bw.id,
