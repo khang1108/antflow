@@ -332,7 +332,7 @@ export async function createGitTrustGateRepo(input: {
       if (appPrefix) {
         const outside = nonEmptyLines(await git(worktreePath, ['diff', '--name-only', '--no-renames', baseSha, 'HEAD']))
           .filter((file) => !file.startsWith(`${appPrefix}/`));
-        for (const file of outside) files.push({ path: file, status: 'X', binary: false, patch: '' });
+        for (const file of outside) files.push({ path: file, status: 'X', mode: '', binary: false, patch: '' });
       }
       return files;
     },
@@ -357,22 +357,29 @@ async function showOrNull(appRoot: string, ref: string, file: string): Promise<s
  * Throws past MAX_CLASSIFIED_FILES; the caller then classifies the change as stateful.
  */
 async function readDiffFiles(appRoot: string, baseSha: string): Promise<DiffFile[]> {
-  const statusTokens = (await git(appRoot, ['diff', '--name-status', '-z', '--find-renames', '--relative', baseSha, 'HEAD']))
-    .split('\0');
-  const entries: Array<{ status: DiffFileStatus; path: string; oldPath?: string }> = [];
-  for (let i = 0; i < statusTokens.length; ) {
-    const code = statusTokens[i] ?? '';
-    if (!code) {
+  // `--raw -z`: ":<oldMode> <newMode> <oldSha> <newSha> <status>\0<path>\0[<newPath>\0]".
+  const tokens = (await git(appRoot, ['diff', '--raw', '-z', '--no-abbrev', '--find-renames', '--relative', baseSha, 'HEAD'])).split('\0');
+  const entries: Array<{ status: DiffFileStatus; path: string; oldPath?: string; mode: string; oldMode: string }> = [];
+  for (let i = 0; i < tokens.length; ) {
+    const header = /^:(\d{6}) (\d{6}) [a-f0-9]+ [a-f0-9]+ ([A-Z])\d*$/.exec((tokens[i] ?? '').replace(/^\n/, ''));
+    if (!header) {
+      if ((tokens[i] ?? '').trim()) throw new ValidationError('Unexpected git diff --raw output');
       i += 1;
       continue;
     }
-    const letter = code.charAt(0);
+    const [, oldMode = '', newMode = '', letter = 'X'] = header;
     if (letter === 'R' || letter === 'C') {
-      entries.push({ status: letter, oldPath: statusTokens[i + 1] ?? '', path: statusTokens[i + 2] ?? '' });
+      entries.push({ status: letter, oldPath: tokens[i + 1] ?? '', path: tokens[i + 2] ?? '', mode: newMode, oldMode });
       i += 3;
     } else {
       const known: readonly string[] = ['A', 'M', 'D', 'T', 'U'];
-      entries.push({ status: known.includes(letter) ? (letter as DiffFileStatus) : 'X', path: statusTokens[i + 1] ?? '' });
+      entries.push({
+        status: known.includes(letter) ? (letter as DiffFileStatus) : 'X',
+        path: tokens[i + 1] ?? '',
+        // A deletion has no new mode; judge it by what was there.
+        mode: letter === 'D' ? oldMode : newMode,
+        oldMode,
+      });
       i += 2;
     }
   }
@@ -393,6 +400,8 @@ async function readDiffFiles(appRoot: string, baseSha: string): Promise<DiffFile
     const file: DiffFile = {
       path: entry.path,
       status: entry.status,
+      mode: entry.mode,
+      oldMode: entry.oldMode,
       binary: paths.some((p) => binary.has(p)),
       patch,
       ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),

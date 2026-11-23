@@ -31,13 +31,15 @@ function patch(removed: string[], added: string[]): string {
 }
 
 function source(path: string, added: string[], removed: string[] = [], status: DiffFile['status'] = 'M'): DiffFile {
-  return { path, status, binary: false, patch: patch(removed, added) };
+  return { path, status, mode: '100644', oldMode: status === 'A' ? '000000' : '100644', binary: false, patch: patch(removed, added) };
 }
 
 function json(path: string, before: unknown, after: unknown): DiffFile {
   return {
     path,
     status: 'M',
+    mode: '100644',
+    oldMode: '100644',
     binary: false,
     patch: patch(['(json before)'], ['(json after)']),
     before: JSON.stringify(before, null, 2),
@@ -172,7 +174,7 @@ describe('T-2: ChangeClassifier fails closed (spec §3.7, AC-08)', () => {
     expect(classify([{ ...source('src/routes/profile.ts', benign), status: 'C' }]).changeClass).toBe('stateful');
     expect(classify([{ ...source('src/routes/profile.ts', benign), status: 'T' }]).changeClass).toBe('stateful');
     expect(classify([{ ...source('src/routes/profile.ts', benign), status: 'X' }]).changeClass).toBe('stateful');
-    expect(classify([{ path: 'src/assets/logo.png', status: 'M', binary: true, patch: '' }]).changeClass).toBe('stateful');
+    expect(classify([{ path: 'src/assets/logo.png', status: 'M', mode: '100644', oldMode: '100644', binary: true, patch: '' }]).changeClass).toBe('stateful');
     expect(classify([{ ...source('src/routes/profile.ts', benign), binary: true }]).changeClass).toBe('stateful');
   });
 
@@ -188,7 +190,7 @@ describe('T-2: ChangeClassifier fails closed (spec §3.7, AC-08)', () => {
     expect(classify([]).changeClass).toBe('stateful');
     expect(classify([source('src/config/limits.yaml', ['max: 10'])]).changeClass).toBe('stateful');
     expect(classify([source('scripts/fix.ts', ['  return true;'])]).changeClass).toBe('stateful');
-    expect(classify([{ path: 'src/routes/profile.ts', status: 'M', binary: false, patch: '' }]).changeClass).toBe('stateful');
+    expect(classify([{ path: 'src/routes/profile.ts', status: 'M', mode: '100644', oldMode: '100644', binary: false, patch: '' }]).changeClass).toBe('stateful');
     // One failing file makes the whole patch stateful.
     expect(
       classify([source('src/routes/profile.ts', ['  return true;']), source('src/store.ts', ['  return true;'])]).changeClass,
@@ -210,6 +212,70 @@ describe('T-2: ChangeClassifier fails closed (spec §3.7, AC-08)', () => {
     }
     expect(assessChange({ ...base, files: statefulFiles, declaredChangeKind: 'stateless' }).warnings.join(' ')).toMatch(/changeKind/);
     expect(assessChange({ ...base, files: statefulFiles, declaredChangeKind: 'stateful' }).warnings).toEqual([]);
+  });
+});
+
+describe('T-2 (fix round 1): classifier evasions are closed', () => {
+  const benign = ['  const trimmed = value.trim();'];
+  const FIX = source('src/routes/profile.ts', ['  if (!body) return reply.code(400).send();']);
+
+  it('a dot segment anywhere in the path is stateful (globs do not cross dot dirs)', () => {
+    expect(classify([source('src/.x/migrations/001.ts', benign)]).changeClass).toBe('stateful');
+    expect(classify([source('src/.x/db/a.ts', benign)]).changeClass).toBe('stateful');
+    expect(classify([source('src/.hidden.ts', benign)]).changeClass).toBe('stateful');
+  });
+
+  it('data, query, storage and file writes in changed lines are stateful (incl. split statements)', () => {
+    const writes = [
+      ["  db.prepare('select 1').get();"],
+      ['  await prisma.account.update({ where: { id }, data });'],
+      ['  await repo.save(entity);'],
+      ["  db.run('x');"],
+      ['  await redis.set(key, value);'],
+      ['  await accounts.insertOne(doc);'],
+      ["  fs.writeFileSync('/data/x.json', body);"],
+      ["  await rm('/data/x', { force: true });"],
+      ['  const q = `alter table accounts add c int`;'],
+      ["  const q = 'DELETE", "    FROM accounts';"],
+    ];
+    for (const lines of writes) {
+      expect(classify([source('src/routes/profile.ts', lines)]).changeClass, lines.join(' / ')).toBe('stateful');
+    }
+  });
+
+  it('statePaths/protectedPaths match case-insensitively', () => {
+    expect(classify([source('src/Ledger/transfer.ts', benign)]).changeClass).toBe('stateful');
+    expect(classify([source('src/STORE.ts', benign)]).changeClass).toBe('stateful');
+  });
+
+  it('a non-regular file mode (symlink, submodule, missing) is stateful', () => {
+    for (const mode of ['120000', '160000', '']) {
+      expect(classify([{ ...source('src/routes/profile.ts', benign), mode }]).changeClass, mode).toBe('stateful');
+    }
+    expect(classify([{ ...source('src/routes/profile.ts', benign), oldMode: '120000' }]).changeClass).toBe('stateful');
+  });
+
+  it('the advisory range in package.json must stay a plain semver range', () => {
+    for (const range of ['github:lodash/lodash#4.17.21', 'file:../lodash', 'https://x.test/lodash.tgz', 'link:../lodash', 'workspace:*', 'git+ssh://git@github.com/lodash/lodash.git', 'npm:lodash-fork@4.17.21', 'latest']) {
+      const after = { ...PKG_BEFORE, dependencies: { ...PKG_BEFORE.dependencies, lodash: range } };
+      expect(classify([json('package.json', PKG_BEFORE, after)]).changeClass, range).toBe('stateful');
+    }
+    for (const range of ['^4.17.21', '~4.17.21', '4.17.21', '>=4.17.21 <5']) {
+      const after = { ...PKG_BEFORE, dependencies: { ...PKG_BEFORE.dependencies, lodash: range } };
+      expect(classify([json('package.json', PKG_BEFORE, after)]).changeClass, range).toBe('stateless');
+    }
+  });
+
+  it('neutral added test files: ignored for the class, but never enough on their own', () => {
+    const neutral = source('tests/profile.test.ts', ["  expect(res.statusCode).toBe(400);"], [], 'A');
+    expect(classify([neutral]).changeClass).toBe('stateful');
+    expect(classify([FIX, neutral]).changeClass).toBe('stateless');
+    expect(classify([FIX, source('tests/x.test.ts', ["  db.exec('ALTER TABLE accounts ADD COLUMN x');"], [], 'A')]).changeClass).toBe('stateful');
+    // Under src/ a test file is judged as source, never as neutral.
+    expect(classify([source('src/foo.test.ts', benign, [], 'A')]).reasons.join(' ')).not.toMatch(/neutral|test file/);
+    // Modified (not added) or executable test files are not neutral.
+    expect(classify([FIX, source('tests/profile.test.ts', benign)]).changeClass).toBe('stateful');
+    expect(classify([FIX, { ...source('tests/x.test.ts', benign, [], 'A'), mode: '100755' }]).changeClass).toBe('stateful');
   });
 });
 

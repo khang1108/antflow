@@ -1,4 +1,5 @@
 import path from 'node:path';
+import semver from 'semver';
 import type { AutonomyLevel, ChangeClass } from '../contracts/incident';
 
 /**
@@ -29,6 +30,10 @@ export interface DiffFile {
   status: DiffFileStatus;
   /** Previous path for renames/copies. */
   oldPath?: string;
+  /** git file mode at HEAD (old mode for deletions), e.g. `100644`; anything but a regular file is stateful. */
+  mode: string;
+  /** git file mode at the base (`000000` for added files). */
+  oldMode?: string;
   binary: boolean;
   /** Unified diff text of this file (hunks). */
   patch: string;
@@ -86,6 +91,9 @@ export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
 export const SOURCE_ROOTS: readonly string[] = ['src/'];
 
 const SOURCE_FILE_REGEX = /\.(?:ts|js|py)$/;
+const REGULAR_FILE_MODES: ReadonlySet<string> = new Set(['100644', '100755']);
+/** Paths a newly added, data-free test file may live in to be `neutral` (never under SOURCE_ROOTS). */
+const NEUTRAL_TEST_GLOBS: readonly string[] = ['tests/**', 'test/**', '__tests__/**', '**/*.test.*', '**/*.spec.*'];
 const PACKAGE_JSON_REGEX = /(?:^|\/)package\.json$/;
 const NPM_LOCKFILE_REGEX = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json)$/;
 const VERSION_FIELDS: ReadonlySet<string> = new Set(['version', 'resolved', 'integrity']);
@@ -96,13 +104,22 @@ const DEPENDENCY_MAPS: ReadonlySet<string> = new Set([
   'peerDependencies',
 ]);
 
-/** Changed lines carrying any of these touch data or schema; the file is then stateful. */
+/**
+ * Markers that a change touches data, schema or storage; the file is then stateful. Matched against
+ * the changed lines joined with newlines, so a statement split across lines (`DELETE\nFROM`) is still
+ * caught. Broad on purpose: a false positive only fails closed.
+ */
 const DATA_MARKERS: readonly RegExp[] = [
+  // SQL (case-insensitive).
   /\b(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\s+(?:TABLE|(?:UNIQUE\s+)?INDEX|SCHEMA|DATABASE|VIEW|COLUMN|TRIGGER|SEQUENCE)\b/i,
-  /\bALTER\b/,
-  /\bINSERT\s+INTO\b/i,
+  /\bALTER\b/i,
+  /\bINSERT\s+(?:OR\s+\w+\s+)?INTO\b/i,
+  /\bREPLACE\s+INTO\b/i,
   /\bDELETE\s+FROM\b/i,
   /\bUPDATE\s+[\w."`[\]]+\s+SET\b/i,
+  /\bMERGE\s+INTO\b/i,
+  /\bUPSERT\b/i,
+  // ORM / query-builder schema definitions.
   /\b(?:sqliteTable|pgTable|mysqlTable|pgEnum|pgSchema|mysqlSchema)\s*\(/,
   /\b(?:createTable|alterTable|dropTable|renameTable|addColumn|removeColumn|renameColumn|changeColumn|dropColumn|createIndex|dropIndex)\s*\(/,
   /\b(?:add_column|drop_column|alter_column|create_table|drop_table|create_index)\b/,
@@ -114,6 +131,14 @@ const DATA_MARKERS: readonly RegExp[] = [
   /\b(?:db\.)?Column\s*\(/,
   /\$executeRaw(?:Unsafe)?\b/,
   /\bmigrations\.\w+\s*\(/,
+  // ORM / query writes and raw statement execution.
+  /\.\s*(?:insert|update|delete|upsert|create|createMany|updateMany|deleteMany|save|remove|destroy)\s*\(/,
+  /\.\s*(?:run|exec|query|execute|prepare)\s*\(/,
+  // Redis / Mongo writes.
+  /\.\s*(?:set|hset|del|incr|lpush|rpush|insertOne|insertMany|updateOne|replaceOne|deleteOne)\s*\(/,
+  // File system writes.
+  /\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|createWriteStream|unlink(?:Sync)?|rmSync|rename(?:Sync)?)\s*\(/,
+  /\brm\s*\(/,
 ];
 
 const MAX_REASONS = 20;
@@ -128,11 +153,15 @@ function clip(text: string): string {
   return text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1)}…` : text;
 }
 
-/** True when `filePath` matches any glob; an invalid glob counts as a match (fail closed). */
+/**
+ * True when `filePath` matches any glob (case-insensitive); an invalid glob counts as a match (fail
+ * closed). `**` does not cross dot segments here, which is why classifyFile rejects those first.
+ */
 export function matchesAnyGlob(filePath: string, globs: readonly string[]): boolean {
   return globs.some((glob) => {
     try {
-      return path.posix.matchesGlob(filePath, glob);
+      // Case-insensitive: `src/Ledger/x.ts` must not slip past `src/ledger/**`.
+      return path.posix.matchesGlob(filePath.toLowerCase(), glob.toLowerCase());
     } catch {
       return true;
     }
@@ -195,6 +224,20 @@ function isStringChange(change: JsonChange): boolean {
   return change.kind === 'changed' && typeof change.before === 'string' && typeof change.after === 'string';
 }
 
+/**
+ * A plain registry semver range (`^1.2.3`, `~1.2.3`, `1.2.3`, `>=1.2.3 <2`). Protocol specs such as
+ * `github:`, `file:`, `link:`, `workspace:`, `npm:` aliases, URLs and git refs are rejected.
+ */
+export function isSemverRange(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 100) return false;
+  if (!/\d/.test(value) || /[:/#@\\]/.test(value)) return false;
+  return semver.validRange(value) !== null;
+}
+
+function isAllowedRangeChange(change: JsonChange): boolean {
+  return isSemverRange(change.before) && isSemverRange(change.after);
+}
+
 function isAdvisoryPackageKey(key: string, advisoryPackage: string): boolean {
   return key === `node_modules/${advisoryPackage}` || key.endsWith(`/node_modules/${advisoryPackage}`);
 }
@@ -206,7 +249,9 @@ function isAllowedLockfileChange(change: JsonChange, advisoryPackage: string): b
   if (p[0] === 'packages') {
     if (p.length === 3) return isAdvisoryPackageKey(p[1]!, advisoryPackage) && VERSION_FIELDS.has(p[2]!);
     // Root entry's declared range for the advisory package (mirrors package.json).
-    if (p.length === 4) return p[1] === '' && DEPENDENCY_MAPS.has(p[2]!) && p[3] === advisoryPackage;
+    if (p.length === 4) {
+      return p[1] === '' && DEPENDENCY_MAPS.has(p[2]!) && p[3] === advisoryPackage && isAllowedRangeChange(change);
+    }
     return false;
   }
   if (p[0] === 'dependencies') {
@@ -227,7 +272,13 @@ function isAllowedLockfileChange(change: JsonChange, advisoryPackage: string): b
 }
 
 function isAllowedPackageJsonChange(change: JsonChange, advisoryPackage: string): boolean {
-  return isStringChange(change) && change.path.length === 2 && DEPENDENCY_MAPS.has(change.path[0]!) && change.path[1] === advisoryPackage;
+  return (
+    isStringChange(change) &&
+    change.path.length === 2 &&
+    DEPENDENCY_MAPS.has(change.path[0]!) &&
+    change.path[1] === advisoryPackage &&
+    isAllowedRangeChange(change)
+  );
 }
 
 function parseJson(text: string | null | undefined): { ok: true; value: unknown } | { ok: false } {
@@ -239,16 +290,26 @@ function parseJson(text: string | null | undefined): { ok: true; value: unknown 
   }
 }
 
-type FileVerdict = { stateless: true; reason: string } | { stateless: false; reason: string };
+/**
+ * `neutral` = a newly added, data-free test file outside SOURCE_ROOTS: it cannot change production
+ * state, so it neither makes a patch stateful nor counts as the stateless change itself.
+ */
+type FileVerdict = { kind: 'stateless' | 'stateful' | 'neutral'; reason: string };
+
+/** First data marker found in the changed lines, joined so multi-line statements are caught. */
+function findDataMarker(lines: readonly string[]): RegExp | undefined {
+  const text = lines.join('\n');
+  return DATA_MARKERS.find((regex) => regex.test(text));
+}
 
 function classifyDependencyFile(file: DiffFile, advisoryPackage: string | null, kind: 'package.json' | 'lockfile'): FileVerdict {
   const label = `${file.path}: dependency file`;
-  if (!advisoryPackage) return { stateless: false, reason: `${label} changed but no advisory package is known` };
+  if (!advisoryPackage) return { kind: 'stateful', reason: `${label} changed but no advisory package is known` };
   const before = parseJson(file.before);
   const after = parseJson(file.after);
-  if (!before.ok || !after.ok) return { stateless: false, reason: `${label} could not be read or parsed as JSON` };
+  if (!before.ok || !after.ok) return { kind: 'stateful', reason: `${label} could not be read or parsed as JSON` };
   const changes = diffJson(before.value, after.value);
-  if (changes === null) return { stateless: false, reason: `${label} has too many changes to verify` };
+  if (changes === null) return { kind: 'stateful', reason: `${label} has too many changes to verify` };
   const allowed = kind === 'lockfile' ? isAllowedLockfileChange : isAllowedPackageJsonChange;
   const offending = changes.filter((change) => !allowed(change, advisoryPackage));
   if (offending.length > 0) {
@@ -257,11 +318,11 @@ function classifyDependencyFile(file: DiffFile, advisoryPackage: string | null, 
       .map((change) => `${change.kind} ${change.path.join('.') || '(root)'}`)
       .join(', ');
     return {
-      stateless: false,
+      kind: 'stateful',
       reason: `${label} changes more than version/resolved/integrity of '${advisoryPackage}' (${shown}${offending.length > 3 ? ', …' : ''})`,
     };
   }
-  return { stateless: true, reason: `${label} only bumps version fields of advisory package '${advisoryPackage}'` };
+  return { kind: 'stateless', reason: `${label} only bumps version fields of advisory package '${advisoryPackage}'` };
 }
 
 function classifyFile(
@@ -271,36 +332,49 @@ function classifyFile(
   protectedPaths: readonly string[],
 ): FileVerdict {
   const where = file.path || '(empty path)';
-  if (!isSafeRelativePath(file.path)) return { stateless: false, reason: `${where}: path is not a plain relative path` };
-  if (file.binary) return { stateless: false, reason: `${where}: binary change` };
-  if (file.status === 'R' || file.status === 'C') {
-    return { stateless: false, reason: `${where}: ${file.status === 'R' ? 'renamed' : 'copied'} from ${file.oldPath ?? 'unknown'}` };
+  if (!isSafeRelativePath(file.path)) return { kind: 'stateful', reason: `${where}: path is not a plain relative path` };
+  // Globs' `**` does not cross dot segments, so hidden dirs/files could dodge protectedPaths: reject them all.
+  if (file.path.split('/').some((segment) => segment.startsWith('.'))) {
+    return { kind: 'stateful', reason: `${where}: path has a dot segment (hidden file or directory)` };
   }
-  if (file.status === 'D') return { stateless: false, reason: `${where}: file deleted` };
-  if (file.status !== 'M' && file.status !== 'A') return { stateless: false, reason: `${where}: unsupported change status '${file.status}'` };
-  if (matchesAnyGlob(file.path, protectedPaths)) return { stateless: false, reason: `${where}: matches protectedPaths` };
-  if (matchesAnyGlob(file.path, manifest.statePaths)) return { stateless: false, reason: `${where}: matches manifest statePaths` };
+  if (file.binary) return { kind: 'stateful', reason: `${where}: binary change` };
+  if (file.status === 'R' || file.status === 'C') {
+    return { kind: 'stateful', reason: `${where}: ${file.status === 'R' ? 'renamed' : 'copied'} from ${file.oldPath ?? 'unknown'}` };
+  }
+  if (file.status === 'D') return { kind: 'stateful', reason: `${where}: file deleted` };
+  if (file.status !== 'M' && file.status !== 'A') return { kind: 'stateful', reason: `${where}: unsupported change status '${file.status}'` };
+  if (!REGULAR_FILE_MODES.has(file.mode)) return { kind: 'stateful', reason: `${where}: not a regular file (mode ${file.mode || 'unknown'})` };
+  if (file.status === 'M' && (file.oldMode === undefined || !REGULAR_FILE_MODES.has(file.oldMode))) {
+    return { kind: 'stateful', reason: `${where}: base version is not a regular file (mode ${file.oldMode ?? 'unknown'})` };
+  }
+  if (matchesAnyGlob(file.path, protectedPaths)) return { kind: 'stateful', reason: `${where}: matches protectedPaths` };
+  if (matchesAnyGlob(file.path, manifest.statePaths)) return { kind: 'stateful', reason: `${where}: matches manifest statePaths` };
 
   // Rule 1: dependency manifests (modify only; a new package.json/lockfile is not a version bump).
   const isPackageJson = PACKAGE_JSON_REGEX.test(file.path);
   const isLockfile = NPM_LOCKFILE_REGEX.test(file.path);
   if (isPackageJson || isLockfile) {
-    if (file.status !== 'M') return { stateless: false, reason: `${where}: dependency file added, not a version bump` };
+    if (file.status !== 'M') return { kind: 'stateful', reason: `${where}: dependency file added, not a version bump` };
     return classifyDependencyFile(file, advisoryPackage, isLockfile ? 'lockfile' : 'package.json');
   }
 
-  // Rule 2: source file in the target's source dir.
-  if (!SOURCE_FILE_REGEX.test(file.path)) return { stateless: false, reason: `${where}: file type matches no stateless rule` };
-  if (!SOURCE_ROOTS.some((root) => file.path.startsWith(root))) {
-    return { stateless: false, reason: `${where}: source file outside the target source dir (${SOURCE_ROOTS.join(', ')})` };
-  }
+  if (!SOURCE_FILE_REGEX.test(file.path)) return { kind: 'stateful', reason: `${where}: file type matches no stateless rule` };
   const lines = changedLines(file.patch);
-  if (lines.length === 0) return { stateless: false, reason: `${where}: no changed lines could be read from the diff` };
-  for (const line of lines) {
-    const marker = DATA_MARKERS.find((regex) => regex.test(line));
-    if (marker) return { stateless: false, reason: `${where}: changed lines touch data or schema (${marker.source.slice(0, 60)})` };
+  if (lines.length === 0) return { kind: 'stateful', reason: `${where}: no changed lines could be read from the diff` };
+  const marker = findDataMarker(lines);
+  if (marker) return { kind: 'stateful', reason: `${where}: changed lines touch data, schema or storage (${marker.source.slice(0, 60)})` };
+  const inSourceRoot = SOURCE_ROOTS.some((root) => file.path.startsWith(root));
+
+  // Neutral: a new regular test file outside the source dir with no data markers.
+  if (!inSourceRoot && file.status === 'A' && file.mode === '100644' && matchesAnyGlob(file.path, NEUTRAL_TEST_GLOBS)) {
+    return { kind: 'neutral', reason: `${where}: added test file outside the source dir with no data markers` };
   }
-  return { stateless: true, reason: `${where}: source change outside statePaths/protectedPaths with no data markers` };
+
+  // Rule 2: source file in the target's source dir.
+  if (!inSourceRoot) {
+    return { kind: 'stateful', reason: `${where}: source file outside the target source dir (${SOURCE_ROOTS.join(', ')})` };
+  }
+  return { kind: 'stateless', reason: `${where}: source change outside statePaths/protectedPaths with no data markers` };
 }
 
 // ---------------------------------------------------------------------------
@@ -315,10 +389,16 @@ export function classifyChange(input: {
 }): ChangeClassification {
   if (input.files.length === 0) return { changeClass: 'stateful', reasons: ['Empty diff: nothing to prove stateless'] };
   const verdicts = input.files.map((file) => classifyFile(file, input.manifest, input.advisoryPackage, input.protectedPaths));
-  const failing = verdicts.filter((verdict) => !verdict.stateless);
-  const shown = (failing.length > 0 ? failing : verdicts).map((verdict) => clip(verdict.reason));
+  const failing = verdicts.filter((verdict) => verdict.kind === 'stateful');
+  const stateless = verdicts.filter((verdict) => verdict.kind === 'stateless');
+  // Neutral test files alone prove nothing: at least one positively stateless change is required.
+  const testOnly = failing.length === 0 && stateless.length === 0;
+  const shown = [
+    ...(testOnly ? ['Only neutral test files changed: no stateless code change to classify'] : []),
+    ...(failing.length > 0 ? failing : verdicts).map((verdict) => clip(verdict.reason)),
+  ];
   const reasons = shown.length > MAX_REASONS ? [...shown.slice(0, MAX_REASONS), `… ${shown.length - MAX_REASONS} more`] : shown;
-  return { changeClass: failing.length > 0 ? 'stateful' : 'stateless', reasons };
+  return { changeClass: failing.length > 0 || testOnly ? 'stateful' : 'stateless', reasons };
 }
 
 /** What P2 needs from a (P3) AutonomyPolicy. */
