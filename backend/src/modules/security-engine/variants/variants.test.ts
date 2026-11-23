@@ -1,8 +1,14 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { VariantScenario } from '../contracts/incident';
 import { reviewVariantScenario } from '../workforce/arbiter';
-import { loadHeldOutVariants, loadPublicVariants, mutateExploit } from './index';
+import { loadHeldOutVariants } from './heldOut';
+import { loadPublicVariants, mutateExploit } from './index';
 import { hashScenarioRequests } from './mutators/prototypePollution';
+
+const VARIANT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prototype_pollution');
 
 const DEMO_EXPLOIT: VariantScenario = {
   id: 'demo-exploit',
@@ -17,17 +23,36 @@ const DEMO_EXPLOIT: VariantScenario = {
   ],
 };
 
+/** Reads every *.json in the folder from disk; each must parse and pass the arbiter review. */
+function scanFolder(folder: 'public' | 'held_out'): VariantScenario[] {
+  const dir = path.join(VARIANT_DIR, folder);
+  const files = readdirSync(dir).filter((name) => name.endsWith('.json'));
+  return files.map((file) => {
+    const review = reviewVariantScenario(JSON.parse(readFileSync(path.join(dir, file), 'utf-8')));
+    if (!review.ok) throw new Error(`${folder}/${file} rejected: ${review.reason}`);
+    return review.scenario;
+  });
+}
+
+const ids = (scenarios: VariantScenario[]): string[] => scenarios.map((s) => s.id).sort();
+
 describe('seeded variants', () => {
-  it('every public and held-out scenario passes reviewVariantScenario', () => {
-    const publicVariants = loadPublicVariants('prototype_pollution');
-    const heldOut = loadHeldOutVariants('prototype_pollution');
-    expect(publicVariants.length).toBeGreaterThanOrEqual(4);
-    expect(heldOut.length).toBeGreaterThanOrEqual(3);
-    for (const scenario of [...publicVariants, ...heldOut]) {
-      expect(reviewVariantScenario(scenario), scenario.id).toMatchObject({ ok: true });
-    }
-    const ids = [...publicVariants, ...heldOut].map((scenario) => scenario.id);
-    expect(new Set(ids).size).toBe(ids.length);
+  it('every JSON file passes review and the loaders return exactly the files on disk', () => {
+    const onDiskPublic = scanFolder('public');
+    const onDiskHeldOut = scanFolder('held_out');
+    expect(onDiskPublic.length).toBeGreaterThanOrEqual(4);
+    expect(onDiskHeldOut.length).toBeGreaterThanOrEqual(3);
+
+    const loadedPublic = loadPublicVariants('prototype_pollution');
+    const loadedHeldOut = loadHeldOutVariants('prototype_pollution');
+    expect(ids(loadedPublic)).toEqual(ids(onDiskPublic));
+    expect(ids(loadedHeldOut)).toEqual(ids(onDiskHeldOut));
+
+    const publicIds = new Set(ids(loadedPublic));
+    for (const id of ids(loadedHeldOut)) expect(publicIds.has(id), id).toBe(false);
+    expect(new Set([...ids(loadedPublic), ...ids(loadedHeldOut)]).size).toBe(
+      loadedPublic.length + loadedHeldOut.length,
+    );
   });
 
   it('mutator yields at least four distinct-hash, reviewable variants from the demo exploit', () => {
