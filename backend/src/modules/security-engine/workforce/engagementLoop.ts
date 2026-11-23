@@ -245,6 +245,8 @@ export interface CandidateVerifier {
     redScenarios: readonly VariantScenario[];
     /** Cached Arbiter scorer for this candidate, keyed by (diffSha256, scenarioSha256). */
     evaluateKnown: (scenario: VariantScenario) => Promise<boolean>;
+    /** Blue's self-declared changeKind for this candidate: a Trust Report warning only, never a classifier input. */
+    declaredChangeKind?: ChangeClass | null;
   }): Promise<{ verdict: 'verified' | 'rejected'; failedGateIds: TrustGateId[] }>;
 }
 
@@ -407,7 +409,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         return { outcome: 'escalated', reason: `Blue reported the finding unpatchable: ${blue.reason}`.slice(0, 1000) };
       }
 
-      let candidate: { commitSha: string; diffSha256: string } | null = null;
+      let candidate: { commitSha: string; diffSha256: string; declaredChangeKind: ChangeClass | null } | null = null;
       let noPatchReason: string | null = blue.kind === 'no_patch' ? blue.reason : null;
       if (blue.kind === 'patched') {
         const commit = await workspace.commitRound(round);
@@ -420,7 +422,11 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
             await workspace.resetTo(lastCommitSha);
             noPatchReason = `Patch modified pre-existing test files: ${touchedTests.join(', ')}`;
           } else {
-            candidate = { commitSha: commit.commitSha, diffSha256: await workspace.diffSha256() };
+            candidate = {
+              commitSha: commit.commitSha,
+              diffSha256: await workspace.diffSha256(),
+              declaredChangeKind: blue.declaredChangeKind,
+            };
             lastCommitSha = commit.commitSha;
             previousPlan = blue.plan;
             await recorder.emit('REMEDIATION_PLAN_READY', {
@@ -519,6 +525,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
           diffSha256: heldCandidate.diffSha256,
           redScenarios: replayed,
           evaluateKnown: (scenario) => evaluate(heldCandidate.diffSha256, scenario),
+          declaredChangeKind: heldCandidate.declaredChangeKind,
         });
         const failedIds = trustGateIdSchema.options.filter((id) => gateRun.failedGateIds.includes(id));
         if (gateRun.verdict !== 'verified' || failedIds.length > 0) {

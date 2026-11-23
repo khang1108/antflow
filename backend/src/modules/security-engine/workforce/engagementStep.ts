@@ -26,6 +26,7 @@ import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../guardrails/d
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../guardrails/secretRedactor';
 import type { WorkerModelResolver } from '../llm/modelRegistry';
+import type { AutonomyPolicyReader } from '../remediation/changeClassifier';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../targets/targetRegistry';
 import { createSecurityTools, isTestFilePath } from '../tools/tools';
@@ -65,6 +66,8 @@ export interface EngagementStepDeps {
   worktreesRoot: string;
   /** Per-finding cap override (defaults to ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS). */
   findingTimeoutMs?: number;
+  /** Autonomy policy (level 2) lookup for the ChangeClassifier step; P2 always returns null. */
+  autonomyPolicies: AutonomyPolicyReader;
 }
 
 // ---------------------------------------------------------------------------
@@ -511,7 +514,12 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         // Only the loop's verdict + failed gate ids leave this closure; gate details stay in the report.
         let verifiedRun: { diffSha256: string; heldOutTried: number } | null = null;
         const trustGate: CandidateVerifier = {
-          async verify({ commitSha, diffSha256, redScenarios, evaluateKnown }) {
+          async verify({ commitSha, diffSha256, redScenarios, evaluateKnown, declaredChangeKind }) {
+            const policy = await deps.autonomyPolicies.findActiveForTarget(
+              ctx.orgId,
+              incident.targetId,
+              deps.clock.now().toISOString(),
+            );
             const gateRun = await runTrustGate({
               finding: {
                 incidentId: incident.id,
@@ -531,7 +539,14 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               clock: deps.clock,
               redScenarios,
               evaluateKnown,
+              classification: {
+                advisoryPackage: digest.ecosystem === 'npm' ? digest.package : null,
+                declaredChangeKind: declaredChangeKind ?? null,
+                policy,
+              },
             });
+            // Stores the report (incl. change class + autonomy level) and emits TRUST_GATE_RESULT and
+            // CHANGE_CLASSIFIED. P2 keeps the level-3 path (publisher) whatever the level says.
             await incidents.recordTrustReport(ctx, gateRun.report);
             verifiedRun =
               gateRun.verdict === 'verified' ? { diffSha256: gateRun.report.diffSha256, heldOutTried: gateRun.heldOutTried } : null;

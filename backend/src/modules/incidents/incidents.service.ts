@@ -124,7 +124,7 @@ export interface IncidentService {
     eventType: SecurityEventType,
     payload?: Record<string, unknown>,
   ): Promise<void>;
-  /** Stores a Trust Report (redacted), audits it and emits TRUST_GATE_RESULT. */
+  /** Stores a Trust Report (redacted), audits it and emits TRUST_GATE_RESULT (+ CHANGE_CLASSIFIED when classified). */
   recordTrustReport(
     ctx: RequestContext,
     report: TrustReport,
@@ -742,6 +742,8 @@ export function createIncidentService(
             diffSha256: report.diffSha256,
             verdict: report.verdict,
             failedGates: report.gates.filter((g) => !g.passed).map((g) => g.id),
+            changeClass: report.changeClass,
+            autonomyLevel: report.autonomyLevel,
           },
         });
         return created;
@@ -753,6 +755,18 @@ export function createIncidentService(
         verdict: report.verdict,
         gates: report.gates.map((g) => ({ id: g.id, passed: g.passed })),
       });
+      if (report.changeClass !== null) {
+        await service.emitEvent(ctx, report.incidentId, "CHANGE_CLASSIFIED", {
+          findingId: report.findingId,
+          trustReportId: stored.id,
+          diffSha256: report.diffSha256,
+          changeClass: report.changeClass,
+          changeClassReasons: report.changeClassReasons,
+          autonomyLevel: report.autonomyLevel,
+          autonomyReason: report.autonomyReason,
+          warnings: report.warnings,
+        });
+      }
       return stored;
     },
 

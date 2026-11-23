@@ -299,7 +299,7 @@ export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
 /**
  * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
- * runs (only a `verified` diff is classified), so a failed report carries them as null.
+ * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
  */
 export const trustReportSchema = z.object({
   incidentId: z.string().trim().min(1),

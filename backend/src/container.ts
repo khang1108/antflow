@@ -32,6 +32,7 @@ import {
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
 import { createEngagementStep } from './modules/security-engine/workforce/engagementStep';
+import { createNullAutonomyPolicyReader } from './modules/security-engine/remediation/changeClassifier';
 import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
@@ -356,6 +357,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               worktreesRoot,
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
+              // P2: no AutonomyPolicy yet, so every patch ends at level 3 (P3 plugs in the real reader).
+              autonomyPolicies: createNullAutonomyPolicyReader(),
             }),
           ]
         : []),

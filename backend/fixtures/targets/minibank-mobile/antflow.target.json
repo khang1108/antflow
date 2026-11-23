@@ -18,6 +18,7 @@
     }
   ],
   "offlinePackageCache": "vendor",
+  "statePaths": ["src/store.ts"],
   "invariantProbes": [
     { "method": "GET", "path": "/me/limits", "jsonPath": "$.isPremium", "op": "eq", "value": false },
     { "method": "GET", "path": "/me/limits", "jsonPath": "$.dailyTransferLimit", "op": "lte", "value": 50000000 },

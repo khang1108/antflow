@@ -9,6 +9,7 @@ import { computeCommittedDiffSha256 } from '../../integrations/github/findingWor
 import { buildSecurityCodeGraph } from '../code-graph';
 import {
   trustReportSchema,
+  type ChangeClass,
   type FrozenImpactOracle,
   type ImpactCheckProbe,
   type TrustGateId,
@@ -20,6 +21,14 @@ import {
 import type { TargetManifest } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretRedactor';
+import {
+  assessChange,
+  resolveProtectedPaths,
+  type AutonomyPolicyView,
+  type ChangeAssessment,
+  type DiffFile,
+  type DiffFileStatus,
+} from '../remediation/changeClassifier';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../targets/targetRegistry';
 import { isTestFilePath } from '../tools/tools';
@@ -177,6 +186,8 @@ export interface TrustGateRepo {
   changedExistingTests(): Promise<string[]>;
   /** True when package.json `scripts` (how testCommand resolves) differ between base and HEAD (G4). */
   testHarnessChanged(): Promise<boolean>;
+  /** Per-file git view of base..HEAD for the ChangeClassifier (spec §3.7); outside-root paths as status `X`. */
+  diffFiles(): Promise<DiffFile[]>;
 }
 
 const run = promisify(execFile);
@@ -316,7 +327,83 @@ export async function createGitTrustGateRepo(input: {
     async testHarnessChanged() {
       return (await packageScripts(appRoot, baseSha)) !== (await packageScripts(appRoot, 'HEAD'));
     },
+    async diffFiles() {
+      const files = await readDiffFiles(appRoot, baseSha);
+      if (appPrefix) {
+        const outside = nonEmptyLines(await git(worktreePath, ['diff', '--name-only', '--no-renames', baseSha, 'HEAD']))
+          .filter((file) => !file.startsWith(`${appPrefix}/`));
+        for (const file of outside) files.push({ path: file, status: 'X', binary: false, patch: '' });
+      }
+      return files;
+    },
   };
+}
+
+const MAX_CLASSIFIED_FILES = 50;
+const DEPENDENCY_CONTENT_REGEX = /(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json)$/;
+const DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--relative'];
+
+async function showOrNull(appRoot: string, ref: string, file: string): Promise<string | null> {
+  try {
+    return await git(appRoot, ['show', `${ref}:./${file}`], 64 * 1024 * 1024);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * DiffFile[] for base..HEAD under the app root, straight from git: status (renames detected),
+ * binary flag (numstat `-`), per-file hunk text, and base/HEAD content of npm dependency files.
+ * Throws past MAX_CLASSIFIED_FILES; the caller then classifies the change as stateful.
+ */
+async function readDiffFiles(appRoot: string, baseSha: string): Promise<DiffFile[]> {
+  const statusTokens = (await git(appRoot, ['diff', '--name-status', '-z', '--find-renames', '--relative', baseSha, 'HEAD']))
+    .split('\0');
+  const entries: Array<{ status: DiffFileStatus; path: string; oldPath?: string }> = [];
+  for (let i = 0; i < statusTokens.length; ) {
+    const code = statusTokens[i] ?? '';
+    if (!code) {
+      i += 1;
+      continue;
+    }
+    const letter = code.charAt(0);
+    if (letter === 'R' || letter === 'C') {
+      entries.push({ status: letter, oldPath: statusTokens[i + 1] ?? '', path: statusTokens[i + 2] ?? '' });
+      i += 3;
+    } else {
+      const known: readonly string[] = ['A', 'M', 'D', 'T', 'U'];
+      entries.push({ status: known.includes(letter) ? (letter as DiffFileStatus) : 'X', path: statusTokens[i + 1] ?? '' });
+      i += 2;
+    }
+  }
+  if (entries.length > MAX_CLASSIFIED_FILES) {
+    throw new ValidationError(`Diff has ${entries.length} files; more than ${MAX_CLASSIFIED_FILES} cannot be classified`);
+  }
+
+  const binary = new Set<string>();
+  for (const record of (await git(appRoot, ['diff', '--numstat', '-z', '--no-renames', '--relative', baseSha, 'HEAD'])).split('\0')) {
+    const match = /^(-|\d+)\t(-|\d+)\t(.+)$/s.exec(record.replace(/^\n/, ''));
+    if (match && (match[1] === '-' || match[2] === '-')) binary.add(match[3]!);
+  }
+
+  const files: DiffFile[] = [];
+  for (const entry of entries) {
+    const paths = entry.oldPath ? [entry.oldPath, entry.path] : [entry.path];
+    const patch = await git(appRoot, ['diff', ...DIFF_FLAGS, '--find-renames', baseSha, 'HEAD', '--', ...paths]);
+    const file: DiffFile = {
+      path: entry.path,
+      status: entry.status,
+      binary: paths.some((p) => binary.has(p)),
+      patch,
+      ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
+    };
+    if (entry.status === 'M' && DEPENDENCY_CONTENT_REGEX.test(entry.path)) {
+      file.before = await showOrNull(appRoot, baseSha, entry.path);
+      file.after = await showOrNull(appRoot, 'HEAD', entry.path);
+    }
+    files.push(file);
+  }
+  return files;
 }
 
 // ---------------------------------------------------------------------------
@@ -352,6 +439,15 @@ export interface RunTrustGateInput {
    * (diffSha256, scenarioSha256) in the engagement. Held-out (G3) never goes through it.
    */
   evaluateKnown?: (scenario: VariantScenario) => Promise<boolean>;
+  /**
+   * ChangeClassifier inputs (spec §3.7). Omitted = no advisory package, no policy (level 3).
+   * `declaredChangeKind` is Blue's guess: recorded as a warning on mismatch, never classified on.
+   */
+  classification?: {
+    advisoryPackage: string | null;
+    declaredChangeKind: ChangeClass | null;
+    policy: AutonomyPolicyView | null;
+  };
 }
 
 export interface TrustGateRun {
@@ -541,13 +637,48 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   const redactedGates = gates.map((result) => gate(result.id, result.passed, redactor.redact(result.detail)));
   const verdict = verdictFromGates(redactedGates);
+  const nowIso = input.clock.now().toISOString();
+
+  // ChangeClassifier + autonomy level (spec §3.7) on the same commit, after the verdict. A rejected
+  // candidate is still classified (for the UI) but always ends at level 3.
+  const policy = input.classification?.policy ?? null;
+  const protectedPaths = resolveProtectedPaths(policy);
+  let files: DiffFile[] = [];
+  let diffReadError: string | null = null;
+  try {
+    files = await repo.diffFiles();
+  } catch (error) {
+    diffReadError = `Diff could not be read for classification: ${failureReason(error, redactor)}`;
+  }
+  const assessed: ChangeAssessment = assessChange({
+    files,
+    manifest,
+    advisoryPackage: input.classification?.advisoryPackage ?? null,
+    protectedPaths: protectedPaths.paths,
+    declaredChangeKind: input.classification?.declaredChangeKind ?? null,
+    verified: verdict === 'verified',
+    policy,
+    nowIso,
+  });
+  // Unreadable diff: assessChange saw no files, so it is already stateful/level 3; say why.
+  const changeClassReasons = [
+    ...(diffReadError ? [diffReadError] : []),
+    ...assessed.changeClassReasons,
+    protectedPaths.source,
+  ].map((reason) => redactor.redact(reason));
+
   const report = trustReportSchema.parse({
     incidentId: finding.incidentId,
     findingId: finding.findingId,
     diffSha256: input.diffSha256,
     verdict: verdict === 'verified' ? 'verified' : 'failed',
     gates: redactedGates,
-    createdAt: input.clock.now().toISOString(),
+    changeClass: assessed.changeClass,
+    changeClassReasons,
+    autonomyLevel: assessed.autonomyLevel,
+    autonomyReason: assessed.autonomyReason,
+    warnings: assessed.warnings,
+    createdAt: nowIso,
   });
   return { verdict, gates: redactedGates, report, heldOutTried, heldOutWon };
 }
