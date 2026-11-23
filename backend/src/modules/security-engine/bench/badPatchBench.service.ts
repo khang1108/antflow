@@ -7,7 +7,7 @@ import type { SecurityTargetsRepository } from '../../incidents/securityTargets.
 import type { BenchRun } from '../contracts/incident';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
-import { loadBenchDefinition, runBadPatchBench } from './badPatchBench';
+import { loadBenchDefinition, runBadPatchBench, unexpectedCatchPatchIds } from './badPatchBench';
 import type { BenchRunsRepository } from './benchRuns.repository';
 
 export interface BadPatchBenchServiceDeps {
@@ -36,7 +36,13 @@ export interface BadPatchBenchService {
   latest(
     ctx: RequestContext,
     targetId?: string,
-  ): Promise<{ run: BenchRun | null; running: Array<{ runId: string; targetId: string }>; lastFailure: BenchRunFailure | null }>;
+  ): Promise<{
+    run: BenchRun | null;
+    /** Full-gate bad patches caught only by gates other than their expected ones (derived from `run.results`). */
+    unexpectedCatchPatchIds: string[];
+    running: Array<{ runId: string; targetId: string }>;
+    lastFailure: BenchRunFailure | null;
+  }>;
 }
 
 export function createBadPatchBenchService(deps: BadPatchBenchServiceDeps): BadPatchBenchService {
@@ -59,8 +65,9 @@ export function createBadPatchBenchService(deps: BadPatchBenchServiceDeps): BadP
       if (deps.queue.has(name)) throw new ConflictError(`A Bad Patch Bench run for '${targetId}' is already in progress`);
       running.set(name, { orgId: ctx.orgId, runId, targetId });
       const enqueued = deps.queue.enqueue(name, async () => {
-        const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
+        let redactor = createSecretRedactor();
         try {
+          redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
           const run = await runBadPatchBench(
             {
               sandbox,
@@ -104,7 +111,12 @@ export function createBadPatchBenchService(deps: BadPatchBenchServiceDeps): BadP
         .map(([, value]) => value)
         .sort((a, b) => (a.failedAt < b.failedAt ? 1 : -1));
       const lastFailure = failed[0] && (!run || failed[0].failedAt > run.completedAt) ? failed[0] : null;
-      return { run, running: active, lastFailure };
+      return {
+        run,
+        unexpectedCatchPatchIds: run ? unexpectedCatchPatchIds(run.results.map((result) => result.gate)) : [],
+        running: active,
+        lastFailure,
+      };
     },
   };
 }

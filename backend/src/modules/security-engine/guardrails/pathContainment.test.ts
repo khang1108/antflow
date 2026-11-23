@@ -78,6 +78,12 @@ describe('pathContainment', () => {
     );
   });
 
+  it('blocks Bad Patch Bench content (any bad-patches segment, case-insensitive)', () => {
+    const root = makeWorkspace();
+    expect(isBlockedSensitivePath('x/Bad-Patches/y.patch')).toBe(true);
+    expect(() => resolveContainedPath(root, 'x/Bad-Patches/y.patch', { mustExist: false })).toThrow(ForbiddenError);
+  });
+
   it('blocks symlinks escaping root, symlinks pointing to .env, escaping directory symlinks, and dangling symlinks', () => {
     const root = makeWorkspace();
     const outsideDir = mkdtempSync(path.join(tmpdir(), 'antflow-outside-'));

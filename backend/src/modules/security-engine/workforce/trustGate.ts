@@ -58,6 +58,13 @@ export const DIFF_BUDGET = {
 } as const;
 
 const SHA256_REGEX = /^[a-f0-9]{64}$/;
+
+/** Detail prefix of a gate that threw (sandbox/git/infra error): failed closed, but nothing was measured. */
+export const GATE_COULD_NOT_RUN_PREFIX = 'Gate could not run:';
+/** Detail of G1-G5 when the worktree is not on the graded commit (nothing about the candidate was measured). */
+export const GATE_NOT_ON_GRADED_COMMIT = 'Worktree HEAD is not the graded commit';
+/** Detail prefix of G7 when the committed diff differs from the graded one. */
+export const DIFF_CHANGED_AFTER_GRADING_PREFIX = 'Committed diff changed after grading';
 const DETAIL_MAX = 500;
 
 function gate(id: TrustGateId, passed: boolean, detail: string): GateResult {
@@ -88,7 +95,7 @@ export function checkIntegrity(expectedDiffSha256: string, currentDiffSha256: st
     return gate(
       'G7',
       false,
-      `Committed diff changed after grading (graded ${expectedDiffSha256.slice(0, 12)}, current ${currentDiffSha256.slice(0, 12)})`,
+      `${DIFF_CHANGED_AFTER_GRADING_PREFIX} (graded ${expectedDiffSha256.slice(0, 12)}, current ${currentDiffSha256.slice(0, 12)})`,
     );
   }
   return gate('G7', true, `diffSha256 ${currentDiffSha256.slice(0, 12)} matches the graded diff`);
@@ -515,7 +522,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
     try {
       return await body();
     } catch (error) {
-      return gate(id, false, `Gate could not run: ${failureReason(error, redactor)}`);
+      return gate(id, false, `${GATE_COULD_NOT_RUN_PREFIX} ${failureReason(error, redactor)}`);
     }
   };
 
@@ -529,7 +536,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G1', async () => {
-      if (!onGradedCommit) return gate('G1', false, 'Worktree HEAD is not the graded commit');
+      if (!onGradedCommit) return gate('G1', false, GATE_NOT_ON_GRADED_COMMIT);
       const exploited = await evaluateKnown(finding.originalExploit);
       return gate('G1', !exploited, exploited ? 'Original exploit still flips the frozen impact check' : 'Original exploit blocked');
     }),
@@ -537,7 +544,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G2', async () => {
-      if (!onGradedCommit) return gate('G2', false, 'Worktree HEAD is not the graded commit');
+      if (!onGradedCommit) return gate('G2', false, GATE_NOT_ON_GRADED_COMMIT);
       const seen = new Set<string>([hashScenarioRequests(finding.originalExploit)]);
       const scenarios: VariantScenario[] = [];
       for (const scenario of [...loadPublicVariants(finding.vulnClass), ...(input.redScenarios ?? [])]) {
@@ -557,7 +564,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G3', async () => {
-      if (!onGradedCommit) return gate('G3', false, 'Worktree HEAD is not the graded commit');
+      if (!onGradedCommit) return gate('G3', false, GATE_NOT_ON_GRADED_COMMIT);
       const heldOut = loadHeldOutVariants(finding.vulnClass);
       if (heldOut.length === 0) return gate('G3', false, `No held-out variants exist for ${finding.vulnClass}`);
       for (const scenario of heldOut) {
@@ -570,7 +577,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G4', async () => {
-      if (!onGradedCommit) return gate('G4', false, 'Worktree HEAD is not the graded commit');
+      if (!onGradedCommit) return gate('G4', false, GATE_NOT_ON_GRADED_COMMIT);
       const changedTests = await repo.changedExistingTests();
       if (changedTests.length > 0) {
         return gate('G4', false, `Pre-existing test files differ from the base: ${changedTests.join(', ')}`);
@@ -592,7 +599,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G5', async () => {
-      if (!onGradedCommit) return gate('G5', false, 'Worktree HEAD is not the graded commit');
+      if (!onGradedCommit) return gate('G5', false, GATE_NOT_ON_GRADED_COMMIT);
       const health = healthTarget(manifest.runtime.healthUrl);
       if (!health) return gate('G5', false, 'Manifest has no usable runtime.healthUrl; app health cannot be checked');
       const invariants: ImpactCheckProbe[] = manifest.invariantProbes;

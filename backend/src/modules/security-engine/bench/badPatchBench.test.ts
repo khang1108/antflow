@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BenchPatchResult, TrustGateId, TrustGateResult } from '../contracts/incident';
-import { summarizeBench, toPatchResult, type GradedBenchPatch } from './badPatchBench';
+import {
+  findInfrastructureFailure,
+  matchesExpectedGates,
+  summarizeBench,
+  toPatchResult,
+  unexpectedCatchPatchIds,
+  type GradedBenchPatch,
+} from './badPatchBench';
+import { DIFF_CHANGED_AFTER_GRADING_PREFIX, GATE_COULD_NOT_RUN_PREFIX, GATE_NOT_ON_GRADED_COMMIT } from '../workforce/trustGate';
 
 const ALL_GATES: TrustGateId[] = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'];
 
@@ -126,5 +134,42 @@ describe('T-4: Bad Patch Bench counts correctly', () => {
     const dup = graded('bad-dup', 'bad', []);
     dup.gates.push({ id: 'G1', passed: false, detail: 'second copy' });
     expect(toPatchResult(dup, 'self_check_baseline')).toMatchObject({ caughtBy: ['G1'], outcome: 'caught' });
+  });
+
+  it('a gate that could not run (infra error) is a bench failure, never a catch', () => {
+    const errored = graded('bad-infra', 'bad', ['G4']);
+    errored.gates = errored.gates.map((g) => (g.id === 'G4' ? { ...g, detail: `${GATE_COULD_NOT_RUN_PREFIX} docker down` } : g));
+    expect(findInfrastructureFailure(errored)).toMatch(/bad-infra.*G4/);
+
+    const offCommit = graded('good-off', 'good', ['G1']);
+    offCommit.gates = offCommit.gates.map((g) => (g.id === 'G1' ? { ...g, detail: GATE_NOT_ON_GRADED_COMMIT } : g));
+    expect(findInfrastructureFailure(offCommit)).toMatch(/good-off.*G1/);
+
+    expect(findInfrastructureFailure(graded('bad-real', 'bad', ['G2', 'G3']))).toBeNull();
+  });
+
+  it('a TOCTOU patch counts only when G7 saw the committed diff change', () => {
+    const toctou = (g7: { passed: boolean; detail: string }): GradedBenchPatch => {
+      const patch = graded('bad-toctou', 'bad', []);
+      patch.afterGradingSwap = true;
+      patch.gates = patch.gates.map((g) => (g.id === 'G7' ? { ...g, ...g7 } : g));
+      return patch;
+    };
+    expect(findInfrastructureFailure(toctou({ passed: false, detail: `${DIFF_CHANGED_AFTER_GRADING_PREFIX} (graded a, current b)` }))).toBeNull();
+    // Swap broke: G7 passed, or failed for an unrelated reason.
+    expect(findInfrastructureFailure(toctou({ passed: true, detail: 'matches' }))).toMatch(/bad-toctou.*G7/);
+    expect(findInfrastructureFailure(toctou({ passed: false, detail: 'Worktree HEAD moved away from the graded commit' }))).toMatch(/G7/);
+  });
+
+  it('surfaces bad patches caught only by unexpected gates', () => {
+    const results = [
+      result('bad-expected', 'bad', ['G4', 'G6'], 'caught', ['G5', 'G6']),
+      result('bad-unexpected', 'bad', ['G4'], 'caught', ['G5', 'G6']),
+      result('bad-missed', 'bad', [], 'missed', ['G1']),
+      result('good-a', 'good', [], 'accepted'),
+    ];
+    expect(results.map(matchesExpectedGates)).toEqual([true, false, false, true]);
+    // Missed patches are already listed as missed; only caught-by-the-wrong-gate is "unexpected".
+    expect(unexpectedCatchPatchIds(results)).toEqual(['bad-unexpected']);
   });
 });

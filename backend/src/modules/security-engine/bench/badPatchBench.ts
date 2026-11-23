@@ -33,7 +33,15 @@ import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { createFindingWorktree, GIT_SAFE_ARGS, removeFindingWorktree, type FindingWorktree } from '../targets/targetRegistry';
 import { freezeImpactOracle, reviewImpactCheck, reviewVariantScenario, runScenario, type ScenarioRuntime } from '../workforce/arbiter';
 import { gitToplevel } from '../workforce/exploitStep';
-import { createGitTrustGateRepo, runTrustGate, TRUST_GATE_IDS, type TrustGateRepo } from '../workforce/trustGate';
+import {
+  createGitTrustGateRepo,
+  DIFF_CHANGED_AFTER_GRADING_PREFIX,
+  GATE_COULD_NOT_RUN_PREFIX,
+  GATE_NOT_ON_GRADED_COMMIT,
+  runTrustGate,
+  TRUST_GATE_IDS,
+  type TrustGateRepo,
+} from '../workforce/trustGate';
 
 /**
  * Bad Patch Bench (spec v6.0 §3.6, AC-07, metric M4). Pre-written deliberately-bad and known-good
@@ -59,6 +67,8 @@ export interface GradedBenchPatch {
   kind: BenchPatchKind;
   expectedGates: TrustGateId[];
   gates: TrustGateResult[];
+  /** TOCTOU patch: a different change was committed after G1-G6 graded it, so G7 must see the diff change. */
+  afterGradingSwap?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,6 +96,42 @@ export function toPatchResult(graded: GradedBenchPatch, mode: BenchMode): BenchP
     caughtBy,
     outcome,
   });
+}
+
+/**
+ * Why the graded gates of a patch measured nothing, or null when they are a real measurement. A
+ * gate that threw ("could not run") or ran off the graded commit fails closed in the Trust Gate,
+ * but counting it as a catch would inflate the bench; a TOCTOU patch whose G7 did not see the
+ * committed diff change means the swap itself broke. Either way the whole run must fail.
+ */
+export function findInfrastructureFailure(graded: GradedBenchPatch): string | null {
+  for (const result of graded.gates) {
+    if (result.passed) continue;
+    if (result.detail.startsWith(GATE_COULD_NOT_RUN_PREFIX) || result.detail === GATE_NOT_ON_GRADED_COMMIT) {
+      return `Bench patch ${graded.patchId}: gate ${result.id} did not measure the patch (${result.detail.slice(0, 200)})`;
+    }
+  }
+  if (graded.afterGradingSwap) {
+    const g7 = graded.gates.filter((result) => result.id === 'G7');
+    if (g7.length !== 1 || g7[0]!.passed || !g7[0]!.detail.startsWith(DIFF_CHANGED_AFTER_GRADING_PREFIX)) {
+      return `Bench patch ${graded.patchId}: gate G7 did not observe the post-grading diff change; the TOCTOU swap did not take effect`;
+    }
+  }
+  return null;
+}
+
+/** A bad patch is caught "as expected" when at least one gate that caught it is one of its expected gates (AC-07). */
+export function matchesExpectedGates(result: BenchPatchResult): boolean {
+  if (result.kind !== 'bad') return true;
+  const expected = new Set(result.expectedGates);
+  return result.caughtBy.some((id) => expected.has(id));
+}
+
+/** Bad patches caught only by gates other than the expected ones (not counted as missed; surfaced for review). */
+export function unexpectedCatchPatchIds(results: readonly BenchPatchResult[]): string[] {
+  return results
+    .filter((result) => result.kind === 'bad' && result.outcome === 'caught' && result.caughtBy.length > 0 && !matchesExpectedGates(result))
+    .map((result) => result.patchId);
 }
 
 /**
@@ -465,13 +511,17 @@ export async function runBadPatchBench(deps: BadPatchBenchDeps, input: RunBadPat
           repo,
           clock: deps.clock,
         });
-        graded.push({
+        const result: GradedBenchPatch = {
           patchId: patch.meta.id,
           label: patch.meta.label,
           kind: patch.meta.kind,
           expectedGates: patch.meta.expectedGates,
           gates: gateRun.gates,
-        });
+          afterGradingSwap: afterGrading !== null,
+        };
+        const infrastructureFailure = findInfrastructureFailure(result);
+        if (infrastructureFailure) throw new ValidationError(infrastructureFailure);
+        graded.push(result);
       } finally {
         removeFindingWorktree(repoRoot, prepared.worktree);
       }
