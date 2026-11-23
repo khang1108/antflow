@@ -301,7 +301,8 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
       const unpatchable = successfulCalls(steps, 'report_unpatchable')
         .map((call) => unpatchableSchema.safeParse(call.output))
         .find((parsed) => parsed.success);
-      if (unpatchable?.success) return { kind: 'unpatchable', reason: unpatchable.data.reason };
+      // Free text from the model: redact before it reaches events, audit or incident state.
+      if (unpatchable?.success) return { kind: 'unpatchable', reason: runtime.redactor.redact(unpatchable.data.reason) };
 
       const applied = successfulCalls(steps, 'apply_worktree_patch').some((call) => {
         const parsed = applyPatchInputSchema.safeParse(call.input);
@@ -502,19 +503,35 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           originalExploit: original.exploit,
         };
 
-        const outcome = await runEngagement(engagementFinding, {
-          blue: createBlueAgent(deps, agentRuntime, incident.accountableHumanId),
-          red: createRedAgent(deps, agentRuntime, incident.accountableHumanId),
-          evaluate,
-          workspace,
-          recorder: createRecorder(incidents, ctx, incident.id, finding),
-          clock: deps.clock,
-          limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
-        });
+        let outcome: Awaited<ReturnType<typeof runEngagement>>;
+        try {
+          outcome = await runEngagement(engagementFinding, {
+            blue: createBlueAgent(deps, agentRuntime, incident.accountableHumanId),
+            red: createRedAgent(deps, agentRuntime, incident.accountableHumanId),
+            evaluate,
+            workspace,
+            recorder: createRecorder(incidents, ctx, incident.id, finding),
+            clock: deps.clock,
+            limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
+          });
+        } catch (error) {
+          // Never leave the finding stuck in `engaging`: escalate it (redacted reason), then rethrow
+          // so the pipeline applies its usual error handling to the incident (-> `failed`, spec §2.4 #10).
+          const message = error instanceof Error ? error.message : 'Unknown engagement error';
+          try {
+            await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', {
+              reason: redactor.redact(`Engagement aborted: ${message}`).slice(0, 1000),
+            });
+          } catch {
+            // Best effort; the original error is what matters.
+          }
+          throw error;
+        }
 
         if (outcome.outcome === 'escalated') {
-          await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason: outcome.reason });
-          escalations.push(`${finding.findingKey}: ${outcome.reason}`);
+          const reason = redactor.redact(outcome.reason).slice(0, 1000);
+          await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason });
+          escalations.push(`${finding.findingKey}: ${reason}`);
         }
         // candidate_ready: the finding stays `engaging` on its committed candidate for the Trust Gate.
       }

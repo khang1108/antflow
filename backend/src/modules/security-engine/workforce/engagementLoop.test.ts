@@ -10,6 +10,7 @@ import type {
   VariantScenario,
 } from '../contracts/incident';
 import { loadHeldOutVariants } from '../variants/heldOut';
+import { loadPublicVariants } from '../variants/index';
 import {
   buildBlueContext,
   buildRedContext,
@@ -127,6 +128,7 @@ interface Harness {
   events: Array<{ type: string; payload: Record<string, unknown> }>;
   rounds: Array<{ roundNumber: number; status: string; winningVariantIds?: string[] }>;
   evaluated: Array<{ commit: number; id: string }>;
+  recordedWinners: Array<{ id: string; round: number }>;
 }
 
 /**
@@ -137,17 +139,23 @@ function harness(options: {
   exploitedAt: (commit: number, scenario: VariantScenario) => boolean;
   clock?: Clock;
   timeoutMs?: number;
+  /** Per-round override of Blue's result (default: a patch with a plan). */
+  blueAt?: (round: number) => 'patched' | 'no_patch';
+  /** Per-round Red LLM variants (default: RED_LLM_VARIANT every round). */
+  redAt?: (round: number) => VariantScenario[];
 }): Harness {
   const blueContexts: BlueContext[] = [];
   const redContexts: RedContext[] = [];
   const events: Harness['events'] = [];
   const rounds: Harness['rounds'] = [];
   const evaluated: Harness['evaluated'] = [];
+  const recordedWinners: Harness['recordedWinners'] = [];
   let commits = 0;
 
   const blue: BlueAgent = {
     async patch({ round, context }) {
       blueContexts.push(structuredClone(context));
+      if (options.blueAt?.(round) === 'no_patch') return { kind: 'no_patch', reason: 'no successful apply_worktree_patch' };
       return {
         kind: 'patched',
         plan: {
@@ -162,9 +170,9 @@ function harness(options: {
     },
   };
   const red: RedAgent = {
-    async variants({ context }) {
+    async variants({ round, context }) {
       redContexts.push(structuredClone(context));
-      return [RED_LLM_VARIANT];
+      return options.redAt ? options.redAt(round) : [RED_LLM_VARIANT];
     },
   };
   const workspace: CandidateWorkspace = {
@@ -191,7 +199,11 @@ function harness(options: {
     async recordRound(input) {
       rounds.push({ roundNumber: input.roundNumber, status: input.status, winningVariantIds: input.winningVariantIds });
     },
-    async recordWinningExploit() {},
+    async recordWinningExploit(win) {
+      // Mirrors IncidentService.patchDetail: a repeated exploit id for the finding is a conflict.
+      if (recordedWinners.some((known) => known.id === win.exploit.id)) throw new Error(`duplicate ${win.exploit.id}`);
+      recordedWinners.push({ id: win.exploit.id, round: win.round });
+    },
   };
 
   return {
@@ -212,6 +224,7 @@ function harness(options: {
     events,
     rounds,
     evaluated,
+    recordedWinners,
   };
 }
 
@@ -279,6 +292,9 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     }
     for (const json of blueJson) {
       expect(json).not.toContain('RED_REASONING_MARKER');
+      // Red's chosen ids are relabelled too.
+      expect(json).not.toContain(RED_LLM_VARIANT.id);
+      expect(json).not.toContain(ORIGINAL.id);
       // The frozen impact check is for Red and the Arbiter only.
       expect(json).not.toContain(ORACLE.scriptSha256);
     }
@@ -291,6 +307,7 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     expect(Object.keys(blue).sort()).toEqual(['advisory', 'constraints', 'exposure', 'previousPlan', 'winningExploits']);
     expect(JSON.stringify(blue)).not.toContain('RED_REASONING_MARKER');
     expect(blue.winningExploits[0]?.requests).toEqual(RED_LLM_VARIANT.requests);
+    expect(blue.winningExploits[0]?.id).toBe('winner-1');
 
     const red = buildRedContext({
       digest: DIGEST,
@@ -352,13 +369,17 @@ describe('I-7: round verdicts', () => {
     expect(types).toContain('ROUND_BYPASSED');
     expect(types[types.length - 1]).toBe('ROUND_HELD');
     expect(h.rounds.filter((round) => round.status === 'bypassed')).toEqual([
-      { roundNumber: 1, status: 'bypassed', winningVariantIds: [winnerId] },
+      { roundNumber: 1, status: 'bypassed', winningVariantIds: ['r1-w1'] },
     ]);
     expect(h.rounds.filter((round) => round.status === 'held').map((round) => round.roundNumber)).toEqual([2]);
 
     // Round 1: Blue sees the round-0 exploit only. Round 2: the round-0 exploit plus the one winner.
-    expect(h.blueContexts[0]?.winningExploits.map((exploit) => exploit.id)).toEqual([ORIGINAL.id]);
-    expect(h.blueContexts[1]?.winningExploits.map((exploit) => exploit.id)).toEqual([ORIGINAL.id, winnerId]);
+    const winnerRequests = loadPublicVariants('prototype_pollution').find((v) => v.id === winnerId)?.requests;
+    expect(h.blueContexts[0]?.winningExploits.map((exploit) => exploit.requests)).toEqual([ORIGINAL.requests]);
+    expect(h.blueContexts[1]?.winningExploits.map((exploit) => exploit.requests)).toEqual([
+      ORIGINAL.requests,
+      winnerRequests,
+    ]);
     // Many variants were tried in round 1; none of the losers reach Blue.
     const triedInRound1 = h.evaluated.filter((entry) => entry.commit === 1).map((entry) => entry.id);
     expect(triedInRound1.length).toBeGreaterThan(2);
@@ -377,7 +398,9 @@ describe('I-7: round verdicts', () => {
   });
 
   it('still bypassed after round 3 -> escalated, with no fourth round', async () => {
-    const h = harness({ exploitedAt: (_commit, scenario) => scenario.id === 'pp-public-ctor-siblings' });
+    const siblings = loadPublicVariants('prototype_pollution').find((v) => v.id === 'pp-public-ctor-siblings');
+    // Keyed on content: replayed winners carry harness-assigned ids.
+    const h = harness({ exploitedAt: (_commit, scenario) => JSON.stringify(scenario.requests) === JSON.stringify(siblings?.requests) });
     const outcome = await runEngagement(FINDING, h.deps);
     expect(outcome.outcome).toBe('escalated');
     expect(h.rounds.filter((round) => round.status === 'bypassed').map((round) => round.roundNumber)).toEqual([1, 2, 3]);
@@ -394,5 +417,52 @@ describe('I-7: round verdicts', () => {
     const outcome = await runEngagement(FINDING, h.deps);
     expect(outcome).toMatchObject({ outcome: 'escalated' });
     expect(outcome.outcome === 'escalated' ? outcome.reason : '').toMatch(/time budget/i);
+  });
+  it('every earlier winner is replayed each round, even across a no-patch round (no false held)', async () => {
+    const V: VariantScenario = {
+      id: 'red-v-language',
+      description: 'Red variant',
+      requests: [{ ...RED_LLM_VARIANT.requests[0]!, body: '{"profile":{"constructor":{"prototype":{"isPremium":true}}}}' }],
+    };
+    const h = harness({
+      // Round 1 (commit 1) and round 3 (commit 2) block the original but V still works on both.
+      exploitedAt: (_commit, scenario) => scenario.requests[0]?.body === V.requests[0]?.body,
+      blueAt: (round) => (round === 2 ? 'no_patch' : 'patched'),
+      redAt: (round) => (round === 1 ? [V] : []),
+    });
+    const outcome = await runEngagement(FINDING, h.deps);
+
+    expect(outcome.outcome).toBe('escalated');
+    expect(h.rounds.filter((round) => round.status === 'held')).toEqual([]);
+    expect(h.rounds.filter((round) => round.status === 'bypassed')).toEqual([
+      { roundNumber: 1, status: 'bypassed', winningVariantIds: ['r1-w1'] },
+      { roundNumber: 2, status: 'bypassed', winningVariantIds: [ORIGINAL.id] },
+      { roundNumber: 3, status: 'bypassed', winningVariantIds: ['r1-w1'] },
+    ]);
+    // After the no-patch round Blue still gets V as an unresolved winner.
+    expect(h.blueContexts[2]?.winningExploits.map((exploit) => exploit.requests)).toEqual([ORIGINAL.requests, V.requests]);
+  });
+
+  it('a variant id Red reuses across rounds is recorded under unique round-scoped ids', async () => {
+    const dup = (body: string): VariantScenario => ({
+      id: 'red-dup',
+      description: 'Red variant',
+      requests: [{ ...RED_LLM_VARIANT.requests[0]!, body }],
+    });
+    const first = dup('{"a":{"constructor":{"prototype":{"isPremium":true}}}}');
+    const second = dup('{"b":{"constructor":{"prototype":{"isPremium":true}}}}');
+    const h = harness({
+      exploitedAt: (commit, scenario) =>
+        (commit === 1 && scenario.requests[0]?.body === first.requests[0]?.body) ||
+        (commit === 2 && scenario.requests[0]?.body === second.requests[0]?.body),
+      redAt: (round) => (round === 1 ? [first] : round === 2 ? [second] : []),
+    });
+    const outcome = await runEngagement(FINDING, h.deps);
+
+    expect(outcome.outcome).toBe('candidate_ready');
+    expect(h.recordedWinners).toEqual([
+      { id: 'r1-w1', round: 1 },
+      { id: 'r2-w1', round: 2 },
+    ]);
   });
 });

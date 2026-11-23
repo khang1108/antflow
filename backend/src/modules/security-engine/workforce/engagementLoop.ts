@@ -128,8 +128,9 @@ export function buildBlueContext(input: {
   return {
     advisory: advisoryView(input.digest),
     exposure: exposureView(input.exposure),
+    // Ids are relabelled too: Red chose them, and Blue must see none of Red's own strings.
     winningExploits: input.winningExploits.map((exploit, index) => ({
-      id: exploit.id,
+      id: `winner-${index + 1}`,
       label: `Winning exploit #${index + 1}: still flips the frozen impact check`,
       requests: cloneRequests(exploit.requests),
     })),
@@ -300,6 +301,8 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
     const key = `${diffSha256}:${hashScenarioRequests(scenario)}`;
     const cached = cache.get(key);
     if (cached !== undefined) return cached;
+    // The cap is checked before each run, not during one: an in-flight scenario may overrun the
+    // deadline by at most one sandbox run (bounded by the sandbox's own timeout).
     remainingMs();
     const { exploited } = await deps.evaluate(scenario);
     cache.set(key, exploited);
@@ -307,14 +310,22 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   };
 
   const originalHash = hashScenarioRequests(finding.originalExploit);
-  const recordedWinners = new Set<string>([originalHash]);
-  let previousWinners: VariantScenario[] = [];
+  // Every non-original scenario that ever won, under a harness-assigned round-scoped id, in
+  // first-won order. All of them are replayed every round, so a winner can never silently drop out.
+  const allWinners: VariantScenario[] = [];
+  const winnerHashes = new Set<string>([originalHash]);
+  const usedIds = new Set<string>([finding.originalExploit.id]);
+  // Winners not yet shown blocked by the most recent full re-attack; these are what Blue must fix.
+  let unresolvedHashes = new Set<string>();
   let previousPlan: RemediationPlan | null = null;
   let lastCommitSha: string | null = null;
 
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
-      const blueInputs = dedupeByHash([finding.originalExploit, ...previousWinners], new Set());
+      const blueInputs = [
+        finding.originalExploit,
+        ...allWinners.filter((winner) => unresolvedHashes.has(hashScenarioRequests(winner))),
+      ];
       await recorder.recordRound({ roundNumber: round, status: 'blue_patching' });
       await recorder.emit('ENGAGEMENT_ROUND_STARTED', {
         ...ids,
@@ -383,6 +394,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
 
       let variantResults: VariantResult[] = [];
       let winners: VariantScenario[] = [];
+      const newWinners: VariantScenario[] = [];
       if (candidate && originalBlocked) {
         const redContext = buildRedContext({
           digest: finding.digest,
@@ -396,23 +408,45 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
           context: redContext,
           timeoutMs: remainingMs(),
         });
-        const mutated = [finding.originalExploit, ...previousWinners].flatMap((exploit) =>
+        const mutated = [finding.originalExploit, ...allWinners].flatMap((exploit) =>
           mutateExploit(exploit, finding.vulnClass),
         );
-        // Regression first, then Red's own ideas, then the seeded and mutated sets.
-        const pool = dedupeByHash(
-          [...previousWinners, ...redVariants, ...publicVariants, ...mutated],
-          new Set([originalHash]),
-        ).slice(0, maxScenarios);
-        for (const scenario of pool) {
+        // Every earlier winner is always replayed (never capped); then Red's own ideas, then the
+        // seeded and mutated sets up to the per-round cap.
+        const seen = new Set([originalHash]);
+        const regression = dedupeByHash(allWinners, seen);
+        const fresh = dedupeByHash([...redVariants, ...publicVariants, ...mutated], seen).slice(0, maxScenarios);
+        for (const scenario of [...regression, ...fresh]) {
           const exploited = await evaluate(candidate.diffSha256, scenario);
           variantResults.push({ id: scenario.id, exploited });
           if (exploited) winners.push(scenario);
         }
       } else {
-        // Early stop: the oracle already shows the round is lost; no variant needs to run.
+        // Early stop: the oracle already shows the round is lost; no variant needs to run. Earlier
+        // winners stay unresolved (they were not replayed against anything that blocks the original).
         variantResults = [];
         winners = [finding.originalExploit];
+      }
+
+      // Give each new winner a unique round-scoped id (Red may reuse ids across rounds) and keep it.
+      winners = winners.map((winner) => {
+        const hash = hashScenarioRequests(winner);
+        if (winnerHashes.has(hash)) {
+          return hash === originalHash
+            ? winner
+            : (allWinners.find((known) => hashScenarioRequests(known) === hash) ?? winner);
+        }
+        let n = 1;
+        while (usedIds.has(`r${round}-w${n}`)) n += 1;
+        const relabelled: VariantScenario = { ...winner, id: `r${round}-w${n}` };
+        usedIds.add(relabelled.id);
+        winnerHashes.add(hash);
+        allWinners.push(relabelled);
+        newWinners.push(relabelled);
+        return relabelled;
+      });
+      if (candidate && originalBlocked) {
+        unresolvedHashes = new Set(winners.map((winner) => hashScenarioRequests(winner)));
       }
 
       const verdict = judgeRound({ originalBlocked, variantResults });
@@ -435,10 +469,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         return { outcome: 'candidate_ready', commitSha: candidate.commitSha, diffSha256: candidate.diffSha256 };
       }
 
-      for (const winner of winners) {
-        const hash = hashScenarioRequests(winner);
-        if (recordedWinners.has(hash)) continue;
-        recordedWinners.add(hash);
+      for (const winner of newWinners) {
         await recorder.recordWinningExploit({ findingId: finding.findingKey, round, exploit: winner });
       }
       await recorder.emit('ROUND_BYPASSED', {
@@ -448,7 +479,6 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         winningVariantIds,
         ...(noPatchReason ? { reason: noPatchReason.slice(0, 300) } : {}),
       });
-      previousWinners = winners.filter((winner) => hashScenarioRequests(winner) !== originalHash);
     }
   } catch (error) {
     if (error instanceof BudgetExhausted) {
