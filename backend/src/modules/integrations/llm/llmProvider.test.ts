@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { APICallError } from 'ai';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app';
@@ -516,7 +517,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
 
   it('tests a Bedrock provider with a real model request and surfaces provider errors', async () => {
     let calls = 0;
-    let failWith: string | null = null;
+    let failWith: Error | null = null;
     const probes: string[] = [];
     const { app, container } = buildApp({ dbPath: ':memory:' });
     const admin = await signUpUser(app, {
@@ -550,17 +551,31 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       probeModel: async (model) => {
         calls += 1;
         probes.push(model.modelId);
-        if (failWith) throw new Error(failWith);
+        if (failWith) throw failWith;
       },
     });
     const ok = await svc.testConnection(ctx, created.provider.id);
     expect(ok.ok).toBe(true);
     expect(probes).toEqual(['global.anthropic.claude-fable-5-1']);
 
-    failWith = 'The security token included in the request is expired';
+    failWith = new Error('The security token included in the request is expired');
     const bad = await svc.testConnection(ctx, created.provider.id);
-    expect(bad).toMatchObject({ ok: false, message: failWith });
+    expect(bad).toMatchObject({ ok: false, message: failWith.message });
     expect(calls).toBe(2);
+
+    // Bedrock rejections often arrive as an APICallError with an empty message; the status and
+    // provider body must still reach the admin instead of a blank result.
+    failWith = new APICallError({
+      message: '',
+      url: 'https://bedrock-runtime.ap-southeast-1.amazonaws.com/model/x/converse',
+      requestBodyValues: {},
+      statusCode: 403,
+      responseBody: '{"message":"Bearer Token has expired"}',
+    });
+    const blank = await svc.testConnection(ctx, created.provider.id);
+    expect(blank.ok).toBe(false);
+    expect(blank.message).toContain('403');
+    expect(blank.message).toContain('Bearer Token has expired');
     await app.close();
   });
 

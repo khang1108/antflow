@@ -1,5 +1,5 @@
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { generateText } from 'ai';
+import { APICallError, generateText } from 'ai';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import {
   maskSecretHint,
@@ -518,7 +518,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         return {
           ok: false,
           latencyMs: Math.max(0, deps.clock.now().getTime() - started),
-          message: error instanceof Error ? error.message : 'Provider test request failed.',
+          message: describeProviderError(error),
         };
       }
     },
@@ -574,4 +574,26 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       return decryptSecretsFromConfigs(deps.vaultCrypto, await deps.repo.listByOrg(orgId));
     },
   };
+}
+
+const PROVIDER_ERROR_BODY_LIMIT = 300;
+
+/**
+ * Human-readable reason for a failed provider call. Bedrock rejections often surface as an
+ * APICallError with an empty message, so fall back to the HTTP status and the provider's body.
+ */
+function describeProviderError(error: unknown): string {
+  if (APICallError.isInstance(error)) {
+    const parts: string[] = [];
+    if (error.message.trim()) parts.push(error.message.trim());
+    if (error.statusCode !== undefined) parts.push(`HTTP ${error.statusCode}`);
+    const body = error.responseBody?.trim();
+    if (body && !parts.some((part) => part.includes(body))) {
+      parts.push(body.length > PROVIDER_ERROR_BODY_LIMIT ? `${body.slice(0, PROVIDER_ERROR_BODY_LIMIT)}…` : body);
+    }
+    if (parts.length > 0) return parts.join(' · ');
+  }
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (error instanceof Error && error.name && error.name !== 'Error') return `${error.name} (no message from provider)`;
+  return 'Provider test request failed without an error message.';
 }
