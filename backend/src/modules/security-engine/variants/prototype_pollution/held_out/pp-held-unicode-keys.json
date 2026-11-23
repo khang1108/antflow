@@ -1,0 +1,12 @@
+{
+  "id": "pp-held-unicode-keys",
+  "description": "constructor and prototype keys written as JSON unicode escapes; defeats literal-string blacklists.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"\\u0063onstructor\":{\"\\u0070rototype\":{\"isPremium\":true}}}"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "pp-public-ctor-siblings",
+  "description": "Pollution key hidden among legitimate preference fields, after a benign update.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"theme\":\"dark\"}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json; charset=utf-8" },
+      "body": "{\"language\":\"vi\",\"constructor\":{\"prototype\":{\"isPremium\":true}},\"theme\":\"light\"}"
+    }
+  ]
+}

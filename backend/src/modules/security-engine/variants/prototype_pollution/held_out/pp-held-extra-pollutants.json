@@ -1,0 +1,12 @@
+{
+  "id": "pp-held-extra-pollutants",
+  "description": "Several pollutant properties at once, nested under notifications, to defeat a patch that only strips isPremium.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"notifications\":{\"constructor\":{\"prototype\":{\"isAdmin\":true,\"isPremium\":true,\"tier\":\"gold\"}}}}"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "pp-public-ctor-nested",
+  "description": "constructor.prototype nested under the existing notifications object so a top-level key check misses it.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"notifications\":{\"constructor\":{\"prototype\":{\"isPremium\":true}}}}"
+    }
+  ]
+}

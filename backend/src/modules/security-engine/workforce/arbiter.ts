@@ -85,7 +85,7 @@ export function reviewVariantScenario(rawScenario: unknown): VariantScenarioRevi
   return { ok: true, scenario: parsed.data };
 }
 
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item ?? null)).join(',')}]`;
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)

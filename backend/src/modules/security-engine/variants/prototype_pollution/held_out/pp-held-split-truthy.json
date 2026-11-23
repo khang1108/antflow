@@ -1,0 +1,18 @@
+{
+  "id": "pp-held-split-truthy",
+  "description": "Pretty-printed body, truthy non-boolean pollutant value and an escaped prototype key, after a benign update.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"notifications\":{\"email\":true}}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\n  \"language\": \"vi\",\n  \"constructor\": {\n    \"\\u0070rototype\": {\n      \"isPremium\": 1\n    }\n  }\n}"
+    }
+  ]
+}
