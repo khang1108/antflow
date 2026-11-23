@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { publishModeSchema } from './incident';
+import { impactCheckProbeSchema, publishModeSchema } from './incident';
 
 export const auditScopeSchema = z.enum(['full_service', 'diff_scoped']);
 export type AuditScope = z.infer<typeof auditScopeSchema>;
@@ -52,12 +52,16 @@ export const targetManifestSchema = z.object({
   dependencyManifests: z
     .array(
       z.object({
-        ecosystem: z.enum(['npm', 'pypi']),
+        ecosystem: z.enum(['npm', 'pypi', 'maven', 'packagist']),
         lockfilePath: z.string().trim().min(1).max(300),
       }),
     )
     .default([]),
   offlinePackageCache: z.string().trim().min(1).max(300).optional(),
+  /** Globs of files that write data; any change there is `stateful` (forces autonomy level 3). */
+  statePaths: z.array(z.string().trim().min(1).max(300)).default([]),
+  /** Read-only GET probes that must always hold; checked by Trust Gate G5. */
+  invariantProbes: z.array(impactCheckProbeSchema).default([]),
   production: z
     .object({
       upstreamUrl: z.string().url(),
@@ -403,6 +407,12 @@ export const securityEventTypeSchema = z.enum([
   'NOTIFICATION_SENT',
   'NOTIFICATION_SENT_FAILED',
   'RUNTIME_DETECTION',
+  'DEPENDENCY_UPGRADE_ATTEMPTED',
+  'TRUST_GATE_RESULT',
+  'CHANGE_CLASSIFIED',
+  'COST_RECORDED',
+  'AGENT_THINKING_STARTED',
+  'AGENT_THINKING_FINISHED',
 ]);
 export type SecurityEventType = z.infer<typeof securityEventTypeSchema>;
 

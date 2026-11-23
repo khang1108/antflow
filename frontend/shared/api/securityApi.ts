@@ -52,6 +52,12 @@ export const securitySseEventTypeSchema = z.enum([
   'NOTIFICATION_SENT',
   'NOTIFICATION_SENT_FAILED',
   'RUNTIME_DETECTION',
+  'DEPENDENCY_UPGRADE_ATTEMPTED',
+  'TRUST_GATE_RESULT',
+  'CHANGE_CLASSIFIED',
+  'COST_RECORDED',
+  'AGENT_THINKING_STARTED',
+  'AGENT_THINKING_FINISHED',
 ]);
 
 export type SecuritySseEventType = z.infer<typeof securitySseEventTypeSchema>;

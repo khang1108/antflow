@@ -171,6 +171,8 @@ function baseManifest(language: TargetManifest['runtime']['language'] = 'node_ts
     },
     defaultSkillPacks: ['owasp-deep'],
     dependencyManifests: [],
+    statePaths: [],
+    invariantProbes: [],
     notificationRoutes: [],
   };
 }

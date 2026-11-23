@@ -96,7 +96,7 @@ export type TargetImportOutcome = z.infer<typeof targetImportOutcomeSchema>;
 export const advisoryRecordSummarySchema = z.object({
   id: z.string(),
   advisoryId: z.string(),
-  ecosystem: z.enum(['npm', 'pypi']),
+  ecosystem: z.enum(['npm', 'pypi', 'maven', 'packagist']),
   packageName: z.string(),
   severity: advisorySeveritySchema,
   receivedAt: z.string(),

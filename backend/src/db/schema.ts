@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
@@ -529,4 +529,60 @@ export const notificationOutbox = sqliteTable('notification_outbox', {
   readAt: text('read_at'),
   createdAt: text('created_at').notNull(),
   sentAt: text('sent_at'),
+});
+
+export const trustReports = sqliteTable('trust_reports', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  findingId: text('finding_id')
+    .notNull()
+    .references(() => securityFindings.id, { onDelete: 'cascade' }),
+  diffSha256: text('diff_sha256').notNull(),
+  verdict: text('verdict').notNull(),
+  gatesJson: text('gates_json').notNull().default('[]'),
+  changeClass: text('change_class'),
+  changeClassReasonsJson: text('change_class_reasons_json').notNull().default('[]'),
+  autonomyLevel: integer('autonomy_level'),
+  autonomyReason: text('autonomy_reason'),
+  warningsJson: text('warnings_json').notNull().default('[]'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const costRecords = sqliteTable('cost_records', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  role: text('role').notNull(),
+  modelId: text('model_id').notNull(),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  estimatedUsd: real('estimated_usd').notNull().default(0),
+  sandboxRuns: integer('sandbox_runs').notNull().default(0),
+  sandboxMs: integer('sandbox_ms').notNull().default(0),
+  recordedAt: text('recorded_at').notNull(),
+});
+
+export const benchRuns = sqliteTable('bench_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  badCaught: integer('bad_caught').notNull().default(0),
+  badTotal: integer('bad_total').notNull().default(0),
+  falseRejects: integer('false_rejects').notNull().default(0),
+  goodTotal: integer('good_total').notNull().default(0),
+  baselineBadCaught: integer('baseline_bad_caught').notNull().default(0),
+  resultJson: text('result_json').notNull().default('{}'),
+  startedAt: text('started_at').notNull(),
+  completedAt: text('completed_at').notNull(),
 });
