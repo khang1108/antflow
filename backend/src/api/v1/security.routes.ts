@@ -26,6 +26,7 @@ import type { CostRecorder } from '../../modules/security-engine/llm/costRecorde
 import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
+import { describeSkillPacks } from '../../modules/security-engine/skills';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -138,7 +139,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/targets', async (request) => {
     const targets = await targetsRepo.listByOrg(toCtx(request).orgId);
-    return { targets };
+    return { targets, skillPacks: describeSkillPacks() };
   });
 
   app.get('/targets/:id', async (request) => {

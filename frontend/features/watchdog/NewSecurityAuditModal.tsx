@@ -11,61 +11,9 @@ import {
   securityApi,
   type AuditScope,
   type RegisteredTargetDto,
-  type SkillPackDto,
   type TargetLanguage,
 } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
-
-const FALLBACK_SKILL_PACKS: SkillPackDto[] = [
-  {
-    id: 'owasp-deep',
-    label: 'OWASP Deep',
-    description: 'Multi-step Auth/JWT, Multi-Tenant BOLA, Chained SSRF, Zip-Slip, Race Conditions',
-  },
-  {
-    id: 'fintech-superapp-tt77',
-    label: 'Fintech & TT-77/2025/TT-NHNN',
-    description: '3-month periodic compliance, High/Critical controls, Double-Entry Ledger, CMRF',
-  },
-  {
-    id: 'anti-scam-patterns',
-    label: 'Anti-Scam Patterns',
-    description: '302 Open Redirect OTP traps, JSBridge Origin-Desync, AI Copilot Prompt Injection',
-  },
-];
-
-const FALLBACK_TARGETS: RegisteredTargetDto[] = [
-  {
-    targetId: 'finledger-pay',
-    displayName: 'FinLedger Pay',
-    language: 'node_ts',
-    repoRef: 'backend/fixtures/targets/finledger-pay',
-    baseBranch: 'main',
-    defaultSkillPacks: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
-    bugCount: 3,
-    decoyCount: 2,
-  },
-  {
-    targetId: 'superapp-mini-gateway',
-    displayName: 'SuperApp Mini-Gateway',
-    language: 'node_ts',
-    repoRef: 'backend/fixtures/targets/superapp-mini-gateway',
-    baseBranch: 'main',
-    defaultSkillPacks: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
-    bugCount: 2,
-    decoyCount: 1,
-  },
-  {
-    targetId: 'docflow-vault-py',
-    displayName: 'DocFlow Vault (Python)',
-    language: 'python',
-    repoRef: 'backend/fixtures/targets/docflow-vault-py',
-    baseBranch: 'main',
-    defaultSkillPacks: ['owasp-deep'],
-    bugCount: 2,
-    decoyCount: 1,
-  },
-];
 
 interface NewSecurityAuditModalProps {
   open: boolean;
@@ -89,16 +37,13 @@ export function NewSecurityAuditModal({
   } = useWorkforceStore();
 
   const [tab, setTab] = useState<ModalTab>('audit');
-  const [usingPreviewCatalog, setUsingPreviewCatalog] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Audit form state
-  const [selectedTargetId, setSelectedTargetId] = useState('finledger-pay');
+  const [selectedTargetId, setSelectedTargetId] = useState('');
   const [auditScope, setAuditScope] = useState<AuditScope>('full_service');
   const [baseRef, setBaseRef] = useState('main');
-  const [selectedSkillPacks, setSelectedSkillPacks] = useState<string[]>([
-    'owasp-deep',
-    'fintech-superapp-tt77',
-  ]);
+  const [selectedSkillPacks, setSelectedSkillPacks] = useState<string[]>([]);
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
@@ -113,14 +58,12 @@ export function NewSecurityAuditModal({
   const [regHealthUrl, setRegHealthUrl] = useState('http://127.0.0.1:4000/health');
   const [regTestCommand, setRegTestCommand] = useState('npm test');
   const [regEnvFile, setRegEnvFile] = useState('.env.sandbox');
-  const [regSkillPacks, setRegSkillPacks] = useState<string[]>(['owasp-deep']);
+  const [regSkillPacks, setRegSkillPacks] = useState<string[]>([]);
   const [submittingTarget, setSubmittingTarget] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
 
-  const targets =
-    security.targets.length > 0 ? security.targets : FALLBACK_TARGETS;
-  const skillPacks =
-    security.skillPacks.length > 0 ? security.skillPacks : FALLBACK_SKILL_PACKS;
+  const targets = security.targets;
+  const skillPacks = security.skillPacks;
 
   useEffect(() => {
     if (!open) return;
@@ -130,7 +73,7 @@ export function NewSecurityAuditModal({
       .listTargets()
       .then((res) => {
         if (cancelled) return;
-        setUsingPreviewCatalog(false);
+        setLoadError(null);
         setSecurityTargets(res.targets, res.skillPacks);
         if (res.targets.length > 0) {
           setSelectedTargetId((prev) => {
@@ -144,12 +87,11 @@ export function NewSecurityAuditModal({
           });
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
-        setUsingPreviewCatalog(true);
-        if (security.targets.length === 0) {
-          setSecurityTargets(FALLBACK_TARGETS, FALLBACK_SKILL_PACKS);
-        }
+        setLoadError(
+          err instanceof Error ? err.message : 'Failed to load targets from the backend.',
+        );
       });
 
     return () => {
@@ -256,7 +198,7 @@ export function NewSecurityAuditModal({
         ...targets.filter((t) => t.targetId !== res.target.targetId),
         res.target,
       ];
-      setSecurityTargets(nextTargets, skillPacks);
+      setSecurityTargets(nextTargets, security.skillPacks);
       handleSelectTarget(res.target);
       showToast(`Registered target "${res.target.displayName}"`);
       setTab('audit');
@@ -306,10 +248,9 @@ export function NewSecurityAuditModal({
         </button>
       </div>
 
-      {usingPreviewCatalog && (
-        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Backend target registry is not connected yet — displaying canonical
-          AntFlow targets in preview mode.
+      {loadError && (
+        <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          Could not load targets: {loadError}
         </div>
       )}
 
