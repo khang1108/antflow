@@ -316,7 +316,10 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
       if (!submission) return { kind: 'no_patch', reason: 'No RemediationPlan was submitted this round' };
 
       const { changeKind, ...planFields } = submission;
-      const plan = remediationPlanSchema.parse({ findingId: findingKey, round, ...planFields });
+      // Model free text (risks, file names, version): redact before events, round records or audit.
+      const plan = remediationPlanSchema.parse(
+        runtime.redactor.redactObject({ findingId: findingKey, round, ...planFields }),
+      );
       return { kind: 'patched', plan, declaredChangeKind: changeKind };
     },
   };
