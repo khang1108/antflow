@@ -1,0 +1,465 @@
+import type { Clock } from '../../../core/security/ports';
+import type {
+  AdvisoryDigest,
+  ChangeClass,
+  EngagementRoundStatus,
+  ExposureReport,
+  FrozenImpactOracle,
+  ReachablePath,
+  RemediationPlan,
+  VariantRequest,
+  VariantScenario,
+  VulnClass,
+  WinningExploit,
+} from '../contracts/incident';
+import type { SecurityEventType } from '../contracts/types';
+import { loadPublicVariants, mutateExploit } from '../variants/index';
+import { hashScenarioRequests } from '../variants/mutators/prototypePollution';
+
+/**
+ * B9 Red <-> Blue engagement loop (spec v6.0 §3.5 steps 3-6, AC-05). After the exploit phase froze
+ * the impact oracle, Blue patches, the Arbiter re-runs the original exploit, Red re-attacks with
+ * public variants + deterministic mutations + its own LLM variants, and the Arbiter judges each
+ * round with the frozen oracle only. Verdicts never come from an LLM's own claims.
+ *
+ * Information separation: Blue gets the advisory, exposure, the winning request sequences (no Red
+ * free text, no impact check) and its own previous plan. Red gets the advisory, exposure, public
+ * variants and the list of files the patch touched — never the RemediationPlan. Held-out variants
+ * are not reachable from this module at all (only trustGate.ts may import variants/heldOut).
+ */
+export const ENGAGEMENT_LIMITS = {
+  MAX_ROUNDS: 3,
+  /** Per-finding wall-clock cap for the whole loop (spec: 10 minutes). */
+  FINDING_TIMEOUT_MS: 10 * 60 * 1000,
+  /** Scenarios replayed per Red re-attack; each one boots the app in the sandbox. */
+  MAX_SCENARIOS_PER_ROUND: 24,
+  /** Same budget the Trust Gate's G6 enforces; told to Blue up front. */
+  MAX_FILES_CHANGED: 5,
+  MAX_LINES_CHANGED: 150,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Contexts (what each agent is allowed to see)
+// ---------------------------------------------------------------------------
+
+interface AdvisoryView {
+  advisoryId: string;
+  vulnClass: VulnClass;
+  severity: AdvisoryDigest['severity'];
+  package: string;
+  summary: string;
+  vulnerableSymbols: string[];
+  fixedVersions: string[];
+}
+
+interface ExposureView {
+  resolvedVersion: string;
+  lockfilePath: string;
+  reachablePaths: ReachablePath[];
+  businessFunctions: string[];
+}
+
+/** A winning scenario as Blue sees it: the requests only, with a harness-written label. */
+export interface BlueWinningExploit {
+  id: string;
+  label: string;
+  requests: VariantRequest[];
+}
+
+export interface BlueContext {
+  advisory: AdvisoryView;
+  exposure: ExposureView;
+  winningExploits: BlueWinningExploit[];
+  previousPlan: RemediationPlan | null;
+  constraints: {
+    maxFilesChanged: number;
+    maxLinesChanged: number;
+    editExistingTests: false;
+    remediationStrategies: RemediationPlan['strategy'][];
+  };
+}
+
+export interface RedContext {
+  advisory: AdvisoryView;
+  exposure: ExposureView;
+  publicVariants: VariantScenario[];
+  patchedFilesList: string[];
+}
+
+function advisoryView(digest: AdvisoryDigest): AdvisoryView {
+  return {
+    advisoryId: digest.advisoryId,
+    vulnClass: digest.vulnClass,
+    severity: digest.severity,
+    package: digest.package,
+    summary: digest.summary,
+    vulnerableSymbols: [...digest.vulnerableSymbols],
+    fixedVersions: [...digest.fixedVersions],
+  };
+}
+
+function exposureView(exposure: ExposureReport): ExposureView {
+  return {
+    resolvedVersion: exposure.resolvedVersion,
+    lockfilePath: exposure.lockfilePath,
+    reachablePaths: exposure.reachablePaths.map((reachable) => ({
+      ...reachable,
+      guards: [...reachable.guards],
+      filesInPath: [...reachable.filesInPath],
+    })),
+    businessFunctions: [...exposure.businessFunctions],
+  };
+}
+
+function cloneRequests(requests: readonly VariantRequest[]): VariantRequest[] {
+  return requests.map((request) => structuredClone(request));
+}
+
+/**
+ * Blue's view. Winning scenarios lose their Red-written `description` (Red's reasoning must not
+ * reach Blue) and the frozen impact check is never included.
+ */
+export function buildBlueContext(input: {
+  digest: AdvisoryDigest;
+  exposure: ExposureReport;
+  winningExploits: readonly VariantScenario[];
+  previousPlan?: RemediationPlan | null;
+}): BlueContext {
+  return {
+    advisory: advisoryView(input.digest),
+    exposure: exposureView(input.exposure),
+    winningExploits: input.winningExploits.map((exploit, index) => ({
+      id: exploit.id,
+      label: `Winning exploit #${index + 1}: still flips the frozen impact check`,
+      requests: cloneRequests(exploit.requests),
+    })),
+    previousPlan: input.previousPlan ? structuredClone(input.previousPlan) : null,
+    constraints: {
+      maxFilesChanged: ENGAGEMENT_LIMITS.MAX_FILES_CHANGED,
+      maxLinesChanged: ENGAGEMENT_LIMITS.MAX_LINES_CHANGED,
+      editExistingTests: false,
+      remediationStrategies: ['dependency_upgrade', 'code_mitigation', 'both'],
+    },
+  };
+}
+
+/** Red's view: no RemediationPlan, only which files the patch touched. */
+export function buildRedContext(input: {
+  digest: AdvisoryDigest;
+  exposure: ExposureReport;
+  publicVariants: readonly VariantScenario[];
+  patchedFilesList: readonly string[];
+}): RedContext {
+  return {
+    advisory: advisoryView(input.digest),
+    exposure: exposureView(input.exposure),
+    publicVariants: input.publicVariants.map((variant) => structuredClone(variant)),
+    patchedFilesList: [...input.patchedFilesList],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Verdict
+// ---------------------------------------------------------------------------
+
+export interface VariantResult {
+  id: string;
+  exploited: boolean;
+}
+
+/** Deterministic round verdict: the original exploit must be blocked and no variant may flip the oracle. */
+export function judgeRound(input: {
+  originalBlocked: boolean;
+  variantResults: readonly VariantResult[];
+}): 'bypassed' | 'held' {
+  if (!input.originalBlocked) return 'bypassed';
+  return input.variantResults.some((result) => result.exploited) ? 'bypassed' : 'held';
+}
+
+// ---------------------------------------------------------------------------
+// Ports
+// ---------------------------------------------------------------------------
+
+export type BlueResult =
+  | { kind: 'patched'; plan: RemediationPlan; declaredChangeKind: ChangeClass | null }
+  | { kind: 'no_patch'; reason: string }
+  | { kind: 'unpatchable'; reason: string };
+
+export interface BlueAgent {
+  /** Applies a patch via apply_worktree_patch (uncommitted) and returns the plan it submitted. */
+  patch(input: { findingKey: string; round: number; context: BlueContext; timeoutMs: number }): Promise<BlueResult>;
+}
+
+export interface RedAgent {
+  /** LLM-written variants (already schema- and path-reviewed by submit_variants). */
+  variants(input: { findingKey: string; round: number; context: RedContext; timeoutMs: number }): Promise<VariantScenario[]>;
+}
+
+/** Arbiter run of one scenario against the current candidate, scored by the frozen oracle only. */
+export type ScenarioEvaluator = (scenario: VariantScenario) => Promise<{ exploited: boolean; note?: string }>;
+
+export interface CandidateWorkspace {
+  /** Commits Blue's uncommitted changes; null when the working tree has nothing to commit. */
+  commitRound(round: number): Promise<{ commitSha: string } | null>;
+  /** computeCommittedDiffSha256 of the current HEAD. */
+  diffSha256(): Promise<string>;
+  /** Files changed between the base and HEAD (Red's patchedFilesList). */
+  changedFiles(): Promise<string[]>;
+  /** Pre-existing test files modified, deleted or renamed between the base and HEAD. */
+  modifiedExistingTests(): Promise<string[]>;
+  discardUncommitted(): Promise<void>;
+  /** Hard-resets the worktree to a commit (or the base when null). */
+  resetTo(commitSha: string | null): Promise<void>;
+}
+
+export interface RecordRoundEntry {
+  roundNumber: number;
+  status: EngagementRoundStatus;
+  remediationPlan?: RemediationPlan;
+  patchDiffSha256?: string;
+  phase1Passed?: boolean;
+  variantsTried?: number;
+  winningVariantIds?: string[];
+}
+
+export interface EngagementRecorder {
+  emit(eventType: SecurityEventType, payload: Record<string, unknown>): Promise<void>;
+  recordRound(entry: RecordRoundEntry): Promise<void>;
+  recordWinningExploit(win: WinningExploit): Promise<void>;
+}
+
+export interface EngagementFinding {
+  incidentId: string;
+  /** Persisted finding id. */
+  findingId: string;
+  /** Worktree key used by the tools (`<vulnClass>-1`). */
+  findingKey: string;
+  vulnClass: VulnClass;
+  digest: AdvisoryDigest;
+  exposure: ExposureReport;
+  oracle: FrozenImpactOracle;
+  /** The round-0 exploit that confirmed the finding. */
+  originalExploit: VariantScenario;
+}
+
+export interface EngagementDeps {
+  blue: BlueAgent;
+  red: RedAgent;
+  evaluate: ScenarioEvaluator;
+  workspace: CandidateWorkspace;
+  recorder: EngagementRecorder;
+  clock: Clock;
+  /** Defaults to the seeded public set; never held-out. */
+  publicVariants?: readonly VariantScenario[];
+  limits?: Partial<{ maxRounds: number; timeoutMs: number; maxScenariosPerRound: number }>;
+}
+
+export type EngagementOutcome =
+  | { outcome: 'candidate_ready'; commitSha: string; diffSha256: string }
+  | { outcome: 'escalated'; reason: string };
+
+// ---------------------------------------------------------------------------
+// Loop
+// ---------------------------------------------------------------------------
+
+class BudgetExhausted extends Error {}
+
+function dedupeByHash(scenarios: readonly VariantScenario[], seen: Set<string>): VariantScenario[] {
+  const out: VariantScenario[] = [];
+  for (const scenario of scenarios) {
+    const hash = hashScenarioRequests(scenario);
+    if (seen.has(hash)) continue;
+    seen.add(hash);
+    out.push(scenario);
+  }
+  return out;
+}
+
+/**
+ * Runs up to `maxRounds` Red <-> Blue rounds for one confirmed finding. `candidate_ready` means the
+ * last round held: the committed candidate is handed to the Trust Gate (T4); it is NOT verified yet.
+ */
+export async function runEngagement(finding: EngagementFinding, deps: EngagementDeps): Promise<EngagementOutcome> {
+  const maxRounds = Math.min(deps.limits?.maxRounds ?? ENGAGEMENT_LIMITS.MAX_ROUNDS, ENGAGEMENT_LIMITS.MAX_ROUNDS);
+  const timeoutMs = deps.limits?.timeoutMs ?? ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS;
+  const maxScenarios = deps.limits?.maxScenariosPerRound ?? ENGAGEMENT_LIMITS.MAX_SCENARIOS_PER_ROUND;
+  const deadline = deps.clock.now().getTime() + timeoutMs;
+  const publicVariants = deps.publicVariants ?? loadPublicVariants(finding.vulnClass);
+  const { recorder, workspace } = deps;
+  const ids = { incidentId: finding.incidentId, findingId: finding.findingId, findingKey: finding.findingKey };
+
+  const remainingMs = (): number => {
+    const left = deadline - deps.clock.now().getTime();
+    if (left <= 0) throw new BudgetExhausted();
+    return left;
+  };
+
+  // Sandbox results cached per (diffSha256, scenarioSha256) for this run.
+  const cache = new Map<string, boolean>();
+  const evaluate = async (diffSha256: string, scenario: VariantScenario): Promise<boolean> => {
+    const key = `${diffSha256}:${hashScenarioRequests(scenario)}`;
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    remainingMs();
+    const { exploited } = await deps.evaluate(scenario);
+    cache.set(key, exploited);
+    return exploited;
+  };
+
+  const originalHash = hashScenarioRequests(finding.originalExploit);
+  const recordedWinners = new Set<string>([originalHash]);
+  let previousWinners: VariantScenario[] = [];
+  let previousPlan: RemediationPlan | null = null;
+  let lastCommitSha: string | null = null;
+
+  try {
+    for (let round = 1; round <= maxRounds; round += 1) {
+      const blueInputs = dedupeByHash([finding.originalExploit, ...previousWinners], new Set());
+      await recorder.recordRound({ roundNumber: round, status: 'blue_patching' });
+      await recorder.emit('ENGAGEMENT_ROUND_STARTED', {
+        ...ids,
+        round,
+        winningExploitIds: blueInputs.map((exploit) => exploit.id),
+      });
+
+      const blueContext = buildBlueContext({
+        digest: finding.digest,
+        exposure: finding.exposure,
+        winningExploits: blueInputs,
+        previousPlan,
+      });
+      const blue = await deps.blue.patch({
+        findingKey: finding.findingKey,
+        round,
+        context: blueContext,
+        timeoutMs: remainingMs(),
+      });
+      if (blue.kind === 'unpatchable') {
+        await workspace.discardUncommitted();
+        return { outcome: 'escalated', reason: `Blue reported the finding unpatchable: ${blue.reason}`.slice(0, 1000) };
+      }
+
+      let candidate: { commitSha: string; diffSha256: string } | null = null;
+      let noPatchReason: string | null = blue.kind === 'no_patch' ? blue.reason : null;
+      if (blue.kind === 'patched') {
+        const commit = await workspace.commitRound(round);
+        if (!commit) {
+          noPatchReason = 'Blue submitted a plan but the worktree has no changes';
+        } else {
+          // Anti-reward-hacking guard before any scoring: pre-existing tests stay untouched.
+          const touchedTests = await workspace.modifiedExistingTests();
+          if (touchedTests.length > 0) {
+            await workspace.resetTo(lastCommitSha);
+            noPatchReason = `Patch modified pre-existing test files: ${touchedTests.join(', ')}`;
+          } else {
+            candidate = { commitSha: commit.commitSha, diffSha256: await workspace.diffSha256() };
+            lastCommitSha = commit.commitSha;
+            previousPlan = blue.plan;
+            await recorder.emit('REMEDIATION_PLAN_READY', {
+              ...ids,
+              round,
+              plan: blue.plan,
+              declaredChangeKind: blue.declaredChangeKind,
+              commitSha: candidate.commitSha,
+              diffSha256: candidate.diffSha256,
+            });
+          }
+        }
+      } else {
+        await workspace.discardUncommitted();
+      }
+
+      await recorder.recordRound({
+        roundNumber: round,
+        status: 'oracle_check',
+        ...(candidate && blue.kind === 'patched'
+          ? { remediationPlan: blue.plan, patchDiffSha256: candidate.diffSha256 }
+          : {}),
+      });
+
+      // Phase 1: the original exploit must be blocked by this candidate.
+      const originalBlocked = candidate ? !(await evaluate(candidate.diffSha256, finding.originalExploit)) : false;
+      await recorder.recordRound({ roundNumber: round, status: 'red_reattack', phase1Passed: originalBlocked });
+
+      let variantResults: VariantResult[] = [];
+      let winners: VariantScenario[] = [];
+      if (candidate && originalBlocked) {
+        const redContext = buildRedContext({
+          digest: finding.digest,
+          exposure: finding.exposure,
+          publicVariants,
+          patchedFilesList: await workspace.changedFiles(),
+        });
+        const redVariants = await deps.red.variants({
+          findingKey: finding.findingKey,
+          round,
+          context: redContext,
+          timeoutMs: remainingMs(),
+        });
+        const mutated = [finding.originalExploit, ...previousWinners].flatMap((exploit) =>
+          mutateExploit(exploit, finding.vulnClass),
+        );
+        // Regression first, then Red's own ideas, then the seeded and mutated sets.
+        const pool = dedupeByHash(
+          [...previousWinners, ...redVariants, ...publicVariants, ...mutated],
+          new Set([originalHash]),
+        ).slice(0, maxScenarios);
+        for (const scenario of pool) {
+          const exploited = await evaluate(candidate.diffSha256, scenario);
+          variantResults.push({ id: scenario.id, exploited });
+          if (exploited) winners.push(scenario);
+        }
+      } else {
+        // Early stop: the oracle already shows the round is lost; no variant needs to run.
+        variantResults = [];
+        winners = [finding.originalExploit];
+      }
+
+      const verdict = judgeRound({ originalBlocked, variantResults });
+      const winningVariantIds = winners.map((winner) => winner.id);
+      await recorder.recordRound({
+        roundNumber: round,
+        status: verdict,
+        variantsTried: variantResults.length + (candidate ? 1 : 0),
+        winningVariantIds,
+      });
+
+      if (verdict === 'held' && candidate) {
+        await recorder.emit('ROUND_HELD', {
+          ...ids,
+          round,
+          variantsTried: variantResults.length + 1,
+          commitSha: candidate.commitSha,
+          diffSha256: candidate.diffSha256,
+        });
+        return { outcome: 'candidate_ready', commitSha: candidate.commitSha, diffSha256: candidate.diffSha256 };
+      }
+
+      for (const winner of winners) {
+        const hash = hashScenarioRequests(winner);
+        if (recordedWinners.has(hash)) continue;
+        recordedWinners.add(hash);
+        await recorder.recordWinningExploit({ findingId: finding.findingKey, round, exploit: winner });
+      }
+      await recorder.emit('ROUND_BYPASSED', {
+        ...ids,
+        round,
+        variantsTried: variantResults.length + (candidate ? 1 : 0),
+        winningVariantIds,
+        ...(noPatchReason ? { reason: noPatchReason.slice(0, 300) } : {}),
+      });
+      previousWinners = winners.filter((winner) => hashScenarioRequests(winner) !== originalHash);
+    }
+  } catch (error) {
+    if (error instanceof BudgetExhausted) {
+      await workspace.discardUncommitted();
+      return {
+        outcome: 'escalated',
+        reason: `Engagement time budget (${Math.round(timeoutMs / 1000)}s) exhausted before a round held`,
+      };
+    }
+    throw error;
+  }
+
+  return { outcome: 'escalated', reason: `Patch still bypassed after ${maxRounds} Red/Blue rounds` };
+}
