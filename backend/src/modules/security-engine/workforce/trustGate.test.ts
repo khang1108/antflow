@@ -37,6 +37,12 @@ describe('T-1: Trust Gate fails closed', () => {
     expect(verdictFromGates([...gates(), { id: 'G3', passed: false, detail: 'second run failed' }])).toBe('rejected');
   });
 
+  it('a malformed gate set rejects: a duplicate passing gate standing in for another, or 8 results', () => {
+    const withoutG5 = gates({}, ['G5']);
+    expect(verdictFromGates([...withoutG5, { id: 'G1', passed: true, detail: 'duplicate' }])).toBe('rejected');
+    expect(verdictFromGates([...gates(), { id: 'G7', passed: true, detail: 'extra' }])).toBe('rejected');
+  });
+
   it('G7: a current diffSha256 different from the graded one fails', () => {
     const graded = 'a'.repeat(64);
     expect(checkIntegrity(graded, graded)).toMatchObject({ id: 'G7', passed: true });
@@ -89,6 +95,15 @@ describe('T-1: Trust Gate fails closed', () => {
     expect(
       checkDiffScope([modified('src/routes/me.ts', 100, 48), modified('package-lock.json', 900, 900), modified('package.json', 1, 1)], ROUTES, ROUTES),
     ).toMatchObject({ passed: true });
+  });
+
+  it('G6: a truncated route scan or a change outside the app root fails', () => {
+    const diff = [modified('src/routes/me.ts')];
+    expect(checkDiffScope(diff, ROUTES, ROUTES, { entriesTruncated: true })).toMatchObject({ passed: false });
+    const outside = checkDiffScope(diff, ROUTES, ROUTES, { outsideAppRoot: ['backend/src/app.ts'] });
+    expect(outside).toMatchObject({ passed: false });
+    expect(outside.detail).toContain('outside the app root');
+    expect(checkDiffScope(diff, ROUTES, ROUTES, { entriesTruncated: false, outsideAppRoot: [] })).toMatchObject({ passed: true });
   });
 
   it('G6: CI, security configuration and binary changes fail', () => {

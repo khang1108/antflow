@@ -60,13 +60,15 @@ function gate(id: TrustGateId, passed: boolean, detail: string): GateResult {
 // Pure decisions (T-1)
 // ---------------------------------------------------------------------------
 
-/** `verified` only when every one of G1-G7 has a result and no result for any gate failed. */
+/**
+ * `verified` only for a well-formed set: exactly one result per gate G1-G7 (no duplicates, no
+ * unknown ids, nothing missing) and every one of them passed. Anything else rejects.
+ */
 export function verdictFromGates(gates: readonly GateResult[]): GateVerdict {
-  for (const id of TRUST_GATE_IDS) {
-    const forGate = gates.filter((result) => result.id === id);
-    if (forGate.length === 0 || forGate.some((result) => !result.passed)) return 'rejected';
-  }
-  return 'verified';
+  if (gates.length !== TRUST_GATE_IDS.length) return 'rejected';
+  const ids = new Set(gates.map((result) => result.id));
+  if (ids.size !== TRUST_GATE_IDS.length || !TRUST_GATE_IDS.every((id) => ids.has(id))) return 'rejected';
+  return gates.every((result) => result.passed === true) ? 'verified' : 'rejected';
 }
 
 /** G7: the diff about to be reported/published must be byte-for-byte the one that was graded. */
@@ -102,17 +104,31 @@ export function isLockfilePath(filePath: string): boolean {
   return LOCKFILE_REGEX.test(filePath);
 }
 
+export interface DiffScopeContext {
+  /** The route scan of either side hit the file cap; the entry comparison is then not trustworthy. */
+  entriesTruncated?: boolean;
+  /** Paths the graded commit changed outside the target app root (repo-relative). */
+  outsideAppRoot?: readonly string[];
+}
+
 /**
  * G6 diff guard: within the file/line budget (lockfiles excluded), no pre-existing test file
  * modified/deleted/renamed (new test files are allowed), no CI or security configuration touched,
- * no binary change, and no route handler that existed before is gone after (`entry_*` keys).
+ * no binary change, no change outside the app root, and no route handler that existed before is
+ * gone after (`entry_*` keys). A truncated route scan fails closed.
  */
 export function checkDiffScope(
   diff: readonly DiffFileStat[],
   entriesBefore: readonly string[],
   entriesAfter: readonly string[],
+  context: DiffScopeContext = {},
 ): GateResult {
   const problems: string[] = [];
+  if (context.entriesTruncated) problems.push('route scan truncated; route removal cannot be ruled out');
+  const outside = context.outsideAppRoot ?? [];
+  if (outside.length > 0) {
+    problems.push(`changes outside the app root: ${outside.slice(0, 10).join(', ')}${outside.length > 10 ? ', …' : ''}`);
+  }
   const counted = diff.filter((file) => !isLockfilePath(file.path));
   if (counted.length > DIFF_BUDGET.MAX_FILES_CHANGED) {
     problems.push(`${counted.length} files changed (budget ${DIFF_BUDGET.MAX_FILES_CHANGED})`);
@@ -150,8 +166,13 @@ export interface TrustGateRepo {
   currentDiffSha256(): Promise<string>;
   /** numstat of base..HEAD, relative to the app root (G6). */
   diffStat(): Promise<DiffFileStat[]>;
-  /** Route entry keys (`<kind> <label>`) from the code graph at the base and at HEAD (G6). */
-  routeEntries(): Promise<{ before: string[]; after: string[] }>;
+  /**
+   * Route entry keys (`<kind> <label>`) from the code graph at the base and at HEAD (G6), both
+   * scanned with the same file cap; `truncated` when either side hit it.
+   */
+  routeEntries(): Promise<{ before: string[]; after: string[]; truncated: boolean }>;
+  /** Repo-relative paths changed between base and HEAD that are not under the app root (G6). */
+  changedOutsideAppRoot(): Promise<string[]>;
   /** Pre-existing test files whose blob hash differs (or that vanished) between base and HEAD (G4). */
   changedExistingTests(): Promise<string[]>;
   /** True when package.json `scripts` (how testCommand resolves) differ between base and HEAD (G4). */
@@ -177,7 +198,7 @@ function nonEmptyLines(output: string): string[] {
 
 const CODE_FILE_REGEX = /\.(?:[cm]?[jt]sx?|py)$/;
 const SKIP_DIR_REGEX = /(?:^|\/)(?:node_modules|vendor|dist|build|\.antflow)\//;
-const MAX_BASE_FILES = 3000;
+const MAX_SCANNED_FILES = 3000;
 
 /** `<kind> <label>` for every entry node (`entry_http`, `entry_bridge`, `entry_ai_tool`). */
 function entryKeys(workspaceRoot: string, targetId: string): string[] {
@@ -220,6 +241,32 @@ export async function createGitTrustGateRepo(input: {
   }
   const baseSha = (await git(worktreePath, ['merge-base', `refs/heads/${baseBranch}`, 'HEAD'])).trim();
   if (!/^[a-f0-9]{40,64}$/.test(baseSha)) throw new ValidationError('Could not resolve merge-base');
+  const appPrefix = path.relative(worktreePath, appRoot).split(path.sep).join('/');
+  if (appPrefix.startsWith('..') || path.isAbsolute(appPrefix)) throw new ValidationError('App root is outside the worktree');
+
+  /** Materializes the code files of `ref` (app root only) into a temp dir and extracts entry keys. */
+  const scanEntries = async (ref: string): Promise<{ keys: string[]; truncated: boolean }> => {
+    const scratch = mkdtempSync(path.join(tmpdir(), 'antflow-trust-scan-'));
+    try {
+      const all = nonEmptyLines(await git(appRoot, ['ls-tree', '-r', '--name-only', ref, '--', '.'])).filter(
+        (file) => CODE_FILE_REGEX.test(file) && !SKIP_DIR_REGEX.test(file),
+      );
+      const truncated = all.length > MAX_SCANNED_FILES;
+      for (const file of all.slice(0, MAX_SCANNED_FILES)) {
+        let destination: string;
+        try {
+          destination = resolveContainedPath(scratch, file, { mustExist: false });
+        } catch {
+          continue;
+        }
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, await git(appRoot, ['show', `${ref}:./${file}`]), 'utf-8');
+      }
+      return { keys: entryKeys(scratch, targetId), truncated };
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  };
 
   return {
     async headSha() {
@@ -250,26 +297,15 @@ export async function createGitTrustGateRepo(input: {
       });
     },
     async routeEntries() {
-      const after = entryKeys(appRoot, targetId);
-      const scratch = mkdtempSync(path.join(tmpdir(), 'antflow-trust-base-'));
-      try {
-        const files = nonEmptyLines(await git(appRoot, ['ls-tree', '-r', '--name-only', baseSha, '--', '.']))
-          .filter((file) => CODE_FILE_REGEX.test(file) && !SKIP_DIR_REGEX.test(file))
-          .slice(0, MAX_BASE_FILES);
-        for (const file of files) {
-          let destination: string;
-          try {
-            destination = resolveContainedPath(scratch, file, { mustExist: false });
-          } catch {
-            continue;
-          }
-          mkdirSync(path.dirname(destination), { recursive: true });
-          writeFileSync(destination, await git(appRoot, ['show', `${baseSha}:./${file}`]), 'utf-8');
-        }
-        return { before: entryKeys(scratch, targetId), after };
-      } finally {
-        rmSync(scratch, { recursive: true, force: true });
-      }
+      // Same materialization and cap on both sides, so neither can silently see more than the other.
+      const before = await scanEntries(baseSha);
+      const after = await scanEntries('HEAD');
+      return { before: before.keys, after: after.keys, truncated: before.truncated || after.truncated };
+    },
+    async changedOutsideAppRoot() {
+      if (!appPrefix) return [];
+      const changed = nonEmptyLines(await git(worktreePath, ['diff', '--name-only', '--no-renames', baseSha, 'HEAD']));
+      return changed.filter((file) => !file.startsWith(`${appPrefix}/`));
     },
     async changedExistingTests() {
       const [base, head] = await Promise.all([blobHashes(appRoot, baseSha), blobHashes(appRoot, 'HEAD')]);
@@ -483,8 +519,12 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G6', async () => {
-      const [diff, entries] = await Promise.all([repo.diffStat(), repo.routeEntries()]);
-      return checkDiffScope(diff, entries.before, entries.after);
+      const [diff, entries, outsideAppRoot] = await Promise.all([
+        repo.diffStat(),
+        repo.routeEntries(),
+        repo.changedOutsideAppRoot(),
+      ]);
+      return checkDiffScope(diff, entries.before, entries.after, { entriesTruncated: entries.truncated, outsideAppRoot });
     }),
   );
 
