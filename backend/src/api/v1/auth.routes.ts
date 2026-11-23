@@ -3,7 +3,6 @@ import {
   oauthCallbackQuerySchema,
   oauthExchangeInputSchema,
   oauthProviderParamsSchema,
-  oauthStartQuerySchema,
   revokeSessionParamsSchema,
   signInInputSchema,
   signUpInputSchema,
@@ -50,20 +49,12 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
 
   app.get('/oauth/:provider/start', async (request, reply) => {
     const { provider } = oauthProviderParamsSchema.parse(request.params);
-    const query = oauthStartQuerySchema.parse(request.query);
+    const result = await authService.startOAuth({ providerId: provider });
 
-    const result = await authService.startOAuth({
-      providerId: provider,
-      clientType: query.client,
-      desktopCallbackUrl: query.desktopCallback,
-    });
-
-    if (result.browserBindingToken) {
-      reply.header(
-        'Set-Cookie',
-        `${OAUTH_BIND_COOKIE}=${encodeURIComponent(result.browserBindingToken)}; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=900`,
-      );
-    }
+    reply.header(
+      'Set-Cookie',
+      `${OAUTH_BIND_COOKIE}=${encodeURIComponent(result.browserBindingToken)}; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=900`,
+    );
 
     return { authorizeUrl: result.authorizeUrl };
   });
@@ -85,12 +76,10 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
       correlationId: request.correlationId,
     });
 
-    if (result.clientType === 'web') {
-      reply.header(
-        'Set-Cookie',
-        `${OAUTH_BIND_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=0`,
-      );
-    }
+    reply.header(
+      'Set-Cookie',
+      `${OAUTH_BIND_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=0`,
+    );
 
     return reply.redirect(result.redirectUrl, 302);
   });

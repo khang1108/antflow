@@ -17,9 +17,8 @@
 - **Database Migrations:**
   - `0002_auth.sql`: `organizations.slug`, `human_principals` auth columns + unique email index, `auth_sessions` (`token_hash` SHA-256).
   - `0003_oauth_identities.sql`: `principal_identities` (`UNIQUE(provider, provider_subject_id)`), `oauth_states`, `oauth_tickets`.
-- **Frontend & Electron Desktop:**
-  - Web preview (`frontend/shared/bridge/authClient.ts`) and Electron Main (`frontend/electron/main/auth/backendAuthClient.ts`) both use the same backend API and `frontend/.env` config.
-  - Electron uses RFC 8252 `127.0.0.1:0` loopback server + `shell.openExternal` + `safeStorage` token persistence.
+- **Frontend (web only):**
+  - `frontend/src/shared/auth/authClient.ts` calls the backend API; OAuth redirects the browser to the provider and completes via the single-use `?oauth_ticket=` exchange.
 
 ### Pending / Not Yet Configured Locally
 - **Credentials in `backend/.env`:** `OAUTH_GOOGLE_CLIENT_ID/SECRET`, `OAUTH_GITHUB_CLIENT_ID/SECRET`, and `OAUTH_FPT_*` are currently unset locally (buttons honestly report unconfigured status until credentials are added).
@@ -31,8 +30,8 @@
 
 1. **Opaque Session Tokens:** Raw Bearer tokens are never stored in SQLite; only SHA-256 `token_hash` is persisted.
 2. **No Silent Email Auto-Linking:** Prevents pre-account takeover (`409 Conflict` when email belongs to an existing `local_session` account).
-3. **CSRF & Replay Protection:** `oauth_states` (15m TTL) and `oauth_tickets` (60s TTL) are single-use (`consumed_at`); Web flow also binds `HttpOnly; SameSite=Lax` cookie `antflow_oauth_bind`.
-4. **Open Redirect Prevention:** Desktop loopback callbacks are strictly validated as `http://127.0.0.1:<port>/...` (rejecting `localhost` and external hosts).
+3. **CSRF & Replay Protection:** `oauth_states` (15m TTL) and `oauth_tickets` (60s TTL) are single-use (`consumed_at`); every flow binds the `HttpOnly; SameSite=Lax` cookie `antflow_oauth_bind` (callbacks without it are rejected).
+4. **Open Redirect Prevention:** The callback always redirects to the configured `webAppUrl`; client-supplied redirect targets are not accepted.
 5. **Auditability:** All sign-up, sign-in, sign-out, session revocation, and OAuth registration/login events append immutable records to `audit_events`.
 
 ---

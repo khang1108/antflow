@@ -63,25 +63,32 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
     await app.close();
   });
 
-  it('rejects non-loopback desktopCallback URLs to prevent open redirects', async () => {
+  it('ignores legacy desktop parameters: binding cookie is required and redirect stays on the web app', async () => {
     const { app } = buildApp({
       oauth: {
         publicUrl: 'http://127.0.0.1:4310',
+        webAppUrl: 'http://127.0.0.1:4173',
         github: { clientId: 'gh_id', clientSecret: 'gh_secret' },
+      },
+      oauthFetchImpl: async () => {
+        throw new Error('provider must not be called without a valid binding cookie');
       },
     });
 
-    const localhostAttempt = await app.inject({
-      method: 'GET',
-      url: '/api/v1/auth/oauth/github/start?client=desktop&desktopCallback=http://localhost:5000/cb',
-    });
-    expect(localhostAttempt.statusCode).toBe(400);
-
-    const externalAttempt = await app.inject({
+    const startRes = await app.inject({
       method: 'GET',
       url: '/api/v1/auth/oauth/github/start?client=desktop&desktopCallback=https://evil.example/steal',
     });
-    expect(externalAttempt.statusCode).toBe(400);
+    expect(startRes.statusCode).toBe(200);
+    expect(extractCookiePair(startRes.headers['set-cookie'])).toContain('antflow_oauth_bind=');
+    const state = new URL(startRes.json().authorizeUrl as string).searchParams.get('state')!;
+
+    const cbRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/auth/oauth/github/callback?code=gh_code&state=${encodeURIComponent(state)}`,
+    });
+    expect(cbRes.statusCode).toBe(401);
+    expect(String(cbRes.headers.location ?? '')).not.toContain('evil.example');
 
     await app.close();
   });
@@ -216,7 +223,7 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
     await app.close();
   });
 
-  it('completes GitHub desktop loopback flow, handles private emails, and blocks pre-account takeover', async () => {
+  it('completes GitHub web flow, handles private emails, and blocks pre-account takeover', async () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === 'https://github.com/login/oauth/access_token') {
@@ -257,7 +264,7 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
 
     const startRes = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/oauth/github/start?client=desktop&desktopCallback=http://127.0.0.1:51234/callback',
+      url: '/api/v1/auth/oauth/github/start',
     });
     expect(startRes.statusCode).toBe(200);
     const state = new URL(startRes.json().authorizeUrl as string).searchParams.get('state')!;
@@ -265,10 +272,11 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
     const cbRes = await app.inject({
       method: 'GET',
       url: `/api/v1/auth/oauth/github/callback?code=gh_code&state=${encodeURIComponent(state)}&iss=${encodeURIComponent('https://github.com/login/oauth')}`,
+      headers: { cookie: extractCookiePair(startRes.headers['set-cookie']) },
     });
     expect(cbRes.statusCode).toBe(302);
     const redirectTarget = new URL(cbRes.headers.location as string);
-    expect(redirectTarget.origin).toBe('http://127.0.0.1:51234');
+    expect(redirectTarget.origin).toBe('http://127.0.0.1:4173');
     const ticket = redirectTarget.searchParams.get('oauth_ticket')!;
 
     const exchangeRes = await app.inject({
@@ -301,13 +309,14 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
 
     const start2 = await app2.inject({
       method: 'GET',
-      url: '/api/v1/auth/oauth/github/start?client=desktop&desktopCallback=http://127.0.0.1:51234/callback',
+      url: '/api/v1/auth/oauth/github/start',
     });
     const state2 = new URL(start2.json().authorizeUrl as string).searchParams.get('state')!;
 
     const conflictRes = await app2.inject({
       method: 'GET',
       url: `/api/v1/auth/oauth/github/callback?code=gh_code&state=${encodeURIComponent(state2)}`,
+      headers: { cookie: extractCookiePair(start2.headers['set-cookie']) },
     });
     expect(conflictRes.statusCode).toBe(409);
     expect(conflictRes.json().error.code).toBe('CONFLICT');
@@ -375,13 +384,14 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
     // Disallowed domain -> 403
     const startBad = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/oauth/fpt_sso/start?client=desktop&desktopCallback=http://127.0.0.1:50001/cb',
+      url: '/api/v1/auth/oauth/fpt_sso/start',
     });
     const urlBad = new URL(startBad.json().authorizeUrl as string);
     lastNonce = urlBad.searchParams.get('nonce')!;
     const resBad = await app.inject({
       method: 'GET',
       url: `/api/v1/auth/oauth/fpt_sso/callback?code=c1&state=${encodeURIComponent(urlBad.searchParams.get('state')!)}`,
+      headers: { cookie: extractCookiePair(startBad.headers['set-cookie']) },
     });
     expect(resBad.statusCode).toBe(403);
 
@@ -390,13 +400,14 @@ describe('OAuth / OIDC Module — Google, FPT SSO & GitHub', () => {
     currentSub = 'fpt_sub_khang';
     const startOk = await app.inject({
       method: 'GET',
-      url: '/api/v1/auth/oauth/fpt_sso/start?client=desktop&desktopCallback=http://127.0.0.1:50001/cb',
+      url: '/api/v1/auth/oauth/fpt_sso/start',
     });
     const urlOk = new URL(startOk.json().authorizeUrl as string);
     lastNonce = urlOk.searchParams.get('nonce')!;
     const resOk = await app.inject({
       method: 'GET',
       url: `/api/v1/auth/oauth/fpt_sso/callback?code=c2&state=${encodeURIComponent(urlOk.searchParams.get('state')!)}`,
+      headers: { cookie: extractCookiePair(startOk.headers['set-cookie']) },
     });
     expect(resOk.statusCode).toBe(302);
     const ticket = new URL(resOk.headers.location as string).searchParams.get('oauth_ticket')!;

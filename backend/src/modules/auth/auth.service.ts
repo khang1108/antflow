@@ -37,28 +37,6 @@ function computePkceChallenge(codeVerifier: string): string {
   return createHash('sha256').update(codeVerifier, 'utf8').digest('base64url');
 }
 
-function validateDesktopLoopbackUrl(rawUrl: string | undefined): string {
-  if (!rawUrl) {
-    throw new ValidationError('desktopCallback URL is required for desktop OAuth.');
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new ValidationError('Invalid desktopCallback URL.');
-  }
-  if (
-    parsed.protocol !== 'http:' ||
-    parsed.hostname !== '127.0.0.1' ||
-    !parsed.port
-  ) {
-    throw new ValidationError(
-      'desktopCallback must use http://127.0.0.1:<port>/... per RFC 8252.',
-    );
-  }
-  return parsed.toString();
-}
-
 export interface RequestMeta {
   correlationId: string;
   userAgent?: string | null;
@@ -86,22 +64,17 @@ export interface AuthServiceDeps {
 
 export interface StartOAuthResult {
   authorizeUrl: string;
-  browserBindingToken?: string;
+  browserBindingToken: string;
 }
 
 export interface CompleteOAuthResult {
   redirectUrl: string;
-  clientType: 'web' | 'desktop';
 }
 
 export interface AuthService extends SessionVerifier {
   getAuthStatus(): Promise<{ hasAccounts: boolean }>;
   listOAuthProviders(): PublicOAuthProviderStatus[];
-  startOAuth(input: {
-    providerId: OAuthProviderId;
-    clientType: 'web' | 'desktop';
-    desktopCallbackUrl?: string;
-  }): Promise<StartOAuthResult>;
+  startOAuth(input: { providerId: OAuthProviderId }): Promise<StartOAuthResult>;
   completeOAuthCallback(input: {
     providerId: OAuthProviderId;
     code: string;
@@ -193,7 +166,7 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
       return deps.oauthProviders?.listPublicStatus() ?? [];
     },
 
-    async startOAuth({ providerId, clientType, desktopCallbackUrl }) {
+    async startOAuth({ providerId }) {
       if (!deps.oauthProviders) {
         throw new NotFoundError('OAuth providers are not enabled.');
       }
@@ -204,19 +177,11 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         );
       }
 
-      const validatedDesktopCallback =
-        clientType === 'desktop'
-          ? validateDesktopLoopbackUrl(desktopCallbackUrl)
-          : null;
-
       const state = deps.tokenGenerator.generateToken();
       const codeVerifier = deps.tokenGenerator.generateToken();
       const nonce = deps.tokenGenerator.generateToken();
-      const browserBindingToken =
-        clientType === 'web' ? deps.tokenGenerator.generateToken() : undefined;
-      const browserBindingHash = browserBindingToken
-        ? deps.tokenGenerator.hashToken(browserBindingToken)
-        : null;
+      const browserBindingToken = deps.tokenGenerator.generateToken();
+      const browserBindingHash = deps.tokenGenerator.hashToken(browserBindingToken);
 
       const now = deps.clock.now();
       const nowIso = now.toISOString();
@@ -228,8 +193,6 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         codeVerifier,
         nonce,
         browserBindingHash,
-        clientType,
-        desktopCallbackUrl: validatedDesktopCallback,
         expiresAt: expiresAtIso,
         consumedAt: null,
         createdAt: nowIso,
@@ -271,14 +234,13 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         throw new UnauthorizedError('OAuth login session has expired. Please try again.');
       }
 
-      if (storedState.clientType === 'web') {
-        if (
-          !browserBindingToken ||
-          deps.tokenGenerator.hashToken(browserBindingToken) !==
-            storedState.browserBindingHash
-        ) {
-          throw new UnauthorizedError('OAuth browser session binding mismatch (CSRF check).');
-        }
+      // Always enforced: legacy states without a binding hash can never satisfy this check.
+      if (
+        !browserBindingToken ||
+        !storedState.browserBindingHash ||
+        deps.tokenGenerator.hashToken(browserBindingToken) !== storedState.browserBindingHash
+      ) {
+        throw new UnauthorizedError('OAuth browser session binding mismatch (CSRF check).');
       }
 
       const redirectUri = `${publicBaseUrl}/api/v1/auth/oauth/${providerId}/callback`;
@@ -413,17 +375,10 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
         createdAt: nowIso,
       });
 
-      const targetBase =
-        storedState.clientType === 'desktop' && storedState.desktopCallbackUrl
-          ? storedState.desktopCallbackUrl
-          : webAppUrl;
-      const redirectTarget = new URL(targetBase);
+      const redirectTarget = new URL(webAppUrl);
       redirectTarget.searchParams.set('oauth_ticket', rawTicket);
 
-      return {
-        redirectUrl: redirectTarget.toString(),
-        clientType: storedState.clientType,
-      };
+      return { redirectUrl: redirectTarget.toString() };
     },
 
     async exchangeOAuthTicket(rawTicket, meta) {
