@@ -7,6 +7,7 @@ import type {
   AdvisoryDigest,
   ExposureReport,
   FrozenImpactOracle,
+  TrustGateId,
   VariantScenario,
 } from '../contracts/incident';
 import { loadHeldOutVariants } from '../variants/heldOut';
@@ -16,6 +17,7 @@ import {
   buildRedContext,
   judgeRound,
   runEngagement,
+  TRUST_GATE_FEEDBACK,
   type BlueAgent,
   type BlueContext,
   type CandidateWorkspace,
@@ -143,6 +145,8 @@ function harness(options: {
   blueAt?: (round: number) => 'patched' | 'no_patch';
   /** Per-round Red LLM variants (default: RED_LLM_VARIANT every round). */
   redAt?: (round: number) => VariantScenario[];
+  /** Per-round Trust Gate failures for a held candidate (default: none, i.e. verified). */
+  gateFailsAt?: (round: number) => TrustGateId[];
 }): Harness {
   const blueContexts: BlueContext[] = [];
   const redContexts: RedContext[] = [];
@@ -212,6 +216,12 @@ function harness(options: {
       red,
       workspace,
       recorder,
+      trustGate: {
+        async verify({ round }) {
+          const failedGateIds = options.gateFailsAt?.(round) ?? [];
+          return { verdict: failedGateIds.length === 0 ? 'verified' : 'rejected', failedGateIds };
+        },
+      },
       clock: options.clock ?? steppingClock(1),
       evaluate: async (scenario) => {
         evaluated.push({ commit: commits, id: scenario.id });
@@ -300,6 +310,43 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     }
     // Round 2 Blue does get its own previous plan.
     expect(blueJson[1]).toContain('BLUE_PLAN_MARKER');
+  });
+
+  it('after a G3 Trust Gate rejection Blue learns only the gate id and a generic reason, never held-out content', async () => {
+    // Round 1 holds against Red but the Trust Gate's held-out check (G3) rejects it; round 2 is verified.
+    const h = harness({ exploitedAt: () => false, gateFailsAt: (round) => (round === 1 ? ['G3'] : []) });
+    const outcome = await runEngagement(FINDING, h.deps);
+    expect(outcome.outcome).toBe('candidate_ready');
+    expect(h.blueContexts).toHaveLength(2);
+    expect(h.rounds.filter((round) => round.status === 'bypassed').map((round) => round.roundNumber)).toEqual([1]);
+    expect(h.rounds.filter((round) => round.status === 'held').map((round) => round.roundNumber)).toEqual([2]);
+
+    expect(h.blueContexts[0]?.trustGateFeedback).toBeUndefined();
+    expect(h.blueContexts[1]?.trustGateFeedback).toEqual([{ gateId: 'G3', reason: TRUST_GATE_FEEDBACK.G3 }]);
+
+    const heldOut = loadHeldOutVariants('prototype_pollution');
+    const forbidden = [
+      ...heldOut.map((variant) => variant.id),
+      ...heldOut.map((variant) => variant.description),
+      ...payloadStrings(heldOut),
+    ];
+    for (const json of [...h.blueContexts, ...h.redContexts].map((context) => JSON.stringify(context))) {
+      for (const needle of forbidden) {
+        expect(json.includes(needle) || json.includes(JSON.stringify(needle).slice(1, -1))).toBe(false);
+      }
+      // No per-variant or aggregate held-out counts either.
+      expect(json).not.toMatch(/held[-_ ]?out/i);
+      expect(json).not.toMatch(/\d+\s+(?:tried|bypassed)/);
+    }
+  });
+
+  it('a Trust Gate rejection on the last round escalates', async () => {
+    const h = harness({ exploitedAt: () => false, gateFailsAt: () => ['G5'] });
+    const outcome = await runEngagement(FINDING, h.deps);
+    expect(outcome.outcome).toBe('escalated');
+    expect(outcome.outcome === 'escalated' ? outcome.reason : '').toContain('Trust Gate rejected');
+    expect(h.blueContexts).toHaveLength(3);
+    expect(h.events.map((event) => event.type)).not.toContain('ROUND_HELD');
   });
 
   it('the context builders only carry what the brief allows', () => {

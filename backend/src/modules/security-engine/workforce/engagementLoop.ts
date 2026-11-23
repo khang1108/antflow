@@ -7,11 +7,13 @@ import type {
   FrozenImpactOracle,
   ReachablePath,
   RemediationPlan,
+  TrustGateId,
   VariantRequest,
   VariantScenario,
   VulnClass,
   WinningExploit,
 } from '../contracts/incident';
+import { trustGateIdSchema } from '../contracts/incident';
 import type { SecurityEventType } from '../contracts/types';
 import { loadPublicVariants, mutateExploit } from '../variants/index';
 import { hashScenarioRequests } from '../variants/mutators/prototypePollution';
@@ -26,6 +28,10 @@ import { hashScenarioRequests } from '../variants/mutators/prototypePollution';
  * free text, no impact check) and its own previous plan. Red gets the advisory, exposure, public
  * variants and the list of files the patch touched — never the RemediationPlan. Held-out variants
  * are not reachable from this module at all (only trustGate.ts may import variants/heldOut).
+ *
+ * A held round is not the end: the Trust Gate (G1-G7, injected as `trustGate`) must verify the
+ * candidate. A rejection opens the next round; Blue then learns only WHICH gates failed, with a
+ * fixed generic reason per gate (never gate details, held-out ids, payloads or counts).
  */
 export const ENGAGEMENT_LIMITS = {
   MAX_ROUNDS: 3,
@@ -66,11 +72,33 @@ export interface BlueWinningExploit {
   requests: VariantRequest[];
 }
 
+/** What Blue learns about a Trust Gate rejection: the gate id and a fixed, non-revealing reason. */
+export interface TrustGateFeedback {
+  gateId: TrustGateId;
+  reason: string;
+}
+
+/**
+ * Fixed per-gate text. Deliberately generic: no held-out id, payload, description, count or bench
+ * content can ever reach Blue through this channel, because nothing from the gate run is used.
+ */
+export const TRUST_GATE_FEEDBACK: Readonly<Record<TrustGateId, string>> = {
+  G1: 'G1: patch did not block the original exploit under independent verification',
+  G2: 'G2: patch did not hold against the public variant set under independent verification',
+  G3: 'G3: patch did not hold against additional verification variants',
+  G4: 'G4: existing tests failed, or pre-existing test files or test scripts were changed',
+  G5: 'G5: app did not boot, did not report healthy, or broke a business invariant',
+  G6: 'G6: diff out of scope (file/line budget, tests/CI/config touched, or a route handler removed)',
+  G7: 'G7: committed diff changed after it was graded',
+};
+
 export interface BlueContext {
   advisory: AdvisoryView;
   exposure: ExposureView;
   winningExploits: BlueWinningExploit[];
   previousPlan: RemediationPlan | null;
+  /** Present only after the Trust Gate rejected Blue's previous held candidate. */
+  trustGateFeedback?: TrustGateFeedback[];
   constraints: {
     maxFilesChanged: number;
     maxLinesChanged: number;
@@ -124,7 +152,9 @@ export function buildBlueContext(input: {
   exposure: ExposureReport;
   winningExploits: readonly VariantScenario[];
   previousPlan?: RemediationPlan | null;
+  failedTrustGates?: readonly TrustGateId[];
 }): BlueContext {
+  const failedGates = [...new Set(input.failedTrustGates ?? [])];
   return {
     advisory: advisoryView(input.digest),
     exposure: exposureView(input.exposure),
@@ -141,6 +171,9 @@ export function buildBlueContext(input: {
       editExistingTests: false,
       remediationStrategies: ['dependency_upgrade', 'code_mitigation', 'both'],
     },
+    ...(failedGates.length > 0
+      ? { trustGateFeedback: failedGates.map((gateId) => ({ gateId, reason: TRUST_GATE_FEEDBACK[gateId] })) }
+      : {}),
   };
 }
 
@@ -199,6 +232,22 @@ export interface RedAgent {
 /** Arbiter run of one scenario against the current candidate, scored by the frozen oracle only. */
 export type ScenarioEvaluator = (scenario: VariantScenario) => Promise<{ exploited: boolean; note?: string }>;
 
+/**
+ * Trust Gate port (implemented with workforce/trustGate.ts by the engagement step). It persists
+ * its own report; the loop only ever receives the verdict and the failed gate ids.
+ */
+export interface CandidateVerifier {
+  verify(input: {
+    round: number;
+    commitSha: string;
+    diffSha256: string;
+    /** Every scenario Red/the harness replayed this round (G2 re-checks them plus the public set). */
+    redScenarios: readonly VariantScenario[];
+    /** Cached Arbiter scorer for this candidate, keyed by (diffSha256, scenarioSha256). */
+    evaluateKnown: (scenario: VariantScenario) => Promise<boolean>;
+  }): Promise<{ verdict: 'verified' | 'rejected'; failedGateIds: TrustGateId[] }>;
+}
+
 export interface CandidateWorkspace {
   /** Commits Blue's uncommitted changes; null when the working tree has nothing to commit. */
   commitRound(round: number): Promise<{ commitSha: string } | null>;
@@ -249,6 +298,8 @@ export interface EngagementDeps {
   evaluate: ScenarioEvaluator;
   workspace: CandidateWorkspace;
   recorder: EngagementRecorder;
+  /** Trust Gate G1-G7; a held candidate is only `candidate_ready` once this returns `verified`. */
+  trustGate: CandidateVerifier;
   clock: Clock;
   /** Defaults to the seeded public set; never held-out. */
   publicVariants?: readonly VariantScenario[];
@@ -278,7 +329,7 @@ function dedupeByHash(scenarios: readonly VariantScenario[], seen: Set<string>):
 
 /**
  * Runs up to `maxRounds` Red <-> Blue rounds for one confirmed finding. `candidate_ready` means the
- * last round held: the committed candidate is handed to the Trust Gate (T4); it is NOT verified yet.
+ * last round held AND the Trust Gate verified the committed candidate (all of G1-G7 passed).
  */
 export async function runEngagement(finding: EngagementFinding, deps: EngagementDeps): Promise<EngagementOutcome> {
   const maxRounds = Math.min(deps.limits?.maxRounds ?? ENGAGEMENT_LIMITS.MAX_ROUNDS, ENGAGEMENT_LIMITS.MAX_ROUNDS);
@@ -319,6 +370,9 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   let unresolvedHashes = new Set<string>();
   let previousPlan: RemediationPlan | null = null;
   let lastCommitSha: string | null = null;
+  // Gate ids of the most recent Trust Gate rejection; cleared once Blue has been told.
+  let failedTrustGates: TrustGateId[] = [];
+  let lastRoundGateRejected = false;
 
   try {
     for (let round = 1; round <= maxRounds; round += 1) {
@@ -338,7 +392,10 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         exposure: finding.exposure,
         winningExploits: blueInputs,
         previousPlan,
+        failedTrustGates,
       });
+      failedTrustGates = [];
+      lastRoundGateRejected = false;
       const blue = await deps.blue.patch({
         findingKey: finding.findingKey,
         round,
@@ -393,6 +450,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
       await recorder.recordRound({ roundNumber: round, status: 'red_reattack', phase1Passed: originalBlocked });
 
       let variantResults: VariantResult[] = [];
+      let replayed: VariantScenario[] = [];
       let winners: VariantScenario[] = [];
       const newWinners: VariantScenario[] = [];
       if (candidate && originalBlocked) {
@@ -416,7 +474,8 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         const seen = new Set([originalHash]);
         const regression = dedupeByHash(allWinners, seen);
         const fresh = dedupeByHash([...redVariants, ...publicVariants, ...mutated], seen).slice(0, maxScenarios);
-        for (const scenario of [...regression, ...fresh]) {
+        replayed = [...regression, ...fresh];
+        for (const scenario of replayed) {
           const exploited = await evaluate(candidate.diffSha256, scenario);
           variantResults.push({ id: scenario.id, exploited });
           if (exploited) winners.push(scenario);
@@ -449,7 +508,27 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         unresolvedHashes = new Set(winners.map((winner) => hashScenarioRequests(winner)));
       }
 
-      const verdict = judgeRound({ originalBlocked, variantResults });
+      let verdict = judgeRound({ originalBlocked, variantResults });
+      if (verdict === 'held' && candidate) {
+        // Red found nothing: the Trust Gate decides. A rejection makes the round lost for Blue.
+        remainingMs();
+        const heldCandidate = candidate;
+        const gateRun = await deps.trustGate.verify({
+          round,
+          commitSha: heldCandidate.commitSha,
+          diffSha256: heldCandidate.diffSha256,
+          redScenarios: replayed,
+          evaluateKnown: (scenario) => evaluate(heldCandidate.diffSha256, scenario),
+        });
+        const failedIds = trustGateIdSchema.options.filter((id) => gateRun.failedGateIds.includes(id));
+        if (gateRun.verdict !== 'verified' || failedIds.length > 0) {
+          verdict = 'bypassed';
+          // Fail closed: a rejection that names no gate still blocks the candidate.
+          failedTrustGates = failedIds.length > 0 ? failedIds : [...trustGateIdSchema.options];
+          lastRoundGateRejected = true;
+          noPatchReason = `Trust Gate rejected the candidate (failed: ${failedTrustGates.join(', ')})`;
+        }
+      }
       const winningVariantIds = winners.map((winner) => winner.id);
       await recorder.recordRound({
         roundNumber: round,
@@ -491,5 +570,11 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
     throw error;
   }
 
+  if (lastRoundGateRejected) {
+    return {
+      outcome: 'escalated',
+      reason: `Trust Gate rejected the last candidate after ${maxRounds} rounds (failed: ${failedTrustGates.join(', ')})`,
+    };
+  }
   return { outcome: 'escalated', reason: `Patch still bypassed after ${maxRounds} Red/Blue rounds` };
 }

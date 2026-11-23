@@ -35,6 +35,7 @@ import { DAG_LIMITS } from './dagCompiler';
 import {
   runEngagement,
   type BlueAgent,
+  type CandidateVerifier,
   type CandidateWorkspace,
   type EngagementFinding,
   type EngagementRecorder,
@@ -42,6 +43,7 @@ import {
   type ScenarioEvaluator,
 } from './engagementLoop';
 import { gitToplevel } from './exploitStep';
+import { createGitTrustGateRepo, runTrustGate } from './trustGate';
 import { compileSystemPrompt, encodeRuntimeBindingRef, type CoreWorkerSlug } from './workerProfiles';
 
 const run = promisify(execFile);
@@ -273,7 +275,11 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
         UNTRUSTED_DATA_INSTRUCTION,
         `Engagement round ${round} for finding "${findingKey}". The request sequences below still exploit the app ` +
           'according to the frozen impact check. Fix the root cause so that none of them (nor variants of them) works; ' +
-          'do not just blocklist these literal payloads.',
+          'do not just blocklist these literal payloads.' +
+          (context.trustGateFeedback
+            ? ' Your previous candidate held against Red but was REJECTED by independent verification gates ' +
+              '(see trustGateFeedback); fix the root cause more generally, keep the app healthy and the diff in scope.'
+            : ''),
         encodeUntrustedData('blue_context', context),
         `Use read_file_slice / search_code to read the code, then call apply_worktree_patch with findingId "${findingKey}" ` +
           `and a minimal unified diff (paths relative to the app root; at most ${context.constraints.maxFilesChanged} files and ` +
@@ -412,10 +418,11 @@ function createRecorder(
 }
 
 /**
- * Pipeline step "engagement" (B9), between exploit and publish: runs the Red <-> Blue loop for
- * every confirmed finding. A held round leaves the finding `engaging` with its committed candidate
- * (the Trust Gate decides `verified`). Any escalated finding moves the incident to `escalated`, so
- * the publish step never runs for it.
+ * Pipeline step "engagement" (B9 + Trust Gate), between exploit and publish: runs the Red <-> Blue
+ * loop for every confirmed finding. A held round is graded by the Trust Gate G1-G7 (report stored,
+ * TRUST_GATE_RESULT emitted); only a `verified` report moves the finding to `verified`, a rejection
+ * starts the next round. Any escalated finding moves the incident to `escalated`, so the publish
+ * step never runs for it.
  */
 export function createEngagementStep(deps: EngagementStepDeps): IncidentPipelineStep {
   return {
@@ -495,6 +502,45 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             throw error;
           }
         };
+        const gateRepo = await createGitTrustGateRepo({
+          worktreePath,
+          appRoot,
+          baseBranch: manifest.baseBranch,
+          targetId: incident.targetId,
+        });
+        // Only the loop's verdict + failed gate ids leave this closure; gate details stay in the report.
+        let verifiedRun: { diffSha256: string; heldOutTried: number } | null = null;
+        const trustGate: CandidateVerifier = {
+          async verify({ commitSha, diffSha256, redScenarios, evaluateKnown }) {
+            const gateRun = await runTrustGate({
+              finding: {
+                incidentId: incident.id,
+                findingId: finding.id,
+                vulnClass: finding.vulnClass,
+                originalExploit: original.exploit,
+              },
+              commitSha,
+              diffSha256,
+              oracle,
+              manifest,
+              sandbox: deps.sandbox,
+              appRoot,
+              envFilePath,
+              redactor,
+              repo: gateRepo,
+              clock: deps.clock,
+              redScenarios,
+              evaluateKnown,
+            });
+            await incidents.recordTrustReport(ctx, gateRun.report);
+            verifiedRun =
+              gateRun.verdict === 'verified' ? { diffSha256: gateRun.report.diffSha256, heldOutTried: gateRun.heldOutTried } : null;
+            return {
+              verdict: gateRun.verdict,
+              failedGateIds: [...new Set(gateRun.gates.filter((result) => !result.passed).map((result) => result.id))],
+            };
+          },
+        };
         const engagementFinding: EngagementFinding = {
           incidentId: incident.id,
           findingId: finding.id,
@@ -514,6 +560,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             evaluate,
             workspace,
             recorder: createRecorder(incidents, ctx, incident.id, finding),
+            trustGate,
             clock: deps.clock,
             limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
           });
@@ -531,12 +578,28 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           throw error;
         }
 
-        if (outcome.outcome === 'escalated') {
-          const reason = redactor.redact(outcome.reason).slice(0, 1000);
+        const verified = verifiedRun as { diffSha256: string; heldOutTried: number } | null;
+        if (outcome.outcome === 'candidate_ready' && verified && verified.diffSha256 === outcome.diffSha256) {
+          // Only a `verified` Trust Report moves the finding on; the publisher re-checks it per diff.
+          await incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', {
+            reason: 'Trust Gate G1-G7 verified the candidate',
+            diffSha256: outcome.diffSha256,
+            finalVerification: {
+              findingId: finding.id,
+              diffSha256: outcome.diffSha256,
+              hiddenVariantsTried: verified.heldOutTried,
+              hiddenVariantsWon: 0,
+              testCommandPassed: true,
+              existingTestsUnmodified: true,
+            },
+          });
+        } else {
+          const reason = redactor
+            .redact(outcome.outcome === 'escalated' ? outcome.reason : 'Candidate has no verified Trust Report for its diff')
+            .slice(0, 1000);
           await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason });
           escalations.push(`${finding.findingKey}: ${reason}`);
         }
-        // candidate_ready: the finding stays `engaging` on its committed candidate for the Trust Gate.
       }
 
       if (escalations.length > 0) {

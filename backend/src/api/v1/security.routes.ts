@@ -197,9 +197,20 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/incidents/:id', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    const detail = await incidents.get(toCtx(request), id);
+    const ctx = toCtx(request);
+    const detail = await incidents.get(ctx, id);
+    const trustReports = await incidents.listTrustReports(ctx, id);
     // Raw aggregate (findings/artifacts) plus the four Incident Command blocks (§6.8).
-    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail) });
+    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail, trustReports) });
+  });
+
+  // Trust Gate G1-G7 reports for the incident's findings, newest first (spec §3.6). Org-scoped.
+  app.get('/incidents/:id/trust-report', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const reports = await incidents.listTrustReports(toCtx(request), id);
+    const latestByFinding = new Map<string, (typeof reports)[number]>();
+    for (const report of reports) if (!latestByFinding.has(report.findingId)) latestByFinding.set(report.findingId, report);
+    return responseRedactor.redactObject({ incidentId: id, latest: [...latestByFinding.values()], reports });
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {

@@ -6,6 +6,7 @@ import {
   runtimeEvents,
   securityFindings,
   securityIncidents,
+  trustReports,
   workArtifacts,
   workSessions,
 } from '../../db/schema';
@@ -25,8 +26,10 @@ import type {
   PublishMode,
   ReachablePath,
   RemediationPlan,
+  TrustReport,
   VulnClass,
 } from '../security-engine/contracts/incident';
+import { trustReportSchema } from '../security-engine/contracts/incident';
 import type { SecurityEventType } from '../security-engine/contracts/types';
 
 export interface IncidentDetailMetadata {
@@ -302,6 +305,10 @@ export interface IncidentsRepository {
     },
   ): Promise<WorkArtifactRecord>;
   listWorkArtifactsBySession(orgId: string, sessionId: string): Promise<WorkArtifactRecord[]>;
+  createTrustReport(ctx: RequestContext, report: TrustReport): Promise<TrustReport & { id: string }>;
+  /** Newest first. */
+  listTrustReportsByIncident(orgId: string, incidentId: string): Promise<Array<TrustReport & { id: string }>>;
+  getLatestTrustReportByFinding(orgId: string, findingId: string): Promise<(TrustReport & { id: string }) | null>;
 }
 
 function mapIncidentRow(row: typeof securityIncidents.$inferSelect): IncidentRecord {
@@ -374,6 +381,25 @@ function mapRoundRow(row: typeof engagementRounds.$inferSelect): EngagementRound
     startedAt: row.startedAt,
     completedAt: row.completedAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+function mapTrustReportRow(row: typeof trustReports.$inferSelect): TrustReport & { id: string } {
+  return {
+    id: row.id,
+    ...trustReportSchema.parse({
+      incidentId: row.incidentId,
+      findingId: row.findingId,
+      diffSha256: row.diffSha256,
+      verdict: row.verdict,
+      gates: JSON.parse(row.gatesJson || '[]') as unknown,
+      changeClass: row.changeClass,
+      changeClassReasons: JSON.parse(row.changeClassReasonsJson || '[]') as unknown,
+      autonomyLevel: row.autonomyLevel,
+      autonomyReason: row.autonomyReason,
+      warnings: JSON.parse(row.warningsJson || '[]') as unknown,
+      createdAt: row.createdAt,
+    }),
   };
 }
 
@@ -953,6 +979,48 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       }));
+    },
+
+    async createTrustReport(ctx, rawReport) {
+      const report = trustReportSchema.parse(rawReport);
+      const id = `trr_${randomUUID()}`;
+      await client.db.insert(trustReports).values({
+        id,
+        orgId: ctx.orgId,
+        incidentId: report.incidentId,
+        findingId: report.findingId,
+        diffSha256: report.diffSha256,
+        verdict: report.verdict,
+        gatesJson: JSON.stringify(report.gates),
+        changeClass: report.changeClass,
+        changeClassReasonsJson: JSON.stringify(report.changeClassReasons),
+        autonomyLevel: report.autonomyLevel,
+        autonomyReason: report.autonomyReason,
+        warningsJson: JSON.stringify(report.warnings),
+        createdAt: report.createdAt,
+      });
+      return { id, ...report };
+    },
+
+    async listTrustReportsByIncident(orgId, incidentId) {
+      const rows = await client.db
+        .select()
+        .from(trustReports)
+        .where(and(eq(trustReports.orgId, orgId), eq(trustReports.incidentId, incidentId)))
+        .orderBy(desc(trustReports.createdAt), desc(trustReports.id))
+        .all();
+      return rows.map(mapTrustReportRow);
+    },
+
+    async getLatestTrustReportByFinding(orgId, findingId) {
+      const row = await client.db
+        .select()
+        .from(trustReports)
+        .where(and(eq(trustReports.orgId, orgId), eq(trustReports.findingId, findingId)))
+        .orderBy(desc(trustReports.createdAt), desc(trustReports.id))
+        .limit(1)
+        .get();
+      return row ? mapTrustReportRow(row) : null;
     },
   };
 }

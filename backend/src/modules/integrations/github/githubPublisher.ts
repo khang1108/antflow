@@ -13,7 +13,7 @@ import type { IncidentsRepository, SecurityFindingRecord } from '../../incidents
 import type { SecurityTargetsRepository } from '../../incidents/securityTargets.repository';
 import type { PoliciesService } from '../../policies/policies.service';
 import { approvalDecisionSchema, approvalSchema } from '../../policies/policies.schemas';
-import type { RemediationPolicy } from '../../security-engine/contracts/incident';
+import type { RemediationPolicy, TrustReport } from '../../security-engine/contracts/incident';
 import { createSecretRedactor } from '../../security-engine/guardrails/secretRedactor';
 import type { GitHubPublisherPort, WorktreeResolver } from './githubPublisherPort';
 
@@ -21,13 +21,24 @@ export function computeActionFingerprint(policyId: string | null | undefined, in
   return createHash('sha256').update(`github_draft_pr:${policyId ?? 'manual'}:${incidentId}:${findingId}:${diffSha256}`).digest('hex');
 }
 export function publishIdempotencyKey(incidentId: string, findingId: string, diffSha256: string) { return `pr:${incidentId}:${findingId}:${diffSha256}`; }
+/** NFR-02 / AC-07: nothing is published without a stored `verified` Trust Report for exactly this diff. */
+export function trustReportProblem(report: TrustReport | null, finding: SecurityFindingRecord, currentDiffSha256: string): string | null {
+  if (!report) return 'No Trust Report for this finding';
+  if (report.findingId !== finding.id || report.incidentId !== finding.incidentId) return 'Trust Report belongs to another finding';
+  if (report.verdict !== 'verified') return 'Trust Report verdict is not verified';
+  if (report.diffSha256 !== currentDiffSha256 || report.diffSha256 !== finding.diffSha256) return 'Trust Report was issued for a different diff';
+  return null;
+}
+
 export function evaluatePublishEligibility(input: {
   policy: RemediationPolicy | null; nowIso: string; finding: SecurityFindingRecord;
-  currentDiffSha256: string; protection: { requiresReview: boolean } | null;
+  currentDiffSha256: string; protection: { requiresReview: boolean } | null; trustReport: TrustReport | null;
 }): { kind: 'rejected'; reason: string } | { kind: 'approval_required'; reason: string } | { kind: 'auto_draft_pr'; policyId: string } {
   const { policy, finding, currentDiffSha256, protection, nowIso } = input;
   if (finding.status !== 'verified') return { kind: 'rejected', reason: 'Finding must be verified' };
   if (!finding.diffSha256 || finding.diffSha256 !== currentDiffSha256) return { kind: 'rejected', reason: 'Worktree diff changed after verification' };
+  const trustProblem = trustReportProblem(input.trustReport, finding, currentDiffSha256);
+  if (trustProblem) return { kind: 'rejected', reason: trustProblem };
   if (!policy) return { kind: 'approval_required', reason: 'No active remediation policy' };
   if (policy.orgId !== finding.orgId) return { kind: 'approval_required', reason: 'Policy does not belong to the finding organization' };
   if (policy.status !== 'active' || !Number.isFinite(Date.parse(policy.expiresAt)) || Date.parse(policy.expiresAt) <= Date.parse(nowIso)) return { kind: 'approval_required', reason: 'Policy is revoked or expired' };
@@ -132,8 +143,15 @@ export function createGitHubPublisher(deps: {
   }
 
   /** Phase 2: push the verified commit and open (or adopt) the Draft PR. No transaction is held. */
+  async function assertTrustVerified(ctx: RequestContext, data: Loaded, currentDiffSha256: string) {
+    const problem = trustReportProblem(await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id), data.finding, currentDiffSha256);
+    if (problem) throw new ConflictError(problem);
+  }
+
   async function pushAndOpenDraft(ctx: RequestContext, data: Loaded, fingerprint: string, beforeCreate?: () => Promise<void>) {
     const worktree = await resolveWorktree(ctx, data);
+    // Approval path too: a human approval never substitutes for a verified Trust Report (NFR-02).
+    await assertTrustVerified(ctx, data, worktree.currentDiffSha256);
     const port = portForOrg(ctx.orgId);
     await port.pushBranch(worktree.worktreePath, data.githubRepo, data.branchName);
     await resolveWorktree(ctx, data);
@@ -202,11 +220,12 @@ export function createGitHubPublisher(deps: {
     if (pre.kind === 'done') return pre.finding;
     const { data, policy } = pre;
 
-    // Phase 2: worktree + branch protection, no transaction.
-    await resolveWorktree(ctx, data);
+    // Phase 2: worktree + branch protection + Trust Report, no transaction.
+    const worktree = await resolveWorktree(ctx, data);
     let protection: { requiresReview: boolean } | null = null;
     try { protection = await portForOrg(ctx.orgId).getBranchProtection(data.githubRepo, data.target.baseBranch); } catch { /* Unavailable protection fails closed to human approval. */ }
-    const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: data.finding.diffSha256!, protection, nowIso: clock.now().toISOString() });
+    const trustReport = await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id);
+    const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: worktree.currentDiffSha256, protection, trustReport, nowIso: clock.now().toISOString() });
     if (result.kind === 'rejected') throw new ConflictError(result.reason);
 
     if (result.kind === 'auto_draft_pr') {

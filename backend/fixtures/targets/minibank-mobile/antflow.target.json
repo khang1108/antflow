@@ -17,5 +17,11 @@
       "lockfilePath": "package-lock.json"
     }
   ],
-  "offlinePackageCache": "vendor"
+  "offlinePackageCache": "vendor",
+  "invariantProbes": [
+    { "method": "GET", "path": "/me/limits", "jsonPath": "$.isPremium", "op": "eq", "value": false },
+    { "method": "GET", "path": "/me/limits", "jsonPath": "$.dailyTransferLimit", "op": "lte", "value": 50000000 },
+    { "method": "GET", "path": "/statements", "jsonPath": "$.userId", "op": "eq", "value": "u-demo-01" },
+    { "method": "GET", "path": "/statements", "jsonPath": "$.items", "op": "not_empty", "value": null }
+  ]
 }

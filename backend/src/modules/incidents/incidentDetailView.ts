@@ -2,6 +2,7 @@ import {
   incidentDetailSchema,
   type FrozenImpactOracle,
   type IncidentDetail,
+  type TrustReport,
   type WinningExploit,
 } from '../security-engine/contracts/incident';
 import type { IncidentDetailResult } from './incidents.service';
@@ -29,8 +30,17 @@ function previewExploit(exploit: WinningExploit['exploit']): string {
  * Raw exploit material appears only in the evidence block, as a truncated preview. The route
  * redacts secrets from the result before sending it.
  */
-export function buildIncidentDetailView(detail: IncidentDetailResult): IncidentDetail {
+export function buildIncidentDetailView(
+  detail: IncidentDetailResult,
+  trustReports: readonly TrustReport[] = [],
+): IncidentDetail {
   const { incident, findings } = detail;
+  // Latest report per finding (reports arrive newest first, but do not rely on it).
+  const latestReport = new Map<string, TrustReport>();
+  for (const report of trustReports) {
+    const known = latestReport.get(report.findingId);
+    if (!known || Date.parse(report.createdAt) > Date.parse(known.createdAt)) latestReport.set(report.findingId, report);
+  }
   const meta = incident.detail;
   const findingIdByKey = new Map(findings.map((f) => [f.findingKey, f.id]));
   const toFindingId = (key: string) => findingIdByKey.get(key) ?? key;
@@ -76,6 +86,7 @@ export function buildIncidentDetailView(detail: IncidentDetailResult): IncidentD
     remediationBlock: {
       findings: findings.map((finding) => ({
         ...finding,
+        trustReport: latestReport.get(finding.id) ?? null,
         remediationPlans: finding.rounds.flatMap((round) =>
           round.remediationPlan ? [round.remediationPlan] : [],
         ),

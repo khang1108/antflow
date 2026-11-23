@@ -275,6 +275,48 @@ export const incidentSummarySchema = z.object({
 });
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 
+// Trust Gate (spec v6.0 §3.6); declared before the finding detail that embeds the latest report.
+/** G1 original exploit, G2 public variants, G3 held-out variants, G4 tests, G5 app health, G6 diff scope, G7 integrity. */
+export const trustGateIdSchema = z.enum(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']);
+export type TrustGateId = z.infer<typeof trustGateIdSchema>;
+
+export const trustGateResultSchema = z.object({
+  id: trustGateIdSchema,
+  passed: z.boolean(),
+  detail: z.string().max(500),
+});
+export type TrustGateResult = z.infer<typeof trustGateResultSchema>;
+
+/** Deterministic classification of a verified diff; never taken from Blue's self-reported changeKind. */
+export const changeClassSchema = z.enum(['stateless', 'stateful']);
+export type ChangeClass = z.infer<typeof changeClassSchema>;
+
+export const autonomyLevelSchema = z.union([z.literal(2), z.literal(3)]);
+export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
+
+export const trustVerdictSchema = z.enum(['verified', 'failed']);
+export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
+
+/**
+ * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
+ * runs (only a `verified` diff is classified), so a failed report carries them as null.
+ */
+export const trustReportSchema = z.object({
+  incidentId: z.string().trim().min(1),
+  findingId: z.string().trim().min(1),
+  diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
+  verdict: trustVerdictSchema,
+  gates: z.array(trustGateResultSchema).max(7),
+  changeClass: changeClassSchema.nullable().default(null),
+  changeClassReasons: z.array(z.string()).default([]),
+  autonomyLevel: autonomyLevelSchema.nullable().default(null),
+  autonomyReason: z.string().nullable().default(null),
+  /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
+  warnings: z.array(z.string()).default([]),
+  createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type TrustReport = z.infer<typeof trustReportSchema>;
+
 export const incidentFindingDetailSchema = z.object({
   id: z.string().trim().min(1),
   incidentId: z.string().trim().min(1),
@@ -294,6 +336,8 @@ export const incidentFindingDetailSchema = z.object({
   remediationPlans: z.array(remediationPlanSchema).default([]),
   rounds: z.array(engagementRoundSchema).default([]),
   finalVerification: finalVerificationSchema.nullable(),
+  /** Latest Trust Report for this finding (null until the Trust Gate ran). */
+  trustReport: trustReportSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
   updatedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
@@ -379,47 +423,6 @@ export type Notification = z.infer<typeof notificationSchema>;
 // ---------------------------------------------------------------------------
 // P2: Trust Gate, change classification, cost and Bad Patch Bench (spec v6.0 §3.6, §3.7, §6.5)
 // ---------------------------------------------------------------------------
-
-/** G1 original exploit, G2 public variants, G3 held-out variants, G4 tests, G5 app health, G6 diff scope, G7 integrity. */
-export const trustGateIdSchema = z.enum(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']);
-export type TrustGateId = z.infer<typeof trustGateIdSchema>;
-
-export const trustGateResultSchema = z.object({
-  id: trustGateIdSchema,
-  passed: z.boolean(),
-  detail: z.string().max(500),
-});
-export type TrustGateResult = z.infer<typeof trustGateResultSchema>;
-
-/** Deterministic classification of a verified diff; never taken from Blue's self-reported changeKind. */
-export const changeClassSchema = z.enum(['stateless', 'stateful']);
-export type ChangeClass = z.infer<typeof changeClassSchema>;
-
-export const autonomyLevelSchema = z.union([z.literal(2), z.literal(3)]);
-export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
-
-export const trustVerdictSchema = z.enum(['verified', 'failed']);
-export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
-
-/**
- * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
- * runs (only a `verified` diff is classified), so a failed report carries them as null.
- */
-export const trustReportSchema = z.object({
-  incidentId: z.string().trim().min(1),
-  findingId: z.string().trim().min(1),
-  diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
-  verdict: trustVerdictSchema,
-  gates: z.array(trustGateResultSchema).max(7),
-  changeClass: changeClassSchema.nullable().default(null),
-  changeClassReasons: z.array(z.string()).default([]),
-  autonomyLevel: autonomyLevelSchema.nullable().default(null),
-  autonomyReason: z.string().nullable().default(null),
-  /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
-  warnings: z.array(z.string()).default([]),
-  createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
-});
-export type TrustReport = z.infer<typeof trustReportSchema>;
 
 export const costRecordSchema = z.object({
   incidentId: z.string().trim().min(1),
