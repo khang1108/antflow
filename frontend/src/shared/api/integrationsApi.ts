@@ -46,9 +46,16 @@ export interface UpdateLlmProviderPayload {
   isDefault?: boolean;
 }
 
+export interface BedrockInferenceProfileDto {
+  id: string;
+  label: string;
+}
+
 export interface ListLlmProvidersResponseDto {
   providers: PublicLlmProviderDto[];
   curatedModels: Record<LlmProviderTypeDto, string[]>;
+  /** Region -> inference profile IDs callable there; a new Bedrock provider allows all of them. */
+  bedrockInferenceProfiles: Record<string, BedrockInferenceProfileDto[]>;
 }
 
 /** Secret-blind catalog entry; `models` are exactly the ones an org admin allowed. */
@@ -143,8 +150,11 @@ export function createIntegrationsApi(client: HttpClient) {
     listLlmProviderModels: (id: string) =>
       client.get<ListLlmModelsResponseDto>(API_ENDPOINTS.integrations.llmProviderModels(id)),
 
-    testLlmProvider: (id: string) =>
-      client.post<TestLlmConnectionResponseDto>(API_ENDPOINTS.integrations.llmProviderTest(id)),
+    testLlmProvider: (id: string, modelId?: string) =>
+      client.post<TestLlmConnectionResponseDto>(
+        API_ENDPOINTS.integrations.llmProviderTest(id),
+        modelId ? { modelId } : {},
+      ),
   };
 }
 

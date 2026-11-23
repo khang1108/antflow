@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   integrationsApi,
+  type BedrockInferenceProfileDto,
   type GitHubAuthorizedRepoDto,
   type GitHubIntegrationStatusDto,
   type LlmProviderTypeDto,
@@ -39,18 +40,23 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   // Organization AI Model Providers (Encrypted Vault)
   const [llmProviders, setLlmProviders] = useState<PublicLlmProviderDto[]>([]);
   const [curatedModels, setCuratedModels] = useState<Record<LlmProviderTypeDto, string[]> | null>(null);
+  const [bedrockProfiles, setBedrockProfiles] = useState<Record<string, BedrockInferenceProfileDto[]>>({});
   const [llmError, setLlmError] = useState<string | null>(null);
   const [showLlmForm, setShowLlmForm] = useState(false);
   const [llmDisplayName, setLlmDisplayName] = useState('');
   const [llmProviderType, setLlmProviderType] = useState<LlmProviderTypeDto>('openai_compatible');
   const [llmBaseUrl, setLlmBaseUrl] = useState('');
-  const [llmAwsRegion, setLlmAwsRegion] = useState('us-east-1');
+  const [llmAwsRegion, setLlmAwsRegion] = useState('ap-southeast-1');
   const [llmApiKey, setLlmApiKey] = useState('');
   const [llmDefaultModel, setLlmDefaultModel] = useState('');
   const [llmIsDefault, setLlmIsDefault] = useState(true);
   const [llmSaving, setLlmSaving] = useState(false);
   const [llmTestResults, setLlmTestResults] = useState<Record<string, TestLlmConnectionResponseDto>>({});
   const [editingModelsFor, setEditingModelsFor] = useState<string | null>(null);
+  const [testModelFor, setTestModelFor] = useState<Record<string, string>>({});
+  const [rotatingKeyFor, setRotatingKeyFor] = useState<string | null>(null);
+  const [rotatedKeyValue, setRotatedKeyValue] = useState('');
+  const [rotatingKeySaving, setRotatingKeySaving] = useState(false);
 
   // Organization GitHub App Connection
   const [githubStatus, setGithubStatus] = useState<GitHubIntegrationStatusDto | null>(null);
@@ -68,6 +74,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
         if (!cancelled) {
           setLlmProviders(res.providers);
           setCuratedModels(res.curatedModels);
+          setBedrockProfiles(res.bedrockInferenceProfiles);
         }
       })
       .catch(() => {
@@ -133,6 +140,8 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
     );
   }
 
+  const regionProfiles = bedrockProfiles[llmAwsRegion.trim()] ?? [];
+
   const handleAddLlmProvider = async (event: FormEvent) => {
     event.preventDefault();
     setLlmError(null);
@@ -144,7 +153,9 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
         baseUrl: llmBaseUrl.trim() || undefined,
         awsRegion: llmProviderType === 'bedrock' ? llmAwsRegion.trim() || undefined : undefined,
         apiKey: llmApiKey.trim() || undefined,
-        defaultModel: llmDefaultModel.trim() || undefined,
+        defaultModel:
+          llmDefaultModel.trim() ||
+          (llmProviderType === 'bedrock' ? regionProfiles[0]?.id : undefined),
         isDefault: llmIsDefault,
       });
       setLlmApiKey('');
@@ -155,6 +166,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
       const listRes = await integrationsApi.listLlmProviders();
       setLlmProviders(listRes.providers);
       setCuratedModels(listRes.curatedModels);
+      setBedrockProfiles(listRes.bedrockInferenceProfiles);
       showToast(`Saved encrypted provider "${res.provider.displayName}"`);
     } catch (err) {
       setLlmError(err instanceof Error ? err.message : 'Failed to save AI provider.');
@@ -166,7 +178,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const handleTestLlmProvider = async (id: string) => {
     setLlmError(null);
     try {
-      const result = await integrationsApi.testLlmProvider(id);
+      const result = await integrationsApi.testLlmProvider(id, testModelFor[id]);
       setLlmTestResults((prev) => ({ ...prev, [id]: result }));
     } catch (err) {
       setLlmTestResults((prev) => ({
@@ -177,6 +189,30 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
           message: err instanceof Error ? err.message : 'Connection test failed.',
         },
       }));
+    }
+  };
+
+  const handleRotateLlmKey = async (event: FormEvent, id: string) => {
+    event.preventDefault();
+    const nextKey = rotatedKeyValue.trim();
+    if (!nextKey) return;
+    setLlmError(null);
+    setRotatingKeySaving(true);
+    try {
+      const res = await integrationsApi.updateLlmProvider(id, { apiKey: nextKey });
+      setLlmProviders((prev) => prev.map((entry) => (entry.id === id ? res.provider : entry)));
+      setLlmTestResults((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setRotatedKeyValue('');
+      setRotatingKeyFor(null);
+      showToast(`Updated key for "${res.provider.displayName}"`);
+    } catch (err) {
+      setLlmError(err instanceof Error ? err.message : 'Failed to update the API key.');
+    } finally {
+      setRotatingKeySaving(false);
     }
   };
 
@@ -358,23 +394,51 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                 </label>
               )}
 
-              <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-[#8898b3]">
-                  Default Model ID (optional, becomes the first allowed model)
-                </span>
-                <input
-                  list="admin-curated-models"
-                  value={llmDefaultModel}
-                  onChange={(e) => setLlmDefaultModel(e.target.value)}
-                  placeholder={(curatedModels?.[llmProviderType] ?? [])[0] ?? 'gpt-4o'}
-                  className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
-                />
-                <datalist id="admin-curated-models">
-                  {(curatedModels?.[llmProviderType] ?? []).map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </label>
+              {llmProviderType === 'bedrock' ? (
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-[#8898b3]">
+                    Default Model (every inference profile of the region is allowed)
+                  </span>
+                  {regionProfiles.length > 0 ? (
+                    <select
+                      value={llmDefaultModel}
+                      onChange={(e) => setLlmDefaultModel(e.target.value)}
+                      className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                    >
+                      {regionProfiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {profile.label} — {profile.id}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={llmDefaultModel}
+                      onChange={(e) => setLlmDefaultModel(e.target.value)}
+                      placeholder="No profile list for this region, enter the model ID"
+                      className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                    />
+                  )}
+                </label>
+              ) : (
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-[#8898b3]">
+                    Default Model ID (optional, becomes the first allowed model)
+                  </span>
+                  <input
+                    list="admin-curated-models"
+                    value={llmDefaultModel}
+                    onChange={(e) => setLlmDefaultModel(e.target.value)}
+                    placeholder={(curatedModels?.[llmProviderType] ?? [])[0] ?? 'gpt-4o'}
+                    className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                  />
+                  <datalist id="admin-curated-models">
+                    {(curatedModels?.[llmProviderType] ?? []).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </label>
+              )}
             </div>
 
             <label className="block space-y-1">
@@ -447,6 +511,17 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => {
+                          setRotatedKeyValue('');
+                          setRotatingKeyFor((prev) => (prev === cfg.id ? null : cfg.id));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#2c3f61] bg-[#13223b] px-2.5 py-1 text-[11px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {rotatingKeyFor === cfg.id ? 'Cancel' : 'Update key'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           setEditingModelsFor((prev) => (prev === cfg.id ? null : cfg.id))
                         }
@@ -454,6 +529,21 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                       >
                         {editingModelsFor === cfg.id ? 'Close models' : 'Allowed models'}
                       </button>
+                      {cfg.allowedModels.length > 0 && (
+                        <select
+                          value={testModelFor[cfg.id] ?? cfg.defaultModel ?? cfg.allowedModels[0]}
+                          onChange={(e) =>
+                            setTestModelFor((prev) => ({ ...prev, [cfg.id]: e.target.value }))
+                          }
+                          className="max-w-[220px] rounded-md border border-[#2c3f61] bg-[#13223b] px-2 py-1 font-mono text-[11px] text-[#b4c6e0]"
+                        >
+                          {cfg.allowedModels.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleTestLlmProvider(cfg.id)}
@@ -500,6 +590,31 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     <p className="text-[11px] text-amber-300">
                       No models allowed yet — members cannot pick this provider for their workers.
                     </p>
+                  )}
+                  {rotatingKeyFor === cfg.id && (
+                    <form
+                      onSubmit={(event) => void handleRotateLlmKey(event, cfg.id)}
+                      className="flex gap-2"
+                    >
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        autoFocus
+                        value={rotatedKeyValue}
+                        onChange={(e) => setRotatedKeyValue(e.target.value)}
+                        placeholder="Paste the new API key / bearer token"
+                        className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={rotatingKeySaving}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#8e74f6] px-3 text-[11px] font-semibold text-white hover:bg-[#7c61ea] disabled:opacity-50"
+                      >
+                        <Lock className="h-3 w-3" />
+                        {rotatingKeySaving ? 'Encrypting…' : 'Save key'}
+                      </button>
+                    </form>
                   )}
                   {editingModelsFor === cfg.id && (
                     <LlmAllowedModelsEditor

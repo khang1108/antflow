@@ -25,11 +25,8 @@ export const workerModelSelectionSchema = z.object({
 export type WorkerModelSelectionInput = z.infer<typeof workerModelSelectionSchema>;
 
 export const CURATED_MODELS_BY_PROVIDER: Record<LlmProviderType, readonly string[]> = {
-  bedrock: [
-    'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
-    'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-    'anthropic.claude-3-5-sonnet-20241022-v2:0',
-  ],
+  // Bedrock model IDs depend on the region; see bedrockInferenceProfiles.ts.
+  bedrock: [],
   openai_compatible: [
     'gpt-4o',
     'claude-sonnet-4-5',
@@ -111,6 +108,10 @@ export const updateLlmProviderSchema = z.object({
   allowedModels: allowedModelsSchema.optional(),
   isDefault: z.boolean().optional(),
 });
+
+export const testLlmProviderBodySchema = z
+  .object({ modelId: modelIdSchema.optional() })
+  .default({});
 
 export const llmProviderIdParamsSchema = z.object({
   id: z.string().trim().min(1),

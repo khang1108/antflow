@@ -10,6 +10,7 @@ import {
 } from '../../security-engine/llm/modelRegistry';
 import { encodeRuntimeBindingRef } from '../../security-engine/workforce/workerProfiles';
 import { ValidationError } from '../../../core/errors';
+import { bedrockProfilesForRegion } from './bedrockInferenceProfiles';
 
 async function signUpUser(
   app: ReturnType<typeof buildApp>['app'],
@@ -458,6 +459,108 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
     const secrets = await llm.collectOrgSecrets(orgAId);
     expect(secrets).toEqual(expect.arrayContaining(['sk-alpha-worker-1234', 'bedrock-default-secret']));
 
+    await app.close();
+  });
+
+  it('seeds a Bedrock provider with its region inference profiles and keeps the default inside them', async () => {
+    const { app, container } = buildApp({ dbPath: ':memory:' });
+    const llm = container.services.llmProvider;
+    const admin = await signUpUser(app, {
+      orgName: 'Org Bedrock',
+      displayName: 'Bedrock Admin',
+      email: 'bedrock@example.com',
+      password: 'Password123!',
+    });
+    const ctx = {
+      orgId: admin.session.organization.id,
+      actorId: admin.session.principal.id,
+      correlationId: 'c-bedrock',
+    };
+    const regionIds = bedrockProfilesForRegion('ap-southeast-1').map((profile) => profile.id);
+    expect(regionIds.length).toBeGreaterThan(0);
+
+    const created = await llm.createConfig(ctx, {
+      displayName: 'Bedrock Singapore',
+      provider: 'bedrock',
+      awsRegion: 'ap-southeast-1',
+      apiKey: 'bedrock-short-term-key',
+      defaultModel: 'global.anthropic.claude-fable-5-1',
+      allowedModels: [],
+      isDefault: true,
+    });
+    expect(created.provider.allowedModels).toEqual(regionIds);
+    expect(created.provider.defaultModel).toBe('global.anthropic.claude-fable-5-1');
+
+    const listed = await llm.listModels(ctx, created.provider.id);
+    expect(listed.models).toEqual(regionIds);
+
+    // A model the region cannot call is rejected rather than silently allowed.
+    await expect(
+      llm.createConfig(ctx, {
+        displayName: 'Bad default',
+        provider: 'bedrock',
+        awsRegion: 'ap-southeast-1',
+        defaultModel: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+        allowedModels: [],
+        isDefault: false,
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // Rotating the short-term key keeps the model catalog untouched.
+    const rotated = await llm.updateConfig(ctx, created.provider.id, { apiKey: 'bedrock-next-key' });
+    expect(rotated.provider.allowedModels).toEqual(regionIds);
+    expect(rotated.provider.apiKeyHint).toBe(maskSecretHint('bedrock-next-key'));
+
+    await app.close();
+  });
+
+  it('tests a Bedrock provider with a real model request and surfaces provider errors', async () => {
+    let calls = 0;
+    let failWith: string | null = null;
+    const probes: string[] = [];
+    const { app, container } = buildApp({ dbPath: ':memory:' });
+    const admin = await signUpUser(app, {
+      orgName: 'Org Probe',
+      displayName: 'Probe Admin',
+      email: 'probe@example.com',
+      password: 'Password123!',
+    });
+    const ctx = {
+      orgId: admin.session.organization.id,
+      actorId: admin.session.principal.id,
+      correlationId: 'c-probe',
+    };
+    const created = await container.services.llmProvider.createConfig(ctx, {
+      displayName: 'Probe Bedrock',
+      provider: 'bedrock',
+      awsRegion: 'ap-southeast-1',
+      apiKey: 'expired-key',
+      defaultModel: 'global.anthropic.claude-fable-5-1',
+      allowedModels: [],
+      isDefault: true,
+    });
+    const { createLlmProviderService } = await import('./llmProvider.service');
+    const svc = createLlmProviderService({
+      dbClient: container.dbClient,
+      repo: container.repositories.llmProviders,
+      auditRepo: container.repositories.audits,
+      vaultCrypto: container.security.vaultCrypto,
+      tokenGenerator: container.security.tokenGenerator,
+      clock: container.security.clock,
+      probeModel: async (model) => {
+        calls += 1;
+        probes.push(model.modelId);
+        if (failWith) throw new Error(failWith);
+      },
+    });
+    const ok = await svc.testConnection(ctx, created.provider.id);
+    expect(ok.ok).toBe(true);
+    expect(probes).toEqual(['global.anthropic.claude-fable-5-1']);
+
+    failWith = 'The security token included in the request is expired';
+    const bad = await svc.testConnection(ctx, created.provider.id);
+    expect(bad).toMatchObject({ ok: false, message: failWith });
+    expect(calls).toBe(2);
     await app.close();
   });
 
