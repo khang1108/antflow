@@ -22,6 +22,7 @@ import { notificationSchema } from '../../modules/security-engine/contracts/inci
 import type { PoliciesService } from '../../modules/policies/policies.service';
 import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
 import type { BadPatchBenchService } from '../../modules/security-engine/bench/badPatchBench.service';
+import type { CostRecorder } from '../../modules/security-engine/llm/costRecorder';
 import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
@@ -30,6 +31,7 @@ export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
   bench: BadPatchBenchService;
+  costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
@@ -228,6 +230,23 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const latestByFinding = new Map<string, (typeof reports)[number]>();
     for (const report of reports) if (!latestByFinding.has(report.findingId)) latestByFinding.set(report.findingId, report);
     return responseRedactor.redactObject({ incidentId: id, latest: [...latestByFinding.values()], reports });
+  });
+
+  // Aggregated LLM & sandbox cost telemetry for one incident (T9). Org-scoped.
+  app.get('/incidents/:id/cost', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const ctx = toCtx(request);
+    if (!options.costRecorder) {
+      await incidents.get(ctx, id);
+      return {
+        incidentId: id,
+        totals: { inputTokens: 0, outputTokens: 0, estimatedUsd: 0, sandboxRuns: 0, sandboxMs: 0 },
+        byRole: [],
+        records: [],
+        unpricedModelIds: [],
+      };
+    }
+    return responseRedactor.redactObject(await options.costRecorder.getIncidentCost(ctx, id));
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {

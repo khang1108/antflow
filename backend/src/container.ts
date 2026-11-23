@@ -41,6 +41,7 @@ import {
   type IntelService,
 } from './modules/security-engine/intel/intel.service';
 import type { WorkerModelResolver } from './modules/security-engine/llm/modelRegistry';
+import { createCostRecorder, type CostRecorder } from './modules/security-engine/llm/costRecorder';
 import {
   createIncidentPipeline,
   createPublishStep,
@@ -161,6 +162,7 @@ export interface AppContainer {
     policies: PoliciesService;
     githubPublisher: GitHubPublisher;
     bench: BadPatchBenchService;
+    costRecorder: CostRecorder;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
@@ -287,6 +289,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock,
     outboxWriter: options.outboxWriter ?? notifications,
   });
+  const costRecorder = createCostRecorder({ dbClient, incidents: incidentService, clock });
 
   const fixturesRoot =
     options.fixturesRoot ??
@@ -332,6 +335,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         fixturesRoot,
         worktreesRoot,
         resolveWorkerModel,
+        costRecorder,
       }),
       createReachabilityStep({ fixturesRoot }),
       ...(options.sandbox
@@ -347,6 +351,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               worktreesRoot,
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
+              costRecorder,
             }),
             // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
             createEngagementStep({
@@ -360,6 +365,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               worktreesRoot,
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
+              costRecorder,
               // P2: no AutonomyPolicy yet, so every patch ends at level 3 (P3 plugs in the real reader).
               autonomyPolicies: createNullAutonomyPolicyReader(),
             }),
@@ -433,6 +439,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       policies,
       githubPublisher,
       bench: benchService,
+      costRecorder,
     },
     guards,
     fixturesRoot,

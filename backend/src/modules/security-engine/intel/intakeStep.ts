@@ -8,6 +8,7 @@ import type { WorkerService } from '../../workers/workers.service';
 import { advisoryDigestSchema } from '../contracts/incident';
 import { enforceWorkerGate } from '../guardrails/iamGate';
 import { resolveContainedPath } from '../guardrails/pathContainment';
+import { bestEffortCostTelemetry, type CostTelemetry } from '../llm/costRecorder';
 import type { WorkerModelResolver } from '../llm/modelRegistry';
 import { ensureCoreWorker } from '../workforce/coreWorkers';
 import { parseOsvAdvisory } from './osv';
@@ -29,6 +30,8 @@ export interface IntakeStepDeps {
   worktreesRoot: string;
   /** The analyst's model + effort from the admin-curated catalog. */
   resolveWorkerModel: WorkerModelResolver;
+  /** Optional LLM & sandbox telemetry recorder (T9). */
+  costRecorder?: CostTelemetry;
 }
 
 /**
@@ -85,7 +88,40 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
           },
         );
         const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
-        fields = await runThreatIntel(resolved.model, core, { callSettings: resolved.callSettings });
+        let usage: { inputTokens: number; outputTokens: number } | undefined;
+        const telemetry = bestEffortCostTelemetry(deps.costRecorder);
+        await telemetry?.emitThinking(ctx, {
+          incidentId: incident.id,
+          phase: 'started',
+          role: 'threat-intel-analyst',
+          workerId: analyst.id,
+          modelId: resolved.modelId,
+        });
+        try {
+          fields = await runThreatIntel(resolved.model, core, {
+            callSettings: resolved.callSettings,
+            onUsage: async (u) => {
+              usage = u;
+              await telemetry?.recordLlmUsage(ctx, {
+                incidentId: incident.id,
+                role: 'threat-intel-analyst',
+                modelId: resolved.modelId,
+                inputTokens: u.inputTokens,
+                outputTokens: u.outputTokens,
+              });
+            },
+          });
+        } finally {
+          await telemetry?.emitThinking(ctx, {
+            incidentId: incident.id,
+            phase: 'finished',
+            role: 'threat-intel-analyst',
+            workerId: analyst.id,
+            modelId: resolved.modelId,
+            inputTokens: usage?.inputTokens,
+            outputTokens: usage?.outputTokens,
+          });
+        }
       } catch (error) {
         // A suspended analyst or a missing/denied grant both mean "no LLM", never "skip triage".
         intelMode =

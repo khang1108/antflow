@@ -27,6 +27,8 @@ import {
   type RedAgent,
   type RedContext,
 } from './engagementLoop';
+import { buildContextPack } from '../remediation/contextPack';
+import type { SecurityCodeGraph } from '../code-graph';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -363,6 +365,83 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
       patchedFilesList: ['src/routes/preferences.ts'],
     });
     expect(Object.keys(red).sort()).toEqual(['advisory', 'exposure', 'patchedFilesList', 'publicVariants']);
+  });
+
+  it('buildContextPack keeps Blue and Red packs bounded, role-scoped, and free of held-out content', () => {
+    const sampleGraph: SecurityCodeGraph = {
+      artifact: {
+        targetId: 't-1',
+        auditScope: 'full_service',
+        stats: { files: 1, symbols: 2, entrypoints: 1, sinks: 1, attackPaths: 1, sharedStateContentions: 0 },
+        godNodes: [{ id: 'n1', label: 'merge', edges: 3 }],
+        attackPaths: [
+          {
+            entrypoint: 'POST /prefs',
+            guards: [],
+            sink: 'merge',
+            sinkCategory: 'SINK_VULN_DEP_CALL',
+            sharedStateWith: [],
+            filesInPath: ['src/routes/preferences.ts'],
+          },
+        ],
+        sharedStateContention: [],
+        surprisingConnections: [],
+        diffBlastRadiusFiles: [],
+      },
+      nodes: [],
+      edges: [],
+      externalCalls: [],
+    };
+    const bluePack = buildContextPack({
+      role: 'blue',
+      digest: DIGEST,
+      exposure: EXPOSURE,
+      graph: sampleGraph,
+      // Persisted round records carry Red-authored / round-0 exploit ids; Blue must never see them.
+      rounds: [
+        { round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: [RED_LLM_VARIANT.id, ORIGINAL.id] },
+      ],
+      winningExploits: [RED_LLM_VARIANT],
+      previousPlan: {
+        findingId: 'f-1',
+        round: 1,
+        strategy: 'code_mitigation',
+        filesToChange: ['src/routes/preferences.ts'],
+        risks: [],
+      },
+      failedTrustGates: ['G3'],
+    });
+    if (bluePack.role !== 'blue') throw new Error('Expected blue context pack');
+    expect(bluePack.graphHighlights?.relevantAttackPaths).toHaveLength(1);
+    expect(bluePack.roundsSummary).toEqual([
+      { roundNumber: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantCount: 2 },
+    ]);
+    const blueJson = JSON.stringify(bluePack);
+    expect(blueJson).not.toContain(RED_LLM_VARIANT.id);
+    expect(blueJson).not.toContain(ORIGINAL.id);
+    expect(bluePack.trustGateFeedback).toEqual([{ gateId: 'G3', reason: TRUST_GATE_FEEDBACK.G3 }]);
+
+    const redPack = buildContextPack({
+      role: 'red',
+      digest: DIGEST,
+      exposure: EXPOSURE,
+      graph: sampleGraph,
+      rounds: [{ round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: ['winner-1'] }],
+      publicVariants: [ORIGINAL],
+      patchedFilesList: ['src/routes/preferences.ts'],
+    });
+    expect(redPack.role).toBe('red');
+    expect('previousPlan' in redPack).toBe(false);
+    expect('trustGateFeedback' in redPack).toBe(false);
+    expect('winningExploits' in redPack).toBe(false);
+
+    const heldOut = loadHeldOutVariants('prototype_pollution');
+    const serialized = JSON.stringify([bluePack, redPack]);
+    expect(serialized).not.toContain('RED_REASONING_MARKER');
+    for (const v of heldOut) {
+      expect(serialized).not.toContain(v.id);
+      expect(serialized).not.toContain(v.description);
+    }
   });
 
   it('only workforce/trustGate.ts may import variants/heldOut (static import scan)', () => {

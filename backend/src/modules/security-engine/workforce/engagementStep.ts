@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { generateText, hasToolCall, stepCountIs, tool } from 'ai';
@@ -15,18 +15,24 @@ import type { IncidentService } from '../../incidents/incidents.service';
 import type { SecurityTargetsRepository } from '../../incidents/securityTargets.repository';
 import { computeCommittedDiffSha256 } from '../../integrations/github/findingWorktreeResolver';
 import type { WorkerService } from '../../workers/workers.service';
-import { buildSecurityCodeGraph } from '../code-graph';
+import { buildSecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
 import {
   changeClassSchema,
   remediationPlanSchema,
+  trustGateIdSchema,
   variantScenarioSchema,
+  type AdvisoryDigest,
+  type ExposureReport,
   type VariantScenario,
 } from '../contracts/incident';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../guardrails/dataBoundary';
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../guardrails/secretRedactor';
+import { bestEffortCostTelemetry, wrapSandboxWithCostRecorder, type BestEffortCostTelemetry, type CostTelemetry } from '../llm/costRecorder';
 import type { WorkerModelResolver } from '../llm/modelRegistry';
 import type { AutonomyPolicyReader } from '../remediation/changeClassifier';
+import { buildContextPack, type ContextPack, type ContextPackRoundInput } from '../remediation/contextPack';
+import { attemptDependencyUpgrade, syncPackageToLockfile } from '../remediation/dependencyUpgrade';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../targets/targetRegistry';
 import { createSecurityTools, isTestFilePath } from '../tools/tools';
@@ -68,6 +74,8 @@ export interface EngagementStepDeps {
   findingTimeoutMs?: number;
   /** Autonomy policy (level 2) lookup for the ChangeClassifier step; P2 always returns null. */
   autonomyPolicies: AutonomyPolicyReader;
+  /** Optional LLM & sandbox telemetry recorder (T9); best-effort, never fails the step. */
+  costRecorder?: CostTelemetry;
 }
 
 // ---------------------------------------------------------------------------
@@ -102,6 +110,8 @@ async function createGitCandidateWorkspace(input: {
   appRoot: string;
   baseBranch: string;
   findingKey: string;
+  /** Runs after every discard/reset (restores gitignored state such as node_modules). */
+  afterReset?: () => void;
 }): Promise<CandidateWorkspace> {
   const { worktreePath, appRoot, baseBranch } = input;
   if (!/^[A-Za-z0-9._/-]{1,200}$/.test(baseBranch) || baseBranch.startsWith('-')) {
@@ -113,6 +123,7 @@ async function createGitCandidateWorkspace(input: {
   const discard = async (): Promise<void> => {
     await git(appRoot, ['checkout', '--', '.']);
     await git(appRoot, ['clean', '-fd', '--', '.']);
+    input.afterReset?.();
   };
 
   return {
@@ -210,29 +221,40 @@ interface AgentRuntime {
   sessionId: string;
   targetId: string;
   appRoot: string;
+  findingId: string;
   findingKey: string;
+  digest: AdvisoryDigest;
+  exposure: ExposureReport;
+  codeGraph: SecurityCodeGraph;
+  getRounds: () => readonly ContextPackRoundInput[];
+  /** Sandbox for the agent's own tool runs, cost-recorded under the agent's role. */
+  sandboxFor: (role: 'patch-engineer' | 'red-team-verifier') => SandboxExecutor;
+  costRecorder?: BestEffortCostTelemetry;
   envFilePath?: string;
   redactor: SecretRedactor;
 }
 
-async function buildAgentTools(deps: EngagementStepDeps, runtime: AgentRuntime, workerId: string) {
+async function buildAgentTools(
+  deps: EngagementStepDeps,
+  runtime: AgentRuntime,
+  workerId: string,
+  role: 'patch-engineer' | 'red-team-verifier',
+  contextPack?: ContextPack,
+) {
   return createSecurityTools({
     orgId: runtime.ctx.orgId,
     workerId,
     sessionId: runtime.sessionId,
     workspaceRoot: runtime.appRoot,
-    codeGraph: buildSecurityCodeGraph({
-      workspaceRoot: runtime.appRoot,
-      targetId: runtime.targetId,
-      auditScope: 'full_service',
-    }),
+    codeGraph: runtime.codeGraph,
     capabilityGrantRepository: deps.capabilityGrantRepository,
     auditRepository: deps.auditRepository,
     clock: deps.clock,
-    sandboxExecutor: deps.sandbox,
+    sandboxExecutor: runtime.sandboxFor(role),
     secretRedactor: runtime.redactor,
     sandboxEnvFilePath: runtime.envFilePath,
     findingWorktrees: new Map([[runtime.findingKey, runtime.appRoot]]),
+    contextPack,
   });
 }
 
@@ -260,8 +282,16 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
   return {
     async patch({ findingKey, round, context, timeoutMs }) {
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'patch-engineer', accountableHumanId);
+      const blueContextPack = buildContextPack({
+        role: 'blue',
+        digest: runtime.digest,
+        exposure: runtime.exposure,
+        graph: runtime.codeGraph,
+        rounds: runtime.getRounds(),
+        blueContext: context,
+      });
       const tools = {
-        ...(await buildAgentTools(deps, runtime, worker.id)),
+        ...(await buildAgentTools(deps, runtime, worker.id, 'patch-engineer', blueContextPack)),
         submit_remediation_plan: tool({
           description:
             'After apply_worktree_patch succeeded, submit your RemediationPlan and your own changeKind guess (stateless/stateful). Call exactly once.',
@@ -280,17 +310,33 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
           'according to the frozen impact check. Fix the root cause so that none of them (nor variants of them) works; ' +
           'do not just blocklist these literal payloads.' +
           (context.trustGateFeedback
-            ? ' Your previous candidate held against Red but was REJECTED by independent verification gates ' +
-              '(see trustGateFeedback); fix the root cause more generally, keep the app healthy and the diff in scope.'
+            ? context.trustGateFeedbackFor === 'dependency_upgrade'
+              ? ' The harness first tried a deterministic dependency upgrade; it was REJECTED by independent ' +
+                'verification gates (see trustGateFeedback) and has been reverted. You have not submitted a candidate ' +
+                'yet: write your own fix, keep the app healthy and the diff in scope.'
+              : ' Your previous candidate held against Red but was REJECTED by independent verification gates ' +
+                '(see trustGateFeedback); fix the root cause more generally, keep the app healthy and the diff in scope.'
             : ''),
         encodeUntrustedData('blue_context', context),
-        `Use read_file_slice / search_code to read the code, then call apply_worktree_patch with findingId "${findingKey}" ` +
+        `Use get_context_pack, read_file_slice, or search_code to inspect context and code, then call apply_worktree_patch with findingId "${findingKey}" ` +
           `and a minimal unified diff (paths relative to the app root; at most ${context.constraints.maxFilesChanged} files and ` +
           `${context.constraints.maxLinesChanged} changed lines). Add a NEW regression test file; never edit an existing test. ` +
           'Then call submit_remediation_plan once. If you cannot patch safely, call report_unpatchable.',
       ].join('\n\n');
 
       let steps: readonly StepLike[];
+      let inputTokens = 0;
+      let outputTokens = 0;
+      await runtime.costRecorder?.emitThinking(runtime.ctx, {
+        incidentId: runtime.incidentId,
+        phase: 'started',
+        role: 'patch-engineer',
+        workerId: worker.id,
+        modelId: resolved.modelId,
+        round,
+        findingId: runtime.findingId,
+        findingKey,
+      });
       try {
         const result = await generateText({
           ...resolved.callSettings,
@@ -301,10 +347,32 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
           stopWhen: [stepCountIs(MAX_STEPS), hasToolCall('submit_remediation_plan'), hasToolCall('report_unpatchable')],
           timeout: { totalMs: timeoutMs },
         });
+        inputTokens = result.totalUsage?.inputTokens ?? 0;
+        outputTokens = result.totalUsage?.outputTokens ?? 0;
+        await runtime.costRecorder?.recordLlmUsage(runtime.ctx, {
+          incidentId: runtime.incidentId,
+          role: 'patch-engineer',
+          modelId: resolved.modelId,
+          inputTokens,
+          outputTokens,
+        });
         steps = result.steps as readonly StepLike[];
       } catch (error) {
         if (isBudgetError(error)) return { kind: 'no_patch', reason: 'Blue ran out of time' };
         throw error;
+      } finally {
+        await runtime.costRecorder?.emitThinking(runtime.ctx, {
+          incidentId: runtime.incidentId,
+          phase: 'finished',
+          role: 'patch-engineer',
+          workerId: worker.id,
+          modelId: resolved.modelId,
+          round,
+          findingId: runtime.findingId,
+          findingKey,
+          inputTokens,
+          outputTokens,
+        });
       }
 
       const unpatchable = successfulCalls(steps, 'report_unpatchable')
@@ -338,18 +406,38 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
   return {
     async variants({ findingKey, round, context, timeoutMs }) {
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'red-team-verifier', accountableHumanId);
-      const tools = await buildAgentTools(deps, runtime, worker.id);
+      const redContextPack = buildContextPack({
+        role: 'red',
+        digest: runtime.digest,
+        exposure: runtime.exposure,
+        graph: runtime.codeGraph,
+        rounds: runtime.getRounds(),
+        redContext: context,
+      });
+      const tools = await buildAgentTools(deps, runtime, worker.id, 'red-team-verifier', redContextPack);
       const prompt = [
         UNTRUSTED_DATA_INSTRUCTION,
         `Engagement round ${round} for finding "${findingKey}". Blue has patched the files listed in patchedFilesList. ` +
           'The public variants below are replayed automatically, as are deterministic mutations of earlier exploits; ' +
           'propose NEW delivery variants that might bypass the patch.',
         encodeUntrustedData('red_context', context),
-        `Read the patched code with read_file_slice, then call submit_variants ONCE with findingId "${findingKey}", ` +
+        `Inspect context with get_context_pack and read the patched code with read_file_slice, then call submit_variants ONCE with findingId "${findingKey}", ` +
           `round ${round}, up to 8 variants and NO impactCheck (it is frozen).`,
       ].join('\n\n');
 
       let steps: readonly StepLike[];
+      let inputTokens = 0;
+      let outputTokens = 0;
+      await runtime.costRecorder?.emitThinking(runtime.ctx, {
+        incidentId: runtime.incidentId,
+        phase: 'started',
+        role: 'red-team-verifier',
+        workerId: worker.id,
+        modelId: resolved.modelId,
+        round,
+        findingId: runtime.findingId,
+        findingKey,
+      });
       try {
         const result = await generateText({
           ...resolved.callSettings,
@@ -360,11 +448,33 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
           stopWhen: [stepCountIs(MAX_STEPS), hasToolCall('submit_variants')],
           timeout: { totalMs: timeoutMs },
         });
+        inputTokens = result.totalUsage?.inputTokens ?? 0;
+        outputTokens = result.totalUsage?.outputTokens ?? 0;
+        await runtime.costRecorder?.recordLlmUsage(runtime.ctx, {
+          incidentId: runtime.incidentId,
+          role: 'red-team-verifier',
+          modelId: resolved.modelId,
+          inputTokens,
+          outputTokens,
+        });
         steps = result.steps as readonly StepLike[];
       } catch (error) {
         // Red's LLM tier is optional: the deterministic tier still runs.
         if (isBudgetError(error)) return [];
         throw error;
+      } finally {
+        await runtime.costRecorder?.emitThinking(runtime.ctx, {
+          incidentId: runtime.incidentId,
+          phase: 'finished',
+          role: 'red-team-verifier',
+          workerId: worker.id,
+          modelId: resolved.modelId,
+          round,
+          findingId: runtime.findingId,
+          findingKey,
+          inputTokens,
+          outputTokens,
+        });
       }
 
       const variants: VariantScenario[] = [];
@@ -420,6 +530,62 @@ function createRecorder(
   };
 }
 
+function resolveCurrentPackageVersion(
+  appRoot: string,
+  packageName: string,
+  exposure: ExposureReport,
+): string | null {
+  if (!exposure.package || exposure.package === packageName) {
+    return exposure.resolvedVersion;
+  }
+  try {
+    const lockPath = resolveContainedPath(appRoot, 'package-lock.json', { mustExist: true, allowRoot: false });
+    const lock = JSON.parse(readFileSync(lockPath, 'utf-8')) as {
+      packages?: Record<string, { version?: unknown }>;
+      dependencies?: Record<string, { version?: unknown }>;
+    };
+    const pkgEntry = lock.packages?.[`node_modules/${packageName}`];
+    if (pkgEntry && typeof pkgEntry.version === 'string') return pkgEntry.version;
+    const depEntry = lock.dependencies?.[packageName];
+    if (depEntry && typeof depEntry.version === 'string') return depEntry.version;
+  } catch {
+    // Fall back to returning null below when lockfile isn't readable.
+  }
+  return null;
+}
+
+function createTrackedRecorder(
+  incidents: IncidentService,
+  ctx: RequestContext,
+  incidentId: string,
+  finding: SecurityFindingRecord,
+  initialRounds: readonly ContextPackRoundInput[],
+): { recorder: EngagementRecorder; getRounds: () => readonly ContextPackRoundInput[] } {
+  const base = createRecorder(incidents, ctx, incidentId, finding);
+  const tracked: ContextPackRoundInput[] = [...initialRounds];
+  return {
+    recorder: {
+      emit: base.emit,
+      recordWinningExploit: base.recordWinningExploit,
+      async recordRound(entry) {
+        await base.recordRound(entry);
+        const existingIdx = tracked.findIndex((r) => (r.roundNumber ?? r.round) === entry.roundNumber);
+        const nextEntry: ContextPackRoundInput = {
+          roundNumber: entry.roundNumber,
+          status: entry.status,
+          phase1Passed: entry.phase1Passed ?? (existingIdx >= 0 ? tracked[existingIdx]!.phase1Passed : null),
+          variantsTried: entry.variantsTried ?? (existingIdx >= 0 ? tracked[existingIdx]!.variantsTried : 0),
+          winningVariantIds:
+            entry.winningVariantIds ?? (existingIdx >= 0 ? tracked[existingIdx]!.winningVariantIds : []),
+        };
+        if (existingIdx >= 0) tracked[existingIdx] = nextEntry;
+        else tracked.push(nextEntry);
+      },
+    },
+    getRounds: () => tracked,
+  };
+}
+
 /**
  * Pipeline step "engagement" (B9 + Trust Gate), between exploit and publish: runs the Red <-> Blue
  * loop for every confirmed finding. A held round is graded by the Trust Gate G1-G7 (report stored,
@@ -452,6 +618,15 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         healthUrl: manifest.runtime.healthUrl,
         envFilePath,
       };
+      const telemetry = bestEffortCostTelemetry(deps.costRecorder);
+      // Sandbox cost per role (I5): each agent / gate gets its own recorded executor.
+      const sandboxFor = (role: string): SandboxExecutor =>
+        wrapSandboxWithCostRecorder(deps.sandbox, telemetry, ctx, incident.id, role);
+      const arbiterSandbox = sandboxFor('arbiter');
+      const trustGateSandbox = sandboxFor('trust-gate');
+      const lockfileRelPath =
+        manifest.dependencyManifests.find((m) => m.ecosystem === 'npm')?.lockfilePath ?? 'package-lock.json';
+      const baseModulesDir = path.join(targetRoot, 'node_modules');
 
       const escalations: string[] = [];
       for (const finding of pending) {
@@ -464,11 +639,24 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
 
         const worktreePath = resolveFindingWorktree(deps.worktreesRoot, finding.branchName);
         const appRoot = subPath ? path.join(worktreePath, subPath) : worktreePath;
+        // node_modules is gitignored: after any reset, and before any grading, the advisory package
+        // installed in the worktree must be exactly what the committed lockfile pins (fail closed).
+        const syncAdvisoryPackage = (): void => {
+          if (digest.ecosystem !== 'npm') return;
+          syncPackageToLockfile({
+            appRoot,
+            packageName: digest.package,
+            lockfileRelPath,
+            baseModulesDir,
+            offlinePackageCache: manifest.offlinePackageCache,
+          });
+        };
         const workspace = await createGitCandidateWorkspace({
           worktreePath,
           appRoot,
           baseBranch: manifest.baseBranch,
           findingKey: finding.findingKey,
+          afterReset: syncAdvisoryPackage,
         });
 
         await incidents.transitionFinding(ctx, incident.id, finding.id, 'engaging', {
@@ -476,24 +664,44 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         });
         await incidents.emitEvent(ctx, incident.id, 'NODE_STARTED', { step: 'engagement', findingId: finding.id });
 
+        const codeGraph = buildSecurityCodeGraph({
+          workspaceRoot: appRoot,
+          targetId: incident.targetId,
+          auditScope: 'full_service',
+        });
+        const trackedRecorder = createTrackedRecorder(
+          incidents,
+          ctx,
+          incident.id,
+          finding,
+          finding.rounds,
+        );
         const agentRuntime: AgentRuntime = {
           ctx,
           incidentId: incident.id,
           sessionId: incident.sessionId,
           targetId: incident.targetId,
           appRoot,
+          findingId: finding.id,
           findingKey: finding.findingKey,
+          digest,
+          exposure,
+          codeGraph,
+          getRounds: trackedRecorder.getRounds,
+          sandboxFor,
+          costRecorder: telemetry,
           envFilePath,
           redactor,
         };
         const evaluate: ScenarioEvaluator = async (scenario) => {
           try {
+            syncAdvisoryPackage();
             const result = await evaluateWithFrozenOracle({
               oracle,
               spec: JSON.parse(oracle.script) as unknown,
               requests: scenario.requests,
               runtime,
-              sandbox: deps.sandbox,
+              sandbox: arbiterSandbox,
               worktreePath: appRoot,
               redactor,
             });
@@ -515,6 +723,16 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         let verifiedRun: { diffSha256: string; heldOutTried: number } | null = null;
         const trustGate: CandidateVerifier = {
           async verify({ commitSha, diffSha256, redScenarios, evaluateKnown, declaredChangeKind }) {
+            try {
+              syncAdvisoryPackage();
+            } catch (error) {
+              // Fail closed: never grade a candidate whose installed dependency differs from its lockfile.
+              if (error instanceof ValidationError) {
+                verifiedRun = null;
+                return { verdict: 'rejected', failedGateIds: [...trustGateIdSchema.options] };
+              }
+              throw error;
+            }
             const policy = await deps.autonomyPolicies.findActiveForTarget(
               ctx.orgId,
               incident.targetId,
@@ -531,7 +749,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               diffSha256,
               oracle,
               manifest,
-              sandbox: deps.sandbox,
+              sandbox: trustGateSandbox,
               appRoot,
               envFilePath,
               redactor,
@@ -566,6 +784,20 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           oracle,
           originalExploit: original.exploit,
         };
+        const currentDepVersion = resolveCurrentPackageVersion(appRoot, digest.package, exposure);
+        const attemptUpgrade =
+          digest.ecosystem === 'npm' && manifest.offlinePackageCache && currentDepVersion
+            ? () =>
+                attemptDependencyUpgrade({
+                  appRoot,
+                  advisory: digest,
+                  manifest,
+                  currentVersion: currentDepVersion,
+                  workspace,
+                  baseModulesDir,
+                  redactor,
+                })
+            : undefined;
 
         let outcome: Awaited<ReturnType<typeof runEngagement>>;
         try {
@@ -574,9 +806,10 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             red: createRedAgent(deps, agentRuntime, incident.accountableHumanId),
             evaluate,
             workspace,
-            recorder: createRecorder(incidents, ctx, incident.id, finding),
+            recorder: trackedRecorder.recorder,
             trustGate,
             clock: deps.clock,
+            attemptUpgrade,
             limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
           });
         } catch (error) {

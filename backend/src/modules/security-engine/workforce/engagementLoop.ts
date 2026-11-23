@@ -15,6 +15,7 @@ import type {
 } from '../contracts/incident';
 import { trustGateIdSchema } from '../contracts/incident';
 import type { SecurityEventType } from '../contracts/types';
+import type { DependencyUpgradeAttemptResult } from '../remediation/dependencyUpgrade';
 import { loadPublicVariants, mutateExploit } from '../variants/index';
 import { hashScenarioRequests } from '../variants/mutators/prototypePollution';
 
@@ -97,8 +98,13 @@ export interface BlueContext {
   exposure: ExposureView;
   winningExploits: BlueWinningExploit[];
   previousPlan: RemediationPlan | null;
-  /** Present only after the Trust Gate rejected Blue's previous held candidate. */
+  /** Present only after the Trust Gate rejected the previous candidate. */
   trustGateFeedback?: TrustGateFeedback[];
+  /**
+   * Whose candidate `trustGateFeedback` is about: Blue's own previous patch, or the harness's
+   * deterministic dependency upgrade (Blue never submitted a candidate before then).
+   */
+  trustGateFeedbackFor?: 'previous_patch' | 'dependency_upgrade';
   constraints: {
     maxFilesChanged: number;
     maxLinesChanged: number;
@@ -153,6 +159,7 @@ export function buildBlueContext(input: {
   winningExploits: readonly VariantScenario[];
   previousPlan?: RemediationPlan | null;
   failedTrustGates?: readonly TrustGateId[];
+  failedTrustGatesFor?: 'previous_patch' | 'dependency_upgrade';
 }): BlueContext {
   const failedGates = [...new Set(input.failedTrustGates ?? [])];
   return {
@@ -172,7 +179,10 @@ export function buildBlueContext(input: {
       remediationStrategies: ['dependency_upgrade', 'code_mitigation', 'both'],
     },
     ...(failedGates.length > 0
-      ? { trustGateFeedback: failedGates.map((gateId) => ({ gateId, reason: TRUST_GATE_FEEDBACK[gateId] })) }
+      ? {
+          trustGateFeedback: failedGates.map((gateId) => ({ gateId, reason: TRUST_GATE_FEEDBACK[gateId] })),
+          trustGateFeedbackFor: input.failedTrustGatesFor ?? 'previous_patch',
+        }
       : {}),
   };
 }
@@ -303,6 +313,8 @@ export interface EngagementDeps {
   /** Trust Gate G1-G7; a held candidate is only `candidate_ready` once this returns `verified`. */
   trustGate: CandidateVerifier;
   clock: Clock;
+  /** Deterministic pre-Round-1 offline dependency upgrade attempt (T7). */
+  attemptUpgrade?: () => Promise<DependencyUpgradeAttemptResult>;
   /** Defaults to the seeded public set; never held-out. */
   publicVariants?: readonly VariantScenario[];
   limits?: Partial<{ maxRounds: number; timeoutMs: number; maxScenariosPerRound: number }>;
@@ -374,9 +386,61 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   let lastCommitSha: string | null = null;
   // Gate ids of the most recent Trust Gate rejection; cleared once Blue has been told.
   let failedTrustGates: TrustGateId[] = [];
+  let failedTrustGatesFor: 'previous_patch' | 'dependency_upgrade' = 'previous_patch';
   let lastRoundGateRejected = false;
 
   try {
+    if (deps.attemptUpgrade) {
+      remainingMs();
+      let upgrade: DependencyUpgradeAttemptResult;
+      try {
+        upgrade = await deps.attemptUpgrade();
+      } catch {
+        // Fail safe: the harness's optional shortcut must never block Blue. Restore the base state
+        // (a failing restore propagates: nothing may be graded on an unknown worktree). The error
+        // text is not forwarded; it may carry paths or tool output.
+        await workspace.resetTo(null);
+        upgrade = { applied: false, reason: 'Deterministic dependency upgrade aborted with an internal error' };
+      }
+      await recorder.emit('DEPENDENCY_UPGRADE_ATTEMPTED', {
+        ...ids,
+        applied: upgrade.applied,
+        ...(upgrade.applied
+          ? {
+              fromVersion: upgrade.fromVersion,
+              toVersion: upgrade.toVersion,
+              commitSha: upgrade.commitSha,
+              diffSha256: upgrade.diffSha256,
+            }
+          : { reason: upgrade.reason.slice(0, 300) }),
+      });
+      if (upgrade.applied) {
+        remainingMs();
+        const gateRun = await deps.trustGate.verify({
+          round: 0,
+          commitSha: upgrade.commitSha,
+          diffSha256: upgrade.diffSha256,
+          redScenarios: [],
+          evaluateKnown: (scenario) => evaluate(upgrade.diffSha256, scenario),
+          declaredChangeKind: 'stateless',
+        });
+        const failedIds = trustGateIdSchema.options.filter((id) => gateRun.failedGateIds.includes(id));
+        if (gateRun.verdict === 'verified' && failedIds.length === 0) {
+          await recorder.emit('ROUND_HELD', {
+            ...ids,
+            round: 0,
+            strategy: 'dependency_upgrade',
+            commitSha: upgrade.commitSha,
+            diffSha256: upgrade.diffSha256,
+          });
+          return { outcome: 'candidate_ready', commitSha: upgrade.commitSha, diffSha256: upgrade.diffSha256 };
+        }
+        await workspace.resetTo(null);
+        failedTrustGates = failedIds.length > 0 ? failedIds : [...trustGateIdSchema.options];
+        failedTrustGatesFor = 'dependency_upgrade';
+      }
+    }
+
     for (let round = 1; round <= maxRounds; round += 1) {
       const blueInputs = [
         finding.originalExploit,
@@ -395,8 +459,10 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         winningExploits: blueInputs,
         previousPlan,
         failedTrustGates,
+        failedTrustGatesFor,
       });
       failedTrustGates = [];
+      failedTrustGatesFor = 'previous_patch';
       lastRoundGateRejected = false;
       const blue = await deps.blue.patch({
         findingKey: finding.findingKey,
