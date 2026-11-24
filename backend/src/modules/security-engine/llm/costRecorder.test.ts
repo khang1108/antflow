@@ -192,6 +192,7 @@ describe('costRecorder', () => {
         incidentsRepo: container!.repositories.incidents,
         targetsRepo: container!.repositories.securityTargets,
         orgRepo: container!.repositories.organizations,
+        audits: container!.repositories.audits,
         intel: container!.services.intel,
         pipeline: container!.jobs.incidentPipeline,
         clock: container!.security.clock,

@@ -123,6 +123,7 @@ export const incidentStreamEventSchema = z.object({
   sequenceNumber: z.number().int().nonnegative(),
   eventType: securitySseEventTypeSchema.or(z.string().min(1)),
   payload: z.record(z.string(), z.unknown()).optional(),
+  occurredAt: z.string().optional(),
   createdAt: z.string().optional(),
 });
 export type IncidentStreamEvent = z.infer<typeof incidentStreamEventSchema>;
@@ -250,6 +251,31 @@ export const incidentsApi = {
       {},
     );
     return z.object({ incidentId: z.string(), enqueued: z.boolean() }).parse(raw);
+  },
+
+  /** Retries only the publish stage (Draft PR or approval request) for the incident's verified findings. */
+  async publish(id: string): Promise<{ attempted: number; failures: { findingId: string; reason: string }[] }> {
+    const raw = await httpClient.post<unknown>(
+      `/security/incidents/${encodeURIComponent(id)}/publish`,
+      {},
+    );
+    return z
+      .object({
+        attempted: z.number().int().nonnegative(),
+        failures: z.array(z.object({ findingId: z.string(), reason: z.string() })),
+      })
+      .parse(raw);
+  },
+
+  /** Org admin: re-reads a registered target's manifest from disk (githubRepo, baseBranch, …). */
+  async resyncTarget(targetId: string): Promise<{ githubRepo: string | null; baseBranch: string }> {
+    const raw = await httpClient.post<unknown>(
+      `/security/targets/${encodeURIComponent(targetId)}/resync`,
+      {},
+    );
+    return z
+      .object({ target: z.object({ githubRepo: z.string().nullable(), baseBranch: z.string() }) })
+      .parse(raw).target;
   },
 
   async getCost(id: string): Promise<IncidentCostResponse> {

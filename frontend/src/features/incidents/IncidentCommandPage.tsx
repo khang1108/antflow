@@ -13,6 +13,10 @@ import {
 import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { AgentTraceBlock } from './blocks/AgentTraceBlock';
+import { parseAgentTraces } from './blocks/agentTrace';
+import { nextPublishBlock, type PublishBlock } from './blocks/publishBlock';
+import { PublishBlockedBanner } from './blocks/PublishBlockedBanner';
 import { CveBlock } from './blocks/CveBlock';
 import { EvidenceBlock } from './blocks/EvidenceBlock';
 import { ImpactBlock } from './blocks/ImpactBlock';
@@ -41,12 +45,32 @@ export function IncidentCommandPage() {
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
 
-  const [liveFeed, setLiveFeed] = useState<{ incidentId: string; events: IncidentStreamEvent[] }>({
+  const [liveFeed, setLiveFeed] = useState<{
+    incidentId: string;
+    events: IncidentStreamEvent[];
+    traces: IncidentStreamEvent[];
+    publishBlock: PublishBlock | null;
+  }>({
     incidentId: '',
     events: [],
+    traces: [],
+    publishBlock: null,
   });
   // Events from a previously selected incident are never shown.
   const liveEvents = liveFeed.incidentId === selectedIncidentId ? liveFeed.events : EMPTY_EVENTS;
+  const agentTraces = parseAgentTraces(liveFeed.incidentId === selectedIncidentId ? liveFeed.traces : EMPTY_EVENTS);
+  const publishBlock = liveFeed.incidentId === selectedIncidentId ? liveFeed.publishBlock : null;
+  // One transient message per banner action; it replaces the banner instead of stacking under it.
+  const [actionNotice, setActionNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  // The banner stays hidden after an action until a publish failure with a different reason arrives.
+  const [dismissedPublishReason, setDismissedPublishReason] = useState<string | null>(null);
+  const showPublishBanner = publishBlock !== null && publishBlock.reason !== dismissedPublishReason;
+
+  useEffect(() => {
+    if (!actionNotice) return;
+    const timer = window.setTimeout(() => setActionNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [actionNotice]);
   const [costSummary, setCostSummary] = useState<IncidentCostResponse | null>(null);
   const [closing, setClosing] = useState(false);
   const [closeReason, setCloseReason] = useState('');
@@ -134,10 +158,16 @@ export function IncidentCommandPage() {
       selectedIncidentId,
       0,
       (event) => {
-        setLiveFeed((prev) => ({
-          incidentId: selectedIncidentId,
-          events: [...(prev.incidentId === selectedIncidentId ? prev.events : []).slice(-19), event],
-        }));
+        setLiveFeed((prev) => {
+          const same = prev.incidentId === selectedIncidentId;
+          const traces = same ? prev.traces : [];
+          return {
+            incidentId: selectedIncidentId,
+            events: [...(same ? prev.events : []).slice(-19), event],
+            traces: event.eventType === 'AGENT_ATTEMPT_TRACE' ? [...traces, event] : traces,
+            publishBlock: nextPublishBlock(same ? prev.publishBlock : null, event),
+          };
+        });
         applyEvent(selectedIncidentId, event);
         if (event.eventType === 'COST_RECORDED') {
           void fetchCost(selectedIncidentId);
@@ -180,6 +210,45 @@ export function IncidentCommandPage() {
       await loadDetail(selectedIncidentId);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to re-run incident');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleResyncTarget = async () => {
+    if (!detail) return;
+    setDismissedPublishReason(publishBlock?.reason ?? null);
+    setBusyAction(true);
+    try {
+      const target = await incidentsApi.resyncTarget(detail.incident.targetId);
+      setActionNotice(
+        target.githubRepo
+          ? { tone: 'ok', text: `Target re-synced: ${target.githubRepo} (base ${target.baseBranch}).` }
+          : { tone: 'error', text: 'Target re-synced, but its manifest still declares no githubRepo.' },
+      );
+    } catch (err) {
+      setActionNotice({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to re-sync target' });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRetryPublish = async () => {
+    setBusyAction(true);
+    try {
+      const result = await incidentsApi.publish(selectedIncidentId);
+      const reasons = result.failures.map((failure) => failure.reason);
+      // A failure with the same reason as the banner stays hidden; a new reason brings the banner back.
+      setDismissedPublishReason(reasons[0] ?? publishBlock?.reason ?? null);
+      setActionNotice(
+        reasons.length > 0
+          ? { tone: 'error', text: `Publish failed: ${reasons.join('; ')}` }
+          : { tone: 'ok', text: 'Publish done: a Draft PR was opened or an approval was requested.' },
+      );
+      await loadDetail(selectedIncidentId);
+    } catch (err) {
+      setDismissedPublishReason(publishBlock?.reason ?? null);
+      setActionNotice({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to retry publish' });
     } finally {
       setBusyAction(false);
     }
@@ -278,6 +347,28 @@ export function IncidentCommandPage() {
           )}
         </div>
       </div>
+
+      {showPublishBanner && publishBlock && !isTerminal && (
+        <PublishBlockedBanner
+          block={publishBlock}
+          busy={busyAction}
+          onResyncTarget={() => void handleResyncTarget()}
+          onRetryPublish={() => void handleRetryPublish()}
+        />
+      )}
+
+      {actionNotice && (
+        <div
+          role="status"
+          className={`rounded-xl border p-3 text-xs ${
+            actionNotice.tone === 'ok'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+              : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+          }`}
+        >
+          {actionNotice.text}
+        </div>
+      )}
 
       {status === 'failed' && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
@@ -380,6 +471,8 @@ export function IncidentCommandPage() {
           <RemediationBlock detail={detail} />
         </div>
       )}
+
+      <AgentTraceBlock traces={agentTraces} />
 
       {liveEvents.length > 0 && (
         <div className="rounded-xl border border-white/10 bg-[#0d1526] p-4">

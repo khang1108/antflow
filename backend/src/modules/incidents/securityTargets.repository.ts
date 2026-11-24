@@ -30,6 +30,8 @@ export interface SecurityTargetsRepository {
   create(ctx: RequestContext, input: CreateSecurityTargetInput): Promise<SecurityTargetRecord>;
   getByTargetId(orgId: string, targetId: string): Promise<SecurityTargetRecord | null>;
   listByOrg(orgId: string): Promise<SecurityTargetRecord[]>;
+  /** Replaces the stored manifest snapshot (and its denormalized columns) of a registered target. */
+  updateManifest(orgId: string, targetId: string, manifest: TargetManifest, nowIso: string): Promise<SecurityTargetRecord | null>;
 }
 
 function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord {
@@ -82,6 +84,21 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)))
         .get();
       return row ? mapRow(row) : null;
+    },
+
+    async updateManifest(orgId, targetId, manifest, nowIso) {
+      await client.db
+        .update(securityTargets)
+        .set({
+          displayName: manifest.displayName,
+          repoRef: manifest.repoRef,
+          githubRepo: manifest.githubRepo ?? null,
+          baseBranch: manifest.baseBranch,
+          manifestJson: JSON.stringify(manifest),
+          updatedAt: nowIso,
+        })
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
+      return this.getByTargetId(orgId, targetId);
     },
 
     async listByOrg(orgId) {

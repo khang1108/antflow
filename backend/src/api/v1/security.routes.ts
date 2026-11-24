@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
 import { ConflictError, NotFoundError, ValidationError } from '../../core/errors';
-import type { IncidentPipeline } from '../../jobs/incidentPipeline';
+import { PUBLISHABLE_INCIDENT_STATUSES, publishVerifiedFindings, type IncidentPipeline } from '../../jobs/incidentPipeline';
 import { listIncidentsFilterSchema } from '../../modules/incidents/incidents.schemas';
 import type { IncidentService } from '../../modules/incidents/incidents.service';
 import type { IncidentsRepository } from '../../modules/incidents/incidents.repository';
@@ -11,6 +11,7 @@ import {
   loadTargetManifest,
 } from '../../modules/security-engine/targets/targetRegistry';
 import type { OrganizationRepository } from '../../repositories/organizationRepository';
+import type { AuditRepository } from '../../repositories/auditRepository';
 import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
 import { createSecretRedactor } from '../../modules/security-engine/guardrails/secretRedactor';
@@ -39,6 +40,7 @@ export interface SecurityRoutesOptions {
   incidentsRepo: IncidentsRepository;
   targetsRepo: SecurityTargetsRepository;
   orgRepo: OrganizationRepository;
+  audits: AuditRepository;
   intel: IntelService;
   pipeline: IncidentPipeline;
   clock: Clock;
@@ -191,6 +193,43 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     });
   });
 
+  // Re-reads a registered target's manifest from disk (e.g. after declaring githubRepo or changing
+  // baseBranch). Same trust rules as registration: the manifest comes only from the file, never the
+  // request. ownerPrincipalId is not part of the manifest and is left unchanged.
+  app.post('/targets/:id/resync', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const ctx = toCtx(request);
+    const { id } = targetIdParamsSchema.parse(request.params);
+    const existing = await targetsRepo.getByTargetId(ctx.orgId, id);
+    if (!existing) throw new NotFoundError(`Target '${id}' not found`);
+
+    const manifest = loadTargetManifest({ fixturesRoot, targetId: id });
+    if (manifest.targetId !== id) throw new ValidationError('manifest.targetId must equal targetId');
+    assertRepoRefIsNotInternal(manifest.repoRef);
+    // A githubRepo set at registration (request body) survives a manifest that does not declare one.
+    const githubRepo = manifest.githubRepo ?? existing.githubRepo ?? undefined;
+    const next = githubRepo ? { ...manifest, githubRepo } : manifest;
+
+    const updated = await targetsRepo.updateManifest(ctx.orgId, id, next, clock.now().toISOString());
+    if (!updated) throw new NotFoundError(`Target '${id}' not found`);
+    await options.audits.append(ctx, {
+      action: 'security:target:resync',
+      targetType: 'security_target',
+      targetId: id,
+      outcome: 'success',
+      evidence: {
+        before: { repoRef: existing.repoRef, githubRepo: existing.githubRepo, baseBranch: existing.baseBranch },
+        after: { repoRef: updated.repoRef, githubRepo: updated.githubRepo, baseBranch: updated.baseBranch },
+      },
+    });
+    return {
+      target: {
+        ...updated,
+        language: updated.manifest.runtime.language,
+        defaultSkillPacks: updated.manifest.defaultSkillPacks,
+      },
+    };
+  });
+
   app.get('/advisories', async (request) => {
     return { advisories: await intel.listAdvisories(toCtx(request)) };
   });
@@ -321,6 +360,24 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       evidence: { closedBy: ctx.actorId },
     });
     return { incident: updated };
+  });
+
+  // Retries only the publish stage (e.g. after connecting GitHub or re-syncing the target), without
+  // re-running the engagement that already verified the patch. Eligibility, Trust Report and approval
+  // gates are all enforced inside the publisher.
+  app.post('/incidents/:id/publish', async (request) => {
+    const ctx = toCtx(request);
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const { incident } = await incidents.get(ctx, id);
+    if (!PUBLISHABLE_INCIDENT_STATUSES.includes(incident.status)) {
+      throw new ConflictError(`Incident in status '${incident.status}' has nothing to publish`);
+    }
+    if (pipeline.isQueued(id)) {
+      throw new ConflictError(`Incident ${id} is still being processed`);
+    }
+    const result = await publishVerifiedFindings(options.githubPublisher, incidents, ctx, id);
+    if (result.attempted === 0) throw new ConflictError('Incident has no verified finding to publish');
+    return { ...result, incident: (await incidents.get(ctx, id)).incident };
   });
 
   app.post('/incidents/:id/rerun', async (request, reply) => {

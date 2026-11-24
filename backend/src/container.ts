@@ -313,7 +313,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
-    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targets: securityTargetsRepo }),
+    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo }),
   });
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
   prStatusPoller.start();
