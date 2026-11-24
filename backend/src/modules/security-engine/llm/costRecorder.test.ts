@@ -185,6 +185,7 @@ describe('costRecorder', () => {
         policies: container!.services.policies,
         githubPublisher: container!.services.githubPublisher,
         containment: container!.services.containment,
+        rollouts: container!.services.rollouts,
         bench: container!.services.bench,
         costRecorder: recorder,
         requireRoles: container!.guards.requireRoles,

@@ -29,12 +29,14 @@ import { remediationPolicySchema } from '../../modules/security-engine/contracts
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 import { describeSkillPacks } from '../../modules/security-engine/skills';
 import type { ContainmentService } from '../../modules/containment/containment.service';
-import { containmentActionSchema, detectionRuleSchema } from '../../modules/security-engine/contracts/incident';
+import type { RolloutController } from '../../modules/rollouts/rolloutController';
+import { containmentActionSchema, detectionRuleSchema, rolloutSchema } from '../../modules/security-engine/contracts/incident';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
   containment: ContainmentService;
+  rollouts: RolloutController;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
@@ -124,6 +126,36 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const { id } = incidentIdParamsSchema.parse(request.params);
     const body = approvalDecisionSchema.parse(request.body);
     return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.decide(toCtx(request), id, body.decision, body.note) });
+  });
+  // Level-2 canary rollouts (P3 R5). Abort/rollback are org_admin; neither touches containment.
+  app.get('/incidents/:id/rollouts', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollouts: z.array(rolloutSchema) }).parse({ rollouts: await options.rollouts.listForIncident(toCtx(request), id) });
+  });
+  app.get('/rollouts/:id', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.get(toCtx(request), id) });
+  });
+  app.post('/rollouts/:id/abort', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.abort(toCtx(request), id, body.reason) });
+  });
+  app.post('/rollouts/:id/rollback', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.rollback(toCtx(request), id, `manual rollback by ${toCtx(request).actorId}: ${body.reason}`) });
+  });
+  // Stable variant behind the Shield Gateway (needed before any traffic or rollout).
+  app.get('/targets/:id/deployment', async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.deploymentStatus(toCtx(request), id);
+  });
+  app.post('/targets/:id/deployment/start', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.ensureServing(toCtx(request), id);
   });
   app.get('/approvals', async (request) => {
     z.object({}).strict().parse(request.query);

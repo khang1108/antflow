@@ -17,6 +17,7 @@ const { app, container } = buildApp({
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
   deployment,
+  gatewayPort: env.gateway.port,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });

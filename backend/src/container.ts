@@ -112,6 +112,8 @@ export interface ContainerOptions {
   worktreeResolver?: WorktreeResolver;
   /** P3 stable/candidate runner; absent in tests and when Docker is not wanted (no level 2). */
   deployment?: DeploymentPort;
+  /** Shield Gateway server port (probes go through it); defaults to 4330. */
+  gatewayPort?: number;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
@@ -134,6 +136,9 @@ import { createContainmentService, type ContainmentService } from './modules/con
 import { createContainStep } from './modules/containment/containStep';
 import { createContainmentJob } from './jobs/containmentJob';
 import type { DeploymentPort } from './modules/deployment/deploymentPort';
+import { createRolloutsRepository } from './modules/rollouts/rollouts.repository';
+import { createRolloutController, type RolloutController } from './modules/rollouts/rolloutController';
+import { createRolloutTicker } from './jobs/rolloutTicker';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -172,6 +177,7 @@ export interface AppContainer {
     bench: BadPatchBenchService;
     costRecorder: CostRecorder;
     containment: ContainmentService;
+    rollouts: RolloutController;
   };
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
@@ -179,7 +185,7 @@ export interface AppContainer {
   deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob> };
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob>; rolloutTicker: ReturnType<typeof createRolloutTicker> };
   close: () => Promise<void>;
 }
 
@@ -324,8 +330,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const appConfig = options.github?.app;
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
+  const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo });
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
-    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo }),
+    worktreeResolver,
   });
   // Shield Gateway + level-1 containment (P3). Hits flow gateway -> containment via late binding.
   let onRuleHit: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void = () => undefined;
@@ -339,6 +346,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
   const containmentJob = createContainmentJob(containment, clock);
   containmentJob.start();
+  // Level-2 canary rollouts (P3 R5). Rollback never touches containment.
+  const rollouts = createRolloutController({
+    repo: createRolloutsRepository(dbClient), incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
+    policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, fixturesRoot,
+    gatewayBaseUrl: `http://127.0.0.1:${options.gatewayPort ?? 4330}`, outbox: options.outboxWriter ?? notifications,
+  });
+  void rollouts.recover().catch(() => { /* Nothing to recover on a fresh DB. */ });
+  const rolloutTicker = createRolloutTicker(rollouts);
+  rolloutTicker.start();
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
     // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
     onResolved: (ctx, incidentId) => containment.liftForResolvedIncident(ctx, incidentId),
@@ -469,15 +485,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       bench: benchService,
       costRecorder,
       containment,
+      rollouts,
     },
     guards,
     gateway,
     deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,
-    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob },
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();
