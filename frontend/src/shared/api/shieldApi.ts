@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   containmentActionSchema,
+  containmentDeploymentInputSchema,
+  containmentRenewalInputSchema,
   detectionRuleSchema,
   incidentMetricsSchema,
   rolloutSchema,
@@ -47,8 +49,14 @@ export const shieldApi = {
     const raw = await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/decision`, note ? { decision, note } : { decision });
     return actionResponseSchema.parse(raw).action;
   },
-  async liftContainment(actionId: string, reason: string): Promise<ContainmentAction> {
-    return actionResponseSchema.parse(await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/lift`, { reason })).action;
+  async liftContainment(actionId: string, reason: string, emergency = false): Promise<ContainmentAction> {
+    return actionResponseSchema.parse(await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/lift`, { reason, emergency })).action;
+  },
+  async renewContainment(actionId: string, input: z.input<typeof containmentRenewalInputSchema>): Promise<ContainmentAction> {
+    return actionResponseSchema.parse(await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/renew`, containmentRenewalInputSchema.parse(input))).action;
+  },
+  async confirmDeployment(actionId: string, input: z.input<typeof containmentDeploymentInputSchema>): Promise<ContainmentAction> {
+    return actionResponseSchema.parse(await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/deployment`, containmentDeploymentInputSchema.parse(input))).action;
   },
   async listRollouts(incidentId: string): Promise<Rollout[]> {
     return rolloutsResponseSchema.parse(await httpClient.get<unknown>(`/security/incidents/${enc(incidentId)}/rollouts`)).rollouts;

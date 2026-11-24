@@ -504,7 +504,7 @@ export function IncidentCommandPage() {
         <div className="space-y-4">
           {shield?.error && <InlineAlert tone="warning">{shield.error}</InlineAlert>}
           <ExposureClock metrics={shield?.metrics ?? null} />
-          <ContainmentBlock actions={shield?.actions ?? []} detectionRules={shield?.detectionRules ?? []} onChanged={() => void reloadShield()} />
+          <ContainmentBlock merged={detail.incident.status === 'resolved'} actions={shield?.actions ?? []} detectionRules={shield?.detectionRules ?? []} onChanged={() => void reloadShield()} />
           <RolloutBlock rollouts={shield?.rollouts ?? []} onChanged={() => void reloadShield()} />
         </div>
       ) : activeTab === 'evidence' ? (

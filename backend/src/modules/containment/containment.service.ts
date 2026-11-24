@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { containmentDeploymentInputSchema, containmentRenewalInputSchema } from '../security-engine/contracts/incident';
 import { randomUUID, createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
@@ -44,7 +46,7 @@ export function containmentFingerprint(incidentId: string, rule: GatewayRule): s
 /**
  * Level 1: deterministic block rules on the Shield Gateway, proposed by AntFlow and activated only
  * after a human approves. Rollback never lifts
- * containment (spec §3.4 v6.0): only a resolved incident or an org_admin may lift it.
+ * containment: only a human org_admin may lift it, after deployment attestation or explicit emergency override.
  */
 export function createContainmentService(deps: ContainmentServiceDeps) {
   const { dbClient, repo, policies, incidents, organizations, audits, clock, gateway } = deps;
@@ -54,7 +56,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
   /** Gateway rules for a target = union of its active containment rules (deduplicated by id). */
   async function syncTarget(orgId: string, targetId: string) {
     const active = await repo.listActiveByTarget(orgId, targetId);
-    const byId = new Map(active.map((a) => [a.rule.id, a.rule]));
+    const byId = new Map(active.filter(a => Date.parse(a.expiresAt) > clock.now().getTime()).map((a) => [a.rule.id, a.rule]));
     gateway.setRules(orgId, targetId, [...byId.values()]);
   }
 
@@ -65,17 +67,17 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
 
   async function refreshIncidentMode(ctx: RequestContext, incidentId: string, note: string) {
     const actions = await repo.listByIncident(ctx.orgId, incidentId);
-    const active = actions.find((a) => a.status === 'active');
+    const active = actions.find((a) => a.status === 'active' && Date.parse(a.expiresAt) > clock.now().getTime());
     const latest = actions[0];
     const mode = active ? 'active' : latest?.status === 'expired' ? 'expired' : latest?.status === 'lifted' ? 'lifted' : 'none';
     await incidents.patchDetail(ctx, incidentId, { containmentMode: mode, containmentNote: note.slice(0, 500) });
   }
 
-  async function notify(ctx: RequestContext, incidentId: string, eventKind: 'containment_activated' | 'containment_expiring', summary: string) {
+  async function notify(ctx: RequestContext, incidentId: string, eventKind: 'containment_activated' | 'containment_expiring' | 'containment_expired', summary: string, dedupeKey = '') {
     if (!deps.outbox) return;
     const { incident } = await incidents.get(ctx, incidentId);
     await deps.outbox.enqueue(ctx, {
-      incidentId, targetId: incident.targetId, eventKind, severity: incident.severity ?? 'HIGH', title: incident.title, summary,
+      incidentId, targetId: incident.targetId, eventKind, dedupeKey, severity: incident.severity ?? 'HIGH', title: incident.title, summary,
     });
   }
 
@@ -176,6 +178,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
             .where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approval.id), eq(approvalRequests.status, 'pending')));
           const lifted = await repo.updateStatus(ctx.orgId, action.id, ['pending_approval'], {
             status: 'lifted', liftedAt: nowIso, liftedBy: ctx.actorId, liftReason: `Approval rejected${reason ? `: ${reason}` : ''}`, nowIso,
+            lifecycle: { deployment: null, history: [{ kind: 'rejected', at: nowIso, actorId: ctx.actorId, note: reason || 'Rejected by a human' }] },
           });
           if (!lifted) throw new ConflictError('Containment changed concurrently');
           await audits.append(ctx, { action: 'containment.rejected', targetType: 'containment_action', targetId: action.id, outcome: 'success', evidence: { approvalRequestId: approval.id } });
@@ -186,6 +189,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
           .where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approval.id), eq(approvalRequests.status, 'pending')));
         const active = await repo.updateStatus(ctx.orgId, action.id, ['pending_approval'], {
           status: 'active', activatedAt: nowIso, expiresAt: new Date(now.getTime() + MAX_CONTAINMENT_MS).toISOString(), nowIso,
+          lifecycle: { deployment: null, history: [{ kind: 'activated', at: nowIso, actorId: ctx.actorId, note: reason || 'Human approved blocking this rule' }] },
         });
         if (!active) throw new ConflictError('Containment changed concurrently');
         await audits.append(ctx, {
@@ -199,27 +203,83 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
       return outcome.action;
     },
 
-    /**
-     * P-3: lifts only when the incident is resolved or the actor is an org_admin. Control-plane
-     * actors (e.g. the Rollout Controller on rollback) are neither, so they can never lift.
-     */
-    async lift(ctx: RequestContext, actionId: string, reason: string): Promise<ContainmentAction> {
+    /** Human-only renewal of the unchanged rule. Expired rules require a new approval. */
+    async renew(ctx: RequestContext, actionId: string, input: z.input<typeof containmentRenewalInputSchema>): Promise<ContainmentAction> {
+      const body = containmentRenewalInputSchema.parse(input);
+      return dbClient.withTransaction(async () => {
+        if (!(await isOrgAdmin(ctx))) throw new ForbiddenError('Only an org_admin may renew containment');
+        const action = await repo.findById(ctx.orgId, actionId);
+        if (!action) throw new NotFoundError('Containment action not found');
+        const now = clock.now();
+        if (action.status !== 'active' || Date.parse(action.expiresAt) <= now.getTime()) throw new ConflictError('Only unexpired active containment can be renewed');
+        const deadline = Date.parse(body.expiresAt);
+        if (deadline <= Date.parse(action.expiresAt) || deadline > now.getTime() + MAX_CONTAINMENT_MS) throw new ValidationError('New expiry must extend protection and be within 7 days from now');
+        const reason = redactor.redact(body.reason);
+        const updated = await repo.updateStatus(ctx.orgId, action.id, ['active'], {
+          status: 'active', expiresAt: body.expiresAt, expectedExpiresAt: body.expectedExpiresAt, nowIso: now.toISOString(),
+          lifecycle: { deployment: action.deployment, history: [...action.history, {
+            kind: 'renewed', at: now.toISOString(), actorId: ctx.actorId,
+            note: `${action.expiresAt} → ${body.expiresAt}: ${reason}`,
+          }] },
+        });
+        if (!updated) throw new ConflictError('Containment changed; reload before renewing');
+        await audits.append(ctx, { action: 'containment.renewed', targetType: 'containment_action', targetId: action.id, outcome: 'success',
+          evidence: { previousExpiresAt: action.expiresAt, expiresAt: body.expiresAt, reason } });
+        await refreshIncidentMode(ctx, action.incidentId, `Containment renewed until ${body.expiresAt}`);
+        return updated;
+      });
+    },
+
+    /** Records a human attestation, not an automatic deployment verification. */
+    async confirmDeployment(ctx: RequestContext, actionId: string, input: z.input<typeof containmentDeploymentInputSchema>): Promise<ContainmentAction> {
+      const body = containmentDeploymentInputSchema.parse(input);
+      return dbClient.withTransaction(async () => {
+        if (!(await isOrgAdmin(ctx))) throw new ForbiddenError('Only an org_admin may confirm deployment');
+        const action = await repo.findById(ctx.orgId, actionId);
+        if (!action) throw new NotFoundError('Containment action not found');
+        if (action.status !== 'active' || Date.parse(action.expiresAt) <= clock.now().getTime()) throw new ConflictError('Containment is not active');
+        const { incident, findings } = await incidents.get(ctx, action.incidentId);
+        if (incident.status !== 'resolved' || !findings.some(f => f.status === 'merged') || findings.some(f => f.status !== 'merged' && f.status !== 'rejected')) {
+          throw new ConflictError('All applicable fixes must be merged before deployment is confirmed');
+        }
+        const nowIso = clock.now().toISOString();
+        const deployment = { ...body,
+          environment: redactor.redact(body.environment), revision: redactor.redact(body.revision),
+          evidence: redactor.redact(body.evidence), note: redactor.redact(body.note),
+          confirmedBy: ctx.actorId, confirmedAt: nowIso,
+        };
+        const updated = await repo.updateStatus(ctx.orgId, action.id, ['active'], {
+          status: 'active', nowIso,
+          lifecycle: { deployment, history: [...action.history, { kind: 'deployment_confirmed', at: nowIso, actorId: ctx.actorId,
+            note: `Manual attestation: ${deployment.environment} @ ${deployment.revision}; ${deployment.evidence}`.slice(0, 1500) }] },
+        });
+        if (!updated) throw new ConflictError('Containment changed concurrently');
+        await audits.append(ctx, { action: 'containment.deployment_confirmed', targetType: 'containment_action', targetId: action.id, outcome: 'success',
+          evidence: { ...deployment, verification: 'human_attestation' } });
+        return updated;
+      });
+    },
+
+    /** Even a resolved incident requires an active human org_admin to remove protection. */
+    async lift(ctx: RequestContext, actionId: string, reason: string, emergency = false): Promise<ContainmentAction> {
       const lifted = await dbClient.withTransaction(async () => {
         const action = await repo.findById(ctx.orgId, actionId);
         if (!action) throw new NotFoundError('Containment action not found');
         if (action.status !== 'active') throw new ConflictError(`Containment is ${action.status}, not active`);
         const { incident } = await incidents.get(ctx, action.incidentId);
-        if (incident.status !== 'resolved' && !(await isOrgAdmin(ctx))) {
-          throw new ForbiddenError('Containment can only be lifted once the incident is resolved or by an org_admin');
-        }
+        if (!(await isOrgAdmin(ctx))) throw new ForbiddenError('Only an org_admin may lift containment');
+        if (Date.parse(action.expiresAt) <= clock.now().getTime()) throw new ConflictError('Containment has expired');
+        if (!emergency && !action.deployment) throw new ConflictError('Confirm deployment first, or explicitly use emergency removal');
         const trimmed = redactor.redact(reason.trim()).slice(0, 500);
         if (trimmed.length === 0) throw new ValidationError('A lift reason is required');
         const nowIso = clock.now().toISOString();
-        const updated = await repo.updateStatus(ctx.orgId, action.id, ['active'], { status: 'lifted', liftedAt: nowIso, liftedBy: ctx.actorId, liftReason: trimmed, nowIso });
+        const updated = await repo.updateStatus(ctx.orgId, action.id, ['active'], { status: 'lifted', liftedAt: nowIso, liftedBy: ctx.actorId, liftReason: trimmed, nowIso,
+          lifecycle: { deployment: action.deployment, history: [...action.history, { kind: 'lifted', at: nowIso, actorId: ctx.actorId,
+            note: `${emergency ? 'Emergency removal' : 'Deployment confirmed; protection removed'}: ${trimmed}` }] } });
         if (!updated) throw new ConflictError('Containment changed concurrently');
         await audits.append(ctx, {
           action: 'containment.lifted', targetType: 'containment_action', targetId: action.id, outcome: 'success',
-          evidence: { incidentId: action.incidentId, ruleId: action.rule.id, incidentStatus: incident.status, reason: trimmed },
+          evidence: { incidentId: action.incidentId, ruleId: action.rule.id, incidentStatus: incident.status, reason: trimmed, emergency, deploymentConfirmed: action.deployment !== null },
         });
         return updated;
       });
@@ -229,18 +289,29 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
       return lifted;
     },
 
-    /** PR merged -> incident resolved -> lift every active containment of the incident. */
-    async liftForResolvedIncident(ctx: RequestContext, incidentId: string) {
-      for (const action of await repo.listByIncident(ctx.orgId, incidentId)) {
-        if (action.status === 'active') await service.lift(ctx, action.id, 'Fix merged; incident resolved');
-      }
-    },
-
     async expireDue(nowIso: string): Promise<number> {
       let expired = 0;
+      // Durable outbox deduplication is scoped to this rule's current expiry, including renewals.
+      for (const action of await repo.listAllActive()) {
+        const remaining = Date.parse(action.expiresAt) - Date.parse(nowIso);
+        if (remaining <= 0 || remaining > 2 * 60 * 60_000) continue;
+        const ctx: RequestContext = { orgId: action.orgId, actorId: 'system:containment-expiry', correlationId: `containment_reminder_${action.id}` };
+        await notify(ctx, action.incidentId, 'containment_expiring',
+          `Shield for ${action.rule.path} expires at ${action.expiresAt}. Protection will stop; renew or confirm deployment and remove it.`,
+          `${action.id}:${action.expiresAt}`);
+      }
       for (const action of await repo.listDue(nowIso)) {
         const ctx: RequestContext = { orgId: action.orgId, actorId: 'system:containment-expiry', correlationId: `containment_expiry_${action.id}` };
-        const updated = await repo.updateStatus(action.orgId, action.id, ['active', 'pending_approval'], { status: 'expired', nowIso });
+        const updated = await dbClient.withTransaction(async () => {
+          const current = await repo.findById(action.orgId, action.id);
+          if (!current || current.expiresAt !== action.expiresAt) return null;
+          return repo.updateStatus(action.orgId, action.id, ['active', 'pending_approval'], {
+            status: 'expired', expectedExpiresAt: action.expiresAt, nowIso,
+            lifecycle: { deployment: current.deployment, history: [...current.history, {
+              kind: 'expired', at: nowIso, actorId: ctx.actorId, note: 'Expired; this rule no longer protects traffic',
+            }] },
+          });
+        });
         if (!updated) continue;
         expired += 1;
         if (action.approvalRequestId && action.status === 'pending_approval') {
@@ -250,7 +321,10 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
         await audits.append(ctx, { action: 'containment.expired', targetType: 'containment_action', targetId: action.id, outcome: 'success', evidence: { incidentId: action.incidentId, ruleId: action.rule.id } });
         await syncTarget(action.orgId, action.targetId);
         await incidents.emitEvent(ctx, action.incidentId, 'CONTAINMENT_EXPIRED', { actionId: action.id, ruleId: action.rule.id });
-        await refreshIncidentMode(ctx, action.incidentId, 'Containment expired');
+        await refreshIncidentMode(ctx, action.incidentId, 'Containment expired; this rule no longer protects traffic');
+        await notify(ctx, action.incidentId, 'containment_expired',
+          `Shield for ${action.rule.path} has expired. This rule no longer protects traffic. Expiry does not resolve the incident.`,
+          `${action.id}:${action.expiresAt}`);
       }
       return expired;
     },

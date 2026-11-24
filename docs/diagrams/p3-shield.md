@@ -82,7 +82,9 @@ flowchart TD
   RO -->|passed| PUB["publish step<br/>Draft PR (+ canary evidence)"]
   RO -->|rolled back / aborted| ESC["escalated<br/>no Draft PR, human review"]
   PUB --> HM{"human merges PR?"}
-  HM -- yes --> RES["resolved<br/>containment lifted"]
+  HM -- yes --> RES["resolved (PR merged)<br/>containment stays armed"]
+  RES --> DEP["Human deployment attestation<br/>(not automatically verified)"]
+  DEP --> LIFT["org_admin approves removing Shield"]
 ```
 
 ## 4. State machines
@@ -171,13 +173,14 @@ stateDiagram-v2
   pending_approval --> active: human approves
   pending_approval --> lifted: human rejects
   pending_approval --> expired: approval TTL 24h
-  active --> lifted: org_admin, or incident resolved
+  active --> active: org_admin renewal, unexpired only
+  active --> lifted: org_admin, deployment attested or emergency
   active --> expired: expiresAt (7 days)
   lifted --> [*]
   expired --> [*]
 ```
 
-A signed Autonomy Policy never arms a rule by itself, and a canary rollback never lifts one (P-3).
+A signed Autonomy Policy never arms a rule by itself, and neither a canary rollback nor a PR merge lifts one (P-3). Deployment confirmation is a manual human attestation; normal removal needs this attestation. Emergency removal requires an explicit override and reason. Expiry stops protection without resolving the incident.
 
 ## 5. Containment approval flow
 

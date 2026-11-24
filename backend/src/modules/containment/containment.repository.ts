@@ -1,9 +1,12 @@
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
 import { containmentActions, detectionRules } from '../../db/schema';
 import {
   containmentActionSchema,
+  containmentDeploymentSchema,
+  containmentHistoryEntrySchema,
   detectionRuleSchema,
   gatewayRuleSchema,
   type ContainmentAction,
@@ -13,7 +16,8 @@ import {
 } from '../security-engine/contracts/incident';
 
 function mapAction(row: typeof containmentActions.$inferSelect): ContainmentAction {
-  return containmentActionSchema.parse({ ...row, rule: gatewayRuleSchema.parse(JSON.parse(row.ruleJson) as unknown) });
+  const lifecycle = z.object({ deployment: containmentDeploymentSchema.nullable().default(null), history: z.array(containmentHistoryEntrySchema).default([]) }).parse(JSON.parse(row.lifecycleJson) as unknown);
+  return containmentActionSchema.parse({ ...row, ...lifecycle, rule: gatewayRuleSchema.parse(JSON.parse(row.ruleJson) as unknown) });
 }
 
 function mapDetection(row: typeof detectionRules.$inferSelect): DetectionRule {
@@ -50,6 +54,7 @@ export function createContainmentRepository(client: DatabaseClient) {
         liftedAt: null,
         liftedBy: null,
         liftReason: null,
+        lifecycleJson: '{}',
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
       };
@@ -96,7 +101,7 @@ export function createContainmentRepository(client: DatabaseClient) {
       orgId: string,
       id: string,
       from: readonly ContainmentActionStatus[],
-      patch: { status: ContainmentActionStatus; activatedAt?: string; expiresAt?: string; liftedAt?: string; liftedBy?: string; liftReason?: string; nowIso: string },
+      patch: { status: ContainmentActionStatus; activatedAt?: string; expiresAt?: string; liftedAt?: string; liftedBy?: string; liftReason?: string; lifecycle?: Pick<ContainmentAction, 'deployment' | 'history'>; expectedExpiresAt?: string; nowIso: string },
     ): Promise<ContainmentAction | null> {
       const result = await client.db.update(containmentActions)
         .set({
@@ -106,9 +111,10 @@ export function createContainmentRepository(client: DatabaseClient) {
           liftedAt: patch.liftedAt,
           liftedBy: patch.liftedBy,
           liftReason: patch.liftReason,
+          lifecycleJson: patch.lifecycle ? JSON.stringify(patch.lifecycle) : undefined,
           updatedAt: patch.nowIso,
         })
-        .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.id, id), inArray(containmentActions.status, [...from])))
+        .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.id, id), inArray(containmentActions.status, [...from]), patch.expectedExpiresAt ? eq(containmentActions.expiresAt, patch.expectedExpiresAt) : undefined))
         .returning();
       const row = result[0];
       return row ? mapAction(row) : null;

@@ -85,6 +85,7 @@ export const notificationEventKindSchema = z.enum([
   'exploit_confirmed',
   'containment_activated',
   'containment_expiring',
+  'containment_expired',
   'hunt_hit_before_disclosure',
   'escalated',
   'pr_opened',
@@ -635,6 +636,31 @@ export type GatewayRule = z.infer<typeof gatewayRuleSchema>;
 export const containmentActionStatusSchema = z.enum(['pending_approval', 'active', 'lifted', 'expired']);
 export type ContainmentActionStatus = z.infer<typeof containmentActionStatusSchema>;
 
+export const containmentRenewalInputSchema = z.object({
+  expectedExpiresAt: isoDatetime(),
+  expiresAt: isoDatetime(),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
+export const containmentDeploymentInputSchema = z.object({
+  environment: z.string().trim().min(1).max(100),
+  revision: z.string().trim().min(1).max(200),
+  evidence: z.string().trim().min(1).max(1000),
+  note: z.string().trim().max(500).default(''),
+}).strict();
+export const containmentDeploymentSchema = z.object({
+  environment: z.string().trim().min(1).max(100),
+  revision: z.string().trim().min(1).max(200),
+  evidence: z.string().trim().min(1).max(1000),
+  note: z.string().max(500),
+  confirmedBy: z.string().min(1),
+  confirmedAt: isoDatetime(),
+});
+export const containmentHistoryEntrySchema = z.object({
+  kind: z.enum(['activated', 'rejected', 'renewed', 'deployment_confirmed', 'lifted', 'expired']),
+  at: isoDatetime(),
+  actorId: z.string().min(1),
+  note: z.string().max(1500),
+});
 export const containmentActionSchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
@@ -650,6 +676,8 @@ export const containmentActionSchema = z.object({
   liftedAt: isoDatetime().nullable(),
   liftedBy: z.string().trim().min(1).nullable(),
   liftReason: z.string().max(500).nullable(),
+  deployment: containmentDeploymentSchema.nullable().default(null),
+  history: z.array(containmentHistoryEntrySchema).default([]),
   createdAt: isoDatetime(),
 });
 export type ContainmentAction = z.infer<typeof containmentActionSchema>;

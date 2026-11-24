@@ -521,6 +521,7 @@ export const notificationOutbox = sqliteTable('notification_outbox', {
     .notNull()
     .references(() => securityIncidents.id, { onDelete: 'cascade' }),
   eventKind: text('event_kind').notNull(),
+  dedupeKey: text('dedupe_key').notNull().default(''),
   channelId: text('channel_id').notNull(),
   channelKind: text('channel_kind').notNull().default('in_app'),
   severity: text('severity').notNull(),
@@ -663,6 +664,7 @@ export const containmentActions = sqliteTable('containment_actions', {
   liftedAt: text('lifted_at'),
   liftedBy: text('lifted_by'),
   liftReason: text('lift_reason'),
+  lifecycleJson: text('lifecycle_json').notNull().default('{}'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

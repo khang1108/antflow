@@ -38,7 +38,7 @@ export function ExposureClock({ metrics }: ExposureClockProps) {
   const milestones = [
     { label: 'Contained (human-approved block)', at: m1.containedAt, ms: m1.toContainmentMs },
     { label: 'Verified fix (Trust Gate)', at: m1.verifiedFixAt, ms: m1.toVerifiedFixMs },
-    { label: 'Protected (PR merged by a human)', at: m1.protectedAt, ms: m1.toProtectedMs },
+    { label: 'PR merged (not deployment evidence)', at: m1.protectedAt, ms: m1.toProtectedMs },
   ];
 
   return (

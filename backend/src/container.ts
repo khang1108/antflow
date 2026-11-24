@@ -372,7 +372,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   rolloutTicker.start();
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
     // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
-    onResolved: (ctx, incidentId) => containment.liftForResolvedIncident(ctx, incidentId),
   });
   prStatusPoller.start();
 

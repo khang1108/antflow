@@ -57,6 +57,7 @@ export interface OutboxEnqueueInput {
   incidentId: string;
   targetId: string;
   eventKind: NotificationEventKind;
+  dedupeKey?: string;
   severity: AdvisorySeverity;
   title: string;
   summary: string;

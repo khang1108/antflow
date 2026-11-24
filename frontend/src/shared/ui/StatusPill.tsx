@@ -4,6 +4,7 @@ import { formatStatusLabel } from './statusLabels';
 function getDotClass(status: string): string {
   switch (status) {
     case 'active':
+    case 'blocking':
     case 'approved':
     case 'merged':
     case 'connected':
@@ -24,7 +25,9 @@ function getDotClass(status: string): string {
     case 'exploiting':
     case 'contained_remediating':
     case 'pending_approval':
+    case 'expiring_soon':
       return 'bg-amber-400';
+    case 'expired_unprotected':
     case 'rolled_back':
     case 'reverted':
     case 'aborted':

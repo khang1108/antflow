@@ -40,11 +40,11 @@ export function createNotificationOutboxWriter(deps: {
           const channelKind: NotificationChannelKind = parsedKind.data;
           await dbClient.db.insert(table).values({
             id: `ntf_${randomUUID()}`, orgId: ctx.orgId, incidentId: input.incidentId,
-            eventKind: input.eventKind, channelId, channelKind, severity: input.severity,
+            eventKind: input.eventKind, dedupeKey: input.dedupeKey ?? '', channelId, channelKind, severity: input.severity,
             title: redactor.redact(input.title).trim().slice(0, 200) || 'Security incident',
             summary: redactor.redact(input.summary).trim().slice(0, 1000) || 'Incident status updated',
             deepLink: `/incidents/${input.incidentId}`, createdAt: clock.now().toISOString(),
-          }).onConflictDoNothing({ target: [table.orgId, table.incidentId, table.eventKind, table.channelId] });
+          }).onConflictDoNothing({ target: [table.orgId, table.incidentId, table.eventKind, table.channelId, table.dedupeKey] });
         }
       });
     },

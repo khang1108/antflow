@@ -30,7 +30,7 @@ import { targetManifestSchema } from '../../modules/security-engine/contracts/ty
 import { describeSkillPacks } from '../../modules/security-engine/skills';
 import type { ContainmentService } from '../../modules/containment/containment.service';
 import type { RolloutController } from '../../modules/rollouts/rolloutController';
-import { containmentActionSchema, detectionRuleSchema, incidentMetricsSchema, rolloutSchema, trafficEventSchema } from '../../modules/security-engine/contracts/incident';
+import { containmentDeploymentInputSchema, containmentRenewalInputSchema, containmentActionSchema, detectionRuleSchema, incidentMetricsSchema, rolloutSchema, trafficEventSchema } from '../../modules/security-engine/contracts/incident';
 import type { IncidentMetricsService } from '../../modules/incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../modules/monitoring/trafficMonitor';
 import type { CanaryScenarioService } from '../../modules/security-engine/bench/canaryScenario.service';
@@ -130,7 +130,18 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   app.post('/containment/:id/lift', { preHandler: options.requireRoles('org_admin') }, async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
     const body = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
-    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.lift(toCtx(request), id, body.reason) });
+    const { emergency } = z.object({ emergency: z.boolean().default(false) }).parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.lift(toCtx(request), id, body.reason, emergency) });
+  });
+  app.post('/containment/:id/renew', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentRenewalInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.renew(toCtx(request), id, body) });
+  });
+  app.post('/containment/:id/deployment', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentDeploymentInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.confirmDeployment(toCtx(request), id, body) });
   });
   app.post('/containment/:id/decision', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
