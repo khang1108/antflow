@@ -18,6 +18,9 @@ import { freezeImpactOracle, runScenario, type ScenarioRuntime } from '../workfo
 import { gitToplevel } from '../workforce/exploitStep';
 import { createGitTrustGateRepo, runTrustGate } from '../workforce/trustGate';
 import { applyAndCommit, loadBenchDefinition } from './badPatchBench';
+import type { ContainmentService } from '../../containment/containment.service';
+import { deriveSignatureRule } from '../../containment/signature';
+import { loadPublicVariants } from '../variants';
 
 /** Scenarios shipped in `canary-scenarios/<targetId>/<name>.patch`; names are allow-listed. */
 export const CANARY_SCENARIOS = ['slow-fix'] as const;
@@ -28,6 +31,8 @@ export interface CanaryScenarioDeps {
   incidents: IncidentService;
   targets: SecurityTargetsRepository;
   rollouts: Pick<RolloutController, 'start'>;
+  /** Same level-1 proposal as the contain step: a rule that waits for human approval. */
+  containment: Pick<ContainmentService, 'activate'>;
   autonomyPolicies: AutonomyPolicyReader;
   clock: Clock;
   sandbox?: SandboxExecutor;
@@ -97,6 +102,12 @@ export function createCanaryScenarioService(deps: CanaryScenarioDeps): CanarySce
           await deps.incidents.patchDetail(ctx, incident.id, { oracle, winningExploit: { findingId: finding.id, round: 0, exploit: definition.originalExploit } });
           await deps.incidents.emitEvent(ctx, incident.id, 'EXPLOIT_CONFIRMED', { findingId: finding.id, scenario: input.name });
           await deps.incidents.transition(ctx, incident.id, 'contained_remediating', { reason: 'Exploit replayed in the sandbox', eventType: 'NODE_COMPLETED' });
+          try {
+            const rule = deriveSignatureRule({ exploit: definition.originalExploit, publicVariants: loadPublicVariants(definition.vulnClass), vulnClass: definition.vulnClass });
+            await deps.containment.activate(ctx, { incidentId: incident.id, rule });
+          } catch {
+            await deps.incidents.emitEvent(ctx, incident.id, 'AUDIT_FAILED', { stage: 'contain', reason: 'Containment could not be proposed for this scenario' });
+          }
           await deps.incidents.transitionFinding(ctx, incident.id, finding.id, 'engaging', { reason: `Applying the pre-written '${input.name}' patch` });
 
           const commitSha = await applyAndCommit(worktree.worktreePath, appRoot, subPath, patchFile, `fix: ${input.name} (demo canary scenario)`);

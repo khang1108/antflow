@@ -454,7 +454,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench');
   const canaryScenarios = options.demoEnabled
     ? createCanaryScenarioService({
-        queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts,
+        queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts, containment,
         autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
         benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
         collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
