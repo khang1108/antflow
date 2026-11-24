@@ -1,5 +1,6 @@
 import type {
   AuditScope,
+  ChannelProtocol,
   CodeGraphArtifact,
   CodeGraphConfidence,
   CodeGraphEdgeRelation,
@@ -31,6 +32,8 @@ export interface GraphNodeMetadata {
   hasAtomicLockHint?: boolean;
   guardName?: string;
   enclosingFunctionId?: string;
+  channelProtocol?: ChannelProtocol;
+  channelName?: string;
 }
 
 export interface RawCodeGraphNode {

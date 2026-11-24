@@ -9,6 +9,7 @@ import {
 } from './analyze';
 import { findDependencyReachability } from './dependencyReachability';
 import { detectRepositoryFiles } from './detect';
+import { loadSandboxEnv } from './envResolver';
 import { extractPythonFiles } from './extractPy';
 import { extractTypeScriptFile } from './extractTs';
 import { mergeAndEnrichExtractions } from './securityEnricher';
@@ -20,6 +21,8 @@ import type {
 } from './types';
 
 export * from './types';
+export * from './envResolver';
+export * from './fleetGraph';
 
 export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): SecurityCodeGraph {
   const detected = detectRepositoryFiles({
@@ -30,19 +33,20 @@ export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): Security
     includeTests: options.includeTests,
   });
 
+  const envMap = loadSandboxEnv(detected.workspaceRootReal);
   const extractions: FileExtraction[] = [];
   const pyFiles = [];
 
   for (const file of detected.files) {
     if (file.language === 'ts_js') {
-      extractions.push(extractTypeScriptFile(file.absolutePath, file.relativePath));
+      extractions.push(extractTypeScriptFile(file.absolutePath, file.relativePath, envMap));
     } else if (file.language === 'python') {
       pyFiles.push(file);
     }
   }
 
   if (pyFiles.length > 0) {
-    extractions.push(...extractPythonFiles(detected.workspaceRootReal, pyFiles));
+    extractions.push(...extractPythonFiles(detected.workspaceRootReal, pyFiles, envMap));
   }
 
   const { nodes, edges } = mergeAndEnrichExtractions(extractions);

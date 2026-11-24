@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import type { SinkCategory } from '../contracts/types';
+import type { ChannelProtocol, SinkCategory } from '../contracts/types';
+import { resolveEnvPlaceholders } from './envResolver';
 import type {
   ExternalPackageCall,
   ExtractedImport,
@@ -395,6 +396,7 @@ function isFunctionLikeNode(node: ts.Node): node is ts.FunctionLikeDeclaration {
 export function extractTypeScriptFile(
   absolutePath: string,
   relativePath: string,
+  envMap: Record<string, string> = {},
 ): FileExtraction {
   const sourceText = readFileSync(absolutePath, 'utf-8');
   const scriptKind = relativePath.endsWith('.tsx')
@@ -628,10 +630,100 @@ export function extractTypeScriptFile(
         imports.push({ fromFile: relativePath, specifier: args[0].text, importedNames: [] });
       }
 
+      const emitChannel = (
+        protocol: ChannelProtocol,
+        rawName: string,
+        relation: 'publishes_to' | 'consumes_from',
+      ) => {
+        const channelName = resolveEnvPlaceholders(rawName, envMap).trim();
+        if (!channelName) return;
+        const channelId = `channel:${protocol}:${channelName}`;
+        if (!nodes.some((n) => n.id === channelId)) {
+          nodes.push({
+            id: channelId,
+            label: `${protocol.toUpperCase()} ${channelName}`,
+            kind: 'channel',
+            sourceFile: relativePath,
+            line,
+            metadata: { channelProtocol: protocol, channelName },
+          });
+        }
+        edges.push({
+          source: relation === 'publishes_to' ? callerId : channelId,
+          target: relation === 'publishes_to' ? channelId : callerId,
+          relation,
+          confidence: 'EXTRACTED',
+          location: `${relativePath}:${line}`,
+        });
+      };
+
+      const extractStringOrEnvExpr = (expr: ts.Expression | undefined): string | null => {
+        if (!expr) return null;
+        if (ts.isStringLiteralLike(expr)) return expr.text;
+        if (ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
+        if (ts.isTemplateExpression(expr)) {
+          let out = expr.head.text;
+          for (const span of expr.templateSpans) {
+            out += `\${${span.expression.getText(sourceFile)}}${span.literal.text}`;
+          }
+          return out;
+        }
+        const text = expr.getText(sourceFile);
+        if (text.startsWith('process.env.')) return text;
+        return null;
+      };
+
+      // Cross-service HTTP: fetch(url)
+      if (ts.isIdentifier(node.expression) && node.expression.text === 'fetch') {
+        const url = extractStringOrEnvExpr(args[0]);
+        if (url) emitChannel('http', url, 'publishes_to');
+      }
+
       if (ts.isPropertyAccessExpression(node.expression)) {
         const routerVar = node.expression.expression.getText(sourceFile);
         const methodName = node.expression.name.text;
         const lowerMethod = methodName.toLowerCase();
+
+        // Cross-service HTTP: axios.get/post/put/patch/delete(url)
+        if (
+          routerVar === 'axios' &&
+          ['get', 'post', 'put', 'patch', 'delete', 'request'].includes(lowerMethod)
+        ) {
+          const url = extractStringOrEnvExpr(args[0]);
+          if (url) emitChannel('http', url, 'publishes_to');
+        }
+
+        // Cross-service Kafka (kafkajs): producer.send({ topic }) / consumer.subscribe({ topic })
+        if (
+          (methodName === 'send' || methodName === 'subscribe') &&
+          args[0] &&
+          ts.isObjectLiteralExpression(args[0])
+        ) {
+          const topicProp = args[0].properties.find(
+            (p): p is ts.PropertyAssignment =>
+              ts.isPropertyAssignment(p) &&
+              ts.isIdentifier(p.name) &&
+              p.name.text === 'topic',
+          );
+          const topicVal = extractStringOrEnvExpr(topicProp?.initializer);
+          if (topicVal) {
+            emitChannel('kafka', topicVal, methodName === 'send' ? 'publishes_to' : 'consumes_from');
+          }
+        }
+
+        // Cross-service MQ (amqplib): publish(exchange, routingKey), sendToQueue(queue), consume(queue)
+        if (methodName === 'publish' && args.length >= 2) {
+          const exchange = extractStringOrEnvExpr(args[0]) ?? '';
+          const routingKey = extractStringOrEnvExpr(args[1]);
+          if (routingKey) {
+            emitChannel('mq', exchange ? `${exchange}:${routingKey}` : routingKey, 'publishes_to');
+          }
+        } else if (methodName === 'sendToQueue' || methodName === 'consume') {
+          const queue = extractStringOrEnvExpr(args[0]);
+          if (queue) {
+            emitChannel('mq', queue, methodName === 'sendToQueue' ? 'publishes_to' : 'consumes_from');
+          }
+        }
 
         // 1. HTTP route registrations: app.get('/path', ...middlewares, handler)
         if (HTTP_METHODS.has(lowerMethod) && args.length >= 2 && args[0] && ts.isStringLiteralLike(args[0])) {
