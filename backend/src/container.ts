@@ -113,6 +113,8 @@ export interface ContainerOptions {
   deployment?: DeploymentPort;
   /** Shield Gateway server port (probes go through it); defaults to 4330. */
   gatewayPort?: number;
+  /** ANTFLOW_DEMO: enables demo-only routes (canary scenarios). */
+  demoEnabled?: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
@@ -139,6 +141,9 @@ import { createRolloutsRepository } from './modules/rollouts/rollouts.repository
 import { createRolloutController, type RolloutController } from './modules/rollouts/rolloutController';
 import { createRolloutTicker } from './jobs/rolloutTicker';
 import { createRolloutHooks, createRolloutStep } from './modules/rollouts/rolloutStep';
+import { createIncidentMetrics, type IncidentMetricsService } from './modules/incidents/incidentMetrics';
+import { createTrafficMonitor, type TrafficMonitor } from './modules/monitoring/trafficMonitor';
+import { createCanaryScenarioService, type CanaryScenarioService } from './modules/security-engine/bench/canaryScenario.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -178,6 +183,10 @@ export interface AppContainer {
     costRecorder: CostRecorder;
     containment: ContainmentService;
     rollouts: RolloutController;
+    metrics: IncidentMetricsService;
+    trafficMonitor: TrafficMonitor;
+    /** Null unless ANTFLOW_DEMO is on. */
+    canaryScenarios: CanaryScenarioService | null;
   };
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
@@ -341,8 +350,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   let onRuleHit: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void = () => undefined;
   const gateway = createGatewayControl({ dbClient, clock, tokenGenerator, onRuleHit: (hit) => onRuleHit(hit) });
   gateway.start();
+  const containmentRepo = createContainmentRepository(dbClient);
   const containment = createContainmentService({
-    dbClient, repo: createContainmentRepository(dbClient), policies: policyRepo, incidents: incidentService,
+    dbClient, repo: containmentRepo, policies: policyRepo, incidents: incidentService,
     organizations, audits, clock, gateway, outbox: options.outboxWriter ?? notifications,
   });
   onRuleHit = (hit) => containment.recordHit(hit);
@@ -441,6 +451,17 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     benchRoot: join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches'),
     collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
   });
+  const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench');
+  const canaryScenarios = options.demoEnabled
+    ? createCanaryScenarioService({
+        queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts,
+        autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
+        benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
+        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+      })
+    : null;
+  const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
+  const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -496,6 +517,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       costRecorder,
       containment,
       rollouts,
+      metrics,
+      trafficMonitor,
+      canaryScenarios,
     },
     guards,
     gateway,

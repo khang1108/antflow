@@ -30,13 +30,20 @@ import { targetManifestSchema } from '../../modules/security-engine/contracts/ty
 import { describeSkillPacks } from '../../modules/security-engine/skills';
 import type { ContainmentService } from '../../modules/containment/containment.service';
 import type { RolloutController } from '../../modules/rollouts/rolloutController';
-import { containmentActionSchema, detectionRuleSchema, rolloutSchema } from '../../modules/security-engine/contracts/incident';
+import { containmentActionSchema, detectionRuleSchema, incidentMetricsSchema, rolloutSchema, trafficEventSchema } from '../../modules/security-engine/contracts/incident';
+import type { IncidentMetricsService } from '../../modules/incidents/incidentMetrics';
+import type { TrafficMonitor } from '../../modules/monitoring/trafficMonitor';
+import type { CanaryScenarioService } from '../../modules/security-engine/bench/canaryScenario.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
   containment: ContainmentService;
   rollouts: RolloutController;
+  metrics: IncidentMetricsService;
+  trafficMonitor: TrafficMonitor;
+  /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
+  canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
@@ -156,6 +163,28 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   app.post('/targets/:id/deployment/start', { preHandler: options.requireRoles('org_admin') }, async (request) => {
     const { id } = targetIdParamsSchema.parse(request.params);
     return options.rollouts.ensureServing(toCtx(request), id);
+  });
+  // Demo metrics M1/M2/M3/M6 measured from stored events (spec §9.3).
+  app.get('/incidents/:id/metrics', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ metrics: incidentMetricsSchema }).parse({ metrics: await options.metrics.compute(toCtx(request), id) });
+  });
+  // Shield Gateway monitoring for Signal Sources (counts and PII-masked blocked requests only).
+  app.get('/monitoring/traffic', async (request) => {
+    const query = z.object({ targetId: z.string().trim().min(1).max(120), windowSeconds: z.coerce.number().int().min(10).max(3600).optional() }).strict().parse(request.query);
+    return { traffic: await options.trafficMonitor.summary(toCtx(request).orgId, query.targetId, query.windowSeconds) };
+  });
+  app.get('/monitoring/detections', async (request) => {
+    const query = z.object({ targetId: z.string().trim().min(1).max(120).optional(), limit: z.coerce.number().int().min(1).max(100).optional() }).strict().parse(request.query);
+    return z.object({ detections: z.array(trafficEventSchema) }).parse({ detections: await options.trafficMonitor.detections(toCtx(request).orgId, query.targetId, query.limit) });
+  });
+  // Demo only (ANTFLOW_DEMO=1): a real-but-slow fix through the real Trust Gate and staging canary.
+  app.post('/demo/canary-scenarios/:name/run', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    if (!options.canaryScenarios) throw new NotFoundError('Demo routes are disabled (set ANTFLOW_DEMO=1)');
+    const { name } = z.object({ name: z.string().trim().min(1).max(60) }).parse(request.params);
+    const body = z.object({ targetId: z.string().trim().min(1).max(120).default('minibank-mobile') }).strict().parse(request.body ?? {});
+    const started = await options.canaryScenarios.run(toCtx(request), { name, targetId: body.targetId });
+    return reply.status(202).send(started);
   });
   app.get('/approvals', async (request) => {
     z.object({}).strict().parse(request.query);
