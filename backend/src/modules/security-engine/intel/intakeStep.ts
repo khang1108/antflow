@@ -60,17 +60,18 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
       // The advisory is read by the Threat Intel Analyst, so the IAM gate checks that worker's
       // grants — not the incident's assignee (the Arbiter), which holds no intel grant.
       let fields: ThreatIntelFields = deterministicThreatIntelFallback(core);
-      let intelMode: 'llm' | 'fallback_no_grant' | 'fallback_llm_unavailable' = 'llm';
-      let analystId: string | null = null;
+      let intelMode: 'llm' | 'fallback_no_grant' = 'llm';
+
+      const analyst = await ensureCoreWorker(
+        deps.workers,
+        ctx,
+        'threat-intel-analyst',
+        incident.accountableHumanId,
+        { workspaceRoot: deps.worktreesRoot },
+      );
+      const analystId: string = analyst.id;
+
       try {
-        const analyst = await ensureCoreWorker(
-          deps.workers,
-          ctx,
-          'threat-intel-analyst',
-          incident.accountableHumanId,
-          { workspaceRoot: deps.worktreesRoot },
-        );
-        analystId = analyst.id;
         await enforceWorkerGate(
           {
             orgId: ctx.orgId,
@@ -87,6 +88,14 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
             targetId: core.advisoryId,
           },
         );
+      } catch (error) {
+        // A suspended analyst or a missing/denied grant means "no LLM", never "skip triage" —
+        // this is the one intentional intel degradation, not an error being hidden.
+        if (!(error instanceof ForbiddenError || error instanceof ConflictError)) throw error;
+        intelMode = 'fallback_no_grant';
+      }
+
+      if (intelMode === 'llm') {
         const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
         let usage: { inputTokens: number; outputTokens: number } | undefined;
         const telemetry = bestEffortCostTelemetry(deps.costRecorder);
@@ -122,12 +131,6 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
             outputTokens: usage?.outputTokens,
           });
         }
-      } catch (error) {
-        // A suspended analyst or a missing/denied grant both mean "no LLM", never "skip triage".
-        intelMode =
-          error instanceof ForbiddenError || error instanceof ConflictError
-            ? 'fallback_no_grant'
-            : 'fallback_llm_unavailable';
       }
 
       const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, {

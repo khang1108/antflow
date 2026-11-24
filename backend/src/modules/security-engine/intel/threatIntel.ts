@@ -89,5 +89,8 @@ export async function runThreatIntel(
     .reverse()
     .find((r) => r.toolName === 'emit_digest' && !('isError' in r && r.isError));
   const parsed = threatIntelOutputSchema.safeParse(match?.output);
-  return parsed.success ? parsed.data : deterministicThreatIntelFallback(core);
+  if (!parsed.success) {
+    throw new Error(`Threat intel analyst returned an invalid digest: ${parsed.error.message}`);
+  }
+  return parsed.data;
 }
