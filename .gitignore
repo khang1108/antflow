@@ -43,3 +43,6 @@ Thumbs.db
 .antflow-worktrees/
 .playwright-mcp
 .superpowers
+# Local agent tooling (not part of the product)
+.agents/skills/taste-skill/
+.claude/
