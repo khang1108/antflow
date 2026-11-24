@@ -13,6 +13,10 @@ import { PixelRenderPipeline } from '../scene/pixelPipeline';
 import { OFFICE_STATUS_META } from '../model/tokens';
 import type { OfficeWorker } from '../model/types';
 
+/** Red-team agents get a red nameplate so attackers read apart from the defenders. */
+const RED_TEAM_ROLES: ReadonlySet<string> = new Set(['Red Team Operator']);
+const isRedTeam = (role: string): boolean => RED_TEAM_ROLES.has(role);
+
 export interface OfficeViewportHandle {
   focusWorker: (workerId: string) => void;
   resetOverview: () => void;
@@ -267,11 +271,17 @@ export function OfficeViewport3D({
               style={{ display: 'none', left: 0, top: 0 }}
               className={cn(
                 'pointer-events-auto absolute items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
-                isSelected
-                  ? 'z-10 border-[#60a5fa] bg-[#2563eb] text-white ring-2 ring-[#60a5fa]/40'
-                  : isHovered
-                    ? 'z-10 border-[#60a5fa] bg-[#16243d] text-white shadow-lg'
-                    : 'border-[#2b3f61] bg-[#0e1729]/92 text-[#edf3ff]',
+                isRedTeam(w.role)
+                  ? isSelected
+                    ? 'z-10 border-[#f87171] bg-[#b91c1c] text-white ring-2 ring-[#f87171]/40'
+                    : isHovered
+                      ? 'z-10 border-[#f87171] bg-[#3b1219] text-white shadow-lg'
+                      : 'border-[#7f1d1d] bg-[#2a0d12]/92 text-[#fecaca]'
+                  : isSelected
+                    ? 'z-10 border-[#60a5fa] bg-[#2563eb] text-white ring-2 ring-[#60a5fa]/40'
+                    : isHovered
+                      ? 'z-10 border-[#60a5fa] bg-[#16243d] text-white shadow-lg'
+                      : 'border-[#2b3f61] bg-[#0e1729]/92 text-[#edf3ff]',
               )}
             >
               <span

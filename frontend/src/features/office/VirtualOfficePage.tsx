@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
 import { EventNormalizer } from './state/eventNormalizer';
-import { OfficeActivityDrawer } from './components/OfficeActivityDrawer';
+import { roleActivityKey } from './state/incidentActivity';
+import { useIncidentActivity } from './state/useIncidentActivity';
 import { OfficeInspectorPanel } from './components/OfficeInspectorPanel';
 import { OfficeRosterPanel } from './components/OfficeRosterPanel';
 import {
@@ -24,6 +25,7 @@ export function VirtualOfficePage() {
   const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
   const securitySessionStatus = useWorkforceStore((s) => s.security.sessionStatus);
 
+  const incidentActivity = useIncidentActivity(true);
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [normalizer] = useState(() => new EventNormalizer());
 
@@ -37,7 +39,6 @@ export function VirtualOfficePage() {
   const [workers, setWorkers] = useState<OfficeWorker[]>(() =>
     dataSource.getSnapshot(),
   );
-  const [events, setEvents] = useState<OfficeActivityEntry[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
   const [reducedMotion] = useState(() =>
@@ -68,7 +69,6 @@ export function VirtualOfficePage() {
         source: ev.source,
       };
 
-      setEvents((prevFeed) => [activityItem, ...prevFeed].slice(0, 40));
       setWorkers((prev) =>
         prev.map((w) =>
           w.workerId !== ev.workerId
@@ -144,10 +144,22 @@ export function VirtualOfficePage() {
   }, []);
 
   const displayWorkers = useMemo(() => {
-    if (Object.keys(workerLiveStatuses).length === 0) {
-      return workers;
-    }
-    return workers.map((worker) => {
+    const withAudit =
+      Object.keys(workerLiveStatuses).length === 0 ? workers : applyAuditStatuses(workers);
+    if (Object.keys(incidentActivity).length === 0) return withAudit;
+    return withAudit.map((worker) => {
+      const activity = incidentActivity[roleActivityKey(worker.role)];
+      if (!activity) return worker;
+      return {
+        ...worker,
+        status: activity.status,
+        activityLabel: activity.label,
+        errorMessage: activity.status === 'error' ? activity.message : worker.errorMessage,
+      };
+    });
+
+    function applyAuditStatuses(list: OfficeWorker[]): OfficeWorker[] {
+    return list.map((worker) => {
       const live = workerLiveStatuses[worker.workerId];
       if (!live) return worker;
       const normalized = live.toLowerCase();
@@ -165,7 +177,8 @@ export function VirtualOfficePage() {
         activityLabel: `AntFlow Audit: ${live}`,
       };
     });
-  }, [workerLiveStatuses, workers]);
+    }
+  }, [incidentActivity, workerLiveStatuses, workers]);
 
   const selectedWorker = useMemo(
     () => displayWorkers.find((w) => w.workerId === selectedWorkerId) ?? null,
@@ -219,11 +232,6 @@ export function VirtualOfficePage() {
           onOpenWorkerProfile={(workerId) => selectStudioWorker(workerId)}
         />
       )}
-
-      <OfficeActivityDrawer
-        events={events}
-        onSelectWorker={handleSelectAndFocusWorker}
-      />
     </section>
   );
 }

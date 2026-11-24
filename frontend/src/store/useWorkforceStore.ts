@@ -14,6 +14,7 @@ import {
 } from '@contracts/index';
 import { authClient } from '@/shared/auth/authClient';
 import { workersApi } from '@/shared/api/workersApi';
+import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
 import type {
   AdvisoryReviewDto,
   ApprovalDecisionResponseDto,
@@ -402,7 +403,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
           activeJobDescriptionVersion: local?.activeJobDescriptionVersion ?? 1,
           runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
           accentColor: bw.accentColor,
-          avatarUrl: local?.avatarUrl,
+          avatarUrl: local?.avatarUrl ?? avatarSrcForRole(bw.roleTitle),
           initials: bw.displayName.slice(0, 2).toUpperCase(),
           summary: bw.summary || local?.summary || bw.roleTitle,
           demoMetrics: local?.demoMetrics ?? { successRate: 0 },

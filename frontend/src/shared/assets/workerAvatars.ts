@@ -28,6 +28,24 @@ const CHIBI_AVATARS: WorkerAvatarOption[] = Object.entries(chibiModules)
     };
   });
 
+/** Fixed avatar per response-team role; a worker keeps its own avatar when one is set locally. */
+const ROLE_AVATAR_IDS: Readonly<Record<string, string>> = {
+  'Software Engineer': 'chibi-01',
+  'Recon & Threat Modeler': 'chibi-02',
+  'Red Team Operator': 'chibi-03',
+  'Blue Team Engineer': 'chibi-04',
+  'Security Gatekeeper': 'chibi-05',
+  'Threat Intel Analyst': 'chibi-06',
+  'Containment Officer': 'chibi-07',
+  'Triage & Hunt Analyst': 'chibi-08',
+  Arbiter: 'chibi-09',
+};
+
+export function avatarSrcForRole(roleTitle: string): string | undefined {
+  const avatarId = ROLE_AVATAR_IDS[roleTitle];
+  return CHIBI_AVATARS.find((option) => option.id === avatarId)?.src;
+}
+
 export const WORKER_AVATAR_OPTIONS: WorkerAvatarOption[] = [
   ...CHIBI_AVATARS,
   {
