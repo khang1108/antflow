@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Lock, LogIn, UserPlus } from 'lucide-react';
+import { ArrowLeft, Lock, LogIn, UserPlus } from 'lucide-react';
 import type { OAuthProviderId, OAuthProviderStatus } from '@contracts/index';
 import fptLogoUrl from '../../assets/fpt-logo.svg';
 import logoUrl from '../../assets/Logo.png';
@@ -11,7 +11,11 @@ import { ScrambleText } from './ScrambleText';
 import { TechMeshBackground } from './TechMeshBackground';
 import { TypingText } from './TypingText';
 
-export function LoginPage() {
+interface LoginPageProps {
+  onBackToHome?: () => void;
+}
+
+export function LoginPage({ onBackToHome }: LoginPageProps) {
   const hasAccounts = useWorkforceStore((s) => s.hasAccounts);
   const signIn = useWorkforceStore((s) => s.signIn);
   const signUp = useWorkforceStore((s) => s.signUp);
@@ -100,11 +104,23 @@ export function LoginPage() {
 
       {/* Minimal Desktop Header */}
       <header className="relative z-20 flex w-full items-center justify-between px-6 py-4 lg:px-12">
-        <div className="flex items-center gap-2.5">
-          <img src={logoUrl} alt="AntFlow" className="h-10 w-10 object-contain" />
-          <span className="text-xl font-bold tracking-tight text-white">
-            <ScrambleText text="AntFlow" />
-          </span>
+        <div className="flex items-center gap-3">
+          {onBackToHome && (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Home
+            </button>
+          )}
+          <div className="flex items-center gap-2.5">
+            <img src={logoUrl} alt="AntFlow" className="h-10 w-10 object-contain" />
+            <span className="text-xl font-bold tracking-tight text-white">
+              <ScrambleText text="AntFlow" />
+            </span>
+          </div>
         </div>
 
         <h1
