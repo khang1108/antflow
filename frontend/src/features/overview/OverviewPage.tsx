@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  ArrowRight,
-  Bot,
-  Play,
-  ShieldAlert,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight, ChevronDown, Play } from 'lucide-react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { WorkerCard } from '@/features/workforce/WorkerCard';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { StatusPill } from '@/shared/ui/StatusPill';
+import { Avatar } from '@/shared/ui/Avatar';
 import { incidentsApi, type LatestBenchResponse } from '@/shared/api/incidentsApi';
 import { ApiError } from '@/shared/api/httpClient';
 import {
@@ -27,6 +22,7 @@ const DEFAULT_BENCH_TARGET = BENCH_TARGET_IDS[0] ?? 'minibank-mobile';
 export function OverviewPage() {
   const workers = useWorkforceStore((s) => s.workers);
   const approvals = useWorkforceStore((s) => s.approvals);
+  const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const authSession = useWorkforceStore((s) => s.authSession);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
@@ -37,9 +33,8 @@ export function OverviewPage() {
   const [benchState, setBenchState] = useState<LatestBenchResponse | null>(null);
   const [benchError, setBenchError] = useState<string | null>(null);
   const [startingBench, setStartingBench] = useState(false);
+  const [benchExpanded, setBenchExpanded] = useState(false);
 
-  // Monotonic request id: only the most recent refresh may write state, so late responses for a
-  // previously selected target (or an older poll) are dropped.
   const benchRequestRef = useRef(0);
 
   const refreshBench = useCallback(async (targetId: string) => {
@@ -75,7 +70,6 @@ export function OverviewPage() {
   }, [authSession, benchTargetId]);
 
   const handleBenchTargetChange = (targetId: string) => {
-    // Drop the previous target's result immediately; the effect below fetches the new one.
     setBenchState(null);
     setBenchError(null);
     setBenchTargetId(targetId);
@@ -97,12 +91,12 @@ export function OverviewPage() {
   const handleRunBench = async () => {
     setStartingBench(true);
     setBenchError(null);
+    setBenchExpanded(true);
     try {
       await incidentsApi.runBench(benchTargetId);
       await refreshBench(benchTargetId);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 409) {
-        // Already running (or sandbox not configured): refresh so the running state and polling show.
         await refreshBench(benchTargetId);
       } else if (err instanceof ApiError && err.statusCode === 403) {
         setBenchError('Only organization admins can run the Bad Patch Bench.');
@@ -120,225 +114,301 @@ export function OverviewPage() {
 
   const activeWorkers = workers.filter((w) => w.lifecycle === 'active').length;
   const pendingApprovals = approvals.filter((a) => a.state === 'pending');
+  const pendingFindingApprovals = findingApprovals.filter((a) => a.status === 'pending');
+  const totalPendingCount = pendingApprovals.length + pendingFindingApprovals.length;
   const departmentCount = new Set(workers.map((w) => w.department)).size;
 
-  const stats = [
-    {
-      label: 'Digital workers',
-      value: workers.length,
-      foot: `Across ${departmentCount} departments`,
-      icon: <Bot className="h-4 w-4 text-[#a18ef0]" />,
-    },
-    {
-      label: 'Active workers',
-      value: activeWorkers,
-      foot: 'Qualified and active',
-      icon: <Activity className="h-4 w-4 text-[#4bd4ac]" />,
-    },
-    {
-      label: 'Pending approvals',
-      value: pendingApprovals.length,
-      foot: 'Requires human decision',
-      icon: <ShieldAlert className="h-4 w-4 text-[#f4be69]" />,
-    },
-  ];
+  const auditAlertTone =
+    security.sessionStatus === 'failed'
+      ? 'danger'
+      : auditCounts.confirmed > 0
+        ? 'warning'
+        : showAuditResult
+          ? 'success'
+          : 'info';
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
-        title="Security response overview"
-        subtitle="Your 24/7 response team, pending approvals, and live audit activity."
+        title="Overview"
+        subtitle="Response readiness, pending approvals, and active security operations."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setRoute('incidents')}>
+              Incidents
+            </Button>
+            <Button variant="primary" onClick={() => setRoute('watchdog')}>
+              Signal Sources
+            </Button>
+          </>
+        }
       />
 
       {(security.activeSessionId || security.sessionStatus) && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[13px] border border-[#2a3b59] bg-[#0d1729] px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
-            <span className="font-semibold text-[#edf3ff]">
-              AntFlow Audit {security.activeSessionId ? `(${security.activeSessionId})` : ''}
-            </span>
-            {security.sessionStatus === 'queued' && (
-              <span className="rounded-md border border-[#4a3b18] bg-[#2a210f] px-2 py-0.5 text-[11px] font-medium text-[#fbbf24]">
-                queued · Sandbox slot #{security.queuePosition ?? 1}
-              </span>
-            )}
-            {security.sessionStatus === 'failed' && (
-              <span className="rounded-md border border-[#5f3947] bg-[#2a1a24] px-2 py-0.5 text-[11px] font-medium text-[#ffc2c8]">
-                failed
-              </span>
-            )}
-            {showAuditResult && (
-              <span
-                className={
-                  auditCounts.confirmed > 0
-                    ? 'rounded-md border border-[#5f3947] bg-[#2a1a24] px-2 py-0.5 text-[11px] font-medium text-[#ffc2c8]'
-                    : 'rounded-md border border-[#1f4a3c] bg-[#0f2922] px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7]'
-                }
-              >
-                {formatAuditSummary(auditCounts)}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setRoute('watchdog')}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7cb0ff] hover:text-white"
-          >
-            Inspect live audit <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <InlineAlert
+          tone={auditAlertTone}
+          title={
+            security.activeSessionId
+              ? `Code Audit · ${security.activeSessionId}`
+              : 'Code Audit'
+          }
+          actions={
+            <Button variant="ghost" size="xs" onClick={() => setRoute('watchdog')}>
+              Inspect audit <ArrowRight className="h-3 w-3" />
+            </Button>
+          }
+        >
+          <span>
+            {security.sessionStatus === 'queued'
+              ? `Queued · Sandbox slot #${security.queuePosition ?? 1}`
+              : security.sessionStatus === 'failed'
+                ? 'Audit failed'
+                : showAuditResult
+                  ? formatAuditSummary(auditCounts)
+                  : `Status: ${security.sessionStatus ?? 'running'}`}
+          </span>
+        </InlineAlert>
       )}
 
-      <div className="mb-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((item) => (
-          <div
-            key={item.label}
-            className="rounded-[13px] border border-[#26344c] bg-[#0e1729] p-4"
-          >
-            <div className="flex items-center justify-between text-xs text-[#96a7c0]">
-              <span>{item.label}</span>
-              {item.icon}
-            </div>
-            <div className="my-2.5 text-[28px] font-semibold tracking-tight text-[#edf3ff]">
-              {item.value}
-            </div>
-            <div className="text-[11px] text-[#7e90ad]">{item.foot}</div>
+      {/* Compact 3-column metric strip */}
+      <div className="grid grid-cols-1 divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-[#111114] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-4">
+          <div className="text-[0.75rem] font-medium text-zinc-400">Response team</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
+              {activeWorkers}
+            </span>
+            <span className="text-xs text-zinc-500 tabular-nums">/ {workers.length} active</span>
           </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-4">
-        <div className="overflow-hidden rounded-[13px] border border-[#26344c] bg-[#0e1729]">
-          <div className="flex items-center justify-between border-b border-[#1c2a42] px-5 py-4">
-            <h2 className="text-sm font-semibold text-[#edf3ff]">Human-in-control inbox</h2>
-            <button
-              type="button"
-              onClick={() => setRoute('approvals')}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#a8b6cc] hover:text-white"
-            >
-              View all <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="space-y-4 p-5">
-            {pendingApprovals.length > 0 ? (
-              pendingApprovals.map((a) => {
-                const worker = workers.find((w) => w.id === a.workerId);
-                return (
-                  <div key={a.id} className="flex gap-3 text-xs">
-                    <span className="grid h-7 w-7 flex-none place-items-center rounded-full border border-[#504f89] bg-[#272d4d] text-[#b6acff]">
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                    </span>
-                    <div>
-                      <strong className="block text-[#edf3ff]">{a.title}</strong>
-                      <span className="mt-0.5 block text-[11px] text-[#8898b3]">
-                        {worker?.name ?? 'Worker'} · {a.resourceScope.join(' · ')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRoute('approvals')}
-                        className="mt-2 rounded-lg border border-[#26344c] bg-[#121e34] px-2.5 py-1 text-[11px] font-semibold text-[#edf3ff] hover:bg-[#1c2a43]"
-                      >
-                        Review request
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <p className="text-xs text-[#8898b3]">No pending decisions.</p>
-            )}
-            <div className="border-t border-[#1c2a42] pt-3 text-[11px] leading-relaxed text-[#9bacbf]">
-              Every consequential action must have a traceable owner, scope and decision.
-            </div>
+          <div className="mt-1 text-[0.75rem] text-zinc-500">
+            Across {departmentCount} departments
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-[13px] border border-[#26344c] bg-[#0e1729]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1c2a42] px-5 py-4">
-            <div>
-              <h2 className="text-sm font-semibold text-[#edf3ff]">
-                Trust Gate · Bad Patch Bench
-              </h2>
-              <p className="text-[11px] text-[#7e90ad]">
-                Measures bad-patch rejection vs. single-agent G1+G4 baseline
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Bench target"
-                value={benchTargetId}
-                onChange={(e) => handleBenchTargetChange(e.target.value)}
-                className="rounded-lg border border-[#26344c] bg-[#080e1a] px-2.5 py-1.5 text-xs text-[#edf3ff]"
-              >
-                {BENCH_TARGET_IDS.map((tid) => (
-                  <option key={tid} value={tid}>
-                    {tid}
-                  </option>
-                ))}
-              </select>
-              {isAdmin ? (
-                <button
-                  type="button"
-                  disabled={startingBench || isBenchRunning}
-                  onClick={() => void handleRunBench()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  {isBenchRunning ? 'Running…' : startingBench ? 'Starting…' : 'Run Bench'}
-                </button>
-              ) : (
-                <span className="rounded-lg border border-[#26344c] bg-[#121e34] px-2.5 py-1 text-[11px] text-[#8898b3]">
-                  Admin only
-                </span>
-              )}
-            </div>
+        <div className="px-5 py-4">
+          <div className="text-[0.75rem] font-medium text-zinc-400">Pending approvals</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
+              {totalPendingCount}
+            </span>
+            {totalPendingCount > 0 && (
+              <span className="text-[0.75rem] font-medium text-amber-400">action required</span>
+            )}
+          </div>
+          <div className="mt-1 text-[0.75rem] text-zinc-500">
+            Action-bound human authorization
+          </div>
+        </div>
+
+        <div className="px-5 py-4">
+          <div className="text-[0.75rem] font-medium text-zinc-400">Trust Gate bench</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
+              {benchRun ? `${benchRun.gate.badCaught}/${benchRun.gate.badTotal}` : '—'}
+            </span>
+            <span className="text-xs text-zinc-500">
+              {isBenchRunning
+                ? 'running…'
+                : benchRun
+                  ? 'bad patches caught'
+                  : 'not run yet'}
+            </span>
+          </div>
+          <div className="mt-1 text-[0.75rem] text-zinc-500">
+            Target: <span className="font-mono text-zinc-400">{benchTargetId}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main 2-column operational workspace */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
+        {/* Pending approvals inbox */}
+        <section className="flex flex-col rounded-lg border border-zinc-800 bg-[#111114]">
+          <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3">
+            <h2 className="text-xs font-semibold text-zinc-100">Pending approvals</h2>
+            <Button variant="ghost" size="xs" onClick={() => setRoute('approvals')}>
+              Inbox <ArrowRight className="h-3 w-3" />
+            </Button>
           </div>
 
-          <div className="space-y-3 p-5 text-xs">
-            {benchError && (
-              <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>{benchError}</span>
+          <div className="flex-1 divide-y divide-zinc-800/70">
+            {totalPendingCount === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-zinc-500">
+                All clear — no pending human decisions.
               </div>
+            ) : (
+              <>
+                {pendingFindingApprovals.map((apr) => (
+                  <div
+                    key={apr.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-zinc-100">
+                        {apr.findingTitle}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[0.75rem] text-zinc-500">
+                        {apr.findingId} · {apr.branchName}
+                      </div>
+                    </div>
+                    <Button variant="secondary" size="xs" onClick={() => setRoute('approvals')}>
+                      Review
+                    </Button>
+                  </div>
+                ))}
+                {pendingApprovals.map((a) => {
+                  const worker = workers.find((w) => w.id === a.workerId);
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-zinc-100">
+                          {a.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-[0.75rem] text-zinc-500">
+                          {worker?.name ?? 'Worker'} · {a.resourceScope.join(', ')}
+                        </div>
+                      </div>
+                      <Button variant="secondary" size="xs" onClick={() => setRoute('approvals')}>
+                        Review
+                      </Button>
+                    </div>
+                  );
+                })}
+              </>
             )}
+          </div>
+        </section>
+
+        {/* Compact response team roster */}
+        <section className="flex flex-col rounded-lg border border-zinc-800 bg-[#111114]">
+          <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3">
+            <h2 className="text-xs font-semibold text-zinc-100">Response team</h2>
+            <Button variant="ghost" size="xs" onClick={() => setRoute('response-team')}>
+              Manage <ArrowRight className="h-3 w-3" />
+            </Button>
+          </div>
+
+          <div className="divide-y divide-zinc-800/70">
+            {workers.slice(0, 5).map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => selectWorker(w.id)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-zinc-800/40"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar
+                    initials={w.initials}
+                    src={w.avatarUrl}
+                    color={w.accentColor}
+                    size="xs"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-medium text-zinc-200">{w.name}</div>
+                    <div className="truncate text-[0.75rem] text-zinc-500">{w.role}</div>
+                  </div>
+                </div>
+                <StatusPill status={w.lifecycle} subtle />
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Collapsible verification benchmark — tucked away so overview stays focused */}
+      <section className="rounded-lg border border-zinc-800 bg-[#111114]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => setBenchExpanded((prev) => !prev)}
+            aria-expanded={benchExpanded}
+            className="flex items-center gap-2 text-left"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+                benchExpanded ? 'rotate-0' : '-rotate-90'
+              }`}
+            />
+            <div>
+              <h2 className="text-xs font-semibold text-zinc-200">
+                Trust Gate · Bad Patch Bench
+              </h2>
+              <p className="text-[0.75rem] text-zinc-500">
+                Verification benchmark comparing G1–G7 against G1+G4 baseline
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Bench target"
+              value={benchTargetId}
+              onChange={(e) => handleBenchTargetChange(e.target.value)}
+              className="h-8 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-200 outline-none focus:border-zinc-600"
+            >
+              {BENCH_TARGET_IDS.map((tid) => (
+                <option key={tid} value={tid}>
+                  {tid}
+                </option>
+              ))}
+            </select>
+            {isAdmin ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={startingBench || isBenchRunning}
+                onClick={() => void handleRunBench()}
+              >
+                <Play className="h-3 w-3" />
+                {isBenchRunning ? 'Running…' : startingBench ? 'Starting…' : 'Run Bench'}
+              </Button>
+            ) : (
+              <span className="text-[0.75rem] text-zinc-500">Admin only</span>
+            )}
+          </div>
+        </div>
+
+        {(benchExpanded || benchError || benchState?.lastFailure) && (
+          <div className="disclosure-enter space-y-3 border-t border-zinc-800/80 px-4 py-4 text-xs">
+            {benchError && <InlineAlert tone="danger">{benchError}</InlineAlert>}
 
             {benchState?.lastFailure && benchState.lastFailure.targetId === benchTargetId && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>Last bench run failed: {benchState.lastFailure.reason}</span>
-              </div>
+              <InlineAlert tone="warning">
+                Last bench run failed: {benchState.lastFailure.reason}
+              </InlineAlert>
             )}
 
             {benchRun ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border border-[#1c2a42] bg-[#0a1120] p-3">
-                    <span className="text-[11px] text-[#7e90ad]">Full Trust Gate (G1–G7)</span>
-                    <div className="mt-1 text-lg font-semibold tabular-nums text-emerald-300">
+                  <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
+                    <div className="text-[0.75rem] text-zinc-500">Full Trust Gate (G1–G7)</div>
+                    <div className="mt-1 text-base font-semibold text-emerald-400 tabular-nums">
                       {benchRun.gate.badCaught}/{benchRun.gate.badTotal} caught
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[#1c2a42] bg-[#0a1120] p-3">
-                    <span className="text-[11px] text-[#7e90ad]">Baseline (G1 + G4 only)</span>
-                    <div className="mt-1 text-lg font-semibold tabular-nums text-amber-300">
+                  <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
+                    <div className="text-[0.75rem] text-zinc-500">Baseline (G1 + G4 only)</div>
+                    <div className="mt-1 text-base font-semibold text-amber-400 tabular-nums">
                       {benchRun.baseline.badCaught}/{benchRun.baseline.badTotal} caught
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[#1c2a42] bg-[#0a1120] p-3">
-                    <span className="text-[11px] text-[#7e90ad]">False rejects (good patches)</span>
-                    <div className="mt-1 text-lg font-semibold tabular-nums text-[#edf3ff]">
+                  <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
+                    <div className="text-[0.75rem] text-zinc-500">False rejects</div>
+                    <div className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
                       {benchRun.gate.falseRejects}/{benchRun.gate.goodTotal}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
                   {TRUST_GATE_IDS.map((gid) => (
-                    <span
-                      key={gid}
-                      className="rounded border border-[#26344c] bg-[#121e34] px-2 py-0.5 font-mono text-[11px] text-[#cbd5e1]"
-                    >
-                      {gid}: {benchRun.gate.caughtByGate[gid] ?? 0}
+                    <span key={gid}>
+                      <span className="text-zinc-500">{gid}:</span>{' '}
+                      <span className="text-zinc-200">{benchRun.gate.caughtByGate[gid] ?? 0}</span>
                     </span>
                   ))}
                 </div>
@@ -346,56 +416,29 @@ export function OverviewPage() {
                 {(benchRun.gate.missedPatchIds.length > 0 ||
                   benchRun.gate.falseRejectPatchIds.length > 0 ||
                   unexpectedCatches.length > 0) && (
-                  <div className="space-y-1 text-[11px] text-[#9bacbf]">
+                  <div className="space-y-1 text-[0.75rem] text-zinc-400">
                     {benchRun.gate.missedPatchIds.length > 0 && (
-                      <div>
-                        Missed bad patches: {benchRun.gate.missedPatchIds.join(', ')}
-                      </div>
+                      <div>Missed bad patches: {benchRun.gate.missedPatchIds.join(', ')}</div>
                     )}
                     {benchRun.gate.falseRejectPatchIds.length > 0 && (
-                      <div>
-                        False rejects: {benchRun.gate.falseRejectPatchIds.join(', ')}
-                      </div>
+                      <div>False rejects: {benchRun.gate.falseRejectPatchIds.join(', ')}</div>
                     )}
                     {unexpectedCatches.length > 0 && (
-                      <div>
-                        Unexpected catches: {unexpectedCatches.join(', ')}
-                      </div>
+                      <div>Unexpected catches: {unexpectedCatches.join(', ')}</div>
                     )}
                   </div>
                 )}
               </div>
             ) : (
-              <p className="text-xs text-[#8898b3]">
+              <p className="text-xs text-zinc-500">
                 {isBenchRunning
                   ? 'Bench run in progress — polling every 3s…'
                   : 'No completed Bad Patch Bench run yet for this target.'}
               </p>
             )}
           </div>
-        </div>
-      </div>
-
-      <div className="mt-7 mb-3.5 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-[#edf3ff]">Response team</h2>
-        <button
-          type="button"
-          onClick={() => setRoute('response-team')}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[#aa99ff] hover:underline"
-        >
-          Manage team <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {workers.slice(0, 3).map((w) => (
-          <WorkerCard
-            key={w.id}
-            worker={w}
-            onViewProfile={selectWorker}
-          />
-        ))}
-      </div>
+        )}
+      </section>
     </div>
   );
 }

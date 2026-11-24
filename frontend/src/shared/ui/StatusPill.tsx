@@ -1,69 +1,63 @@
 import { cn } from '@/shared/lib/cn';
+import { formatStatusLabel } from './statusLabels';
 
-const LABEL_MAP: Record<string, string> = {
-  draft: 'Draft',
-  qualifying: 'Qualifying',
-  active: 'Active',
-  suspended: 'Suspended',
-  retired: 'Retired',
-  backlog: 'Backlog',
-  queued: 'Queued',
-  running: 'Running',
-  awaiting_approval: 'Needs approval',
-  pending: 'Pending',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  expired: 'Expired',
-  consumed: 'Consumed',
-  completed: 'Completed',
-  done: 'Done',
-  blocked: 'Blocked',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  review: 'In review',
-  merged: 'Merged',
-  closed: 'Closed',
-  not_connected: 'Not connected',
-  connected: 'Connected',
-};
-
-function getToneClasses(status: string): string {
+function getDotClass(status: string): string {
   switch (status) {
-    case 'running':
     case 'active':
     case 'approved':
     case 'merged':
     case 'connected':
-      return 'border-[#255846] bg-[#16392e] text-[#4bd4ac]';
+    case 'resolved':
+    case 'pr_opened':
+    case 'completed':
+    case 'done':
+    case 'verified':
+    case 'held':
+      return 'bg-emerald-400';
     case 'awaiting_approval':
     case 'pending':
     case 'review':
     case 'qualifying':
-      return 'border-[#62503d] bg-[#3a2f23] text-[#f4be69]';
+    case 'queued':
+    case 'exploiting':
+    case 'contained_remediating':
+      return 'bg-amber-400';
     case 'blocked':
     case 'rejected':
     case 'failed':
     case 'suspended':
-      return 'border-[#5f3947] bg-[#3a2430] text-[#f48b9b]';
-    case 'completed':
-    case 'done':
-    case 'consumed':
-      return 'border-[#3d4770] bg-[#252b49] text-[#9eaaff]';
+    case 'escalated':
+    case 'revoked':
+    case 'bypassed':
+      return 'bg-rose-400';
+    case 'running':
+    case 'triaging':
+    case 'received':
+      return 'bg-sky-400';
     default:
-      return 'border-[#33435b] bg-[#202d41] text-[#9eb0c7]';
+      return 'bg-zinc-500';
   }
 }
 
-export function StatusPill({ status }: { status: string }) {
+interface StatusPillProps {
+  status: string;
+  subtle?: boolean;
+  className?: string;
+}
+
+export function StatusPill({ status, subtle = false, className }: StatusPillProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium whitespace-nowrap',
-        getToneClasses(status),
+        'inline-flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-medium',
+        subtle
+          ? 'text-zinc-300'
+          : 'rounded-md border border-zinc-800 bg-[#17171b] px-2 py-0.5 text-zinc-300',
+        className,
       )}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {LABEL_MAP[status] ?? status}
+      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', getDotClass(status))} />
+      {formatStatusLabel(status)}
     </span>
   );
 }

@@ -1,6 +1,7 @@
-import { UserCheck } from 'lucide-react';
 import type { DigitalWorker } from '@domain/index';
 import { Avatar } from '@/shared/ui/Avatar';
+import { Button } from '@/shared/ui/Button';
+import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerCardProps {
   worker: DigitalWorker;
@@ -9,52 +10,52 @@ interface WorkerCardProps {
 
 export function WorkerCard({ worker, onViewProfile }: WorkerCardProps) {
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5 transition-colors hover:border-[#455373]">
-      <div className="flex items-start justify-between gap-2">
-        <Avatar initials={worker.initials} src={worker.avatarUrl} color={worker.accentColor} size="md" className="h-11 w-11 text-[15px]" />
+    <article className="flex min-w-0 flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4 transition-colors hover:border-zinc-700">
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar
+              initials={worker.initials}
+              src={worker.avatarUrl}
+              color={worker.accentColor}
+              size="md"
+            />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-zinc-100">{worker.name}</div>
+              <div className="truncate text-[0.75rem] text-zinc-400">
+                {worker.role} · {worker.department}
+              </div>
+            </div>
+          </div>
+          <StatusPill status={worker.lifecycle} subtle />
+        </div>
+
+        <p className="line-clamp-3 min-h-[48px] text-xs leading-relaxed text-zinc-400">
+          {worker.summary}
+        </p>
       </div>
 
-      <div>
-        <div className="text-[15px] font-bold text-[#edf3ff]">{worker.name}</div>
-        <div className="mt-1 text-[11px] text-[#99abc4]">
-          {worker.role} · {worker.department}
+      <div className="space-y-3 border-t border-zinc-800/80 pt-3">
+        <div className="flex items-center justify-between gap-2 text-[0.75rem]">
+          <span className="text-zinc-500">
+            Success{' '}
+            <strong className="font-medium text-zinc-200 tabular-nums">
+              {worker.demoMetrics.successRate}%
+            </strong>
+          </span>
+          <span className="truncate text-zinc-500">
+            Owner <strong className="font-medium text-zinc-300">{worker.accountableHumanName}</strong>
+          </span>
         </div>
-      </div>
 
-      <p className="min-h-[54px] text-xs leading-relaxed text-[#a8b6cb]">
-        {worker.summary}
-      </p>
-
-      <div className="flex justify-between gap-2 border-t border-[#1c2a42] pt-3.5 text-[11px] text-[#8294af]">
-        <div>
-          <span>Success rate</span>
-          <strong className="mt-1 block text-[15px] text-[#dce5f5]">
-            {worker.demoMetrics.successRate}%
-          </strong>
-        </div>
-        <div>
-          <span>Status</span>
-          <strong className="mt-1 block text-[15px] text-[#dce5f5] capitalize">
-            {worker.lifecycle}
-          </strong>
-        </div>
-        <div>
-          <span>Reports to</span>
-          <strong className="mt-1 flex items-center gap-1 text-[11px] text-[#dce5f5]">
-            <UserCheck className="h-3 w-3 text-[#8898b3]" />
-            {worker.accountableHumanName}
-          </strong>
-        </div>
-      </div>
-
-      <div className="flex gap-2">
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
+          className="w-full"
           onClick={() => onViewProfile(worker.id)}
-          className="inline-flex flex-1 items-center justify-center rounded-lg border border-[#26344c] bg-[#121e34] px-2.5 py-1.5 text-[11px] font-semibold text-[#edf3ff] hover:border-[#657490] hover:bg-[#1c2a43]"
         >
-          View profile
-        </button>
+          Manage profile
+        </Button>
       </div>
     </article>
   );

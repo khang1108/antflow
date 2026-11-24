@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/cn';
 function severityDotClass(severity: Notification['severity']): string {
   if (severity === 'CRITICAL') return 'bg-rose-400';
   if (severity === 'HIGH') return 'bg-amber-400';
-  return 'bg-sky-400';
+  return 'bg-zinc-400';
 }
 
 function formatRelativeTime(iso: string): string {
@@ -18,7 +18,11 @@ function formatRelativeTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function NotificationBell() {
+interface NotificationBellProps {
+  placement?: 'bottom-right' | 'top-left';
+}
+
+export function NotificationBell({ placement = 'bottom-right' }: NotificationBellProps) {
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setRoute = useWorkforceStore((s) => s.setRoute);
 
@@ -88,32 +92,44 @@ export function NotificationBell() {
       <button
         type="button"
         aria-label="Notifications"
+        aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#243656] bg-[#0e1729] text-[#b4c6e0] transition hover:border-[#3d5a8a] hover:text-[#edf3ff]"
+        className={cn(
+          'relative flex h-8 w-8 items-center justify-center rounded-md border text-zinc-400 transition-colors',
+          open
+            ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
+            : 'border-zinc-800 bg-[#111114] hover:border-zinc-700 hover:text-zinc-100',
+        )}
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-3.5 w-3.5" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[0.6875rem] font-semibold text-white tabular-nums">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        // The bell sits at the bottom of the sidebar: open upward and to the right so the
-        // panel stays inside the viewport (same placement as the sidebar UserMenu).
-        <div className="absolute bottom-full left-0 z-50 mb-2 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-[#2d4163] bg-[#0e1729] shadow-2xl">
-          <div className="flex items-center justify-between border-b border-[#1d2d4a] px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-[#edf3ff]">Notifications</span>
-            <span className="inline-flex items-center gap-1 text-[10px] text-[#8c9eb6]">
+        <div
+          className={cn(
+            'popover-enter absolute z-50 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-zinc-800 bg-[#111114] shadow-2xl shadow-black/70',
+            placement === 'bottom-right'
+              ? 'top-full right-0 mt-2 origin-top-right'
+              : 'bottom-full left-0 mb-2 origin-bottom-left',
+          )}
+        >
+          <div className="flex items-center justify-between border-b border-zinc-800/80 px-3.5 py-2.5">
+            <span className="text-xs font-semibold text-zinc-100">Notifications</span>
+            <span className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-500 tabular-nums">
               <CheckCheck className="h-3 w-3" />
               {unreadCount} unread
             </span>
           </div>
 
-          <div className="max-h-80 divide-y divide-[#18253d] overflow-y-auto">
+          <div className="max-h-80 divide-y divide-zinc-800/60 overflow-y-auto">
             {notifications.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-[#8c9eb6]">
+              <div className="px-4 py-7 text-center text-xs text-zinc-500">
                 No security notifications yet.
               </div>
             ) : (
@@ -123,28 +139,28 @@ export function NotificationBell() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => handleSelectNotification(item)}
+                    onClick={() => void handleSelectNotification(item)}
                     className={cn(
-                      'flex w-full items-start gap-2.5 px-3.5 py-3 text-left transition hover:bg-[#152238]',
-                      isUnread && 'bg-[#121e33]',
+                      'flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-zinc-800/50',
+                      isUnread && 'bg-zinc-900/80',
                     )}
                   >
                     <span
                       className={cn(
-                        'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                        'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
                         severityDotClass(item.severity),
                       )}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-[#edf3ff]">
+                        <span className="truncate text-xs font-medium text-zinc-100">
                           {item.title}
                         </span>
-                        <span className="shrink-0 text-[10px] text-[#6d82a3]">
+                        <span className="shrink-0 text-[0.6875rem] text-zinc-500 tabular-nums">
                           {formatRelativeTime(item.createdAt)}
                         </span>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-[#9cb0cc]">
+                      <p className="mt-0.5 line-clamp-2 text-[0.75rem] text-zinc-400">
                         {item.summary}
                       </p>
                     </div>

@@ -57,7 +57,7 @@ export function App() {
 
   if (!authInitialized) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a1020] text-xs text-[#8898b3]">
+      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-500">
         Loading AntFlow…
       </div>
     );

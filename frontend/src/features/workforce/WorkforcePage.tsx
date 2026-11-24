@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { WorkerCard } from './WorkerCard';
 
 const FILTERS = [
-  { id: 'all', label: 'All workers' },
+  { id: 'all', label: 'All' },
   { id: 'active', label: 'Active' },
   { id: 'qualifying', label: 'Qualifying' },
   { id: 'draft', label: 'Draft' },
@@ -27,24 +27,24 @@ export function WorkforcePage() {
   });
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
-        title="Response team"
-        subtitle="Your fixed 24/7 security response team. Manage models, IAM restrictions, accountability and suspension."
+        title="Response Team"
+        subtitle="Fixed 24/7 security response roster. Manage AI models, accountability, IAM restrictions, and suspension."
       />
 
-      <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="inline-flex rounded-md border border-zinc-800 bg-[#111114] p-0.5">
           {FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
               onClick={() => setFilter(f.id)}
               className={cn(
-                'rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors',
+                'rounded px-2.5 py-1 text-xs font-medium transition-colors',
                 filter === f.id
-                  ? 'border-[#a28cff] bg-[#a28cff] font-semibold text-[#141329]'
-                  : 'border-[#26344c] bg-[#111c2f] text-[#91a5be] hover:text-white',
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200',
               )}
             >
               {f.label}
@@ -53,14 +53,14 @@ export function WorkforcePage() {
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#72849f]" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
           <input
             type="search"
             aria-label="Search workers"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search workers or roles..."
-            className="w-full rounded-lg border border-[#26344c] bg-[#121e32] py-2 pr-3 pl-9 text-xs text-[#edf3ff] placeholder:text-[#72849f] sm:w-60"
+            placeholder="Search workers or roles…"
+            className="h-8 w-full rounded-md border border-zinc-800 bg-[#111114] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600 sm:w-64"
           />
         </div>
       </div>
@@ -77,7 +77,7 @@ export function WorkforcePage() {
         </div>
       ) : (
         <EmptyState
-          icon={<Users className="h-8 w-8" />}
+          icon={<Users className="h-5 w-5" />}
           title="No matching workers"
           description="Try another lifecycle filter or search term."
         />

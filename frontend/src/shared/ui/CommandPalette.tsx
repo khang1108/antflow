@@ -38,7 +38,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-start justify-center bg-[#050a13]/75 pt-24 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 grid place-items-start justify-center bg-black/70 p-4 pt-24 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setOpen(false);
       }}
@@ -47,26 +47,26 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#43516b] bg-[#101a2d] shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-lg border border-zinc-800 bg-[#111114] shadow-2xl shadow-black/70"
       >
-        <div className="flex items-center gap-2.5 border-b border-[#1c2a42] px-4 py-3">
-          <Search className="h-4 w-4 text-[#8898b3]" />
+        <div className="flex items-center gap-2.5 border-b border-zinc-800/80 px-3.5 py-2.5">
+          <Search className="h-4 w-4 text-zinc-500" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to view or digital worker..."
-            className="w-full bg-transparent text-xs text-[#edf3ff] placeholder:text-[#72849f] focus:outline-none"
+            placeholder="Jump to view or response team member..."
+            className="w-full bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
-          <kbd className="rounded border border-[#26344c] px-1.5 py-0.5 text-[10px] text-[#8898b3]">
+          <kbd className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2 text-xs">
+        <div className="max-h-80 overflow-y-auto p-1.5 text-xs">
           {matchedNav.length > 0 && (
-            <div className="mb-2">
-              <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#70819b] uppercase">
+            <div className="mb-1.5">
+              <div className="px-2.5 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
                 Views
               </div>
               {matchedNav.map((item) => (
@@ -77,9 +77,9 @@ export function CommandPalette() {
                     setRoute(item.id);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[#c7d3e4] hover:bg-[#1a2740] hover:text-white"
+                  className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100"
                 >
-                  <item.icon className="h-4 w-4 text-[#9f8cff]" />
+                  <item.icon className="h-3.5 w-3.5 text-zinc-400" />
                   <span>{item.label}</span>
                 </button>
               ))}
@@ -88,7 +88,7 @@ export function CommandPalette() {
 
           {matchedWorkers.length > 0 && (
             <div>
-              <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#70819b] uppercase">
+              <div className="px-2.5 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
                 Response Team
               </div>
               {matchedWorkers.map((w) => (
@@ -99,14 +99,21 @@ export function CommandPalette() {
                     selectWorker(w.id);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#c7d3e4] hover:bg-[#1a2740] hover:text-white"
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100"
                 >
-                  <span>
-                    <strong className="text-[#edf3ff]">{w.name}</strong> · {w.role}
+                  <span className="truncate">
+                    <strong className="font-medium text-zinc-100">{w.name}</strong>
+                    <span className="text-zinc-500"> · {w.role}</span>
                   </span>
-                  <span className="text-[10px] text-[#8898b3]">{w.department}</span>
+                  <span className="ml-2 shrink-0 text-[0.6875rem] text-zinc-500">{w.department}</span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {matchedNav.length === 0 && matchedWorkers.length === 0 && (
+            <div className="px-3 py-6 text-center text-xs text-zinc-500">
+              No matching views or workers.
             </div>
           )}
         </div>

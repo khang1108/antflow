@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
 import { EventNormalizer } from './state/eventNormalizer';
@@ -11,7 +12,6 @@ import {
   type OfficeViewportHandle,
 } from './components/OfficeViewport3D';
 import type {
-  ConnectionState,
   OfficeActivityEntry,
   OfficeWorker,
   OfficeWorkerEvent,
@@ -24,8 +24,18 @@ export function VirtualOfficePage() {
   const workerLiveStatuses = useWorkforceStore((s) => s.security.workerLiveStatuses);
   const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
   const securitySessionStatus = useWorkforceStore((s) => s.security.sessionStatus);
+  const lastEventCursor = useWorkforceStore((s) => s.security.lastEventCursor);
+  const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
+  const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
 
-  const incidentActivity = useIncidentActivity(true);
+  // Keep Code Audit SSE streaming while viewing 3D Office.
+  useSecuritySessionEvents(activeSecuritySessionId, {
+    initialCursor: lastEventCursor,
+    onEvent: ingestSecurityEvent,
+    onStatusChange: setSecuritySseStatus,
+  });
+
+  const { activityByRole, recentEventsByRole, connectionState } = useIncidentActivity(true);
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [normalizer] = useState(() => new EventNormalizer());
 
@@ -46,7 +56,6 @@ export function VirtualOfficePage() {
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false,
   );
-  const connectionState: ConnectionState = 'live';
 
   const applyNormalizedEvent = useCallback(
     (ev: OfficeWorkerEvent) => {
@@ -93,13 +102,11 @@ export function VirtualOfficePage() {
     [dataSource, normalizer],
   );
 
-  // Subscribe to studio/runtime events cleanly
   useEffect(() => {
     const unsubscribe = dataSource.subscribe(applyNormalizedEvent);
     return unsubscribe;
   }, [applyNormalizedEvent, dataSource]);
 
-  // Keep the response team roster synced into the 3D office
   const prevStudioSignatureRef = useRef<string>('');
   useEffect(() => {
     const sig = [
@@ -120,7 +127,6 @@ export function VirtualOfficePage() {
     }
   }, [dataSource, organizationId, studioWorkers]);
 
-  // Keyboard shortcuts (Escape deselects, R resets overview camera)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -145,40 +151,60 @@ export function VirtualOfficePage() {
 
   const displayWorkers = useMemo(() => {
     const withAudit =
-      Object.keys(workerLiveStatuses).length === 0 ? workers : applyAuditStatuses(workers);
-    if (Object.keys(incidentActivity).length === 0) return withAudit;
-    return withAudit.map((worker) => {
-      const activity = incidentActivity[roleActivityKey(worker.role)];
-      if (!activity) return worker;
-      return {
-        ...worker,
-        status: activity.status,
-        activityLabel: activity.label,
-        errorMessage: activity.status === 'error' ? activity.message : worker.errorMessage,
-      };
-    });
+      Object.keys(workerLiveStatuses).length === 0
+        ? workers
+        : workers.map((worker) => {
+            const live = workerLiveStatuses[worker.workerId];
+            if (!live) return worker;
+            const normalized = live.toLowerCase();
+            const nextStatus: OfficeWorker['status'] =
+              normalized.includes('run') || normalized.includes('work')
+                ? 'working'
+                : normalized.includes('wait') || normalized.includes('approv')
+                  ? 'waiting'
+                  : normalized.includes('fail') || normalized.includes('err')
+                    ? 'error'
+                    : 'idle';
+            return {
+              ...worker,
+              status: nextStatus,
+              activityLabel: `AntFlow Audit: ${live}`,
+            };
+          });
 
-    function applyAuditStatuses(list: OfficeWorker[]): OfficeWorker[] {
-    return list.map((worker) => {
-      const live = workerLiveStatuses[worker.workerId];
-      if (!live) return worker;
-      const normalized = live.toLowerCase();
-      const nextStatus: OfficeWorker['status'] =
-        normalized.includes('run') || normalized.includes('work')
-          ? 'working'
-          : normalized.includes('wait') || normalized.includes('approv')
-            ? 'waiting'
-            : normalized.includes('fail') || normalized.includes('err')
-              ? 'error'
-              : 'idle';
+    return withAudit.map((worker) => {
+      const key = roleActivityKey(worker.role);
+      const activity = activityByRole[key];
+      const timeline = recentEventsByRole[key];
+      if (!activity && (!timeline || timeline.length === 0)) return worker;
+
+      const seenIds = new Set<string>();
+      const mergedEvents: OfficeActivityEntry[] = [];
+      for (const item of [...(timeline ?? []), ...worker.recentEvents]) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        mergedEvents.push(item);
+        if (mergedEvents.length >= 12) break;
+      }
+
       return {
         ...worker,
-        status: nextStatus,
-        activityLabel: `AntFlow Audit: ${live}`,
+        ...(activity
+          ? {
+              status: activity.status,
+              activityLabel: activity.label,
+              activeTaskId: activity.incidentId ?? worker.activeTaskId,
+              activeTaskTitle: activity.incidentTitle ?? worker.activeTaskTitle,
+              errorMessage:
+                activity.status === 'error'
+                  ? (activity.message ?? worker.errorMessage)
+                  : worker.errorMessage,
+            }
+          : {}),
+        recentEvents: mergedEvents,
       };
     });
-    }
-  }, [incidentActivity, workerLiveStatuses, workers]);
+  }, [activityByRole, recentEventsByRole, workerLiveStatuses, workers]);
 
   const selectedWorker = useMemo(
     () => displayWorkers.find((w) => w.workerId === selectedWorkerId) ?? null,
@@ -195,9 +221,8 @@ export function VirtualOfficePage() {
   return (
     <section
       aria-label="3D Virtual Office Workspace"
-      className="relative h-full w-full overflow-hidden bg-[#0a101e] select-none"
+      className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
-      {/* Low-res Retro 16-bit Pixel Art 3D Viewport (Crisp 2x) */}
       <OfficeViewport3D
         ref={viewportRef}
         workers={displayWorkers}
@@ -208,10 +233,9 @@ export function VirtualOfficePage() {
         onHoverWorker={setHoveredWorkerId}
       />
 
-      {/* Top-right live audit status */}
       {activeSecuritySessionId && (
-        <div className="pointer-events-auto absolute right-3 top-3 z-20 flex items-center gap-2">
-          <span className="rounded-lg border border-[#325185] bg-[#10203b]/95 px-2.5 py-1.5 font-mono text-[11px] font-medium text-[#9cc2ff] shadow-lg backdrop-blur">
+        <div className="pointer-events-auto absolute top-3 right-3 z-20 flex items-center gap-2">
+          <span className="rounded-md border border-zinc-800 bg-[#111114]/92 px-2.5 py-1.5 font-mono text-[0.75rem] font-medium text-zinc-200 shadow-lg backdrop-blur">
             Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
           </span>
         </div>

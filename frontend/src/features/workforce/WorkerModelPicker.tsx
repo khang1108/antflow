@@ -14,19 +14,13 @@ function encodeOption(providerConfigId: string, modelId: string): string {
 }
 
 interface WorkerModelPickerProps {
-  /** Admin-curated catalog from GET /integrations/llm/available-models. */
   catalog: readonly AvailableLlmModelProviderDto[];
-  /** null = follow the org default provider and model. */
   value: WorkerModelSelectionDto | null;
   onChange: (next: WorkerModelSelectionDto | null) => void;
   inputClassName: string;
   disabled?: boolean;
 }
 
-/**
- * Members only pick a model an org admin allowed, plus a reasoning effort. Keys, endpoints
- * and regions live in the admin provider config and never reach this form.
- */
 export function WorkerModelPicker({
   catalog,
   value,
@@ -36,7 +30,6 @@ export function WorkerModelPicker({
 }: WorkerModelPickerProps) {
   const orgDefault = catalog.find((cfg) => cfg.isDefault);
   const selectedKey = value ? encodeOption(value.providerConfigId, value.modelId) : '';
-  // A stored pick the admin has since removed still shows, flagged, so it is not silently lost.
   const selectionMissing =
     value !== null &&
     !catalog.some(
@@ -62,7 +55,7 @@ export function WorkerModelPicker({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">
-      <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
+      <label className="flex flex-col gap-1 text-[0.75rem] font-medium text-zinc-400">
         Model
         <select
           value={selectedKey}
@@ -89,18 +82,18 @@ export function WorkerModelPicker({
           ))}
         </select>
         {catalog.length === 0 && (
-          <span className="text-[10px] font-normal text-[#7f92ad]">
+          <span className="text-[0.6875rem] font-normal text-zinc-500">
             No models available yet — ask an org admin to add a provider and allow models.
           </span>
         )}
         {selectionMissing && (
-          <span className="text-[10px] font-normal text-[#fca5a5]">
+          <span className="text-[0.6875rem] font-normal text-rose-400">
             This model was removed by an admin; runs will fail until you pick another one.
           </span>
         )}
       </label>
 
-      <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-[#a5b7cd]">
+      <label className="flex flex-col gap-1 text-[0.75rem] font-medium text-zinc-400">
         Reasoning effort
         <select
           value={value?.effort ?? ''}

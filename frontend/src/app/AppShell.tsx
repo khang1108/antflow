@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { PanelLeft } from 'lucide-react';
+import { PanelLeft, Search } from 'lucide-react';
 import logoUrl from '../assets/Logo.png';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { useShortcut } from '@/shared/shortcuts';
-import { Avatar } from '@/shared/ui/Avatar';
 import { CommandPalette } from '@/shared/ui/CommandPalette';
 import { NotificationBell } from '@/shared/ui/NotificationBell';
 import { Toast } from '@/shared/ui/Toast';
@@ -11,10 +10,10 @@ import { UserMenu } from '@/shared/ui/UserMenu';
 import { cn } from '@/shared/lib/cn';
 import { NAV_ITEMS, ROUTE_TITLES } from './navigation';
 
-const SIDEBAR_WIDTH_STORAGE_KEY = 'antflow-sidebar-width-v1';
-const DEFAULT_SIDEBAR_WIDTH = 250;
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 380;
+const SIDEBAR_WIDTH_STORAGE_KEY = 'antflow-sidebar-width-v2';
+const DEFAULT_SIDEBAR_WIDTH = 260;
+const MIN_SIDEBAR_WIDTH = 220;
+const MAX_SIDEBAR_WIDTH = 360;
 
 function readInitialSidebarWidth(): number {
   try {
@@ -42,7 +41,7 @@ export function AppShell({ children }: AppShellProps) {
   const approvals = useWorkforceStore((s) => s.approvals);
   const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const setRoute = useWorkforceStore((s) => s.setRoute);
-  const selectWorker = useWorkforceStore((s) => s.selectWorker);
+  const setCommandPaletteOpen = useWorkforceStore((s) => s.setCommandPaletteOpen);
   const signOut = useWorkforceStore((s) => s.signOut);
   const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
 
@@ -133,7 +132,7 @@ export function AppShell({ children }: AppShellProps) {
         } as CSSProperties
       }
       className={cn(
-        'grid grid-cols-[var(--sidebar-w)_minmax(0,1fr)] motion-reduce:transition-none',
+        'grid grid-cols-[var(--sidebar-w)_minmax(0,1fr)] bg-[#09090b] motion-reduce:transition-none',
         isOffice ? 'h-dvh overflow-hidden' : 'min-h-dvh',
         isResizing
           ? 'select-none transition-none'
@@ -143,54 +142,56 @@ export function AppShell({ children }: AppShellProps) {
       <aside
         aria-hidden={sidebarCollapsed}
         className={cn(
-          'sticky top-0 z-20 flex h-dvh flex-col border-r border-[#1c2a42] bg-[#0c1424] pt-5 pb-3.5 transition-opacity duration-[150ms] ease-[var(--ease-out)] motion-reduce:transition-none',
+          'sticky top-0 z-20 flex h-dvh flex-col border-r border-zinc-800/80 bg-[#0c0c0e] pt-3.5 pb-3 transition-opacity duration-[150ms] ease-[var(--ease-out)] motion-reduce:transition-none',
           sidebarCollapsed
             ? 'pointer-events-none overflow-hidden border-r-0 px-0 opacity-0'
-            : 'px-3 opacity-100',
+            : 'px-2.5 opacity-100',
         )}
       >
-          <div className="mx-2 mb-5 flex shrink-0 items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <img
-                src={logoUrl}
-                alt="AntFlow logo"
-                className="h-9 w-9 object-contain"
-              />
-              <div>
-                <strong className="block text-[15px] tracking-tight text-[#edf3ff]">
-                  Ant<span className="text-[#a4b5ce]">Flow</span>
-                </strong>
-                <small className="mt-0.5 block text-[9px] font-bold tracking-[1.6px] text-[#7889a6]">
-                  DIGITAL WORKFORCE
-                </small>
-              </div>
+        <div className="mb-4 flex shrink-0 items-center justify-between gap-2 px-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <img
+              src={logoUrl}
+              alt="AntFlow logo"
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+            <div className="min-w-0">
+              <strong className="block truncate text-[0.875rem] font-semibold tracking-tight text-zinc-100">
+                AntFlow
+              </strong>
+              <small className="block truncate text-[0.6875rem] text-zinc-500">
+                {organization.name}
+              </small>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(true)}
-              title="Close sidebar (Ctrl/⌘ B)"
-              aria-label="Close sidebar"
-              className="grid h-8 w-8 place-items-center rounded-lg text-[#8898b3] transition-colors hover:bg-[#17243a] hover:text-[#edf3ff]"
-            >
-              <PanelLeft className="h-4 w-4" />
-            </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(true)}
+            title="Close sidebar (Ctrl/⌘ B)"
+            aria-label="Close sidebar"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200"
+          >
+            <PanelLeft className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          <div className="mb-2 px-3 text-[10px] font-bold tracking-[1.1px] text-[#70819b]">
-            WORKSPACE
+          <div className="mb-1.5 px-2 text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
+            Workspace
           </div>
 
           <nav className="grid gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active =
-                route === item.id || (item.id === 'response-team' && route === 'profile');
+                route === item.id ||
+                (item.id === 'response-team' && route === 'profile') ||
+                (item.id === 'incidents' && route === 'incident-command');
               const badge =
-                item.id === 'response-team'
-                  ? workers.length
-                  : item.id === 'approvals'
-                    ? pendingApprovalsCount
+                item.id === 'approvals' && pendingApprovalsCount > 0
+                  ? pendingApprovalsCount
+                  : item.id === 'response-team'
+                    ? workers.length
                     : null;
 
               return (
@@ -199,22 +200,28 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   onClick={() => setRoute(item.id)}
                   className={cn(
-                    'flex min-h-[38px] w-full items-center gap-3 rounded-[9px] border border-transparent px-3 py-2 text-left text-xs font-medium text-[#9caec8] transition-colors hover:bg-[#17243a] hover:text-white',
-                    active && 'border-[#a28cff] bg-[#a28cff] font-semibold text-[#141329] hover:bg-[#a28cff] hover:text-[#141329]',
+                    'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-zinc-800/90 text-zinc-100'
+                      : 'text-zinc-400 hover:bg-zinc-800/45 hover:text-zinc-200',
                   )}
                 >
                   <item.icon
                     className={cn(
-                      'h-4 w-4 flex-none text-[#92a3bd]',
-                      active && 'text-[#141329]',
+                      'h-3.5 w-3.5 flex-none',
+                      active ? 'text-zinc-100' : 'text-zinc-500',
                     )}
                   />
                   <span className="flex-1 truncate">{item.label}</span>
                   {badge !== null && (
                     <span
                       className={cn(
-                        'min-w-[20px] rounded-md bg-[#24324a] px-1.5 py-0.5 text-center text-[10px] text-[#aebbd2]',
-                        active && 'bg-[#141329]/15 text-[#141329]',
+                        'min-w-[18px] rounded px-1.5 py-0.5 text-center text-[0.6875rem] tabular-nums',
+                        item.id === 'approvals' && pendingApprovalsCount > 0
+                          ? 'bg-amber-500/15 font-medium text-amber-300'
+                          : active
+                            ? 'bg-zinc-700/80 text-zinc-200'
+                            : 'text-zinc-500',
                       )}
                     >
                       {badge}
@@ -224,35 +231,9 @@ export function AppShell({ children }: AppShellProps) {
               );
             })}
           </nav>
-
-          <div className="mt-7 mb-2 flex items-center justify-between px-3 text-[10px] font-bold tracking-[1.1px] text-[#70819b]">
-            <span>DIGITAL WORKERS</span>
-          </div>
-
-          <div className="grid gap-0.5">
-            {workers.map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => selectWorker(w.id)}
-                className="flex min-h-[40px] w-full items-center gap-2.5 rounded-[9px] px-3 py-1.5 text-left text-xs text-[#9caec8] hover:bg-[#17243a] hover:text-white"
-              >
-                <Avatar
-                  initials={w.initials}
-                  src={w.avatarUrl}
-                  color={w.accentColor}
-                  size="xs"
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {w.name} <span className="text-[#72849f]">· {w.department}</span>
-                </span>
-              </button>
-            ))}
-          </div>
         </div>
 
-        <div className="shrink-0">
-          <NotificationBell />
+        <div className="shrink-0 border-t border-zinc-800/80 pt-2">
           <UserMenu
             displayName={principal.displayName}
             email={principal.email}
@@ -282,8 +263,8 @@ export function AppShell({ children }: AppShellProps) {
               className={cn(
                 'h-full w-px transition-colors duration-[120ms]',
                 isResizing
-                  ? 'w-[2px] bg-[#f97316]'
-                  : 'bg-transparent group-hover:w-[2px] group-hover:bg-[#3c5073]',
+                  ? 'w-[2px] bg-zinc-400'
+                  : 'bg-transparent group-hover:w-[2px] group-hover:bg-zinc-700',
               )}
             />
           </div>
@@ -291,37 +272,51 @@ export function AppShell({ children }: AppShellProps) {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-[#1c2a42] px-4 sm:h-16 sm:gap-4 sm:px-6 lg:px-9">
-          <div className="flex min-w-0 items-center gap-2.5 text-xs text-[#aebbd1]">
+        <header className="sticky top-0 z-10 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#09090b]/90 px-5 backdrop-blur-sm lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-400">
             {sidebarCollapsed && (
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed(false)}
                 title="Open sidebar (Ctrl/⌘ B)"
                 aria-label="Open sidebar"
-                className="group relative mr-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent transition-colors hover:border-[#26344c] hover:bg-[#142037]"
+                className="group relative mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md border border-transparent transition-colors hover:border-zinc-800 hover:bg-zinc-900"
               >
                 <img
                   src={logoUrl}
                   alt="AntFlow"
-                  className="h-8 w-8 object-contain transition-opacity duration-[120ms] group-hover:opacity-0 group-focus-visible:opacity-0"
+                  className="h-6 w-6 object-contain transition-opacity duration-[120ms] group-hover:opacity-0 group-focus-visible:opacity-0"
                 />
-                <PanelLeft className="absolute h-[18px] w-[18px] text-[#edf3ff] opacity-0 transition-opacity duration-[120ms] group-hover:opacity-100 group-focus-visible:opacity-100" />
+                <PanelLeft className="absolute h-4 w-4 text-zinc-200 opacity-0 transition-opacity duration-[120ms] group-hover:opacity-100 group-focus-visible:opacity-100" />
               </button>
             )}
-            <span className="hidden truncate sm:inline">{organization.name}</span>
-            <span className="hidden text-[#556781] sm:inline">/</span>
-            <b className="truncate font-semibold text-[#e9effb]">{ROUTE_TITLES[route]}</b>
+            <span className="hidden truncate text-zinc-500 sm:inline">{organization.name}</span>
+            <span className="hidden text-zinc-700 sm:inline">/</span>
+            <span className="truncate font-medium text-zinc-100">{ROUTE_TITLES[route]}</span>
           </div>
 
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="hidden h-8 items-center gap-2 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 sm:inline-flex"
+            >
+              <Search className="h-3.5 w-3.5 text-zinc-500" />
+              <span>Jump to…</span>
+              <kbd className="ml-2 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 font-mono text-[0.6875rem] text-zinc-500">
+                ⌘K
+              </kbd>
+            </button>
+            <NotificationBell placement="bottom-right" />
+          </div>
         </header>
 
         <main
           key={isOffice ? 'view-office' : 'view-page'}
           className={
             isOffice
-              ? 'workspace-mode-enter relative z-0 h-[calc(100dvh-3.5rem)] min-h-0 flex-1 overflow-hidden sm:h-[calc(100dvh-4rem)]'
-              : 'workspace-mode-enter mx-auto w-full max-w-[1560px] flex-1 px-4 pt-6 pb-14 sm:px-6 sm:pt-8 sm:pb-16 lg:px-9'
+              ? 'workspace-mode-enter relative z-0 h-[calc(100dvh-3.25rem)] min-h-0 flex-1 overflow-hidden'
+              : 'workspace-mode-enter mx-auto w-full max-w-[1440px] flex-1 px-6 py-7 lg:px-10'
           }
         >
           {children}

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { incidentsApi, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import type { IncidentStatus } from '@contracts/index';
+import type { ConnectionState, OfficeActivityEntry } from '../model/types';
 import {
   FAILURE_VISIBLE_MS,
   deriveIncidentActivity,
+  deriveRoleTimeline,
+  mergeIncidentActivities,
+  type IncidentActivityMeta,
   type WorkerIncidentActivity,
 } from './incidentActivity';
 
@@ -21,13 +25,21 @@ const TERMINAL: ReadonlySet<IncidentStatus> = new Set([
   'cancelled',
 ]);
 
+export interface IncidentOfficeSyncResult {
+  activityByRole: Record<string, WorkerIncidentActivity>;
+  recentEventsByRole: Record<string, OfficeActivityEntry[]>;
+  connectionState: ConnectionState;
+}
+
 /**
- * Follows the org's live incidents so the 3D office shows who is working on them. Streams every
- * non-terminal incident (plus one that closed moments ago, to show a failure) and derives status
- * from AGENT_THINKING_* / AUDIT_FAILED events.
+ * Follows the org's live incidents so the 3D office shows who is working, collaborating, or
+ * waiting for approval. Streams every non-terminal incident (plus one that closed moments ago)
+ * and builds both current per-role status and chronological inspector timelines.
  */
-export function useIncidentActivity(enabled: boolean): Record<string, WorkerIncidentActivity> {
+export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult {
   const [eventsByIncident, setEventsByIncident] = useState<Record<string, IncidentStreamEvent[]>>({});
+  const [metaByIncident, setMetaByIncident] = useState<Record<string, IncidentActivityMeta>>({});
+  const [connectionState, setConnectionState] = useState<ConnectionState>('live');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const streamsRef = useRef(new Map<string, () => void>());
 
@@ -42,6 +54,7 @@ export function useIncidentActivity(enabled: boolean): Record<string, WorkerInci
         incidentId,
         0,
         (event) => {
+          setConnectionState('live');
           setEventsByIncident((prev) => {
             const current = prev[incidentId] ?? [];
             if (current.some((e) => e.sequenceNumber === event.sequenceNumber && e.eventType === event.eventType)) {
@@ -51,8 +64,8 @@ export function useIncidentActivity(enabled: boolean): Record<string, WorkerInci
           });
         },
         () => {
-          // Stream dropped: forget it so the next poll reopens it (replay is idempotent via dedupe).
           streams.delete(incidentId);
+          if (!cancelled) setConnectionState('reconnecting');
         },
       );
       streams.set(incidentId, stop);
@@ -62,13 +75,26 @@ export function useIncidentActivity(enabled: boolean): Record<string, WorkerInci
       try {
         const incidents = await incidentsApi.list();
         if (cancelled) return;
+        setConnectionState('live');
         const now = Date.now();
         const wanted = new Set<string>();
+        const nextMeta: Record<string, IncidentActivityMeta> = {};
+
         for (const incident of incidents) {
           const closedRecently =
             TERMINAL.has(incident.status) && now - Date.parse(incident.updatedAt) <= FAILURE_VISIBLE_MS;
-          if (!TERMINAL.has(incident.status) || closedRecently) wanted.add(incident.id);
+          if (!TERMINAL.has(incident.status) || closedRecently) {
+            wanted.add(incident.id);
+            nextMeta[incident.id] = {
+              incidentId: incident.id,
+              incidentTitle: incident.title,
+              incidentStatus: incident.status,
+              updatedAt: incident.updatedAt,
+            };
+          }
         }
+
+        setMetaByIncident(nextMeta);
         for (const id of wanted) openStream(id);
         for (const [id, stop] of streams) {
           if (!wanted.has(id)) {
@@ -81,7 +107,7 @@ export function useIncidentActivity(enabled: boolean): Record<string, WorkerInci
           return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
         });
       } catch {
-        // Office stays usable without incident data; the next poll retries.
+        if (!cancelled) setConnectionState('reconnecting');
       }
     };
 
@@ -98,11 +124,34 @@ export function useIncidentActivity(enabled: boolean): Record<string, WorkerInci
   }, [enabled]);
 
   return useMemo(() => {
-    const merged: Record<string, WorkerIncidentActivity> = {};
-    for (const events of Object.values(eventsByIncident)) {
-      const sorted = [...events].sort((a, b) => a.sequenceNumber - b.sequenceNumber);
-      Object.assign(merged, deriveIncidentActivity(sorted, nowMs));
+    const incidentIds = new Set([...Object.keys(metaByIncident), ...Object.keys(eventsByIncident)]);
+    const perIncidentActivities: Record<string, WorkerIncidentActivity>[] = [];
+    const combinedTimelines: Record<string, OfficeActivityEntry[]> = {};
+
+    for (const id of incidentIds) {
+      const sorted = [...(eventsByIncident[id] ?? [])].sort(
+        (a, b) => a.sequenceNumber - b.sequenceNumber,
+      );
+      const meta = metaByIncident[id];
+      perIncidentActivities.push(deriveIncidentActivity(sorted, nowMs, meta));
+
+      const roleTimeline = deriveRoleTimeline(sorted, id);
+      for (const [roleKey, entries] of Object.entries(roleTimeline)) {
+        const list = (combinedTimelines[roleKey] ??= []);
+        list.push(...entries);
+      }
     }
-    return merged;
-  }, [eventsByIncident, nowMs]);
+
+    for (const roleKey of Object.keys(combinedTimelines)) {
+      combinedTimelines[roleKey] = combinedTimelines[roleKey]!
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+        .slice(0, 12);
+    }
+
+    return {
+      activityByRole: mergeIncidentActivities(perIncidentActivities),
+      recentEventsByRole: combinedTimelines,
+      connectionState,
+    };
+  }, [connectionState, eventsByIncident, metaByIncident, nowMs]);
 }

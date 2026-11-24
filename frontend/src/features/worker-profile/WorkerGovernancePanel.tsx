@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { PauseCircle, PlayCircle, ShieldMinus } from 'lucide-react';
+import { PauseCircle, PlayCircle } from 'lucide-react';
 import {
   workersApi,
   type BackendCapabilityGrantRecord,
@@ -8,25 +8,20 @@ import {
   type OrgPrincipalDto,
   type RestrictiveGrantInput,
 } from '@/shared/api/workersApi';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerGovernancePanelProps {
   detail: BackendWorkerDetailResponse;
-  /** Reload backend detail (and the shared worker list) after a governance change. */
   onChanged: (message: string) => Promise<void>;
 }
 
 const RESTRICTIVE_EFFECTS: RestrictiveGrantInput['effect'][] = ['deny', 'require_approval'];
 
-const fieldClass =
-  'w-full rounded-lg border border-[#384761] bg-[#0d1729] px-3 py-2 text-xs text-[#e4ecfa] placeholder:text-[#5c708f] focus:border-[#7c66dc] focus:outline-none';
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-lg border border-[#2b3b55] bg-[#121e34] px-2.5 py-1.5 text-[11px] font-semibold text-[#d4e0f2] hover:border-[#41577a] hover:text-white disabled:opacity-50';
+const FIELD_CLASS =
+  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
 
-/**
- * Governance for a fixed response-team worker: accountable human, suspend/reactivate and
- * IAM tightening. New grants can only restrict (deny / require_approval); the backend still
- * enforces the real authorization rules.
- */
 export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePanelProps) {
   const { worker } = detail;
   const [principals, setPrincipals] = useState<OrgPrincipalDto[]>([]);
@@ -95,7 +90,6 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
       'Accountable human updated.',
     );
 
-  // Revoking deny / require_approval would loosen IAM, so only allow grants may be revoked here.
   const revokeAllowGrant = (grant: BackendCapabilityGrantRecord) => {
     if (grant.effect !== 'allow') return Promise.resolve();
     return run(() => workersApi.revokeGrant(worker.id, grant.id), 'Grant revoked.');
@@ -110,18 +104,16 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
   };
 
   return (
-    <section className="rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5">
-      <h3 className="mb-3 text-[15px] font-semibold text-[#edf3ff]">Team governance</h3>
+    <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+      <div className="border-b border-zinc-800/80 pb-3">
+        <h2 className="text-xs font-semibold text-zinc-100">Team Governance &amp; IAM</h2>
+      </div>
 
-      {error && (
-        <div className="mb-3 rounded-lg border border-[#5f3947] bg-[#3a2430] px-3 py-2 text-xs text-[#ffc2c8]">
-          {error}
-        </div>
-      )}
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
-      <div className="space-y-4 text-[11px]">
+      <div className="space-y-4 text-xs">
         <div>
-          <label className="mb-1 block text-[#8192aa]" htmlFor="accountable-human">
+          <label className="mb-1 block text-[0.75rem] text-zinc-400" htmlFor="accountable-human">
             Accountable human
           </label>
           <div className="flex gap-2">
@@ -130,7 +122,7 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
               value={humanId}
               onChange={(e) => setHumanId(e.target.value)}
               disabled={busy}
-              className={fieldClass}
+              className={FIELD_CLASS}
             >
               {principals.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -141,24 +133,27 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
                 <option value={worker.accountableHumanId}>{worker.accountableHumanId}</option>
               )}
             </select>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => void saveHuman()}
               disabled={busy || humanId === worker.accountableHumanId}
-              className={buttonClass}
             >
               Save
-            </button>
+            </Button>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-[#1c2a42] pt-3">
-          <span className="text-[#8192aa]">Lifecycle: {worker.lifecycleState}</span>
-          <button
-            type="button"
+        <div className="flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-3">
+          <div className="flex items-center gap-2">
+            <span className="text-zinc-500">Lifecycle</span>
+            <StatusPill status={worker.lifecycleState} subtle />
+          </div>
+          <Button
+            variant={suspended ? 'primary' : 'danger'}
+            size="xs"
             onClick={() => void toggleSuspension()}
             disabled={busy || !canToggle}
-            className={buttonClass}
           >
             {suspended ? (
               <PlayCircle className="h-3.5 w-3.5" />
@@ -166,53 +161,59 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
               <PauseCircle className="h-3.5 w-3.5" />
             )}
             {suspended ? 'Reactivate' : 'Suspend'}
-          </button>
+          </Button>
         </div>
 
-        <div className="border-t border-[#1c2a42] pt-3">
-          <div className="mb-2 flex items-center gap-1.5 font-semibold text-[#e1eafd]">
-            <ShieldMinus className="h-3.5 w-3.5 text-[#9f8cff]" />
-            IAM grants
-          </div>
+        <div className="space-y-2.5 border-t border-zinc-800/70 pt-3">
+          <div className="text-[0.75rem] font-medium text-zinc-300">Active IAM Grants</div>
           {activeGrants.length === 0 ? (
-            <p className="text-[#8898b3]">No active grants.</p>
+            <p className="text-[0.75rem] text-zinc-500">No active grants.</p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="divide-y divide-zinc-800/70 rounded-md border border-zinc-800 bg-[#09090b]">
               {activeGrants.map((g) => (
                 <li
                   key={g.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[#1c2a42] bg-[#111c2f] px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 px-3 py-2"
                 >
-                  <span className="min-w-0 break-all font-mono text-[10px] text-[#c4cafa]">
-                    {g.effect} · {g.actionScope} · {g.resourceScope}
+                  <span className="min-w-0 break-all font-mono text-[0.6875rem] text-zinc-300">
+                    <span
+                      className={
+                        g.effect === 'deny'
+                          ? 'text-rose-400'
+                          : g.effect === 'require_approval'
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                      }
+                    >
+                      {g.effect}
+                    </span>{' '}
+                    · {g.actionScope} · {g.resourceScope}
                   </span>
                   {g.effect === 'allow' ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="xs"
                       onClick={() => void revokeAllowGrant(g)}
                       disabled={busy}
-                      className={buttonClass}
                     >
                       Revoke
-                    </button>
+                    </Button>
                   ) : (
-                    <span className="text-[10px] text-[#72849f]">
-                      Restriction — cannot be removed here
-                    </span>
+                    <span className="shrink-0 text-[0.6875rem] text-zinc-500">Locked</span>
                   )}
                 </li>
               ))}
             </ul>
           )}
 
-          <form onSubmit={(e) => void addGrant(e)} className="mt-3 space-y-2">
-            <div className="text-[#8192aa]">Add restriction (tighten only)</div>
+          <form onSubmit={(e) => void addGrant(e)} className="space-y-2 pt-2">
+            <div className="text-[0.75rem] text-zinc-400">Add restriction (tighten only)</div>
             <select
               aria-label="Restriction effect"
               value={effect}
               onChange={(e) => setEffect(e.target.value as RestrictiveGrantInput['effect'])}
               disabled={busy}
-              className={fieldClass}
+              className={FIELD_CLASS}
             >
               {RESTRICTIVE_EFFECTS.map((value) => (
                 <option key={value} value={value}>
@@ -227,7 +228,7 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
               onChange={(e) => setActionScope(e.target.value)}
               placeholder="Action scope, e.g. sandbox:exec:run"
               disabled={busy}
-              className={fieldClass}
+              className={FIELD_CLASS}
             />
             <datalist id="capability-action-scopes">
               {catalog.map((c) => (
@@ -242,16 +243,17 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
               onChange={(e) => setResourceScope(e.target.value)}
               placeholder="Resource scope"
               disabled={busy}
-              className={fieldClass}
+              className={FIELD_CLASS}
             />
             <div className="flex justify-end">
-              <button
+              <Button
                 type="submit"
+                variant="secondary"
+                size="sm"
                 disabled={busy || actionScope.trim().length < 3 || resourceScope.trim().length < 3}
-                className={buttonClass}
               >
                 Add restriction
-              </button>
+              </Button>
             </div>
           </form>
         </div>

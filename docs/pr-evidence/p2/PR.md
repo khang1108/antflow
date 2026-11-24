@@ -229,9 +229,10 @@ In P2, `AutonomyPolicyReader` returns `null`, so every verified patch ends at **
 - `bench/`: Bad Patch Bench with 6 bad and 3 good `.patch` files for `minibank-mobile`. It adds `POST /bench/bad-patches/run` (`org_admin`, on the job queue) and `GET /bench/bad-patches/latest`. It runs both `full_gate` and the `self_check_baseline` (G1+G4 only), and fails on infrastructure errors instead of reporting a false catch. The bench directory is on the `pathContainment` deny list.
 - `GET /security/targets` now also returns the skill-pack catalog.
 
-**Trust UI (frontend)**
+**Trust UI & Console Revamp (frontend)**
 - `features/incidents/blocks/TrustReportBlock.tsx`: 7 gates with pass/fail and detail, change class with reasons, and autonomy level with its reason. Only the held-out *count* is shown, never the content.
-- The Overview bench card shows "gate caught X/Y bad patches · Z false rejects" next to the self-check baseline. Incident Command has a cost line.
+- **UI/UX Revamp & +27% Scale:** Unified all workspace views (`AppShell`, `OverviewPage`, `IncidentsListPage`, `IncidentCommandPage`, `ApprovalsPage`, `AdvisoryImportPage`, `RemediationPoliciesPage`, `WorkforcePage`, `WorkerProfilePage`, `SettingsPage`, and `AdminPage`) under one Monochrome Zinc design system (`#09090b` / `#111114` / `#27272a`) with unified `Button`, `InlineAlert`, and `StatusPill` primitives, `@starting-style` overlay transitions (with `prefers-reduced-motion` support), and a scaled root `rem` (`16.5px`, ~27% larger at 100% browser zoom). `IncidentCommandPage` consolidates stacked alerts into one priority-ordered notice slot, moves cost/sandbox metrics into a quiet metadata rail, and separates summary/evidence/trace into tabs.
+- **3D Office Live Sync & Natural Routine:** `features/office/state/incidentActivity.ts` + `useIncidentActivity.ts` now map all 8 core response team roles across intake (`ADVISORY_RECEIVED`, `EXPOSURE_ASSESSED` → Triage `meeting_room`), reachability (`REACHABILITY_ASSESSED`, `CODE_GRAPH_BUILT`), concurrent Red ↔ Blue `collaborating` rounds in `collab_hub` (`ENGAGEMENT_ROUND_STARTED`, `ROUND_BYPASSED`), human approval wait (`APPROVAL_REQUIRED` / `awaiting_approval` → Security Gatekeeper in `review_corner`), and chronological per-role `Recent Activity` timelines in `OfficeInspectorPanel`. `VirtualOfficePage` also preserves active Code Audit SSE streaming while viewing the 3D Office, and `idle/movement.ts` replaces the hardcoded desk↔coffee toggle with a natural weighted idle routine.
 
 **Web-only + Bedrock housekeeping**
 - **Electron is gone.** The web app source moved under `frontend/src/`, keeping the `@/`, `@domain/`, and `@contracts/` aliases. CI builds with `npm run build`.
@@ -254,16 +255,16 @@ In P2, `AutonomyPolicyReader` returns `null`, so every verified patch ends at **
 
 ## 7. Evidence
 
-### 7.1 Checks (run on `dadd289`, 2026-11-23)
+### 7.1 Checks (backend on `dadd289` 2026-11-23; frontend re-verified 2026-11-24 after UI revamp & 3D office sync)
 
 ```text
 backend  npm run typecheck   → OK
 backend  npx vitest run      → Test Files 48 passed (48) · Tests 302 passed (302)
 backend  npm run build       → OK
-frontend npm run typecheck   → OK
-frontend npm test            → Test Files 6 passed (6) · Tests 27 passed (27)
-frontend npm run build       → ✓ built (chunk-size warning only)
-frontend npm run lint        → 2 errors, both pre-existing in src/features/auth/ScrambleText.tsx (untouched)
+frontend npm run typecheck   → OK (2026-11-24)
+frontend npm test            → Test Files 8 passed (8) · Tests 37 passed (37) (2026-11-24)
+frontend npm run build       → ✓ built in 2.53s (chunk-size warning only) (2026-11-24)
+frontend eslint (12 revamped dirs) → 0 errors, 0 warnings (2026-11-24; pre-existing ScrambleText.tsx untouched)
 ```
 
 ### 7.2 Bad Patch Bench — real Docker run, no LLM
@@ -303,6 +304,12 @@ Honest note: **G5 caught nothing on its own in this run.** The two patches expec
 | 06 | Admin: inline **Update key** for a short-lived bearer token | ![](06-admin-update-key.png) |
 | 07 | Admin: live **Test Connection** against Bedrock returns `HTTP 403 · {"Message":"Bearer Token has expired"}` | ![](07-admin-test-connection-live.png) |
 | 08 | Overview: Bad Patch Bench card after the real run | ![](08-overview-bench.png) |
+| 09 | Revamped Overview (Monochrome Zinc, +27% scale, 3-col strip, collapsed bench) | ![](09-ui-overview.png) |
+| 10 | Revamped Incident Command (single priority notice slot, quiet metadata rail, 3 tabs) | ![](10-ui-incidents-and-command.png) |
+| 11 | Revamped Approvals inbox | ![](11-ui-approvals.png) |
+| 12 | Revamped Signal Sources after OSV import (`GHSA-jf85-cpcp-j695` → `minibank-mobile`) | ![](12-ui-signal-sources.png) |
+| 13 | Revamped Admin Portal (`/admin`) | ![](13-ui-admin.png) |
+| 14 | 3D Virtual Office synced with live incident activity + `OfficeInspectorPanel` timeline | ![](14-office-3d-synced.png) |
 
 ## 8. Manual check for the reviewer (real Bedrock + Docker)
 

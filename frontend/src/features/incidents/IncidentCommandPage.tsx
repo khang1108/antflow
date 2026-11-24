@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  ArrowLeft,
-  Cpu,
-  DollarSign,
-  Play,
-  RefreshCw,
-  TerminalSquare,
-  XCircle,
-} from 'lucide-react';
+import { ArrowLeft, Play, RefreshCw, XCircle } from 'lucide-react';
 import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { StatusPill } from '@/shared/ui/StatusPill';
+import { cn } from '@/shared/lib/cn';
 import { AgentTraceBlock } from './blocks/AgentTraceBlock';
 import { parseAgentTraces } from './blocks/agentTrace';
 import { nextPublishBlock, type PublishBlock } from './blocks/publishBlock';
@@ -36,6 +30,8 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
 const EMPTY_EVENTS: IncidentStreamEvent[] = [];
 const THINKING_TTL_MS = 5 * 60 * 1000;
 
+type CommandTab = 'summary' | 'evidence' | 'trace';
+
 export function IncidentCommandPage() {
   const selectedIncidentId = useIncidentsStore((s) => s.selectedIncidentId);
   const byId = useIncidentsStore((s) => s.byId);
@@ -45,6 +41,7 @@ export function IncidentCommandPage() {
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
 
+  const [activeTab, setActiveTab] = useState<CommandTab>('summary');
   const [liveFeed, setLiveFeed] = useState<{
     incidentId: string;
     events: IncidentStreamEvent[];
@@ -56,13 +53,11 @@ export function IncidentCommandPage() {
     traces: [],
     publishBlock: null,
   });
-  // Events from a previously selected incident are never shown.
+
   const liveEvents = liveFeed.incidentId === selectedIncidentId ? liveFeed.events : EMPTY_EVENTS;
   const agentTraces = parseAgentTraces(liveFeed.incidentId === selectedIncidentId ? liveFeed.traces : EMPTY_EVENTS);
   const publishBlock = liveFeed.incidentId === selectedIncidentId ? liveFeed.publishBlock : null;
-  // One transient message per banner action; it replaces the banner instead of stacking under it.
   const [actionNotice, setActionNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
-  // The banner stays hidden after an action until a publish failure with a different reason arrives.
   const [dismissedPublishReason, setDismissedPublishReason] = useState<string | null>(null);
   const showPublishBanner = publishBlock !== null && publishBlock.reason !== dismissedPublishReason;
 
@@ -71,13 +66,13 @@ export function IncidentCommandPage() {
     const timer = window.setTimeout(() => setActionNotice(null), 6000);
     return () => window.clearTimeout(timer);
   }, [actionNotice]);
+
   const [costSummary, setCostSummary] = useState<IncidentCostResponse | null>(null);
   const [closing, setClosing] = useState(false);
   const [closeReason, setCloseReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [costError, setCostError] = useState<{ incidentId: string; message: string } | null>(null);
-  // Ticks so a "Thinking" pill whose FINISHED event never arrived expires on its own.
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -90,6 +85,7 @@ export function IncidentCommandPage() {
     costSummary && costSummary.incidentId === selectedIncidentId ? costSummary : null;
   const visibleCostError =
     costError && costError.incidentId === selectedIncidentId ? costError.message : null;
+
   const activeThinking = (() => {
     const activeByKey = new Map<string, { role: string; round?: number }>();
     for (const ev of liveEvents) {
@@ -99,12 +95,12 @@ export function IncidentCommandPage() {
       const round = typeof payload.round === 'number' ? payload.round : undefined;
       const key = `${role}:${typeof payload.findingKey === 'string' ? payload.findingKey : ''}:${round ?? ''}`;
       if (ev.eventType === 'AGENT_THINKING_STARTED') {
-        // A STARTED older than the TTL with no FINISHED (e.g. lost across a replay) is stale: ignore it.
         const startedMs = ev.createdAt ? Date.parse(ev.createdAt) : Number.NaN;
         if (Number.isFinite(startedMs) && nowMs - startedMs > THINKING_TTL_MS) continue;
         activeByKey.set(key, { role, round });
+      } else {
+        activeByKey.delete(key);
       }
-      else activeByKey.delete(key);
     }
     const items = [...activeByKey.values()];
     return items.length > 0 ? items[items.length - 1] : null;
@@ -142,8 +138,6 @@ export function IncidentCommandPage() {
       }
     })();
 
-    // Blocks (digest, exposure, oracle, rounds, PR link) only change server-side, so any pipeline
-    // event triggers one debounced detail reload (the initial cursor=0 replay collapses into one).
     let refreshTimer: number | undefined;
     const scheduleRefresh = () => {
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
@@ -188,16 +182,14 @@ export function IncidentCommandPage() {
 
   if (!selectedIncidentId) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col items-start gap-4 p-6 text-xs text-slate-300">
-        <p>No incident selected. Choose an incident from the Incidents list.</p>
-        <button
-          type="button"
-          onClick={() => setRoute('incidents')}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 font-medium text-slate-950 hover:bg-sky-400"
-        >
+      <div className="space-y-4">
+        <p className="text-xs text-zinc-400">
+          No incident selected. Choose an incident from the Incidents queue.
+        </p>
+        <Button variant="secondary" onClick={() => setRoute('incidents')}>
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Incidents
-        </button>
+        </Button>
       </div>
     );
   }
@@ -238,7 +230,6 @@ export function IncidentCommandPage() {
     try {
       const result = await incidentsApi.publish(selectedIncidentId);
       const reasons = result.failures.map((failure) => failure.reason);
-      // A failure with the same reason as the banner stays hidden; a new reason brings the banner back.
       setDismissedPublishReason(reasons[0] ?? publishBlock?.reason ?? null);
       setActionNotice(
         reasons.length > 0
@@ -271,221 +262,263 @@ export function IncidentCommandPage() {
     }
   };
 
-  // Spec §6.4: re-run is only for incidents not yet started or escalated; terminal states
-  // (incl. `failed`, state machine I-1) cannot be re-run or closed.
   const status = detail?.incident.status;
   const canRerun = status === 'received' || status === 'escalated';
   const isTerminal = status !== undefined && TERMINAL_STATUSES.has(status);
 
-  return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 p-6 text-slate-100">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#0c1424]/90 px-5 py-4 shadow-lg shadow-black/20">
-        <div className="flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={() => setRoute('incidents')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Incidents
-          </button>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-white">
-                {detail?.incident.title ?? 'Incident Command'}
-              </h1>
-              {detail?.incident.severity && (
-                <span className="rounded bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-300 ring-1 ring-rose-500/30">
-                  {detail.incident.severity}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-slate-400">
-              <span>{selectedIncidentId}</span>
-              {detail && (
-                <>
-                  <span>·</span>
-                  <span>source: {detail.incident.source}</span>
-                  <span>·</span>
-                  <span>target: {detail.incident.targetId}</span>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+  const evidenceCount = detail
+    ? detail.evidenceBlock.oracles.length + detail.evidenceBlock.exploitSummaries.length
+    : 0;
+  const traceCount = agentTraces.length + liveEvents.length;
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadDetail(selectedIncidentId)}
-            disabled={loadingDetail}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingDetail ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-          {canRerun && (
-            <button
-              type="button"
-              onClick={() => void handleRerun()}
-              disabled={busyAction}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Re-run
-            </button>
-          )}
-          {!isTerminal && (
-            <button
-              type="button"
-              onClick={() => setClosing((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              Close
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showPublishBanner && publishBlock && !isTerminal && (
+  // Single priority-ordered notice slot so banners never stack on top of each other.
+  const renderPrimaryNotice = () => {
+    if (status === 'failed') {
+      return (
+        <InlineAlert tone="warning" title="Incident failed (final)">
+          Stopped on an environment error (Docker, LLM, or GitHub). Fix the cause, then re-import
+          the advisory from Signal Sources to open a new incident.
+        </InlineAlert>
+      );
+    }
+    if (error || actionError) {
+      return <InlineAlert tone="danger">{actionError ?? error}</InlineAlert>;
+    }
+    if (showPublishBanner && publishBlock && !isTerminal) {
+      return (
         <PublishBlockedBanner
           block={publishBlock}
           busy={busyAction}
           onResyncTarget={() => void handleResyncTarget()}
           onRetryPublish={() => void handleRetryPublish()}
         />
-      )}
-
-      {actionNotice && (
-        <div
-          role="status"
-          className={`rounded-xl border p-3 text-xs ${
-            actionNotice.tone === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
-          }`}
-        >
+      );
+    }
+    if (actionNotice) {
+      return (
+        <InlineAlert tone={actionNotice.tone === 'ok' ? 'success' : 'danger'}>
           {actionNotice.text}
-        </div>
-      )}
+        </InlineAlert>
+      );
+    }
+    if (visibleCostError) {
+      return (
+        <InlineAlert tone="warning">
+          Cost summary unavailable: {visibleCostError}
+        </InlineAlert>
+      );
+    }
+    return null;
+  };
 
-      {status === 'failed' && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-          This incident failed on an environment error (Docker, LLM or GitHub) and is final. Fix
-          the cause, then re-import the advisory from Signal Sources to open a new incident.
-        </div>
-      )}
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="space-y-3 border-b border-zinc-800/80 pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setRoute('incidents')}
+              className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Incidents
+            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[1.45rem] font-semibold tracking-tight text-zinc-100">
+                {detail?.incident.title ?? 'Incident Command'}
+              </h1>
+              {status && <StatusPill status={status} />}
+              {detail?.incident.severity && (
+                <span className="font-mono text-[0.75rem] font-semibold uppercase text-rose-400">
+                  {detail.incident.severity}
+                </span>
+              )}
+            </div>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => void loadDetail(selectedIncidentId)}
+              disabled={loadingDetail}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingDetail ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+            {canRerun && (
+              <Button variant="primary" onClick={() => void handleRerun()} disabled={busyAction}>
+                <Play className="h-3.5 w-3.5" />
+                Re-run
+              </Button>
+            )}
+            {!isTerminal && (
+              <Button variant="danger" onClick={() => setClosing((v) => !v)}>
+                <XCircle className="h-3.5 w-3.5" />
+                Close
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Single quiet metadata rail */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500 tabular-nums">
+          <span className="font-mono text-zinc-400">{selectedIncidentId}</span>
+          {detail && (
+            <>
+              <span>
+                Target <span className="font-mono text-zinc-300">{detail.incident.targetId}</span>
+              </span>
+              <span>
+                Source <span className="font-mono uppercase text-zinc-300">{detail.incident.source}</span>
+              </span>
+            </>
+          )}
+          {visibleCost && (
+            <>
+              <span>
+                Tokens{' '}
+                <span className="font-mono text-zinc-300">
+                  {visibleCost.totals.inputTokens.toLocaleString()} in /{' '}
+                  {visibleCost.totals.outputTokens.toLocaleString()} out
+                </span>
+              </span>
+              <span>
+                Est. Cost{' '}
+                <span className="font-mono text-zinc-200">
+                  ${visibleCost.totals.estimatedUsd.toFixed(4)}
+                </span>
+              </span>
+              <span>
+                Sandbox{' '}
+                <span className="font-mono text-zinc-300">
+                  {visibleCost.totals.sandboxRuns} runs · {visibleCost.totals.sandboxMs} ms
+                </span>
+              </span>
+            </>
+          )}
+          {activeThinking && (
+            <span className="inline-flex items-center gap-1.5 text-sky-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+              Active: {activeThinking.role}
+              {activeThinking.round !== undefined ? ` · R${activeThinking.round}` : ''}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Single priority notice */}
+      {renderPrimaryNotice()}
+
+      {/* Inline close confirmation */}
       {closing && !isTerminal && (
         <form
           onSubmit={(e) => void handleClose(e)}
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3"
+          className="disclosure-enter flex flex-wrap items-center gap-2 rounded-lg border border-rose-500/30 bg-[#111114] p-3"
         >
           <input
             type="text"
             value={closeReason}
             onChange={(e) => setCloseReason(e.target.value)}
             placeholder="Reason for closing incident (required)"
-            className="min-w-64 flex-1 rounded-lg border border-white/10 bg-[#080e1a] px-3 py-1.5 text-xs text-white placeholder:text-slate-500"
+            className="h-8 min-w-60 flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600"
           />
-          <button
-            type="submit"
-            disabled={busyAction || !closeReason.trim()}
-            className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-400 disabled:opacity-50"
-          >
+          <Button type="button" variant="ghost" onClick={() => setClosing(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="danger-solid" disabled={busyAction || !closeReason.trim()}>
             Confirm Close
-          </button>
+          </Button>
         </form>
       )}
 
-      {(error || actionError) && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>{actionError ?? error}</span>
-        </div>
-      )}
-
-      {visibleCostError && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-[11px] text-amber-200">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span>Cost summary unavailable: {visibleCostError}</span>
-        </div>
-      )}
-
-      {visibleCost && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0d1526] px-4 py-2.5 text-xs text-slate-300">
-          <div className="flex flex-wrap items-center gap-4 tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="text-slate-400">Tokens:</span>
-              <strong className="text-white">
-                {visibleCost.totals.inputTokens.toLocaleString()} in /{' '}
-                {visibleCost.totals.outputTokens.toLocaleString()} out
-              </strong>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-slate-400">Est. Cost:</span>
-              <strong className="font-mono text-emerald-300">
-                ${visibleCost.totals.estimatedUsd.toFixed(4)}
-              </strong>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <TerminalSquare className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-slate-400">Sandbox:</span>
-              <strong className="text-white">
-                {visibleCost.totals.sandboxRuns} runs · {visibleCost.totals.sandboxMs} ms
-              </strong>
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {activeThinking && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200">
-                <Activity className="h-3 w-3 animate-pulse" />
-                Thinking: {activeThinking.role}
-                {activeThinking.round !== undefined ? ` · R${activeThinking.round}` : ''}
-              </span>
-            )}
-            {visibleCost.byRole.map((bucket) => (
-              <span
-                key={bucket.role}
-                className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-300"
-              >
-                {bucket.role}: ${bucket.estimatedUsd.toFixed(4)}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Segmented tabs to separate summary from deep evidence & live telemetry */}
+      <div className="flex items-center gap-1 border-b border-zinc-800/80">
+        {(
+          [
+            { id: 'summary', label: 'Summary & Remediation', count: null },
+            { id: 'evidence', label: 'Exploit Evidence', count: evidenceCount },
+            { id: 'trace', label: 'Agent Trace & Logs', count: traceCount },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                'relative flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors',
+                active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
+              )}
+            >
+              <span>{tab.label}</span>
+              {tab.count !== null && tab.count > 0 && (
+                <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[0.6875rem] text-zinc-400 tabular-nums">
+                  {tab.count}
+                </span>
+              )}
+              {active && (
+                <span className="absolute inset-x-0 -bottom-px h-px bg-zinc-100" />
+              )}
+            </button>
+          );
+        })}
+      </div>
 
       {!detail ? (
-        <div className="rounded-xl border border-white/10 bg-[#0d1526] p-8 text-center text-xs text-slate-400">
+        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-8 text-center text-xs text-zinc-500">
           {loadingDetail ? 'Loading incident command…' : 'Incident detail unavailable.'}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <CveBlock detail={detail} />
-          <ImpactBlock detail={detail} />
-          <EvidenceBlock detail={detail} />
+      ) : activeTab === 'summary' ? (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <CveBlock detail={detail} />
+            <ImpactBlock detail={detail} />
+          </div>
           <RemediationBlock detail={detail} />
         </div>
-      )}
-
-      <AgentTraceBlock traces={agentTraces} />
-
-      {liveEvents.length > 0 && (
-        <div className="rounded-xl border border-white/10 bg-[#0d1526] p-4">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Live SSE Events
-          </div>
-          <div className="flex max-h-32 flex-col gap-1 overflow-auto font-mono text-[11px] text-slate-300">
-            {liveEvents.map((ev) => (
-              <div key={ev.sequenceNumber}>
-                #{ev.sequenceNumber} · {ev.eventType}
+      ) : activeTab === 'evidence' ? (
+        <EvidenceBlock detail={detail} />
+      ) : (
+        <div className="space-y-4">
+          {visibleCost && visibleCost.byRole.length > 0 && (
+            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+              <h2 className="mb-2.5 text-xs font-semibold text-zinc-200">Cost by role</h2>
+              <div className="flex flex-wrap gap-x-5 gap-y-1.5 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
+                {visibleCost.byRole.map((bucket) => (
+                  <span key={bucket.role}>
+                    <span className="text-zinc-500">{bucket.role}:</span>{' '}
+                    <span className="text-zinc-200">${bucket.estimatedUsd.toFixed(4)}</span>
+                  </span>
+                ))}
               </div>
-            ))}
-          </div>
+            </section>
+          )}
+
+          <AgentTraceBlock traces={agentTraces} />
+
+          {liveEvents.length > 0 ? (
+            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+              <div className="mb-2.5 text-xs font-semibold text-zinc-200">
+                Live SSE Events ({liveEvents.length})
+              </div>
+              <div className="flex max-h-56 flex-col gap-1 overflow-auto font-mono text-[0.75rem] text-zinc-400 tabular-nums">
+                {liveEvents.map((ev) => (
+                  <div key={ev.sequenceNumber}>
+                    <span className="text-zinc-600">#{ev.sequenceNumber}</span> · {ev.eventType}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : (
+            agentTraces.length === 0 && (
+              <div className="rounded-lg border border-zinc-800 bg-[#111114] p-8 text-center text-xs text-zinc-500">
+                No agent traces or live stream events recorded yet.
+              </div>
+            )
+          )}
         </div>
       )}
     </div>

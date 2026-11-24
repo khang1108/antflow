@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
 import { integrationsApi, type PublicLlmProviderDto } from '@/shared/api/integrationsApi';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
 
 interface LlmAllowedModelsEditorProps {
   config: PublicLlmProviderDto;
@@ -8,13 +10,9 @@ interface LlmAllowedModelsEditorProps {
   onCancel: () => void;
 }
 
-const inputClass =
-  'w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]';
+const INPUT_CLASS =
+  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
 
-/**
- * Lets an org admin choose which of a provider's models members may pick for their workers,
- * and which one is the default. Suggestions come from the provider (live) or a curated list.
- */
 export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowedModelsEditorProps) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggestionNote, setSuggestionNote] = useState<string | null>(null);
@@ -33,8 +31,8 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
         setSuggestions(res.models);
         setSuggestionNote(
           res.source === 'live'
-            ? 'Models listed by the provider.'
-            : `Suggested models${res.liveFetchError ? ` (live list unavailable: ${res.liveFetchError})` : ''}. Add any other model ID your account can access below.`,
+            ? 'Models listed live by the provider.'
+            : `Suggested models${res.liveFetchError ? ` (live list unavailable: ${res.liveFetchError})` : ''}. Add any other accessible model ID below.`,
         );
       })
       .catch(() => {
@@ -78,28 +76,24 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-[#26344c] bg-[#0e1729] p-3">
-      {error && (
-        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
-          {error}
-        </div>
-      )}
-      {suggestionNote && <p className="text-[11px] text-[#7f92ad]">{suggestionNote}</p>}
+    <div className="space-y-3 rounded-md border border-zinc-800 bg-[#111114] p-3.5">
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      {suggestionNote && <p className="text-[0.75rem] text-zinc-500">{suggestionNote}</p>}
 
-      <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+      <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
         {options.length === 0 && (
-          <p className="text-[11px] text-[#7f92ad]">No models yet — add one below.</p>
+          <p className="text-[0.75rem] text-zinc-500">No models yet — add one below.</p>
         )}
         {options.map((modelId) => (
           <label
             key={modelId}
-            className="flex cursor-pointer items-center gap-2 font-mono text-[11px] text-[#c5d3e8]"
+            className="flex cursor-pointer items-center gap-2 font-mono text-[0.75rem] text-zinc-300 hover:text-zinc-100"
           >
             <input
               type="checkbox"
               checked={allowed.includes(modelId)}
               onChange={(e) => toggle(modelId, e.target.checked)}
-              className="h-3.5 w-3.5 accent-[#9f8cff]"
+              className="h-3.5 w-3.5 accent-zinc-200"
             />
             {modelId}
           </label>
@@ -117,26 +111,22 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
             }
           }}
           placeholder="Add model ID, e.g. us.anthropic.claude-opus-..."
-          className={inputClass}
+          className={INPUT_CLASS}
         />
-        <button
-          type="button"
-          onClick={addCustom}
-          className="inline-flex items-center gap-1 rounded-md border border-[#2c3f61] bg-[#13223b] px-2.5 text-[11px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
-        >
-          <Plus className="h-3 w-3" />
+        <Button variant="secondary" size="sm" onClick={addCustom}>
+          <Plus className="h-3.5 w-3.5" />
           Add
-        </button>
+        </Button>
       </div>
 
       <label className="block space-y-1">
-        <span className="text-[11px] font-medium text-[#8898b3]">
-          Default model (used by workers that have no model selected)
+        <span className="text-[0.75rem] font-medium text-zinc-400">
+          Default model (used when a worker has no override)
         </span>
         <select
           value={defaultModel}
           onChange={(e) => setDefaultModel(e.target.value)}
-          className={inputClass}
+          className={INPUT_CLASS}
         >
           <option value="">First allowed model</option>
           {allowed.map((modelId) => (
@@ -147,23 +137,14 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
         </select>
       </label>
 
-      <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md border border-[#2c3f61] bg-[#13223b] px-2.5 py-1 text-[11px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
-        >
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="secondary" size="xs" onClick={onCancel}>
           Cancel
-        </button>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void handleSave()}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#8e74f6] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#7c61ea] disabled:opacity-50"
-        >
+        </Button>
+        <Button variant="primary" size="xs" disabled={saving} onClick={() => void handleSave()}>
           <Save className="h-3 w-3" />
           {saving ? 'Saving…' : 'Save allowed models'}
-        </button>
+        </Button>
       </div>
     </div>
   );

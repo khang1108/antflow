@@ -2,12 +2,15 @@ import { FlaskConical } from 'lucide-react';
 
 export function DemoBanner() {
   return (
-    <div className="mb-6 flex items-center gap-3 rounded-xl border border-[#453f6b] bg-gradient-to-r from-[#211f3b] to-[#15263b] px-4 py-3 text-xs text-[#c5bff6]">
-      <FlaskConical className="h-4 w-4 shrink-0 text-[#b5a3ff]" />
+    <div className="mb-5 flex items-center gap-2.5 rounded-lg border border-zinc-800 border-l-2 border-l-amber-400 bg-[#111114] px-3.5 py-2.5 text-xs text-zinc-400">
+      <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-400" />
       <span>
-        <strong className="text-[#e5ddff]">Demo mode (Milestone 0).</strong> This interface runs
-        on local sample storage. Codex runtime, SQLite persistence, and GitHub integration are
-        currently <code className="rounded bg-[#11192d] px-1.5 py-0.5">Not connected</code>.
+        <strong className="font-medium text-zinc-200">Local preview mode.</strong> Running on local
+        sample state; remote integrations are{' '}
+        <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[0.75rem] text-zinc-300">
+          not_connected
+        </code>
+        .
       </span>
     </div>
   );

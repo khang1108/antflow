@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, Settings as SettingsIcon } from 'lucide-react';
+import { ChevronsUpDown, LogOut, Settings as SettingsIcon } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 
 export interface UserMenuProps {
@@ -62,8 +62,8 @@ export function UserMenu({
           aria-expanded={open}
           title={`${displayName} (${email})`}
           className={cn(
-            'grid h-8 w-8 place-items-center rounded-full bg-[#31465f] text-[11px] font-bold text-[#edf3ff] ring-1 transition hover:ring-[#5a79a8]',
-            open ? 'ring-[#5a79a8]' : 'ring-[#3c5073]',
+            'grid h-8 w-8 place-items-center rounded-md bg-zinc-800 text-[0.75rem] font-semibold text-zinc-100 ring-1 transition-colors',
+            open ? 'ring-zinc-500' : 'ring-zinc-700 hover:ring-zinc-500',
           )}
         >
           {initials}
@@ -75,18 +75,18 @@ export function UserMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           title={`${displayName} (${email})`}
-          className="mt-2 flex w-full items-center gap-2.5 border-t border-[#1c2a42] px-2.5 pt-3 text-left text-[11px] hover:opacity-90"
+          className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2 py-2 text-left text-[0.75rem] transition-colors hover:bg-zinc-800/60"
         >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#31465f] text-[11px] font-bold text-[#edf3ff] ring-1 ring-[#3c5073]">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-zinc-800 text-[0.75rem] font-semibold text-zinc-100 ring-1 ring-zinc-700">
             {initials}
           </span>
           <span className="min-w-0 flex-1">
-            <b className="block truncate text-[#edf3ff]">{displayName}</b>
-            <small className="block truncate text-[10px] text-[#8898b3]">
+            <b className="block truncate font-medium text-zinc-200">{displayName}</b>
+            <small className="block truncate text-[0.6875rem] text-zinc-500">
               {email}
             </small>
           </span>
-          <SettingsIcon className="h-4 w-4 shrink-0 text-[#7285a3]" />
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
         </button>
       )}
 
@@ -94,18 +94,18 @@ export function UserMenu({
         <div
           role="menu"
           className={cn(
-            'user-menu-popover absolute z-50 w-56 rounded-xl border border-[#26344c] bg-[#0f182a] p-1.5 shadow-2xl shadow-black/60',
+            'user-menu-popover absolute z-50 w-56 rounded-lg border border-zinc-800 bg-[#111114] p-1 shadow-2xl shadow-black/70',
             placement === 'bottom-right'
-              ? 'right-0 top-full mt-2 origin-top-right'
+              ? 'top-full right-0 mt-2 origin-top-right'
               : 'bottom-full left-0 mb-2 origin-bottom-left',
           )}
         >
-          <div className="border-b border-[#1c2a42] px-2.5 py-2">
-            <p className="truncate text-xs font-semibold text-[#edf3ff]">
+          <div className="border-b border-zinc-800/80 px-2.5 py-2">
+            <p className="truncate text-xs font-medium text-zinc-100">
               {displayName}
             </p>
-            <p className="truncate text-[11px] text-[#8898b3]">{email}</p>
-            <p className="mt-0.5 truncate text-[10px] text-[#64748b]">{orgName}</p>
+            <p className="truncate text-[0.75rem] text-zinc-400">{email}</p>
+            <p className="mt-0.5 truncate text-[0.6875rem] text-zinc-500">{orgName}</p>
           </div>
 
           <div className="mt-1 space-y-0.5">
@@ -116,9 +116,9 @@ export function UserMenu({
                 setOpen(false);
                 onOpenSettings();
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[#c7d4ea] transition hover:bg-[#18253d] hover:text-white"
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-300 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
             >
-              <SettingsIcon className="h-3.5 w-3.5 text-[#8898b3]" />
+              <SettingsIcon className="h-3.5 w-3.5 text-zinc-400" />
               <span>Settings</span>
             </button>
 
@@ -129,7 +129,7 @@ export function UserMenu({
                 setOpen(false);
                 onSignOut();
               }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-rose-300 transition hover:bg-rose-500/10 hover:text-rose-200"
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-400 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Log out</span>

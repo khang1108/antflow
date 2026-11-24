@@ -1,12 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  GitBranch,
-  Layers,
-  PlusCircle,
-  ShieldAlert,
-  ShieldCheck,
-} from 'lucide-react';
+import { GitBranch, Layers, PlusCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Modal } from '@/shared/ui/Modal';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
 import {
   securityApi,
   type AuditScope,
@@ -22,6 +18,9 @@ interface NewSecurityAuditModalProps {
 }
 
 type ModalTab = 'audit' | 'register';
+
+const INPUT_CLASS =
+  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
 
 export function NewSecurityAuditModal({
   open,
@@ -39,7 +38,6 @@ export function NewSecurityAuditModal({
   const [tab, setTab] = useState<ModalTab>('audit');
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Audit form state
   const [selectedTargetId, setSelectedTargetId] = useState('');
   const [auditScope, setAuditScope] = useState<AuditScope>('full_service');
   const [baseRef, setBaseRef] = useState('main');
@@ -47,7 +45,6 @@ export function NewSecurityAuditModal({
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
-  // Register Target form state
   const [regTargetId, setRegTargetId] = useState('');
   const [regDisplayName, setRegDisplayName] = useState('');
   const [regRepoRef, setRegRepoRef] = useState('');
@@ -78,9 +75,7 @@ export function NewSecurityAuditModal({
         if (res.targets.length > 0) {
           setSelectedTargetId((prev) => {
             const existing = res.targets.find((t) => t.targetId === prev);
-            if (existing) {
-              return prev;
-            }
+            if (existing) return prev;
             const first = res.targets[0]!;
             setSelectedSkillPacks(first.defaultSkillPacks);
             return first.targetId;
@@ -138,8 +133,7 @@ export function NewSecurityAuditModal({
         id: `local-init-${response.sessionId}`,
         sessionId: response.sessionId,
         sequenceNumber: 0,
-        eventType:
-          response.status === 'queued' ? 'AUDIT_QUEUED' : 'AUDIT_STARTED',
+        eventType: response.status === 'queued' ? 'AUDIT_QUEUED' : 'AUDIT_STARTED',
         payload: {
           queuePosition: response.queuePosition,
           targetId: selectedTargetId,
@@ -204,9 +198,7 @@ export function NewSecurityAuditModal({
       setTab('audit');
     } catch (err) {
       setRegisterError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to register target manifest.',
+        err instanceof Error ? err.message : 'Failed to register target manifest.',
       );
     } finally {
       setSubmittingTarget(false);
@@ -218,50 +210,48 @@ export function NewSecurityAuditModal({
       open={open}
       onClose={onClose}
       title="New Security Audit"
-      maxWidthClassName="max-w-[680px]"
+      maxWidthClassName="max-w-[46rem]"
     >
-      {/* Tabs */}
-      <div className="mb-5 flex gap-2 border-b border-[#2a3954] pb-3">
+      <div className="mb-4 flex gap-1 border-b border-zinc-800/80 pb-3">
         <button
           type="button"
           onClick={() => setTab('audit')}
-          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             tab === 'audit'
-              ? 'bg-[#2a3f66] text-white'
-              : 'text-[#8c9eb6] hover:bg-[#1b2942] hover:text-white'
+              ? 'bg-zinc-800 text-zinc-100'
+              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
           }`}
         >
-          <ShieldCheck className="h-4 w-4" />
+          <ShieldCheck className="h-3.5 w-3.5" />
           Registered Targets
         </button>
         <button
           type="button"
           onClick={() => setTab('register')}
-          className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             tab === 'register'
-              ? 'bg-[#2a3f66] text-white'
-              : 'text-[#8c9eb6] hover:bg-[#1b2942] hover:text-white'
+              ? 'bg-zinc-800 text-zinc-100'
+              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
           }`}
         >
-          <PlusCircle className="h-4 w-4" />
-          Register New Product Target
+          <PlusCircle className="h-3.5 w-3.5" />
+          Register Product Target
         </button>
       </div>
 
       {loadError && (
-        <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-          Could not load targets: {loadError}
+        <div className="mb-4">
+          <InlineAlert tone="danger">Could not load targets: {loadError}</InlineAlert>
         </div>
       )}
 
       {tab === 'audit' ? (
         <form onSubmit={handleStartAudit} className="space-y-4">
-          {/* Target Selector */}
           <div>
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
+            <label className="mb-2 block text-[0.75rem] font-medium text-zinc-400">
               Product Target (antflow.target.json)
             </label>
-            <div className="grid gap-2.5 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-3">
               {targets.map((target) => {
                 const selected = target.targetId === selectedTargetId;
                 return (
@@ -269,28 +259,24 @@ export function NewSecurityAuditModal({
                     key={target.targetId}
                     type="button"
                     onClick={() => handleSelectTarget(target)}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    className={`rounded-md border p-2.5 text-left transition-colors ${
                       selected
-                        ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                        : 'border-[#2c3b57] bg-[#0d1728] text-[#c5d3e8] hover:border-[#43516b]'
+                        ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                        : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-sm font-semibold">
-                        {target.displayName}
-                      </span>
-                      <span className="rounded bg-[#22324d] px-1.5 py-0.5 text-[10px] font-mono uppercase text-[#9db4d4]">
+                      <span className="truncate text-xs font-medium">{target.displayName}</span>
+                      <span className="font-mono text-[0.6875rem] uppercase text-zinc-500">
                         {target.language}
                       </span>
                     </div>
-                    <p className="mt-1 truncate text-[11px] text-[#7c90ad]">
+                    <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
                       {target.repoRef}
                     </p>
-                    {(target.bugCount !== undefined ||
-                      target.decoyCount !== undefined) && (
-                      <p className="mt-1.5 text-[11px] text-[#9db4d4]">
-                        {target.bugCount ?? 0} vulns · {target.decoyCount ?? 0}{' '}
-                        decoys
+                    {(target.bugCount !== undefined || target.decoyCount !== undefined) && (
+                      <p className="mt-1 text-[0.6875rem] text-zinc-400 tabular-nums">
+                        {target.bugCount ?? 0} vulns · {target.decoyCount ?? 0} decoys
                       </p>
                     )}
                   </button>
@@ -298,29 +284,27 @@ export function NewSecurityAuditModal({
               })}
             </div>
             {activeTarget?.language === 'other' && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-300">
+              <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                Dynamic Docker verification supports Node.js/TS and Python only.
-                This target will run Security Graphify + Recon and report{' '}
-                <code>UNSUPPORTED_RUNTIME</code>.
+                Dynamic Docker verification supports Node.js/TS and Python only. This target will
+                run Security Graphify + Recon and report <code className="font-mono">UNSUPPORTED_RUNTIME</code>.
               </p>
             )}
           </div>
 
-          {/* Audit Scope */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
+              <label className="mb-1.5 block text-[0.75rem] font-medium text-zinc-400">
                 Audit Scope
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setAuditScope('full_service')}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                     auditScope === 'full_service'
-                      ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                      : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
+                      ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                      : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   Full Service (TT-77)
@@ -328,67 +312,60 @@ export function NewSecurityAuditModal({
                 <button
                   type="button"
                   onClick={() => setAuditScope('diff_scoped')}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
                     auditScope === 'diff_scoped'
-                      ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                      : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
+                      ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                      : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  PR / Diff Blast Radius
+                  PR / Diff Scope
                 </button>
               </div>
             </div>
 
             {auditScope === 'diff_scoped' && (
               <div>
-                <label className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
-                  <GitBranch className="h-3.5 w-3.5" /> Base Ref
+                <label className="mb-1.5 flex items-center gap-1 text-[0.75rem] font-medium text-zinc-400">
+                  <GitBranch className="h-3 w-3" /> Base Ref
                 </label>
                 <input
                   type="text"
                   value={baseRef}
                   onChange={(e) => setBaseRef(e.target.value)}
                   placeholder="main"
-                  className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                  className={INPUT_CLASS}
                 />
               </div>
             )}
           </div>
 
-          {/* Skill Packs */}
           <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#8c9eb6]">
-              <Layers className="h-3.5 w-3.5" /> Domain Skill Packs
+            <label className="mb-1.5 flex items-center gap-1.5 text-[0.75rem] font-medium text-zinc-400">
+              <Layers className="h-3 w-3" /> Domain Skill Packs
             </label>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {skillPacks.map((pack) => {
                 const checked = selectedSkillPacks.includes(pack.id);
                 return (
                   <label
                     key={pack.id}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-xs transition ${
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 text-xs transition-colors ${
                       checked
-                        ? 'border-[#5a8dee]/70 bg-[#172844] text-white'
-                        : 'border-[#273650] bg-[#0d1728] text-[#8c9eb6]'
+                        ? 'border-zinc-600 bg-zinc-900 text-zinc-100'
+                        : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() =>
-                        toggleSkillPack(
-                          pack.id,
-                          selectedSkillPacks,
-                          setSelectedSkillPacks,
-                        )
+                        toggleSkillPack(pack.id, selectedSkillPacks, setSelectedSkillPacks)
                       }
-                      className="mt-0.5 accent-[#5a8dee]"
+                      className="mt-0.5 accent-zinc-200"
                     />
                     <span>
-                      <strong className="block text-sm text-[#edf3ff]">
-                        {pack.label}
-                      </strong>
-                      <span className="text-[#8c9eb6]">{pack.description}</span>
+                      <strong className="block font-medium text-zinc-200">{pack.label}</strong>
+                      <span className="text-[0.75rem] text-zinc-500">{pack.description}</span>
                     </span>
                   </label>
                 );
@@ -396,34 +373,22 @@ export function NewSecurityAuditModal({
             </div>
           </div>
 
-          {auditError && (
-            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-              {auditError}
-            </div>
-          )}
+          {auditError && <InlineAlert tone="danger">{auditError}</InlineAlert>}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[#324361] px-4 py-2 text-sm text-[#c5d3e8] hover:bg-[#1b2942]"
-            >
+          <div className="flex justify-end gap-2 border-t border-zinc-800/80 pt-3">
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submittingAudit || !selectedTargetId}
-              className="rounded-lg bg-[#4d84ff] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3c73f0] disabled:opacity-50"
-            >
-              {submittingAudit ? 'Starting Audit...' : 'Launch Security Audit'}
-            </button>
+            </Button>
+            <Button type="submit" variant="primary" disabled={submittingAudit || !selectedTargetId}>
+              {submittingAudit ? 'Starting Audit…' : 'Launch Security Audit'}
+            </Button>
           </div>
         </form>
       ) : (
         <form onSubmit={handleRegisterTarget} className="space-y-3.5">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Target ID (slug) *
               </label>
               <input
@@ -431,11 +396,11 @@ export function NewSecurityAuditModal({
                 value={regTargetId}
                 onChange={(e) => setRegTargetId(e.target.value)}
                 placeholder="wallet-ledger-svc"
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Display Name *
               </label>
               <input
@@ -443,14 +408,14 @@ export function NewSecurityAuditModal({
                 value={regDisplayName}
                 onChange={(e) => setRegDisplayName(e.target.value)}
                 placeholder="Wallet Ledger Service"
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Repo Ref (Local path or internal Git HTTPS) *
               </label>
               <input
@@ -458,31 +423,31 @@ export function NewSecurityAuditModal({
                 value={regRepoRef}
                 onChange={(e) => setRegRepoRef(e.target.value)}
                 placeholder="https://github.com/org/wallet-ledger-svc"
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
-                GitHub Sandbox Repo (optional, for Draft PR)
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
+                GitHub Sandbox Repo (optional)
               </label>
               <input
                 value={regGithubRepo}
                 onChange={(e) => setRegGithubRepo(e.target.value)}
                 placeholder="owner/antflow-sandbox"
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Runtime Language *
               </label>
               <select
                 value={regLanguage}
                 onChange={(e) => setRegLanguage(e.target.value as TargetLanguage)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               >
                 <option value="node_ts">Node.js / TypeScript</option>
                 <option value="python">Python</option>
@@ -490,81 +455,79 @@ export function NewSecurityAuditModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Base Branch *
               </label>
               <input
                 required
                 value={regBaseBranch}
                 onChange={(e) => setRegBaseBranch(e.target.value)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Sandbox Env File
               </label>
               <input
                 value={regEnvFile}
                 onChange={(e) => setRegEnvFile(e.target.value)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Start Command *
               </label>
               <input
                 required
                 value={regStartCommand}
                 onChange={(e) => setRegStartCommand(e.target.value)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Health URL
               </label>
               <input
                 value={regHealthUrl}
                 onChange={(e) => setRegHealthUrl(e.target.value)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#8c9eb6]">
+              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
                 Test Command *
               </label>
               <input
                 required
                 value={regTestCommand}
                 onChange={(e) => setRegTestCommand(e.target.value)}
-                className="w-full rounded-lg border border-[#324361] bg-[#0b1322] px-3 py-2 text-sm text-white outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#8c9eb6]">
+            <label className="mb-1.5 block text-[0.75rem] font-medium text-zinc-400">
               Default Skill Packs
             </label>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {skillPacks.map((pack) => {
                 const active = regSkillPacks.includes(pack.id);
                 return (
                   <button
                     key={pack.id}
                     type="button"
-                    onClick={() =>
-                      toggleSkillPack(pack.id, regSkillPacks, setRegSkillPacks)
-                    }
-                    className={`rounded-full border px-3 py-1 text-xs font-medium ${
+                    onClick={() => toggleSkillPack(pack.id, regSkillPacks, setRegSkillPacks)}
+                    className={`rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors ${
                       active
-                        ? 'border-[#5a8dee] bg-[#1b2e4f] text-white'
-                        : 'border-[#2c3b57] bg-[#0d1728] text-[#8c9eb6]'
+                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                        : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {pack.label}
@@ -574,27 +537,15 @@ export function NewSecurityAuditModal({
             </div>
           </div>
 
-          {registerError && (
-            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-              {registerError}
-            </div>
-          )}
+          {registerError && <InlineAlert tone="danger">{registerError}</InlineAlert>}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[#324361] px-4 py-2 text-sm text-[#c5d3e8] hover:bg-[#1b2942]"
-            >
+          <div className="flex justify-end gap-2 border-t border-zinc-800/80 pt-3">
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submittingTarget}
-              className="rounded-lg bg-[#4d84ff] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3c73f0] disabled:opacity-50"
-            >
-              {submittingTarget ? 'Registering...' : 'Register Target'}
-            </button>
+            </Button>
+            <Button type="submit" variant="primary" disabled={submittingTarget}>
+              {submittingTarget ? 'Registering…' : 'Register Target'}
+            </Button>
           </div>
         </form>
       )}

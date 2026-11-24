@@ -8,7 +8,7 @@ export function Toast() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-5 bottom-5 z-50 max-w-sm rounded-xl border border-[#506078] bg-[#24314a] px-4 py-3 text-xs text-[#eaf1ff] shadow-xl"
+      className="toast-enter fixed right-5 bottom-5 z-50 max-w-sm rounded-lg border border-zinc-700/90 bg-[#17171b] px-3.5 py-2.5 text-xs text-zinc-100 shadow-2xl shadow-black/60"
     >
       {toastMessage}
     </div>

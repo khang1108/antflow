@@ -2,10 +2,10 @@ import type { WorkerAccentColor } from '@domain/index';
 import { cn } from '@/shared/lib/cn';
 
 const ACCENT_MAP: Record<WorkerAccentColor, string> = {
-  purple: 'bg-gradient-to-br from-[#806bd5] to-[#473c8b]',
-  teal: 'bg-gradient-to-br from-[#338b98] to-[#22575d]',
-  blue: 'bg-gradient-to-br from-[#4a80c6] to-[#304b87]',
-  pink: 'bg-gradient-to-br from-[#af648c] to-[#75416b]',
+  purple: 'bg-zinc-800 text-zinc-200 ring-1 ring-zinc-700',
+  teal: 'bg-zinc-800 text-emerald-300 ring-1 ring-zinc-700',
+  blue: 'bg-zinc-800 text-sky-300 ring-1 ring-zinc-700',
+  pink: 'bg-zinc-800 text-amber-300 ring-1 ring-zinc-700',
 };
 
 interface AvatarProps {
@@ -17,10 +17,10 @@ interface AvatarProps {
 }
 
 const SIZE_MAP = {
-  xs: 'h-6 w-6 rounded-md text-[10px]',
-  sm: 'h-7 w-7 rounded-lg text-[10px]',
-  md: 'h-9 w-9 rounded-[11px] text-xs',
-  lg: 'h-16 w-16 rounded-[18px] text-2xl',
+  xs: 'h-6 w-6 rounded-md text-[0.6875rem]',
+  sm: 'h-7 w-7 rounded-md text-[0.6875rem]',
+  md: 'h-9 w-9 rounded-lg text-xs',
+  lg: 'h-14 w-14 rounded-lg text-xl',
 };
 
 export function Avatar({
@@ -33,9 +33,9 @@ export function Avatar({
   return (
     <span
       className={cn(
-        'inline-grid flex-none place-items-center overflow-hidden font-bold text-white select-none',
+        'inline-grid flex-none place-items-center overflow-hidden font-semibold select-none',
         !src && ACCENT_MAP[color],
-        src && 'bg-[#10192b]',
+        src && 'bg-zinc-900 ring-1 ring-zinc-800',
         SIZE_MAP[size],
         className,
       )}

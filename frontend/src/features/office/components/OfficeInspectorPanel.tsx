@@ -1,5 +1,6 @@
 import { UserCheck, X } from 'lucide-react';
 import { Avatar } from '@/shared/ui/Avatar';
+import { Button } from '@/shared/ui/Button';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
 import { OFFICE_STATUS_META, ZONE_LABELS } from '../model/tokens';
 import type { ConnectionState, OfficeWorker } from '../model/types';
@@ -31,30 +32,26 @@ export function OfficeInspectorPanel({
   return (
     <aside
       aria-label="Agent inspector"
-      className="pointer-events-auto absolute bottom-16 right-3 top-14 z-10 flex w-80 flex-col overflow-hidden rounded-xl border border-[#26344c] bg-[#0e1729]/95 text-[#edf3ff] shadow-2xl backdrop-blur sm:w-96"
+      className="pointer-events-auto absolute top-14 right-3 bottom-16 z-10 flex w-80 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-[#111114]/95 text-zinc-100 shadow-2xl backdrop-blur sm:w-96"
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-[#1c2a42] px-4 py-3">
+      <div className="flex items-start justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <Avatar
             initials={worker.initials}
             src={worker.avatarUrl}
             color="blue"
             size="md"
-            className="border border-[#2b3f61]"
           />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-[#edf3ff]">
+            <h2 className="truncate text-sm font-semibold text-zinc-100">
               {worker.displayName}
             </h2>
-            <p className="truncate text-[11px] font-medium text-[#8898b3]">
+            <p className="truncate text-[0.75rem] text-zinc-400">
               {worker.role} · {worker.department}
             </p>
-            <p className="truncate font-mono text-[10px] text-[#8898b3]">
-              model: {worker.modelLabel}
-            </p>
-            <p className="truncate font-mono text-[10px] text-[#8898b3]">
-              id: {worker.workerId}
+            <p className="truncate font-mono text-[0.6875rem] text-zinc-500">
+              {worker.modelLabel}
             </p>
           </div>
         </div>
@@ -63,19 +60,19 @@ export function OfficeInspectorPanel({
           type="button"
           onClick={onClose}
           aria-label="Close inspector"
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[#8898b3] hover:bg-[#17243a] hover:text-[#edf3ff]"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* Scrollable body */}
-      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
         {/* Status + location */}
-        <div className="rounded-lg border border-[#1e2e49] bg-[#121e34]/85 p-3">
+        <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
           <div className="flex items-center justify-between gap-2">
             <span
-              className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+              className="inline-flex items-center rounded border px-2 py-0.5 text-[0.75rem] font-medium"
               style={{
                 color: statusMeta.color,
                 backgroundColor: statusMeta.bg,
@@ -84,63 +81,63 @@ export function OfficeInspectorPanel({
             >
               {statusMeta.label}
             </span>
-            <span className="text-[10px] font-medium text-[#8898b3]">
+            <span className="text-[0.6875rem] text-zinc-500 tabular-nums">
               Updated {formattedUpdated}
             </span>
           </div>
           {isOffline && (
-            <p className="mt-1.5 text-[10px] font-semibold text-[#f87171]">
-              Connection offline — status shown above may be stale.
+            <p className="mt-1.5 text-[0.6875rem] font-medium text-amber-400">
+              Stream {connectionState} — retrying automatically.
             </p>
           )}
-          <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[#1e2e49] pt-2 text-[11px]">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-zinc-800/80 pt-2.5 text-[0.75rem]">
             <div>
-              <span className="block text-[10px] text-[#8898b3]">Home Desk</span>
-              <span className="font-mono font-semibold text-[#edf3ff]">
+              <span className="block text-[0.6875rem] text-zinc-500">Home Desk</span>
+              <span className="font-mono font-medium text-zinc-200">
                 {worker.deskAnchorId}
               </span>
             </div>
             <div>
-              <span className="block text-[10px] text-[#8898b3]">Home Zone</span>
-              <span className="font-semibold text-[#edf3ff]">
+              <span className="block text-[0.6875rem] text-zinc-500">Home Zone</span>
+              <span className="font-medium text-zinc-200">
                 {deskAnchor ? ZONE_LABELS[deskAnchor.zoneId] : 'Workstations'}
               </span>
             </div>
           </div>
           {worker.accountableHumanName && (
-            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[#8898b3]">
-              <UserCheck className="h-3.5 w-3.5 text-[#60a5fa]" />
+            <div className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-zinc-400">
+              <UserCheck className="h-3.5 w-3.5 text-zinc-500" />
               <span>Owner: {worker.accountableHumanName}</span>
             </div>
           )}
         </div>
 
         {/* Active Task card */}
-        <div className="rounded-lg border border-[#1e2e49] bg-[#121e34]/85 p-3">
-          <span className="text-[10px] font-bold tracking-wide text-[#8898b3] uppercase">
+        <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+          <span className="text-[0.6875rem] font-medium tracking-wide text-zinc-500 uppercase">
             Current Activity
           </span>
           {worker.activeTaskTitle ? (
             <div className="mt-1.5">
-              <p className="text-xs font-semibold text-[#edf3ff]">
+              <p className="text-xs font-medium text-zinc-100">
                 {worker.activeTaskTitle}
               </p>
               {worker.activeTaskId && (
-                <p className="mt-0.5 font-mono text-[10px] text-[#8898b3]">
+                <p className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500">
                   {worker.activeTaskId}
                 </p>
               )}
               {worker.activityLabel && (
-                <p className="mt-1 text-[11px] text-[#8898b3]">{worker.activityLabel}</p>
+                <p className="mt-1 text-[0.75rem] text-zinc-300">{worker.activityLabel}</p>
               )}
             </div>
           ) : (
-            <p className="mt-1.5 text-[11px] text-[#8898b3]">
-              {worker.activityLabel || 'No recent activity.'}
+            <p className="mt-1.5 text-[0.75rem] text-zinc-400">
+              {worker.activityLabel || 'Ready at workstation.'}
             </p>
           )}
           {worker.errorMessage && (
-            <p className="mt-2 rounded border border-[#f87171]/40 bg-[#2c141b] px-2 py-1 text-[11px] font-medium text-[#fecaca]">
+            <p className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[0.75rem] text-rose-300">
               {worker.errorMessage}
             </p>
           )}
@@ -148,36 +145,36 @@ export function OfficeInspectorPanel({
 
         {/* Action buttons */}
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => onOpenWorkerProfile(worker.workerId)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#2b3e5e] bg-[#121e34] px-2.5 py-2 text-xs font-semibold text-[#edf3ff] hover:bg-[#1a2b48]"
           >
-            Profile
-          </button>
+            Open Worker Profile
+          </Button>
         </div>
 
         {/* Recent worker timeline */}
-        <div className="rounded-lg border border-[#1e2e49] bg-[#121e34]/85 p-3">
-          <h3 className="text-[10px] font-bold tracking-wide text-[#8898b3] uppercase">
+        <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+          <h3 className="text-[0.6875rem] font-medium tracking-wide text-zinc-500 uppercase">
             Recent Activity ({worker.recentEvents.length})
           </h3>
           {worker.recentEvents.length === 0 ? (
-            <p className="mt-2 text-[11px] text-[#8898b3]">
+            <p className="mt-2 text-[0.75rem] text-zinc-500">
               No runtime events recorded yet. Status changes appear here when delivered.
             </p>
           ) : (
-            <ul className="mt-2 space-y-2">
+            <ul className="mt-2.5 space-y-2">
               {worker.recentEvents.slice(0, 8).map((ev) => (
                 <li
                   key={ev.id}
-                  className="border-l-2 border-[#60a5fa] pl-2 text-[11px]"
+                  className="border-l-2 border-zinc-700 pl-2.5 text-[0.75rem]"
                 >
-                  <div className="flex items-center justify-between gap-1 text-[10px] text-[#8898b3]">
-                    <span className="font-semibold text-[#edf3ff]">
+                  <div className="flex items-center justify-between gap-1 text-[0.6875rem] text-zinc-500">
+                    <span className="font-medium text-zinc-200">
                       {OFFICE_STATUS_META[ev.status].label}
                     </span>
-                    <span>
+                    <span className="tabular-nums">
                       {new Date(ev.timestamp).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -185,7 +182,7 @@ export function OfficeInspectorPanel({
                       })}
                     </span>
                   </div>
-                  <p className="text-[#c7d3e4]">{ev.summary}</p>
+                  <p className="text-zinc-400">{ev.summary}</p>
                 </li>
               ))}
             </ul>

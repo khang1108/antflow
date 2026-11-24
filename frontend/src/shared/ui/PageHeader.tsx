@@ -2,20 +2,22 @@ import type { ReactNode } from 'react';
 
 interface PageHeaderProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   actions?: ReactNode;
 }
 
 export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
   return (
-    <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-      <div>
-        <h1 className="mb-1.5 text-[26px] font-semibold tracking-tight text-[#edf3ff]">
+    <div className="mb-6 flex flex-col justify-between gap-3 border-b border-zinc-800/80 pb-5 sm:flex-row sm:items-end">
+      <div className="min-w-0">
+        <h1 className="text-[1.45rem] font-semibold tracking-tight text-zinc-100">
           {title}
         </h1>
-        <p className="text-[13px] text-[#8898b3]">{subtitle}</p>
+        {subtitle && (
+          <p className="mt-1 text-xs text-zinc-400">{subtitle}</p>
+        )}
       </div>
-      {actions && <div className="flex items-center gap-2.5">{actions}</div>}
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   );
 }

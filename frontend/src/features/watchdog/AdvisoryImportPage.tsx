@@ -1,12 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  FileWarning,
-  Radar,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, FileWarning, ShieldCheck } from 'lucide-react';
 import {
   incidentsApi,
   type AdvisoryRecordSummary,
@@ -15,6 +8,10 @@ import {
 import { securityApi, useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { PageHeader } from '@/shared/ui/PageHeader';
+import { Button } from '@/shared/ui/Button';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { StatusPill } from '@/shared/ui/StatusPill';
 import { NewSecurityAuditModal } from './NewSecurityAuditModal';
 import { formatAuditSummary, summarizeAuditVerifications } from './auditSummary';
 
@@ -52,7 +49,6 @@ export function AdvisoryImportPage() {
   const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
   const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
 
-  // Keep the active code-audit session (started from the Audit button) hydrated and streaming.
   useEffect(() => {
     if (!security.activeSessionId) return;
     let cancelled = false;
@@ -138,35 +134,22 @@ export function AdvisoryImportPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6 text-slate-100">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-semibold text-white">
-            <Radar className="h-5 w-5 text-sky-400" />
-            Signal Sources · Advisory Import
-          </h1>
-          <p className="text-xs text-slate-400">
-            Paste an OSV JSON advisory to assess lockfile exposure across registered targets.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAuditModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#4d84ff] bg-[#1b2e4f] px-3 py-1.5 text-xs font-semibold text-[#edf3ff] hover:bg-[#243c66]"
-          >
-            <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
-            Audit
-          </button>
-          <button
-            type="button"
-            onClick={() => setRawJson(SAMPLE_OSV_JSON)}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
-          >
-            Load Sample OSV
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Signal Sources"
+        subtitle="Import OSV security advisories or launch a targeted code audit across registered product targets."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setRawJson(SAMPLE_OSV_JSON)}>
+              Load Sample OSV
+            </Button>
+            <Button variant="primary" onClick={() => setAuditModalOpen(true)}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              New Code Audit
+            </Button>
+          </>
+        }
+      />
 
       <NewSecurityAuditModal
         open={auditModalOpen}
@@ -174,128 +157,139 @@ export function AdvisoryImportPage() {
       />
 
       {security.activeSessionId && (
-        <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-white/10 bg-[#0d1526] px-4 py-3 text-xs text-slate-300">
-          <ShieldCheck className="h-4 w-4 text-[#5a8dee]" />
-          <span className="font-semibold text-white">Code audit</span>
-          <span className="font-mono text-slate-400">{security.activeSessionId}</span>
-          <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px]">
-            {security.sessionStatus ?? 'running'}
-          </span>
-          <span className="font-semibold text-slate-100">
-            {formatAuditSummary(summarizeAuditVerifications(security.verifications))}
-          </span>
-        </div>
-      )}
-
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="flex flex-col gap-4 rounded-xl border border-white/10 bg-[#0d1526] p-5"
-      >
-        <label className="flex flex-col gap-1.5 text-xs text-slate-300">
-          OSV Advisory JSON
-          <textarea
-            rows={10}
-            value={rawJson}
-            onChange={(e) => setRawJson(e.target.value)}
-            placeholder='{"id":"GHSA-...","affected":[...]}'
-            className="rounded-lg border border-white/10 bg-[#080e1a] p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5 text-xs text-slate-300">
-          Target IDs (optional, comma-separated)
-          <input
-            type="text"
-            value={targetIdsText}
-            onChange={(e) => setTargetIdsText(e.target.value)}
-            placeholder="minibank-mobile"
-            className="rounded-lg border border-white/10 bg-[#080e1a] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600"
-          />
-        </label>
-
-        {error && (
-          <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={submitting || !rawJson.trim()}
-            className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-          >
-            {submitting ? 'Assessing Exposure…' : 'Import & Assess'}
-          </button>
-        </div>
-      </form>
-
-      {result && (
-        <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-[#0d1526] p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">
-              Assessment Results · {result.advisory.advisoryId} ({result.advisory.packageName})
-            </h2>
-            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-slate-300">
-              {result.advisory.severity}
+        <InlineAlert
+          tone={security.sessionStatus === 'failed' ? 'danger' : 'info'}
+          title={`Active Code Audit · ${security.activeSessionId}`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusPill status={security.sessionStatus ?? 'running'} subtle />
+            <span className="text-zinc-200">
+              {formatAuditSummary(summarizeAuditVerifications(security.verifications))}
             </span>
           </div>
-
-          <div className="flex flex-col gap-2">
-            {result.results.map((item) => (
-              <div
-                key={item.targetId}
-                className="flex items-center justify-between rounded-lg border border-white/10 bg-[#080e1a] px-3.5 py-2.5 text-xs"
-              >
-                <div className="flex items-center gap-2.5">
-                  {item.outcome === 'not_affected' ? (
-                    <CheckCircle2 className="h-4 w-4 text-slate-400" />
-                  ) : (
-                    <FileWarning className="h-4 w-4 text-amber-400" />
-                  )}
-                  <span className="font-mono text-white">{item.targetId}</span>
-                  <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
-                    {item.outcome}
-                  </span>
-                  {'reason' in item && <span className="text-slate-400">{item.reason}</span>}
-                </div>
-
-                {(item.outcome === 'incident_opened' || item.outcome === 'already_open') && (
-                  <button
-                    type="button"
-                    onClick={() => openIncident(item.incidentId)}
-                    className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/30"
-                  >
-                    Open Incident
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        </InlineAlert>
       )}
 
-      <div className="rounded-xl border border-white/10 bg-[#0d1526] p-5">
-        <h2 className="mb-3 text-sm font-semibold text-white">Received Advisories</h2>
-        {advisories.length === 0 ? (
-          <p className="text-xs text-slate-400">No advisories imported yet.</p>
-        ) : (
-          <div className="divide-y divide-white/5 text-xs">
-            {advisories.map((adv) => (
-              <div key={adv.id} className="flex items-center justify-between py-2.5">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono font-medium text-white">{adv.advisoryId}</span>
-                  <span className="text-slate-300">
-                    {adv.ecosystem}/{adv.packageName}
-                  </span>
-                </div>
-                <span className="text-slate-400">{adv.severity}</span>
-              </div>
-            ))}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+        >
+          <div className="border-b border-zinc-800/80 pb-3">
+            <h2 className="text-xs font-semibold text-zinc-100">OSV Advisory Import</h2>
+            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+              Assess lockfile exposure across registered targets and open incidents for affected services.
+            </p>
           </div>
-        )}
+
+          <label className="block space-y-1.5">
+            <span className="text-[0.75rem] font-medium text-zinc-400">OSV Advisory JSON</span>
+            <textarea
+              rows={10}
+              value={rawJson}
+              onChange={(e) => setRawJson(e.target.value)}
+              placeholder='{"id":"GHSA-...","affected":[...]}'
+              className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-[0.75rem] font-medium text-zinc-400">
+              Target IDs (optional, comma-separated)
+            </span>
+            <input
+              type="text"
+              value={targetIdsText}
+              onChange={(e) => setTargetIdsText(e.target.value)}
+              placeholder="minibank-mobile"
+              className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+            />
+          </label>
+
+          {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" disabled={submitting || !rawJson.trim()}>
+              {submitting ? 'Assessing Exposure…' : 'Import & Assess'}
+            </Button>
+          </div>
+        </form>
+
+        <div className="space-y-5">
+          {result && (
+            <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+              <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+                <h2 className="truncate text-xs font-semibold text-zinc-100">
+                  {result.advisory.advisoryId} · {result.advisory.packageName}
+                </h2>
+                <span className="font-mono text-[0.75rem] font-medium text-rose-400">
+                  {result.advisory.severity}
+                </span>
+              </div>
+
+              <div className="divide-y divide-zinc-800/70">
+                {result.results.map((item) => (
+                  <div
+                    key={item.targetId}
+                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        {item.outcome === 'not_affected' ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        ) : (
+                          <FileWarning className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        )}
+                        <span className="font-mono font-medium text-zinc-100">{item.targetId}</span>
+                        <StatusPill status={item.outcome} subtle />
+                      </div>
+                      {'reason' in item && (
+                        <div className="pl-5 text-[0.75rem] text-zinc-500">{item.reason}</div>
+                      )}
+                    </div>
+
+                    {(item.outcome === 'incident_opened' || item.outcome === 'already_open') && (
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => openIncident(item.incidentId)}
+                      >
+                        Open <ArrowRight className="h-3 w-3" />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+            <h2 className="border-b border-zinc-800/80 pb-3 text-xs font-semibold text-zinc-100">
+              Received Advisories ({advisories.length})
+            </h2>
+            {advisories.length === 0 ? (
+              <p className="pt-4 text-xs text-zinc-500">No advisories imported yet.</p>
+            ) : (
+              <div className="divide-y divide-zinc-800/70 text-xs">
+                {advisories.map((adv) => (
+                  <div key={adv.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="truncate font-mono font-medium text-zinc-100">
+                        {adv.advisoryId}
+                      </div>
+                      <div className="truncate text-[0.75rem] text-zinc-500">
+                        {adv.ecosystem}/{adv.packageName}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[0.75rem] text-zinc-400">
+                      {adv.severity}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -1,12 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Check,
-  ExternalLink,
-  GitBranch,
-  KeyRound,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Check, ExternalLink, GitBranch, ShieldCheck, X } from 'lucide-react';
 import {
   approvalsApi,
   parseSecurityApprovalResource,
@@ -15,13 +8,14 @@ import {
 import { securityApi, type FindingApprovalDto } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { Avatar } from '@/shared/ui/Avatar';
+import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 function describeApprovalResource(approval: SecurityApproval): string {
   const resource = parseSecurityApprovalResource(approval.resource);
-  return resource ? `${resource.githubRepo} · ${resource.branchName}` : 'security PR request';
+  return resource ? `${resource.githubRepo} · ${resource.branchName}` : 'Security PR request';
 }
 
 export function ApprovalsPage() {
@@ -130,313 +124,331 @@ export function ApprovalsPage() {
   const totalCount = securityApprovals.length + findingApprovals.length + approvals.length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
-        title="Approval inbox"
-        subtitle="Action-bound human approval gates — 1 confirmed finding = 1 isolated worktree = 1 independent Draft PR."
+        title="Approvals"
+        subtitle="Action-bound human authorization gates. One confirmed finding maps to one isolated worktree and one Draft PR."
       />
 
-      {/* Security PR Approval Requests (B10 / F3) */}
-      {securityApprovals.length > 0 && (
-        <section className="space-y-3.5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9cc2ff]">
-            Security PR Approval Requests ({securityApprovals.length})
-          </h2>
-          {securityApprovals.map((apr) => {
-            const isBusy = Boolean(securityBusyIds[apr.id]);
-            const resource = parseSecurityApprovalResource(apr.resource);
-            const shortDiff = resource ? `${resource.diffSha256.slice(0, 12)}…` : 'unknown';
+      {totalCount === 0 && (
+        <EmptyState
+          icon={<ShieldCheck className="h-5 w-5" />}
+          title="No pending approvals"
+          description="Requests requiring human authorization before remote Git mutations or privileged actions will appear here."
+        />
+      )}
 
-            return (
-              <article
-                key={apr.id}
-                className="space-y-3 rounded-2xl border border-[#2d4163] bg-[#0e1729] p-5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#1d3154] px-2 py-0.5 font-mono text-xs font-semibold text-[#9cc2ff]">
+      {/* Security PR Approval Requests */}
+      {securityApprovals.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold text-zinc-300">
+              Security PR Requests ({securityApprovals.length})
+            </h2>
+          </div>
+
+          <div className="divide-y divide-zinc-800/80 overflow-hidden rounded-lg border border-zinc-800 bg-[#111114]">
+            {securityApprovals.map((apr) => {
+              const isBusy = Boolean(securityBusyIds[apr.id]);
+              const resource = parseSecurityApprovalResource(apr.resource);
+              const shortDiff = resource ? `${resource.diffSha256.slice(0, 12)}` : 'unknown';
+
+              return (
+                <article
+                  key={apr.id}
+                  className="flex flex-wrap items-start justify-between gap-4 px-4 py-3.5"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-xs font-medium text-zinc-100">
                         {describeApprovalResource(apr)}
-                      </span>
-                      <span
-                        className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#b4c6e0]"
-                        title={
-                          resource?.policyId
-                            ? `Policy ${resource.policyId} matched but was not eligible for auto-publish`
-                            : 'No active remediation policy covers this finding'
-                        }
-                      >
-                        publishMode: human_approval
                       </span>
                       <StatusPill status={apr.status} />
                     </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8c9eb6]">
-                      <span className="font-mono" title={resource?.diffSha256}>
-                        diffSha256: {shortDiff}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500">
+                      <span
+                        title={
+                          resource?.policyId
+                            ? `Policy ${resource.policyId} matched but required human approval`
+                            : 'No active remediation policy covers this finding'
+                        }
+                      >
+                        Mode: <span className="text-zinc-300">human approval</span>
                       </span>
-                      <span className="inline-flex items-center gap-1 font-mono" title={apr.actionFingerprint}>
-                        <KeyRound className="h-3.5 w-3.5 text-amber-300" />
-                        fingerprint: {apr.actionFingerprint.slice(0, 16)}…
+                      <span className="font-mono" title={resource?.diffSha256}>
+                        diff {shortDiff}
+                      </span>
+                      <span className="font-mono" title={apr.actionFingerprint}>
+                        fp {apr.actionFingerprint.slice(0, 12)}
                       </span>
                     </div>
+
                     {apr.decisionReason && (
-                      <p className="mt-1.5 text-xs text-[#9cb0cc]">{apr.decisionReason}</p>
+                      <p className="text-xs text-zinc-400">{apr.decisionReason}</p>
                     )}
                   </div>
 
                   {apr.status === 'pending' && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        variant="danger"
+                        size="sm"
                         disabled={isBusy}
-                        onClick={() => handleSecurityDecision(apr, 'approved')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                        onClick={() => void handleSecurityDecision(apr, 'rejected')}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reject
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => void handleSecurityDecision(apr, 'approved')}
                       >
                         <Check className="h-3.5 w-3.5" />
                         Approve & Open Draft PR
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleSecurityDecision(apr, 'rejected')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reject
-                      </button>
+                      </Button>
                     </div>
                   )}
-                </div>
-              </article>
-            );
-          })}
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
 
-      {/* Per-Finding AntFlow Approval Cards (U07) */}
+      {/* Per-Finding Audit Approval Gates */}
       {findingApprovals.length > 0 && (
-        <section className="space-y-3.5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9cc2ff]">
-            AntFlow Per-Finding Approval Gates ({findingApprovals.length})
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-semibold text-zinc-300">
+            Per-Finding Approval Gates ({findingApprovals.length})
           </h2>
-          {findingApprovals.map((apr) => {
-            const isBusy = Boolean(busyIds[apr.id]);
-            const isRejectOpen = rejectingId === apr.id;
 
-            return (
-              <article
-                key={apr.id}
-                className="space-y-3 rounded-2xl border border-[#2d4163] bg-[#0e1729] p-5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#1d3154] px-2 py-0.5 font-mono text-xs font-semibold text-[#9cc2ff]">
-                        {apr.findingId}
-                      </span>
-                      <h3 className="text-sm font-semibold text-[#edf3ff]">
-                        {apr.findingTitle}
-                      </h3>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8c9eb6]">
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <GitBranch className="h-3.5 w-3.5 text-[#5a8dee]" />
-                        {apr.branchName}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <KeyRound className="h-3.5 w-3.5 text-amber-300" />
-                        SHA-256: {apr.actionFingerprint.slice(0, 16)}…
-                      </span>
-                      <span className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#b4c6e0]">
-                        {apr.prMode}
-                      </span>
-                    </div>
-                  </div>
-                  <StatusPill status={apr.status} />
-                </div>
+          <div className="space-y-3">
+            {findingApprovals.map((apr) => {
+              const isBusy = Boolean(busyIds[apr.id]);
+              const isRejectOpen = rejectingId === apr.id;
 
-                {apr.pocSummary && (
-                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-                    <strong className="mr-1.5 font-semibold">Dual Oracle:</strong>
-                    {apr.pocSummary}
-                  </div>
-                )}
-
-                {apr.unifiedDiff && (
-                  <pre className="max-h-48 overflow-auto rounded-lg border border-[#23324d] bg-[#080f1c] p-3 font-mono text-[11px] text-[#c7d6ec]">
-                    {apr.unifiedDiff}
-                  </pre>
-                )}
-
-                {apr.advisoryReviews && apr.advisoryReviews.length > 0 && (
-                  <div className="space-y-1.5">
-                    {apr.advisoryReviews.map((rev, idx) => (
-                      <div
-                        key={`${rev.workerDisplayName}-${idx}`}
-                        className="rounded-lg border border-[#293d5e] bg-[#13223b] px-3 py-2 text-xs text-[#cfe0fa]"
-                      >
-                        <strong className="text-[#9cc2ff]">
-                          {rev.workerDisplayName}
-                        </strong>{' '}
-                        <span className="font-mono text-[10px] text-emerald-300">
-                          [{rev.verdict} · {rev.focusPolicyRef}]
+              return (
+                <article
+                  key={apr.id}
+                  className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs text-zinc-400">{apr.findingId}</span>
+                        <h3 className="text-xs font-semibold text-zinc-100">
+                          {apr.findingTitle}
+                        </h3>
+                        <StatusPill status={apr.status} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          <GitBranch className="h-3 w-3 text-zinc-500" />
+                          {apr.branchName}
                         </span>
-                        <p className="mt-1 text-[11px] text-[#a9bddb]">
-                          {rev.summaryMarkdown}
-                        </p>
+                        <span title={apr.actionFingerprint}>
+                          sha256 {apr.actionFingerprint.slice(0, 12)}
+                        </span>
+                        <span>{apr.prMode}</span>
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {apr.status === 'pending' ? (
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleFindingDecision(apr, 'approve')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#4d84ff] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#3c73f0] disabled:opacity-50"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        {isBusy
-                          ? 'Processing…'
-                          : apr.prMode === 'github_sandbox_draft_pr'
-                            ? 'Approve & Open Draft PR'
-                            : 'Approve & Export .patch'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setRejectingId(isRejectOpen ? null : apr.id);
-                          setRejectReason('');
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#6d3c4b] bg-[#121e34] px-3.5 py-2 text-xs font-semibold text-[#ffc2c8] hover:bg-[#3a2430] disabled:opacity-50"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reject
-                      </button>
                     </div>
 
-                    {isRejectOpen && (
-                      <div className="flex flex-col gap-2 rounded-lg border border-[#4a2b36] bg-[#1a1118] p-3 sm:flex-row">
-                        <input
-                          type="text"
-                          value={rejectReason}
-                          onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder="Mandatory rejection reason for audit_events…"
-                          className="flex-1 rounded-lg border border-[#52303c] bg-[#0e0a0e] px-3 py-1.5 text-xs text-white outline-none focus:border-rose-400"
-                        />
-                        <button
-                          type="button"
-                          disabled={isBusy || !rejectReason.trim()}
-                          onClick={() =>
-                            void handleFindingDecision(apr, 'reject', rejectReason)
-                          }
-                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                    {apr.status === 'pending' && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setRejectingId(isRejectOpen ? null : apr.id);
+                            setRejectReason('');
+                          }}
                         >
-                          Confirm Reject
-                        </button>
+                          <X className="h-3.5 w-3.5" />
+                          Reject
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleFindingDecision(apr, 'approve')}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {isBusy
+                            ? 'Processing…'
+                            : apr.prMode === 'github_sandbox_draft_pr'
+                              ? 'Approve & Open Draft PR'
+                              : 'Approve & Export .patch'}
+                        </Button>
                       </div>
                     )}
                   </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#9bacbf]">
-                    {apr.prUrl && apr.prMode === 'github_sandbox_draft_pr' && (
-                      <a
-                        href={apr.prUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[#7cb0ff] hover:underline"
+
+                  {apr.pocSummary && (
+                    <div className="rounded-md border border-zinc-800 border-l-2 border-l-emerald-400 bg-[#09090b] px-3 py-2 text-xs text-zinc-300">
+                      <span className="font-medium text-zinc-100">Dual Oracle: </span>
+                      {apr.pocSummary}
+                    </div>
+                  )}
+
+                  {(apr.unifiedDiff || (apr.advisoryReviews && apr.advisoryReviews.length > 0)) && (
+                    <details className="rounded-md border border-zinc-800/80 bg-[#09090b]">
+                      <summary className="cursor-pointer px-3 py-2 text-[0.75rem] font-medium text-zinc-400 hover:text-zinc-200">
+                        Inspect patch diff &amp; advisory reviews
+                      </summary>
+                      <div className="space-y-3 border-t border-zinc-800/80 p-3">
+                        {apr.unifiedDiff && (
+                          <pre className="max-h-56 overflow-auto font-mono text-[0.75rem] text-zinc-300">
+                            {apr.unifiedDiff}
+                          </pre>
+                        )}
+                        {apr.advisoryReviews && apr.advisoryReviews.length > 0 && (
+                          <div className="space-y-2">
+                            {apr.advisoryReviews.map((rev, idx) => (
+                              <div
+                                key={`${rev.workerDisplayName}-${idx}`}
+                                className="rounded border border-zinc-800 bg-[#111114] px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <strong className="font-medium text-zinc-200">
+                                    {rev.workerDisplayName}
+                                  </strong>
+                                  <span className="font-mono text-[0.6875rem] text-emerald-400">
+                                    {rev.verdict} · {rev.focusPolicyRef}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[0.75rem] text-zinc-400">
+                                  {rev.summaryMarkdown}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  )}
+
+                  {apr.status === 'pending' && isRejectOpen && (
+                    <div className="disclosure-enter flex flex-col gap-2 rounded-md border border-rose-500/30 bg-[#09090b] p-3 sm:flex-row">
+                      <input
+                        type="text"
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="Mandatory rejection reason for audit_events…"
+                        className="h-8 flex-1 rounded-md border border-zinc-800 bg-[#111114] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600"
+                      />
+                      <Button
+                        variant="danger-solid"
+                        size="sm"
+                        disabled={isBusy || !rejectReason.trim()}
+                        onClick={() =>
+                          void handleFindingDecision(apr, 'reject', rejectReason)
+                        }
                       >
-                        Open GitHub Draft PR #{apr.prNumber}
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                    {apr.rejectionReason && (
-                      <span className="text-rose-300">
-                        Rejected: {apr.rejectionReason}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+                        Confirm Reject
+                      </Button>
+                    </div>
+                  )}
+
+                  {apr.status !== 'pending' && (
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+                      {apr.prUrl && apr.prMode === 'github_sandbox_draft_pr' && (
+                        <a
+                          href={apr.prUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-zinc-200 hover:text-white hover:underline"
+                        >
+                          Open GitHub Draft PR #{apr.prNumber}
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                      {apr.rejectionReason && (
+                        <span className="text-rose-400">Rejected: {apr.rejectionReason}</span>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
 
-      {/* Existing Generic Workspace Approvals */}
-      {totalCount === 0 ? (
-        <EmptyState
-          icon={<ShieldCheck className="h-5 w-5" />}
-          title="No pending approvals"
-          description="Requests requiring human authorization will appear here."
-        />
-      ) : approvals.length > 0 ? (
-        <div className="space-y-3">
-          {approvals.map((approval) => {
-            const worker = workers.find((w) => w.id === approval.workerId);
-            return (
-              <article
-                key={approval.id}
-                className="flex flex-col gap-4 rounded-[13px] border border-[#26344c] bg-[#0e1729] p-5 sm:flex-row sm:items-start"
-              >
-                <Avatar
-                  initials={worker?.initials ?? 'DW'}
-                  color={worker?.accentColor ?? 'purple'}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-[#edf3ff]">
-                      {approval.title}
-                    </h3>
-                    <StatusPill status={approval.state} />
-                  </div>
+      {/* Workspace / Demo Approvals */}
+      {approvals.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-semibold text-zinc-300">
+            Workspace Requests ({approvals.length})
+          </h2>
 
-                  <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-[#7f92ad]">
-                    <span>Requested by {worker?.name ?? 'Worker'}</span>
-                    <span className="font-mono">{approval.sessionId}</span>
-                    <span>Tool: {approval.toolName}</span>
-                    <span>Risk: {approval.riskLevel}</span>
-                    <span>{approval.resourceScope.join(' · ')}</span>
-                  </div>
-
-                  <p className="mt-2.5 text-xs leading-relaxed text-[#a5b6cc]">
-                    {approval.description}
-                  </p>
-
-                  {approval.state === 'pending' ? (
-                    <div className="mt-3.5 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => decideApproval(approval.id, 'approved')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#a28cff] bg-[#a28cff] px-3 py-1.5 text-[11px] font-semibold text-[#141329] hover:bg-[#b4a4ff]"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Approve demo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => decideApproval(approval.id, 'rejected')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#6d3c4b] bg-[#121e34] px-3 py-1.5 text-[11px] font-semibold text-[#ffc2c8] hover:bg-[#3a2430]"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reject
-                      </button>
+          <div className="divide-y divide-zinc-800/80 overflow-hidden rounded-lg border border-zinc-800 bg-[#111114]">
+            {approvals.map((approval) => {
+              const worker = workers.find((w) => w.id === approval.workerId);
+              return (
+                <article
+                  key={approval.id}
+                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start"
+                >
+                  <Avatar
+                    initials={worker?.initials ?? 'DW'}
+                    color={worker?.accentColor ?? 'purple'}
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-semibold text-zinc-100">{approval.title}</h3>
+                        <StatusPill status={approval.state} />
+                      </div>
+                      {approval.state === 'pending' && (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => decideApproval(approval.id, 'rejected')}
+                          >
+                            <X className="h-3 w-3" />
+                            Reject
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="xs"
+                            onClick={() => decideApproval(approval.id, 'approved')}
+                          >
+                            <Check className="h-3 w-3" />
+                            Approve demo
+                          </Button>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <p className="mt-2.5 text-[11px] text-[#9bacbf]">
-                      Decision stored in local demo state only. No enterprise action was executed.
+
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      {approval.description}
                     </p>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : null}
+
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[0.75rem] text-zinc-500">
+                      <span>{worker?.name ?? 'Worker'}</span>
+                      <span className="font-mono">{approval.toolName}</span>
+                      <span>Risk: {approval.riskLevel}</span>
+                      <span>{approval.resourceScope.join(', ')}</span>
+                    </div>
+
+                    {approval.state !== 'pending' && (
+                      <p className="text-[0.75rem] text-zinc-500">
+                        Recorded in local preview state only.
+                      </p>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

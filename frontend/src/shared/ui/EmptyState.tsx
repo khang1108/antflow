@@ -9,11 +9,13 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="rounded-xl border border-dashed border-[#37455f] px-6 py-16 text-center text-[#8fa0b8]">
-      {icon && <div className="mb-3 flex justify-center text-[#9f8cff]">{icon}</div>}
-      <strong className="mb-1.5 block text-[15px] text-[#e4ecfa]">{title}</strong>
-      <p className="mx-auto max-w-md text-xs leading-relaxed">{description}</p>
-      {action && <div className="mt-5 flex justify-center">{action}</div>}
+    <div className="rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 px-6 py-12 text-center">
+      {icon && <div className="mb-2.5 flex justify-center text-zinc-500">{icon}</div>}
+      <strong className="block text-sm font-medium text-zinc-200">{title}</strong>
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
+        {description}
+      </p>
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );
 }

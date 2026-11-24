@@ -1,4 +1,3 @@
-import { Activity, Clock, Crosshair } from 'lucide-react';
 import type { IncidentDetail } from '@contracts/index';
 
 interface ImpactBlockProps {
@@ -10,83 +9,53 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
   const { exposure, huntSummary, tt77SeverityRef } = impactBlock;
 
   return (
-    <section className="flex h-full flex-col justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#0c1424]/90 p-5 shadow-lg shadow-black/20">
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 ring-1 ring-amber-500/25">
-              <Crosshair className="h-4 w-4 text-amber-400" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight text-white">
-                Impact & Exposure
-              </h2>
-              <p className="text-[11px] text-slate-400">Lockfile, reachability & TT-77</p>
-            </div>
-          </div>
-          <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-            TT-77: {tt77SeverityRef ?? incident.severity ?? '—'}
+    <section className="flex h-full flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+          <h2 className="text-xs font-semibold text-zinc-100">Impact & Exposure</h2>
+          <span className="font-mono text-[0.75rem] text-zinc-400">
+            TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="rounded-xl border border-white/[0.06] bg-[#080e1a]/80 p-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Target & Version
-            </div>
-            <div className="mt-1 font-mono text-sm font-semibold text-white">
-              {incident.targetId}
-            </div>
-            <div className="mt-1 font-mono text-[11px] text-slate-400">
+        <dl className="grid grid-cols-2 gap-4 text-xs">
+          <div>
+            <dt className="text-[0.75rem] text-zinc-500">Target & Version</dt>
+            <dd className="mt-1 font-mono font-medium text-zinc-100">{incident.targetId}</dd>
+            <dd className="mt-0.5 font-mono text-[0.75rem] text-zinc-500">
               {exposure ? `${exposure.resolvedVersion} · ${exposure.lockfilePath}` : 'Not assessed yet'}
-            </div>
+            </dd>
           </div>
 
-          <div className="rounded-xl border border-white/[0.06] bg-[#080e1a]/80 p-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Reachable Endpoints
-            </div>
-            <div className="mt-1 text-lg font-semibold tabular-nums text-white">
+          <div>
+            <dt className="text-[0.75rem] text-zinc-500">Reachable Endpoints</dt>
+            <dd className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
               {exposure ? exposure.reachablePaths.length : 0}
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {exposure && exposure.businessFunctions.length > 0 ? (
-                exposure.businessFunctions.map((fn) => (
-                  <span
-                    key={fn}
-                    className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
-                  >
-                    {fn}
-                  </span>
-                ))
-              ) : (
-                <span className="text-[11px] text-slate-400">No business functions mapped</span>
-              )}
-            </div>
+            </dd>
+            <dd className="mt-0.5 text-[0.75rem] text-zinc-400">
+              {exposure && exposure.businessFunctions.length > 0
+                ? exposure.businessFunctions.join(', ')
+                : 'No business functions mapped'}
+            </dd>
           </div>
-        </div>
+        </dl>
+      </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#080e1a]/80 px-3.5 py-2.5 text-xs">
-          <span className="flex items-center gap-2 text-slate-400">
-            <Clock className="h-3.5 w-3.5" />
-            Exposure Window
-          </span>
-          <span className="font-mono text-[11px] text-slate-200">
+      <div className="space-y-2 border-t border-zinc-800/70 pt-3 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-zinc-500">Exposure Window</span>
+          <span className="font-mono text-[0.75rem] text-zinc-300">
             {exposure?.exposureSince
               ? `Since ${new Date(exposure.exposureSince).toLocaleDateString()}`
               : 'Unknown'}
           </span>
         </div>
-      </div>
-
-      <div className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5 text-xs">
-        <span className="flex items-center gap-2 font-medium text-slate-300">
-          <Activity className="h-3.5 w-3.5 text-slate-400" />
-          Historical Hunt
-        </span>
-        <span className="font-mono text-[11px] text-slate-300">
-          {huntSummary.status} · {huntSummary.matchCount} matches
-        </span>
+        <div className="flex items-center justify-between">
+          <span className="text-zinc-500">Historical Hunt</span>
+          <span className="font-mono text-[0.75rem] text-zinc-300 tabular-nums">
+            {huntSummary.status} · {huntSummary.matchCount} matches
+          </span>
+        </div>
       </div>
     </section>
   );

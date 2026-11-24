@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { FileCheck2, GitBranch, Lock, ShieldAlert, XCircle } from 'lucide-react';
+import { FileCheck2, GitBranch, Lock, XCircle } from 'lucide-react';
 import type { RemediationPolicy } from '@contracts/index';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -19,6 +20,9 @@ function formatDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString();
 }
+
+const INPUT_CLASS =
+  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
 
 export function RemediationPoliciesPage() {
   const showToast = useWorkforceStore((s) => s.showToast);
@@ -123,30 +127,27 @@ export function RemediationPoliciesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Remediation Policies"
-        subtitle="Authorize control-plane auto-opening of Draft PRs per repository. Auto-merge is permanently disabled (hard_deny)."
+        subtitle="Authorize control-plane Draft PR publishing per repository. Auto-merge is permanently blocked (hard_deny)."
       />
 
       {/* Sign Policy Form */}
-      <section className="rounded-2xl border border-[#2d4163] bg-[#0e1729] p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FileCheck2 className="h-4 w-4 text-[#5a8dee]" />
-            <h2 className="text-sm font-semibold text-[#edf3ff]">Sign New Draft-PR Policy</h2>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-            <Lock className="h-3 w-3" />
-            Allowed action: open_draft_pr only
+      <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+          <h2 className="text-xs font-semibold text-zinc-100">Sign Draft-PR Policy</h2>
+          <span className="inline-flex items-center gap-1.5 text-[0.75rem] text-zinc-400">
+            <Lock className="h-3 w-3 text-emerald-400" />
+            Allowed action: <span className="font-mono text-zinc-200">open_draft_pr</span> only
           </span>
         </div>
 
-        <form onSubmit={handleSign} className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <label className="space-y-1.5">
-            <span className="block text-[11px] font-medium text-[#9cc2ff]">Target ID</span>
+        <form onSubmit={handleSign} className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1">
+            <span className="block text-[0.75rem] font-medium text-zinc-400">Target ID</span>
             {targets.length > 0 ? (
               <select
                 value={targetId}
                 onChange={(e) => handleTargetChange(e.target.value)}
-                className="w-full rounded-lg border border-[#2d4163] bg-[#09101d] px-3 py-2 text-xs text-[#edf3ff] outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               >
                 {targets.map((t) => (
                   <option key={t.id} value={t.targetId}>
@@ -160,13 +161,13 @@ export function RemediationPoliciesPage() {
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
                 placeholder="minibank-mobile"
-                className="w-full rounded-lg border border-[#2d4163] bg-[#09101d] px-3 py-2 text-xs text-[#edf3ff] placeholder-[#526583] outline-none focus:border-[#5a8dee]"
+                className={INPUT_CLASS}
               />
             )}
           </label>
 
-          <label className="space-y-1.5">
-            <span className="block text-[11px] font-medium text-[#9cc2ff]">
+          <label className="space-y-1">
+            <span className="block text-[0.75rem] font-medium text-zinc-400">
               GitHub Repository (owner/repo)
             </span>
             <input
@@ -174,104 +175,98 @@ export function RemediationPoliciesPage() {
               value={githubRepo}
               onChange={(e) => setGithubRepo(e.target.value)}
               placeholder="org/minibank-mobile"
-              className="w-full rounded-lg border border-[#2d4163] bg-[#09101d] px-3 py-2 font-mono text-xs text-[#edf3ff] placeholder-[#526583] outline-none focus:border-[#5a8dee]"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </label>
 
-          <label className="space-y-1.5">
-            <span className="block text-[11px] font-medium text-[#9cc2ff]">Branch Prefix</span>
+          <label className="space-y-1">
+            <span className="block text-[0.75rem] font-medium text-zinc-400">Branch Prefix</span>
             <input
               type="text"
               value="antflow/fix-"
               readOnly
-              className="w-full cursor-not-allowed rounded-lg border border-[#1d2d4a] bg-[#0a1324] px-3 py-2 font-mono text-xs text-[#8c9eb6] outline-none"
+              className="h-8 w-full cursor-not-allowed rounded-md border border-zinc-800/70 bg-zinc-950/60 px-2.5 font-mono text-xs text-zinc-500 outline-none"
             />
           </label>
 
-          <label className="space-y-1.5">
-            <span className="block text-[11px] font-medium text-[#9cc2ff]">Expires At</span>
+          <label className="space-y-1">
+            <span className="block text-[0.75rem] font-medium text-zinc-400">Expires At</span>
             <input
               type="datetime-local"
               value={expiresAtLocal}
               onChange={(e) => setExpiresAtLocal(e.target.value)}
-              className="w-full rounded-lg border border-[#2d4163] bg-[#09101d] px-3 py-2 text-xs text-[#edf3ff] outline-none focus:border-[#5a8dee]"
+              className={INPUT_CLASS}
             />
           </label>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-2 lg:col-span-4">
-            <p className="flex items-center gap-1.5 text-[11px] text-[#8c9eb6]">
-              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-              Requires active branch protection with review enforcement on the target branch; otherwise findings fall back to human approval.
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-3 md:col-span-2 lg:col-span-4">
+            <p className="text-[0.75rem] text-zinc-500">
+              Requires active branch protection with review enforcement on the base branch;
+              otherwise findings fall back to human approval.
             </p>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-[#2e66d6] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#3d76e8] disabled:opacity-50"
-            >
+            <Button type="submit" variant="primary" disabled={submitting}>
               {submitting ? 'Signing…' : 'Sign Policy'}
-            </button>
+            </Button>
           </div>
         </form>
       </section>
 
       {/* Policies List */}
-      <section className="space-y-3">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-[#9cc2ff]">
+      <section className="space-y-2.5">
+        <h2 className="text-xs font-semibold text-zinc-300">
           Signed Policies ({policies.length})
         </h2>
 
         {loading ? (
-          <div className="rounded-2xl border border-[#1d2d4a] bg-[#0e1729] p-6 text-xs text-[#8c9eb6]">
+          <div className="rounded-lg border border-zinc-800 bg-[#111114] p-6 text-xs text-zinc-500">
             Loading remediation policies…
           </div>
         ) : policies.length === 0 ? (
           <EmptyState
-            icon={<FileCheck2 className="h-6 w-6 text-[#5a8dee]" />}
+            icon={<FileCheck2 className="h-5 w-5" />}
             title="No remediation policies signed"
             description="Sign a policy above to allow verified fixes to open Draft PRs automatically when branch protection is enabled."
           />
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-zinc-800/80 overflow-hidden rounded-lg border border-zinc-800 bg-[#111114]">
             {policies.map((policy) => (
               <article
                 key={policy.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2d4163] bg-[#0e1729] p-4"
+                className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5"
               >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-[#edf3ff]">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono text-xs font-medium text-zinc-100">
                       {policy.githubRepo}
                     </span>
                     <StatusPill status={policy.status} />
-                    <span className="rounded bg-[#16243d] px-2 py-0.5 font-mono text-[10px] text-[#9cc2ff]">
-                      {policy.targetId}
-                    </span>
+                    <span className="font-mono text-[0.75rem] text-zinc-500">{policy.targetId}</span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#8c9eb6]">
-                    <span className="inline-flex items-center gap-1 font-mono">
-                      <GitBranch className="h-3 w-3 text-[#5a8dee]" />
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500">
+                    <span className="inline-flex items-center gap-1 font-mono text-zinc-400">
+                      <GitBranch className="h-3 w-3 text-zinc-500" />
                       {policy.branchPrefix}*
                     </span>
-                    <span>Signed by: {policy.signedBy}</span>
-                    <span>Expires: {formatDate(policy.expiresAt)}</span>
+                    <span>Signed by {policy.signedBy}</span>
+                    <span className="tabular-nums">Expires {formatDate(policy.expiresAt)}</span>
                     {policy.revokedAt && (
-                      <span className="text-rose-300">
-                        Revoked by {policy.revokedBy ?? 'admin'} at {formatDate(policy.revokedAt)}
+                      <span className="text-rose-400">
+                        Revoked by {policy.revokedBy ?? 'admin'} · {formatDate(policy.revokedAt)}
                       </span>
                     )}
                   </div>
                 </div>
 
                 {policy.status === 'active' && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="danger"
+                    size="sm"
                     disabled={revokingId === policy.id}
-                    onClick={() => handleRevoke(policy)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+                    onClick={() => void handleRevoke(policy)}
                   >
                     <XCircle className="h-3.5 w-3.5" />
                     {revokingId === policy.id ? 'Revoking…' : 'Revoke'}
-                  </button>
+                  </Button>
                 )}
               </article>
             ))}
