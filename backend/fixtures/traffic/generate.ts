@@ -2,12 +2,16 @@
  * Demo traffic generator for the Shield Gateway (not a test; never run by `npm test`).
  *
  *   npm run traffic -- --org <orgId> [--target minibank-mobile] [--rps 20] [--attack-every 2s]
- *                      [--gateway http://127.0.0.1:4330] [--duration 0]
+ *                      [--gateway http://127.0.0.1:4330] [--duration 0] [--users 500]
  *
  * Legitimate users replay fixtures/traffic/legit-samples.json (look-alike words included); an
  * attacker fires the bench exploit for the target. Requests are tagged with x-antflow-demo-actor so
  * the gateway can record display metrics (M2/M3); the tag never feeds a block or rollback decision.
  * Every few seconds the generator reads GET /me/limits through the gateway as an impact self-check.
+ *
+ * The gateway splits canary traffic per principal (sticky hash of Authorization, else client IP), so
+ * legit requests without their own Authorization header are spread over a pool of `--users`
+ * synthetic bearer identities; otherwise every request would land on the same side of the split.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -34,6 +38,7 @@ const { values } = parseArgs({
     'attack-every': { type: 'string', default: '2s' },
     gateway: { type: 'string', default: 'http://127.0.0.1:4330' },
     duration: { type: 'string', default: '0' },
+    users: { type: 'string', default: '500' },
   },
 });
 
@@ -46,12 +51,13 @@ function parseSeconds(raw: string): number {
 
 const orgId = values.org;
 if (!orgId || !/^[A-Za-z0-9_-]{1,120}$/.test(orgId)) {
-  console.error('Missing or invalid --org <orgId> (see Settings > Organization, or GET /api/v1/auth/session)');
+  console.error('Missing or invalid --org <orgId> (see Settings > Organization)');
   process.exit(1);
 }
 const targetId = values.target;
 if (!/^[A-Za-z0-9_-]{1,120}$/.test(targetId)) throw new Error('Invalid --target');
 const rps = Math.max(1, Math.min(200, Number(values.rps)));
+const userPool = Math.max(1, Math.min(100_000, Math.floor(Number(values.users)) || 1));
 const attackEverySec = parseSeconds(values['attack-every']);
 const durationSec = Number(values.duration);
 const base = `${values.gateway.replace(/\/$/, '')}/t/${orgId}/${targetId}`;
@@ -64,6 +70,12 @@ const bench = z.object({ originalExploit: z.object({ requests: z.array(requestSc
   .parse(JSON.parse(readFileSync(join(here, '..', '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches', targetId, 'target.bench.json'), 'utf8')));
 
 const stats = { legit: 0, legitBlocked: 0, legitErrors: 0, attacks: 0, attacksBlocked: 0, attacksPassed: 0, failures: 0 };
+
+function withSyntheticUser(request: DemoRequest): DemoRequest {
+  const headers = request.headers ?? {};
+  if (Object.keys(headers).some((k) => k.toLowerCase() === 'authorization')) return request;
+  return { ...request, headers: { ...headers, authorization: `Bearer demo-user-${Math.floor(Math.random() * userPool)}` } };
+}
 
 async function send(request: DemoRequest, actor: 'legit' | 'attacker'): Promise<number | null> {
   const url = new URL(base + request.path);
@@ -85,7 +97,7 @@ async function send(request: DemoRequest, actor: 'legit' | 'attacker'): Promise<
 
 async function legitTick(): Promise<void> {
   const request = legit[Math.floor(Math.random() * legit.length)]!;
-  const status = await send(request, 'legit');
+  const status = await send(withSyntheticUser(request), 'legit');
   stats.legit += 1;
   if (status === 403) stats.legitBlocked += 1;
   else if (status !== null && status >= 500) stats.legitErrors += 1;
