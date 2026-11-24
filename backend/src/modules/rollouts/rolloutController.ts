@@ -31,13 +31,17 @@ const execFileAsync = promisify(execFile);
 const PROBE_INTERVAL_MS = 5000;
 /** Consecutive failed health checks that count as the hard "health failed" signal. */
 const HEALTH_FAILURES_TO_ROLLBACK = 2;
+/** Spec §3.8: candidate vs stable in the SAME sliding window (~10s), evaluated continuously. */
+const COMPARE_WINDOW_S = 10;
+/** Warn once this long before the confirm window closes. */
+const CONFIRM_EXPIRING_WARN_MS = 2 * 60_000;
 export const ROLLOUT_CONTROLLER_ACTOR = 'system:rollout-controller';
 
 export interface RolloutHooks {
   /** Last canary step passed: R6 opens the Draft PR for the provisional fix. */
   onPromoted?(ctx: RequestContext, rollout: Rollout): Promise<void>;
   /** Rolled back / expired / aborted (containment untouched). */
-  onRolledBack?(ctx: RequestContext, rollout: Rollout): Promise<void>;
+  onRolledBack?(ctx: RequestContext, rollout: Rollout, previousStatus: RolloutStatus): Promise<void>;
 }
 
 export interface RolloutControllerDeps {
@@ -69,6 +73,7 @@ interface Runtime {
   healthFailures: number;
   /** Last stable window with traffic: the baseline once the candidate takes 100%. */
   stableBaseline: VariantMetrics | null;
+  expiringNotified: boolean;
 }
 
 interface ReplayKit {
@@ -232,7 +237,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     });
     await notify(ctx, rollout, afterPromotion ? 'provisional_fix_reverted' : 'rollout_rolled_back',
       `${afterPromotion ? 'Provisional fix reverted' : 'Canary rolled back'} in ${rollbackLatencyMs}ms: ${reason}. Containment stays active.`);
-    await deps.hooks?.onRolledBack?.(ctx, ended).catch(() => undefined);
+    await deps.hooks?.onRolledBack?.(ctx, ended, rollout.status).catch(() => undefined);
     return ended;
   }
 
@@ -283,7 +288,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const step = rollout.steps.find((s) => s.index === rollout.currentStep);
       rt = {
         stepStartedMs: step ? Date.parse(step.startedAt) : clock.now().getTime(),
-        lastProbeMs: 0, invariantsPassed: null, exploitReplayBlocked: null, healthFailures: 0, stableBaseline: null,
+        lastProbeMs: 0, invariantsPassed: null, exploitReplayBlocked: null, healthFailures: 0, stableBaseline: null, expiringNotified: false,
       };
       runtime.set(rollout.id, rt);
     }
@@ -315,6 +320,10 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const cfg = rollout.canary;
 
       if (rollout.status === 'promoted_provisional') {
+        if (!rt.expiringNotified && rollout.confirmDeadline && Date.parse(rollout.confirmDeadline) - now.getTime() <= CONFIRM_EXPIRING_WARN_MS) {
+          rt.expiringNotified = true;
+          await notify(ctx, rollout, 'confirm_window_expiring', `Provisional fix is reverted at ${rollout.confirmDeadline} unless its Draft PR is merged.`);
+        }
         // Keep watching at 100% with the last step's thresholds over a hold-sized window.
         const candidate = gateway.getWindow(rollout.orgId, rollout.targetId, 'candidate', cfg.holdSeconds);
         const baseline = rt.stableBaseline ?? candidate;
@@ -327,8 +336,10 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const stepIndex = rollout.currentStep ?? 0;
       const weight = cfg.steps[stepIndex] ?? 100;
       const elapsedS = (now.getTime() - rt.stepStartedMs) / 1000;
-      const windowS = Math.max(1, Math.ceil(elapsedS));
-      const candidate = gateway.getWindow(rollout.orgId, rollout.targetId, 'candidate', windowS);
+      // Sample size counts the whole step; thresholds compare both variants over the same ~10s.
+      const windowS = Math.max(1, Math.min(COMPARE_WINDOW_S, Math.ceil(elapsedS)));
+      const stepRequests = gateway.getWindow(rollout.orgId, rollout.targetId, 'candidate', Math.max(1, Math.ceil(elapsedS))).requests;
+      const candidate = { ...gateway.getWindow(rollout.orgId, rollout.targetId, 'candidate', windowS), requests: stepRequests };
       let stable = gateway.getWindow(rollout.orgId, rollout.targetId, 'stable', windowS);
       if (stable.requests > 0) rt.stableBaseline = stable;
       // At 100% stable sees no traffic: compare against the last stable window that had some.

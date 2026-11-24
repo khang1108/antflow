@@ -66,3 +66,24 @@ export function createPoliciesRepository(client: DatabaseClient) {
   };
 }
 export type PoliciesRepository = ReturnType<typeof createPoliciesRepository>;
+
+/**
+ * ChangeClassifier view of the target's active policy (spec §3.7). Only the policy decides level 2;
+ * an absent, revoked or expired policy reads as null (level 3).
+ */
+export function createAutonomyPolicyReader(repo: PoliciesRepository) {
+  return {
+    async findActiveForTarget(orgId: string, targetId: string, nowIso: string) {
+      const policy = await repo.findActiveForTarget(orgId, targetId, nowIso);
+      if (!policy) return null;
+      return {
+        policyId: policy.id,
+        level2Enabled: policy.level2Enabled,
+        effectiveFrom: policy.signedAt,
+        expiresAt: policy.expiresAt,
+        revokedAt: policy.revokedAt,
+        protectedPaths: policy.protectedPaths,
+      };
+    },
+  };
+}

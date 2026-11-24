@@ -263,7 +263,73 @@ export function createGitHubPublisher(deps: {
     });
   }
 
+  /**
+   * Level-2 precondition (checked before any canary): the provisional fix is confirmed by a human
+   * merging its Draft PR, so GitHub must be connected, the policy active, the branch on its prefix
+   * and the base branch protected with required review. Returns the blocking reason or null.
+   */
+  async function autoDraftProblem(ctx: RequestContext, incidentId: string, findingId: string): Promise<string | null> {
+    let data: Loaded;
+    try { data = await load(ctx, incidentId, findingId); } catch (error) { return error instanceof Error ? error.message : 'GitHub target unavailable'; }
+    const policy = await policies.getActivePolicy(ctx, data.target.targetId, data.githubRepo, clock.now().toISOString());
+    if (!policy) return 'No active policy for the GitHub repository';
+    if (!data.branchName.startsWith(policy.branchPrefix)) return 'Branch does not match policy prefix';
+    let protection: { requiresReview: boolean } | null = null;
+    try { protection = await portForOrg(ctx.orgId).getBranchProtection(data.githubRepo, data.target.baseBranch); } catch { /* fails closed below */ }
+    if (!protection?.requiresReview) return 'Base branch protection does not require review (or GitHub is unreachable)';
+    return null;
+  }
+
+  /**
+   * Level 2: the provisional fix already serves 100% of traffic; open its Draft PR so a human can
+   * confirm it by merging before `confirmDeadline`. The finding stays `provisional`.
+   */
+  async function publishProvisionalLocked(ctx: RequestContext, input: { incidentId: string; findingId: string; rolloutId: string; confirmDeadline: string }) {
+    const data = await load(ctx, input.incidentId, input.findingId);
+    if (data.finding.prNumber !== null) return data.finding;
+    if (data.finding.status !== 'provisional') throw new ConflictError(`Finding is ${data.finding.status}, not provisional`);
+    const problem = await autoDraftProblem(ctx, input.incidentId, input.findingId);
+    if (problem) throw new ConflictError(problem);
+    const policy = await policies.getActivePolicy(ctx, data.target.targetId, data.githubRepo, clock.now().toISOString());
+    if (!policy) throw new ConflictError('Policy is no longer active');
+    const fingerprint = computeActionFingerprint(policy.id, input.incidentId, input.findingId, data.finding.diffSha256!);
+    const worktree = await resolveWorktree(ctx, data);
+    await assertTrustVerified(ctx, data, worktree.currentDiffSha256);
+    const port = portForOrg(ctx.orgId);
+    await port.pushBranch(worktree.worktreePath, data.githubRepo, data.branchName);
+    await resolveWorktree(ctx, data);
+    const header = [
+      '> **Provisional fix running.** AntFlow canaried this verified, stateless change under AutonomyPolicy ' +
+        `${policy.id} and it now serves 100% of traffic (rollout ${input.rolloutId}).`,
+      `> It is reverted automatically at **${input.confirmDeadline}** unless a human merges this PR. Gateway containment stays on until then.`,
+    ].join('\n');
+    const pr = draftPrResultSchema.parse(await port.createDraftPullRequest({
+      repo: data.githubRepo, title: `[provisional] ${redactor.redact(data.finding.title)}`.slice(0, 200), head: data.branchName,
+      base: data.target.baseBranch, body: `${header}\n\n${renderDraftPrBody(data.detail, data.finding, fingerprint)}`.slice(0, 30000),
+    }));
+    return dbClient.withTransaction(async () => {
+      const fresh = await load(ctx, input.incidentId, input.findingId);
+      if (fresh.finding.prNumber !== null) return fresh.finding;
+      if (fresh.finding.diffSha256 !== data.finding.diffSha256) throw new ConflictError('Finding changed during publication');
+      const key = publishIdempotencyKey(input.incidentId, input.findingId, fresh.finding.diffSha256!);
+      const updated = await repo.updateFinding(ctx, {
+        incidentId: input.incidentId, findingId: input.findingId, status: fresh.finding.status,
+        prNumber: pr.number, prUrl: pr.htmlUrl, publishedIdempotencyKey: key, publishMode: 'auto_policy', policyId: policy.id,
+        nowIso: clock.now().toISOString(),
+      });
+      await incidents.emitEvent(ctx, input.incidentId, 'DRAFT_PR_AUTO_OPENED', { findingId: input.findingId, prNumber: pr.number, actionFingerprint: fingerprint, provisional: true, confirmDeadline: input.confirmDeadline });
+      await audits.append(ctx, { action: 'publisher.draft_pr.opened', targetType: 'security_finding', targetId: input.findingId, outcome: 'success', evidence: { actionFingerprint: fingerprint, idempotencyKey: key, prNumber: pr.number, publishMode: 'auto_policy', provisional: true, rolloutId: input.rolloutId } });
+      return updated;
+    });
+  }
+
   const publisher = {
+    autoDraftProblem,
+
+    async publishProvisional(ctx: RequestContext, input: { incidentId: string; findingId: string; rolloutId: string; confirmDeadline: string }) {
+      return serialize(`${ctx.orgId}:${input.findingId}`, () => publishProvisionalLocked(ctx, input));
+    },
+
     async publishFinding(ctx: RequestContext, raw: unknown) {
       const input = publishInputSchema.parse(raw);
       return serialize(`${ctx.orgId}:${input.findingId}`, () => publishFindingLocked(ctx, input));

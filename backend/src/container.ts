@@ -32,7 +32,6 @@ import {
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
 import { createEngagementStep } from './modules/security-engine/workforce/engagementStep';
-import { createNullAutonomyPolicyReader } from './modules/security-engine/remediation/changeClassifier';
 import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
@@ -121,7 +120,7 @@ import { createNotificationDispatcher } from './modules/notifications/notificati
 import { createInAppChannel } from './modules/notifications/channels/inAppChannel';
 import { createOutboxDispatcherJob } from './jobs/outboxDispatcher';
 
-import { createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
+import { createAutonomyPolicyReader, createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
 import { createPoliciesService, type PoliciesService } from './modules/policies/policies.service';
 import { createGitHubAppClient } from './modules/integrations/github/githubAppClient';
 import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './modules/integrations/github/githubPublisherPort';
@@ -139,6 +138,7 @@ import type { DeploymentPort } from './modules/deployment/deploymentPort';
 import { createRolloutsRepository } from './modules/rollouts/rollouts.repository';
 import { createRolloutController, type RolloutController } from './modules/rollouts/rolloutController';
 import { createRolloutTicker } from './jobs/rolloutTicker';
+import { createRolloutHooks, createRolloutStep } from './modules/rollouts/rolloutStep';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -351,6 +351,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     repo: createRolloutsRepository(dbClient), incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
     policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, fixturesRoot,
     gatewayBaseUrl: `http://127.0.0.1:${options.gatewayPort ?? 4330}`, outbox: options.outboxWriter ?? notifications,
+    hooks: createRolloutHooks({ incidents: incidentService, publisher: githubPublisher }),
   });
   void rollouts.recover().catch(() => { /* Nothing to recover on a fresh DB. */ });
   const rolloutTicker = createRolloutTicker(rollouts);
@@ -358,6 +359,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
     // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
     onResolved: (ctx, incidentId) => containment.liftForResolvedIncident(ctx, incidentId),
+    confirmProvisional: async (ctx, incidentId, findingId) => {
+      const rollout = (await rollouts.listForIncident(ctx, incidentId)).find((r) => r.findingId === findingId && r.status === 'promoted_provisional');
+      if (!rollout) return false;
+      try { await rollouts.confirm(ctx, rollout.id); return true; } catch { return false; }
+    },
   });
   prStatusPoller.start();
 
@@ -411,12 +417,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
               costRecorder,
-              // P2: no AutonomyPolicy yet, so every patch ends at level 3 (P3 plugs in the real reader).
-              autonomyPolicies: createNullAutonomyPolicyReader(),
+              // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
+              autonomyPolicies: createAutonomyPolicyReader(policyRepo),
             }),
           ]
         : []),
-    ]), createPublishStep(githubPublisher)],
+    ]),
+    // P3 level 2: canary a verified level-2 fix; otherwise the finding falls through to publish.
+    createRolloutStep({ rollouts, publisher: githubPublisher, incidentsRepo }),
+    createPublishStep(githubPublisher)],
   });
   // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
   // from the source tree (resolves to backend/src/... from both src/ and dist/).
