@@ -59,16 +59,27 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
 
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
-      const auth =
-        init?.headers && typeof init.headers === 'object' && 'Authorization' in init.headers
-          ? String((init.headers as Record<string, string>).Authorization)
-          : '';
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
 
       if (url === 'https://gateway.internal.example/v1/models') {
         expect(auth).toBe(`Bearer ${rawGatewayKey}`);
         return new Response(
           JSON.stringify({
             data: [{ id: 'qwen2.5-coder:32b' }, { id: 'deepseek-r1' }, { id: 'gpt-4o' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'https://gateway.internal.example/v1/chat/completions') {
+        expect(auth).toBe(`Bearer ${rawGatewayKey}`);
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl-1',
+            object: 'chat.completion',
+            created: 0,
+            model: 'gpt-4o',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -485,12 +496,12 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       provider: 'bedrock',
       awsRegion: 'ap-southeast-1',
       apiKey: 'bedrock-short-term-key',
-      defaultModel: 'global.anthropic.claude-fable-5-1',
+      defaultModel: 'global.amazon.nova-2-lite-v1:0',
       allowedModels: [],
       isDefault: true,
     });
     expect(created.provider.allowedModels).toEqual(regionIds);
-    expect(created.provider.defaultModel).toBe('global.anthropic.claude-fable-5-1');
+    expect(created.provider.defaultModel).toBe('global.amazon.nova-2-lite-v1:0');
 
     const listed = await llm.listModels(ctx, created.provider.id);
     expect(listed.models).toEqual(regionIds);
@@ -536,7 +547,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       provider: 'bedrock',
       awsRegion: 'ap-southeast-1',
       apiKey: 'expired-key',
-      defaultModel: 'global.anthropic.claude-fable-5-1',
+      defaultModel: 'global.amazon.nova-2-lite-v1:0',
       allowedModels: [],
       isDefault: true,
     });
@@ -556,7 +567,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
     });
     const ok = await svc.testConnection(ctx, created.provider.id);
     expect(ok.ok).toBe(true);
-    expect(probes).toEqual(['global.anthropic.claude-fable-5-1']);
+    expect(probes).toEqual(['global.amazon.nova-2-lite-v1:0']);
 
     failWith = new Error('The security token included in the request is expired');
     const bad = await svc.testConnection(ctx, created.provider.id);

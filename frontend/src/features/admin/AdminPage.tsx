@@ -48,7 +48,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const [llmBaseUrl, setLlmBaseUrl] = useState('');
   const [llmAwsRegion, setLlmAwsRegion] = useState('ap-southeast-1');
   const [llmApiKey, setLlmApiKey] = useState('');
-  const [llmDefaultModel, setLlmDefaultModel] = useState('');
+  const [llmModelsText, setLlmModelsText] = useState('');
   const [llmIsDefault, setLlmIsDefault] = useState(true);
   const [llmSaving, setLlmSaving] = useState(false);
   const [llmTestResults, setLlmTestResults] = useState<Record<string, TestLlmConnectionResponseDto>>({});
@@ -141,27 +141,43 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   }
 
   const regionProfiles = bedrockProfiles[llmAwsRegion.trim()] ?? [];
+  const curatedModelsForType = curatedModels?.[llmProviderType] ?? [];
+
+  /** Model IDs typed in the textarea, one per line or space-separated; order kept, deduplicated. */
+  const parsedLlmModels = Array.from(
+    new Set(
+      llmModelsText
+        .split(/\s+/)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+    ),
+  );
 
   const handleAddLlmProvider = async (event: FormEvent) => {
     event.preventDefault();
     setLlmError(null);
     setLlmSaving(true);
     try {
+      const allowedModels =
+        parsedLlmModels.length > 0
+          ? parsedLlmModels
+          : llmProviderType === 'bedrock'
+            ? regionProfiles.map((profile) => profile.id)
+            : [];
       const res = await integrationsApi.createLlmProvider({
         displayName: llmDisplayName.trim(),
         provider: llmProviderType,
         baseUrl: llmBaseUrl.trim() || undefined,
         awsRegion: llmProviderType === 'bedrock' ? llmAwsRegion.trim() || undefined : undefined,
         apiKey: llmApiKey.trim() || undefined,
-        defaultModel:
-          llmDefaultModel.trim() ||
-          (llmProviderType === 'bedrock' ? regionProfiles[0]?.id : undefined),
+        defaultModel: allowedModels[0],
+        allowedModels,
         isDefault: llmIsDefault,
       });
       setLlmApiKey('');
       setLlmDisplayName('');
       setLlmBaseUrl('');
-      setLlmDefaultModel('');
+      setLlmModelsText('');
       setShowLlmForm(false);
       const listRes = await integrationsApi.listLlmProviders();
       setLlmProviders(listRes.providers);
@@ -394,51 +410,59 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                 </label>
               )}
 
-              {llmProviderType === 'bedrock' ? (
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-[#8898b3]">
-                    Default Model (every inference profile of the region is allowed)
+              <label className="block space-y-1 md:col-span-2">
+                <span className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#8898b3]">
+                  <span>
+                    Models (one per line or space-separated; the first becomes the default)
                   </span>
-                  {regionProfiles.length > 0 ? (
-                    <select
-                      value={llmDefaultModel}
-                      onChange={(e) => setLlmDefaultModel(e.target.value)}
-                      className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                  {llmProviderType === 'bedrock' && regionProfiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLlmModelsText(regionProfiles.map((profile) => profile.id).join('\n'))
+                      }
+                      className="shrink-0 rounded-md border border-[#2c3f61] bg-[#13223b] px-2 py-0.5 text-[10px] font-medium text-[#b4c6e0] hover:bg-[#1b2e4f]"
                     >
-                      {regionProfiles.map((profile) => (
-                        <option key={profile.id} value={profile.id}>
-                          {profile.label} — {profile.id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      value={llmDefaultModel}
-                      onChange={(e) => setLlmDefaultModel(e.target.value)}
-                      placeholder="No profile list for this region, enter the model ID"
-                      className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
-                    />
+                      Use all {llmAwsRegion.trim() || 'region'} profiles
+                    </button>
                   )}
-                </label>
-              ) : (
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-[#8898b3]">
-                    Default Model ID (optional, becomes the first allowed model)
-                  </span>
-                  <input
-                    list="admin-curated-models"
-                    value={llmDefaultModel}
-                    onChange={(e) => setLlmDefaultModel(e.target.value)}
-                    placeholder={(curatedModels?.[llmProviderType] ?? [])[0] ?? 'gpt-4o'}
-                    className="w-full rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
-                  />
-                  <datalist id="admin-curated-models">
-                    {(curatedModels?.[llmProviderType] ?? []).map((m) => (
-                      <option key={m} value={m} />
+                </span>
+                <textarea
+                  rows={4}
+                  value={llmModelsText}
+                  onChange={(e) => setLlmModelsText(e.target.value)}
+                  placeholder={
+                    llmProviderType === 'bedrock'
+                      ? (regionProfiles[0]?.id ?? 'global.anthropic.claude-haiku-4-5-20251001-v1:0')
+                      : (curatedModelsForType[0] ?? 'gpt-4o')
+                  }
+                  className="w-full resize-y rounded-lg border border-[#26344c] bg-[#121e34] px-3 py-2 font-mono text-xs text-[#edf3ff] outline-none focus:border-[#9f8cff]"
+                />
+                {llmProviderType !== 'bedrock' && curatedModelsForType.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {curatedModelsForType.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() =>
+                          setLlmModelsText((prev) =>
+                            parsedLlmModels.includes(m) ? prev : `${prev.trim()}\n${m}`.trim(),
+                          )
+                        }
+                        className="rounded-md border border-[#2c3f61] bg-[#13223b] px-2 py-0.5 font-mono text-[10px] text-[#8898b3] hover:bg-[#1b2e4f] hover:text-[#c5d3e8]"
+                      >
+                        + {m}
+                      </button>
                     ))}
-                  </datalist>
-                </label>
-              )}
+                  </div>
+                )}
+                {parsedLlmModels.length > 0 && (
+                  <p className="text-[10px] text-[#7f92ad]">
+                    {parsedLlmModels.length} model{parsedLlmModels.length > 1 ? 's' : ''} — default:{' '}
+                    <span className="font-mono text-[#c5d3e8]">{parsedLlmModels[0]}</span>
+                  </p>
+                )}
+              </label>
             </div>
 
             <label className="block space-y-1">

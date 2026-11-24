@@ -1,5 +1,6 @@
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { APICallError, generateText } from 'ai';
+import { generateText } from 'ai';
+import { describeProviderError } from '../../security-engine/llm/describeProviderError';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import {
   maskSecretHint,
@@ -456,24 +457,8 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       const started = deps.clock.now().getTime();
       const apiKey = decryptApiKey(cfg);
 
-      if (cfg.provider === 'openai_compatible' || cfg.provider === 'openai') {
-        const base = cfg.baseUrl ?? 'https://api.openai.com/v1';
-        const live = await fetchLiveOpenAIModels(base, apiKey);
-        const latencyMs = Math.max(0, deps.clock.now().getTime() - started);
-        if (live.ok) {
-          return {
-            ok: true,
-            latencyMs,
-            message: `Connected (${live.models.length} model(s) listed by gateway).`,
-          };
-        }
-        return {
-          ok: false,
-          latencyMs,
-          message: live.error,
-        };
-      }
-
+      // Every provider is probed with a real chat call: gateways can serve /models on a path where
+      // /chat/completions doesn't exist, so a model listing proves nothing about the pipeline.
       if (cfg.provider === 'bedrock' && !cfg.awsRegion) {
         return {
           ok: false,
@@ -507,6 +492,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
           apiKey,
           baseUrl: cfg.baseUrl ?? undefined,
           awsRegion: cfg.awsRegion ?? undefined,
+          ...(deps.fetchImpl ? { fetch: deps.fetchImpl } : {}),
         });
         await probe(model);
         return {
@@ -576,24 +562,3 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
   };
 }
 
-const PROVIDER_ERROR_BODY_LIMIT = 300;
-
-/**
- * Human-readable reason for a failed provider call. Bedrock rejections often surface as an
- * APICallError with an empty message, so fall back to the HTTP status and the provider's body.
- */
-function describeProviderError(error: unknown): string {
-  if (APICallError.isInstance(error)) {
-    const parts: string[] = [];
-    if (error.message.trim()) parts.push(error.message.trim());
-    if (error.statusCode !== undefined) parts.push(`HTTP ${error.statusCode}`);
-    const body = error.responseBody?.trim();
-    if (body && !parts.some((part) => part.includes(body))) {
-      parts.push(body.length > PROVIDER_ERROR_BODY_LIMIT ? `${body.slice(0, PROVIDER_ERROR_BODY_LIMIT)}…` : body);
-    }
-    if (parts.length > 0) return parts.join(' · ');
-  }
-  if (error instanceof Error && error.message.trim()) return error.message.trim();
-  if (error instanceof Error && error.name && error.name !== 'Error') return `${error.name} (no message from provider)`;
-  return 'Provider test request failed without an error message.';
-}

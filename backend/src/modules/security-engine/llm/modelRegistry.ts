@@ -24,6 +24,7 @@ export interface DynamicModelInput {
   apiKey?: string;
   baseUrl?: string;
   awsRegion?: string;
+  fetch?: typeof fetch;
   awsCredentials?: {
     accessKeyId: string;
     secretAccessKey: string;
@@ -41,6 +42,7 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
     case 'bedrock': {
       const settings: AmazonBedrockProviderSettings = {
         region: input.awsRegion,
+        ...(input.fetch ? { fetch: input.fetch } : {}),
         ...(input.apiKey
           ? { apiKey: input.apiKey }
           : input.awsCredentials
@@ -61,22 +63,26 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
         name: 'custom-gateway',
         baseURL: input.baseUrl,
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     }
     case 'openai':
       return createOpenAI({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     case 'anthropic':
       return createAnthropic({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     case 'google':
       return createGoogleGenerativeAI({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
   }
 }
