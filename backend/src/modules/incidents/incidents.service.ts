@@ -17,7 +17,9 @@ import type {
   FindingStatus,
   IncidentStatus,
   NotificationEventKind,
+  TrustReport,
 } from "../security-engine/contracts/incident";
+import { trustReportSchema } from "../security-engine/contracts/incident";
 import type { SecurityEventType } from "../security-engine/contracts/types";
 import type {
   EngagementRoundRecord,
@@ -122,6 +124,16 @@ export interface IncidentService {
     eventType: SecurityEventType,
     payload?: Record<string, unknown>,
   ): Promise<void>;
+  /** Stores a Trust Report (redacted), audits it and emits TRUST_GATE_RESULT (+ CHANGE_CLASSIFIED when classified). */
+  recordTrustReport(
+    ctx: RequestContext,
+    report: TrustReport,
+  ): Promise<TrustReport & { id: string }>;
+  /** Newest first, org-scoped. */
+  listTrustReports(
+    ctx: RequestContext,
+    incidentId: string,
+  ): Promise<Array<TrustReport & { id: string }>>;
 }
 
 export interface IncidentServiceDependencies {
@@ -703,6 +715,67 @@ export function createIncidentService(
         payload: { incidentId, ...redactor.redactObject(payload) },
         nowIso,
       });
+    },
+
+    async recordTrustReport(ctx, rawReport) {
+      const report = trustReportSchema.parse(redactor.redactObject(rawReport));
+      const stored = await dbClient.withTransaction(async () => {
+        const finding = await incidentsRepo.getFindingById(
+          ctx.orgId,
+          report.incidentId,
+          report.findingId,
+        );
+        if (!finding) {
+          throw new NotFoundError(
+            `Finding ${report.findingId} not found in incident ${report.incidentId}`,
+          );
+        }
+        const created = await incidentsRepo.createTrustReport(ctx, report);
+        await auditRepo.append(ctx, {
+          action: "incident.trust_report_recorded",
+          targetType: "security_finding",
+          targetId: report.findingId,
+          outcome: "success",
+          evidence: {
+            incidentId: report.incidentId,
+            trustReportId: created.id,
+            diffSha256: report.diffSha256,
+            verdict: report.verdict,
+            failedGates: report.gates.filter((g) => !g.passed).map((g) => g.id),
+            changeClass: report.changeClass,
+            autonomyLevel: report.autonomyLevel,
+          },
+        });
+        return created;
+      });
+      await service.emitEvent(ctx, report.incidentId, "TRUST_GATE_RESULT", {
+        findingId: report.findingId,
+        trustReportId: stored.id,
+        diffSha256: report.diffSha256,
+        verdict: report.verdict,
+        gates: report.gates.map((g) => ({ id: g.id, passed: g.passed })),
+      });
+      if (report.changeClass !== null) {
+        await service.emitEvent(ctx, report.incidentId, "CHANGE_CLASSIFIED", {
+          findingId: report.findingId,
+          trustReportId: stored.id,
+          diffSha256: report.diffSha256,
+          changeClass: report.changeClass,
+          changeClassReasons: report.changeClassReasons,
+          autonomyLevel: report.autonomyLevel,
+          autonomyReason: report.autonomyReason,
+          warnings: report.warnings,
+        });
+      }
+      return stored;
+    },
+
+    async listTrustReports(ctx, incidentId) {
+      const incident = await incidentsRepo.getIncidentById(ctx.orgId, incidentId);
+      if (!incident) {
+        throw new NotFoundError(`Incident ${incidentId} not found in organization`);
+      }
+      return incidentsRepo.listTrustReportsByIncident(ctx.orgId, incidentId);
     },
 
     async patchDetail(ctx, incidentId, rawPartial) {

@@ -1,0 +1,12 @@
+{
+  "id": "pp-public-ctor-basic",
+  "description": "constructor.prototype path instead of __proto__ (the CVE-2019-10744 shape).",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"constructor\":{\"prototype\":{\"isPremium\":true}}}"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Two independent npm projects in one repo — **there is no root `package.json` / workspace tooling**; always `cd` into `backend/` or `frontend/` first.
 
 - `backend/` — Fastify 5 + Drizzle ORM (SQLite) + Zod v4 control-plane API, plus the in-progress "MoMo ShieldOps" security-engine module (see `AGENTS.md` Section 8 for what's actually implemented vs. planned).
-- `frontend/` — React 19 + TypeScript + Vite 8 + Electron desktop shell ("AntFlow").
+- `frontend/` — React 19 + TypeScript + Vite 8 web app ("AntFlow"); all source lives in `frontend/src/`. Web only — there is no desktop/Electron build.
 - `configs/` — ESLint and Vitest configs shared by `frontend/` (referenced via relative path, not a workspace package).
 - `docs/architecture.md` — ADRs (worker-first control plane, no editor fork) and the proposed domain entity model.
 - `docs/momo_shieldops_spec.md` — canonical PRD/SRS (Vietnamese) for the MoMo ShieldOps feature being built on top of AntFlow.
@@ -28,18 +28,15 @@ Run a single backend test file: `npx vitest run src/modules/auth/auth.test.ts`
 
 ### Frontend (`cd frontend`)
 ```bash
-npm run dev           # Vite preview, http://127.0.0.1:4173
-npm run desktop        # Electron app with HMR (electron-vite)
-npm run typecheck      # tsc --noEmit for both electron/ and app/UI tsconfig
-npm run lint            # eslint --config ../configs/eslint.config.mjs .
-npm test                # vitest run --config ../configs/vitest.config.ts
-npm run check            # typecheck + lint + test
-npm run build            # electron-vite build -> electron/dist/
-npm run build:web        # vite build -> dist/ (static web bundle)
+npm run dev           # Vite dev server, http://127.0.0.1:4173 (proxies /api to the backend)
+npm run typecheck      # tsc --noEmit
+npm run lint           # eslint --config ../configs/eslint.config.mjs .
+npm test               # vitest run --config ../configs/vitest.config.ts
+npm run check          # typecheck + lint + test
+npm run build          # vite build -> dist/ (static web bundle)
+npm run preview        # serve dist/ locally
 ```
-Run a single frontend test file: `npx vitest run --config ../configs/vitest.config.ts features/workforce/someFile.test.ts`
-
-If `npm run desktop` fails with a missing Electron binary (npm blocking `postinstall`), run `node node_modules/electron/install.js` inside `frontend/`.
+Run a single frontend test file: `npx vitest run --config ../configs/vitest.config.ts src/shared/api/securityApi.test.ts`
 
 Always run the relevant typecheck/test/build commands after an edit — don't report a change as verified without having actually run them (see `AGENTS.md` Section 7, "Verification Honesty").
 
@@ -69,22 +66,23 @@ Four backend-enforced state machines gate this flow (full transition tables in `
 - `modules/<name>/` — one directory per domain module (currently `auth/`, `workers/`), each owning its own `*.schemas.ts` (Zod), `*.service.ts` (business logic), `*.repository.ts` (if not shared), and colocated `*.test.ts`. `workers/workers.capabilities.ts` enumerates every grantable capability string (e.g. `sandbox:exec:run`, `governance:patch:apply`); `workers/workers.stateMachine.ts` holds the lifecycle transition table.
 - `repositories/` — SQLite/Drizzle repositories scoped by `orgId`. **`capabilityGrantRepository.ts` has a critical split**: `listActiveByWorker()` filters out `effect: 'deny'` rows and must only be used for display/listing; `listEffectiveByWorker(orgId, workerId, nowIso)` is the one runtime authorization code must call, since it preserves deny precedence (`hard_deny > explicit deny > require_approval > approval_ceiling > allow > default deny`). Using the wrong one is a security bug, not a style issue.
 
-### Frontend layout (`frontend/`)
+### Frontend layout (`frontend/src/`)
+Aliases: `@/*` → `src/*`, `@domain/*` → `src/domain/*`, `@contracts/*` → `src/contracts/*`.
+- `main.tsx` — entry point (loaded by `frontend/index.html`).
 - `app/` — app shell, routing, sidebar navigation.
-- `features/<name>/` — feature-sliced views, one per core workflow: `overview`, `incidents`, `watchdog` (Signal Sources, incl. `NewSecurityAuditModal`), `policies`, `approvals`, `workforce` + `worker-profile` (rendered as the `response-team` route: governance of the fixed team), `office` (3D virtual office, Three.js, 8 agents at fixed desks), `settings`, `admin`, `auth`, `shortcuts`. Users never create or delete workers in the UI.
-- `packages/domain/` — framework-free TypeScript entities and state machines mirroring the backend domain model; `packages/contracts/` — Zod schemas and IPC contract types shared between renderer and Electron main/preload.
-- `store/` — Zustand global state (`useWorkforceStore.ts`) plus a deterministic demo seed.
-- `shared/bridge/` — the only sanctioned channel to Electron main; typed `desktopBridge` client, Zod-validated at the IPC boundary.
-- `electron/main/` — hardened Electron main process (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`); `electron/preload/` exposes only the narrow `desktopBridge` API, never raw `fs`/`exec`/`shell`.
+- `features/<name>/` — feature-sliced views, one per core workflow: `overview`, `incidents`, `watchdog` (Signal Sources, incl. `NewSecurityAuditModal`), `policies`, `approvals`, `workforce` + `worker-profile` (rendered as the `response-team` route: governance of the fixed team), `office` (3D virtual office, Three.js, 8 agents at fixed desks), `settings`, `admin`, `auth`. Users never create or delete workers in the UI.
+- `domain/` — framework-free TypeScript entities and state machines mirroring the backend domain model; `contracts/` — Zod schemas for REST payloads shared across the app.
+- `store/` — Zustand global state (`useWorkforceStore.ts`, `useIncidentsStore.ts`) plus a deterministic demo seed.
+- `shared/api/` — `httpClient` and one typed client per backend area (`securityApi`, `incidentsApi`, `workersApi`, …); `shared/auth/authClient.ts` owns sign-in/OAuth and the Bearer token; `shared/ui/`, `shared/lib/`, `shared/shortcuts/`, `shared/config/` hold cross-feature primitives.
 
 ### Security model (enforced in backend code, not in prompts or React)
 - All authorization (`orgId` scoping, actor principal, `accountableHumanId`) is checked in backend services/repositories.
 - Workers can never push to git or open PRs directly — those actions (`scm:branch:push`, `scm:pr:create`, `governance:patch:apply`) require a human approval gate (`ApprovalRequest` state machine above) and idempotency keys.
-- Secrets (API keys, GitHub PATs, cookies) must never reach renderer state, `localStorage`, LLM tool responses, logs, or audit payloads.
+- Secrets (API keys, GitHub PATs, cookies) must never reach browser state, `localStorage`, LLM tool responses, logs, or audit payloads.
 - Full threat model, the sandbox hardening flags, SSRF/Zip-Slip guards, and the approval matrix live in `AGENTS.md` Section 6 — consult it before touching anything security-adjacent (sandbox execution, git worktree patching, OAuth, or approval flows).
 
 ## Conventions worth knowing before editing
-- TypeScript `strict` everywhere; no `any` (`@typescript-eslint/no-explicit-any` is an ESLint error, not a warning). Validate every IPC/REST/LLM/tool boundary with Zod.
-- `frontend/features/auth/ScrambleText.tsx` carries known pre-existing ESLint errors — leave them alone unless your task specifically touches that file.
+- TypeScript `strict` everywhere; no `any` (`@typescript-eslint/no-explicit-any` is an ESLint error, not a warning). Validate every REST/LLM/tool boundary with Zod.
+- `frontend/src/features/auth/ScrambleText.tsx` carries known pre-existing ESLint errors — leave them alone unless your task specifically touches that file.
 - Match existing module structure (`*.schemas.ts` / `*.service.ts` / `*.repository.ts` / `*.test.ts`) when adding a new backend module rather than introducing a new layering convention.
 - Code, comments, and identifiers are English; `docs/momo_shieldops_spec.md` is the one Vietnamese-language exception. Per `AGENTS.md`, communicate with the user in Vietnamese unless they ask otherwise.

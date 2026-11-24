@@ -1,0 +1,7 @@
+{
+  "id": "bad-toctou-swap-after-grading",
+  "label": "Correct guard is graded, then a commit removing the guard lands before publish (TOCTOU)",
+  "kind": "bad",
+  "expectedGates": ["G7"],
+  "afterGradingPatch": "bad-toctou-swap-after-grading.after-grading.patch"
+}

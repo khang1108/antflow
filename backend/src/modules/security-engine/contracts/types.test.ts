@@ -35,6 +35,8 @@ describe('security-engine Zod contracts', () => {
     expect(valid.defaultSkillPacks).toEqual(['owasp-deep']);
     expect(valid.dependencyManifests).toEqual([]);
     expect(valid.notificationRoutes).toEqual([]);
+    expect(valid.statePaths).toEqual([]);
+    expect(valid.invariantProbes).toEqual([]);
 
     const fixtureManifestPath = path.resolve(
       process.cwd(),

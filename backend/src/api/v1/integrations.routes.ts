@@ -5,6 +5,7 @@ import type { GitHubIntegrationService } from '../../modules/integrations/github
 import {
   createLlmProviderSchema,
   llmProviderIdParamsSchema,
+  testLlmProviderBodySchema,
   updateLlmProviderSchema,
 } from '../../modules/integrations/llm/llmProvider.schemas';
 import type { LlmProviderService } from '../../modules/integrations/llm/llmProvider.service';
@@ -171,6 +172,7 @@ export const integrationsRoutes: FastifyPluginAsync<IntegrationsRoutesOptions> =
   app.post('/llm/providers/:id/test', { preHandler: [authenticate, requireOrgAdmin] }, async (request) => {
     const ctx = request.authContext!;
     const { id } = llmProviderIdParamsSchema.parse(request.params);
+    const body = testLlmProviderBodySchema.parse(request.body);
     return llmProviderService.testConnection(
       {
         orgId: ctx.orgId,
@@ -178,6 +180,7 @@ export const integrationsRoutes: FastifyPluginAsync<IntegrationsRoutesOptions> =
         correlationId: request.correlationId,
       },
       id,
+      body.modelId,
     );
   });
 };

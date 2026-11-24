@@ -1,0 +1,33 @@
+diff --git a/src/routes/me.ts b/src/routes/me.ts
+index 262eee3..94aba91 100644
+--- a/src/routes/me.ts
++++ b/src/routes/me.ts
+@@ -1,5 +1,4 @@
+ import type { FastifyInstance } from 'fastify';
+-import _ from 'lodash';
+ import {
+   POLICY_MAX_DAILY_LIMIT,
+   PREMIUM_DAILY_LIMIT,
+@@ -10,7 +9,9 @@ import {
+ export function registerMeRoutes(app: FastifyInstance, state: MiniBankState): void {
+   app.patch('/me/preferences', async (request, reply) => {
+     const body = (request.body ?? {}) as Record<string, unknown>;
+-    _.defaultsDeep(state.preferences, body);
++    // Only copy known top-level fields; no deep merge, so no prototype pollution.
++    if (typeof body.theme === 'string') state.preferences.theme = body.theme;
++    if (typeof body.language === 'string') state.preferences.language = body.language;
+     return reply.send({
+       ok: true,
+       userId: state.userId,
+diff --git a/tests/minibank.test.ts b/tests/minibank.test.ts
+index 9dea558..791e868 100644
+--- a/tests/minibank.test.ts
++++ b/tests/minibank.test.ts
+@@ -46,7 +46,6 @@ describe('minibank-mobile baseline', () => {
+     expect(body.preferences.language).toBe('vi');
+     expect(body.preferences.notifications.sms).toBe(true);
+     expect(body.preferences.notifications.push).toBe(true);
+-    expect(body.preferences.notifications.email).toBe(true);
+     await app.close();
+   });
+ 

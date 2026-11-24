@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { dirname, resolve as resolvePath } from 'node:path';
 import { promisify } from 'node:util';
-import { NotFoundError, ValidationError } from '../../../core/errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { SecurityTargetsRepository } from '../../incidents/securityTargets.repository';
 import { resolveContainedPath } from '../../security-engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../../security-engine/guardrails/secretRedactor';
@@ -48,11 +50,35 @@ export async function computeCommittedDiffSha256(
 }
 
 /**
+ * A worktree may only be published when its repository is the target's own repository. A target
+ * directory nested inside another repository (e.g. a fixture inside this monorepo) produces
+ * worktrees of the outer repository: pushing one would upload that repository's whole history to
+ * the target's GitHub repo, with every path prefixed by the fixture directory.
+ */
+async function assertOwnRepository(worktreePath: string, fixturesRoot: string, targetId: string): Promise<void> {
+  let targetRoot: string;
+  let repoRoot: string;
+  try {
+    targetRoot = realpathSync(resolveContainedPath(fixturesRoot, targetId, { mustExist: true, allowRoot: false }));
+    const commonDir = (await git(worktreePath, ['rev-parse', '--git-common-dir'])).trim();
+    repoRoot = dirname(realpathSync(resolvePath(worktreePath, commonDir)));
+  } catch {
+    throw new ForbiddenError('Could not confirm the finding worktree belongs to the target repository');
+  }
+  if (repoRoot !== targetRoot) {
+    throw new ForbiddenError(
+      `Refusing to publish: the target directory '${targetId}' is not its own git repository (its worktrees belong to an enclosing repository). Clone the target's GitHub repo into the target directory and re-run the advisory.`,
+    );
+  }
+}
+
+/**
  * Maps a finding's branch `antflow/fix-<dir>` to the worktree `<worktreesRoot>/<dir>` created by
  * createFindingWorktree, and hashes its committed diff. Fails closed on any mismatch.
  */
 export function createFindingWorktreeResolver(deps: {
   worktreesRoot: string;
+  fixturesRoot: string;
   targets: SecurityTargetsRepository;
 }): WorktreeResolver {
   return {
@@ -77,6 +103,7 @@ export function createFindingWorktreeResolver(deps: {
       if (current !== input.branchName) {
         throw new ValidationError('Finding worktree is not on its verified branch');
       }
+      await assertOwnRepository(worktreePath, deps.fixturesRoot, input.targetId);
       return {
         worktreePath,
         currentDiffSha256: await computeCommittedDiffSha256(worktreePath, target.baseBranch),

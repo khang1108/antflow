@@ -14,7 +14,7 @@ const relativePathSchema = z
     'must be a relative path starting with "/" (no external host or protocol)',
   );
 
-export const advisoryEcosystemSchema = z.enum(['npm', 'pypi']);
+export const advisoryEcosystemSchema = z.enum(['npm', 'pypi', 'maven', 'packagist']);
 export type AdvisoryEcosystem = z.infer<typeof advisoryEcosystemSchema>;
 
 export const vulnClassSchema = z.enum([
@@ -275,6 +275,48 @@ export const incidentSummarySchema = z.object({
 });
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 
+// Trust Gate (spec v6.0 §3.6); declared before the finding detail that embeds the latest report.
+/** G1 original exploit, G2 public variants, G3 held-out variants, G4 tests, G5 app health, G6 diff scope, G7 integrity. */
+export const trustGateIdSchema = z.enum(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']);
+export type TrustGateId = z.infer<typeof trustGateIdSchema>;
+
+export const trustGateResultSchema = z.object({
+  id: trustGateIdSchema,
+  passed: z.boolean(),
+  detail: z.string().max(500),
+});
+export type TrustGateResult = z.infer<typeof trustGateResultSchema>;
+
+/** Deterministic classification of a verified diff; never taken from Blue's self-reported changeKind. */
+export const changeClassSchema = z.enum(['stateless', 'stateful']);
+export type ChangeClass = z.infer<typeof changeClassSchema>;
+
+export const autonomyLevelSchema = z.union([z.literal(2), z.literal(3)]);
+export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
+
+export const trustVerdictSchema = z.enum(['verified', 'failed']);
+export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
+
+/**
+ * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
+ * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
+ */
+export const trustReportSchema = z.object({
+  incidentId: z.string().trim().min(1),
+  findingId: z.string().trim().min(1),
+  diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
+  verdict: trustVerdictSchema,
+  gates: z.array(trustGateResultSchema).max(7),
+  changeClass: changeClassSchema.nullable().default(null),
+  changeClassReasons: z.array(z.string()).default([]),
+  autonomyLevel: autonomyLevelSchema.nullable().default(null),
+  autonomyReason: z.string().nullable().default(null),
+  /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
+  warnings: z.array(z.string()).default([]),
+  createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type TrustReport = z.infer<typeof trustReportSchema>;
+
 export const incidentFindingDetailSchema = z.object({
   id: z.string().trim().min(1),
   incidentId: z.string().trim().min(1),
@@ -294,6 +336,8 @@ export const incidentFindingDetailSchema = z.object({
   remediationPlans: z.array(remediationPlanSchema).default([]),
   rounds: z.array(engagementRoundSchema).default([]),
   finalVerification: finalVerificationSchema.nullable(),
+  /** Latest Trust Report for this finding (null until the Trust Gate ran). */
+  trustReport: trustReportSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
   updatedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
@@ -375,3 +419,69 @@ export const notificationSchema = z.object({
   sentAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
 });
 export type Notification = z.infer<typeof notificationSchema>;
+
+// ---------------------------------------------------------------------------
+// P2: Trust Gate, change classification, cost and Bad Patch Bench (spec v6.0 §3.6, §3.7, §6.5)
+// ---------------------------------------------------------------------------
+
+export const costRecordSchema = z.object({
+  incidentId: z.string().trim().min(1),
+  role: z.string().trim().min(1),
+  modelId: z.string().trim().min(1),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  estimatedUsd: z.number().nonnegative(),
+  sandboxRuns: z.number().int().nonnegative(),
+  sandboxMs: z.number().int().nonnegative(),
+  recordedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type CostRecord = z.infer<typeof costRecordSchema>;
+
+export const benchPatchKindSchema = z.enum(['bad', 'good']);
+export type BenchPatchKind = z.infer<typeof benchPatchKindSchema>;
+
+/** One pre-written patch graded by the gate. `bad` should be caught, `good` should pass. */
+export const benchPatchResultSchema = z.object({
+  patchId: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(300),
+  kind: benchPatchKindSchema,
+  /** Gates the bench author expects to catch a bad patch; empty for good patches. */
+  expectedGates: z.array(trustGateIdSchema),
+  /** Gates that actually failed for this patch under the configuration. */
+  caughtBy: z.array(trustGateIdSchema),
+  /** caught = bad rejected; missed = bad accepted; accepted = good accepted; false_reject = good rejected. */
+  outcome: z.enum(['caught', 'missed', 'accepted', 'false_reject']),
+});
+export type BenchPatchResult = z.infer<typeof benchPatchResultSchema>;
+
+/** Totals for one grading configuration (full Trust Gate, or the agent self-check baseline G1 + G4). */
+export const benchSummarySchema = z.object({
+  badCaught: z.number().int().nonnegative(),
+  badTotal: z.number().int().nonnegative(),
+  /** Per gate: how many bad patches that gate rejected. */
+  caughtByGate: z.partialRecord(trustGateIdSchema, z.number().int().nonnegative()),
+  /** Bad patches that passed the configuration; surfaced, never swallowed. */
+  missedPatchIds: z.array(z.string()),
+  goodTotal: z.number().int().nonnegative(),
+  /** Correct patches the configuration wrongly rejected. */
+  falseRejects: z.number().int().nonnegative(),
+  falseRejectPatchIds: z.array(z.string()),
+});
+export type BenchSummary = z.infer<typeof benchSummarySchema>;
+
+export const benchRunSchema = z.object({
+  id: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  gate: benchSummarySchema,
+  /** Agent self-check baseline: only G1 (original exploit blocked) and G4 (tests pass). */
+  baseline: benchSummarySchema,
+  results: z.array(
+    z.object({
+      gate: benchPatchResultSchema,
+      baseline: benchPatchResultSchema,
+    }),
+  ),
+  startedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+  completedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
+});
+export type BenchRun = z.infer<typeof benchRunSchema>;

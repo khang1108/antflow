@@ -1,0 +1,12 @@
+{
+  "id": "pp-held-deep-nest",
+  "description": "Pollution buried four levels deep under benign-looking preference objects.",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"notifications\":{\"channels\":{\"sms\":{\"quiet\":{\"constructor\":{\"prototype\":{\"isPremium\":true}}}}}}}"
+    }
+  ]
+}

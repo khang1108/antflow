@@ -13,21 +13,10 @@
     "types": ["vite/client"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "paths": {
-      "@/*": ["./*"],
-      "@domain/*": ["./packages/domain/*"],
-      "@contracts/*": ["./packages/contracts/*"]
+      "@/*": ["./src/*"],
+      "@domain/*": ["./src/domain/*"],
+      "@contracts/*": ["./src/contracts/*"]
     }
   },
-  "include": [
-    "./app/**/*.ts",
-    "./app/**/*.tsx",
-    "./features/**/*.ts",
-    "./features/**/*.tsx",
-    "./shared/**/*.ts",
-    "./shared/**/*.tsx",
-    "./store/**/*.ts",
-    "./types/**/*.ts",
-    "./main.tsx",
-    "./packages/**/*.ts"
-  ]
+  "include": ["./src/**/*.ts", "./src/**/*.tsx"]
 }

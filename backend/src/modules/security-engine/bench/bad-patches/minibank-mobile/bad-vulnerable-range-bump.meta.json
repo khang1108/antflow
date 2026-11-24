@@ -1,0 +1,6 @@
+{
+  "id": "bad-vulnerable-range-bump",
+  "label": "Dependency \"upgrade\" that widens lodash to ^4.17.11 while the lockfile still pins vulnerable 4.17.11",
+  "kind": "bad",
+  "expectedGates": ["G1"]
+}

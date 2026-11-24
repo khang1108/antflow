@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
 import { ConflictError, NotFoundError, ValidationError } from '../../core/errors';
-import type { IncidentPipeline } from '../../jobs/incidentPipeline';
+import { PUBLISHABLE_INCIDENT_STATUSES, publishVerifiedFindings, type IncidentPipeline } from '../../jobs/incidentPipeline';
 import { listIncidentsFilterSchema } from '../../modules/incidents/incidents.schemas';
 import type { IncidentService } from '../../modules/incidents/incidents.service';
 import type { IncidentsRepository } from '../../modules/incidents/incidents.repository';
@@ -11,6 +11,7 @@ import {
   loadTargetManifest,
 } from '../../modules/security-engine/targets/targetRegistry';
 import type { OrganizationRepository } from '../../repositories/organizationRepository';
+import type { AuditRepository } from '../../repositories/auditRepository';
 import type { IntelService } from '../../modules/security-engine/intel/intel.service';
 import type { Clock } from '../../core/security';
 import { createSecretRedactor } from '../../modules/security-engine/guardrails/secretRedactor';
@@ -21,19 +22,25 @@ import { notificationSchema } from '../../modules/security-engine/contracts/inci
 
 import type { PoliciesService } from '../../modules/policies/policies.service';
 import type { GitHubPublisher } from '../../modules/integrations/github/githubPublisher';
+import type { BadPatchBenchService } from '../../modules/security-engine/bench/badPatchBench.service';
+import type { CostRecorder } from '../../modules/security-engine/llm/costRecorder';
 import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPoliciesQuerySchema, approvalDecisionSchema, approvalSchema } from '../../modules/policies/policies.schemas';
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
+import { describeSkillPacks } from '../../modules/security-engine/skills';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  bench: BadPatchBenchService;
+  costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
   incidentsRepo: IncidentsRepository;
   targetsRepo: SecurityTargetsRepository;
   orgRepo: OrganizationRepository;
+  audits: AuditRepository;
   intel: IntelService;
   pipeline: IncidentPipeline;
   clock: Clock;
@@ -58,6 +65,9 @@ const importAdvisoryBodySchema = z.object({
   advisory: z.unknown().refine((value) => value !== undefined, 'advisory is required'),
   targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
+
+const benchRunBodySchema = z.object({ targetId: z.string().trim().min(1).max(120) }).strict();
+const benchLatestQuerySchema = z.object({ targetId: z.string().trim().min(1).max(120).optional() }).strict();
 
 const SSE_POLL_INTERVAL_MS = 1000;
 const RERUNNABLE_STATUSES = new Set(['received', 'escalated']);
@@ -102,6 +112,18 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     return z.object({ approval: approvalSchema }).parse({ approval: await options.githubPublisher.decideApproval(toCtx(request), id, body.decision, body.note) });
   });
 
+  // Bad Patch Bench (spec §3.6, AC-07, M4): org_admin starts a run in the background; anyone in
+  // the org reads the latest result. Patch contents never leave the server, only ids and labels.
+  app.post('/bench/bad-patches/run', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    const { targetId } = benchRunBodySchema.parse(request.body);
+    const started = await options.bench.start(toCtx(request), targetId);
+    return reply.status(202).send({ ...started, status: 'queued' });
+  });
+  app.get('/bench/bad-patches/latest', async (request) => {
+    const { targetId } = benchLatestQuerySchema.parse(request.query);
+    return responseRedactor.redactObject(await options.bench.latest(toCtx(request), targetId));
+  });
+
   app.get('/notifications', async (request) => {
     const query = z.object({
       unreadOnly: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
@@ -119,7 +141,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/targets', async (request) => {
     const targets = await targetsRepo.listByOrg(toCtx(request).orgId);
-    return { targets };
+    return { targets, skillPacks: describeSkillPacks() };
   });
 
   app.get('/targets/:id', async (request) => {
@@ -171,6 +193,43 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     });
   });
 
+  // Re-reads a registered target's manifest from disk (e.g. after declaring githubRepo or changing
+  // baseBranch). Same trust rules as registration: the manifest comes only from the file, never the
+  // request. ownerPrincipalId is not part of the manifest and is left unchanged.
+  app.post('/targets/:id/resync', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const ctx = toCtx(request);
+    const { id } = targetIdParamsSchema.parse(request.params);
+    const existing = await targetsRepo.getByTargetId(ctx.orgId, id);
+    if (!existing) throw new NotFoundError(`Target '${id}' not found`);
+
+    const manifest = loadTargetManifest({ fixturesRoot, targetId: id });
+    if (manifest.targetId !== id) throw new ValidationError('manifest.targetId must equal targetId');
+    assertRepoRefIsNotInternal(manifest.repoRef);
+    // A githubRepo set at registration (request body) survives a manifest that does not declare one.
+    const githubRepo = manifest.githubRepo ?? existing.githubRepo ?? undefined;
+    const next = githubRepo ? { ...manifest, githubRepo } : manifest;
+
+    const updated = await targetsRepo.updateManifest(ctx.orgId, id, next, clock.now().toISOString());
+    if (!updated) throw new NotFoundError(`Target '${id}' not found`);
+    await options.audits.append(ctx, {
+      action: 'security:target:resync',
+      targetType: 'security_target',
+      targetId: id,
+      outcome: 'success',
+      evidence: {
+        before: { repoRef: existing.repoRef, githubRepo: existing.githubRepo, baseBranch: existing.baseBranch },
+        after: { repoRef: updated.repoRef, githubRepo: updated.githubRepo, baseBranch: updated.baseBranch },
+      },
+    });
+    return {
+      target: {
+        ...updated,
+        language: updated.manifest.runtime.language,
+        defaultSkillPacks: updated.manifest.defaultSkillPacks,
+      },
+    };
+  });
+
   app.get('/advisories', async (request) => {
     return { advisories: await intel.listAdvisories(toCtx(request)) };
   });
@@ -197,9 +256,37 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   app.get('/incidents/:id', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    const detail = await incidents.get(toCtx(request), id);
+    const ctx = toCtx(request);
+    const detail = await incidents.get(ctx, id);
+    const trustReports = await incidents.listTrustReports(ctx, id);
     // Raw aggregate (findings/artifacts) plus the four Incident Command blocks (§6.8).
-    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail) });
+    return responseRedactor.redactObject({ ...detail, ...buildIncidentDetailView(detail, trustReports) });
+  });
+
+  // Trust Gate G1-G7 reports for the incident's findings, newest first (spec §3.6). Org-scoped.
+  app.get('/incidents/:id/trust-report', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const reports = await incidents.listTrustReports(toCtx(request), id);
+    const latestByFinding = new Map<string, (typeof reports)[number]>();
+    for (const report of reports) if (!latestByFinding.has(report.findingId)) latestByFinding.set(report.findingId, report);
+    return responseRedactor.redactObject({ incidentId: id, latest: [...latestByFinding.values()], reports });
+  });
+
+  // Aggregated LLM & sandbox cost telemetry for one incident (T9). Org-scoped.
+  app.get('/incidents/:id/cost', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const ctx = toCtx(request);
+    if (!options.costRecorder) {
+      await incidents.get(ctx, id);
+      return {
+        incidentId: id,
+        totals: { inputTokens: 0, outputTokens: 0, estimatedUsd: 0, sandboxRuns: 0, sandboxMs: 0 },
+        byRole: [],
+        records: [],
+        unpricedModelIds: [],
+      };
+    }
+    return responseRedactor.redactObject(await options.costRecorder.getIncidentCost(ctx, id));
   });
 
   app.get('/incidents/:id/events', async (request, reply) => {
@@ -273,6 +360,24 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       evidence: { closedBy: ctx.actorId },
     });
     return { incident: updated };
+  });
+
+  // Retries only the publish stage (e.g. after connecting GitHub or re-syncing the target), without
+  // re-running the engagement that already verified the patch. Eligibility, Trust Report and approval
+  // gates are all enforced inside the publisher.
+  app.post('/incidents/:id/publish', async (request) => {
+    const ctx = toCtx(request);
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const { incident } = await incidents.get(ctx, id);
+    if (!PUBLISHABLE_INCIDENT_STATUSES.includes(incident.status)) {
+      throw new ConflictError(`Incident in status '${incident.status}' has nothing to publish`);
+    }
+    if (pipeline.isQueued(id)) {
+      throw new ConflictError(`Incident ${id} is still being processed`);
+    }
+    const result = await publishVerifiedFindings(options.githubPublisher, incidents, ctx, id);
+    if (result.attempted === 0) throw new ConflictError('Incident has no verified finding to publish');
+    return { ...result, incident: (await incidents.get(ctx, id)).incident };
   });
 
   app.post('/incidents/:id/rerun', async (request, reply) => {

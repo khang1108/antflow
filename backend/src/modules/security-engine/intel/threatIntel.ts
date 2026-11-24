@@ -5,6 +5,7 @@ import { vulnClassSchema, type AdvisoryDigest } from '../contracts/incident';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../guardrails/dataBoundary';
 import type { ModelCallSettings } from '../llm/modelRegistry';
 import type { OsvAdvisoryCore } from './osv';
+import { invokeTelemetryHook } from '../llm/costRecorder';
 
 export const threatIntelOutputSchema = z.object({
   vulnerableSymbols: z
@@ -31,6 +32,7 @@ export interface RunThreatIntelOptions {
   callSettings?: ModelCallSettings;
   maxSteps?: number;
   timeoutMs?: number;
+  onUsage?: (usage: { inputTokens: number; outputTokens: number }) => Promise<void> | void;
 }
 
 /** Conservative fields used when the LLM is unavailable or returns something invalid. */
@@ -72,9 +74,23 @@ export async function runThreatIntel(
     timeout: { totalMs: options.timeoutMs ?? 60_000 },
   });
 
+  const { onUsage } = options;
+  if (onUsage) {
+    // Telemetry only: a failing hook must never turn valid LLM output into the fallback.
+    await invokeTelemetryHook('threatIntel.onUsage', () =>
+      onUsage({
+        inputTokens: result.totalUsage?.inputTokens ?? 0,
+        outputTokens: result.totalUsage?.outputTokens ?? 0,
+      }),
+    );
+  }
+
   const match = [...result.toolResults]
     .reverse()
     .find((r) => r.toolName === 'emit_digest' && !('isError' in r && r.isError));
   const parsed = threatIntelOutputSchema.safeParse(match?.output);
-  return parsed.success ? parsed.data : deterministicThreatIntelFallback(core);
+  if (!parsed.success) {
+    throw new Error(`Threat intel analyst returned an invalid digest: ${parsed.error.message}`);
+  }
+  return parsed.data;
 }

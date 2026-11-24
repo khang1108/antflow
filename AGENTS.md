@@ -45,7 +45,7 @@ Context windows reset across sessions; follow these 4 steps before designing or 
 
 ## 2. Mission, Scope & Non-Goals
 
-Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and Electron-compatible) **Internal Product Security & Anti-Scam Digital Workforce Office** for the MoMo Techday Challenge (*Imagine the Future Workspace: Human-Centered · AI-Powered*).
+Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal Product Security & Anti-Scam Digital Workforce Office** for the MoMo Techday Challenge (*Imagine the Future Workspace: Human-Centered · AI-Powered*).
 
 - **Canonical Vertical Flow:**
   `Registered Product Target (antflow.target.json) -> Native Security Graphify -> DigitalWorker (Core or Custom) & Free-Form DAG -> Assignment -> WorkSession -> Isolated Full-App Docker PoC -> Per-Finding Worktree Patch (1 Finding = 1 Worktree) -> Dual Execution Oracle -> Action-Bound Human Approval -> 1 Real GitHub Draft PR per Confirmed Finding + TT-77 Compliance Report`
@@ -77,9 +77,8 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 │       └── repositories/     # SQLite Drizzle repos (orgId-scoped)
 ├── frontend/                 # React 19 + Vite 8 + Tailwind v4 + Zustand + @xyflow/react + Three.js
 │   ├── vite.config.ts        # Standalone Web build (port 4173)
-│   ├── electron/             # Hardened Electron wrapper & electron.vite.config.ts
-│   ├── packages/{domain,contracts}/ & store/useWorkforceStore.ts
-│   └── features/             # overview/, incidents/, watchdog/, policies/, approvals/, workforce/, worker-profile/, office/, settings/, admin/, auth/, shortcuts/ (canvas/sessions/assignments/deliverables removed in P1.5)
+│   └── src/                  # app/, features/, shared/, store/, domain/, contracts/, styles/, assets/
+│       └── features/             # overview/, incidents/, watchdog/, policies/, approvals/, workforce/, worker-profile/, office/, settings/, admin/, auth/ (canvas/sessions/assignments/deliverables removed in P1.5)
 ├── [Planned F06] docker/Dockerfile.sandbox
 ├── [Planned F02-F13] backend/src/modules/security-engine/   # incl. code-graph/ (Security Graphify)
 └── [Planned F10] backend/fixtures/targets/                  # finledger-pay, superapp-mini-gateway, docflow-vault-py
@@ -87,7 +86,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 
 **Verified Commands:**
 - **Backend:** `cd backend && npm run typecheck && npm test && npm run build` (`npm run dev`)
-- **Frontend:** `cd frontend && npm run typecheck && npm test && npm run build:web` (`npm run lint`, `npm run dev` on `127.0.0.1:4173`, `npm run desktop`)
+- **Frontend:** `cd frontend && npm run typecheck && npm test && npm run build` (`npm run lint`, `npm run dev` on `127.0.0.1:4173`)
 
 ---
 
@@ -142,7 +141,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 - **Secret-Blind Execution:** Never expose API keys, GitHub PATs, cookies, or private keys to renderer state, `localStorage`, LLM outputs, `runtime_events`, logs, or audit payloads. Scrub child envs (`buildSafeChildEnv()`) and redact outputs (`SecretRedactor`). `.env.sandbox` holds non-production dummy values only.
 - **Untrusted Input Boundary:** Treat repo code, `README.md`, `antflow.target.json`, HTTP responses, and LLM outputs as potentially hostile prompt-injection vectors. Never auto-`npm install` untrusted code on the host.
 - **Worktree & Path Hardening:** Invoke git with `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c submodule.recurse=false`. Validate paths via `fs.realpathSync` (`pathContainment.ts`), blocking `.git`, `.env*`, `*.pem`, `*.key`, `id_rsa*`. Guard any internal Git HTTPS remote URL against SSRF IP ranges.
-- **Electron Boundary:** Keep `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, narrow Zod-validated preload IPC; never expose raw `exec`, `shell`, or host `fs`.
+- **Browser Boundary:** The web client holds only an opaque Bearer token; never ship secrets, raw `exec`/`fs` capabilities, or authorization decisions to the browser.
 
 | Action | Backend Behavior |
 | :--- | :--- |
@@ -164,9 +163,9 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
 ---
 
 ## 8. Feature Roadmap & Current Status Checkpoint
-*Granular breakdown in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` Backend, `U01`–`U10` UI).*
+*Granular breakdown in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` Backend, `U01`–`U10` UI, superseded in scope by the phased `docs/plans/2026-11-22-P{1,1.5,2,3}-PLAN.md` series).*
 
-- **Last Updated:** `2026-11-23`
+- **Last Updated:** `2026-11-24`
 - **Completed:**
   - Spec `docs/momo_shieldops_spec.md` (`v4.2`), plan `docs/plans/2026-11-21-PLAN.md`, `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
   - **`F01`:** `backend/src/core/config/env.ts` (`parseBackendEnv()`, Bedrock-only `fast`/`strong`, sandbox/GitHub env, 10 tests).
@@ -174,11 +173,24 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-deployable (and
   - **`F06`–`F07`:** `targets/targetRegistry.ts` (`antflow.target.json`, SSRF guard blocking `file:` + private IPv4/IPv6, git worktrees); `docker/Dockerfile.sandbox` + `sandbox/dockerSandbox.ts` (hardened `--network=none`, semaphore `<=2`, `.env.sandbox` host-fallback loader; Docker Desktop bind mounts must stay under repo tree, build `antflow-sandbox:latest` with internet).
   - **`F08`–`F09`:** `@ai-sdk/amazon-bedrock` + `llm/modelRegistry.ts`; `skills/{owasp-deep,fintech-superapp-tt77,anti-scam-patterns}/SKILL.md`; `tools/tools.ts` (7 IAM tools, `SecretRedactor` scrubbing, pre-existing test diff guard).
   - **`F10`–`F12`:** `backend/fixtures/targets/finledger-pay/` (1/3 vertical slice: V1–V3 + D1–D2, 18 tests); `workforce/{workerProfiles,dagCompiler,dagExecutor}.ts` (4 Core + 3 Custom templates, 5 DAG guardrails + bypass check, Core Blueprint pipeline, `UNSUPPORTED_RUNTIME`, Phase 1 Dual Oracle + `existingTestsUnmodified` check, `SHA256("github_draft_pr:...")`, `auditScope`/`onEvent`/`signal` hooks; 155/155 backend tests passing).
-- **P1 B10 (`feat/p1-response-fixtures-ui`):** RemediationPolicy repository/service and admin/owner signing routes, control-plane Draft PR publisher with org-scoped credentials/temporary askpass, policy eligibility and single-use approvals, TOCTOU checks via injected `WorktreeResolver`, open-PR reconciliation by head/base, PR status poller and DAG remediation-policy gate implemented. No merge method exists. Missing worktree resolver fails closed; real pushes require a clean committed verified branch. Tests use temporary Git repositories and fake GitHub transport; live GitHub push/PR/merge observation has not been run.
-- **P1 B11 (`feat/p1-response-fixtures-ui`):** Transactional notification outbox, severity routing, idempotency, redaction, in-app inbox/read API, three-attempt dispatcher with audit/runtime events, and non-overlapping background job implemented. Unknown adapter IDs fail immediately (P1); external delivery is not implemented. Verification details are recorded in the session handoff.
-- **P1.5 (`feat/p1.5-response-team`):** Every new org (sign-up and first OAuth login) auto-provisions a fixed response team of 8 core workers via `provisionResponseTeam` (idempotent; lazy provisioning in the pipeline remains for older orgs). `POST /workers`, `DELETE /workers/:id` and custom worker templates were removed; `PATCH`, lifecycle, `jd-versions` and grants remain for governance. `deploy:rollout:start` and `deploy:rollout:rollback` were added to `HARD_DENY_ACTIONS`. Frontend: canvas, sessions, assignments, deliverables, `CreateWorkerModal` and `CreateTeamModal` deleted; `NewSecurityAuditModal` moved to `features/watchdog`; routes renamed `canvas -> office` and `workforce -> response-team`. The Response Team panel allows changing model, accountable human, suspend/reactivate, adding only `deny`/`require_approval` grants and revoking only `allow` grants (IAM can only be tightened from the UI); the 3D Office shows the 8 agents at fixed desks with no drag/add. Verified by typecheck, unit tests (R-1 provisioning, self-healing, role-title lock, R-2 hard-deny) and builds for backend and frontend (final fix pass: backend `tsc` + `vitest` + `build`, frontend `typecheck` + `lint` + `test` + `build:web` were run). **Not yet browser-verified**: no manual run of the Response Team page or 3D Office in a real browser/Electron session.
-- **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT pending in `backend/.env`.
-- **Next Immediate Action:** Run live Bedrock/Docker test with real `.env` secrets, then implement `F13` (persistence, SSE routes, GitHub Draft PR, Phase 2 Oracle) and rebase/merge `feat/ui-shieldops` (`U01`–`U10`).
+- **P1 B10 (merged, `feat/p1-response-fixtures-ui`):** RemediationPolicy repository/service and admin/owner signing routes, control-plane Draft PR publisher with org-scoped credentials/temporary askpass, policy eligibility and single-use approvals, TOCTOU checks via injected `WorktreeResolver`, open-PR reconciliation by head/base, PR status poller and DAG remediation-policy gate implemented. No merge method exists. Missing worktree resolver fails closed; real pushes require a clean committed verified branch.
+- **P1 B11 (merged, `feat/p1-response-fixtures-ui`):** Transactional notification outbox, severity routing, idempotency, redaction, in-app inbox/read API, three-attempt dispatcher with audit/runtime events, and non-overlapping background job implemented. Unknown adapter IDs fail immediately (P1); external delivery is not implemented.
+- **P1.5 (merged, PR #2, `feat/p1.5-response-team`):** Every new org (sign-up and first OAuth login) auto-provisions a fixed response team of 8 core workers via `provisionResponseTeam` (idempotent; lazy provisioning in the pipeline remains for older orgs). `POST /workers`, `DELETE /workers/:id` and custom worker templates were removed; `PATCH`, lifecycle, `jd-versions` and grants remain for governance. `deploy:rollout:start` and `deploy:rollout:rollback` were added to `HARD_DENY_ACTIONS`. Frontend: canvas, sessions, assignments, deliverables, `CreateWorkerModal` and `CreateTeamModal` deleted; `NewSecurityAuditModal` moved to `features/watchdog`; routes renamed `canvas -> office` and `workforce -> response-team`. Response Team panel + 3D Office at fixed desks verified by typecheck/unit tests/builds and (per P2 PR evidence) manual browser runs.
+- **P2 (`feat/p2-trust-gate`, plan `docs/plans/2026-11-22-P2-PLAN.md`, spec `v6.0` §3.5–3.7/§5.2/§6.4–6.7, AC-05/06/07/08, M4/M5/M7) — all of T1–T9 + U1 implemented, including the "after-P3" extensions pulled forward:**
+  - **T1** `contracts/{incident,types}.ts` trust/engagement contracts + migration `0010_trust_reports.sql` (`trust_reports`, `cost_records`, `bench_runs`).
+  - **T2** `variants/prototype_pollution/{public,held_out}/*.json` + deterministic `mutators/prototypePollution.ts`.
+  - **T3** `workforce/engagementLoop.ts` — Red↔Blue loop, ≤3 rounds, information separation (Blue never sees held-out/bench; held-out only loaded from `trustGate.ts`), 10-min cap, pre-existing-test guard.
+  - **T4** `workforce/trustGate.ts` — seven gates G1–G7 (fail-closed `verdictFromGates`, diff-scope `checkDiffScope`, commit-integrity `checkIntegrity`), persisted `TrustReport`, `GET /incidents/:id/trust-report`.
+  - **T5** `remediation/changeClassifier.ts` — fail-closed `stateless`/`stateful` classification + `decideAutonomyLevel` (level 2 gated behind an `AutonomyPolicyReader` that returns `null` in P2 → always level 3, per Decision 7/8).
+  - **T6** `bench/badPatchBench.ts` + `bench/bad-patches/minibank-mobile/` (6 bad + 2 good patches), `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest` — catch-rate/false-reject bench, bench dir added to `pathContainment` deny list.
+  - **T7–T9** (pulled forward from "after P3"): `remediation/dependencyUpgrade.ts` (deterministic offline-cache upgrade attempted before Blue), context pack for Red/Blue, `llm/costRecorder.ts` (token/USD/sandbox-time per incident, `COST_RECORDED`, `AGENT_THINKING_STARTED/FINISHED`).
+  - **U1** `TrustReportBlock.tsx` + bench summary on `OverviewPage`, cost line on Incident Command.
+  - **Post-PR-evidence polish** (after `docs/pr-evidence/p2/PR.md` was written): dropped the Electron OAuth loopback (`e8f2850`, `84dc056`, web-only now, no desktop/Electron build — matches `CLAUDE.md`), real Bedrock inference-profile catalog + live Test Connection (`ce684f9`, `dadd289`), every LLM provider probed with a real chat call + allow-listed models (`0966777`), dropped silent LLM fallbacks + traced Red Team decisions (`bbc37ec`), 3D Office synced to live incident activity (`4f03bb9`), publisher now refuses to push into a worktree whose repo isn't the target's own repo + target resync/retry-publish actions (`8559db0`).
+  - **UI/UX Revamp & 3D Office Live Sync (2026-11-24):** Unified all workspace pages + Admin Portal under Monochrome Zinc tokens (`index.css`, `Button`, `InlineAlert`, `StatusPill`, `@starting-style` overlay transitions), scaled root `rem` (`16.5px`, ~+27% at 100% browser zoom), converted `IncidentCommandPage` to a single priority notice slot + quiet metadata rail + 3 tabs (`Summary & Remediation`, `Exploit Evidence`, `Agent Trace & Logs`), and upgraded `features/office/` (`incidentActivity.ts`, `useIncidentActivity.ts`, `VirtualOfficePage.tsx`, `idle/movement.ts`) to sync all 8 core roles across intake/triage/reachability/Red↔Blue collaboration/Gatekeeper approval wait + inspector `Recent Activity` timelines + Code Audit SSE persistence + natural weighted idle behavior. Verified via `npm run typecheck`, `npm test` (8 files / 37 tests), `npm run build`, `eslint` (0 errors/warnings on modified dirs), and Playwright MCP screenshots `09`–`14` in `docs/pr-evidence/p2/`.
+  - **User-verified (2026-11-24):** ran the real end-to-end flow (advisory → exploit → Red↔Blue engagement → Trust Gate → change class/autonomy) against live Bedrock; incident reached `awaiting_approval` as expected (level-3 path, no autonomy policy yet — Decision 8). This clears the "not verified yet" caveat in `docs/pr-evidence/p2/PR.md`; the PR is otherwise ready to open against `main`.
+  - **Not yet done:** PR not yet opened/merged; `AutonomyPolicy`/level-2 branch (P3 Decision 7) not implemented; `antflow.target.json` for `minibank-mobile` has an uncommitted manual edit pending review.
+- **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT live in `backend/.env` and confirmed working as of this checkpoint.
+- **Next Immediate Action:** Review/commit the pending `minibank-mobile` manifest edit, open the `feat/p2-trust-gate` → `main` PR using the evidence in `docs/pr-evidence/p2/`, then start `docs/plans/2026-11-22-P3-PLAN.md` (Shield Gateway temporary block, canary rollout + auto-rollback for level-2 patches, Autonomy Policy, M1/M2/M3/M6 on the UI).
 
 ---
 

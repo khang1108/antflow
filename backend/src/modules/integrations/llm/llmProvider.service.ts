@@ -1,4 +1,6 @@
 import type { LanguageModelV3 } from '@ai-sdk/provider';
+import { generateText } from 'ai';
+import { describeProviderError } from '../../security-engine/llm/describeProviderError';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import {
   maskSecretHint,
@@ -12,6 +14,7 @@ import type { RequestContext } from '../../../repositories/types';
 import {
   buildModelCallSettings,
   createDynamicLanguageModel,
+  type DynamicLanguageModel,
   type LlmProviderType,
   type LlmReasoningEffort,
   type ResolvedWorkerModel,
@@ -26,6 +29,10 @@ import {
   type CreateLlmProviderInput,
   type UpdateLlmProviderInput,
 } from './llmProvider.schemas';
+import {
+  BEDROCK_INFERENCE_PROFILES_BY_REGION,
+  bedrockProfilesForRegion,
+} from './bedrockInferenceProfiles';
 
 export interface PublicLlmProviderConfig {
   id: string;
@@ -62,12 +69,15 @@ export interface LlmProviderServiceDeps {
   tokenGenerator: TokenGenerator;
   clock: Clock;
   fetchImpl?: typeof fetch;
+  /** Overridable in tests; the default sends a real 1-token generation to the provider. */
+  probeModel?: (model: DynamicLanguageModel) => Promise<void>;
 }
 
 export interface LlmProviderService {
   listConfigs(ctx: RequestContext): Promise<{
     providers: PublicLlmProviderConfig[];
     curatedModels: typeof CURATED_MODELS_BY_PROVIDER;
+    bedrockInferenceProfiles: typeof BEDROCK_INFERENCE_PROFILES_BY_REGION;
   }>;
   listAvailableModels(orgId: string): Promise<{
     providers: AvailableLlmModelProvider[];
@@ -89,6 +99,7 @@ export interface LlmProviderService {
   testConnection(
     ctx: RequestContext,
     id: string,
+    modelId?: string,
   ): Promise<{ ok: boolean; latencyMs: number; message: string }>;
   /** Throws unless the config is in this org and still allows the model. */
   assertSelectableModel(orgId: string, selection: WorkerModelSelection): Promise<void>;
@@ -181,6 +192,18 @@ function extractOpenAIModelIds(payload: unknown): string[] {
 export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProviderService {
   const fetchFn = deps.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
+  const probe =
+    deps.probeModel ??
+    (async (model: DynamicLanguageModel) => {
+      await generateText({
+        model,
+        prompt: 'Reply with OK.',
+        maxOutputTokens: 8,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(15000),
+      });
+    });
+
   async function requireInOrg(ctx: RequestContext, id: string): Promise<StoredLlmProviderConfig> {
     const existing = await deps.repo.findById(ctx.orgId, id);
     if (!existing) {
@@ -256,6 +279,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       return {
         providers: rows.map(toPublicConfig),
         curatedModels: CURATED_MODELS_BY_PROVIDER,
+        bedrockInferenceProfiles: BEDROCK_INFERENCE_PROFILES_BY_REGION,
       };
     },
 
@@ -280,7 +304,13 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       const id = deps.tokenGenerator.generateId('llmcfg');
       const encryptedApiKey = input.apiKey ? deps.vaultCrypto.encrypt(input.apiKey) : null;
       const apiKeyHint = input.apiKey ? maskSecretHint(input.apiKey) : null;
-      const catalog = normalizeModelCatalog(input.allowedModels, input.defaultModel ?? null);
+      // A new Bedrock provider allows every inference profile its region can call, so the admin
+      // only has to supply a (short-term) key; a default outside that list is rejected.
+      const seededModels =
+        input.provider === 'bedrock' && input.allowedModels.length === 0
+          ? bedrockProfilesForRegion(input.awsRegion).map((profile) => profile.id)
+          : input.allowedModels;
+      const catalog = normalizeModelCatalog(seededModels, input.defaultModel ?? null);
 
       const saved = await deps.dbClient.withTransaction(async () => {
         if (input.isDefault) {
@@ -391,7 +421,9 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       const apiKey = decryptApiKey(cfg);
       const curated = deduplicateNonEmpty([
         ...cfg.allowedModels,
-        ...CURATED_MODELS_BY_PROVIDER[cfg.provider],
+        ...(cfg.provider === 'bedrock'
+          ? bedrockProfilesForRegion(cfg.awsRegion).map((profile) => profile.id)
+          : CURATED_MODELS_BY_PROVIDER[cfg.provider]),
       ]);
 
       if (cfg.provider === 'openai_compatible' || cfg.provider === 'openai') {
@@ -417,29 +449,16 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       };
     },
 
-    async testConnection(ctx, id) {
+    async testConnection(ctx, id, requestedModelId) {
       const cfg = await requireInOrg(ctx, id);
+      if (requestedModelId && !cfg.allowedModels.includes(requestedModelId)) {
+        throw new ValidationError(`Model '${requestedModelId}' is not in this provider's allowed models.`);
+      }
       const started = deps.clock.now().getTime();
       const apiKey = decryptApiKey(cfg);
 
-      if (cfg.provider === 'openai_compatible' || cfg.provider === 'openai') {
-        const base = cfg.baseUrl ?? 'https://api.openai.com/v1';
-        const live = await fetchLiveOpenAIModels(base, apiKey);
-        const latencyMs = Math.max(0, deps.clock.now().getTime() - started);
-        if (live.ok) {
-          return {
-            ok: true,
-            latencyMs,
-            message: `Connected (${live.models.length} model(s) listed by gateway).`,
-          };
-        }
-        return {
-          ok: false,
-          latencyMs,
-          message: live.error,
-        };
-      }
-
+      // Every provider is probed with a real chat call: gateways can serve /models on a path where
+      // /chat/completions doesn't exist, so a model listing proves nothing about the pipeline.
       if (cfg.provider === 'bedrock' && !cfg.awsRegion) {
         return {
           ok: false,
@@ -457,6 +476,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       }
 
       const modelId =
+        requestedModelId ??
         cfg.defaultModel ?? cfg.allowedModels[0] ?? CURATED_MODELS_BY_PROVIDER[cfg.provider][0];
       if (!modelId) {
         return {
@@ -466,23 +486,25 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         };
       }
       try {
-        createDynamicLanguageModel({
+        const model = createDynamicLanguageModel({
           provider: cfg.provider,
           modelId,
           apiKey,
           baseUrl: cfg.baseUrl ?? undefined,
           awsRegion: cfg.awsRegion ?? undefined,
+          ...(deps.fetchImpl ? { fetch: deps.fetchImpl } : {}),
         });
+        await probe(model);
         return {
           ok: true,
           latencyMs: Math.max(0, deps.clock.now().getTime() - started),
-          message: `Provider '${cfg.displayName}' (${cfg.provider}) validated with encrypted key & model '${modelId}'.`,
+          message: `Connected: '${modelId}' answered a live test request.`,
         };
       } catch (error) {
         return {
           ok: false,
           latencyMs: Math.max(0, deps.clock.now().getTime() - started),
-          message: error instanceof Error ? error.message : 'Failed to instantiate provider model.',
+          message: describeProviderError(error),
         };
       }
     },
@@ -539,3 +561,4 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
     },
   };
 }
+

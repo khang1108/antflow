@@ -520,4 +520,29 @@ describe('security-engine tools', () => {
       expect((received as { approvalRequestId: string }).approvalRequestId).toBe('apr_1');
     });
   });
+
+  describe('get_context_pack', () => {
+    it('returns the injected role-scoped ContextPack when workspace:files:read is granted', async () => {
+      const samplePack = { role: 'blue', advisory: { advisoryId: 'GHSA-1' }, roundsSummary: [] };
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
+        contextPack: samplePack,
+      });
+      const tools = createSecurityTools(context);
+      const result = await tools.get_context_pack.execute!({}, { toolCallId: 't1', messages: [], context: {} });
+      expect(result).toEqual(samplePack);
+    });
+
+    it('denies get_context_pack and records an audit event when workspace:files:read is missing', async () => {
+      const { context, audit } = buildContext({
+        grants: [],
+        contextPack: { role: 'red' },
+      });
+      const tools = createSecurityTools(context);
+      await expect(
+        tools.get_context_pack.execute!({}, { toolCallId: 't1', messages: [], context: {} }),
+      ).rejects.toThrow(ForbiddenError);
+      expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read')).toBe(true);
+    });
+  });
 });

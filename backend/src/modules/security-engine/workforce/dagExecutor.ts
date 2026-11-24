@@ -40,6 +40,7 @@ import {
   type CoreWorkerSlug,
   type DagWorkerSlug,
 } from './workerProfiles';
+import { invokeTelemetryHook } from '../llm/costRecorder';
 
 export type FindingStatus =
   | 'CONFIRMED_PENDING_PATCH'
@@ -105,6 +106,7 @@ export interface DagExecutorOptions {
   /** Overrides DAG_LIMITS.MAX_TOOL_STEPS_PER_AGENT_NODE — tests only. */
   maxToolStepsPerAgentNode?: number;
   execFileSyncFn?: typeof execFileSync;
+  onUsage?: (entry: { role: string; inputTokens: number; outputTokens: number }) => Promise<void> | void;
 }
 
 type BaseToolsContext = Omit<SecurityToolsContext, 'workerId' | 'workspaceRoot' | 'sandboxEnvFilePath'>;
@@ -289,6 +291,7 @@ async function runReconNode(options: {
   targetId: string;
   maxSteps: number;
   timeoutMs: number;
+  onUsage?: DagExecutorOptions['onUsage'];
 }): Promise<ThreatModelArtifact | null> {
   const emitThreatModel = tool({
     description: 'Submit the final ThreatModelArtifact once recon is complete. Call exactly once.',
@@ -307,6 +310,11 @@ async function runReconNode(options: {
     stopWhen: [stepCountIs(options.maxSteps), hasToolCall('emit_threat_model')],
     timeout: { totalMs: options.timeoutMs },
   });
+  await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
+    role: 'recon-threat-modeler',
+    inputTokens: result.totalUsage?.inputTokens ?? 0,
+    outputTokens: result.totalUsage?.outputTokens ?? 0,
+  }));
 
   return extractToolOutput(result.toolResults, 'emit_threat_model', threatModelArtifactSchema);
 }
@@ -320,6 +328,7 @@ async function runRedTeamVerifierNode(options: {
   threatModel: ThreatModelArtifact;
   maxSteps: number;
   timeoutMs: number;
+  onUsage?: DagExecutorOptions['onUsage'];
 }): Promise<VerificationArtifact[] | null> {
   const emitVerifications = tool({
     description:
@@ -339,6 +348,11 @@ async function runRedTeamVerifierNode(options: {
     stopWhen: [stepCountIs(options.maxSteps), hasToolCall('emit_verifications')],
     timeout: { totalMs: options.timeoutMs },
   });
+  await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
+    role: 'red-team-verifier',
+    inputTokens: result.totalUsage?.inputTokens ?? 0,
+    outputTokens: result.totalUsage?.outputTokens ?? 0,
+  }));
 
   const parsed = extractToolOutput(result.toolResults, 'emit_verifications', verificationsOutputSchema);
   return parsed ? parsed.verifications : null;
@@ -367,6 +381,7 @@ async function processFinding(options: {
   timeoutMs: number;
   execFileSyncFn: typeof execFileSync;
   onEvent?: DagEventHandler;
+  onUsage?: DagExecutorOptions['onUsage'];
 }): Promise<void> {
   const { finding } = options;
 
@@ -433,6 +448,11 @@ async function processFinding(options: {
       ],
       timeout: { totalMs: options.timeoutMs },
     });
+    await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
+      role: 'patch-engineer',
+      inputTokens: result.totalUsage?.inputTokens ?? 0,
+      outputTokens: result.totalUsage?.outputTokens ?? 0,
+    }));
 
     const unpatchable = extractToolOutput(result.toolResults, 'report_unpatchable', unpatchableSchema);
     if (unpatchable) {
@@ -561,6 +581,7 @@ async function runGatekeeperNode(options: {
   allFindings: readonly FindingOutcome[];
   maxSteps: number;
   timeoutMs: number;
+  onUsage?: DagExecutorOptions['onUsage'];
 }): Promise<ApprovalGateArtifact> {
   const submitRecommendation = tool({
     description:
@@ -581,6 +602,11 @@ async function runGatekeeperNode(options: {
     stopWhen: [stepCountIs(options.maxSteps), hasToolCall('submit_recommendation')],
     timeout: { totalMs: options.timeoutMs },
   });
+  await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
+    role: 'security-gatekeeper',
+    inputTokens: result.totalUsage?.inputTokens ?? 0,
+    outputTokens: result.totalUsage?.outputTokens ?? 0,
+  }));
 
   const decision = extractToolOutput(result.toolResults, 'submit_recommendation', recommendationSchema);
   // Honest, safe default: no clear recommendation means we don't claim a release is safe.
@@ -698,6 +724,7 @@ export async function runSecurityAudit(options: DagExecutorOptions): Promise<Aud
     targetId: targetManifest.targetId,
     maxSteps,
     timeoutMs,
+    onUsage: options.onUsage,
   });
 
   if (threatModel) {
@@ -740,6 +767,7 @@ export async function runSecurityAudit(options: DagExecutorOptions): Promise<Aud
     threatModel,
     maxSteps,
     timeoutMs,
+    onUsage: options.onUsage,
   });
 
   if (!verifications) {
@@ -789,6 +817,7 @@ export async function runSecurityAudit(options: DagExecutorOptions): Promise<Aud
         timeoutMs,
         execFileSyncFn,
         onEvent: emitEvent,
+        onUsage: options.onUsage,
       });
     } catch (error) {
       finding.status = 'PATCH_FAILED_RETRIES_EXHAUSTED';
@@ -819,6 +848,7 @@ export async function runSecurityAudit(options: DagExecutorOptions): Promise<Aud
       allFindings: findings,
       maxSteps,
       timeoutMs,
+      onUsage: options.onUsage,
     });
     emitEvent({
       eventType: 'APPROVAL_REQUIRED',

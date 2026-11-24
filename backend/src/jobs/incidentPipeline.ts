@@ -6,6 +6,7 @@ import type { IncidentService } from '../modules/incidents/incidents.service';
 import type { JobQueue } from './jobQueue';
 import { AppError } from '../core/errors';
 import type { GitHubPublisher } from '../modules/integrations/github/githubPublisher';
+import { describeProviderError } from '../modules/security-engine/llm/describeProviderError';
 
 export interface PipelineContext {
   ctx: RequestContext;
@@ -28,19 +29,43 @@ export interface IncidentPipelineStep {
   run(context: PipelineContext): Promise<StepOutcome>;
 }
 
-export function createPublishStep(publisher: GitHubPublisher): IncidentPipelineStep {
-  return { name: 'publish', appliesTo: ['contained_remediating', 'awaiting_approval', 'pr_opened'], async run({ ctx, incident, incidents }) {
-    const detail = await incidents.get(ctx, incident.id);
-    for (const finding of detail.findings) {
-      if (finding.status !== 'verified') continue;
-      try { await publisher.publishFinding(ctx, { incidentId: incident.id, findingId: finding.id }); }
-      catch (error) {
-        // A failed finding must not block other findings or erase retryable approval state.
-        // AppError messages are our own (no argv/stderr/token); anything else stays generic.
-        const reason = error instanceof AppError ? error.message.slice(0, 300) : 'Publication failed; retry or reconnect GitHub';
-        await incidents.emitEvent(ctx, incident.id, 'AUDIT_FAILED', { findingId: finding.id, stage: 'publish', reason });
-      }
+export const PUBLISHABLE_INCIDENT_STATUSES: readonly IncidentStatus[] = ['contained_remediating', 'awaiting_approval', 'pr_opened'];
+
+export interface PublishAttemptResult {
+  attempted: number;
+  failures: { findingId: string; reason: string }[];
+}
+
+/**
+ * Publishes every verified finding of an incident (Draft PR or approval request, decided by the
+ * publisher). A failed finding emits AUDIT_FAILED (stage `publish`) and does not block the others.
+ */
+export async function publishVerifiedFindings(
+  publisher: GitHubPublisher,
+  incidents: IncidentService,
+  ctx: RequestContext,
+  incidentId: string,
+): Promise<PublishAttemptResult> {
+  const detail = await incidents.get(ctx, incidentId);
+  const result: PublishAttemptResult = { attempted: 0, failures: [] };
+  for (const finding of detail.findings) {
+    if (finding.status !== 'verified') continue;
+    result.attempted += 1;
+    try { await publisher.publishFinding(ctx, { incidentId, findingId: finding.id }); }
+    catch (error) {
+      // A failed finding must not block other findings or erase retryable approval state.
+      // AppError messages are our own (no argv/stderr/token); anything else stays generic.
+      const reason = error instanceof AppError ? error.message.slice(0, 300) : 'Publication failed; retry or reconnect GitHub';
+      result.failures.push({ findingId: finding.id, reason });
+      await incidents.emitEvent(ctx, incidentId, 'AUDIT_FAILED', { findingId: finding.id, stage: 'publish', reason });
     }
+  }
+  return result;
+}
+
+export function createPublishStep(publisher: GitHubPublisher): IncidentPipelineStep {
+  return { name: 'publish', appliesTo: PUBLISHABLE_INCIDENT_STATUSES, async run({ ctx, incident, incidents }) {
+    await publishVerifiedFindings(publisher, incidents, ctx, incident.id);
     return { kind: 'continue' };
   } };
 }
@@ -60,7 +85,8 @@ export interface IncidentPipelineDeps {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown pipeline error';
+  if (error === undefined || error === null) return 'Unknown pipeline error';
+  return describeProviderError(error);
 }
 
 export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipeline {

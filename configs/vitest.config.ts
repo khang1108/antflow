@@ -8,19 +8,13 @@ const { defineConfig } = require('vitest/config');
 export default defineConfig({
   resolve: {
     alias: {
-      '@': frontendDir,
-      '@domain': resolve(frontendDir, 'packages/domain'),
-      '@contracts': resolve(frontendDir, 'packages/contracts'),
+      '@': resolve(frontendDir, 'src'),
+      '@domain': resolve(frontendDir, 'src/domain'),
+      '@contracts': resolve(frontendDir, 'src/contracts'),
     },
   },
   test: {
     environment: 'node',
-    include: [
-      'packages/**/*.test.ts',
-      'app/**/*.test.ts',
-      'features/**/*.test.ts',
-      'shared/**/*.test.ts',
-      'electron/**/*.test.ts',
-    ],
+    include: ['src/**/*.test.ts'],
   },
 });

@@ -60,10 +60,10 @@ it('redacts secrets, delivers in_app and isolates read/list by organization', as
   const app = Fastify();
   await app.register(securityRoutes, {
     prefix: '/api/v1/security', notifications: container.services.notifications,
-    policies: container.services.policies, githubPublisher: container.services.githubPublisher,
+    policies: container.services.policies, githubPublisher: container.services.githubPublisher, bench: container.services.bench,
     requireRoles: container.guards.requireRoles,
     incidents: container.services.incidents, incidentsRepo: container.repositories.incidents,
-    targetsRepo: container.repositories.securityTargets, orgRepo: container.repositories.organizations,
+    targetsRepo: container.repositories.securityTargets, orgRepo: container.repositories.organizations, audits: container.repositories.audits,
     intel: container.services.intel, pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock, fixturesRoot: container.fixturesRoot,
     authenticate: async (request) => {

@@ -88,8 +88,6 @@ export interface StoredOAuthState {
   codeVerifier: string;
   nonce: string;
   browserBindingHash: string | null;
-  clientType: 'web' | 'desktop';
-  desktopCallbackUrl: string | null;
   expiresAt: string;
   consumedAt: string | null;
   createdAt: string;
@@ -376,8 +374,9 @@ export function createAuthRepository(client: DatabaseClient): AuthRepository {
         codeVerifier: record.codeVerifier,
         nonce: record.nonce,
         browserBindingHash: record.browserBindingHash,
-        clientType: record.clientType,
-        desktopCallbackUrl: record.desktopCallbackUrl,
+        // Legacy columns from the removed desktop OAuth flow; every state is a web state now.
+        clientType: 'web',
+        desktopCallbackUrl: null,
         expiresAt: record.expiresAt,
         consumedAt: record.consumedAt,
         createdAt: record.createdAt,
@@ -399,8 +398,6 @@ export function createAuthRepository(client: DatabaseClient): AuthRepository {
         codeVerifier: row.codeVerifier,
         nonce: row.nonce,
         browserBindingHash: row.browserBindingHash ?? null,
-        clientType: row.clientType === 'desktop' ? 'desktop' : 'web',
-        desktopCallbackUrl: row.desktopCallbackUrl ?? null,
         expiresAt: row.expiresAt,
         consumedAt: row.consumedAt ?? null,
         createdAt: row.createdAt,

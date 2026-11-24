@@ -54,9 +54,10 @@ async function setup() {
     await c.services.incidents.recordRound(ctx, incident.id, finding.id, { roundNumber: 1, status, phase1Passed: true, variantsTried: 2, winningVariantIds: [], oracleRetries: 0 });
   }
   const verified = await c.services.incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', { diffSha256: diff, finalVerification: { findingId: finding.id, diffSha256: diff, hiddenVariantsTried: 3, hiddenVariantsWon: 0, testCommandPassed: true, existingTestsUnmodified: true } });
+  const trustReport = await c.repositories.incidents.createTrustReport(ctx, { incidentId: incident.id, findingId: finding.id, diffSha256: diff, verdict: 'verified', gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })), changeClass: null, changeClassReasons: [], autonomyLevel: null, autonomyReason: null, warnings: [], createdAt: now.toISOString() });
   const input = { incidentId: incident.id, findingId: finding.id };
   const sign = () => c.services.policies.signPolicy(ctx, { targetId: 'test', githubRepo: 'example/test', expiresAt: '2026-02-01T00:00:00.000Z' });
-  return { ...built, c, ctx, fake, input, incident, verified, diff, sign, now, root, git, token: signed.token };
+  return { ...built, c, ctx, fake, input, incident, verified, diff, sign, now, root, git, trustReport, token: signed.token };
 }
 
 it('I-8 automatically opens only a draft, is idempotent, and resolves after human merge', async () => {
@@ -95,9 +96,13 @@ it('requires approval without policy, consumes once, and rejects replay', async 
 });
 
 it('fails closed on revoked/expired policies, disabled protection, missing checks and changed diffs', async () => {
-  const { c, ctx, fake, input, sign, verified, diff, now } = await setup();
+  const { c, ctx, fake, input, sign, verified, diff, now, trustReport } = await setup();
   const policy = await sign();
-  const eligible = { policy, finding: verified, currentDiffSha256: diff, nowIso: now.toISOString(), protection: { requiresReview: true } };
+  const eligible = { policy, finding: verified, currentDiffSha256: diff, nowIso: now.toISOString(), protection: { requiresReview: true }, trustReport };
+  expect(evaluatePublishEligibility(eligible).kind).toBe('auto_draft_pr');
+  expect(evaluatePublishEligibility({ ...eligible, trustReport: null }).kind).toBe('rejected');
+  expect(evaluatePublishEligibility({ ...eligible, trustReport: { ...trustReport, verdict: 'failed' } }).kind).toBe('rejected');
+  expect(evaluatePublishEligibility({ ...eligible, trustReport: { ...trustReport, diffSha256: '0'.repeat(64) } }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, policy: { ...policy, status: 'revoked' } }).kind).toBe('approval_required');
   expect(evaluatePublishEligibility({ ...eligible, policy: { ...policy, expiresAt: '2025-01-01T00:00:00Z' } }).kind).toBe('approval_required');
   expect(evaluatePublishEligibility({ ...eligible, finding: { ...verified, finalVerification: null } }).kind).toBe('approval_required');

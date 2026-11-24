@@ -4,7 +4,8 @@ import { registerStatementRoutes } from './routes/statements.js';
 import { createSeedState } from './store.js';
 
 export function buildApp(): FastifyInstance {
-  const app = Fastify({ logger: false });
+  // Fixture only, intentionally vulnerable: simulates a legacy, permissively configured service.
+  const app = Fastify({ logger: false, onProtoPoisoning: 'ignore', onConstructorPoisoning: 'ignore' });
   const state = createSeedState();
 
   app.get('/health', async () => {

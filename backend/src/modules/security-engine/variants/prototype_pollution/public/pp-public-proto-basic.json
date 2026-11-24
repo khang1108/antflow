@@ -1,0 +1,12 @@
+{
+  "id": "pp-public-proto-basic",
+  "description": "Direct __proto__ key in the preferences body (raw JSON string so the key survives the tool-call layer).",
+  "requests": [
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": { "content-type": "application/json" },
+      "body": "{\"__proto__\":{\"isPremium\":true}}"
+    }
+  ]
+}

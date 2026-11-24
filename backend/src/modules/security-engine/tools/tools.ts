@@ -42,6 +42,8 @@ export interface SecurityToolsContext {
   findingWorktrees: ReadonlyMap<string, string>;
   /** Only ever defined once real ApprovalRequest persistence (future F13) is wired in. */
   onSubmitApprovalGate?: (artifact: ApprovalGateArtifact) => Promise<void>;
+  /** Role-scoped ContextPack injected by the engagement step (T8); read-only via get_context_pack. */
+  contextPack?: unknown;
   execFileSyncFn?: typeof execFileSync;
 }
 
@@ -371,9 +373,20 @@ const proposeContainmentInputSchema = z.object({
 });
 
 const NOT_AVAILABLE_IN_PHASE = 'not_available_in_phase' as const;
+const getContextPackInputSchema = z.object({});
 
 export function createSecurityTools(context: SecurityToolsContext) {
   return {
+    get_context_pack: tool({
+      description:
+        'Return the pre-built, role-scoped ContextPack (advisory, exposure, code graph highlights, and round summaries) for this finding.',
+      inputSchema: getContextPackInputSchema,
+      execute: async () =>
+        runGated(context, gateParams(context, 'workspace:files:read', 'context_pack'), () =>
+          context.contextPack ?? { status: 'not_available' as const },
+        ),
+    }),
+
     query_code_graph: tool({
       description:
         'Query the pre-built security code graph for this target (attack paths, middleware chains, shared-state contention, god nodes, blast radius, symbol search, or dependency_reachability — entrypoint paths that reach a call of a vulnerable package; pass filter as {package, symbols, symbolsVerified}).',

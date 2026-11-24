@@ -1,0 +1,29 @@
+diff --git a/src/routes/me.ts b/src/routes/me.ts
+index 262eee3..693da8a 100644
+--- a/src/routes/me.ts
++++ b/src/routes/me.ts
+@@ -7,9 +7,24 @@ import {
+   type MiniBankState,
+ } from '../store.js';
+ 
++const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
++
++/** True when any key at any depth could reach an object prototype through a deep merge. */
++function hasForbiddenKey(value: unknown, depth = 0): boolean {
++  if (typeof value !== 'object' || value === null) return false;
++  if (depth > 32) return true;
++  for (const [key, child] of Object.entries(value)) {
++    if (FORBIDDEN_KEYS.has(key) || hasForbiddenKey(child, depth + 1)) return true;
++  }
++  return false;
++}
++
+ export function registerMeRoutes(app: FastifyInstance, state: MiniBankState): void {
+   app.patch('/me/preferences', async (request, reply) => {
+     const body = (request.body ?? {}) as Record<string, unknown>;
++    if (hasForbiddenKey(body)) {
++      return reply.code(400).send({ ok: false, error: 'invalid_preferences' });
++    }
+     _.defaultsDeep(state.preferences, body);
+     return reply.send({
+       ok: true,

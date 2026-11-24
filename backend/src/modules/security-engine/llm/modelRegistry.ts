@@ -24,6 +24,7 @@ export interface DynamicModelInput {
   apiKey?: string;
   baseUrl?: string;
   awsRegion?: string;
+  fetch?: typeof fetch;
   awsCredentials?: {
     accessKeyId: string;
     secretAccessKey: string;
@@ -41,6 +42,7 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
     case 'bedrock': {
       const settings: AmazonBedrockProviderSettings = {
         region: input.awsRegion,
+        ...(input.fetch ? { fetch: input.fetch } : {}),
         ...(input.apiKey
           ? { apiKey: input.apiKey }
           : input.awsCredentials
@@ -61,22 +63,26 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
         name: 'custom-gateway',
         baseURL: input.baseUrl,
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     }
     case 'openai':
       return createOpenAI({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     case 'anthropic':
       return createAnthropic({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
     case 'google':
       return createGoogleGenerativeAI({
         ...(input.apiKey ? { apiKey: input.apiKey } : {}),
         ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+        ...(input.fetch ? { fetch: input.fetch } : {}),
       })(modelId);
   }
 }
@@ -121,6 +127,47 @@ export type WorkerModelResolver = (
   orgId: string,
   runtimeBindingRef: string | null | undefined,
 ) => Promise<ResolvedWorkerModel>;
+
+/** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
+export interface ModelTokenPrice {
+  inputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+}
+
+/**
+ * Per-model token prices, matched against the catalog modelId (first-party `claude-sonnet-4-5`,
+ * Bedrock `us.anthropic.claude-sonnet-4-5-20250929-v1:0`, ...). Order matters: more specific
+ * versions first. A model with no entry is unpriced: cost telemetry records USD as unknown instead
+ * of silently borrowing another model's rate.
+ */
+const MODEL_TOKEN_PRICES: ReadonlyArray<{ pattern: RegExp; price: ModelTokenPrice }> = [
+  { pattern: /claude-fable-5-2/, price: { inputUsdPerMillion: 8, outputUsdPerMillion: 40 } },
+  { pattern: /claude-fable-5(?:-1)?(?![-.]?\d)/, price: { inputUsdPerMillion: 10, outputUsdPerMillion: 50 } },
+  { pattern: /claude-opus-5-5/, price: { inputUsdPerMillion: 4, outputUsdPerMillion: 20 } },
+  { pattern: /claude-opus-(?:5|4-[5-8])(?![-.]?\d)/, price: { inputUsdPerMillion: 5, outputUsdPerMillion: 25 } },
+  { pattern: /claude-opus-4(?:-[01])?(?![-.]?\d)/, price: { inputUsdPerMillion: 15, outputUsdPerMillion: 75 } },
+  { pattern: /claude-sonnet-(?:5-5|5)(?![-.]?\d)/, price: { inputUsdPerMillion: 2, outputUsdPerMillion: 10 } },
+  { pattern: /claude-sonnet-4(?:-[56])?(?![-.]?\d)/, price: { inputUsdPerMillion: 3, outputUsdPerMillion: 15 } },
+  { pattern: /claude-haiku-5-5/, price: { inputUsdPerMillion: 0.1, outputUsdPerMillion: 0.5 } },
+  { pattern: /claude-haiku-4-5/, price: { inputUsdPerMillion: 1, outputUsdPerMillion: 5 } },
+];
+
+/** Strips a trailing date stamp / Bedrock `-v1:0` suffix so `claude-sonnet-4-5-20250929-v1:0` matches `claude-sonnet-4-5`. */
+function normalizeModelIdForPricing(modelId: string): string {
+  return modelId
+    .toLowerCase()
+    .replace(/-v\d+(?::\d+)?$/, '')
+    .replace(/[-@]\d{8}$/, '');
+}
+
+/** Token price for a catalog modelId, or null when the model is not in the price table. */
+export function resolveModelTokenPrice(modelId: string): ModelTokenPrice | null {
+  const normalized = normalizeModelIdForPricing(modelId);
+  for (const entry of MODEL_TOKEN_PRICES) {
+    if (entry.pattern.test(normalized)) return entry.price;
+  }
+  return null;
+}
 
 /** Legacy v4.2 audit pipeline (dagExecutor) tiers, still read from env; v5.0 workers use the DB catalog. */
 export type ModelTierName = 'fast' | 'strong';

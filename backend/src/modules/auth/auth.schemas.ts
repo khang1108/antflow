@@ -71,11 +71,6 @@ export const oauthProviderParamsSchema = z.object({
   provider: oauthProviderIdSchema,
 });
 
-export const oauthStartQuerySchema = z.object({
-  client: z.enum(['web', 'desktop']).default('web'),
-  desktopCallback: z.string().optional(),
-});
-
 export const oauthCallbackQuerySchema = z.object({
   code: z.string().min(1, 'Authorization code is required'),
   state: z.string().min(1, 'OAuth state is required'),

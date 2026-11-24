@@ -31,6 +31,8 @@ import {
 } from './modules/integrations/github/githubIntegration.service';
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
+import { createEngagementStep } from './modules/security-engine/workforce/engagementStep';
+import { createNullAutonomyPolicyReader } from './modules/security-engine/remediation/changeClassifier';
 import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
@@ -39,6 +41,7 @@ import {
   type IntelService,
 } from './modules/security-engine/intel/intel.service';
 import type { WorkerModelResolver } from './modules/security-engine/llm/modelRegistry';
+import { createCostRecorder, type CostRecorder } from './modules/security-engine/llm/costRecorder';
 import {
   createIncidentPipeline,
   createPublishStep,
@@ -121,6 +124,8 @@ import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResol
 import { createGitHubPublisher, type GitHubPublisher } from './modules/integrations/github/githubPublisher';
 import { createPrStatusPoller } from './jobs/prStatusPoller';
 import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
+import { createBenchRunsRepository } from './modules/security-engine/bench/benchRuns.repository';
+import { createBadPatchBenchService, type BadPatchBenchService } from './modules/security-engine/bench/badPatchBench.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -156,6 +161,8 @@ export interface AppContainer {
     notifications: NotificationOutbox;
     policies: PoliciesService;
     githubPublisher: GitHubPublisher;
+    bench: BadPatchBenchService;
+    costRecorder: CostRecorder;
   };
   guards: ReturnType<typeof createAuthGuard>;
   fixturesRoot: string;
@@ -282,6 +289,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock,
     outboxWriter: options.outboxWriter ?? notifications,
   });
+  const costRecorder = createCostRecorder({ dbClient, incidents: incidentService, clock });
 
   const fixturesRoot =
     options.fixturesRoot ??
@@ -305,7 +313,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
-    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targets: securityTargetsRepo }),
+    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo }),
   });
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
   prStatusPoller.start();
@@ -327,6 +335,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         fixturesRoot,
         worktreesRoot,
         resolveWorkerModel,
+        costRecorder,
       }),
       createReachabilityStep({ fixturesRoot }),
       ...(options.sandbox
@@ -342,10 +351,40 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               worktreesRoot,
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
+              costRecorder,
+            }),
+            // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
+            createEngagementStep({
+              workers: workerService,
+              targets: securityTargetsRepo,
+              capabilityGrantRepository: capabilityGrants,
+              auditRepository: audits,
+              clock,
+              sandbox: options.sandbox,
+              fixturesRoot,
+              worktreesRoot,
+              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              resolveWorkerModel,
+              costRecorder,
+              // P2: no AutonomyPolicy yet, so every patch ends at level 3 (P3 plugs in the real reader).
+              autonomyPolicies: createNullAutonomyPolicyReader(),
             }),
           ]
         : []),
     ]), createPublishStep(githubPublisher)],
+  });
+  // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
+  // from the source tree (resolves to backend/src/... from both src/ and dist/).
+  const benchService = createBadPatchBenchService({
+    queue: jobQueue,
+    repo: createBenchRunsRepository(dbClient),
+    targets: securityTargetsRepo,
+    clock,
+    sandbox: options.sandbox,
+    fixturesRoot,
+    worktreesRoot,
+    benchRoot: join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches'),
+    collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
   });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
@@ -399,6 +438,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       notifications,
       policies,
       githubPublisher,
+      bench: benchService,
+      costRecorder,
     },
     guards,
     fixturesRoot,
