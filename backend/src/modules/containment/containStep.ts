@@ -4,8 +4,8 @@ import type { ContainmentService } from './containment.service';
 import { deriveSignatureRule, SignatureUnavailableError } from './signature';
 
 /**
- * Level-1 autonomy right after the exploit is confirmed: derive a deterministic block rule from
- * Red's round-0 exploit and arm it on the gateway (or ask a human when no playbook allows it).
+ * Level 1 right after the exploit is confirmed: derive a deterministic block rule from Red's
+ * round-0 exploit and propose it. The rule reaches the gateway only after a human approves it.
  * Never fails the incident: remediation proceeds with or without containment.
  */
 export function createContainStep(deps: { containment: ContainmentService }): IncidentPipelineStep {

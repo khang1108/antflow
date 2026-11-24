@@ -133,6 +133,10 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
    - **Assignment:** `backlog -> running -> blocked | done | cancelled`
    - **WorkSession:** `queued -> running -> awaiting_approval -> running | completed | failed | cancelled`
    - **ApprovalRequest (per finding):** `pending -> approved | rejected | expired`, then `approved -> consumed` (single-use per `actionFingerprint`)
+   - **Incident (`incidents.stateMachine.ts`, P3):** `contained_remediating -> rolling_out -> contained_remediating` (staging canary). `rolling_out` never reaches `resolved` directly; only a human-merged PR resolves.
+   - **Finding (P3):** `verified -> rolling_out -> verified` (canary passed, then published) `| reverted` (canary failed, then `engaging | escalated`).
+   - **Rollout (`rollouts.stateMachine.ts`):** `pending -> starting -> canary -> passed | rolled_back | aborted`. All three end states are terminal; a retry is a new rollout with a new `diffSha256`.
+   - **ContainmentAction:** `pending_approval -> active` (human approves) `| lifted` (rejected) `| expired` (approval TTL 24h); `active -> lifted` (org_admin, or incident resolved) `| expired` (≤ 7 days). Diagrams: `docs/diagrams/p3-shield.md`.
 
 ---
 
@@ -149,6 +153,10 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
 | Edit code inside per-finding worktree (`apply_worktree_patch`; forbidden from editing pre-existing target tests) | Allowed for `CONFIRMED_EXPLOITABLE` fixes; audited |
 | Execute untrusted/networked scripts, modify production infra, access secrets/IAM | **Blocked (`hard_deny`)** |
 | Push branch, open GitHub Draft PR, promote patch outside worktree | **Mandatory Human Approval Gate** (per-finding `actionFingerprint` + `approval_ceiling`) |
+| Arm a Shield Gateway containment rule (`block_signature`) | **Mandatory Human Approval** (`gateway_containment` approval, TTL 24h). A signed policy never arms a rule by itself |
+| Lift containment before the incident is resolved | `org_admin` only; a canary rollback never lifts containment |
+| Run a staging canary of a verified fix (synthetic traffic only, `127.0.0.1` replica) | Allowed only if `assertRolloutAllowed` holds: Trust Report `verified` + `autonomyLevel 2` + matching `diffSha256` + active policy with `level2Enabled` |
+| Deploy/promote to production, `deploy:rollout:*` worker capabilities | **Forbidden** (`HARD_DENY_ACTIONS`); production changes only through a human merge |
 | Auto-merge to `main` / delete user workspace | **Forbidden / Out of scope** |
 
 ---
@@ -165,7 +173,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
 ## 8. Feature Roadmap & Current Status Checkpoint
 *Granular breakdown in `docs/plans/2026-11-21-PLAN.md` (`F01`–`F13` Backend, `U01`–`U10` UI, superseded in scope by the phased `docs/plans/2026-11-22-P{1,1.5,2,3}-PLAN.md` series).*
 
-- **Last Updated:** `2026-11-24`
+- **Last Updated:** `2026-11-24` (P3)
 - **Completed:**
   - Spec `docs/momo_shieldops_spec.md` (`v4.2`), plan `docs/plans/2026-11-21-PLAN.md`, `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
   - **`F01`:** `backend/src/core/config/env.ts` (`parseBackendEnv()`, Bedrock-only `fast`/`strong`, sandbox/GitHub env, 10 tests).
@@ -189,8 +197,18 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
   - **UI/UX Revamp & 3D Office Live Sync (2026-11-24):** Unified all workspace pages + Admin Portal under Monochrome Zinc tokens (`index.css`, `Button`, `InlineAlert`, `StatusPill`, `@starting-style` overlay transitions), scaled root `rem` (`16.5px`, ~+27% at 100% browser zoom), converted `IncidentCommandPage` to a single priority notice slot + quiet metadata rail + 3 tabs (`Summary & Remediation`, `Exploit Evidence`, `Agent Trace & Logs`), and upgraded `features/office/` (`incidentActivity.ts`, `useIncidentActivity.ts`, `VirtualOfficePage.tsx`, `idle/movement.ts`) to sync all 8 core roles across intake/triage/reachability/Red↔Blue collaboration/Gatekeeper approval wait + inspector `Recent Activity` timelines + Code Audit SSE persistence + natural weighted idle behavior. Verified via `npm run typecheck`, `npm test` (8 files / 37 tests), `npm run build`, `eslint` (0 errors/warnings on modified dirs), and Playwright MCP screenshots `09`–`14` in `docs/pr-evidence/p2/`.
   - **User-verified (2026-11-24):** ran the real end-to-end flow (advisory → exploit → Red↔Blue engagement → Trust Gate → change class/autonomy) against live Bedrock; incident reached `awaiting_approval` as expected (level-3 path, no autonomy policy yet — Decision 8). This clears the "not verified yet" caveat in `docs/pr-evidence/p2/PR.md`; the PR is otherwise ready to open against `main`.
   - **Not yet done:** PR not yet opened/merged; `AutonomyPolicy`/level-2 branch (P3 Decision 7) not implemented; `antflow.target.json` for `minibank-mobile` has an uncommitted manual edit pending review.
+- **P3 (`feat/p3-shield-gateway`, plan `docs/plans/2026-11-22-P3-PLAN.md`, ADR 004, diagrams `docs/diagrams/p3-shield.md`). Pivot `d8a4917`: the canary runs only on staging as Draft PR evidence, and containment always waits for a human:**
+  - **R1–R2** Contracts + migration `0011_rollouts_containment.sql`; `src/gateway/` Shield Gateway (`:4330`, `GatewayControl`, sticky salted split `trafficSplit.ts`, HMAC probe tokens, per-variant 10s metrics window, PII-masked `traffic_events`).
+  - **R3** `modules/containment/` — `deriveSignatureRule` (deterministic, no LLM), `pending_approval -> active` only after human approval, 7-day expiry, lift rules, `GET /containment/pending`.
+  - **R4** `modules/deployment/localDockerDeployment.ts` — stable/candidate containers on `127.0.0.1`, hardened, no secret env.
+  - **R5–R6** `modules/rollouts/` — `rolloutGuard.ts`, pure `rolloutEvaluator.ts` (hard signals → min requests / step ceiling → 5xx, p95 ratio + absolute delta, business drop → hold), `rolloutController.ts` (1s ticker; rollback sets weight 0 first and leaves containment alone), `rolloutStep.ts` (passed → publish with canary evidence, failed → escalate).
+  - **R7** `ANTFLOW_DEMO` flag, `POST /demo/canary-scenarios/slow-fix/run` (real fix + ~150ms pbkdf2 per request → real p95 regression), `incidentMetrics.ts` (M1/M2/M3/M6), `trafficMonitor.ts`, `npm run traffic` (legit traffic spread over `--users` synthetic principals).
+  - **R8–R10** UI: Autonomy Policies form (level 2, protected paths, canary config), Incident "Containment & Canary" tab (`ContainmentBlock`, `RolloutBlock`, `ExposureClock`), Approvals "Containment Requests", 3D Office mapping (Gatekeeper alarm on rollback), Signal Sources `GatewayMonitorPanel`.
+  - **Invariant tests P-1..P-6** only (state machines, evaluator, lift rules, rollout guard, split/probe, signature). Backend 359/359 passing.
+  - **E2E (2026-11-24, Playwright on an isolated backend :4410 / gateway :4430, real Docker):** sign policy → monitor shows 40 rps, attacks 30/30 passing → scenario → containment pending → human approve → M2 100% → 0%, M3 0/3883 → Trust Gate verified → canary 10% → rollback "p95 449ms vs stable 6ms" in 1 ms after 24 candidate requests, incident escalated, attacks still 0% after rollback. A first run exposed the generator's 3-principal split (fixed in `afb8799`; the evaluator correctly rolled back for insufficient traffic). Evidence: `docs/pr-evidence/p3/`.
+  - **Not yet verified:** happy path (canary `passed` → Draft PR with canary evidence → human merge → `resolved` + containment lifted) against real GitHub; the user tests this with real credentials.
 - **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT live in `backend/.env` and confirmed working as of this checkpoint.
-- **Next Immediate Action:** Review/commit the pending `minibank-mobile` manifest edit, open the `feat/p2-trust-gate` → `main` PR using the evidence in `docs/pr-evidence/p2/`, then start `docs/plans/2026-11-22-P3-PLAN.md` (Shield Gateway temporary block, canary rollout + auto-rollback for level-2 patches, Autonomy Policy, M1/M2/M3/M6 on the UI).
+- **Next Immediate Action:** Open the `feat/p3-shield-gateway` → `main` PR, then run the P3 happy path manually with real GitHub credentials (plan Section 6, adjusted for the pivot: no provisional fix or confirm window).
 
 ---
 

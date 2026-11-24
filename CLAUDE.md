@@ -23,6 +23,7 @@ npm run typecheck    # tsc --noEmit
 npm test             # vitest run
 npm run build        # tsc -p tsconfig.json
 npm start            # node dist/server.js
+npm run traffic -- --org <orgId> [--gateway http://127.0.0.1:4330] [--rps 20] [--users 500]   # demo traffic through the Shield Gateway (not a test)
 ```
 Run a single backend test file: `npx vitest run src/modules/auth/auth.test.ts`
 
@@ -64,6 +65,8 @@ Four backend-enforced state machines gate this flow (full transition tables in `
 - `core/` — cross-cutting concerns: `config/env.ts` (env parsing), `errors/` (typed `AppError`s + Fastify error handler), `http/authGuard.ts` (Bearer-token guard), `security/` (`ScryptPasswordHasher`, `CryptoTokenGenerator`, `SystemClock` — injected as ports, never called statically).
 - `db/schema.ts` — Drizzle SQLite schema for all domain tables (organizations, human principals, auth sessions, OAuth identities, digital workers, JD versions, capability grants, assignments, work sessions, runtime events, approval requests, work artifacts, evaluations, audit events, canvas graphs). `db/migrations/` are hand-written numbered SQL files, applied in order.
 - `modules/<name>/` — one directory per domain module (currently `auth/`, `workers/`), each owning its own `*.schemas.ts` (Zod), `*.service.ts` (business logic), `*.repository.ts` (if not shared), and colocated `*.test.ts`. `workers/workers.capabilities.ts` enumerates every grantable capability string (e.g. `sandbox:exec:run`, `governance:patch:apply`); `workers/workers.stateMachine.ts` holds the lifecycle transition table.
+- `gateway/` — Shield Gateway (P3): a separate Fastify instance on `:4330` inside the backend process, route `/t/:orgId/:targetId/*`. Only reachable through `GatewayControl` (routes, armed containment rules, candidate weight, per-variant metrics). `trafficSplit.ts` holds the sticky salted principal split and HMAC probe tokens.
+- P3 modules: `containment/` (deterministic `block_signature` rules; **always** `pending_approval` until a human approves, ≤ 7-day expiry, lift = org_admin or resolved incident), `rollouts/` (pre-merge **staging** canary: `rolloutGuard.ts`, pure `rolloutEvaluator.ts`, `rolloutController.ts`; rollback never lifts containment), `deployment/` (`local_docker` stable/candidate replica on `127.0.0.1`), `monitoring/trafficMonitor.ts`, `incidents/incidentMetrics.ts` (M1/M2/M3/M6). `ANTFLOW_DEMO=1` enables `POST /security/demo/canary-scenarios/slow-fix/run`. No code path deploys to production or merges; see ADR 004 in `docs/architecture.md` and `docs/diagrams/p3-shield.md`.
 - `repositories/` — SQLite/Drizzle repositories scoped by `orgId`. **`capabilityGrantRepository.ts` has a critical split**: `listActiveByWorker()` filters out `effect: 'deny'` rows and must only be used for display/listing; `listEffectiveByWorker(orgId, workerId, nowIso)` is the one runtime authorization code must call, since it preserves deny precedence (`hard_deny > explicit deny > require_approval > approval_ceiling > allow > default deny`). Using the wrong one is a security bug, not a style issue.
 
 ### Frontend layout (`frontend/src/`)
@@ -73,7 +76,7 @@ Aliases: `@/*` → `src/*`, `@domain/*` → `src/domain/*`, `@contracts/*` → `
 - `features/<name>/` — feature-sliced views, one per core workflow: `overview`, `incidents`, `watchdog` (Signal Sources, incl. `NewSecurityAuditModal`), `policies`, `approvals`, `workforce` + `worker-profile` (rendered as the `response-team` route: governance of the fixed team), `office` (3D virtual office, Three.js, 8 agents at fixed desks), `settings`, `admin`, `auth`. Users never create or delete workers in the UI.
 - `domain/` — framework-free TypeScript entities and state machines mirroring the backend domain model; `contracts/` — Zod schemas for REST payloads shared across the app.
 - `store/` — Zustand global state (`useWorkforceStore.ts`, `useIncidentsStore.ts`) plus a deterministic demo seed.
-- `shared/api/` — `httpClient` and one typed client per backend area (`securityApi`, `incidentsApi`, `workersApi`, …); `shared/auth/authClient.ts` owns sign-in/OAuth and the Bearer token; `shared/ui/`, `shared/lib/`, `shared/shortcuts/`, `shared/config/` hold cross-feature primitives.
+- `shared/api/` — `httpClient` and one typed client per backend area (`securityApi`, `incidentsApi`, `workersApi`, `shieldApi` for containment/rollouts/metrics/monitoring, …); `shared/auth/authClient.ts` owns sign-in/OAuth and the Bearer token; `shared/ui/`, `shared/lib/`, `shared/shortcuts/`, `shared/config/` hold cross-feature primitives.
 
 ### Security model (enforced in backend code, not in prompts or React)
 - All authorization (`orgId` scoping, actor principal, `accountableHumanId`) is checked in backend services/repositories.

@@ -18,3 +18,5 @@ python3 src/architecture.py > architecture.svg   # hand-placed layout
 ```
 
 Preview any SVG with `rsvg-convert -w 1280 X.svg -o /tmp/X.png`.
+
+P3 (Shield Gateway, human-approved containment, staging canary) diagrams are Mermaid sources in `p3-shield.md`; GitHub renders them inline, so there is no SVG export step.
