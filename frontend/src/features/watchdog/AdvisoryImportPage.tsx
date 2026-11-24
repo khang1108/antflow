@@ -9,6 +9,7 @@ import { securityApi, useSecuritySessionEvents } from '@/shared/api/securityApi'
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { GatewayMonitorPanel } from './GatewayMonitorPanel';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -155,6 +156,8 @@ export function AdvisoryImportPage() {
         open={auditModalOpen}
         onClose={() => setAuditModalOpen(false)}
       />
+
+      <GatewayMonitorPanel onOpenIncident={openIncident} />
 
       {security.activeSessionId && (
         <InlineAlert

@@ -15,7 +15,8 @@ export interface TrafficSummary {
   attacker: { requests: number; succeeded: number };
   legit: { requests: number; blocked: number };
   activeRuleIds: string[];
-  route: ReturnType<GatewayControl['status']>;
+  /** Whether the gateway routes this target, and the staging canary split; upstream URLs stay server-side. */
+  route: { serving: boolean; canaryActive: boolean; candidateWeightPct: number };
 }
 
 /**
@@ -49,7 +50,10 @@ export function createTrafficMonitor(deps: { dbClient: DatabaseClient; gateway: 
         attacker: { requests: Number(row?.attacker ?? 0), succeeded: Number(row?.attackerOk ?? 0) },
         legit: { requests: Number(row?.legit ?? 0), blocked: Number(row?.legitBlocked ?? 0) },
         activeRuleIds: deps.gateway.activeRuleIds(orgId, targetId),
-        route: deps.gateway.status(orgId, targetId),
+        route: (() => {
+          const status = deps.gateway.status(orgId, targetId);
+          return { serving: status !== null, canaryActive: status?.candidate != null, candidateWeightPct: status?.weightPct ?? 0 };
+        })(),
       };
     },
 

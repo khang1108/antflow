@@ -1,0 +1,125 @@
+import { useEffect, useState } from 'react';
+import { Activity, FlaskConical } from 'lucide-react';
+import type { TrafficEvent } from '@contracts/index';
+import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
+import { shieldApi, type TrafficSummary } from '@/shared/api/shieldApi';
+import { Button } from '@/shared/ui/Button';
+
+const POLL_MS = 3000;
+const INPUT_CLASS = 'h-8 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600';
+
+interface GatewayMonitorPanelProps {
+  onOpenIncident: (incidentId: string) => void;
+}
+
+/**
+ * Shield Gateway monitoring: RPS, block rate and the 20 most recent blocked requests (paths are
+ * PII-masked at write time; bodies and headers are never stored). Polls every 3s.
+ */
+export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps) {
+  const [targets, setTargets] = useState<SecurityTargetSummary[]>([]);
+  const [targetId, setTargetId] = useState('');
+  const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
+  const [detections, setDetections] = useState<TrafficEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [scenarioBusy, setScenarioBusy] = useState(false);
+  const [scenarioNote, setScenarioNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void policiesApi.listTargets().then((list) => {
+      if (cancelled) return;
+      setTargets(list);
+      setTargetId((prev) => prev || list[0]?.targetId || '');
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!targetId) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const [summary, recent] = await Promise.all([shieldApi.getTraffic(targetId), shieldApi.getDetections(targetId, 20)]);
+        if (cancelled) return;
+        setTraffic(summary);
+        setDetections(recent);
+        setError(null);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Monitoring unavailable');
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), POLL_MS);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [targetId]);
+
+  const runScenario = async () => {
+    setScenarioBusy(true);
+    setScenarioNote(null);
+    try {
+      const started = await shieldApi.runCanaryScenario('slow-fix', targetId);
+      onOpenIncident(started.incidentId);
+    } catch (err) {
+      setScenarioNote(err instanceof Error ? err.message : 'Scenario failed to start');
+    } finally {
+      setScenarioBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4" data-testid="gateway-monitor">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+          <Activity className="h-3.5 w-3.5 text-emerald-400" /> Shield Gateway monitoring
+        </h2>
+        <div className="flex items-center gap-2">
+          <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className={INPUT_CLASS} aria-label="Monitored target">
+            {targets.map((t) => <option key={t.id} value={t.targetId}>{t.targetId}</option>)}
+          </select>
+          <Button variant="secondary" disabled={!targetId || scenarioBusy} onClick={() => void runScenario()} title="Demo only (ANTFLOW_DEMO=1)">
+            <FlaskConical className="h-3.5 w-3.5" /> Run slow-fix canary (demo)
+          </Button>
+        </div>
+      </div>
+
+      {error && <p className="text-[0.75rem] text-rose-400">{error}</p>}
+      {scenarioNote && <p className="text-[0.75rem] text-amber-300">{scenarioNote}</p>}
+
+      {traffic && (
+        <dl className="grid grid-cols-2 gap-3 text-xs md:grid-cols-5">
+          <div><dt className="text-zinc-500">Requests / s (60s)</dt><dd className="font-mono text-base text-zinc-100 tabular-nums" data-testid="monitor-rps">{traffic.rps}</dd></div>
+          <div><dt className="text-zinc-500">Blocked</dt><dd className="font-mono text-base text-zinc-100 tabular-nums">{traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}</dd></div>
+          <div><dt className="text-zinc-500">Attacker requests passed</dt><dd className="font-mono text-base text-rose-300 tabular-nums">{traffic.attacker.succeeded}/{traffic.attacker.requests}</dd></div>
+          <div><dt className="text-zinc-500">Legit blocked</dt><dd className="font-mono text-base text-zinc-100 tabular-nums">{traffic.legit.blocked}/{traffic.legit.requests}</dd></div>
+          <div>
+            <dt className="text-zinc-500">Route</dt>
+            <dd className="font-mono text-zinc-200">
+              {!traffic.route.serving ? 'not serving' : traffic.route.canaryActive ? `canary ${traffic.route.candidateWeightPct}%` : 'stable only'}
+              {traffic.activeRuleIds.length > 0 && ` · ${traffic.activeRuleIds.length} block rule(s)`}
+            </dd>
+          </div>
+        </dl>
+      )}
+
+      <div>
+        <div className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">Recent detections ({detections.length})</div>
+        {detections.length === 0 ? (
+          <p className="text-[0.75rem] text-zinc-500">No blocked requests yet.</p>
+        ) : (
+          <div className="max-h-56 overflow-auto font-mono text-[0.75rem] text-zinc-400">
+            {detections.map((d) => (
+              <div key={d.id} className="flex gap-3 border-t border-zinc-800/50 py-1">
+                <span className="text-zinc-600">{new Date(d.occurredAt).toLocaleTimeString()}</span>
+                <span className="text-zinc-200">{d.method} {d.path}</span>
+                <span>{d.status}</span>
+                <span className="text-amber-300">{d.blockedByRuleId}</span>
+                {d.demoActor && <span className="text-zinc-500">{d.demoActor}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
