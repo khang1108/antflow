@@ -18,6 +18,8 @@ export interface AppDependencies {
 
 export interface BuildAppOptions extends ContainerOptions {
   logger?: boolean;
+  /** When set, pino writes its records here (e.g. the coloured dev stream) instead of stdout JSON. */
+  loggerStream?: NodeJS.WritableStream;
 }
 
 export function buildApp(options: BuildAppOptions = {}): {
@@ -28,7 +30,9 @@ export function buildApp(options: BuildAppOptions = {}): {
   const container = createContainer(options);
 
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger: options.loggerStream
+      ? { level: 'info', stream: options.loggerStream }
+      : (options.logger ?? false),
   });
 
   app.addHook('onRequest', async (request, reply) => {

@@ -101,7 +101,7 @@ npm run preview    # Serve the built bundle locally
 
 ## License
 
-Copyright (c) 2026 Nguyen Phuc Khang.
+Copyright (c) 2026 [Phuc-Khang Nguyen](https://github.com/khang1108) & [Nguyen-Huy Le-Huu](https://github.com/huylhn1810).
 
 AntFlow uses a **dual-licensing** model:
 

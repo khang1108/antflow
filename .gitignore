@@ -41,3 +41,5 @@ Thumbs.db
 
 # Per-finding git worktrees created by the exploit step
 .antflow-worktrees/
+.playwright-mcp
+.superpowers

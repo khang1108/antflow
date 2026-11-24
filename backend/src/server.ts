@@ -1,4 +1,5 @@
 import { buildApp } from './app';
+import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createSandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 
@@ -11,6 +12,7 @@ const { app } = buildApp({
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
   logger: true,
+  loggerStream: createPrettyLogStream(),
 });
 
 try {
