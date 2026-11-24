@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  type CanaryConfig,
   notificationSchema,
   remediationPolicySchema,
   type Notification,
@@ -93,6 +94,10 @@ export interface SignRemediationPolicyInput {
   branchPrefix?: 'antflow/fix-';
   requiredChecks?: Array<'phase1_oracle' | 'engagement_held' | 'held_out_variants'>;
   expiresAt: string;
+  /** Lets a Trust-Gate-verified stateless fix run a staging canary before its Draft PR. */
+  level2Enabled?: boolean;
+  protectedPaths?: string[];
+  canary?: CanaryConfig;
 }
 
 export const policiesApi = {
@@ -102,13 +107,13 @@ export const policiesApi = {
     if (params?.status) search.set('status', params.status);
     const qs = search.toString();
     const raw = await httpClient.get<unknown>(
-      `/security/policies/remediation${qs ? `?${qs}` : ''}`,
+      `/security/policies/autonomy${qs ? `?${qs}` : ''}`,
     );
     return listPoliciesResponseSchema.parse(raw).policies;
   },
 
   async sign(input: SignRemediationPolicyInput): Promise<RemediationPolicy> {
-    const raw = await httpClient.post<unknown>('/security/policies/remediation', {
+    const raw = await httpClient.post<unknown>('/security/policies/autonomy', {
       ...input,
       branchPrefix: 'antflow/fix-',
     });
@@ -117,7 +122,7 @@ export const policiesApi = {
 
   async revoke(id: string, reason?: string): Promise<RemediationPolicy> {
     const raw = await httpClient.post<unknown>(
-      `/security/policies/remediation/${encodeURIComponent(id)}/revoke`,
+      `/security/policies/autonomy/${encodeURIComponent(id)}/revoke`,
       reason ? { reason } : {},
     );
     return policyResponseSchema.parse(raw).policy;

@@ -67,6 +67,13 @@ export function createContainmentRepository(client: DatabaseClient) {
         .orderBy(desc(containmentActions.createdAt));
       return rows.map(mapAction);
     },
+    /** Org-wide containment proposals still waiting for a human (Approvals page). */
+    async listPendingByOrg(orgId: string) {
+      const rows = await client.db.select().from(containmentActions)
+        .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.status, 'pending_approval')))
+        .orderBy(desc(containmentActions.createdAt));
+      return rows.map(mapAction);
+    },
     async listActiveByTarget(orgId: string, targetId: string) {
       const rows = await client.db.select().from(containmentActions)
         .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.targetId, targetId), eq(containmentActions.status, 'active')))

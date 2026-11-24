@@ -124,6 +124,9 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const view = await options.containment.getForIncident(toCtx(request), id);
     return z.object({ actions: z.array(containmentActionSchema), detectionRules: z.array(detectionRuleSchema) }).parse(view);
   });
+  app.get('/containment/pending', async (request) => {
+    return z.object({ actions: z.array(containmentActionSchema) }).parse({ actions: await options.containment.listPending(toCtx(request)) });
+  });
   app.post('/containment/:id/lift', { preHandler: options.requireRoles('org_admin') }, async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
     const body = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);

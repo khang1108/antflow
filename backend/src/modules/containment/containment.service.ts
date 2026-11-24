@@ -255,6 +255,10 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
       return expired;
     },
 
+    async listPending(ctx: RequestContext) {
+      return repo.listPendingByOrg(ctx.orgId);
+    },
+
     async getForIncident(ctx: RequestContext, incidentId: string): Promise<ContainmentView> {
       await incidents.get(ctx, incidentId);
       return { actions: await repo.listByIncident(ctx.orgId, incidentId), detectionRules: await repo.listDetectionRules(ctx.orgId, incidentId) };

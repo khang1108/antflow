@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import {
+  containmentActionSchema,
+  detectionRuleSchema,
+  incidentMetricsSchema,
+  rolloutSchema,
+  trafficEventSchema,
+  type ContainmentAction,
+  type DetectionRule,
+  type IncidentMetrics,
+  type Rollout,
+  type TrafficEvent,
+} from '@contracts/index';
+import { httpClient } from '@/shared/auth/authClient';
+
+const containmentViewSchema = z.object({ actions: z.array(containmentActionSchema), detectionRules: z.array(detectionRuleSchema) });
+const actionResponseSchema = z.object({ action: containmentActionSchema });
+const rolloutsResponseSchema = z.object({ rollouts: z.array(rolloutSchema) });
+const rolloutResponseSchema = z.object({ rollout: rolloutSchema });
+const metricsResponseSchema = z.object({ metrics: incidentMetricsSchema });
+
+export const trafficSummarySchema = z.object({
+  targetId: z.string(),
+  windowSeconds: z.number(),
+  requests: z.number(),
+  rps: z.number(),
+  blocked: z.number(),
+  blockedPct: z.number().nullable(),
+  attacker: z.object({ requests: z.number(), succeeded: z.number() }),
+  legit: z.object({ requests: z.number(), blocked: z.number() }),
+  activeRuleIds: z.array(z.string()),
+  route: z.object({ serving: z.boolean(), canaryActive: z.boolean(), candidateWeightPct: z.number() }),
+});
+export type TrafficSummary = z.infer<typeof trafficSummarySchema>;
+
+const enc = encodeURIComponent;
+
+/** Shield Gateway surface: containment (level 1), staging canary rollouts, demo metrics, monitoring. */
+export const shieldApi = {
+  async getContainment(incidentId: string): Promise<{ actions: ContainmentAction[]; detectionRules: DetectionRule[] }> {
+    return containmentViewSchema.parse(await httpClient.get<unknown>(`/security/incidents/${enc(incidentId)}/containment`));
+  },
+  async listPendingContainment(): Promise<ContainmentAction[]> {
+    return z.object({ actions: z.array(containmentActionSchema) }).parse(await httpClient.get<unknown>('/security/containment/pending')).actions;
+  },
+  async decideContainment(actionId: string, decision: 'approved' | 'rejected', note?: string): Promise<ContainmentAction> {
+    const raw = await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/decision`, note ? { decision, note } : { decision });
+    return actionResponseSchema.parse(raw).action;
+  },
+  async liftContainment(actionId: string, reason: string): Promise<ContainmentAction> {
+    return actionResponseSchema.parse(await httpClient.post<unknown>(`/security/containment/${enc(actionId)}/lift`, { reason })).action;
+  },
+  async listRollouts(incidentId: string): Promise<Rollout[]> {
+    return rolloutsResponseSchema.parse(await httpClient.get<unknown>(`/security/incidents/${enc(incidentId)}/rollouts`)).rollouts;
+  },
+  async abortRollout(rolloutId: string, reason: string): Promise<Rollout> {
+    return rolloutResponseSchema.parse(await httpClient.post<unknown>(`/security/rollouts/${enc(rolloutId)}/abort`, { reason })).rollout;
+  },
+  async rollbackRollout(rolloutId: string, reason: string): Promise<Rollout> {
+    return rolloutResponseSchema.parse(await httpClient.post<unknown>(`/security/rollouts/${enc(rolloutId)}/rollback`, { reason })).rollout;
+  },
+  async getMetrics(incidentId: string): Promise<IncidentMetrics> {
+    return metricsResponseSchema.parse(await httpClient.get<unknown>(`/security/incidents/${enc(incidentId)}/metrics`)).metrics;
+  },
+  async getTraffic(targetId: string, windowSeconds = 60): Promise<TrafficSummary> {
+    const raw = await httpClient.get<unknown>(`/security/monitoring/traffic?targetId=${enc(targetId)}&windowSeconds=${windowSeconds}`);
+    return z.object({ traffic: trafficSummarySchema }).parse(raw).traffic;
+  },
+  async getDetections(targetId?: string, limit = 20): Promise<TrafficEvent[]> {
+    const qs = new URLSearchParams({ limit: String(limit), ...(targetId ? { targetId } : {}) });
+    return z.object({ detections: z.array(trafficEventSchema) }).parse(await httpClient.get<unknown>(`/security/monitoring/detections?${qs}`)).detections;
+  },
+  async runCanaryScenario(name: string, targetId: string): Promise<{ incidentId: string; findingId: string }> {
+    const raw = await httpClient.post<unknown>(`/security/demo/canary-scenarios/${enc(name)}/run`, { targetId });
+    return z.object({ incidentId: z.string(), findingId: z.string() }).parse(raw);
+  },
+};
