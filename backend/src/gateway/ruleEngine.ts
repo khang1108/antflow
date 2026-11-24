@@ -68,13 +68,39 @@ function bodyViews(body: Buffer): string[] {
   return views;
 }
 
-function headerView(headers: GatewayRequestView['headers']): string {
+/** JSON re-serialisation of a value that parses as an object/array; null otherwise. */
+function canonicalJson(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  try {
+    return JSON.stringify(JSON.parse(trimmed));
+  } catch {
+    return null;
+  }
+}
+
+function headerViews(headers: GatewayRequestView['headers']): string[] {
   const lines: string[] = [];
+  const canonical: string[] = [];
   for (const [name, value] of Object.entries(headers)) {
     if (value === undefined) continue;
-    for (const v of Array.isArray(value) ? value : [value]) lines.push(`${name.toLowerCase()}: ${v}`);
+    for (const v of Array.isArray(value) ? value : [value]) {
+      lines.push(`${name.toLowerCase()}: ${v}`);
+      const json = canonicalJson(v);
+      if (json) canonical.push(`${name.toLowerCase()}: ${json}`);
+    }
   }
-  return lines.join('\n').slice(0, MAX_VIEW_CHARS);
+  return [lines.join('\n').slice(0, MAX_VIEW_CHARS), canonical.join('\n').slice(0, MAX_VIEW_CHARS)];
+}
+
+function queryViews(query: string): string[] {
+  const raw = query.slice(0, MAX_VIEW_CHARS);
+  const views = [raw, safeDecode(raw)];
+  for (const value of new URLSearchParams(raw).values()) {
+    const json = canonicalJson(value);
+    if (json) views.push(json);
+  }
+  return views;
 }
 
 /** First rule whose method + exact path match and ANY matcher hits; null when the request passes. */
@@ -88,8 +114,8 @@ export function matchRules(compiled: readonly CompiledRule[], req: GatewayReques
     if (c.rule.method !== null && c.rule.method !== method) continue;
     views ??= {
       body: bodyViews(req.body),
-      query: [req.query.slice(0, MAX_VIEW_CHARS), safeDecode(req.query.slice(0, MAX_VIEW_CHARS))],
-      header: [headerView(req.headers)],
+      query: queryViews(req.query),
+      header: headerViews(req.headers),
       path: [path],
     };
     for (const m of c.matchers) {

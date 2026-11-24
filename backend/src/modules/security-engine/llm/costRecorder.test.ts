@@ -184,6 +184,7 @@ describe('costRecorder', () => {
         prefix: '/api/v1/security',
         policies: container!.services.policies,
         githubPublisher: container!.services.githubPublisher,
+        containment: container!.services.containment,
         bench: container!.services.bench,
         costRecorder: recorder,
         requireRoles: container!.guards.requireRoles,

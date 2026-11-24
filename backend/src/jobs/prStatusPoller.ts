@@ -10,6 +10,8 @@ const RESOLVABLE_FINDING_STATUSES: ReadonlySet<string> = new Set(['merged', 'rej
 export function createPrStatusPoller(deps: {
   dbClient: DatabaseClient; incidents: IncidentService; targets: SecurityTargetsRepository;
   audits: AuditRepository; portForOrg: (orgId: string) => GitHubPublisherPort; intervalMs?: number;
+  /** Runs after the incident is resolved (outside the transaction), e.g. lifting containment. */
+  onResolved?: (ctx: { orgId: string; actorId: string; correlationId: string }, incidentId: string) => Promise<void>;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
@@ -26,9 +28,9 @@ export function createPrStatusPoller(deps: {
           for (const finding of detail.findings) {
             if (finding.status === 'published' && finding.prNumber !== null && await deps.portForOrg(org.id).getPullRequestState(target.githubRepo, finding.prNumber) === 'merged') mergedIds.push(finding.id);
           }
-          await deps.dbClient.withTransaction(async () => {
+          const resolved = await deps.dbClient.withTransaction(async () => {
             const current = await deps.incidents.get(ctx, incident.id);
-            if (current.incident.status !== 'pr_opened') return;
+            if (current.incident.status !== 'pr_opened') return false;
             for (const id of mergedIds) {
               const finding = current.findings.find(f => f.id === id);
               if (finding?.status !== 'published') continue;
@@ -41,8 +43,11 @@ export function createPrStatusPoller(deps: {
             // escalated finding is a human's to handle and must not keep the incident open.
             if (updated.findings.some(f => f.status === 'merged') && updated.findings.every(f => RESOLVABLE_FINDING_STATUSES.has(f.status))) {
               await deps.incidents.transition(ctx, incident.id, 'resolved', { reason: 'All published pull requests have been merged by humans on GitHub' });
+              return true;
             }
+            return false;
           });
+          if (resolved) await deps.onResolved?.(ctx, incident.id);
         } catch { /* A failed lookup leaves the incident unchanged; retry on the next poll. */ }
       }
     }

@@ -66,6 +66,7 @@ export interface GatewayControl {
   countSince(orgId: string, targetId: string, variant: DeploymentVariant, sinceMs: number): number;
   issueProbeToken(rolloutId: string): string;
   status(orgId: string, targetId: string): GatewayRouteStatus | null;
+  activeRuleIds(orgId: string, targetId: string): string[];
   removeTarget(orgId: string, targetId: string): void;
   /** Gateway server hooks. */
   decide(orgId: string, targetId: string, req: GatewayRequestView, clientIp: string): RouteDecision;
@@ -117,6 +118,8 @@ function assertHttpUrl(url: URL) {
 
 export function createGatewayControl(options: GatewayControlOptions): GatewayControl {
   const routes = new Map<string, RouteState>();
+  /** Rules live apart from upstreams so containment can be armed before the target is deployed. */
+  const rulesByRoute = new Map<string, CompiledRule[]>();
   const probes = createProbeTokenSigner();
   const retentionMs = options.retentionMs ?? DEFAULT_RETENTION_MS;
   let queue: (typeof trafficEvents.$inferInsert)[] = [];
@@ -169,7 +172,7 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
         // A new candidate starts at 0% with a fresh salt; candidate removal forces 0%.
         salt: sameRollout ? existing.salt : randomBytes(16).toString('hex'),
         weightPct: sameRollout && nextRollout ? existing.weightPct : 0,
-        rules: existing?.rules ?? [],
+        rules: rulesByRoute.get(key) ?? [],
         business: new Set(
           (upstreams.businessRoutes ?? []).map((entry) => {
             const [method, ...rest] = entry.trim().split(/\s+/);
@@ -190,7 +193,11 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
       route.weightPct = weightPct;
     },
     setRules(orgId, targetId, rules) {
-      requireRoute(orgId, targetId).rules = compileRules(rules);
+      const key = routeKey(orgId, targetId);
+      const compiled = compileRules(rules);
+      rulesByRoute.set(key, compiled);
+      const route = routes.get(key);
+      if (route) route.rules = compiled;
     },
     getWindow(orgId, targetId, variant, seconds) {
       return requireRoute(orgId, targetId).metrics.get(variant, seconds, options.clock.now().getTime());
@@ -214,9 +221,13 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
         ruleIds: route.rules.map((r) => r.rule.id),
       };
     },
+    activeRuleIds(orgId, targetId) {
+      return (rulesByRoute.get(routeKey(orgId, targetId)) ?? []).map((r) => r.rule.id);
+    },
     removeTarget(orgId, targetId) {
       const route = routes.get(routeKey(orgId, targetId));
       if (route?.candidate) probes.revoke(route.candidate.rolloutId);
+      // Rules stay armed: removing an upstream must never lift containment.
       routes.delete(routeKey(orgId, targetId));
     },
     decide(orgId, targetId, req, clientIp) {

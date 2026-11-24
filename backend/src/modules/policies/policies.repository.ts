@@ -45,6 +45,13 @@ export function createPoliciesRepository(client: DatabaseClient) {
         .orderBy(desc(table.signedAt), desc(table.id)).get();
       return row ? map(row) : null;
     },
+    /** Newest active, unexpired policy for a target regardless of repo (containment playbook lookup). */
+    async findActiveForTarget(orgId: string, targetId: string, nowIso: string) {
+      const row = await client.db.select().from(table).where(and(eq(table.orgId, orgId), eq(table.targetId, targetId),
+        eq(table.status, 'active'), gt(table.expiresAt, nowIso)))
+        .orderBy(desc(table.signedAt), desc(table.id)).get();
+      return row ? map(row) : null;
+    },
     /** Marks active policies past their expiry as `expired`; returns the ids that changed. */
     async expireStale(orgId: string, nowIso: string) {
       const stale = and(eq(table.orgId, orgId), eq(table.status, 'active'), lte(table.expiresAt, nowIso));

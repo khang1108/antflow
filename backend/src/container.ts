@@ -127,6 +127,10 @@ import { createFindingWorktreeResolver } from './modules/integrations/github/fin
 import { createBenchRunsRepository } from './modules/security-engine/bench/benchRuns.repository';
 import { createBadPatchBenchService, type BadPatchBenchService } from './modules/security-engine/bench/badPatchBench.service';
 import { createGatewayControl, type GatewayControl } from './gateway/gatewayControl';
+import { createContainmentRepository } from './modules/containment/containment.repository';
+import { createContainmentService, type ContainmentService } from './modules/containment/containment.service';
+import { createContainStep } from './modules/containment/containStep';
+import { createContainmentJob } from './jobs/containmentJob';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -164,13 +168,14 @@ export interface AppContainer {
     githubPublisher: GitHubPublisher;
     bench: BadPatchBenchService;
     costRecorder: CostRecorder;
+    containment: ContainmentService;
   };
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
   gateway: GatewayControl;
   fixturesRoot: string;
   worktreesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob> };
   close: () => Promise<void>;
 }
 
@@ -318,7 +323,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
     worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo }),
   });
-  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
+  // Shield Gateway + level-1 containment (P3). Hits flow gateway -> containment via late binding.
+  let onRuleHit: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void = () => undefined;
+  const gateway = createGatewayControl({ dbClient, clock, tokenGenerator, onRuleHit: (hit) => onRuleHit(hit) });
+  gateway.start();
+  const containment = createContainmentService({
+    dbClient, repo: createContainmentRepository(dbClient), policies: policyRepo, incidents: incidentService,
+    organizations, audits, clock, gateway, outbox: options.outboxWriter ?? notifications,
+  });
+  onRuleHit = (hit) => containment.recordHit(hit);
+  void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
+  const containmentJob = createContainmentJob(containment, clock);
+  containmentJob.start();
+  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
+    // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
+    onResolved: (ctx, incidentId) => containment.liftForResolvedIncident(ctx, incidentId),
+  });
   prStatusPoller.start();
 
   const resolveWorkerModel: WorkerModelResolver =
@@ -356,6 +376,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               resolveWorkerModel,
               costRecorder,
             }),
+            // P3 level 1: arm gateway containment right after the exploit is confirmed.
+            createContainStep({ containment }),
             // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
             createEngagementStep({
               workers: workerService,
@@ -406,9 +428,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();
   const guards = createAuthGuard(authService);
-  const gateway = createGatewayControl({ dbClient, clock, tokenGenerator });
-  gateway.start();
-
   return {
     dbClient,
     security: {
@@ -445,14 +464,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       githubPublisher,
       bench: benchService,
       costRecorder,
+      containment,
     },
     guards,
     gateway,
     fixturesRoot,
     worktreesRoot,
-    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), gateway.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop()]);
+      await gateway.stop();
       dbClient.close();
     },
   };

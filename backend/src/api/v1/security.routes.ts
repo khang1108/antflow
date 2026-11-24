@@ -28,10 +28,13 @@ import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPolic
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 import { describeSkillPacks } from '../../modules/security-engine/skills';
+import type { ContainmentService } from '../../modules/containment/containment.service';
+import { containmentActionSchema, detectionRuleSchema } from '../../modules/security-engine/contracts/incident';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  containment: ContainmentService;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
@@ -89,18 +92,38 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
   }
 
-  app.get('/policies/remediation', async (request) => {
-    const filters = listPoliciesQuerySchema.parse(request.query);
-    return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
-  });
-  app.post('/policies/remediation', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
-    const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
-    return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
-  });
-  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+  // P3: the Autonomy Policy extends the remediation policy; /policies/remediation stays as an alias.
+  for (const base of ['/policies/autonomy', '/policies/remediation']) {
+    app.get(base, async (request) => {
+      const filters = listPoliciesQuerySchema.parse(request.query);
+      return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
+    });
+    app.post(base, { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+      const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
+      return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
+    });
+    app.post(`${base}/:id/revoke`, { preHandler: options.requireRoles('org_admin') }, async (request) => {
+      const { id } = incidentIdParamsSchema.parse(request.params);
+      const body = revokeRemediationPolicySchema.parse(request.body ?? {});
+      return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+    });
+  }
+
+  // Level-1 containment (P3 R3). Lifting is org_admin only at the route; the service re-checks.
+  app.get('/incidents/:id/containment', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    const body = revokeRemediationPolicySchema.parse(request.body ?? {});
-    return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+    const view = await options.containment.getForIncident(toCtx(request), id);
+    return z.object({ actions: z.array(containmentActionSchema), detectionRules: z.array(detectionRuleSchema) }).parse(view);
+  });
+  app.post('/containment/:id/lift', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.lift(toCtx(request), id, body.reason) });
+  });
+  app.post('/containment/:id/decision', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = approvalDecisionSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.decide(toCtx(request), id, body.decision, body.note) });
   });
   app.get('/approvals', async (request) => {
     z.object({}).strict().parse(request.query);

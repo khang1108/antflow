@@ -44,6 +44,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     notifications: services.notifications,
     policies: services.policies,
     githubPublisher: services.githubPublisher,
+    containment: services.containment,
     bench: services.bench,
     costRecorder: services.costRecorder,
     requireRoles: guards.requireRoles,
