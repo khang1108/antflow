@@ -110,6 +110,8 @@ export interface ContainerOptions {
   pipelineSteps?: readonly IncidentPipelineStep[];
   githubPublisherPort?: GitHubPublisherPort;
   worktreeResolver?: WorktreeResolver;
+  /** P3 stable/candidate runner; absent in tests and when Docker is not wanted (no level 2). */
+  deployment?: DeploymentPort;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
@@ -131,6 +133,7 @@ import { createContainmentRepository } from './modules/containment/containment.r
 import { createContainmentService, type ContainmentService } from './modules/containment/containment.service';
 import { createContainStep } from './modules/containment/containStep';
 import { createContainmentJob } from './jobs/containmentJob';
+import type { DeploymentPort } from './modules/deployment/deploymentPort';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -173,6 +176,7 @@ export interface AppContainer {
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
   gateway: GatewayControl;
+  deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
   jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob> };
@@ -468,12 +472,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
     guards,
     gateway,
+    deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob },
     close: async () => {
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop()]);
       await gateway.stop();
+      await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();
     },
   };

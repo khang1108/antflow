@@ -2,9 +2,13 @@ import { buildApp } from './app';
 import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './gateway/gatewayServer';
+import { createLocalDockerDeployment } from './modules/deployment/localDockerDeployment';
 import { createSandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 
 const env = loadBackendEnv();
+const deployment = createLocalDockerDeployment();
+// Containers left by a previous process would hold ports and serve stale code.
+await deployment.cleanupOrphans();
 
 const { app, container } = buildApp({
   dbPath: env.dbPath,
@@ -12,6 +16,7 @@ const { app, container } = buildApp({
   oauth: env.oauth,
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
+  deployment,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });
@@ -29,4 +34,11 @@ try {
 } catch (error) {
   app.log.error(error);
   process.exit(1);
+}
+
+// Ctrl+C / tsx watch restarts: close the app so deployment containers stop cleanly.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    void app.close().finally(() => process.exit(0));
+  });
 }
