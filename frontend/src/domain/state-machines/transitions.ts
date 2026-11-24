@@ -105,8 +105,8 @@ const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatus[]> = 
   exploiting: ['not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
   not_exploitable: [],
   contained_remediating: ['rolling_out', 'awaiting_approval', 'pr_opened', 'escalated', 'failed', 'cancelled'],
-  rolling_out: ['provisional_fix', 'contained_remediating', 'failed', 'cancelled'],
-  provisional_fix: ['resolved', 'awaiting_approval', 'failed', 'cancelled'],
+  // Staging canary (pre-merge): pass or fail, back to remediation; production only via a merged PR.
+  rolling_out: ['contained_remediating', 'failed', 'cancelled'],
   awaiting_approval: ['pr_opened', 'escalated', 'resolved', 'failed', 'cancelled'],
   pr_opened: ['resolved', 'failed', 'cancelled'],
   escalated: ['contained_remediating', 'resolved', 'failed', 'cancelled'],

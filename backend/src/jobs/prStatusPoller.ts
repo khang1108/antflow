@@ -12,11 +12,6 @@ export function createPrStatusPoller(deps: {
   audits: AuditRepository; portForOrg: (orgId: string) => GitHubPublisherPort; intervalMs?: number;
   /** Runs after the incident is resolved (outside the transaction), e.g. lifting containment. */
   onResolved?: (ctx: { orgId: string; actorId: string; correlationId: string }, incidentId: string) => Promise<void>;
-  /**
-   * Level 2: the provisional fix's PR was merged. Confirms the rollout (candidate becomes stable);
-   * returns false when the rollout is no longer promoted (e.g. it just expired and reverted).
-   */
-  confirmProvisional?: (ctx: { orgId: string; actorId: string; correlationId: string }, incidentId: string, findingId: string) => Promise<boolean>;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
@@ -55,46 +50,6 @@ export function createPrStatusPoller(deps: {
           if (resolved) await deps.onResolved?.(ctx, incident.id);
         } catch { /* A failed lookup leaves the incident unchanged; retry on the next poll. */ }
       }
-      await scanProvisional(ctx);
-    }
-  }
-  /**
-   * Level-2 PRs: `provisional` findings (fix live, incident provisional_fix) and `reverted` ones
-   * whose confirm window lapsed (incident awaiting_approval) but whose PR a human merged later.
-   */
-  async function scanProvisional(ctx: { orgId: string; actorId: string; correlationId: string }) {
-    for (const incident of [
-      ...await deps.incidents.list(ctx, { status: 'provisional_fix' }),
-      ...await deps.incidents.list(ctx, { status: 'awaiting_approval' }),
-    ]) {
-      try {
-        const target = await deps.targets.getByTargetId(ctx.orgId, incident.targetId);
-        if (!target?.githubRepo) continue;
-        const detail = await deps.incidents.get(ctx, incident.id);
-        for (const finding of detail.findings) {
-          if ((finding.status !== 'provisional' && finding.status !== 'reverted') || finding.prNumber === null) continue;
-          if (await deps.portForOrg(ctx.orgId).getPullRequestState(target.githubRepo, finding.prNumber) !== 'merged') continue;
-          if (finding.status === 'provisional') {
-            // Confirm first (CAS on the rollout): losing the race to expiry leaves it for the next poll.
-            if (!deps.confirmProvisional || !await deps.confirmProvisional(ctx, incident.id, finding.id)) continue;
-          }
-          const resolved = await deps.dbClient.withTransaction(async () => {
-            const current = await deps.incidents.get(ctx, incident.id);
-            const fresh = current.findings.find(f => f.id === finding.id);
-            if (fresh?.status !== 'provisional' && fresh?.status !== 'reverted') return false;
-            await deps.incidents.transitionFinding(ctx, incident.id, finding.id, 'merged');
-            await deps.incidents.emitEvent(ctx, incident.id, 'PR_MERGED', { findingId: finding.id, prNumber: finding.prNumber, provisional: fresh.status === 'provisional' });
-            await deps.audits.append(ctx, { action: 'publisher.pr.merged', targetType: 'security_finding', targetId: finding.id, outcome: 'success', evidence: { incidentId: incident.id, prNumber: finding.prNumber, provisional: fresh.status === 'provisional' } });
-            const updated = await deps.incidents.get(ctx, incident.id);
-            if (!updated.findings.every(f => RESOLVABLE_FINDING_STATUSES.has(f.status))) return false;
-            const reason = 'The provisional fix\'s pull request was merged by a human on GitHub';
-            if (updated.incident.status === 'awaiting_approval') await deps.incidents.transition(ctx, incident.id, 'pr_opened', { reason });
-            await deps.incidents.transition(ctx, incident.id, 'resolved', { reason });
-            return true;
-          });
-          if (resolved) await deps.onResolved?.(ctx, incident.id);
-        }
-      } catch { /* Retry on the next poll. */ }
     }
   }
   async function pollOnce() {

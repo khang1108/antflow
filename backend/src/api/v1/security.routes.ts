@@ -127,7 +127,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     const body = approvalDecisionSchema.parse(request.body);
     return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.decide(toCtx(request), id, body.decision, body.note) });
   });
-  // Level-2 canary rollouts (P3 R5). Abort/rollback are org_admin; neither touches containment.
+  // Staging canary rollouts (pre-merge verification). Abort/rollback are org_admin; neither touches containment.
   app.get('/incidents/:id/rollouts', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
     return z.object({ rollouts: z.array(rolloutSchema) }).parse({ rollouts: await options.rollouts.listForIncident(toCtx(request), id) });

@@ -33,15 +33,13 @@ const PROBE_INTERVAL_MS = 5000;
 const HEALTH_FAILURES_TO_ROLLBACK = 2;
 /** Spec §3.8: candidate vs stable in the SAME sliding window (~10s), evaluated continuously. */
 const COMPARE_WINDOW_S = 10;
-/** Warn once this long before the confirm window closes. */
-const CONFIRM_EXPIRING_WARN_MS = 2 * 60_000;
 export const ROLLOUT_CONTROLLER_ACTOR = 'system:rollout-controller';
 
 export interface RolloutHooks {
-  /** Last canary step passed: R6 opens the Draft PR for the provisional fix. */
-  onPromoted?(ctx: RequestContext, rollout: Rollout): Promise<void>;
-  /** Rolled back / expired / aborted (containment untouched). */
-  onRolledBack?(ctx: RequestContext, rollout: Rollout, previousStatus: RolloutStatus): Promise<void>;
+  /** Every staging canary step passed: the finding is verified again and can be published. */
+  onPassed?(ctx: RequestContext, rollout: Rollout): Promise<void>;
+  /** Rolled back / aborted (containment untouched). */
+  onRolledBack?(ctx: RequestContext, rollout: Rollout): Promise<void>;
 }
 
 export interface RolloutControllerDeps {
@@ -53,11 +51,11 @@ export interface RolloutControllerDeps {
   audits: AuditRepository;
   clock: Clock;
   gateway: GatewayControl;
-  /** null when Docker deployment is unavailable (tests): level 2 is then impossible. */
+  /** Staging replica runner; null when Docker is unavailable (tests): no canary is then possible. */
   deployment: DeploymentPort | null;
   worktreeResolver: WorktreeResolver;
   fixturesRoot: string;
-  /** Base URL of the Shield Gateway server, e.g. http://127.0.0.1:4330 */
+  /** Base URL of the Shield Gateway in front of the staging replica, e.g. http://127.0.0.1:4330 */
   gatewayBaseUrl: string;
   outbox?: NotificationOutboxWriter;
   /** Overridable for tests; defaults to probing through the gateway with a rollout probe token. */
@@ -73,7 +71,6 @@ interface Runtime {
   healthFailures: number;
   /** Last stable window with traffic: the baseline once the candidate takes 100%. */
   stableBaseline: VariantMetrics | null;
-  expiringNotified: boolean;
 }
 
 interface ReplayKit {
@@ -144,10 +141,36 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     }
   }
 
-  /** Best-effort incident/finding transitions: a human may already have moved the incident on. */
-  async function moveIncident(ctx: RequestContext, rollout: Rollout, incidentTo: 'rolling_out' | 'provisional_fix' | 'contained_remediating' | 'awaiting_approval', findingTo: 'rolling_out' | 'provisional' | 'reverted', reason: string) {
-    try { await incidents.transitionFinding(ctx, rollout.incidentId, rollout.findingId, findingTo, { reason }); } catch { /* see above */ }
-    try { await incidents.transition(ctx, rollout.incidentId, incidentTo, { reason }); } catch { /* see above */ }
+  /**
+   * Best-effort incident/finding transitions (a human may already have moved the incident on).
+   * The transition is logged as a generic NODE_* event (never EXPLOIT_CONFIRMED, which the default
+   * mapping would pick for contained_remediating); the rollout event carries the details, flat.
+   */
+  async function moveIncident(
+    ctx: RequestContext, rollout: Rollout,
+    to: { incident: 'rolling_out' | 'contained_remediating'; finding: 'rolling_out' | 'verified' | 'reverted' },
+    reason: string,
+    event: { type: 'ROLLOUT_STARTED' | 'ROLLOUT_PASSED' | 'ROLLOUT_ROLLED_BACK'; payload: Record<string, unknown> },
+  ) {
+    try { await incidents.transitionFinding(ctx, rollout.incidentId, rollout.findingId, to.finding, { reason }); } catch { /* see above */ }
+    try {
+      await incidents.transition(ctx, rollout.incidentId, to.incident, {
+        reason, eventType: to.incident === 'rolling_out' ? 'NODE_STARTED' : 'NODE_COMPLETED', evidence: { stage: 'staging_canary', rolloutId: rollout.id },
+      });
+    } catch { /* see above */ }
+    await incidents.emitEvent(ctx, rollout.incidentId, event.type, event.payload);
+  }
+
+  /** Candidate container stops and the staging route goes back to stable only. */
+  async function retireCandidate(rollout: Rollout) {
+    const { stable } = currentUpstreams(rollout);
+    try {
+      if (stable) {
+        const manifest = await loadManifest(rollout.orgId, rollout.targetId);
+        gateway.setUpstreams(rollout.orgId, rollout.targetId, { stable: stable.url, candidate: null, businessRoutes: manifest.deployment?.businessRoutes });
+      }
+    } catch { /* Traffic weight is already 0. */ }
+    await deps.deployment?.stopCandidate({ orgId: rollout.orgId, targetId: rollout.targetId }).catch(() => undefined);
   }
 
   function currentUpstreams(rollout: Rollout): { stable: Upstream | null; candidate: Upstream | null } {
@@ -172,14 +195,14 @@ export function createRolloutController(deps: RolloutControllerDeps) {
   }
 
   /**
-   * Rollback = shift traffic first (one in-memory write), persist after. Never lifts containment.
-   * `terminal` picks the end state: rolled_back (violation/manual), expired (confirm window), aborted.
+   * Rollback = shift staging traffic first (one in-memory write), persist after. Never lifts
+   * containment. `terminal` picks the end state: rolled_back (violation/manual) or aborted.
    */
   async function rollback(
     ctx: RequestContext,
     rolloutId: string,
     reason: string,
-    options: { detectedAtMs?: number; terminal?: Extract<RolloutStatus, 'rolled_back' | 'expired' | 'aborted'> } = {},
+    options: { detectedAtMs?: number; terminal?: Extract<RolloutStatus, 'rolled_back' | 'aborted'> } = {},
   ): Promise<Rollout> {
     const detectedAtMs = options.detectedAtMs ?? performance.now();
     const terminal = options.terminal ?? 'rolled_back';
@@ -209,60 +232,43 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     kits.delete(rolloutId);
 
     // Back to stable only; the candidate container stops. Containment rules are untouched.
-    const { stable } = currentUpstreams(rollout);
-    try {
-      if (stable) {
-        const manifest = await loadManifest(rollout.orgId, rollout.targetId);
-        gateway.setUpstreams(rollout.orgId, rollout.targetId, { stable: stable.url, candidate: null, businessRoutes: manifest.deployment?.businessRoutes });
-      }
-    } catch { /* Traffic weight is already 0. */ }
-    await deps.deployment?.stopCandidate({ orgId: rollout.orgId, targetId: rollout.targetId }).catch(() => undefined);
-
-    const afterPromotion = rollout.status === 'promoted_provisional';
-    if (afterPromotion) {
-      await moveIncident(ctx, rollout, 'awaiting_approval', 'reverted', `Provisional fix reverted: ${reason}`);
-    } else {
-      await moveIncident(ctx, rollout, 'contained_remediating', 'reverted', `Canary rolled back: ${reason}`);
-    }
-    await incidents.emitEvent(ctx, rollout.incidentId, 'ROLLOUT_ROLLED_BACK', {
-      rolloutId, findingId: rollout.findingId, status: terminal, reason, rollbackLatencyMs,
-      candidateRequestsBeforeRollback: candidateRequests, step: rollout.currentStep,
+    await retireCandidate(rollout);
+    await moveIncident(ctx, rollout, { incident: 'contained_remediating', finding: 'reverted' }, `Staging canary ${terminal === 'aborted' ? 'aborted' : 'rolled back'}: ${reason}`, {
+      type: 'ROLLOUT_ROLLED_BACK',
+      payload: { rolloutId, findingId: rollout.findingId, status: terminal, reason, rollbackLatencyMs, candidateRequestsBeforeRollback: candidateRequests, step: rollout.currentStep },
     });
-    if (afterPromotion) {
-      await incidents.emitEvent(ctx, rollout.incidentId, 'PROVISIONAL_FIX_REVERTED', { rolloutId, findingId: rollout.findingId, reason });
-    }
     await audits.append(ctx, {
       action: `rollout.${terminal}`, targetType: 'rollout', targetId: rolloutId, outcome: 'success',
       evidence: { incidentId: rollout.incidentId, findingId: rollout.findingId, reason, rollbackLatencyMs, candidateRequestsBeforeRollback: candidateRequests, previousStatus: rollout.status },
     });
-    await notify(ctx, rollout, afterPromotion ? 'provisional_fix_reverted' : 'rollout_rolled_back',
-      `${afterPromotion ? 'Provisional fix reverted' : 'Canary rolled back'} in ${rollbackLatencyMs}ms: ${reason}. Containment stays active.`);
-    await deps.hooks?.onRolledBack?.(ctx, ended, rollout.status).catch(() => undefined);
+    await notify(ctx, rollout, 'rollout_rolled_back', `Staging canary rolled back in ${rollbackLatencyMs}ms: ${reason}. No Draft PR is opened for this fix; containment stays as decided.`);
+    await deps.hooks?.onRolledBack?.(ctx, ended).catch(() => undefined);
     return ended;
   }
 
-  async function promote(ctx: RequestContext, rollout: Rollout): Promise<Rollout> {
-    const now = clock.now();
-    const policy = await policies.findActiveForTarget(rollout.orgId, rollout.targetId, now.toISOString());
-    const confirmWindowMinutes = policy?.confirmWindowMinutes ?? 10;
-    const promoted = await repo.update(rollout.orgId, rollout.id, ['canary'], {
-      status: assertRolloutTransition(rollout.status, 'promoted_provisional'),
-      promotedAt: now.toISOString(),
-      confirmDeadline: new Date(now.getTime() + confirmWindowMinutes * 60_000).toISOString(),
-      nowIso: now.toISOString(),
+  /**
+   * Every step passed on the staging replica. Nothing is promoted anywhere: the candidate stops, the
+   * finding is verified again and the Draft PR (with these steps as evidence) is the next stage.
+   */
+  async function pass(ctx: RequestContext, rollout: Rollout): Promise<Rollout> {
+    const nowIso = clock.now().toISOString();
+    const passed = await repo.update(rollout.orgId, rollout.id, ['canary'], {
+      status: assertRolloutTransition(rollout.status, 'passed'), passedAt: nowIso, endedAt: nowIso, nowIso,
     });
-    if (!promoted) throw new ConflictError('Rollout is no longer in canary');
-    await moveIncident(ctx, promoted, 'provisional_fix', 'provisional', 'Canary passed every step; fix runs provisionally until a human merges the PR');
-    await incidents.emitEvent(ctx, rollout.incidentId, 'PROVISIONAL_FIX_ACTIVE', {
-      rolloutId: rollout.id, findingId: rollout.findingId, confirmDeadline: promoted.confirmDeadline,
+    if (!passed) throw new ConflictError('Rollout is no longer in canary');
+    runtime.delete(rollout.id);
+    kits.delete(rollout.id);
+    await retireCandidate(rollout);
+    await moveIncident(ctx, passed, { incident: 'contained_remediating', finding: 'verified' }, 'Staging canary passed every step; the fix goes to a Draft PR for human review', {
+      type: 'ROLLOUT_PASSED', payload: { rolloutId: rollout.id, findingId: rollout.findingId, commitSha: rollout.commitSha, steps: passed.steps.length },
     });
     await audits.append(ctx, {
-      action: 'rollout.promoted', targetType: 'rollout', targetId: rollout.id, outcome: 'success',
-      evidence: { incidentId: rollout.incidentId, findingId: rollout.findingId, confirmDeadline: promoted.confirmDeadline },
+      action: 'rollout.passed', targetType: 'rollout', targetId: rollout.id, outcome: 'success',
+      evidence: { incidentId: rollout.incidentId, findingId: rollout.findingId, commitSha: rollout.commitSha },
     });
-    await notify(ctx, promoted, 'provisional_fix_active', `Provisional fix serves 100% of traffic until ${promoted.confirmDeadline}; merge the Draft PR to confirm it.`);
-    await deps.hooks?.onPromoted?.(ctx, promoted).catch(() => undefined);
-    return promoted;
+    await notify(ctx, passed, 'rollout_passed', `Staging canary passed for commit ${rollout.commitSha.slice(0, 12)}; the Draft PR carries the results.`);
+    await deps.hooks?.onPassed?.(ctx, passed).catch(() => undefined);
+    return passed;
   }
 
   async function measureHardSignals(rollout: Rollout, rt: Runtime, kit: ReplayKit): Promise<HardSignals> {
@@ -288,7 +294,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const step = rollout.steps.find((s) => s.index === rollout.currentStep);
       rt = {
         stepStartedMs: step ? Date.parse(step.startedAt) : clock.now().getTime(),
-        lastProbeMs: 0, invariantsPassed: null, exploitReplayBlocked: null, healthFailures: 0, stableBaseline: null, expiringNotified: false,
+        lastProbeMs: 0, invariantsPassed: null, exploitReplayBlocked: null, healthFailures: 0, stableBaseline: null,
       };
       runtime.set(rollout.id, rt);
     }
@@ -301,12 +307,8 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     ticking.add(rollout.id);
     const ctx = systemCtx(rollout.orgId, rollout.id);
     try {
-      if (rollout.status !== 'canary' && rollout.status !== 'promoted_provisional') return;
+      if (rollout.status !== 'canary') return;
       const now = clock.now();
-      if (rollout.status === 'promoted_provisional' && rollout.confirmDeadline && now.getTime() >= Date.parse(rollout.confirmDeadline)) {
-        await rollback(ctx, rollout.id, 'confirm_window_expired: no human merged the Draft PR in time', { terminal: 'expired' });
-        return;
-      }
       const policy = await policies.findActiveForTarget(rollout.orgId, rollout.targetId, now.toISOString());
       if (!policy?.level2Enabled) {
         await rollback(ctx, rollout.id, 'autonomy policy revoked, expired or level 2 disabled');
@@ -318,20 +320,6 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const hard = await measureHardSignals(rollout, rt, kit);
       const detectedAtMs = performance.now();
       const cfg = rollout.canary;
-
-      if (rollout.status === 'promoted_provisional') {
-        if (!rt.expiringNotified && rollout.confirmDeadline && Date.parse(rollout.confirmDeadline) - now.getTime() <= CONFIRM_EXPIRING_WARN_MS) {
-          rt.expiringNotified = true;
-          await notify(ctx, rollout, 'confirm_window_expiring', `Provisional fix is reverted at ${rollout.confirmDeadline} unless its Draft PR is merged.`);
-        }
-        // Keep watching at 100% with the last step's thresholds over a hold-sized window.
-        const candidate = gateway.getWindow(rollout.orgId, rollout.targetId, 'candidate', cfg.holdSeconds);
-        const baseline = rt.stableBaseline ?? candidate;
-        const violation = hardSignalViolation(hard)
-          ?? (candidate.requests >= cfg.minRequestsPerStep ? statisticalViolation(baseline, candidate, cfg.thresholds) : null);
-        if (violation) await rollback(ctx, rollout.id, violation, { detectedAtMs });
-        return;
-      }
 
       const stepIndex = rollout.currentStep ?? 0;
       const weight = cfg.steps[stepIndex] ?? 100;
@@ -369,7 +357,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       if (stepIndex + 1 < cfg.steps.length) {
         await beginStep(rollout, stepIndex + 1);
       } else {
-        await promote(ctx, rollout);
+        await pass(ctx, rollout);
       }
     } catch (error) {
       // A tick that cannot even evaluate (DB, manifest, oracle) fails safe: roll back.
@@ -392,8 +380,9 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     rollback,
 
     /**
-     * Level-2 entry (spec §3.8). Checks the guard, persists the rollout (the DB allows one active
-     * rollout per target), deploys stable + candidate and opens the first canary step.
+     * Staging canary entry (pre-merge verification). Checks the guard, persists the rollout (the DB
+     * allows one active rollout per target), runs stable + candidate on the staging replica behind
+     * the gateway and opens the first canary step. Real users are never routed here.
      */
     async start(ctx: RequestContext, input: { incidentId: string; findingId: string }): Promise<Rollout> {
       if (!deps.deployment) throw new ConflictError('No deployment adapter is configured (Docker unavailable)');
@@ -426,11 +415,10 @@ export function createRolloutController(deps: RolloutControllerDeps) {
         action: 'rollout.started', targetType: 'rollout', targetId: rollout.id, outcome: 'success',
         evidence: { incidentId: incident.id, findingId: finding.id, policyId: policy.id, commitSha, diffSha256: currentDiffSha256, steps: policy.canary.steps },
       });
-      await moveIncident(ctx, rollout, 'rolling_out', 'rolling_out', 'Trust Gate verified a level-2 fix; starting canary rollout');
-      await incidents.emitEvent(ctx, incident.id, 'ROLLOUT_STARTED', {
-        rolloutId: rollout.id, findingId: finding.id, commitSha, diffSha256: currentDiffSha256, steps: policy.canary.steps,
+      await moveIncident(ctx, rollout, { incident: 'rolling_out', finding: 'rolling_out' }, 'Trust Gate verified the fix; running a staging canary before the Draft PR', {
+        type: 'ROLLOUT_STARTED', payload: { rolloutId: rollout.id, findingId: finding.id, commitSha, diffSha256: currentDiffSha256, steps: policy.canary.steps },
       });
-      await notify(ctx, rollout, 'rollout_started', `Canary rollout ${policy.canary.steps.join('/')}% started for commit ${commitSha.slice(0, 12)}`);
+      await notify(ctx, rollout, 'rollout_started', `Staging canary ${policy.canary.steps.join('/')}% started for commit ${commitSha.slice(0, 12)}`);
 
       const detectedAtMs = performance.now();
       try {
@@ -461,38 +449,9 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       if (rollout) await tickRollout(rollout);
     },
 
-    /** Human stop before promotion: terminal `aborted`, same traffic shift as a rollback. */
+    /** Human stop: terminal `aborted`, same traffic shift as a rollback. */
     async abort(ctx: RequestContext, rolloutId: string, reason: string): Promise<Rollout> {
       return rollback(ctx, rolloutId, `aborted by ${ctx.actorId}: ${reason}`, { terminal: 'aborted' });
-    },
-
-    /**
-     * PR merged (R6): the candidate becomes the new stable pointer, no rebuild. Containment is
-     * lifted separately by the resolved-incident hook, never here.
-     */
-    async confirm(ctx: RequestContext, rolloutId: string): Promise<Rollout> {
-      const rollout = await repo.findById(ctx.orgId, rolloutId);
-      if (!rollout) throw new NotFoundError(`Rollout ${rolloutId} not found`);
-      const nowIso = clock.now().toISOString();
-      const confirmed = await repo.update(ctx.orgId, rolloutId, ['promoted_provisional'], {
-        status: assertRolloutTransition(rollout.status, 'confirmed'), endedAt: nowIso, nowIso,
-      });
-      if (!confirmed) throw new ConflictError(`Rollout is ${rollout.status}, not promoted_provisional`);
-      runtime.delete(rolloutId);
-      kits.delete(rolloutId);
-      if (deps.deployment) {
-        const stable = await deps.deployment.promoteCandidate({ orgId: rollout.orgId, targetId: rollout.targetId }).catch(() => null);
-        if (stable) {
-          const manifest = await loadManifest(rollout.orgId, rollout.targetId);
-          gateway.setUpstreams(rollout.orgId, rollout.targetId, { stable: stable.url, candidate: null, businessRoutes: manifest.deployment?.businessRoutes });
-        }
-      }
-      await incidents.emitEvent(ctx, rollout.incidentId, 'PROVISIONAL_FIX_CONFIRMED', { rolloutId, findingId: rollout.findingId, commitSha: rollout.commitSha });
-      await audits.append(ctx, {
-        action: 'rollout.confirmed', targetType: 'rollout', targetId: rolloutId, outcome: 'success',
-        evidence: { incidentId: rollout.incidentId, findingId: rollout.findingId, commitSha: rollout.commitSha },
-      });
-      return confirmed;
     },
 
     /**

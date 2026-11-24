@@ -44,7 +44,6 @@ export const incidentStatusSchema = z.enum([
   'not_exploitable',
   'contained_remediating',
   'rolling_out',
-  'provisional_fix',
   'awaiting_approval',
   'pr_opened',
   'escalated',
@@ -59,7 +58,6 @@ export const findingStatusSchema = z.enum([
   'engaging',
   'verified',
   'rolling_out',
-  'provisional',
   'reverted',
   'published',
   'merged',
@@ -94,10 +92,8 @@ export const notificationEventKindSchema = z.enum([
   'resolved',
   'failed',
   'rollout_started',
+  'rollout_passed',
   'rollout_rolled_back',
-  'provisional_fix_active',
-  'confirm_window_expiring',
-  'provisional_fix_reverted',
 ]);
 export type NotificationEventKind = z.infer<typeof notificationEventKindSchema>;
 
@@ -452,8 +448,6 @@ export const remediationPolicySchema = z.object({
   /** Globs added on top of the classifier's built-in protected paths; a match forces level 3. */
   protectedPaths: z.array(z.string().trim().min(1).max(300)).max(100).default([]),
   canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
-  confirmWindowMinutes: z.number().int().min(5).max(10_080).default(10),
-  containmentActions: z.array(containmentActionKindSchema).default([]),
 });
 export type RemediationPolicy = z.infer<typeof remediationPolicySchema>;
 export const autonomyPolicySchema = remediationPolicySchema;
@@ -569,10 +563,8 @@ export const rolloutStatusSchema = z.enum([
   'pending',
   'starting',
   'canary',
-  'promoted_provisional',
-  'confirmed',
+  'passed',
   'rolled_back',
-  'expired',
   'aborted',
 ]);
 export type RolloutStatus = z.infer<typeof rolloutStatusSchema>;
@@ -613,8 +605,8 @@ export const rolloutSchema = z.object({
   rollbackLatencyMs: z.number().int().nonnegative().nullable(),
   /** Candidate requests served before the rollback took effect (M6). */
   candidateRequestsBeforeRollback: z.number().int().nonnegative().nullable(),
-  promotedAt: isoDatetime().nullable(),
-  confirmDeadline: isoDatetime().nullable(),
+  /** Every staging canary step passed; the result is evidence on the Draft PR. */
+  passedAt: isoDatetime().nullable(),
   startedAt: isoDatetime(),
   endedAt: isoDatetime().nullable(),
   startedBy: z.string().trim().min(1),

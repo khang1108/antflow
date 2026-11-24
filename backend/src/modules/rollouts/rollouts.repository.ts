@@ -53,8 +53,7 @@ export interface RolloutPatch {
   rollbackReason?: string;
   rollbackLatencyMs?: number;
   candidateRequestsBeforeRollback?: number;
-  promotedAt?: string;
-  confirmDeadline?: string;
+  passedAt?: string;
   endedAt?: string;
 }
 
@@ -99,8 +98,7 @@ export function createRolloutsRepository(client: DatabaseClient) {
         rollbackReason: null,
         rollbackLatencyMs: null,
         candidateRequestsBeforeRollback: null,
-        promotedAt: null,
-        confirmDeadline: null,
+        passedAt: null,
         startedAt: input.nowIso,
         endedAt: null,
         startedBy: input.startedBy,

@@ -199,8 +199,7 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
       triaging: ['not_affected', 'not_reachable', 'unsupported_runtime', 'exploiting'],
       exploiting: ['not_exploitable', 'contained_remediating'],
       contained_remediating: ['rolling_out', 'pr_opened', 'awaiting_approval', 'escalated'],
-      rolling_out: ['provisional_fix', 'contained_remediating'],
-      provisional_fix: ['resolved', 'awaiting_approval'],
+      rolling_out: ['contained_remediating'],
       awaiting_approval: ['pr_opened', 'escalated'],
       pr_opened: ['resolved', 'escalated'],
       escalated: ['contained_remediating', 'resolved'],
@@ -229,21 +228,20 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
     }
   });
 
-  it('P-1: walks the level-2 path contained_remediating -> rolling_out -> provisional_fix -> resolved | awaiting_approval', () => {
+  it('P-1: the staging canary path returns to contained_remediating and never reaches resolved directly', () => {
     expect(assertIncidentTransition('contained_remediating', 'rolling_out')).toBe('rolling_out');
-    expect(assertIncidentTransition('rolling_out', 'provisional_fix')).toBe('provisional_fix');
-    expect(assertIncidentTransition('provisional_fix', 'resolved')).toBe('resolved');
-    expect(assertIncidentTransition('provisional_fix', 'awaiting_approval')).toBe('awaiting_approval');
-    // Rollback keeps the incident contained (containment is never lifted by a rollback).
+    // Pass or fail, containment stays on and the human gate (Draft PR merge) is still ahead.
     expect(assertIncidentTransition('rolling_out', 'contained_remediating')).toBe('contained_remediating');
     expect(() => assertIncidentTransition('rolling_out', 'resolved')).toThrow(InvalidTransition);
-    expect(() => assertIncidentTransition('provisional_fix', 'rolling_out')).toThrow(InvalidTransition);
+    expect(() => assertIncidentTransition('rolling_out', 'pr_opened')).toThrow(InvalidTransition);
 
     expect(assertFindingTransition('verified', 'rolling_out')).toBe('rolling_out');
-    expect(assertFindingTransition('rolling_out', 'provisional')).toBe('provisional');
-    expect(assertFindingTransition('provisional', 'merged')).toBe('merged');
+    expect(assertFindingTransition('rolling_out', 'verified')).toBe('verified');
     expect(assertFindingTransition('rolling_out', 'reverted')).toBe('reverted');
+    expect(() => assertFindingTransition('rolling_out', 'merged')).toThrow(InvalidTransition);
+    expect(() => assertFindingTransition('rolling_out', 'published')).toThrow(InvalidTransition);
     expect(() => assertFindingTransition('reverted', 'rolling_out')).toThrow(InvalidTransition);
+    expect(() => assertFindingTransition('reverted', 'merged')).toThrow(InvalidTransition);
   });
 });
 

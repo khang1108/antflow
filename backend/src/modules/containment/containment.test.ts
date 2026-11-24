@@ -13,7 +13,7 @@ const rule: GatewayRule = {
   matchers: [{ location: 'body', pattern: '__proto__' }], description: 'Block prototype pollution tokens',
 };
 
-async function setup(options: { roles: string[]; policyAllowsBlock: boolean }) {
+async function setup(options: { roles: string[] }) {
   let now = new Date('2026-01-01T00:00:00.000Z');
   const built = buildApp({ clock: { now: () => now }, pipelineSteps: [] });
   close.push(() => built.app.close());
@@ -25,18 +25,23 @@ async function setup(options: { roles: string[]; policyAllowsBlock: boolean }) {
     .where(and(eq(humanPrincipals.orgId, ctx.orgId), eq(humanPrincipals.id, ctx.actorId)));
   await setRoles(['org_admin']);
   await c.repositories.securityTargets.create(ctx, { ownerPrincipalId: ctx.actorId, nowIso: now.toISOString(), manifest: targetManifestSchema.parse({ targetId: 'mb', displayName: 'MiniBank', repoRef: 'https://github.com/example/mb', githubRepo: 'example/mb', runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' } }) });
-  await c.services.policies.signPolicy(ctx, { targetId: 'mb', githubRepo: 'example/mb', expiresAt: '2026-03-01T00:00:00.000Z', containmentActions: options.policyAllowsBlock ? ['block_signature'] : [] });
+  await c.services.policies.signPolicy(ctx, { targetId: 'mb', githubRepo: 'example/mb', expiresAt: '2026-03-01T00:00:00.000Z', level2Enabled: true });
   const incident = await c.services.incidents.open(ctx, { source: 'audit', targetId: 'mb', accountableHumanId: ctx.actorId, severity: 'HIGH' });
   await c.services.incidents.transition(ctx, incident.id, 'triaging', { reason: 'Triage' });
   await c.services.incidents.transition(ctx, incident.id, 'exploiting', { reason: 'Reachable' });
   await c.services.incidents.transition(ctx, incident.id, 'contained_remediating', { reason: 'Confirmed' });
   await setRoles(options.roles);
-  return { c, ctx, incident, setRoles, advance: (ms: number) => { now = new Date(now.getTime() + ms); } };
+  /** Proposal + human approval: the only way a rule reaches the gateway. */
+  const activateApproved = async () => {
+    const pending = await c.services.containment.activate(ctx, { incidentId: incident.id, rule });
+    return c.services.containment.decide(ctx, pending.id, 'approved');
+  };
+  return { c, ctx, incident, setRoles, activateApproved, advance: (ms: number) => { now = new Date(now.getTime() + ms); } };
 }
 
 it('P-3 rollback (control-plane actor) cannot lift containment; org_admin can', async () => {
-  const { c, ctx, incident } = await setup({ roles: ['org_admin'], policyAllowsBlock: true });
-  const action = await c.services.containment.activate(ctx, { incidentId: incident.id, rule });
+  const { c, ctx, incident, activateApproved } = await setup({ roles: ['org_admin'] });
+  const action = await activateApproved();
   expect(action.status).toBe('active');
   expect(c.gateway.activeRuleIds(ctx.orgId, 'mb')).toEqual(['sig_test']);
   expect((await c.services.incidents.get(ctx, incident.id)).incident.containmentMode).toBe('active');
@@ -54,8 +59,9 @@ it('P-3 rollback (control-plane actor) cannot lift containment; org_admin can', 
 });
 
 it('P-3 a non-admin can lift only once the incident is resolved', async () => {
-  const { c, ctx, incident, setRoles } = await setup({ roles: ['member'], policyAllowsBlock: true });
-  const action = await c.services.containment.activate(ctx, { incidentId: incident.id, rule });
+  const { c, ctx, incident, setRoles, activateApproved } = await setup({ roles: ['member'] });
+  // The accountable human may approve without org_admin; lifting early still needs org_admin.
+  const action = await activateApproved();
   await expect(c.services.containment.lift(ctx, action.id, 'done')).rejects.toThrow(/org_admin|resolved/);
   await setRoles(['org_admin']);
   await c.services.incidents.transition(ctx, incident.id, 'pr_opened', { reason: 'Draft PR' });
@@ -66,8 +72,8 @@ it('P-3 a non-admin can lift only once the incident is resolved', async () => {
 });
 
 it('P-3 containment expires at expiresAt and leaves the gateway', async () => {
-  const { c, ctx, incident, advance } = await setup({ roles: ['org_admin'], policyAllowsBlock: true });
-  const action = await c.services.containment.activate(ctx, { incidentId: incident.id, rule });
+  const { c, ctx, incident, advance, activateApproved } = await setup({ roles: ['org_admin'] });
+  const action = await activateApproved();
   advance(Date.parse(action.expiresAt) - Date.parse('2026-01-01T00:00:00.000Z'));
   expect(await c.services.containment.expireDue(new Date(Date.parse(action.expiresAt)).toISOString())).toBe(1);
   expect((await c.services.containment.getForIncident(ctx, incident.id)).actions[0]?.status).toBe('expired');
@@ -75,8 +81,8 @@ it('P-3 containment expires at expiresAt and leaves the gateway', async () => {
   expect((await c.services.incidents.get(ctx, incident.id)).incident.containmentMode).toBe('expired');
 });
 
-it('without a playbook entry the rule waits for human approval', async () => {
-  const { c, ctx, incident } = await setup({ roles: ['org_admin'], policyAllowsBlock: false });
+it('P-3 a signed policy never arms containment by itself: the rule waits for human approval', async () => {
+  const { c, ctx, incident } = await setup({ roles: ['org_admin'] });
   const pending = await c.services.containment.activate(ctx, { incidentId: incident.id, rule });
   expect(pending.status).toBe('pending_approval');
   expect(pending.approvalRequestId).toBeTruthy();

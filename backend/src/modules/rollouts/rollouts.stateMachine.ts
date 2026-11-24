@@ -2,18 +2,17 @@ import { InvalidTransition } from '../incidents/incidents.stateMachine';
 import type { RolloutStatus } from '../security-engine/contracts/incident';
 
 /**
- * Spec v6.0 §5.2. Advancing canary steps stays in `canary` (tracked by currentStep), so it is not an
- * edge here. There is deliberately no way back from `rolled_back`: a retry is a new Rollout with a
- * new diffSha256.
+ * Staging canary (pre-merge verification): the candidate only ever serves synthetic traffic on a
+ * staging replica, so `passed` is terminal; production changes only when a human merges the PR.
+ * Advancing steps stays in `canary` (tracked by currentStep). There is deliberately no way back
+ * from `rolled_back`: a retry is a new Rollout with a new diffSha256.
  */
 export const ROLLOUT_TRANSITIONS: Record<RolloutStatus, readonly RolloutStatus[]> = {
   pending: ['starting', 'aborted'],
   starting: ['canary', 'rolled_back', 'aborted'],
-  canary: ['promoted_provisional', 'rolled_back', 'aborted'],
-  promoted_provisional: ['confirmed', 'rolled_back', 'expired'],
-  confirmed: [],
+  canary: ['passed', 'rolled_back', 'aborted'],
+  passed: [],
   rolled_back: [],
-  expired: [],
   aborted: [],
 };
 

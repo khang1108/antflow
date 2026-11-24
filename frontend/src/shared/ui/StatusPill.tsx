@@ -14,9 +14,7 @@ function getDotClass(status: string): string {
     case 'verified':
     case 'held':
     case 'confirmed':
-    case 'provisional_fix':
-    case 'provisional':
-    case 'promoted_provisional':
+    case 'passed':
       return 'bg-emerald-400';
     case 'awaiting_approval':
     case 'pending':

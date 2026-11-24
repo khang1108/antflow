@@ -434,9 +434,7 @@ export const securityEventTypeSchema = z.enum([
   'ROLLOUT_STARTED',
   'ROLLOUT_STEP_PASSED',
   'ROLLOUT_ROLLED_BACK',
-  'PROVISIONAL_FIX_ACTIVE',
-  'PROVISIONAL_FIX_CONFIRMED',
-  'PROVISIONAL_FIX_REVERTED',
+  'ROLLOUT_PASSED',
 ]);
 export type SecurityEventType = z.infer<typeof securityEventTypeSchema>;
 

@@ -331,8 +331,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
   const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo });
+  const rolloutsRepo = createRolloutsRepository(dbClient);
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
     worktreeResolver,
+    // Staging canary results become Draft PR evidence.
+    canaryFor: async (orgId, incidentId, findingId) => (await rolloutsRepo.listByIncident(orgId, incidentId)).find((r) => r.findingId === findingId) ?? null,
   });
   // Shield Gateway + level-1 containment (P3). Hits flow gateway -> containment via late binding.
   let onRuleHit: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void = () => undefined;
@@ -346,12 +349,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
   const containmentJob = createContainmentJob(containment, clock);
   containmentJob.start();
-  // Level-2 canary rollouts (P3 R5). Rollback never touches containment.
+  // Pre-merge staging canary (P3). Never serves real users; rollback never touches containment.
+  let resumePipeline: (orgId: string, incidentId: string) => void = () => undefined;
   const rollouts = createRolloutController({
-    repo: createRolloutsRepository(dbClient), incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
+    repo: rolloutsRepo, incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
     policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, fixturesRoot,
     gatewayBaseUrl: `http://127.0.0.1:${options.gatewayPort ?? 4330}`, outbox: options.outboxWriter ?? notifications,
-    hooks: createRolloutHooks({ incidents: incidentService, publisher: githubPublisher }),
+    hooks: createRolloutHooks({ incidents: incidentService, resumePipeline: (orgId, incidentId) => resumePipeline(orgId, incidentId) }),
   });
   void rollouts.recover().catch(() => { /* Nothing to recover on a fresh DB. */ });
   const rolloutTicker = createRolloutTicker(rollouts);
@@ -359,11 +363,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
     // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
     onResolved: (ctx, incidentId) => containment.liftForResolvedIncident(ctx, incidentId),
-    confirmProvisional: async (ctx, incidentId, findingId) => {
-      const rollout = (await rollouts.listForIncident(ctx, incidentId)).find((r) => r.findingId === findingId && r.status === 'promoted_provisional');
-      if (!rollout) return false;
-      try { await rollouts.confirm(ctx, rollout.id); return true; } catch { return false; }
-    },
   });
   prStatusPoller.start();
 
@@ -423,10 +422,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
           ]
         : []),
     ]),
-    // P3 level 2: canary a verified level-2 fix; otherwise the finding falls through to publish.
-    createRolloutStep({ rollouts, publisher: githubPublisher, incidentsRepo }),
+    // P3: canary a verified level-2 fix on staging first; otherwise it falls through to publish.
+    createRolloutStep({ rollouts, incidentsRepo }),
     createPublishStep(githubPublisher)],
   });
+  // A passed staging canary resumes the pipeline so its finding is published as a Draft PR.
+  resumePipeline = (orgId, incidentId) => { incidentPipeline.enqueue(orgId, incidentId); };
   // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
   // from the source tree (resolves to backend/src/... from both src/ and dist/).
   const benchService = createBadPatchBenchService({

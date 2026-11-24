@@ -42,7 +42,8 @@ export function containmentFingerprint(incidentId: string, rule: GatewayRule): s
 }
 
 /**
- * Level-1 autonomy: deterministic block rules on the Shield Gateway. Rollback never lifts
+ * Level 1: deterministic block rules on the Shield Gateway, proposed by AntFlow and activated only
+ * after a human approves. Rollback never lifts
  * containment (spec §3.4 v6.0): only a resolved incident or an org_admin may lift it.
  */
 export function createContainmentService(deps: ContainmentServiceDeps) {
@@ -78,6 +79,16 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
     });
   }
 
+  async function notifyProposed(ctx: RequestContext, action: ContainmentAction) {
+    if (!deps.outbox) return;
+    const { incident } = await incidents.get(ctx, action.incidentId);
+    await deps.outbox.enqueue(ctx, {
+      incidentId: action.incidentId, targetId: action.targetId, eventKind: 'awaiting_approval',
+      severity: incident.severity ?? 'HIGH', title: incident.title,
+      summary: `Proposed gateway block rule for ${action.rule.path} waits for your approval: ${action.rule.description}`.slice(0, 1000),
+    });
+  }
+
   async function markActive(ctx: RequestContext, action: ContainmentAction) {
     await syncTarget(ctx.orgId, action.targetId);
     await repo.createDetectionRule(ctx.orgId, { incidentId: action.incidentId, targetId: action.targetId, rule: action.rule, nowIso: clock.now().toISOString() });
@@ -93,9 +104,9 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
     syncTarget,
 
     /**
-     * Arms a block rule for the incident. Auto-activates only when an active policy for the target
-     * lists `block_signature` in its containment playbook; otherwise opens an ApprovalRequest and
-     * leaves the action `pending_approval`. Idempotent per (incident, rule id).
+     * Proposes a block rule for the incident: always opens an ApprovalRequest and leaves the action
+     * `pending_approval`. Nothing reaches the gateway until a human approves (fintech: blocking real
+     * traffic is a business decision, never an autonomous one). Idempotent per (incident, rule id).
      */
     async activate(ctx: RequestContext, input: { incidentId: string; rule: GatewayRule }): Promise<ContainmentAction> {
       const result = await dbClient.withTransaction(async () => {
@@ -106,20 +117,8 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
 
         const now = clock.now();
         const nowIso = now.toISOString();
+        // Informational only: no policy can arm containment on its own (human approval always).
         const policy = await policies.findActiveForTarget(ctx.orgId, incident.targetId, nowIso);
-        if (policy?.containmentActions.includes(input.rule.kind)) {
-          const expiresAt = new Date(Math.min(Date.parse(policy.expiresAt), now.getTime() + MAX_CONTAINMENT_MS)).toISOString();
-          const action = await repo.create(ctx.orgId, {
-            incidentId: incident.id, targetId: incident.targetId, status: 'active', rule: input.rule,
-            policyId: policy.id, approvalRequestId: null, expiresAt, nowIso,
-          });
-          await audits.append(ctx, {
-            action: 'containment.activated', targetType: 'containment_action', targetId: action.id, outcome: 'success',
-            evidence: { incidentId: incident.id, ruleId: input.rule.id, policyId: policy.id, expiresAt, mode: 'policy' },
-          });
-          return { action, fresh: true };
-        }
-
         const session = await dbClient.db.select().from(workSessions)
           .where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, incident.sessionId))).get();
         if (!session) throw new NotFoundError('Incident session not found');
@@ -131,7 +130,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
           subject: 'Activate gateway containment',
           resource: JSON.stringify({ incidentId: incident.id, targetId: incident.targetId, ruleId: input.rule.id, path: input.rule.path }),
           scope: CONTAINMENT_APPROVAL_SCOPE, policyVersion: 'P3-v1', status: 'pending',
-          decisionReason: policy ? 'Active policy playbook does not allow block_signature' : 'No active policy for this target',
+          decisionReason: null,
           createdAt: nowIso, expiresAt,
         });
         const action = await repo.create(ctx.orgId, {
@@ -148,7 +147,8 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
       if (result.action.status === 'active') {
         await markActive(ctx, result.action);
       } else {
-        await refreshIncidentMode(ctx, result.action.incidentId, 'Containment proposed; waiting for org_admin approval');
+        await refreshIncidentMode(ctx, result.action.incidentId, 'Containment proposed; waiting for human approval');
+        await notifyProposed(ctx, result.action).catch(() => undefined);
       }
       return result.action;
     },

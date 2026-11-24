@@ -32,7 +32,7 @@ export function createPoliciesService(deps: {
         const nowIso = clock.now().toISOString();
         if (Date.parse(input.expiresAt) <= Date.parse(nowIso)) throw new ValidationError('Policy expiry must be in the future');
         const policy = await repo.create(ctx, { ...input, expiresAt: new Date(input.expiresAt).toISOString() }, nowIso);
-        await audits.append(ctx, { action: 'policy.remediation.signed', targetType: 'remediation_policy', targetId: policy.id, outcome: 'success', evidence: { targetId: input.targetId, githubRepo: input.githubRepo, level2Enabled: input.level2Enabled, containmentActions: input.containmentActions, confirmWindowMinutes: input.confirmWindowMinutes } });
+        await audits.append(ctx, { action: 'policy.remediation.signed', targetType: 'remediation_policy', targetId: policy.id, outcome: 'success', evidence: { targetId: input.targetId, githubRepo: input.githubRepo, level2Enabled: input.level2Enabled } });
         return policy;
       });
     },

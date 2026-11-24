@@ -38,10 +38,9 @@ export const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatu
     'failed',
     'cancelled',
   ],
-  // Rollback returns to contained_remediating: containment stays on while Blue retries or escalates.
-  rolling_out: ['provisional_fix', 'contained_remediating', 'failed', 'cancelled'],
-  // Confirm window expired (or rollback after promote) falls back to the level-3 human path.
-  provisional_fix: ['resolved', 'awaiting_approval', 'failed', 'cancelled'],
+  // Staging canary (pre-merge verification, never real users). Pass or fail, the incident returns
+  // to contained_remediating: a pass is then published as a Draft PR, a fail escalates.
+  rolling_out: ['contained_remediating', 'failed', 'cancelled'],
   awaiting_approval: ['pr_opened', 'escalated', 'failed', 'cancelled'],
   pr_opened: ['resolved', 'escalated', 'failed', 'cancelled'],
   escalated: ['contained_remediating', 'resolved', 'failed', 'cancelled'],
@@ -60,11 +59,10 @@ export const FINDING_TRANSITIONS: Record<FindingStatus, readonly FindingStatus[]
   confirmed: ['engaging', 'rejected'],
   engaging: ['verified', 'escalated', 'rejected'],
   verified: ['rolling_out', 'published', 'escalated', 'rejected'],
-  rolling_out: ['provisional', 'reverted', 'rejected'],
-  // A provisional fix already has its Draft PR open; merging it confirms the fix.
-  provisional: ['merged', 'reverted', 'rejected'],
-  // Reverted to stable: Blue may retry, or the still-open PR may be merged by a human later.
-  reverted: ['engaging', 'merged', 'escalated', 'rejected'],
+  // In the staging canary: back to verified when it passes (then published), reverted when not.
+  rolling_out: ['verified', 'reverted', 'rejected'],
+  // Canary failed in staging: Blue may retry, or a human takes over.
+  reverted: ['engaging', 'escalated', 'rejected'],
   published: ['merged', 'escalated', 'rejected'],
   merged: [],
   escalated: ['engaging', 'rejected'],

@@ -9,15 +9,13 @@ import {
 } from './rollouts.stateMachine';
 
 describe('P-1 — Rollout state machine', () => {
-  it('matches the spec §5.2 rollout diagram edge-for-edge', () => {
+  it('matches the staging-canary rollout diagram edge-for-edge', () => {
     const specEdges: Record<RolloutStatus, readonly RolloutStatus[]> = {
       pending: ['starting', 'aborted'],
       starting: ['canary', 'rolled_back', 'aborted'],
-      canary: ['promoted_provisional', 'rolled_back', 'aborted'],
-      promoted_provisional: ['confirmed', 'rolled_back', 'expired'],
-      confirmed: [],
+      canary: ['passed', 'rolled_back', 'aborted'],
+      passed: [],
       rolled_back: [],
-      expired: [],
       aborted: [],
     };
     const states = Object.keys(specEdges) as RolloutStatus[];
@@ -36,7 +34,7 @@ describe('P-1 — Rollout state machine', () => {
 
   it('never lets a rolled_back rollout return to canary, and terminal states have no exits', () => {
     expect(() => assertRolloutTransition('rolled_back', 'canary')).toThrow(InvalidTransition);
-    expect([...TERMINAL_ROLLOUT_STATUSES].sort()).toEqual(['aborted', 'confirmed', 'expired', 'rolled_back']);
+    expect([...TERMINAL_ROLLOUT_STATUSES].sort()).toEqual(['aborted', 'passed', 'rolled_back']);
     for (const terminal of TERMINAL_ROLLOUT_STATUSES) {
       expect(ROLLOUT_TRANSITIONS[terminal]).toEqual([]);
       expect(ACTIVE_ROLLOUT_STATUSES.has(terminal)).toBe(false);

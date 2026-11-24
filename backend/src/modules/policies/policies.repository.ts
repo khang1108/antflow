@@ -11,12 +11,10 @@ function map(row: typeof table.$inferSelect): RemediationPolicy {
     requiredChecks: JSON.parse(row.requiredChecksJson) as unknown,
     protectedPaths: JSON.parse(row.protectedPathsJson) as unknown,
     canary: row.canaryJson === null ? undefined : (JSON.parse(row.canaryJson) as unknown),
-    containmentActions: JSON.parse(row.containmentActionsJson) as unknown,
   });
 }
 export type CreatePolicyInput = Pick<RemediationPolicy,
-  'targetId' | 'githubRepo' | 'expiresAt' | 'requiredChecks' | 'level2Enabled' | 'protectedPaths' | 'canary'
-  | 'confirmWindowMinutes' | 'containmentActions'>;
+  'targetId' | 'githubRepo' | 'expiresAt' | 'requiredChecks' | 'level2Enabled' | 'protectedPaths' | 'canary'>;
 export function createPoliciesRepository(client: DatabaseClient) {
   return {
     async create(ctx: RequestContext, input: CreatePolicyInput, nowIso: string) {
@@ -24,8 +22,7 @@ export function createPoliciesRepository(client: DatabaseClient) {
         expiresAt: input.expiresAt, allowedAction: 'open_draft_pr', branchPrefix: 'antflow/fix-',
         requiredChecksJson: JSON.stringify(input.requiredChecks), status: 'active', signedBy: ctx.actorId, signedAt: nowIso,
         level2Enabled: input.level2Enabled, protectedPathsJson: JSON.stringify(input.protectedPaths),
-        canaryJson: JSON.stringify(input.canary), confirmWindowMinutes: input.confirmWindowMinutes,
-        containmentActionsJson: JSON.stringify(input.containmentActions), createdAt: nowIso, updatedAt: nowIso };
+        canaryJson: JSON.stringify(input.canary), createdAt: nowIso, updatedAt: nowIso };
       await client.db.insert(table).values(row);
       return map({ ...row, revokedAt: null, revokedBy: null });
     },
@@ -68,7 +65,8 @@ export function createPoliciesRepository(client: DatabaseClient) {
 export type PoliciesRepository = ReturnType<typeof createPoliciesRepository>;
 
 /**
- * ChangeClassifier view of the target's active policy (spec §3.7). Only the policy decides level 2;
+ * ChangeClassifier view of the target's active policy (spec §3.7). Only the policy decides level 2
+ * (staging canary before the Draft PR);
  * an absent, revoked or expired policy reads as null (level 3).
  */
 export function createAutonomyPolicyReader(repo: PoliciesRepository) {

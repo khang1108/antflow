@@ -508,8 +508,8 @@ export const remediationPolicies = sqliteTable('remediation_policies', {
   level2Enabled: integer('level2_enabled', { mode: 'boolean' }).notNull().default(false),
   protectedPathsJson: text('protected_paths_json').notNull().default('[]'),
   canaryJson: text('canary_json'),
-  confirmWindowMinutes: integer('confirm_window_minutes').notNull().default(10),
-  containmentActionsJson: text('containment_actions_json').notNull().default('[]'),
+  // confirm_window_minutes / containment_actions_json (0011) are unused since the staging-canary
+  // pivot: there is no provisional production fix, and containment always needs a human approval.
 });
 
 export const notificationOutbox = sqliteTable('notification_outbox', {
@@ -615,8 +615,8 @@ export const rollouts = sqliteTable('rollouts', {
   rollbackReason: text('rollback_reason'),
   rollbackLatencyMs: integer('rollback_latency_ms'),
   candidateRequestsBeforeRollback: integer('candidate_requests_before_rollback'),
-  promotedAt: text('promoted_at'),
-  confirmDeadline: text('confirm_deadline'),
+  // Column names predate the staging-canary pivot (0011); confirm_deadline is no longer used.
+  passedAt: text('promoted_at'),
   startedAt: text('started_at').notNull(),
   endedAt: text('ended_at'),
   startedBy: text('started_by').notNull(),
