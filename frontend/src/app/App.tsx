@@ -4,6 +4,7 @@ import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
+import { LandingPage } from '@/features/landing/LandingPage';
 import { RemediationPoliciesPage } from '@/features/policies/RemediationPoliciesPage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { VirtualOfficePage } from '@/features/office/VirtualOfficePage';
@@ -16,12 +17,13 @@ import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
 
-function checkIsAdminPath(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.location.pathname === '/admin' ||
-    window.location.pathname.startsWith('/admin/')
-  );
+function getCurrentPathname(): string {
+  if (typeof window === 'undefined') return '/';
+  return window.location.pathname || '/';
+}
+
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 export function App() {
@@ -30,10 +32,13 @@ export function App() {
   const authInitialized = useWorkforceStore((s) => s.authInitialized);
   const initAuth = useWorkforceStore((s) => s.initAuth);
 
-  const [isAdminRoute, setIsAdminRoute] = useState(checkIsAdminPath);
+  const [pathname, setPathname] = useState(getCurrentPathname);
+  const isAdminRoute = isAdminPath(pathname);
+  const isLandingRoute = pathname === '/landing';
+  const isLoginRoute = pathname === '/login';
 
   useEffect(() => {
-    const onPopState = () => setIsAdminRoute(checkIsAdminPath());
+    const onPopState = () => setPathname(getCurrentPathname());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -47,13 +52,21 @@ export function App() {
       document.title = authSession ? 'Admin Portal · AntFlow' : 'Admin Sign In · AntFlow';
       return;
     }
+    if (isLandingRoute || (!authSession && !isLoginRoute)) {
+      document.title = 'AntFlow — Autonomous Product Security Workforce';
+      return;
+    }
     document.title = authSession ? `${ROUTE_TITLES[route]} · AntFlow` : 'Sign In · AntFlow';
-  }, [authSession, isAdminRoute, route]);
+  }, [authSession, isAdminRoute, isLandingRoute, isLoginRoute, route]);
 
-  const exitAdminRoute = () => {
-    window.history.pushState(null, '', '/');
-    setIsAdminRoute(false);
+  const navigateTo = (nextPath: string) => {
+    window.history.pushState(null, '', nextPath);
+    setPathname(nextPath);
   };
+
+  const exitAdminRoute = () => navigateTo('/');
+  const openLogin = () => navigateTo('/login');
+  const openConsole = () => navigateTo('/');
 
   if (!authInitialized) {
     return (
@@ -65,8 +78,18 @@ export function App() {
 
   return (
     <ShortcutProvider>
-      {!authSession ? (
-        <LoginPage />
+      {isLandingRoute ? (
+        <LandingPage
+          onSignIn={openLogin}
+          isAuthenticated={Boolean(authSession)}
+          onLaunchConsole={openConsole}
+        />
+      ) : !authSession ? (
+        isLoginRoute || isAdminRoute ? (
+          <LoginPage onBackToHome={openConsole} />
+        ) : (
+          <LandingPage onSignIn={openLogin} />
+        )
       ) : isAdminRoute ? (
         <AdminPage onExitAdmin={exitAdminRoute} />
       ) : (
