@@ -202,7 +202,12 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     ctx: RequestContext,
     rolloutId: string,
     reason: string,
-    options: { detectedAtMs?: number; terminal?: Extract<RolloutStatus, 'rolled_back' | 'aborted'> } = {},
+    options: {
+      detectedAtMs?: number;
+      terminal?: Extract<RolloutStatus, 'rolled_back' | 'aborted'>;
+      /** Metrics of the evaluation that triggered the rollback, so the step row shows the violating numbers. */
+      stepMetrics?: Pick<Rollout['steps'][number], 'stable' | 'candidate' | 'invariantsPassed' | 'exploitReplayBlocked'>;
+    } = {},
   ): Promise<Rollout> {
     const detectedAtMs = options.detectedAtMs ?? performance.now();
     const terminal = options.terminal ?? 'rolled_back';
@@ -225,7 +230,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     if (rollout.currentStep !== null && rollout.status === 'canary') {
       const step = rollout.steps.find((s) => s.index === rollout.currentStep);
       if (step && step.verdict === 'pending') {
-        await repo.updateStep(ctx.orgId, rolloutId, step.index, { ...step, verdict: 'violation', violation: reason.slice(0, 500), endedAt: nowIso });
+        await repo.updateStep(ctx.orgId, rolloutId, step.index, { ...step, ...options.stepMetrics, verdict: 'violation', violation: reason.slice(0, 500), endedAt: nowIso });
       }
     }
     runtime.delete(rolloutId);
@@ -340,7 +345,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       const stepPatch = { stable, candidate, invariantsPassed: hard.invariantsPassed, exploitReplayBlocked: hard.exploitReplayBlocked };
 
       if (typeof decision === 'object') {
-        await rollback(ctx, rollout.id, decision.rollback, { detectedAtMs });
+        await rollback(ctx, rollout.id, decision.rollback, { detectedAtMs, stepMetrics: stepPatch });
         return;
       }
       if (decision === 'wait') {
