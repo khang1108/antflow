@@ -161,6 +161,10 @@ function mapIncidentStatusToEventType(
   switch (to) {
     case "contained_remediating":
       return "EXPLOIT_CONFIRMED";
+    case "rolling_out":
+      return "ROLLOUT_STARTED";
+    case "provisional_fix":
+      return "PROVISIONAL_FIX_ACTIVE";
     case "awaiting_approval":
       return "APPROVAL_REQUIRED";
     case "pr_opened":
@@ -190,6 +194,10 @@ function mapIncidentStatusToNotificationEvent(
   switch (to) {
     case "contained_remediating":
       return "exploit_confirmed";
+    case "rolling_out":
+      return "rollout_started";
+    case "provisional_fix":
+      return "provisional_fix_active";
     case "escalated":
       return "escalated";
     case "pr_opened":

@@ -13,6 +13,10 @@ function getDotClass(status: string): string {
     case 'done':
     case 'verified':
     case 'held':
+    case 'confirmed':
+    case 'provisional_fix':
+    case 'provisional':
+    case 'promoted_provisional':
       return 'bg-emerald-400';
     case 'awaiting_approval':
     case 'pending':
@@ -21,7 +25,11 @@ function getDotClass(status: string): string {
     case 'queued':
     case 'exploiting':
     case 'contained_remediating':
+    case 'pending_approval':
       return 'bg-amber-400';
+    case 'rolled_back':
+    case 'reverted':
+    case 'aborted':
     case 'blocked':
     case 'rejected':
     case 'failed':
@@ -31,6 +39,9 @@ function getDotClass(status: string): string {
     case 'bypassed':
       return 'bg-rose-400';
     case 'running':
+    case 'rolling_out':
+    case 'canary':
+    case 'starting':
     case 'triaging':
     case 'received':
       return 'bg-sky-400';

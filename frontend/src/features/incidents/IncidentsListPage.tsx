@@ -19,6 +19,8 @@ const STATUS_OPTIONS: IncidentStatus[] = [
   'exploiting',
   'not_exploitable',
   'contained_remediating',
+  'rolling_out',
+  'provisional_fix',
   'awaiting_approval',
   'pr_opened',
   'escalated',

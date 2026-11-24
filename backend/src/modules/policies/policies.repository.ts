@@ -6,14 +6,26 @@ import { remediationPolicySchema, type RemediationPolicy } from '../security-eng
 import type { RequestContext } from '../../repositories/types';
 
 function map(row: typeof table.$inferSelect): RemediationPolicy {
-  return remediationPolicySchema.parse({ ...row, requiredChecks: JSON.parse(row.requiredChecksJson) as unknown });
+  return remediationPolicySchema.parse({
+    ...row,
+    requiredChecks: JSON.parse(row.requiredChecksJson) as unknown,
+    protectedPaths: JSON.parse(row.protectedPathsJson) as unknown,
+    canary: row.canaryJson === null ? undefined : (JSON.parse(row.canaryJson) as unknown),
+    containmentActions: JSON.parse(row.containmentActionsJson) as unknown,
+  });
 }
+export type CreatePolicyInput = Pick<RemediationPolicy,
+  'targetId' | 'githubRepo' | 'expiresAt' | 'requiredChecks' | 'level2Enabled' | 'protectedPaths' | 'canary'
+  | 'confirmWindowMinutes' | 'containmentActions'>;
 export function createPoliciesRepository(client: DatabaseClient) {
   return {
-    async create(ctx: RequestContext, input: Pick<RemediationPolicy, 'targetId' | 'githubRepo' | 'expiresAt' | 'requiredChecks'>, nowIso: string) {
-      const row = { id: `pol_${randomUUID()}`, orgId: ctx.orgId, ...input,
-        allowedAction: 'open_draft_pr', branchPrefix: 'antflow/fix-', requiredChecksJson: JSON.stringify(input.requiredChecks),
-        status: 'active', signedBy: ctx.actorId, signedAt: nowIso, createdAt: nowIso, updatedAt: nowIso };
+    async create(ctx: RequestContext, input: CreatePolicyInput, nowIso: string) {
+      const row = { id: `pol_${randomUUID()}`, orgId: ctx.orgId, targetId: input.targetId, githubRepo: input.githubRepo,
+        expiresAt: input.expiresAt, allowedAction: 'open_draft_pr', branchPrefix: 'antflow/fix-',
+        requiredChecksJson: JSON.stringify(input.requiredChecks), status: 'active', signedBy: ctx.actorId, signedAt: nowIso,
+        level2Enabled: input.level2Enabled, protectedPathsJson: JSON.stringify(input.protectedPaths),
+        canaryJson: JSON.stringify(input.canary), confirmWindowMinutes: input.confirmWindowMinutes,
+        containmentActionsJson: JSON.stringify(input.containmentActions), createdAt: nowIso, updatedAt: nowIso };
       await client.db.insert(table).values(row);
       return map({ ...row, revokedAt: null, revokedBy: null });
     },

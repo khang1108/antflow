@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import { remediationPolicySchema } from '../security-engine/contracts/incident';
+import {
+  DEFAULT_CANARY_CONFIG,
+  canaryConfigSchema,
+  containmentActionKindSchema,
+  remediationPolicySchema,
+} from '../security-engine/contracts/incident';
 
+/** Signing input for the Autonomy Policy; level 2 stays off unless the signer opts in explicitly. */
 export const createRemediationPolicySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
   githubRepo: remediationPolicySchema.shape.githubRepo,
@@ -9,7 +15,14 @@ export const createRemediationPolicySchema = z.object({
     .refine(v => new Set(v).size === 3, 'All mandatory checks are required')
     .default(['phase1_oracle', 'engagement_held', 'held_out_variants']),
   expiresAt: z.string().datetime({ offset: true }),
+  level2Enabled: z.boolean().default(false),
+  protectedPaths: z.array(z.string().trim().min(1).max(300)).max(100).default([]),
+  canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
+  confirmWindowMinutes: z.number().int().min(5).max(10_080).default(10),
+  containmentActions: z.array(containmentActionKindSchema).max(10)
+    .refine(v => new Set(v).size === v.length, 'containmentActions must not repeat').default([]),
 });
+export const createAutonomyPolicySchema = createRemediationPolicySchema;
 export const revokeRemediationPolicySchema = z.object({ reason: z.string().trim().max(1000).optional() });
 export const listPoliciesQuerySchema = z.object({
   targetId: z.string().trim().min(1).max(120).optional(),

@@ -43,6 +43,8 @@ export const incidentStatusSchema = z.enum([
   'exploiting',
   'not_exploitable',
   'contained_remediating',
+  'rolling_out',
+  'provisional_fix',
   'awaiting_approval',
   'pr_opened',
   'escalated',
@@ -56,6 +58,9 @@ export const findingStatusSchema = z.enum([
   'confirmed',
   'engaging',
   'verified',
+  'rolling_out',
+  'provisional',
+  'reverted',
   'published',
   'merged',
   'escalated',
@@ -88,6 +93,11 @@ export const notificationEventKindSchema = z.enum([
   'awaiting_approval',
   'resolved',
   'failed',
+  'rollout_started',
+  'rollout_rolled_back',
+  'provisional_fix_active',
+  'confirm_window_expiring',
+  'provisional_fix_reverted',
 ]);
 export type NotificationEventKind = z.infer<typeof notificationEventKindSchema>;
 
@@ -381,6 +391,47 @@ export const incidentDetailSchema = z.object({
 });
 export type IncidentDetail = z.infer<typeof incidentDetailSchema>;
 
+export const canaryThresholdsSchema = z.object({
+  /** candidate 5xx may exceed stable by at most this many percentage points. */
+  max5xxDeltaPct: z.number().min(0).max(100),
+  /** p95 violation needs both ratio > maxP95Ratio and an absolute increase >= minP95DeltaMs. */
+  maxP95Ratio: z.number().min(1).max(100),
+  minP95DeltaMs: z.number().min(0).max(60_000),
+  maxBusinessSuccessDropPct: z.number().min(0).max(100),
+});
+export type CanaryThresholds = z.infer<typeof canaryThresholdsSchema>;
+
+export const canaryConfigSchema = z
+  .object({
+    steps: z.array(z.number().int().min(1).max(100)).min(1).max(10),
+    holdSeconds: z.number().int().min(10).max(86_400),
+    minRequestsPerStep: z.number().int().min(1).max(1_000_000),
+    maxStepSeconds: z.number().int().min(10).max(86_400),
+    thresholds: canaryThresholdsSchema,
+  })
+  .refine((c) => c.steps.every((w, i) => i === 0 || w > c.steps[i - 1]!), 'canary steps must strictly increase')
+  .refine((c) => c.steps[c.steps.length - 1] === 100, 'the last canary step must be 100')
+  .refine((c) => c.maxStepSeconds >= c.holdSeconds, 'maxStepSeconds must be >= holdSeconds');
+export type CanaryConfig = z.infer<typeof canaryConfigSchema>;
+
+/** Demo defaults from spec §3.8; production policies should use minutes-to-hours per step. */
+export const DEFAULT_CANARY_CONFIG: CanaryConfig = {
+  steps: [5, 25, 50, 100],
+  holdSeconds: 30,
+  minRequestsPerStep: 200,
+  maxStepSeconds: 120,
+  thresholds: { max5xxDeltaPct: 1, maxP95Ratio: 1.5, minP95DeltaMs: 50, maxBusinessSuccessDropPct: 2 },
+};
+
+/** Level-1 actions a policy pre-authorizes; anything not listed needs an ApprovalRequest. */
+export const containmentActionKindSchema = z.enum(['block_signature']);
+export type ContainmentActionKind = z.infer<typeof containmentActionKindSchema>;
+
+/**
+ * Remediation policy extended into the spec v6 Autonomy Policy (one per target): the Draft-PR
+ * scope it always had, plus the level-2 canary config and the pre-authorized containment playbook.
+ * Defaults keep pre-P3 rows valid and fail closed (level 2 off, no containment actions).
+ */
 export const remediationPolicySchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
@@ -397,8 +448,16 @@ export const remediationPolicySchema = z.object({
   expiresAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
   revokedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }).nullable(),
   revokedBy: z.string().trim().min(1).nullable(),
+  level2Enabled: z.boolean().default(false),
+  /** Globs added on top of the classifier's built-in protected paths; a match forces level 3. */
+  protectedPaths: z.array(z.string().trim().min(1).max(300)).max(100).default([]),
+  canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
+  confirmWindowMinutes: z.number().int().min(5).max(10_080).default(10),
+  containmentActions: z.array(containmentActionKindSchema).default([]),
 });
 export type RemediationPolicy = z.infer<typeof remediationPolicySchema>;
+export const autonomyPolicySchema = remediationPolicySchema;
+export type AutonomyPolicy = RemediationPolicy;
 
 export const notificationSchema = z.object({
   id: z.string().trim().min(1),
@@ -485,3 +544,186 @@ export const benchRunSchema = z.object({
   completedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
 export type BenchRun = z.infer<typeof benchRunSchema>;
+
+// ---------------------------------------------------------------------------
+// P3: Shield Gateway, containment, canary rollout and incident metrics (spec v6.0 §3.4, §3.8, §6.5, §9.3)
+// ---------------------------------------------------------------------------
+
+const isoDatetime = () => z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE });
+
+export const deploymentVariantSchema = z.enum(['stable', 'candidate']);
+export type DeploymentVariant = z.infer<typeof deploymentVariantSchema>;
+
+/** Gateway sliding-window metrics for one variant; internal probe requests are excluded. */
+export const variantMetricsSchema = z.object({
+  requests: z.number().int().nonnegative(),
+  err5xxPct: z.number().min(0).max(100),
+  p95Ms: z.number().nonnegative(),
+  /** 2xx share over the manifest's businessRoutes; 100 when there were no business requests. */
+  businessSuccessPct: z.number().min(0).max(100),
+  businessRequests: z.number().int().nonnegative(),
+});
+export type VariantMetrics = z.infer<typeof variantMetricsSchema>;
+
+export const rolloutStatusSchema = z.enum([
+  'pending',
+  'starting',
+  'canary',
+  'promoted_provisional',
+  'confirmed',
+  'rolled_back',
+  'expired',
+  'aborted',
+]);
+export type RolloutStatus = z.infer<typeof rolloutStatusSchema>;
+
+export const rolloutStepVerdictSchema = z.enum(['pending', 'pass', 'violation']);
+export type RolloutStepVerdict = z.infer<typeof rolloutStepVerdictSchema>;
+
+export const rolloutStepSchema = z.object({
+  index: z.number().int().nonnegative(),
+  weightPct: z.number().int().min(0).max(100),
+  startedAt: isoDatetime(),
+  endedAt: isoDatetime().nullable(),
+  stable: variantMetricsSchema.nullable(),
+  candidate: variantMetricsSchema.nullable(),
+  invariantsPassed: z.boolean().nullable(),
+  exploitReplayBlocked: z.boolean().nullable(),
+  verdict: rolloutStepVerdictSchema,
+  /** Which signal violated (hard or statistical); null unless verdict = violation. */
+  violation: z.string().max(500).nullable(),
+});
+export type RolloutStep = z.infer<typeof rolloutStepSchema>;
+
+export const rolloutSchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
+  findingId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  policyId: z.string().trim().min(1),
+  commitSha: z.string().regex(/^[a-f0-9]{40}$/, 'commitSha must be a 40-char hex git SHA'),
+  diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
+  status: rolloutStatusSchema,
+  /** Index into canary.steps; null before the first step starts. */
+  currentStep: z.number().int().nonnegative().nullable(),
+  canary: canaryConfigSchema,
+  steps: z.array(rolloutStepSchema),
+  rollbackReason: z.string().max(500).nullable(),
+  rollbackLatencyMs: z.number().int().nonnegative().nullable(),
+  /** Candidate requests served before the rollback took effect (M6). */
+  candidateRequestsBeforeRollback: z.number().int().nonnegative().nullable(),
+  promotedAt: isoDatetime().nullable(),
+  confirmDeadline: isoDatetime().nullable(),
+  startedAt: isoDatetime(),
+  endedAt: isoDatetime().nullable(),
+  startedBy: z.string().trim().min(1),
+});
+export type Rollout = z.infer<typeof rolloutSchema>;
+
+export const gatewayRuleMatcherSchema = z.object({
+  location: z.enum(['body', 'query', 'header', 'path']),
+  /** Case-insensitive regex source, matched against the decoded location; bounded to limit ReDoS. */
+  pattern: z.string().min(1).max(200),
+});
+export type GatewayRuleMatcher = z.infer<typeof gatewayRuleMatcherSchema>;
+
+/** Deterministic block rule derived from a confirmed exploit (no LLM). */
+export const gatewayRuleSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  kind: containmentActionKindSchema,
+  method: variantHttpMethodSchema.nullable(),
+  path: relativePathSchema,
+  /** The request is blocked when method/path match and ANY matcher matches. */
+  matchers: z.array(gatewayRuleMatcherSchema).min(1).max(20),
+  description: z.string().trim().min(1).max(500),
+});
+export type GatewayRule = z.infer<typeof gatewayRuleSchema>;
+
+export const containmentActionStatusSchema = z.enum(['pending_approval', 'active', 'lifted', 'expired']);
+export type ContainmentActionStatus = z.infer<typeof containmentActionStatusSchema>;
+
+export const containmentActionSchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  kind: containmentActionKindSchema,
+  status: containmentActionStatusSchema,
+  rule: gatewayRuleSchema,
+  policyId: z.string().trim().min(1).nullable(),
+  approvalRequestId: z.string().trim().min(1).nullable(),
+  activatedAt: isoDatetime().nullable(),
+  expiresAt: isoDatetime(),
+  liftedAt: isoDatetime().nullable(),
+  liftedBy: z.string().trim().min(1).nullable(),
+  liftReason: z.string().max(500).nullable(),
+  createdAt: isoDatetime(),
+});
+export type ContainmentAction = z.infer<typeof containmentActionSchema>;
+
+export const detectionRuleSchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  rule: gatewayRuleSchema,
+  hits: z.number().int().nonnegative(),
+  lastHitAt: isoDatetime().nullable(),
+  createdAt: isoDatetime(),
+});
+export type DetectionRule = z.infer<typeof detectionRuleSchema>;
+
+/** Display-only traffic tag from the demo generator; never used for block or rollback decisions. */
+export const demoActorSchema = z.enum(['legit', 'attacker']);
+export type DemoActor = z.infer<typeof demoActorSchema>;
+
+export const trafficEventSchema = z.object({
+  id: z.string().trim().min(1),
+  orgId: z.string().trim().min(1),
+  targetId: z.string().trim().min(1),
+  variant: deploymentVariantSchema.nullable(),
+  method: z.string().max(10),
+  /** PII-masked path (no query string). */
+  path: z.string().max(500),
+  status: z.number().int().min(0).max(999),
+  latencyMs: z.number().int().nonnegative(),
+  blockedByRuleId: z.string().nullable(),
+  demoActor: demoActorSchema.nullable(),
+  /** Attacker request that actually changed state (demo generator self-check); null if unknown. */
+  attackSucceeded: z.boolean().nullable(),
+  occurredAt: isoDatetime(),
+});
+export type TrafficEvent = z.infer<typeof trafficEventSchema>;
+
+const ratioSchema = z.object({
+  numerator: z.number().int().nonnegative(),
+  denominator: z.number().int().nonnegative(),
+  /** null when denominator is 0 (no data, never a fake 0%). */
+  pct: z.number().min(0).max(100).nullable(),
+});
+
+/** Demo metrics measured from real events (spec §9.3); null = not reached / no data yet. */
+export const incidentMetricsSchema = z.object({
+  incidentId: z.string().trim().min(1),
+  m1: z.object({
+    openedAt: isoDatetime(),
+    containedAt: isoDatetime().nullable(),
+    verifiedFixAt: isoDatetime().nullable(),
+    protectedAt: isoDatetime().nullable(),
+    toContainmentMs: z.number().int().nonnegative().nullable(),
+    toVerifiedFixMs: z.number().int().nonnegative().nullable(),
+    toProtectedMs: z.number().int().nonnegative().nullable(),
+  }),
+  m2: z.object({
+    attackerSuccessBefore: ratioSchema,
+    attackerSuccessAfterContainment: ratioSchema,
+    attackerSuccessAfterRollback: ratioSchema,
+  }),
+  m3: z.object({ legitBlocked: ratioSchema }),
+  m6: z.object({
+    rollbackLatencyMs: z.number().int().nonnegative().nullable(),
+    candidateRequestsBeforeRollback: z.number().int().nonnegative().nullable(),
+  }),
+});
+export type IncidentMetrics = z.infer<typeof incidentMetricsSchema>;
