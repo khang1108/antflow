@@ -126,6 +126,7 @@ import { createPrStatusPoller } from './jobs/prStatusPoller';
 import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
 import { createBenchRunsRepository } from './modules/security-engine/bench/benchRuns.repository';
 import { createBadPatchBenchService, type BadPatchBenchService } from './modules/security-engine/bench/badPatchBench.service';
+import { createGatewayControl, type GatewayControl } from './gateway/gatewayControl';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -165,6 +166,8 @@ export interface AppContainer {
     costRecorder: CostRecorder;
   };
   guards: ReturnType<typeof createAuthGuard>;
+  /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
+  gateway: GatewayControl;
   fixturesRoot: string;
   worktreesRoot: string;
   jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
@@ -403,6 +406,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();
   const guards = createAuthGuard(authService);
+  const gateway = createGatewayControl({ dbClient, clock, tokenGenerator });
+  gateway.start();
 
   return {
     dbClient,
@@ -442,11 +447,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       costRecorder,
     },
     guards,
+    gateway,
     fixturesRoot,
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), gateway.stop()]);
       dbClient.close();
     },
   };

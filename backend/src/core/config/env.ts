@@ -39,6 +39,8 @@ const backendEnvSchema = z.object({
     .number()
     .int()
     .positive('ANTFLOW_SESSION_TTL_MS must be a positive integer'),
+  /** Shield Gateway (P3). Always bound to 127.0.0.1; only the port is configurable. */
+  ANTFLOW_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).default(4330),
   ANTFLOW_PUBLIC_URL: optionalTrimmedString,
   ANTFLOW_WEB_APP_URL: optionalTrimmedString,
   OAUTH_GOOGLE_CLIENT_ID: optionalTrimmedString,
@@ -184,6 +186,7 @@ export interface BackendEnv {
   port: number;
   dbPath: string;
   sessionTtlMs: number;
+  gateway: { host: '127.0.0.1'; port: number };
   oauth: OAuthBackendConfig;
   security: SecurityEngineConfig;
 }
@@ -272,6 +275,7 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
     port: parsed.ANTFLOW_PORT,
     dbPath: expandHomePath(parsed.ANTFLOW_DB_PATH),
     sessionTtlMs: parsed.ANTFLOW_SESSION_TTL_MS,
+    gateway: { host: '127.0.0.1', port: parsed.ANTFLOW_GATEWAY_PORT },
     oauth: {
       publicUrl,
       webAppUrl: parsed.ANTFLOW_WEB_APP_URL?.replace(/\/+$/, ''),
