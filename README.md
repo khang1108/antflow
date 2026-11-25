@@ -1,47 +1,37 @@
-# AntFlow
+# AntFlow — Trustworthy Autonomous Security Response
 
-**Enterprise Command Center for Digital Workers** — inspired by the coordination of a hardworking ant colony.
-
-AntFlow is an open-source, IDE-free web command center for managing **Digital Workers** as accountable organizational entities—with versioned Job Descriptions, human ownership, scoped capability grants, traceable work sessions, human-in-the-loop approvals, and evidence-backed deliverables.
+**24/7 AI-Powered Security & Anti-Scam Response Workforce** — shrinking the exposure window from weeks to minutes under human-signed governance (*MoMo Techday: Imagine the Future Workspace — Human-Centered · AI-Powered*).
 
 ![Image AntFlow](assets/background.jpg)
 
 ---
 
-## Key Principles
+## Core Architecture: Three Pillars & Zero-Trust Verification
 
-Most AI coding tools treat agents as disposable chat tabs. AntFlow treats each Digital Worker as a persistent organizational role:
+AntFlow combines **Maximum Capability in Exploration** (frontier LLM Digital Workers equipped with IAM-gated ACI tools, domain Skill Packs, and whole-repo / multi-repo knowledge graphs) with **Zero Trust in Verification** (100% deterministic oracles, gates, and human-approved runtime controls):
 
-```text
-Worker → Job Description → Assignment → Session → Runtime Events → Approval → Artifact / Diff → Human Review → PR / Deliverable → KPI Evidence
-```
-
-* **Worker-First Identity:** Worker identity (`workerId`) is decoupled from runtime sessions, models, and providers.
-* **Explicit Accountability:** Every worker has an accountable human owner, a versioned Job Description, and clear authority boundaries.
-* **Deny-by-Default Governance:** Privileged actions require backend-enforced, scoped human approval—never prompt-only rules.
-* **IDE-Free Command Center:** Focused on orchestration, review, approvals, and deliverables without bundling a full code editor or VS Code fork.
+1. **Trustworthy (`Trust Gate G1–G7`):** Every patch must defeat an adversarial Red ↔ Blue engagement loop, pass a SHA-256 **Frozen Impact Oracle** inside a `--network=none` Docker sandbox, clear held-out exploit variants, and preserve existing tests. The gate itself is measured against an intentional **Bad Patch Bench**.
+2. **Repair (`Deterministic First, LLM Last`):** Attempts 0-token offline dependency upgrades first, then falls back to context-isolated Red ↔ Blue rounds (`ContextPack`) and deterministic `ChangeClassifier` (`stateless` vs `stateful` over configurable `sourceRoots`).
+3. **Reversible Rollout & Containment (`Shield Gateway :4330`):** Proposes `block_signature` containment rules (armed only after human approval, ≤7-day TTL, never auto-lifted by merge or rollback) and runs `stateless` Level-2 fixes through a sticky **staging canary** (`5% → 25% → 50% → 100%`) with automatic `<5s` rollback before opening a GitHub **Draft PR**. Humans always own merge and production deployment.
 
 ---
 
 ## Core Views
 
-* **Overview:** Active workers, running sessions, and pending human-in-control decisions.
-* **Digital Workers:** Organizational roster with lifecycle filtering, search, and worker onboarding.
-* **Worker Profile:** Versioned Job Description, delegated authority, capabilities, and KPI contract.
-* **Sessions:** Multi-session workspace with live conversation history and Session Inspector.
-* **Assignments:** Business goals, acceptance criteria, priorities, and linked workers.
-* **Approvals:** Action-scoped approval inbox displaying risk level, tool, and resource scope.
-* **Deliverables / PRs:** Engineering pull requests, checks, and deliverable status.
-* **Settings:** Host diagnostics, runtime connection status, and workspace policy overview.
+* **SOC Overview:** Open incidents, active Shield Gateway containments, live staging rollouts, and Bad Patch Bench catch rates.
+* **Incident Command:** Exposure clock (`M1`), Frozen Impact Oracle evidence, Trust Report (`G1–G7`), Containment & Staging Canary telemetry (`M2/M3/M6`), and per-role LLM/sandbox cost (`M7`).
+* **Fleet Knowledge Graph:** Multi-repo topology across TypeScript & Python microservices (`HTTP`, `Kafka`, `RabbitMQ`, `gRPC`), cross-service attack paths, and CVE blast-radius dispatch planning.
+* **Signal Sources:** OSV vulnerability intake, scheduled/on-demand code audits, and PII-masked Shield Gateway runtime monitoring.
+* **Policies & Approvals:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds) and single-use approvals for containment & Draft PRs.
+* **Response Team & 3D Virtual SOC Office:** Fixed roster of 8 accountable Digital Workers (`Threat Intel`, `Recon`, `Triage & Hunt`, `Red Team`, `Blue Team`, `Containment Officer`, `Arbiter`, `Security Gatekeeper`) driven by live redacted SSE `runtime_events`.
 
 ---
 
 ## Tech Stack
 
-* **Build:** Vite (static web bundle)
-* **Frontend:** React 19, TypeScript (`strict: true`), Tailwind CSS v4, Lucide Icons
-* **State & Validation:** Zustand, Zod
-* **Quality & Testing:** ESLint, Vitest, `tsc --noEmit`
+* **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite`), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
+* **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js.
+* **Quality & Testing:** Vitest, ESLint, `tsc --noEmit`, geometry-verified `/diagram-design` SVGs.
 
 ---
 
@@ -49,53 +39,58 @@ Worker → Job Description → Assignment → Session → Runtime Events → App
 
 ```text
 .
-├── configs/       # Shared ESLint and Vitest configurations
-├── docs/          # Architecture decision records and design documentation
-├── frontend/      # React/TS web app (Vite); source in frontend/src/
-├── AGENTS.md      # Engineering guidelines and security invariants
-├── LICENSE        # GNU AGPL v3.0 (AGPL-3.0-only)
-├── NOTICE         # Copyright, dual-licensing & trademark notice
-└── README.md
+├── AGENTS.md                 # Engineering rules, security invariants & status checkpoint
+├── configs/                  # Shared ESLint and Vitest configurations
+├── docker/                   # Hardened network-disabled PoC/verification sandbox image
+├── docs/
+│   ├── momo_shieldops_spec.md  # Canonical PRD / SRS (v6.2) with embedded SVG diagrams
+│   ├── architecture.md         # Architecture Decision Records (ADRs 001–004)
+│   └── diagrams/               # Standalone SVGs + HTML sources (docs/diagrams/src/)
+├── backend/                  # Control-plane API (:4310), Shield Gateway (:4330) & security engine
+└── frontend/                 # Thin-client React 19 web workspace (:4173)
 ```
 
-See [`frontend/README.md`](./frontend/README.md) for the internal module breakdown and [`docs/architecture.md`](./docs/architecture.md) for the domain model and ADRs.
+See [`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md) for the full specification, [`backend/README.md`](./backend/README.md) for the backend walkthrough, and [`docs/architecture.md`](./docs/architecture.md) for ADRs.
 
 ---
 
 ## Getting Started
 
-### Prerequisites
-
-* **Node.js 20+**
-* **npm 10+**
-
-### Installation & Development
-
-All application dependencies and scripts live inside `frontend/`:
+### 1. Backend (`:4310` API + `:4330` Shield Gateway)
 
 ```bash
-cd frontend
+cd backend
+cp .env.example .env
 npm install
-
-# Start browser preview (http://127.0.0.1:4173)
 npm run dev
 ```
 
-### Verification & Builds
+### 2. Frontend (`http://127.0.0.1:4173`)
 
 ```bash
 cd frontend
-npm run check      # Typecheck + ESLint + Vitest
-npm run build      # Build static web bundle (frontend/dist/)
-npm run preview    # Serve the built bundle locally
+cp .env.example .env
+npm install
+npm run dev
+```
+
+### 3. Verification
+
+```bash
+# Backend
+cd backend && npm run typecheck && npm test && npm run build
+
+# Frontend
+cd frontend && npm run typecheck && npm test && npm run build
 ```
 
 ---
 
-## Security & Architecture
+## Security & Governance
 
-* The web app is a thin client: every authorization decision is made by the backend, and the browser only holds an opaque Bearer token.
-* See [`AGENTS.md`](./AGENTS.md) for the full threat model and approval matrix.
+* **Thin Web Client:** Every authorization check (`orgId`, principal role, `accountableHumanId`, and `listEffectiveByWorker()` IAM grants with `deny` precedence) runs on the backend; the browser holds only an opaque Bearer token.
+* **Secret-Blind Execution:** Child environments are scrubbed via `buildSafeChildEnv()`, paths are contained with `realpathSync` (`pathContainment.ts`), and tool/SSE/notification payloads pass through `SecretRedactor`.
+* **Human Final Authority:** No worker or control-plane path can merge a PR (`scm:pr:merge` is `hard_deny`) or deploy to production.
 
 ---
 

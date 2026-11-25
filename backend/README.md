@@ -1,6 +1,6 @@
 # AntFlow Backend — MoMo ShieldOps
 
-Tài liệu này giúp bạn **đọc hiểu toàn bộ backend theo đúng thứ tự**: hệ thống làm gì, một sự cố đi qua hệ thống ra sao, từng thuật toán quyết định thế nào, code nằm ở đâu, và những gì **chưa** hoạt động. Mọi thông tin đều đối chiếu với code trên nhánh `feat/p3-shield-gateway` (2026-11-24).
+Tài liệu này giúp bạn **đọc hiểu toàn bộ backend theo đúng thứ tự**: hệ thống làm gì, một sự cố đi qua hệ thống ra sao, từng thuật toán quyết định thế nào, code nằm ở đâu, và những gì **chưa** hoạt động. Mọi thông tin đều đối chiếu với code trên nhánh `main` (2026-11-25, sau khi hợp nhất P3 #5, chuẩn hóa cấu trúc phẳng `55a6b20` và Multi-Repo Fleet Knowledge Graph #6 `227fe37`).
 
 > **Cách đọc gợi ý:** đọc §1–§4 để nắm bức tranh tổng thể (khoảng 15 phút). §5 là phần thuật toán, đọc khi cần đi sâu. §7–§11 dùng để tra cứu. §12 liệt kê những phần chưa xong hoặc chưa được nối vào hệ thống.
 
@@ -80,7 +80,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                  | Chạy dev, tự restart khi sửa file. **Lưu ý:** khi restart, backend dọn các container deployment cũ (`cleanupOrphans`). |
 | `npm run typecheck`                                            | `tsc --noEmit`                                                                                                                       |
-| `npm test`                                                     | Vitest (hiện 43 file, 359 test)                                                                                                       |
+| `npm test`                                                     | Vitest (58 file test)                                                                                                                 |
 | `npm run build` / `npm start`                                | Build ra `dist/` rồi chạy bằng node                                                                                               |
 | `npm run traffic -- --org <orgId>`                             | Bộ sinh traffic demo qua gateway (xem §5.10). Không phải test.                                                                     |
 | `npx vitest run src/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
@@ -177,11 +177,6 @@ flowchart TD
   RES --> DEP["org_admin xác nhận đã deploy<br/>(khai báo tay, không tự kiểm)"]
   DEP --> LIFT["org_admin gỡ chặn tạm"]
 ```
-
-![1795570751917](image/README/1795570751917.png)
-
-ta
-
 
 ### Cơ chế chạy pipeline
 
@@ -432,7 +427,7 @@ src/
 ├── container.ts           ★ GỐC DI: nối mọi repo/service/job/pipeline. Đọc file này đầu tiên.
 ├── api/
 │   ├── router.ts          /api/v1
-│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo)
+│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo, fleet-graph)
 ├── core/
 │   ├── config/            env.ts (parse env bằng Zod), paths.ts (resolveBackendSrcPath cho cả src/ và dist/)
 │   ├── context.ts         RequestContext (orgId, actorId, correlationId)
@@ -456,7 +451,7 @@ src/
 ├── engine/                Lõi phân tích & thực thi bảo mật (7 cụm)
 │   ├── contracts/         Kiểu dữ liệu + Zod cho incident, finding, trust report, rollout… (incident.ts, types.ts)
 │   ├── guardrails/        pathContainment, secretRedactor, iamGate, dataBoundary
-│   ├── code-graph/        "Security Graphify": TS/Python → graph, entry/guard/sink, dependencyReachability
+│   ├── code-graph/        "Security Graphify" (toàn repo / sourceRoots) + Multi-Repo FleetKnowledgeGraph (fleetGraph.ts, fleetGraph.service.ts, envResolver.ts)
 │   ├── runtime/           DockerSandboxExecutor, tools.ts (tool cho LLM có kiểm IAM), skills/ (SKILL.md)
 │   ├── adversarial/       exploitPhase, engagementLoop, arbiter + scenarioRunner.mjs, trustGate, remediation/, variants/
 │   ├── audit-dag/         dagCompiler, dagExecutor (luồng audit DAG)
@@ -482,7 +477,7 @@ Mỗi tool đều đi qua IAM gate (`guardrails/iamGate.ts`), dùng `listEffecti
 
 | Tool                                                                           | Làm gì                                                                                   |
 | :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
-| `query_code_graph`, `list_repo_tree`, `search_code`, `read_file_slice` | Đọc code trong phạm vi worktree (search dùng `rg --json` qua argv, không qua shell) |
+| `query_code_graph`, `list_repo_tree`, `search_code`, `read_file_slice` | Đọc code trong phạm vi worktree và tra cứu đồ thị đơn repo / đa repo (`fleet_*` có kiểm `orgId` + IAM; search dùng `rg --json` qua argv) |
 | `run_in_sandbox`                                                             | Chạy lệnh trong Docker `--network=none`                                                |
 | `apply_worktree_patch`                                                       | Sửa file trong worktree của finding (cấm sửa test có sẵn)                            |
 | `submit_variants`                                                            | Red nộp exploit/biến thể cho Arbiter                                                    |
@@ -534,7 +529,7 @@ Mọi route nằm dưới `/api/v1` và cần `Authorization: Bearer <token>`, t
 | `/auth`                                | `POST /sign-up`, `POST /sign-in`, `POST /sign-out`, `GET /me`, `GET /sessions`, `DELETE /sessions/:id`, `GET /providers`, `GET /oauth/:provider/start` + `/callback`, `POST /oauth/exchange`, `GET /status`                                                                              |
 | `/workers`                             | `GET /`, `GET /:id`, `PATCH /:id`, `POST /:id/lifecycle`, `POST /:id/jd-versions`, `POST /:id/grants`, `POST /:id/grants/:grantId/revoke`, `GET /capability-catalog`, `GET /principals`                                                                                                      |
 | `/integrations`                        | GitHub: `GET /github/status`, `POST /github/install/start`, `GET /github/callback`, `GET /github/repos`, `DELETE /github`. LLM: `GET/POST /llm/providers`, `PATCH/DELETE /llm/providers/:id`, `GET /llm/providers/:id/models`, `POST /llm/providers/:id/test`, `GET /llm/available-models` |
-| `/security` — target, advisory        | `GET/POST /targets`, `GET /targets/:id`, `POST /targets/:id/resync`, `GET/POST /advisories`                                                                                                                                                                                                            |
+| `/security` — target, advisory, fleet | `GET/POST /targets`, `GET /targets/:id`, `POST /targets/:id/resync`, `GET/POST /advisories`, `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan` |
 | `/security` — incident                | `GET /incidents`, `GET /incidents/:id`, `GET /incidents/:id/events` (SSE), `/trust-report`, `/cost`, `/metrics`, `POST /incidents/:id/close`, `/publish`, `/rerun`                                                                                                                           |
 | `/security` — duyệt, thông báo     | `GET /approvals`, `POST /approvals/:id/decision`, `GET /notifications`, `POST /notifications/:id/read`                                                                                                                                                                                                 |
 | `/security` — policy                  | `GET/POST /policies/autonomy`, `POST /policies/autonomy/:id/revoke` (alias `/policies/remediation`)                                                                                                                                                                                                      |
@@ -571,7 +566,8 @@ Ghi chú: hai cột `confirm_window_minutes` và `containment_actions_json` củ
 | P1         | Nhập advisory OSV, exposure, reachability, exploit trong sandbox, oracle đóng băng, worktree riêng mỗi finding, Draft PR có approval, PR poller, notification outbox | ✅ đã merge                                             |
 | P1.5       | Đội 8 worker cố định, tự tạo cho org mới, bỏ CRUD worker                                                                                                           | ✅ đã merge (#2)                                        |
 | P2         | Red↔Blue, Trust Gate G1–G7, change class + autonomy level, Bad Patch Bench, nâng dependency tất định, context pack, ghi chi phí LLM                                  | ✅ đã merge (#3)                                        |
-| P3         | Shield Gateway, chặn tạm có người duyệt, deployment Docker, canary staging + rollback, Autonomy Policy, M1/M2/M3/M6, giám sát traffic, demo slow-fix; vòng đời chặn tạm (gia hạn, xác nhận deploy, gỡ thường/khẩn cấp, nhắc hết hạn — commit `0c88365`) | 🔵 PR #5, chưa merge. E2E Playwright đã chạy tới bước rollback; vòng đời chặn tạm đã chạy thử trên trình duyệt với dữ liệu demo. |
+| P3         | Shield Gateway, chặn tạm có người duyệt, deployment Docker, canary staging + rollback, Autonomy Policy, M1/M2/M3/M6, giám sát traffic, demo slow-fix; vòng đời chặn tạm (gia hạn, xác nhận deploy, gỡ thường/khẩn cấp, nhắc hết hạn) | ✅ đã merge (#5) |
+| Fleet Graph | Đồ thị tri thức đa repo (TS + Python, `HTTP`/`Kafka`/`MQ`/`gRPC`), cô lập `orgId`, containment `.env.sandbox` + `SecretRedactor`, `sourceRoots` cho `code-graph` & `ChangeClassifier`, `FleetGraphPage` + mode `fleet_*` trên `query_code_graph` | ✅ đã merge (#6) |
 
 **Những phần chưa xong hoặc chưa được nối vào hệ thống** (cần biết để không hiểu nhầm):
 

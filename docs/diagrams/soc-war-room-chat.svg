@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 576" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="soc-title soc-desc" id="soc-war-room-chat-root">
+        <title id="soc-title">Văn phòng SOC 3D và War Room Group Chat chiếu một chiều</title>
+        <desc id="soc-desc">Sự kiện suy luận và bàn giao giữa 8 Digital Workers đi qua SecretRedactor ra luồng SSE một chiều để hiển thị trên Văn phòng 3D và War Room Group Chat, trong khi ngữ cảnh prompt của Red và Blue hoàn toàn không đọc lại kênh chat để bảo toàn cô lập thông tin.</desc>
+        <defs>
+      <style>#soc-war-room-chat-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #soc-war-room-chat-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #soc-war-room-chat-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#soc-war-room-chat-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="soc-war-room-chat-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="soc-war-room-chat-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="soc-war-room-chat-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="28" width="392" height="464" rx="8" fill="#4f5d75" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.06" stroke-opacity="0.32"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LÕI THỰC THI CÔ LẬP NGỮ CẢNH (NO CHAT INGEST)</text>
+
+        <rect x="472" y="28" width="312" height="464" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="488" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CHIẾU SỰ KIỆN MỘT CHIỀU</text>
+
+        <rect x="824" y="28" width="416" height="464" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="840" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">KHÔNG GIAN QUAN SÁT &amp; QUYẾT ĐỊNH CON NGƯỜI</text>
+
+        <!-- ================= ARROWS (drawn before boxes) ================= -->
+        <!-- A1: Workers -> Arbiter -->
+        <line x1="236" y1="164" x2="236" y2="208" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#soc-war-room-chat-arrow)"/>
+        <rect x="248" y="180" width="116" height="14" rx="2" fill="#edf0f2"/>
+        <text x="306" y="190" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POC / PLAN / DIFF</text>
+
+        <!-- A2: Arbiter -> SecretRedactor -->
+        <line x1="236" y1="292" x2="236" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#soc-war-room-chat-arrow)"/>
+        <rect x="248" y="312" width="112" height="14" rx="2" fill="#edf0f2"/>
+        <text x="304" y="322" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RAW TRACE EVENTS</text>
+
+        <!-- A3: SecretRedactor -> SSE Bus -->
+        <path d="M 404 384 H 448 A 8 8 0 0 0 456 376 V 260 A 8 8 0 0 1 464 252 H 500" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#soc-war-room-chat-arrow-accent)"/>
+        <rect x="408" y="396" width="88" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="452" y="406" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ONE-WAY EMIT</text>
+
+        <!-- A4: SSE Bus -> 3D Virtual SOC Office -->
+        <path d="M 756 228 H 796 A 8 8 0 0 0 804 220 V 132 A 8 8 0 0 1 812 124 H 852" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#soc-war-room-chat-arrow)"/>
+        <rect x="816" y="176" width="84" height="14" rx="2" fill="#ececec"/>
+        <text x="858" y="186" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DESK MOTION</text>
+
+        <!-- A5: SSE Bus -> SOC War Room Group Chat -->
+        <line x1="756" y1="256" x2="852" y2="256" stroke="#bf4520" stroke-width="1.4" marker-end="url(#soc-war-room-chat-arrow-accent)"/>
+        <rect x="764" y="268" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="804" y="278" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LIVE THREAD</text>
+
+        <!-- A6: War Room Group Chat -> SOC Operator -->
+        <line x1="1032" y1="296" x2="1032" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#soc-war-room-chat-arrow)"/>
+        <rect x="1044" y="314" width="128" height="14" rx="2" fill="#ececec"/>
+        <text x="1108" y="324" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REASONING + DIFF</text>
+
+        <!-- A7: SOC Operator -> Arbiter & Control Plane (signed governance actions) -->
+        <path d="M 1032 428 V 456 A 8 8 0 0 1 1024 464 H 60 A 8 8 0 0 1 52 456 V 260 A 8 8 0 0 1 60 252 H 68" fill="none" stroke="#2e5aa8" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#soc-war-room-chat-arrow-link)"/>
+        <rect x="504" y="440" width="248" height="14" rx="2" fill="#ececec"/>
+        <text x="628" y="450" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SIGNED POLICY · APPROVE · ABORT · MERGE</text>
+
+        <!-- ================= NODES ================= -->
+        <!-- N1 -->
+        <rect x="68" y="80" width="336" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="236" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">8 Fixed Digital Workers</text>
+        <text x="236" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">BUILDREDCONTEXT / BUILDBLUECONTEXT ONLY</text>
+
+        <!-- N2 -->
+        <rect x="68" y="208" width="336" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="236" y="242" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Arbiter &amp; Control Plane</text>
+        <text x="236" y="264" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HELD-OUT G3 · FROZEN ORACLE · ROLLOUT</text>
+
+        <!-- N3 -->
+        <rect x="68" y="344" width="336" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="236" y="378" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SecretRedactor &amp; PII Masker</text>
+        <text x="236" y="400" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">STRIP TOKENS, HELD-OUT PAYLOADS &amp; PII</text>
+
+        <!-- N4 (Focal Coral #1) -->
+        <rect x="500" y="200" width="256" height="100" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="500" y="200" width="256" height="100" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="628" y="242" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SSE runtime_events Bus</text>
+        <text x="628" y="264" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">THINKING · TRACE · PLAN · GATE</text>
+
+        <!-- N5 -->
+        <rect x="852" y="80" width="360" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1032" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">3D Virtual SOC Office</text>
+        <text x="1032" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">8 FIXED DESKS · POSE, SHIELD &amp; CANARY WALL</text>
+
+        <!-- N6 (Focal Coral #2) -->
+        <rect x="852" y="208" width="360" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="852" y="208" width="360" height="88" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="1032" y="244" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SOC War Room Group Chat</text>
+        <text x="1032" y="266" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">STRUCTURED WORKER HANDOFFS &amp; EVIDENCE</text>
+
+        <!-- N7 -->
+        <rect x="852" y="344" width="360" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1032" y="378" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SOC Operator (Accountable Human)</text>
+        <text x="1032" y="400" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">APPROVE BLOCK · ABORT CANARY · MERGE PR</text>
+
+        <!-- ================= LEGEND STRIP ================= -->
+        <line x1="40" y1="516" x2="1240" y2="516" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <rect x="40" y="532" width="12" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <text x="60" y="542" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">CHIẾU MỘT CHIỀU RA WAR ROOM (BLUE KHÔNG THẤY LẬP LUẬN RED / HELD-OUT)</text>
+
+        <line x1="596" y1="538" x2="628" y2="538" stroke="#2e5aa8" stroke-width="1.4" stroke-dasharray="4,3"/>
+        <text x="636" y="542" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">QUYẾT ĐỊNH QUẢN TRỊ DO CON NGƯỜI KÝ XÁC THỰC BACKEND</text>
+      </svg>
