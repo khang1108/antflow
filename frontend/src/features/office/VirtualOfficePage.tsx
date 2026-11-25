@@ -3,13 +3,19 @@ import { fleetCoordinationApi, type FleetDepartment } from '@/shared/api/fleetCo
 import { fleetGraphApi, type CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { CampusViewport3D } from './components/CampusViewport3D';
 import { useSecuritySessionEvents } from '@/shared/api/securityApi';
+import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
+import {
+  resolveSelectedDepartmentWorker,
+  resolveVisibleDepartmentWorkers,
+} from './state/departmentRoster';
 import { EventNormalizer } from './state/eventNormalizer';
 import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 import { OfficeInspectorPanel } from './components/OfficeInspectorPanel';
 import { OfficeRosterPanel } from './components/OfficeRosterPanel';
+import { WarRoomChatPanel } from './components/WarRoomChatPanel';
 import {
   OfficeViewport3D,
   type OfficeViewportHandle,
@@ -38,9 +44,18 @@ export function VirtualOfficePage() {
     onStatusChange: setSecuritySseStatus,
   });
 
-  const { activityByRole, recentEventsByRole, connectionState } = useIncidentActivity(true);
+  const selectIncident = useIncidentsStore((s) => s.selectIncident);
+  const setRoute = useWorkforceStore((s) => s.setRoute);
+  const {
+    activityByRole,
+    recentEventsByRole,
+    warRoomMessages,
+    trackedIncidents,
+    connectionState,
+  } = useIncidentActivity(true);
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [normalizer] = useState(() => new EventNormalizer());
+  const [warRoomRoleFilter, setWarRoomRoleFilter] = useState<string | null>(null);
 
   const [dataSource] = useState(() => {
     const storeState = useWorkforceStore.getState();
@@ -53,6 +68,7 @@ export function VirtualOfficePage() {
     dataSource.getSnapshot(),
   );
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
+  const [selectedWorkerDeptId, setSelectedWorkerDeptId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
   const [departments, setDepartments] = useState<FleetDepartment[]>([]);
   const [crossServiceLinks, setCrossServiceLinks] = useState<CrossServiceLink[]>([]);
@@ -164,6 +180,7 @@ export function VirtualOfficePage() {
 
       if (event.key === 'Escape') {
         setSelectedWorkerId(null);
+        setSelectedWorkerDeptId(null);
         return;
       }
       if (!inEditable && (event.key === 'r' || event.key === 'R')) {
@@ -231,44 +248,94 @@ export function VirtualOfficePage() {
     });
   }, [activityByRole, recentEventsByRole, workerLiveStatuses, workers]);
 
-  const selectedWorker = useMemo(
-    () => displayWorkers.find((w) => w.workerId === selectedWorkerId) ?? null,
-    [displayWorkers, selectedWorkerId],
+  const activeDept = useMemo(
+    () => departments.find((d) => d.id === activeDepartmentId) ?? null,
+    [departments, activeDepartmentId],
   );
 
-  const handleSelectAndFocusWorker = useCallback((workerId: string | null) => {
-    setSelectedWorkerId(workerId);
-    if (workerId) {
-      viewportRef.current?.focusWorker(workerId);
+  const visibleDepartmentWorkers = useMemo(
+    () =>
+      resolveVisibleDepartmentWorkers(
+        displayWorkers,
+        departments,
+        activeDept ? activeDept.id : 'all',
+      ),
+    [displayWorkers, departments, activeDept],
+  );
+
+  const selectedWorker = useMemo(
+    () =>
+      resolveSelectedDepartmentWorker({
+        displayWorkers,
+        visibleDepartmentWorkers,
+        departments,
+        activeDepartmentId,
+        selectedWorkerId,
+        selectedWorkerDeptId,
+      }),
+    [
+      displayWorkers,
+      visibleDepartmentWorkers,
+      departments,
+      activeDepartmentId,
+      selectedWorkerId,
+      selectedWorkerDeptId,
+    ],
+  );
+
+  const handleSelectDepartment = useCallback((deptId: string) => {
+    setActiveDepartmentId(deptId);
+    if (deptId !== 'all') {
+      setSelectedWorkerDeptId(deptId);
     }
   }, []);
 
-  const showCampusOverview = activeDepartmentId === 'all' && departments.length > 0;
-  const activeDept = departments.find((d) => d.id === activeDepartmentId) ?? null;
-
-  const workersForDepartment = useCallback(
-    (dept: FleetDepartment | null) => {
-      if (!dept || dept.kind === 'repo_department') return displayWorkers;
-      return displayWorkers.slice(0, 1);
+  const handleSelectCampusWorker = useCallback(
+    (workerId: string | null, deptId?: string | null) => {
+      setSelectedWorkerId(workerId);
+      setSelectedWorkerDeptId(workerId ? (deptId ?? null) : null);
     },
-    [displayWorkers],
+    [],
   );
+
+  const handleSelectAndFocusWorker = useCallback(
+    (workerId: string | null) => {
+      setSelectedWorkerId(workerId);
+      setSelectedWorkerDeptId(
+        workerId && activeDepartmentId !== 'all' ? activeDepartmentId : null,
+      );
+      if (workerId) {
+        viewportRef.current?.focusWorker(workerId);
+      }
+    },
+    [activeDepartmentId],
+  );
+
+  const hasCampus = departments.length > 0;
 
   return (
     <section
       aria-label="3D Virtual Office Workspace"
       className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
-      {showCampusOverview ? (
+      {hasCampus ? (
         <CampusViewport3D
+          ref={viewportRef}
           departments={departments}
           links={crossServiceLinks}
-          onSelectDepartment={setActiveDepartmentId}
+          workers={displayWorkers}
+          activeDepartmentId={activeDepartmentId}
+          selectedWorkerId={selectedWorkerId}
+          hoveredWorkerId={hoveredWorkerId}
+          reducedMotion={reducedMotion}
+          onSelectDepartment={handleSelectDepartment}
+          onSelectWorker={handleSelectCampusWorker}
+          onHoverWorker={setHoveredWorkerId}
         />
       ) : (
         <OfficeViewport3D
           ref={viewportRef}
-          workers={workersForDepartment(activeDept)}
+          workers={visibleDepartmentWorkers}
           selectedWorkerId={selectedWorkerId}
           hoveredWorkerId={hoveredWorkerId}
           reducedMotion={reducedMotion}
@@ -281,7 +348,7 @@ export function VirtualOfficePage() {
         <div className="pointer-events-auto absolute right-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/92 p-1.5 shadow-lg backdrop-blur">
           <button
             type="button"
-            onClick={() => setActiveDepartmentId('all')}
+            onClick={() => handleSelectDepartment('all')}
             className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
               activeDepartmentId === 'all'
                 ? 'bg-zinc-100 text-zinc-950'
@@ -302,7 +369,7 @@ export function VirtualOfficePage() {
               <button
                 key={dept.id}
                 type="button"
-                onClick={() => setActiveDepartmentId(dept.id)}
+                onClick={() => handleSelectDepartment(dept.id)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   isSelected
                     ? 'border border-[#fb923c]/50 bg-[#1c1410] text-zinc-100'
@@ -319,7 +386,11 @@ export function VirtualOfficePage() {
       )}
 
       {activeSecuritySessionId && (
-        <div className="pointer-events-auto absolute top-3 right-3 z-20 flex items-center gap-2">
+        <div
+          className={`pointer-events-auto absolute right-3 z-20 flex items-center gap-2 ${
+            hasCampus ? 'top-16' : 'top-3'
+          }`}
+        >
           <span className="rounded-md border border-zinc-800 bg-[#111114]/92 px-2.5 py-1.5 font-mono text-[0.75rem] font-medium text-zinc-200 shadow-lg backdrop-blur">
             Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
           </span>
@@ -327,18 +398,38 @@ export function VirtualOfficePage() {
       )}
 
       <OfficeRosterPanel
-        workers={displayWorkers}
-        selectedWorkerId={selectedWorkerId}
+        workers={visibleDepartmentWorkers}
+        selectedWorkerId={selectedWorker?.workerId ?? null}
         onSelectWorker={handleSelectAndFocusWorker}
+      />
+
+      <WarRoomChatPanel
+        messages={warRoomMessages}
+        trackedIncidents={trackedIncidents}
+        roleFilter={warRoomRoleFilter}
+        onClearRoleFilter={() => setWarRoomRoleFilter(null)}
+        onSelectRoleFilter={(roleTitle) => setWarRoomRoleFilter(roleTitle)}
+        workers={displayWorkers}
+        activityByRole={activityByRole}
+        connectionState={connectionState}
+        inspectorOpen={Boolean(selectedWorker)}
+        onOpenIncident={(incidentId) => {
+          selectIncident(incidentId);
+          setRoute('incident-command');
+        }}
       />
 
       {selectedWorker && (
         <OfficeInspectorPanel
-          key={selectedWorker.workerId}
+          key={`${selectedWorker.workerId}:${selectedWorker.department}`}
           worker={selectedWorker}
           connectionState={connectionState}
-          onClose={() => setSelectedWorkerId(null)}
+          onClose={() => {
+            setSelectedWorkerId(null);
+            setSelectedWorkerDeptId(null);
+          }}
           onOpenWorkerProfile={(workerId) => selectStudioWorker(workerId)}
+          onFilterWarRoom={(roleTitle) => setWarRoomRoleFilter(roleTitle)}
         />
       )}
     </section>

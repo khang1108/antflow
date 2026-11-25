@@ -19,9 +19,13 @@ import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
 import type { TelemetryService } from '../../../monitoring/telemetry.service';
+import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import type { RuntimeStatusSnapshot } from '../../../container';
+import type { RequestContext } from '../../../core/context';
+import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
 import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
 
 export interface SecurityRoutesOptions {
@@ -32,6 +36,9 @@ export interface SecurityRoutesOptions {
   metrics: IncidentMetricsService;
   trafficMonitor: TrafficMonitor;
   telemetry?: TelemetryService;
+  anomalyClusters?: AnomalyClustersRepository;
+  runtimeStatus?: () => RuntimeStatusSnapshot;
+  triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;

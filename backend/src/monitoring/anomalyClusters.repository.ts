@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client';
 import { anomalyClusters } from '../db/schema';
 import type { AnomalyCluster } from './anomalyHeuristics';
@@ -22,6 +22,23 @@ export interface AnomalyClusterRecord {
   lastSeenAt: string;
 }
 
+export interface AnomalyClusterView extends AnomalyClusterRecord {
+  evidence: Record<string, unknown>;
+  triage: Record<string, unknown> | null;
+}
+
+function safeParseObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function mapRow(row: typeof anomalyClusters.$inferSelect): AnomalyClusterRecord {
   return {
     id: row.id,
@@ -40,6 +57,14 @@ function mapRow(row: typeof anomalyClusters.$inferSelect): AnomalyClusterRecord 
   };
 }
 
+function mapView(row: typeof anomalyClusters.$inferSelect): AnomalyClusterView {
+  return {
+    ...mapRow(row),
+    evidence: safeParseObject(row.evidenceJson) ?? {},
+    triage: safeParseObject(row.triageJson),
+  };
+}
+
 /** One row per (org, cluster key); the UNIQUE constraint backs "one cluster -> at most one incident". */
 export function createAnomalyClustersRepository(client: DatabaseClient) {
   async function getByKey(orgId: string, clusterKey: string): Promise<AnomalyClusterRecord | null> {
@@ -53,6 +78,23 @@ export function createAnomalyClustersRepository(client: DatabaseClient) {
 
   return {
     getByKey,
+
+    async listByOrg(
+      orgId: string,
+      options: { targetId?: string; limit?: number } = {},
+    ): Promise<AnomalyClusterView[]> {
+      const limit = Math.min(Math.max(1, options.limit ?? 25), 100);
+      const condition = options.targetId
+        ? and(eq(anomalyClusters.orgId, orgId), eq(anomalyClusters.targetId, options.targetId))
+        : eq(anomalyClusters.orgId, orgId);
+      const rows = await client.db
+        .select()
+        .from(anomalyClusters)
+        .where(condition)
+        .orderBy(desc(anomalyClusters.lastSeenAt))
+        .limit(limit);
+      return rows.map(mapView);
+    },
 
     /** Records the latest observation; triage outcome and incident link are kept. */
     async observe(orgId: string, cluster: AnomalyCluster, nowIso: string): Promise<AnomalyClusterRecord> {

@@ -204,6 +204,28 @@ export const reachablePathSchema = z.object({
 });
 export type ReachablePath = z.infer<typeof reachablePathSchema>;
 
+export const auditHypothesisSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  origin: z.enum(['recon', 'triage']).default('recon'),
+  title: z.string().trim().min(1).max(240),
+  cweId: z.string().trim().min(1).max(40),
+  severity: advisorySeveritySchema,
+  attackVector: z.string().trim().min(1).max(2000),
+  affectedFiles: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+  entrypoints: z
+    .array(
+      z.object({
+        kind: z.enum(['http_route', 'bridge_handler', 'cli_job', 'ai_tool']),
+        methodOrAction: z.string().trim().min(1).max(200),
+        location: z.string().trim().min(1).max(500),
+      }),
+    )
+    .max(20)
+    .default([]),
+  tt77ControlRef: z.string().trim().min(1).max(120).optional(),
+});
+export type AuditHypothesis = z.infer<typeof auditHypothesisSchema>;
+
 export const exposureReportSchema = z.object({
   incidentId: z.string().trim().min(1),
   targetId: z.string().trim().min(1),
@@ -309,6 +331,23 @@ export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
 export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
+export const advisoryReviewArtifactSchema = z.object({
+  workerId: z.string().trim().min(1),
+  workerDisplayName: z.string().trim().min(1),
+  focusPolicyRef: z.string().trim().min(1),
+  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
+  findings: z.array(
+    z.object({
+      ruleRef: z.string().trim().min(1),
+      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
+      rationale: z.string().trim().min(1),
+      recommendedAction: z.string().trim().min(1),
+    }),
+  ),
+  summaryMarkdown: z.string(),
+});
+export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
+
 /**
  * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
  * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
@@ -325,6 +364,8 @@ export const trustReportSchema = z.object({
   autonomyReason: z.string().nullable().default(null),
   /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
   warnings: z.array(z.string()).default([]),
+  /** Security Gatekeeper's advisory review of a verified patch; it can only lower autonomy. */
+  advisoryReview: advisoryReviewArtifactSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
 export type TrustReport = z.infer<typeof trustReportSchema>;
@@ -367,6 +408,7 @@ export const incidentDetailSchema = z.object({
   }),
   impactBlock: z.object({
     exposure: exposureReportSchema.nullable(),
+    hypothesis: auditHypothesisSchema.nullable().default(null),
     huntSummary: z.object({
       status: z.enum(['not_run', 'clean', 'hits_found']),
       matchCount: z.number().int().nonnegative(),

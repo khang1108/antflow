@@ -38,6 +38,8 @@ import {
   type WorkspaceDataset,
 } from './seed';
 
+import type { SecurityGraphLens } from '@/shared/api/fleetGraphApi';
+
 export type AppRoute =
   | 'office'
   | 'overview'
@@ -50,6 +52,15 @@ export type AppRoute =
   | 'approvals'
   | 'policies'
   | 'settings';
+
+export interface KnowledgeGraphNavIntent {
+  level: 'fleet' | 'service';
+  targetId: string | null;
+  lens?: SecurityGraphLens;
+  incidentId?: string | null;
+  cvePackage?: string;
+  cveSymbol?: string;
+}
 
 const STORAGE_KEY = 'antflow-workspace-v1';
 
@@ -100,6 +111,7 @@ function persistDataset(workspace: StoredWorkspace): void {
 
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
+  graphNavIntent: KnowledgeGraphNavIntent | null;
   selectedWorkerId: string;
   workerFilter: string;
   workerSearch: string;
@@ -116,6 +128,8 @@ interface WorkforceState extends StoredWorkspace {
   signOut: () => Promise<void>;
 
   setRoute: (route: AppRoute) => void;
+  openKnowledgeGraph: (intent: KnowledgeGraphNavIntent) => void;
+  clearGraphNavIntent: () => void;
   selectWorker: (workerId: string) => void;
   setWorkerFilter: (filter: string) => void;
   setWorkerSearch: (search: string) => void;
@@ -233,6 +247,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   ...initial,
   route: 'office',
+  graphNavIntent: null,
   selectedWorkerId: initial.workers[1]?.id ?? initial.workers[0]?.id ?? '',
   workerFilter: 'all',
   workerSearch: '',
@@ -332,6 +347,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   },
 
   setRoute: (route) => set({ route }),
+  openKnowledgeGraph: (intent) => set({ graphNavIntent: intent, route: 'fleet-graph' }),
+  clearGraphNavIntent: () => set({ graphNavIntent: null }),
   selectWorker: (workerId) => set({ selectedWorkerId: workerId, route: 'profile' }),
   setWorkerFilter: (workerFilter) => set({ workerFilter }),
   setWorkerSearch: (workerSearch) => set({ workerSearch }),

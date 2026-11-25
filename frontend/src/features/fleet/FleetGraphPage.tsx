@@ -7,7 +7,18 @@ import {
   type Edge,
   type Node,
 } from '@xyflow/react';
-import { MessageSquare, Network, RefreshCw, Search, Send, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  Layers,
+  MessageSquare,
+  Network,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+} from 'lucide-react';
 import {
   fleetCoordinationApi,
   type FleetIncident,
@@ -17,31 +28,85 @@ import {
   fleetGraphApi,
   type FleetDispatchPlanResponse,
   type FleetKnowledgeGraph,
+  type SecurityGraphLens,
+  type TargetCodeGraphResponse,
 } from '@/shared/api/fleetGraphApi';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { GraphInspectorRail, type InspectorSelection } from './components/GraphInspectorRail';
+import { LensToolbar } from './components/LensToolbar';
+import {
+  getIncidentDepartmentOptions,
+  getIncidentReplyDraft,
+  updateIncidentReplyDraft,
+  type IncidentReplyDraft,
+} from './coordinationDrafts';
+import { computeFleetTopologyLayout, computeLayeredGraphLayout } from './layout/layeredLayout';
+import { ChannelBridgeNode } from './nodes/ChannelBridgeNode';
+import { GroupRankHeaderNode } from './nodes/GroupRankHeaderNode';
+import { SecurityEntityNode } from './nodes/SecurityEntityNode';
+import { ServiceFleetNode } from './nodes/ServiceFleetNode';
+
+const NODE_TYPES = {
+  serviceFleet: ServiceFleetNode,
+  securityEntity: SecurityEntityNode,
+  channelBridge: ChannelBridgeNode,
+  rankHeader: GroupRankHeaderNode,
+} as const;
 
 export function FleetGraphPage() {
+  const graphNavIntent = useWorkforceStore((s) => s.graphNavIntent);
+  const clearGraphNavIntent = useWorkforceStore((s) => s.clearGraphNavIntent);
+  const setRoute = useWorkforceStore((s) => s.setRoute);
+
+  const [level, setLevel] = useState<'fleet' | 'service'>(() =>
+    graphNavIntent?.level === 'service' && graphNavIntent.targetId ? 'service' : 'fleet',
+  );
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(
+    () => graphNavIntent?.targetId ?? null,
+  );
+  const [lens, setLens] = useState<SecurityGraphLens>(() => graphNavIntent?.lens ?? 'attack_surface');
+  const [incidentOverlayId, setIncidentOverlayId] = useState<string | null>(
+    () => graphNavIntent?.incidentId ?? null,
+  );
+  const [includeGuarded, setIncludeGuarded] = useState(true);
+
   const [fleet, setFleet] = useState<FleetKnowledgeGraph | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [fleetLoading, setFleetLoading] = useState(true);
+  const [l2Graph, setL2Graph] = useState<TargetCodeGraphResponse | null>(null);
+  const [l2Loading, setL2Loading] = useState(
+    () => graphNavIntent?.level === 'service' && Boolean(graphNavIntent.targetId),
+  );
+
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [pkgQuery, setPkgQuery] = useState('');
-  const [symbolQuery, setSymbolQuery] = useState('');
+  const [pkgQuery, setPkgQuery] = useState(() => graphNavIntent?.cvePackage ?? '');
+  const [symbolQuery, setSymbolQuery] = useState(() => graphNavIntent?.cveSymbol ?? '');
+  const [appliedCve, setAppliedCve] = useState<{ pkg: string; syms: string }>(() => ({
+    pkg: graphNavIntent?.cvePackage ?? '',
+    syms: graphNavIntent?.cveSymbol ?? '',
+  }));
   const [dispatchPlan, setDispatchPlan] = useState<FleetDispatchPlanResponse | null>(null);
   const [queryBusy, setQueryBusy] = useState(false);
+  const [selection, setSelection] = useState<InspectorSelection | null>(null);
+
   const [incidents, setIncidents] = useState<FleetIncident[]>([]);
   const [dispatchBusy, setDispatchBusy] = useState(false);
-  const [replyBody, setReplyBody] = useState('');
-  const [replyKind, setReplyKind] = useState<NegotiationMessageKind>('agreed');
-  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, IncidentReplyDraft>>({});
 
-  const loadGraph = useCallback(async (forceRefresh = false) => {
+  useEffect(() => {
+    if (graphNavIntent) {
+      clearGraphNavIntent();
+    }
+  }, [graphNavIntent, clearGraphNavIntent]);
+
+  const loadFleet = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setRefreshing(true);
-    else setLoading(true);
+    else setFleetLoading(true);
     setError(null);
     try {
       const [res, incRes] = await Promise.all([
@@ -53,7 +118,7 @@ export function FleetGraphPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load fleet knowledge graph');
     } finally {
-      setLoading(false);
+      setFleetLoading(false);
       setRefreshing(false);
     }
   }, []);
@@ -76,12 +141,82 @@ export function FleetGraphPage() {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setFleetLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (level !== 'service' || !selectedTargetId) return;
+    let cancelled = false;
+    fleetGraphApi
+      .getTargetCodeGraph(selectedTargetId, {
+        lens,
+        ...(incidentOverlayId ? { incidentId: incidentOverlayId } : {}),
+        ...(appliedCve.pkg ? { package: appliedCve.pkg } : {}),
+        ...(appliedCve.syms ? { symbols: appliedCve.syms } : {}),
+        includeGuarded,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setL2Graph(res);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load service knowledge graph');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setL2Loading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [level, selectedTargetId, lens, incidentOverlayId, appliedCve, includeGuarded]);
+
+  const drillIntoService = useCallback(
+    (targetId: string, nextLens?: SecurityGraphLens) => {
+      setSelection(null);
+      setSelectedTargetId(targetId);
+      setL2Graph(null);
+      setL2Loading(true);
+      if (nextLens) {
+        setLens(nextLens);
+      } else if (appliedCve.pkg) {
+        setLens('cve_reachability');
+      }
+      setLevel('service');
+    },
+    [appliedCve.pkg],
+  );
+
+  const handleRefresh = useCallback(async () => {
+    if (level === 'service' && selectedTargetId) {
+      setRefreshing(true);
+      setError(null);
+      try {
+        const res = await fleetGraphApi.getTargetCodeGraph(selectedTargetId, {
+          lens,
+          ...(incidentOverlayId ? { incidentId: incidentOverlayId } : {}),
+          ...(appliedCve.pkg ? { package: appliedCve.pkg } : {}),
+          ...(appliedCve.syms ? { symbols: appliedCve.syms } : {}),
+          includeGuarded,
+          refresh: true,
+        });
+        setL2Graph(res);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to rescan service knowledge graph');
+      } finally {
+        setRefreshing(false);
+      }
+      return;
+    }
+    await loadFleet(true);
+  }, [level, selectedTargetId, lens, incidentOverlayId, appliedCve, includeGuarded, loadFleet]);
 
   const handleDispatchLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,14 +224,16 @@ export function FleetGraphPage() {
     const sym = symbolQuery.trim();
     if (!pkg) {
       setDispatchPlan(null);
+      setAppliedCve({ pkg: '', syms: '' });
       return;
     }
     setQueryBusy(true);
     setError(null);
+    setAppliedCve({ pkg, syms: sym });
     try {
       const res = await fleetGraphApi.planDispatch({
         package: pkg,
-        ...(sym ? { symbols: [sym] } : {}),
+        ...(sym ? { symbols: sym.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
       });
       setDispatchPlan(res);
     } catch (err) {
@@ -107,17 +244,30 @@ export function FleetGraphPage() {
   };
 
   const handleDispatchIncident = async () => {
-    const pkg = pkgQuery.trim();
-    const sym = symbolQuery.trim();
+    const pkg = appliedCve.pkg || pkgQuery.trim();
+    const symsRaw = appliedCve.syms || symbolQuery.trim();
+    const symbols = symsRaw
+      ? symsRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
     setDispatchBusy(true);
     setError(null);
     try {
       const { incident } = await fleetCoordinationApi.dispatchIncident({
-        title: pkg ? `CVE-${pkg}${sym ? `.${sym}` : ''} Coordinated Fix` : 'Cross-Service Incident',
+        title: pkg
+          ? `CVE-${pkg}${symbols.length > 0 ? `.${symbols.join(',')}` : ''} Coordinated Fix`
+          : 'Cross-Service Incident',
         ...(pkg ? { package: pkg } : {}),
-        ...(sym ? { symbols: [sym] } : {}),
+        ...(symbols.length > 0 ? { symbols } : {}),
       });
-      setIncidents((prev) => [incident, ...prev]);
+      try {
+        const incRes = await fleetCoordinationApi.listIncidents();
+        setIncidents(incRes.incidents);
+      } catch {
+        setIncidents((prev) => [incident, ...prev.filter((i) => i.id !== incident.id)]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to dispatch incident');
     } finally {
@@ -126,25 +276,28 @@ export function FleetGraphPage() {
   };
 
   const handleNegotiateReply = async (incident: FleetIncident) => {
-    const text = replyBody.trim();
-    if (!text) return;
-    setReplyBusy(true);
+    const draft = getIncidentReplyDraft(replyDrafts, incident);
+    const text = draft.replyBody.trim();
+    if (!text || draft.replyBusy) return;
+    setReplyDrafts((prev) => updateIncidentReplyDraft(prev, incident, { replyBusy: true }));
     setError(null);
     try {
-      const fromDept = incident.affectedDepartments[0] ?? 'fleet-command';
       const firstChannel = incident.sharedChannels[0];
       const { incident: updated } = await fleetCoordinationApi.postNegotiationMessage(incident.id, {
-        fromDepartmentId: fromDept,
-        kind: replyKind,
+        fromDepartmentId: draft.fromDepartmentId,
+        kind: draft.replyKind,
         body: text,
-        ...(firstChannel ? { channelRef: `${firstChannel.protocol}:${firstChannel.channelName}` } : {}),
+        ...(firstChannel
+          ? { channelRef: `${firstChannel.protocol}:${firstChannel.channelName}` }
+          : {}),
       });
       setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-      setReplyBody('');
+      setReplyDrafts((prev) =>
+        updateIncidentReplyDraft(prev, updated, { replyBody: '', replyBusy: false }),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to post negotiation message');
-    } finally {
-      setReplyBusy(false);
+      setReplyDrafts((prev) => updateIncidentReplyDraft(prev, incident, { replyBusy: false }));
     }
   };
 
@@ -153,47 +306,52 @@ export function FleetGraphPage() {
     [dispatchPlan],
   );
 
-  const nodes: Node[] = useMemo(() => {
+  const l1Nodes: Node[] = useMemo(() => {
     if (!fleet) return [];
-    return fleet.services.map((svc, idx) => {
-      const col = idx % 3;
-      const row = Math.floor(idx / 3);
-      const isHighlighted = affectedSet.has(svc.targetId);
+    const layout = computeFleetTopologyLayout(fleet.services, fleet.crossServiceLinks);
+    const posMap = new Map(layout.map((p) => [p.id, p]));
+    const selectedId = selection?.kind === 'fleet_service' ? selection.service.targetId : null;
+
+    return fleet.services.map((svc) => {
+      const pos = posMap.get(svc.targetId) ?? { x: 48, y: 48 };
       return {
         id: svc.targetId,
-        position: { x: 40 + col * 280, y: 40 + row * 150 },
+        type: 'serviceFleet',
+        position: { x: pos.x, y: pos.y },
         data: {
-          label: (
-            <div className="text-left">
-              <div className="font-mono text-xs font-semibold text-zinc-100">{svc.targetId}</div>
-              <div className="mt-1 font-mono text-[11px] text-zinc-400">
-                {svc.files} files · {svc.entrypoints} entries · {svc.sinks} sinks
-              </div>
-            </div>
-          ),
-        },
-        style: {
-          background: isHighlighted ? '#1c1410' : '#111114',
-          border: isHighlighted ? '1px solid #fb923c' : '1px solid #27272a',
-          borderRadius: '10px',
-          padding: '10px 14px',
-          width: 230,
-          color: '#f4f4f5',
+          service: svc,
+          isAffectedByCve: affectedSet.has(svc.targetId),
+          isSelected: selectedId === svc.targetId,
+          onInspectL2: (id: string) => drillIntoService(id),
         },
       };
     });
-  }, [fleet, affectedSet]);
+  }, [fleet, affectedSet, selection, drillIntoService]);
 
-  const edges: Edge[] = useMemo(() => {
+  const l1Edges: Edge[] = useMemo(() => {
     if (!fleet) return [];
-    return fleet.crossServiceLinks.map((link, idx) => {
+    const grouped = new Map<string, typeof fleet.crossServiceLinks>();
+    for (const link of fleet.crossServiceLinks) {
+      const key = `${link.producerServiceId}->${link.consumerServiceId}`;
+      const list = grouped.get(key) ?? [];
+      list.push(link);
+      grouped.set(key, list);
+    }
+
+    return [...grouped.entries()].map(([key, group]) => {
+      const first = group[0]!;
       const isAffected =
-        affectedSet.has(link.producerServiceId) || affectedSet.has(link.consumerServiceId);
+        affectedSet.has(first.producerServiceId) || affectedSet.has(first.consumerServiceId);
+      const label =
+        group.length <= 2
+          ? group.map((l) => `${l.protocol.toUpperCase()} ${l.channelName}`).join(' | ')
+          : `${group.length} channels (${[...new Set(group.map((l) => l.protocol.toUpperCase()))].join(', ')})`;
+
       return {
-        id: `${link.producerServiceId}-${link.consumerServiceId}-${link.protocol}-${idx}`,
-        source: link.producerServiceId,
-        target: link.consumerServiceId,
-        label: `${link.protocol.toUpperCase()} · ${link.channelName}`,
+        id: `l1-${key}`,
+        source: first.producerServiceId,
+        target: first.consumerServiceId,
+        label,
         animated: isAffected,
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -207,241 +365,564 @@ export function FleetGraphPage() {
     });
   }, [fleet, affectedSet]);
 
+  const { l2Nodes, l2Edges } = useMemo(() => {
+    if (!l2Graph) return { l2Nodes: [] as Node[], l2Edges: [] as Edge[] };
+    const { positions, headers } = computeLayeredGraphLayout(l2Graph.nodes, l2Graph.edges);
+    const posMap = new Map(positions.map((p) => [p.id, p]));
+    const selectedNodeId = selection?.kind === 'l2_node' ? selection.node.id : null;
+    const selectedEdgeId = selection?.kind === 'l2_edge' ? selection.edge.id : null;
+
+    const headerNodes: Node[] = headers.map((h) => ({
+      id: h.id,
+      type: 'rankHeader',
+      position: { x: h.x, y: h.y },
+      selectable: false,
+      draggable: false,
+      data: { title: h.title, count: h.count },
+    }));
+
+    const entityNodes: Node[] = l2Graph.nodes.map((n) => {
+      const pos = posMap.get(n.id) ?? { x: 48, y: 76 };
+      if (n.kind === 'channel') {
+        return {
+          id: n.id,
+          type: 'channelBridge',
+          position: { x: pos.x, y: pos.y },
+          data: {
+            entity: n,
+            isSelected: selectedNodeId === n.id,
+            onJumpToPeer: (peerId: string) => drillIntoService(peerId),
+          },
+        };
+      }
+      const dimmed =
+        lens === 'attack_surface' &&
+        (n.kind === 'entry_http' || n.kind === 'entry_bridge' || n.kind === 'entry_ai_tool') &&
+        n.guarded === true &&
+        includeGuarded;
+
+      return {
+        id: n.id,
+        type: 'securityEntity',
+        position: { x: pos.x, y: pos.y },
+        data: {
+          entity: n,
+          isSelected: selectedNodeId === n.id,
+          dimmed,
+        },
+      };
+    });
+
+    const edges: Edge[] = l2Graph.edges.map((e) => {
+      const isSelected = selectedEdgeId === e.id;
+      const stroke = isSelected
+        ? '#f4f4f5'
+        : e.highlighted
+          ? '#fb923c'
+          : e.relation === 'guarded_by'
+            ? '#34d399'
+            : e.relation === 'writes_state'
+              ? '#fb7185'
+              : '#52525b';
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        label: e.relation,
+        animated: e.highlighted && e.confidence === 'EXTRACTED',
+        markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+        style: {
+          stroke,
+          strokeWidth: isSelected || e.highlighted ? 2 : 1.25,
+          ...(e.confidence !== 'EXTRACTED' ? { strokeDasharray: '5 4' } : {}),
+        },
+      };
+    });
+
+    return { l2Nodes: [...headerNodes, ...entityNodes], l2Edges: edges };
+  }, [l2Graph, selection, lens, includeGuarded, drillIntoService]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        title="Fleet Knowledge Graph"
-        subtitle="Cross-service topology (HTTP, Kafka, MQ, gRPC), CVE reachability, and peer-dispatch planning."
+        title={
+          level === 'service' && selectedTargetId
+            ? `Security Knowledge Graph · ${selectedTargetId}`
+            : 'Fleet Knowledge Graph'
+        }
+        subtitle={
+          level === 'service'
+            ? 'Intra-service attack surface, dependency reachability, shared-state races, and blast radius (0 LLM tokens).'
+            : 'Cross-service topology (HTTP, Kafka, MQ, gRPC), CVE reachability, and peer-dispatch planning.'
+        }
         actions={
-          <Button
-            variant="secondary"
-            disabled={refreshing || loading}
-            onClick={() => void loadGraph(true)}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            {refreshing ? 'Scanning…' : 'Rescan Fleet'}
-          </Button>
+          <div className="flex items-center gap-2">
+            {level === 'service' && (
+              <Button
+                variant="secondary"
+                data-testid="back-to-fleet-btn"
+                onClick={() => {
+                  setLevel('fleet');
+                  setSelection(null);
+                }}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Fleet
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={refreshing || fleetLoading || l2Loading}
+              onClick={() => void handleRefresh()}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? 'Scanning…' : level === 'service' ? 'Rescan Service' : 'Rescan Fleet'}
+            </Button>
+          </div>
         }
       />
 
+      {/* Breadcrumb + Incident Overlay Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <nav aria-label="Knowledge graph hierarchy" className="flex items-center gap-1.5 font-mono text-zinc-400">
+          <button
+            type="button"
+            onClick={() => {
+              setLevel('fleet');
+              setSelection(null);
+            }}
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-zinc-800 ${
+              level === 'fleet' ? 'font-semibold text-zinc-100' : 'text-zinc-400'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            L1 Fleet Topology
+          </button>
+          {level === 'service' && selectedTargetId && (
+            <>
+              <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+              <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-semibold text-zinc-100">
+                L2 · {selectedTargetId}
+              </span>
+            </>
+          )}
+        </nav>
+
+        {incidentOverlayId && (
+          <div
+            data-testid="incident-overlay-bar"
+            className="flex items-center gap-2 rounded-md border border-[#fb923c]/40 bg-[#1c1410] px-2.5 py-1 font-mono text-[11px] text-[#fb923c]"
+          >
+            <span>Incident Overlay: {incidentOverlayId}</span>
+            <button
+              type="button"
+              onClick={() => setRoute('incident-command')}
+              className="underline hover:text-zinc-100"
+            >
+              Back to Incident
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncidentOverlayId(null)}
+              className="text-zinc-400 hover:text-zinc-100"
+            >
+              ×
+            </button>
+          </div>
+        )}
+      </div>
+
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
-      {/* Quick CVE / Dispatch Lookup */}
-      <form
-        onSubmit={(e) => void handleDispatchLookup(e)}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
-      >
-        <label className="min-w-[180px] flex-1 space-y-1">
-          <span className="block text-[11px] font-medium text-zinc-400">
-            CVE Package Lookup (TS &amp; Python)
-          </span>
-          <input
-            value={pkgQuery}
-            onChange={(e) => setPkgQuery(e.target.value)}
-            placeholder="e.g. lodash or yaml"
-            className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
-          />
-        </label>
-        <label className="min-w-[160px] flex-1 space-y-1">
-          <span className="block text-[11px] font-medium text-zinc-400">Symbol (optional)</span>
-          <input
-            value={symbolQuery}
-            onChange={(e) => setSymbolQuery(e.target.value)}
-            placeholder="e.g. defaultsDeep or load"
-            className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
-          />
-        </label>
-        <Button type="submit" variant="primary" disabled={queryBusy}>
-          <Search className="h-3.5 w-3.5" />
-          {queryBusy ? 'Checking…' : 'Find Affected Services'}
-        </Button>
-        {dispatchPlan && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setPkgQuery('');
-              setSymbolQuery('');
-              setDispatchPlan(null);
-            }}
+      {level === 'fleet' ? (
+        <>
+          <form
+            onSubmit={(e) => void handleDispatchLookup(e)}
+            className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
           >
-            Clear
-          </Button>
-        )}
-      </form>
+            <label className="min-w-[180px] flex-1 space-y-1">
+              <span className="block text-[11px] font-medium text-zinc-400">
+                CVE Package Lookup (TS &amp; Python)
+              </span>
+              <input
+                value={pkgQuery}
+                onChange={(e) => setPkgQuery(e.target.value)}
+                placeholder="e.g. lodash or yaml"
+                className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+              />
+            </label>
+            <label className="min-w-[160px] flex-1 space-y-1">
+              <span className="block text-[11px] font-medium text-zinc-400">Symbol (optional)</span>
+              <input
+                value={symbolQuery}
+                onChange={(e) => setSymbolQuery(e.target.value)}
+                placeholder="e.g. defaultsDeep or load"
+                className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+              />
+            </label>
+            <Button type="submit" variant="primary" disabled={queryBusy}>
+              <Search className="h-3.5 w-3.5" />
+              {queryBusy ? 'Checking…' : 'Find Affected Services'}
+            </Button>
+            {dispatchPlan && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setPkgQuery('');
+                  setSymbolQuery('');
+                  setAppliedCve({ pkg: '', syms: '' });
+                  setDispatchPlan(null);
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </form>
 
-      {dispatchPlan && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
-          <div>
-            <div className="font-semibold text-[#fb923c]">
-              Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
-              {dispatchPlan.sharedChannels.length} shared channel(s)
+          {dispatchPlan && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
+              <div>
+                <div className="font-semibold text-[#fb923c]">
+                  Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
+                  {dispatchPlan.sharedChannels.length} shared channel(s)
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {dispatchPlan.affectedServices.map((svc) => (
+                    <button
+                      key={svc}
+                      type="button"
+                      onClick={() => drillIntoService(svc, 'cve_reachability')}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200 hover:border-[#fb923c]"
+                    >
+                      {svc} →
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="dispatch-affected-teams-btn"
+                disabled={dispatchBusy || dispatchPlan.affectedServices.length === 0}
+                onClick={() => void handleDispatchIncident()}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {dispatchBusy ? 'Dispatching…' : 'Dispatch to Affected Teams'}
+              </Button>
             </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {dispatchPlan.affectedServices.map((svc) => (
-                <span
-                  key={svc}
-                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200"
+          )}
+
+          {fleetLoading ? (
+            <div className="flex h-[420px] items-center justify-center rounded-lg border border-zinc-800 bg-[#111114] text-xs text-zinc-500">
+              Scanning org-registered repositories deterministically (0 LLM tokens)…
+            </div>
+          ) : !fleet || fleet.services.length === 0 ? (
+            <EmptyState
+              icon={<Network className="h-5 w-5" />}
+              title="No registered services found"
+              description="Register product targets with antflow.target.json to stitch the fleet graph."
+            />
+          ) : (
+            <>
+              <div className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] lg:h-[460px] lg:flex-row">
+                <div className="h-[400px] flex-1 lg:h-full">
+                  <ReactFlow
+                    nodes={l1Nodes}
+                    edges={l1Edges}
+                    nodeTypes={NODE_TYPES}
+                    onNodeClick={(_ev, node) => {
+                      const svc = fleet.services.find((s) => s.targetId === node.id);
+                      if (!svc) return;
+                      const relatedLinks = fleet.crossServiceLinks.filter(
+                        (l) => l.producerServiceId === svc.targetId || l.consumerServiceId === svc.targetId,
+                      );
+                      setSelection({ kind: 'fleet_service', service: svc, relatedLinks });
+                    }}
+                    onNodeDoubleClick={(_ev, node) => drillIntoService(node.id)}
+                    fitView
+                    minZoom={0.2}
+                  >
+                    <Background color="#27272a" gap={20} />
+                    <Controls />
+                  </ReactFlow>
+                </div>
+                <GraphInspectorRail
+                  selection={selection}
+                  onClose={() => setSelection(null)}
+                  onInspectL2={(id) => drillIntoService(id)}
+                />
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+                  <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                    <Network className="h-3.5 w-3.5 text-zinc-400" />
+                    Cross-Service Links ({fleet.crossServiceLinks.length})
+                  </h2>
+                  {fleet.crossServiceLinks.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No cross-service links detected yet.</p>
+                  ) : (
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
+                      {fleet.crossServiceLinks.map((link, idx) => (
+                        <li
+                          key={`${link.producerServiceId}-${link.consumerServiceId}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
+                        >
+                          <span>
+                            {link.producerServiceId} → {link.consumerServiceId}
+                          </span>
+                          <span className="text-[#fb923c]">
+                            {link.protocol}:{link.channelName}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+                  <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                    Cross-Service Attack Paths ({fleet.crossServiceAttackPaths.length})
+                  </h2>
+                  {fleet.crossServiceAttackPaths.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No cross-service attack paths detected.</p>
+                  ) : (
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
+                      {fleet.crossServiceAttackPaths.map((p, idx) => (
+                        <li
+                          key={`${p.producerServiceId}-${p.consumerServiceId}-${idx}`}
+                          className="rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
+                        >
+                          <div>
+                            [{p.producerServiceId}] {p.producerEntry} → [{p.consumerServiceId}]{' '}
+                            {p.consumerSink}
+                          </div>
+                          <div className="mt-1 text-[11px] text-zinc-500">
+                            {p.protocol}:{p.channelName} ·{' '}
+                            <span className={p.consumerGuarded ? 'text-emerald-400' : 'text-rose-400'}>
+                              {p.consumerGuarded ? 'consumer guarded' : 'consumer unguarded'}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+
+              {incidents.length > 0 && (
+                <section
+                  data-testid="fleet-incidents-negotiation-panel"
+                  className="rounded-lg border border-zinc-800 bg-[#111114] p-4"
                 >
-                  {svc}
-                </span>
-              ))}
-            </div>
-          </div>
-          <Button
-            type="button"
-            variant="primary"
-            disabled={dispatchBusy || dispatchPlan.affectedServices.length === 0}
-            onClick={() => void handleDispatchIncident()}
-          >
-            <Send className="h-3.5 w-3.5" />
-            {dispatchBusy ? 'Dispatching…' : 'Dispatch to Affected Teams'}
-          </Button>
-        </div>
-      )}
+                  <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                    <MessageSquare className="h-3.5 w-3.5 text-[#fb923c]" />
+                    Active Multi-Repo Incidents &amp; Peer Negotiation ({incidents.length})
+                  </h2>
+                  <div className="space-y-4">
+                    {incidents.map((inc) => {
+                      const draft = getIncidentReplyDraft(replyDrafts, inc);
+                      const departmentOptions = getIncidentDepartmentOptions(inc);
+                      return (
+                        <div
+                          key={inc.id}
+                          data-testid={`fleet-incident-${inc.id}`}
+                          className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-semibold text-zinc-100">{inc.title}</span>
+                              <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
+                            </div>
+                            <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-[#fb923c]">
+                              {inc.status}
+                            </span>
+                          </div>
 
-      {/* Interactive Service Map */}
-      {loading ? (
-        <div className="flex h-[380px] items-center justify-center rounded-lg border border-zinc-800 bg-[#111114] text-xs text-zinc-500">
-          Building Fleet Knowledge Graph…
-        </div>
-      ) : !fleet || fleet.services.length === 0 ? (
-        <EmptyState
-          icon={<Network className="h-5 w-5" />}
-          title="No registered services found"
-          description="Register product targets with antflow.target.json to stitch the fleet graph."
-        />
+                          <div className="max-h-72 space-y-1.5 overflow-y-auto border-l border-zinc-800 pl-3 pr-1">
+                            {inc.negotiationThread.map((msg) => (
+                              <div key={msg.id} className="text-zinc-300">
+                                <span className="font-mono text-[11px] text-[#fb923c]">
+                                  [{msg.fromDepartmentId} · {msg.kind}]
+                                </span>{' '}
+                                <span>{msg.body}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleNegotiateReply(inc);
+                            }}
+                            className="flex flex-wrap items-center gap-2 pt-1"
+                          >
+                            <select
+                              aria-label={`Sender department for ${inc.id}`}
+                              value={draft.fromDepartmentId}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    fromDepartmentId: e.target.value,
+                                  }),
+                                )
+                              }
+                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                            >
+                              {departmentOptions.map((deptId) => (
+                                <option key={deptId} value={deptId}>
+                                  {deptId}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              aria-label={`Reply kind for ${inc.id}`}
+                              value={draft.replyKind}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    replyKind: e.target.value as NegotiationMessageKind,
+                                  }),
+                                )
+                              }
+                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                            >
+                              <option value="proposal">proposal</option>
+                              <option value="ack">ack</option>
+                              <option value="counter">counter</option>
+                              <option value="agreed">agreed</option>
+                            </select>
+                            <input
+                              value={draft.replyBody}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    replyBody: e.target.value,
+                                  }),
+                                )
+                              }
+                              placeholder="Peer negotiation message…"
+                              className="h-8 min-w-[200px] flex-1 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                            />
+                            <Button
+                              type="submit"
+                              variant="secondary"
+                              disabled={draft.replyBusy}
+                            >
+                              Send
+                            </Button>
+                          </form>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </>
       ) : (
         <>
-          <div className="h-[400px] overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b]">
-            <ReactFlow nodes={nodes} edges={edges} fitView>
-              <Background color="#27272a" gap={20} />
-              <Controls />
-            </ReactFlow>
-          </div>
+          <LensToolbar
+            lens={lens}
+            onChangeLens={(next) => {
+              setSelection(null);
+              setL2Loading(true);
+              setLens(next);
+            }}
+            includeGuarded={includeGuarded}
+            onToggleIncludeGuarded={() => {
+              setL2Loading(true);
+              setIncludeGuarded((v) => !v);
+            }}
+            pkgFilter={pkgQuery}
+            symbolFilter={symbolQuery}
+            onPkgFilterChange={setPkgQuery}
+            onSymbolFilterChange={setSymbolQuery}
+            onApplyCveFilter={() => {
+              setL2Loading(true);
+              setAppliedCve({ pkg: pkgQuery.trim(), syms: symbolQuery.trim() });
+            }}
+            graphStats={l2Graph?.stats ?? null}
+          />
 
-          {/* Links & Cross-Service Attack Paths */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-              <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <Network className="h-3.5 w-3.5 text-zinc-400" />
-                Cross-Service Links ({fleet.crossServiceLinks.length})
-              </h2>
-              {fleet.crossServiceLinks.length === 0 ? (
-                <p className="text-xs text-zinc-500">No cross-service links detected yet.</p>
-              ) : (
-                <ul className="space-y-2 font-mono text-xs">
-                  {fleet.crossServiceLinks.map((link, idx) => (
-                    <li
-                      key={`${link.producerServiceId}-${link.consumerServiceId}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
-                    >
-                      <span>
-                        {link.producerServiceId} → {link.consumerServiceId}
-                      </span>
-                      <span className="text-[#fb923c]">
-                        {link.protocol}:{link.channelName}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+          {/* Honest State Banners */}
+          {l2Graph?.truncated && (
+            <InlineAlert tone="warning">
+              Showing top {l2Graph.stats.shownNodes} of {l2Graph.stats.totalNodesInRepo} security-relevant
+              nodes to keep the graph legible.
+            </InlineAlert>
+          )}
+          {l2Graph?.language === 'other' && l2Graph.nodes.length === 0 && (
+            <InlineAlert tone="info">
+              UNSUPPORTED_RUNTIME: Deep AST graph extraction supports Node.js/TypeScript and Python targets.
+            </InlineAlert>
+          )}
+          {l2Graph?.reachabilitySummary && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-zinc-800 bg-[#111114] px-3 py-2 font-mono text-xs text-zinc-300">
+              <span>
+                Package <strong className="text-zinc-100">{l2Graph.reachabilitySummary.package}</strong>:{' '}
+                {l2Graph.reachabilitySummary.pathCount} reachable entrypoint path(s)
+              </span>
+              {l2Graph.reachabilitySummary.conservativeFallbackUsed && (
+                <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">
+                  <AlertTriangle className="h-3 w-3" />
+                  Conservative Fallback · Ambiguous/Dynamic call handed off to Red Team AI
+                </span>
               )}
-            </section>
+            </div>
+          )}
 
-            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-              <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-                Cross-Service Attack Paths ({fleet.crossServiceAttackPaths.length})
-              </h2>
-              {fleet.crossServiceAttackPaths.length === 0 ? (
-                <p className="text-xs text-zinc-500">No cross-service attack paths detected.</p>
-              ) : (
-                <ul className="space-y-2 font-mono text-xs">
-                  {fleet.crossServiceAttackPaths.map((p, idx) => (
-                    <li
-                      key={`${p.producerServiceId}-${p.consumerServiceId}-${idx}`}
-                      className="rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
-                    >
-                      <div>
-                        [{p.producerServiceId}] {p.producerEntry} → [{p.consumerServiceId}]{' '}
-                        {p.consumerSink}
-                      </div>
-                      <div className="mt-1 text-[11px] text-zinc-500">
-                        {p.protocol}:{p.channelName} ·{' '}
-                        <span className={p.consumerGuarded ? 'text-emerald-400' : 'text-rose-400'}>
-                          {p.consumerGuarded ? 'consumer guarded' : 'consumer unguarded'}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-
-          {incidents.length > 0 && (
-            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-              <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <MessageSquare className="h-3.5 w-3.5 text-[#fb923c]" />
-                Active Multi-Repo Incidents &amp; Peer Negotiation ({incidents.length})
-              </h2>
-              <div className="space-y-4">
-                {incidents.map((inc) => (
-                  <div
-                    key={inc.id}
-                    className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-zinc-100">{inc.title}</span>
-                        <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
-                      </div>
-                      <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-[#fb923c]">
-                        {inc.status}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5 border-l border-zinc-800 pl-3">
-                      {inc.negotiationThread.map((msg) => (
-                        <div key={msg.id} className="text-zinc-300">
-                          <span className="font-mono text-[11px] text-[#fb923c]">
-                            [{msg.fromDepartmentId} · {msg.kind}]
-                          </span>{' '}
-                          <span>{msg.body}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <select
-                        value={replyKind}
-                        onChange={(e) => setReplyKind(e.target.value as NegotiationMessageKind)}
-                        className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
-                      >
-                        <option value="proposal">proposal</option>
-                        <option value="ack">ack</option>
-                        <option value="counter">counter</option>
-                        <option value="agreed">agreed</option>
-                      </select>
-                      <input
-                        value={replyBody}
-                        onChange={(e) => setReplyBody(e.target.value)}
-                        placeholder="Peer negotiation message…"
-                        className="h-8 min-w-[200px] flex-1 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={replyBusy}
-                        onClick={() => void handleNegotiateReply(inc)}
-                      >
-                        Send
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+          {l2Loading && !l2Graph ? (
+            <div className="flex h-[500px] items-center justify-center rounded-lg border border-zinc-800 bg-[#111114] text-xs text-zinc-500">
+              Projecting {selectedTargetId} security graph ({lens})…
+            </div>
+          ) : l2Graph && l2Graph.nodes.length === 0 ? (
+            <EmptyState
+              icon={<Network className="h-5 w-5" />}
+              title={`No matching nodes in '${lens}' lens`}
+              description={
+                lens === 'cve_reachability' && appliedCve.pkg
+                  ? `0 reachable paths detected for package '${appliedCve.pkg}'. Try switching to Attack Surface or clearing the symbol filter.`
+                  : 'No matching security entities exist in this lens for the selected target.'
+              }
+            />
+          ) : (
+            <div className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] lg:h-[560px] lg:flex-row">
+              <div className="h-[460px] flex-1 lg:h-full">
+                <ReactFlow
+                  nodes={l2Nodes}
+                  edges={l2Edges}
+                  nodeTypes={NODE_TYPES}
+                  onNodeClick={(_ev, node) => {
+                    if (!l2Graph || node.type === 'rankHeader') return;
+                    const found = l2Graph.nodes.find((n) => n.id === node.id);
+                    if (found) {
+                      setSelection({ kind: 'l2_node', targetId: l2Graph.targetId, node: found });
+                    }
+                  }}
+                  onEdgeClick={(_ev, edge) => {
+                    if (!l2Graph) return;
+                    const found = l2Graph.edges.find((e) => e.id === edge.id);
+                    if (found) {
+                      setSelection({ kind: 'l2_edge', targetId: l2Graph.targetId, edge: found });
+                    }
+                  }}
+                  fitView
+                  minZoom={0.2}
+                >
+                  <Background color="#27272a" gap={20} />
+                  <Controls />
+                </ReactFlow>
               </div>
-            </section>
+              <GraphInspectorRail
+                selection={selection}
+                onClose={() => setSelection(null)}
+                onJumpToPeer={(peerId) => drillIntoService(peerId)}
+              />
+            </div>
           )}
         </>
       )}
