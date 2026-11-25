@@ -23,6 +23,7 @@ import type {
 export * from './types';
 export * from './envResolver';
 export * from './fleetGraph';
+export * from './graphProjection';
 
 export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): SecurityCodeGraph {
   const detected = detectRepositoryFiles({

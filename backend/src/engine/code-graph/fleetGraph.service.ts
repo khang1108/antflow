@@ -1,10 +1,14 @@
 import { existsSync } from 'node:fs';
+import { NotFoundError } from '../../core/errors';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
-import type { TargetManifest } from '../contracts/types';
+import type { TargetLanguage, TargetManifest } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
+import type { SecretRedactor } from '../guardrails/secretRedactor';
+import { createSecretRedactor } from '../guardrails/secretRedactor';
 import { loadSandboxEnv } from './envResolver';
 import {
   buildFleetKnowledgeGraph,
+  canonicalizeChannelMatchKey,
   queryFleetKnowledgeGraph,
   renderFleetGraphReport,
   type CrossServiceAttackPath,
@@ -14,11 +18,20 @@ import {
   type FleetKnowledgeGraph,
   type FleetServiceInput,
 } from './fleetGraph';
+import {
+  extractContainedCodeSnippet,
+  projectSecurityCodeGraph,
+  type SecurityGraphLens,
+  type TargetCodeGraphResponse,
+  type TargetCodeSnippetResponse,
+} from './graphProjection';
 import { buildSecurityCodeGraph } from './index';
+import type { SecurityCodeGraph } from './types';
 
 export interface FleetTargetDescriptor {
   targetId: string;
   workspaceRoot: string;
+  language?: TargetLanguage;
   topology?: TargetManifest['topology'];
   sourceRoots?: readonly string[];
   envFile?: string;
@@ -26,8 +39,10 @@ export interface FleetTargetDescriptor {
 
 export interface FleetGraphServiceOptions {
   fixturesRoot: string;
-  targetsRepo?: Pick<SecurityTargetsRepository, 'listByOrg'>;
+  targetsRepo?: Pick<SecurityTargetsRepository, 'listByOrg'> &
+    Partial<Pick<SecurityTargetsRepository, 'getByTargetId'>>;
   listOrgTargets?: (orgId: string) => Promise<FleetTargetDescriptor[]> | FleetTargetDescriptor[];
+  redactor?: SecretRedactor;
 }
 
 export interface FleetGraphResult {
@@ -37,15 +52,26 @@ export interface FleetGraphResult {
   cached: boolean;
 }
 
+interface CachedTargetGraph {
+  language: TargetLanguage;
+  workspaceRoot: string;
+  graph: SecurityCodeGraph;
+}
+
 /**
  * Discovers org-registered targets via `targetsRepo.listByOrg(orgId)` (strict tenant isolation —
  * never enumerates `fixturesRoot` across tenants), builds per-repo `SecurityCodeGraph` instances
- * (0 LLM tokens), and stitches them into a `FleetKnowledgeGraph` with per-org caching.
+ * (0 LLM tokens), and stitches them into a `FleetKnowledgeGraph` and L2 projected lens graphs
+ * with per-org caching.
  */
 export class FleetGraphService {
   private readonly cache = new Map<string, { fleet: FleetKnowledgeGraph; report: string }>();
+  private readonly targetCache = new Map<string, CachedTargetGraph>();
+  private readonly redactor: SecretRedactor;
 
-  constructor(private readonly options: FleetGraphServiceOptions) {}
+  constructor(private readonly options: FleetGraphServiceOptions) {
+    this.redactor = options.redactor ?? createSecretRedactor();
+  }
 
   async getFleetGraph(orgId: string, opts?: { forceRefresh?: boolean }): Promise<FleetGraphResult> {
     if (!opts?.forceRefresh) {
@@ -68,6 +94,11 @@ export class FleetGraphService {
           auditScope: 'full_service',
           sourceRoots: target.sourceRoots,
           envFile: target.envFile,
+        });
+        this.targetCache.set(this.targetCacheKey(orgId, target.targetId), {
+          language: target.language ?? 'node_ts',
+          workspaceRoot: target.workspaceRoot,
+          graph,
         });
         serviceInputs.push({
           targetId: target.targetId,
@@ -94,6 +125,90 @@ export class FleetGraphService {
   ) {
     const { fleet } = await this.getFleetGraph(orgId, opts);
     return queryFleetKnowledgeGraph(fleet, query);
+  }
+
+  async getTargetProjectedGraph(
+    orgId: string,
+    targetId: string,
+    opts: {
+      lens: SecurityGraphLens;
+      includeGuarded?: boolean;
+      cveFilter?: { package: string; symbols?: readonly string[] };
+      shieldByRoutePath?: ReadonlyMap<string, 'active' | 'pending_approval'>;
+      diffFilesOverride?: readonly string[];
+      forceRefresh?: boolean;
+    },
+  ): Promise<TargetCodeGraphResponse> {
+    const target = await this.resolveSingleTarget(orgId, targetId);
+    const key = this.targetCacheKey(orgId, targetId);
+    let entry = opts.forceRefresh ? undefined : this.targetCache.get(key);
+    let cached = Boolean(entry);
+
+    if (!entry) {
+      cached = false;
+      const graph = existsSync(target.workspaceRoot)
+        ? buildSecurityCodeGraph({
+            workspaceRoot: target.workspaceRoot,
+            targetId: target.targetId,
+            auditScope: 'full_service',
+            sourceRoots: target.sourceRoots,
+            envFile: target.envFile,
+          })
+        : {
+            artifact: {
+              targetId: target.targetId,
+              auditScope: 'full_service' as const,
+              stats: {
+                files: 0,
+                symbols: 0,
+                entrypoints: 0,
+                sinks: 0,
+                attackPaths: 0,
+                sharedStateContentions: 0,
+              },
+              godNodes: [],
+              attackPaths: [],
+              sharedStateContention: [],
+              surprisingConnections: [],
+              diffBlastRadiusFiles: [],
+            },
+            nodes: [],
+            edges: [],
+            externalCalls: [],
+          };
+      entry = {
+        language: target.language ?? 'node_ts',
+        workspaceRoot: target.workspaceRoot,
+        graph,
+      };
+      this.targetCache.set(key, entry);
+    }
+
+    const { fleet } = await this.getFleetGraph(orgId, { forceRefresh: opts.forceRefresh });
+    const peerByChannelId = this.buildPeerChannelMap(targetId, entry.graph, fleet.crossServiceLinks);
+
+    return projectSecurityCodeGraph({
+      orgId,
+      targetId,
+      language: entry.language,
+      graph: entry.graph,
+      lens: opts.lens,
+      cached,
+      includeGuarded: opts.includeGuarded,
+      cveFilter: opts.cveFilter,
+      peerByChannelId,
+      shieldByRoutePath: opts.shieldByRoutePath,
+      diffFilesOverride: opts.diffFilesOverride,
+    });
+  }
+
+  async getTargetCodeSnippet(
+    orgId: string,
+    targetId: string,
+    query: { relativePath: string; line?: number; contextLines?: number },
+  ): Promise<TargetCodeSnippetResponse> {
+    const target = await this.resolveSingleTarget(orgId, targetId);
+    return extractContainedCodeSnippet(target.workspaceRoot, targetId, query, this.redactor);
   }
 
   /**
@@ -156,6 +271,78 @@ export class FleetGraphService {
 
   invalidate(orgId: string): void {
     this.cache.delete(orgId);
+    const prefix = `${orgId}\u0000`;
+    for (const key of this.targetCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.targetCache.delete(key);
+      }
+    }
+  }
+
+  private targetCacheKey(orgId: string, targetId: string): string {
+    return `${orgId}\u0000${targetId}`;
+  }
+
+  private buildPeerChannelMap(
+    targetId: string,
+    graph: SecurityCodeGraph,
+    links: readonly CrossServiceLink[],
+  ): Map<string, string> {
+    const map = new Map<string, string>();
+    const channelNodes = graph.nodes.filter(
+      (n) => n.kind === 'channel' && n.metadata?.channelProtocol && n.metadata.channelName,
+    );
+    for (const ch of channelNodes) {
+      const proto = ch.metadata!.channelProtocol!;
+      const matchKey = canonicalizeChannelMatchKey(proto, ch.metadata!.channelName!);
+      for (const link of links) {
+        if (link.protocol !== proto) continue;
+        if (canonicalizeChannelMatchKey(link.protocol, link.channelName) !== matchKey) continue;
+        if (link.producerServiceId === targetId) {
+          map.set(ch.id, link.consumerServiceId);
+          break;
+        }
+        if (link.consumerServiceId === targetId) {
+          map.set(ch.id, link.producerServiceId);
+          break;
+        }
+      }
+    }
+    return map;
+  }
+
+  private async resolveSingleTarget(orgId: string, targetId: string): Promise<FleetTargetDescriptor> {
+    if (this.options.listOrgTargets) {
+      const targets = await this.options.listOrgTargets(orgId);
+      const match = targets.find((t) => t.targetId === targetId);
+      if (!match) throw new NotFoundError(`Target '${targetId}' not found`);
+      return match;
+    }
+
+    if (!this.options.targetsRepo) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+
+    const rec = this.options.targetsRepo.getByTargetId
+      ? await this.options.targetsRepo.getByTargetId(orgId, targetId)
+      : (await this.options.targetsRepo.listByOrg(orgId)).find((r) => r.targetId === targetId) ?? null;
+
+    if (!rec) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+
+    const workspaceRoot = resolveContainedPath(this.options.fixturesRoot, rec.targetId, {
+      mustExist: true,
+      allowRoot: false,
+    });
+    return {
+      targetId: rec.targetId,
+      workspaceRoot,
+      language: rec.manifest.runtime.language,
+      envFile: rec.manifest.runtime.envFile,
+      ...(rec.manifest.sourceRoots ? { sourceRoots: rec.manifest.sourceRoots } : {}),
+      ...(rec.manifest.topology ? { topology: rec.manifest.topology } : {}),
+    };
   }
 
   private async resolveTargets(orgId: string): Promise<FleetTargetDescriptor[]> {
@@ -178,6 +365,7 @@ export class FleetGraphService {
         out.push({
           targetId: rec.targetId,
           workspaceRoot,
+          language: rec.manifest.runtime.language,
           envFile: rec.manifest.runtime.envFile,
           ...(rec.manifest.sourceRoots ? { sourceRoots: rec.manifest.sourceRoots } : {}),
           ...(rec.manifest.topology ? { topology: rec.manifest.topology } : {}),

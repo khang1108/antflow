@@ -1,4 +1,8 @@
 import type { IncidentDetail } from '@contracts/index';
+import { Network } from 'lucide-react';
+import { Button } from '@/shared/ui/Button';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { deriveIncidentGraphIntent } from './impactGraphIntent';
 
 interface ImpactBlockProps {
   detail: IncidentDetail;
@@ -7,6 +11,11 @@ interface ImpactBlockProps {
 export function ImpactBlock({ detail }: ImpactBlockProps) {
   const { incident, impactBlock, evidenceBlock } = detail;
   const { exposure, hypothesis, huntSummary, tt77SeverityRef } = impactBlock;
+  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
+
+  const handleInspectGraph = () => {
+    openKnowledgeGraph(deriveIncidentGraphIntent(detail));
+  };
 
   const reachableCount = exposure
     ? exposure.reachablePaths.length
@@ -19,9 +28,20 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
           <h2 className="text-xs font-semibold text-zinc-100">Impact & Exposure</h2>
-          <span className="font-mono text-[0.75rem] text-zinc-400">
-            TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[0.75rem] text-zinc-400">
+              TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
+            </span>
+            <Button
+              size="xs"
+              variant="secondary"
+              data-testid="inspect-in-knowledge-graph"
+              onClick={handleInspectGraph}
+            >
+              <Network className="h-3 w-3 text-[#fb923c]" />
+              Inspect Graph
+            </Button>
+          </div>
         </div>
 
         <dl className="grid grid-cols-2 gap-4 text-xs">
