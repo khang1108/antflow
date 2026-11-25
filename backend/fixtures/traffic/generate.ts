@@ -67,7 +67,7 @@ const legit = z.object({ requests: z.array(requestSchema) })
   .parse(JSON.parse(readFileSync(join(here, 'legit-samples.json'), 'utf8')))
   .requests.filter((r) => r.path !== '/transfers' && r.path !== '/health');
 const bench = z.object({ originalExploit: z.object({ requests: z.array(requestSchema).min(1) }) })
-  .parse(JSON.parse(readFileSync(join(here, '..', '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches', targetId, 'target.bench.json'), 'utf8')));
+  .parse(JSON.parse(readFileSync(join(here, '..', '..', 'src', 'engine', 'bench', 'bad-patches', targetId, 'target.bench.json'), 'utf8')));
 
 const stats = { legit: 0, legitBlocked: 0, legitErrors: 0, attacks: 0, attacksBlocked: 0, attacksPassed: 0, failures: 0 };
 

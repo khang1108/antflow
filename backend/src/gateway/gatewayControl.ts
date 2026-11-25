@@ -9,7 +9,7 @@ import type {
   DeploymentVariant,
   GatewayRule,
   VariantMetrics,
-} from '../modules/security-engine/contracts/incident';
+} from '../engine/contracts/incident';
 import { createMetricsWindow, type MetricsWindow } from './metricsWindow';
 import { maskPii } from './piiMasker';
 import { compileRules, matchRules, normalizePath, type CompiledRule, type GatewayRequestView } from './ruleEngine';

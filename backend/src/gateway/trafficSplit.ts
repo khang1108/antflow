@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { DeploymentVariant } from '../modules/security-engine/contracts/incident';
+import type { DeploymentVariant } from '../engine/contracts/incident';
 
 /** Resolution of the split: weightPct is applied in 0.01% buckets. */
 const BUCKETS = 10_000;

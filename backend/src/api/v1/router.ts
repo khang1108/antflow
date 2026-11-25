@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
 import { integrationsRoutes } from './integrations.routes';
-import { securityRoutes } from './security.routes';
+import { securityRoutes } from './security';
 import { workersRoutes } from './workers.routes';
 
 export interface V1RouterOptions {

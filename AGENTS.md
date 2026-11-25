@@ -66,22 +66,22 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
 .
 ├── AGENTS.md / README.md / configs/{eslint.config.mjs,vitest.config.ts}
 ├── docs/{architecture.md,momo_shieldops_spec.md,diagrams/,pr-evidence/}
+├── docker/Dockerfile.sandbox
 ├── backend/                  # Fastify 5 + Drizzle SQLite + Zod v4 + Vercel AI SDK ('ai' v7)
-│   ├── .env / .env.example / package.json
+│   ├── .env / .env.example / package.json / README.md
+│   ├── fixtures/             # targets/{finledger-pay,minibank-mobile}, traffic/
 │   └── src/
 │       ├── app.ts / container.ts / server.ts
-│       ├── api/v1/           # auth.routes.ts, workers.routes.ts, router.ts, [Planned] security.routes.ts
-│       ├── core/             # config/env.ts, errors, auth helpers
-│       ├── db/               # schema.ts (12 domain tables + canvas_graphs), migrations/
-│       ├── modules/          # auth/, workers/ (capabilities, schemas, service, stateMachine)
-│       └── repositories/     # SQLite Drizzle repos (orgId-scoped)
-├── frontend/                 # React 19 + Vite 8 + Tailwind v4 + Zustand + @xyflow/react + Three.js
-│   ├── vite.config.ts        # Standalone Web build (port 4173)
-│   └── src/                  # app/, features/, shared/, store/, domain/, contracts/, styles/, assets/
-│       └── features/             # overview/, incidents/, watchdog/, policies/, approvals/, workforce/, worker-profile/, office/, settings/, admin/, auth/ (canvas/sessions/assignments/deliverables removed in P1.5)
-├── [Planned F06] docker/Dockerfile.sandbox
-├── [Planned F02-F13] backend/src/modules/security-engine/   # incl. code-graph/ (Security Graphify)
-└── [Planned F10] backend/fixtures/targets/                  # finledger-pay, superapp-mini-gateway, docflow-vault-py
+│       ├── api/              # router.ts, v1/{auth,workers,integrations}.routes.ts, v1/security/*.routes.ts
+│       ├── core/             # config/{env,paths}.ts, context.ts, audit/, queue/, errors/, http/, logging/, security/
+│       ├── db/               # client.ts, schema.ts, migrations/0001..0012
+│       ├── gateway/          # Shield Gateway (:4330): gatewayServer, gatewayControl, ruleEngine, trafficSplit, metricsWindow, piiMasker
+│       ├── engine/           # contracts/, guardrails/, code-graph/, runtime/{dockerSandbox,tools,skills/}, adversarial/{exploitPhase,engagementLoop,arbiter,scenarioRunner.mjs,trustGate,remediation/,variants/}, audit-dag/, bench/
+│       └── auth/ · workers/ · targets/ · intel/ · incidents/{...,pipeline/01..06} · containment/ · rollouts/{...,deployment/} · monitoring/ · policies/ · notifications/ · integrations/{github/,llm/}
+└── frontend/                 # React 19 + Vite 8 + Tailwind v4 + Zustand + @xyflow/react + Three.js
+    ├── vite.config.ts        # Standalone Web build (port 4173)
+    └── src/                  # app/, features/, shared/, store/, domain/, contracts/, styles/, assets/
+        └── features/             # overview/, incidents/, watchdog/, policies/, approvals/, workforce/, worker-profile/, office/, settings/, admin/, auth/ (canvas/sessions/assignments/deliverables removed in P1.5)
 ```
 
 **Verified Commands:**
@@ -173,7 +173,7 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
 ## 8. Feature Roadmap & Current Status Checkpoint
 *The plan files (`2026-11-21-PLAN.md` F01–F13/U01–U10 and the phased `2026-11-22-P{1,1.5,2,3}-PLAN.md`) were deleted on 2026-11-25 once P1–P3 were built; they remain in git history (last present at `62b5f8f`). Items still open from them are listed under* Open backlog *below.*
 
-- **Last Updated:** `2026-11-24` (P3)
+- **Last Updated:** `2026-11-25` (Backend folder restructure)
 - **Completed:**
   - Spec `docs/momo_shieldops_spec.md` (`v4.2`), original plan `2026-11-21-PLAN.md` (now removed), `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).
   - **`F01`:** `backend/src/core/config/env.ts` (`parseBackendEnv()`, Bedrock-only `fast`/`strong`, sandbox/GitHub env, 10 tests).
@@ -215,7 +215,8 @@ Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal
   - **Superseded, not planned:** U03 custom worker wizard and U04 free-form DAG canvas (removed by ADR 003); U08 TT-77 report export.
 - **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT live in `backend/.env` and confirmed working as of this checkpoint.
 - **Shield lifecycle follow-up (commit `0c88365` by a teammate, pushed to PR #5; pending review):** migration `0012_shield_lifecycle.sql`, expiry-scoped notification deduplication, 2-hour reminders + expired alerts, admin-only unchanged-rule renewal (≤7 days, stale-expiry rejection), manual deployment attestation after all applicable fixes merge, explicit normal/emergency removal, and incident UI forms/history. PR merge no longer auto-lifts Shield. Legacy incident `resolved` still means merge completion, not verified production deployment. Verified: backend typecheck + 355/355 tests + build; frontend typecheck + 40/40 tests + build; targeted ESLint on changed frontend files clean; git diff --check clean. Tests cover renewal races, admin/org boundaries, manual attestation/removal, expiry reminders and migration preservation, plus server-rendered honest UI states. Browser review: 9 real Chrome screenshots in `docs/pr-evidence/shield-lifecycle/` using a separate in-memory backend and explicit demo workspace; real UI/API renewal → manual deployment attestation → normal removal succeeded, with persisted history. Pending/expired states and expiry notifications inspected. Merge/deadlines were seeded synthetic fixtures, not real GitHub/deployment evidence. Exposure Clock wording corrected to avoid treating merge as proof of protection. UI consistency follow-up aligns Shield fields with Policies, reuses InlineAlert/StatusPill, matches cancel/confirm footers, and wraps metadata/history on narrow screens. Five updated Chrome captures at 1440/768/390px and a Before/After report are in `docs/pr-evidence/shield-lifecycle/ui-consistency/`; final frontend typecheck, 42 tests, build and targeted ESLint passed. Not run: real GitHub/deployment E2E. Notifications are org-scoped, not individual delivery. No production deployment or external notification integration.
-- **Next Immediate Action:** Review commit `0c88365` (Shield lifecycle) on PR #5, run the P3 happy path manually with real GitHub credentials (no provisional fix or confirm window; after merge the incident is `resolved` but containment stays until a human attests the deployment or removes it), then merge PR #5 and pick the next spec work from *Open backlog*.
+- **Backend Folder Restructure (`2026-11-25`):** Reorganized and flattened `backend/src/` without altering any algorithms, DB migrations, or HTTP/SSE contracts: split `api/v1/security.routes.ts` into `api/v1/security/*.routes.ts`; dissolved `repositories/`, `jobs/` and the `modules/` wrapper so every domain sits directly at depth 1 under `src/` (`auth/`, `workers/`, `targets/`, `intel/`, `incidents/` with ordered `pipeline/01..06-*.step.ts`, `containment/`, `rollouts/` with `deployment/`, `monitoring/`, `policies/`, `notifications/`, `integrations/{github,llm}`), alongside `core/{audit,queue,context,...}`, `db/`, `gateway/` and `engine/` (consolidated from 14 folders into 7 clusters: `contracts`, `guardrails`, `code-graph`, `runtime`, `adversarial`, `audit-dag`, `bench`), keeping `variants/heldOut.ts` import-isolated to `engine/adversarial/trustGate.ts` and `bad-patches` blocked by `pathContainment.ts`, plus `resolveBackendSrcPath()` in `core/config/paths.ts` for `src/` + `dist/` parity.
+- **Next Immediate Action:** Run the P3 happy path manually with real GitHub credentials (no provisional fix or confirm window; after merge the incident is `resolved` but containment stays until a human attests the deployment or removes it), then pick the next spec work from *Open backlog*.
 
 ---
 

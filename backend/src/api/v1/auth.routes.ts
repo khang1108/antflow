@@ -6,8 +6,8 @@ import {
   revokeSessionParamsSchema,
   signInInputSchema,
   signUpInputSchema,
-} from '../../modules/auth/auth.schemas';
-import type { AuthService } from '../../modules/auth/auth.service';
+} from '../../auth/auth.schemas';
+import type { AuthService } from '../../auth/auth.service';
 
 const OAUTH_BIND_COOKIE = 'antflow_oauth_bind';
 

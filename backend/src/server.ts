@@ -2,8 +2,8 @@ import { buildApp } from './app';
 import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './gateway/gatewayServer';
-import { createLocalDockerDeployment } from './modules/deployment/localDockerDeployment';
-import { createSandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
+import { createLocalDockerDeployment } from './rollouts/deployment/localDockerDeployment';
+import { createSandboxExecutor } from './engine/runtime/dockerSandbox';
 
 const env = loadBackendEnv();
 const deployment = createLocalDockerDeployment();

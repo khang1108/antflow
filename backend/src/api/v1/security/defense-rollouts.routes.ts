@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import { approvalDecisionSchema } from '../../../policies/policies.schemas';
+import {
+  containmentActionSchema,
+  containmentDeploymentInputSchema,
+  containmentRenewalInputSchema,
+  detectionRuleSchema,
+  rolloutSchema,
+  trafficEventSchema,
+} from '../../../engine/contracts/incident';
+import { incidentIdParamsSchema, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
+
+export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, options) => {
+  // Level-1 containment (P3 R3). Lifting is org_admin only at the route; the service re-checks.
+  app.get('/incidents/:id/containment', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const view = await options.containment.getForIncident(toCtx(request), id);
+    return z
+      .object({ actions: z.array(containmentActionSchema), detectionRules: z.array(detectionRuleSchema) })
+      .parse(view);
+  });
+
+  app.get('/containment/pending', async (request) => {
+    return z.object({ actions: z.array(containmentActionSchema) }).parse({
+      actions: await options.containment.listPending(toCtx(request)),
+    });
+  });
+
+  app.post('/containment/:id/lift', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
+    const { emergency } = z.object({ emergency: z.boolean().default(false) }).parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({
+      action: await options.containment.lift(toCtx(request), id, body.reason, emergency),
+    });
+  });
+
+  app.post('/containment/:id/renew', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentRenewalInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({
+      action: await options.containment.renew(toCtx(request), id, body),
+    });
+  });
+
+  app.post('/containment/:id/deployment', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentDeploymentInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({
+      action: await options.containment.confirmDeployment(toCtx(request), id, body),
+    });
+  });
+
+  app.post('/containment/:id/decision', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = approvalDecisionSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({
+      action: await options.containment.decide(toCtx(request), id, body.decision, body.note),
+    });
+  });
+
+  // Staging canary rollouts (pre-merge verification). Abort/rollback are org_admin; neither touches containment.
+  app.get('/incidents/:id/rollouts', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollouts: z.array(rolloutSchema) }).parse({
+      rollouts: await options.rollouts.listForIncident(toCtx(request), id),
+    });
+  });
+
+  app.get('/rollouts/:id', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollout: rolloutSchema }).parse({
+      rollout: await options.rollouts.get(toCtx(request), id),
+    });
+  });
+
+  app.post('/rollouts/:id/abort', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({
+      rollout: await options.rollouts.abort(toCtx(request), id, body.reason),
+    });
+  });
+
+  app.post('/rollouts/:id/rollback', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({
+      rollout: await options.rollouts.rollback(
+        toCtx(request),
+        id,
+        `manual rollback by ${toCtx(request).actorId}: ${body.reason}`,
+      ),
+    });
+  });
+
+  // Stable variant behind the Shield Gateway (needed before any traffic or rollout).
+  app.get('/targets/:id/deployment', async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.deploymentStatus(toCtx(request), id);
+  });
+
+  app.post('/targets/:id/deployment/start', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.ensureServing(toCtx(request), id);
+  });
+
+  // Shield Gateway monitoring for Signal Sources (counts and PII-masked blocked requests only).
+  app.get('/monitoring/traffic', async (request) => {
+    const query = z
+      .object({
+        targetId: z.string().trim().min(1).max(120),
+        windowSeconds: z.coerce.number().int().min(10).max(3600).optional(),
+      })
+      .strict()
+      .parse(request.query);
+    return { traffic: await options.trafficMonitor.summary(toCtx(request).orgId, query.targetId, query.windowSeconds) };
+  });
+
+  app.get('/monitoring/detections', async (request) => {
+    const query = z
+      .object({
+        targetId: z.string().trim().min(1).max(120).optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .parse(request.query);
+    return z.object({ detections: z.array(trafficEventSchema) }).parse({
+      detections: await options.trafficMonitor.detections(toCtx(request).orgId, query.targetId, query.limit),
+    });
+  });
+};

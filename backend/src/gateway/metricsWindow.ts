@@ -1,4 +1,4 @@
-import type { DeploymentVariant, VariantMetrics } from '../modules/security-engine/contracts/incident';
+import type { DeploymentVariant, VariantMetrics } from '../engine/contracts/incident';
 
 export interface MetricSample {
   atMs: number;
