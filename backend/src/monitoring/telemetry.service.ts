@@ -5,6 +5,7 @@ import type { DatabaseClient } from '../db/client';
 import {
   anomalyClusters,
   approvalRequests,
+  assignments,
   auditEvents,
   auditRuns,
   benchRuns,
@@ -69,6 +70,35 @@ const RPS_LOOKBACK_MS = 60 * 1000;
 const MAX_RECENT_ROLLOUTS = 20;
 const MAX_OPEN_CLUSTERS = 50;
 const MAX_LIVE_FEED = 50;
+const MAX_RECENT_OPERATIONS = 8;
+const MAX_OPERATION_WORKERS = 4;
+const CALENDAR_LOOKBACK_DAYS = 62;
+const MS_PER_DAY = 86_400_000;
+
+const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
+  resolved: 100,
+  not_affected: 100,
+  not_reachable: 100,
+  not_exploitable: 100,
+  unsupported_runtime: 100,
+  pr_opened: 90,
+  awaiting_approval: 85,
+  rolling_out: 75,
+  escalated: 65,
+  contained_remediating: 60,
+  failed: 50,
+  cancelled: 50,
+  exploiting: 40,
+  triaging: 25,
+  received: 15,
+};
+const DEFAULT_INCIDENT_PROGRESS_PCT = 20;
+
+const FALLBACK_WORKER_BY_SOURCE: Readonly<Record<'cve' | 'audit' | 'runtime', readonly string[]>> = {
+  cve: ['threat-intel-analyst'],
+  audit: ['recon-threat-modeler'],
+  runtime: ['triage-hunt-analyst'],
+};
 
 const FUNNEL_FILTERED_NOISE = new Set([
   'not_affected',
@@ -147,6 +177,10 @@ function inWindow(iso: string | null | undefined, startMs: number, endMs: number
   if (!iso) return false;
   const ts = Date.parse(iso);
   return Number.isFinite(ts) && ts >= startMs && ts <= endMs;
+}
+
+function utcDateKey(iso: string): string {
+  return new Date(Date.parse(iso)).toISOString().slice(0, 10);
 }
 
 function msBetween(fromIso: string, toIso: string | null | undefined): number | null {
@@ -345,6 +379,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const nowIso = now.toISOString();
       const windowStartMs = nowMs - spec.windowSeconds * 1000;
       const windowStartIso = new Date(windowStartMs).toISOString();
+      const calendarStartMs = nowMs - CALENDAR_LOOKBACK_DAYS * MS_PER_DAY;
+      const minAuditStartIso = new Date(Math.min(windowStartMs, calendarStartMs)).toISOString();
       const bucketMs = spec.bucketSeconds * 1000;
 
       const [
@@ -434,9 +470,9 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
               ? and(
                   eq(auditRuns.orgId, orgId),
                   eq(auditRuns.targetId, targetFilter),
-                  gte(auditRuns.startedAt, windowStartIso),
+                  gte(auditRuns.startedAt, minAuditStartIso),
                 )
-              : and(eq(auditRuns.orgId, orgId), gte(auditRuns.startedAt, windowStartIso)),
+              : and(eq(auditRuns.orgId, orgId), gte(auditRuns.startedAt, minAuditStartIso)),
           ),
         deps.dbClient.db
           .select()
@@ -1082,6 +1118,131 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         lastSeenAt: c.lastSeenAt,
       }));
 
+      // 12. Recent Operations (newest 8 incidents, independent of query.window)
+      const recentIncidents = [...orgIncidents]
+        .sort((a, b) =>
+          a.openedAt > b.openedAt ? -1 : a.openedAt < b.openedAt ? 1 : a.id > b.id ? -1 : a.id < b.id ? 1 : 0,
+        )
+        .slice(0, MAX_RECENT_OPERATIONS);
+
+      const recentIncidentIds = recentIncidents.map((inc) => inc.id);
+      const recentAssignmentIds = Array.from(new Set(recentIncidents.map((inc) => inc.assignmentId)));
+
+      const [recentCostRecords, recentAssignments] = await Promise.all([
+        recentIncidentIds.length > 0
+          ? deps.dbClient.db
+              .select({ incidentId: costRecords.incidentId, role: costRecords.role })
+              .from(costRecords)
+              .where(and(eq(costRecords.orgId, orgId), inArray(costRecords.incidentId, recentIncidentIds)))
+              .orderBy(asc(costRecords.recordedAt), asc(costRecords.id))
+          : Promise.resolve([]),
+        recentAssignmentIds.length > 0
+          ? deps.dbClient.db
+              .select({ id: assignments.id, workerId: assignments.workerId })
+              .from(assignments)
+              .where(and(eq(assignments.orgId, orgId), inArray(assignments.id, recentAssignmentIds)))
+          : Promise.resolve([]),
+      ]);
+
+      const workerMap = new Map(orgWorkers.map((w) => [w.id, w]));
+      const assignmentMap = new Map(recentAssignments.map((a) => [a.id, a]));
+      const costSlugsByIncident = new Map<string, string[]>();
+      for (const row of recentCostRecords) {
+        const slug = ROLE_TO_SLUG[row.role] ?? PROFILE_BY_ROLE_TITLE.get(row.role)?.profile.slug;
+        if (!slug) continue;
+        const list = costSlugsByIncident.get(row.incidentId);
+        if (list) list.push(slug);
+        else costSlugsByIncident.set(row.incidentId, [slug]);
+      }
+
+      const recentOperations: TelemetryDashboardResponse['recentOperations'] = recentIncidents.map((inc) => {
+        const slugs = new Set<string>(costSlugsByIncident.get(inc.id) ?? []);
+        const assignment = assignmentMap.get(inc.assignmentId);
+        const assignedWorker = assignment ? workerMap.get(assignment.workerId) : undefined;
+        if (assignedWorker) {
+          slugs.add(workerSlugAndTier(assignedWorker.roleTitle).slug);
+        }
+        let workerSlugs = [...slugs].slice(0, MAX_OPERATION_WORKERS);
+        if (workerSlugs.length === 0) {
+          const sourceFallback =
+            FALLBACK_WORKER_BY_SOURCE[inc.source as 'cve' | 'audit' | 'runtime'] ?? ['recon-threat-modeler'];
+          workerSlugs = [...sourceFallback];
+        }
+        return {
+          id: inc.id,
+          title: inc.title,
+          targetId: inc.targetId,
+          source: inc.source as 'cve' | 'audit' | 'runtime',
+          severity: inc.severity,
+          status: inc.status,
+          progressPct: INCIDENT_PROGRESS_PCT[inc.status] ?? DEFAULT_INCIDENT_PROGRESS_PCT,
+          workerSlugs,
+          openedAt: inc.openedAt,
+          updatedAt: inc.updatedAt,
+        };
+      });
+
+      // 13. Calendar Days (62-day lookback, independent of query.window)
+      type CalendarDay = TelemetryDashboardResponse['calendarDays'][number];
+      const calendarMap = new Map<string, CalendarDay>();
+      const bumpCalendar = (
+        iso: string | null | undefined,
+        field: keyof Omit<CalendarDay, 'date'>,
+      ) => {
+        if (!inWindow(iso, calendarStartMs, nowMs)) return;
+        const date = utcDateKey(iso!);
+        let entry = calendarMap.get(date);
+        if (!entry) {
+          entry = {
+            date,
+            incidentsCount: 0,
+            verifiedFixesCount: 0,
+            shieldsActivatedCount: 0,
+            auditsCount: 0,
+            escalationsCount: 0,
+          };
+          calendarMap.set(date, entry);
+        }
+        entry[field] += 1;
+      };
+
+      for (const inc of orgIncidents) {
+        bumpCalendar(inc.openedAt, 'incidentsCount');
+        if (inc.status === 'escalated') {
+          bumpCalendar(inc.updatedAt, 'escalationsCount');
+        }
+      }
+      for (const report of orgTrustReports) {
+        if (report.verdict === 'verified' && incidentMap.has(report.incidentId)) {
+          bumpCalendar(report.createdAt, 'verifiedFixesCount');
+        }
+      }
+      for (const action of orgContainment) {
+        if (action.activatedAt !== null) {
+          bumpCalendar(action.activatedAt, 'shieldsActivatedCount');
+        }
+      }
+      for (const run of orgAuditRuns) {
+        bumpCalendar(run.startedAt, 'auditsCount');
+      }
+      for (const rollout of orgRollouts) {
+        if (rollout.status === 'rolled_back') {
+          bumpCalendar(rollout.endedAt ?? rollout.updatedAt, 'escalationsCount');
+        }
+      }
+
+      const calendarDays = [...calendarMap.values()]
+        .filter(
+          (d) =>
+            d.incidentsCount +
+              d.verifiedFixesCount +
+              d.shieldsActivatedCount +
+              d.auditsCount +
+              d.escalationsCount >
+            0,
+        )
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
       const payload: TelemetryDashboardResponse = {
         generatedAt: nowIso,
         window: windowKey,
@@ -1196,6 +1357,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         },
         workforceTelemetry,
         liveFeed: feedItems.slice(0, MAX_LIVE_FEED),
+        recentOperations,
+        calendarDays,
       };
 
       return telemetryDashboardResponseSchema.parse(redactor.redactObject(payload));
