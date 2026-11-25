@@ -132,7 +132,13 @@ export function OfficeInspectorPanel({
               )}
             </div>
           ) : (
-            <p className="mt-1.5 text-[0.75rem] text-zinc-400">
+            <p
+              className={`mt-1.5 text-[0.75rem] ${
+                worker.status !== 'idle' && worker.activityLabel
+                  ? 'font-medium text-zinc-200'
+                  : 'text-zinc-400'
+              }`}
+            >
               {worker.activityLabel || 'Ready at workstation.'}
             </p>
           )}
@@ -161,7 +167,9 @@ export function OfficeInspectorPanel({
           </h3>
           {worker.recentEvents.length === 0 ? (
             <p className="mt-2 text-[0.75rem] text-zinc-500">
-              No runtime events recorded yet. Status changes appear here when delivered.
+              {worker.status !== 'idle' && worker.activityLabel
+                ? `${worker.activityLabel}. Per-agent stream events appear here as turns run.`
+                : 'No runtime events recorded yet. Status changes appear here when delivered.'}
             </p>
           ) : (
             <ul className="mt-2.5 space-y-2">
