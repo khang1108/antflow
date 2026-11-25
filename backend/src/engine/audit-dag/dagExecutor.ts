@@ -291,9 +291,11 @@ async function runReconNode(options: {
   targetId: string;
   maxSteps: number;
   timeoutMs: number;
+  stepTimeoutMs?: number;
   onUsage?: DagExecutorOptions['onUsage'];
   callSettings?: ModelCallSettings;
   systemPrompt?: string;
+  onDiagnostics?: (diagnostics: ReconDiagnostics) => void;
 }): Promise<ThreatModelArtifact | null> {
   const emitThreatModel = tool({
     description: 'Submit the final ThreatModelArtifact once recon is complete. Call exactly once.',
@@ -310,16 +312,62 @@ async function runReconNode(options: {
       `build up to 8 attack-path hypotheses, then call emit_threat_model exactly once with your final ` +
       `ThreatModelArtifact (artifactVersion "1.0", targetId "${options.targetId}").`,
     tools: { ...createSecurityTools(options.context), emit_threat_model: emitThreatModel },
-    stopWhen: [stepCountIs(options.maxSteps), hasToolCall('emit_threat_model')],
-    timeout: { totalMs: options.timeoutMs },
+    // The last two steps may only submit: exploration can never use up the whole budget, and an
+    // emit rejected by the schema gets one retry with the validation error in context.
+    prepareStep: ({ stepNumber }) =>
+      stepNumber >= options.maxSteps - RECON_SUBMIT_STEPS
+        ? { activeTools: ['emit_threat_model'], toolChoice: { type: 'tool', toolName: 'emit_threat_model' } }
+        : undefined,
+    stopWhen: [stepCountIs(options.maxSteps), threatModelAccepted],
+    timeout: { totalMs: options.timeoutMs, ...(options.stepTimeoutMs ? { stepMs: options.stepTimeoutMs } : {}) },
+    // Usage is reported per step so tokens spent before a timeout are still accounted for.
+    onStepFinish: async (step) => {
+      await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
+        role: 'recon-threat-modeler',
+        inputTokens: step.usage?.inputTokens ?? 0,
+        outputTokens: step.usage?.outputTokens ?? 0,
+      }));
+    },
   });
-  await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
-    role: 'recon-threat-modeler',
-    inputTokens: result.totalUsage?.inputTokens ?? 0,
-    outputTokens: result.totalUsage?.outputTokens ?? 0,
-  }));
 
-  return extractToolOutput(result.toolResults, 'emit_threat_model', threatModelArtifactSchema);
+  const threatModel = extractToolOutput(result.toolResults, 'emit_threat_model', threatModelArtifactSchema);
+  if (!threatModel) options.onDiagnostics?.(reconDiagnostics(result.steps));
+  return threatModel;
+}
+
+const RECON_SUBMIT_STEPS = 2;
+
+/** Stops on an accepted emit only; a schema-rejected emit leaves room for the retry step. */
+function threatModelAccepted({ steps }: { steps: readonly { content: readonly unknown[] }[] }): boolean {
+  const last = steps[steps.length - 1];
+  return (last?.content ?? []).some((part) => {
+    const p = part as { type?: string; toolName?: string };
+    return p.type === 'tool-result' && p.toolName === 'emit_threat_model';
+  });
+}
+
+export interface ReconDiagnostics {
+  steps: number;
+  emitAttempts: number;
+  /** Validation errors of rejected emits, clipped; never tool outputs (they may echo code). */
+  emitErrors: string[];
+}
+
+function reconDiagnostics(steps: readonly { content: readonly unknown[] }[]): ReconDiagnostics {
+  let emitAttempts = 0;
+  const emitErrors: string[] = [];
+  for (const step of steps) {
+    for (const part of step.content) {
+      const p = part as { type?: string; toolName?: string; error?: unknown };
+      if (p.toolName !== 'emit_threat_model') continue;
+      if (p.type === 'tool-call') emitAttempts += 1;
+      if (p.type === 'tool-error') {
+        const message = p.error instanceof Error ? p.error.message : String(p.error);
+        emitErrors.push(message.replace(/\s+/g, ' ').slice(0, 300));
+      }
+    }
+  }
+  return { steps: steps.length, emitAttempts, emitErrors };
 }
 
 export interface ReconPhaseOptions {
@@ -334,7 +382,9 @@ export interface ReconPhaseOptions {
   baseRef?: string;
   maxSteps?: number;
   timeoutMs?: number;
+  stepTimeoutMs?: number;
   onUsage?: DagExecutorOptions['onUsage'];
+  onDiagnostics?: (diagnostics: ReconDiagnostics) => void;
 }
 
 /**
@@ -360,7 +410,9 @@ export async function runReconPhase(
     targetId: options.targetId,
     maxSteps: options.maxSteps ?? DAG_LIMITS.MAX_TOOL_STEPS_PER_AGENT_NODE,
     timeoutMs: options.timeoutMs ?? DAG_LIMITS.NODE_TIMEOUT_SECONDS * 1000,
+    stepTimeoutMs: options.stepTimeoutMs,
     onUsage: options.onUsage,
+    onDiagnostics: options.onDiagnostics,
   });
   return { codeGraph, threatModel };
 }

@@ -5,7 +5,7 @@ import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import { ConflictError, NotFoundError } from '../core/errors';
 import type { Clock } from '../core/security/ports';
-import { runReconPhase, type ReconPhaseOptions } from '../engine/audit-dag/dagExecutor';
+import { runReconPhase, type ReconDiagnostics, type ReconPhaseOptions } from '../engine/audit-dag/dagExecutor';
 import type { AdvisorySeverity, AuditHypothesis } from '../engine/contracts/incident';
 import type { ThreatModelArtifact } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
@@ -28,6 +28,9 @@ import type { AuditRunRecord, AuditRunStatus, StartAuditInput } from './audits.s
 const SEVERITY_RANK: Record<AdvisorySeverity, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 const MAX_FILES = 20;
 const MAX_ENTRYPOINTS = 20;
+/** On-demand Recon has no session clock to share; slower catalog models need more than a DAG node. */
+const RECON_TIMEOUT_MS = 10 * 60_000;
+const RECON_STEP_TIMEOUT_MS = 3 * 60_000;
 
 /** `src/a.ts:12` / `src/a.ts:12-20` / `src/a.ts#L12` -> `src/a.ts`. */
 function stripLineSuffix(location: string): string {
@@ -178,6 +181,14 @@ export interface AuditService {
   idle(): Promise<void>;
 }
 
+function describeMissingThreatModel(diagnostics: ReconDiagnostics | null, redactor: SecretRedactor): string {
+  const base = 'Recon did not emit a valid threat model';
+  if (!diagnostics) return base;
+  const detail = `${base} (${diagnostics.steps} step(s), ${diagnostics.emitAttempts} emit attempt(s)`;
+  const lastError = diagnostics.emitErrors[diagnostics.emitErrors.length - 1];
+  return redactor.redact(lastError ? `${detail}; last rejection: ${lastError})` : `${detail})`).slice(0, 500);
+}
+
 function summarizeError(error: unknown, redactor: SecretRedactor): string {
   if (!(error instanceof Error)) return 'Audit failed';
   return redactor.redact(`${error.name}: ${error.message}`.replace(/\s+/g, ' ')).slice(0, 500);
@@ -202,6 +213,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
     let modelId: string | null = null;
     let inputTokens = 0;
     let outputTokens = 0;
+    let diagnostics: ReconDiagnostics | null = null;
     const finish = (status: Exclude<AuditRunStatus, 'running'>, extra: Omit<FinishAuditRunInput, 'status' | 'completedAt'>) =>
       deps.repo.finish(ctx.orgId, run.id, {
         status,
@@ -258,6 +270,11 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
           targetId: target.targetId,
           auditScope: run.auditScope === 'diff_scoped' ? 'diff_scoped' : 'full_service',
           baseRef: run.baseRef ?? undefined,
+          timeoutMs: RECON_TIMEOUT_MS,
+          stepTimeoutMs: RECON_STEP_TIMEOUT_MS,
+          onDiagnostics: (value) => {
+            diagnostics = value;
+          },
           onUsage: (usage) => {
             inputTokens += usage.inputTokens;
             outputTokens += usage.outputTokens;
@@ -270,7 +287,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       }
 
       if (!threatModel) {
-        await finish('failed', { error: 'Recon did not emit a valid threat model' });
+        await finish('failed', { error: describeMissingThreatModel(diagnostics, redactor) });
         return;
       }
       if (threatModel.detectedStack.runtimeSupport === 'unsupported_runtime') {
