@@ -60,6 +60,14 @@ export function createGatewayServer(options: GatewayServerOptions): FastifyInsta
     const parsedActor = demoActorSchema.safeParse(actorHeader);
     const demoActor: DemoActor | null = parsedActor.success ? parsedActor.data : null;
     const method = request.method.toUpperCase();
+    // Only references here; recordOutcome copies a bounded slice and redaction runs at flush.
+    const content = {
+      query,
+      contentType: request.headers['content-type'],
+      authorization: request.headers.authorization,
+      clientIp: request.ip,
+      body,
+    };
 
     const decision = control.decide(orgId, targetId, { method, path, query, headers: request.headers, body }, request.ip);
     if (decision.kind === 'unknown_target') {
@@ -68,7 +76,7 @@ export function createGatewayServer(options: GatewayServerOptions): FastifyInsta
     if (decision.kind === 'blocked') {
       control.recordOutcome({
         orgId, targetId, method, path, variant: null, status: 403,
-        latencyMs: performance.now() - startedAt, blockedByRuleId: decision.rule.id, demoActor, probe: false,
+        latencyMs: performance.now() - startedAt, blockedByRuleId: decision.rule.id, demoActor, probe: false, request: content,
       });
       return reply.code(403).send({ error: 'blocked_by_containment', ruleId: decision.rule.id });
     }
@@ -103,14 +111,14 @@ export function createGatewayServer(options: GatewayServerOptions): FastifyInsta
       reply.header('x-antflow-variant', decision.variant);
       control.recordOutcome({
         orgId, targetId, method, path, variant: decision.variant, status,
-        latencyMs: performance.now() - startedAt, blockedByRuleId: null, demoActor, probe: decision.probe,
+        latencyMs: performance.now() - startedAt, blockedByRuleId: null, demoActor, probe: decision.probe, request: content,
       });
       return reply.code(status).send(payload);
     } catch {
       // Upstream down or timed out: counted as a 5xx for the variant that was picked.
       control.recordOutcome({
         orgId, targetId, method, path, variant: decision.variant, status,
-        latencyMs: performance.now() - startedAt, blockedByRuleId: null, demoActor, probe: decision.probe,
+        latencyMs: performance.now() - startedAt, blockedByRuleId: null, demoActor, probe: decision.probe, request: content,
       });
       return reply.code(502).send({ error: 'upstream_unavailable' });
     }
