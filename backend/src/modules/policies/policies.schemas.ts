@@ -1,6 +1,14 @@
 import { z } from 'zod';
-import { remediationPolicySchema } from '../security-engine/contracts/incident';
+import {
+  DEFAULT_CANARY_CONFIG,
+  canaryConfigSchema,
+  remediationPolicySchema,
+} from '../security-engine/contracts/incident';
 
+/**
+ * Signing input for the Autonomy Policy. level2Enabled only allows a staging canary before the Draft
+ * PR; it never deploys to production and never arms containment (that always needs an approval).
+ */
 export const createRemediationPolicySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
   githubRepo: remediationPolicySchema.shape.githubRepo,
@@ -9,7 +17,11 @@ export const createRemediationPolicySchema = z.object({
     .refine(v => new Set(v).size === 3, 'All mandatory checks are required')
     .default(['phase1_oracle', 'engagement_held', 'held_out_variants']),
   expiresAt: z.string().datetime({ offset: true }),
+  level2Enabled: z.boolean().default(false),
+  protectedPaths: z.array(z.string().trim().min(1).max(300)).max(100).default([]),
+  canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
 });
+export const createAutonomyPolicySchema = createRemediationPolicySchema;
 export const revokeRemediationPolicySchema = z.object({ reason: z.string().trim().max(1000).optional() });
 export const listPoliciesQuerySchema = z.object({
   targetId: z.string().trim().min(1).max(120).optional(),

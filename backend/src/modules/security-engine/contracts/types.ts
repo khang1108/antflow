@@ -80,6 +80,23 @@ export const targetManifestSchema = z.object({
   statePaths: z.array(z.string().trim().min(1).max(300)).default([]),
   /** Read-only GET probes that must always hold; checked by Trust Gate G5. */
   invariantProbes: z.array(impactCheckProbeSchema).default([]),
+  /** Required for autonomy level 2: how AntFlow runs `stable` and `candidate` behind the Shield Gateway. */
+  deployment: z
+    .object({
+      adapter: z.literal('local_docker'),
+      /** Optional build step run inside the container before start (e.g. `npm run build`). */
+      buildCommand: z.string().trim().min(1).max(300).optional(),
+      startCommand: z.string().trim().min(1).max(300),
+      /** Port the app listens on inside its container. */
+      port: z.number().int().min(1).max(65535),
+      healthPath: z.string().trim().regex(/^\/[^\s]*$/, 'healthPath must start with "/"').max(300),
+      /** Routes whose 2xx rate counts as "business success", as `METHOD /path` (e.g. `POST /transfers`). */
+      businessRoutes: z
+        .array(z.string().trim().regex(/^(GET|POST|PUT|PATCH|DELETE) \/[^\s]*$/, 'businessRoutes entries must be "METHOD /path"'))
+        .max(50)
+        .default([]),
+    })
+    .optional(),
   production: z
     .object({
       upstreamUrl: z.string().url(),
@@ -441,6 +458,10 @@ export const securityEventTypeSchema = z.enum([
   'AGENT_THINKING_STARTED',
   'AGENT_THINKING_FINISHED',
   'AGENT_ATTEMPT_TRACE',
+  'ROLLOUT_STARTED',
+  'ROLLOUT_STEP_PASSED',
+  'ROLLOUT_ROLLED_BACK',
+  'ROLLOUT_PASSED',
 ]);
 export type SecurityEventType = z.infer<typeof securityEventTypeSchema>;
 

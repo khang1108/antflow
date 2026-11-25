@@ -1,23 +1,46 @@
 import { buildApp } from './app';
 import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
+import { createGatewayServer } from './gateway/gatewayServer';
+import { createLocalDockerDeployment } from './modules/deployment/localDockerDeployment';
 import { createSandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 
 const env = loadBackendEnv();
+const deployment = createLocalDockerDeployment();
+// Containers left by a previous process would hold ports and serve stale code.
+await deployment.cleanupOrphans();
 
-const { app } = buildApp({
+const { app, container } = buildApp({
   dbPath: env.dbPath,
   sessionTtlMs: env.sessionTtlMs,
   oauth: env.oauth,
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
+  deployment,
+  gatewayPort: env.gateway.port,
+  demoEnabled: env.demoEnabled,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });
 
+// Shield Gateway: separate Fastify instance, loopback only, closed before the container.
+const gateway = createGatewayServer({ control: container.gateway });
+app.addHook('preClose', async () => {
+  await gateway.close();
+});
+
 try {
+  await gateway.listen({ host: env.gateway.host, port: env.gateway.port });
+  app.log.info(`Shield Gateway listening on http://${env.gateway.host}:${env.gateway.port}`);
   await app.listen({ host: env.host, port: env.port });
 } catch (error) {
   app.log.error(error);
   process.exit(1);
+}
+
+// Ctrl+C / tsx watch restarts: close the app so deployment containers stop cleanly.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    void app.close().finally(() => process.exit(0));
+  });
 }

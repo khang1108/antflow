@@ -15,6 +15,10 @@ import { CveBlock } from './blocks/CveBlock';
 import { EvidenceBlock } from './blocks/EvidenceBlock';
 import { ImpactBlock } from './blocks/ImpactBlock';
 import { RemediationBlock } from './blocks/RemediationBlock';
+import { ContainmentBlock } from './blocks/ContainmentBlock';
+import { ExposureClock } from './blocks/ExposureClock';
+import { RolloutBlock } from './blocks/RolloutBlock';
+import { useIncidentShield } from './blocks/useIncidentShield';
 
 /** Statuses with no outgoing transitions in the incident state machine. */
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
@@ -30,7 +34,10 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
 const EMPTY_EVENTS: IncidentStreamEvent[] = [];
 const THINKING_TTL_MS = 5 * 60 * 1000;
 
-type CommandTab = 'summary' | 'evidence' | 'trace';
+type CommandTab = 'summary' | 'shield' | 'evidence' | 'trace';
+
+/** Events that change containment, rollouts or metrics: reload the shield panel immediately. */
+const SHIELD_EVENT_PREFIXES = ['CONTAINMENT_', 'ROLLOUT_', 'APPROVAL_', 'PR_MERGED', 'INCIDENT_RESOLVED', 'TRUST_GATE_RESULT', 'EXPLOIT_CONFIRMED'];
 
 export function IncidentCommandPage() {
   const selectedIncidentId = useIncidentsStore((s) => s.selectedIncidentId);
@@ -74,6 +81,8 @@ export function IncidentCommandPage() {
   const [busyAction, setBusyAction] = useState(false);
   const [costError, setCostError] = useState<{ incidentId: string; message: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [shieldRefreshKey, setShieldRefreshKey] = useState(0);
+  const { shield, reload: reloadShield } = useIncidentShield(selectedIncidentId, shieldRefreshKey);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -163,6 +172,9 @@ export function IncidentCommandPage() {
           };
         });
         applyEvent(selectedIncidentId, event);
+        if (SHIELD_EVENT_PREFIXES.some((prefix) => event.eventType.startsWith(prefix))) {
+          setShieldRefreshKey((k) => k + 1);
+        }
         if (event.eventType === 'COST_RECORDED') {
           void fetchCost(selectedIncidentId);
         }
@@ -292,6 +304,14 @@ export function IncidentCommandPage() {
           onResyncTarget={() => void handleResyncTarget()}
           onRetryPublish={() => void handleRetryPublish()}
         />
+      );
+    }
+    if (shield?.actions.some((a) => a.status === 'pending_approval') && activeTab !== 'shield') {
+      return (
+        <InlineAlert tone="warning" title="Containment waiting for your approval">
+          AntFlow proposed a gateway block rule from the confirmed exploit. Nothing is blocked until a human approves it.{' '}
+          <button type="button" className="underline" onClick={() => setActiveTab('shield')}>Review it</button>
+        </InlineAlert>
       );
     }
     if (actionNotice) {
@@ -438,6 +458,7 @@ export function IncidentCommandPage() {
         {(
           [
             { id: 'summary', label: 'Summary & Remediation', count: null },
+            { id: 'shield', label: 'Containment & Canary', count: shield ? shield.actions.length + shield.rollouts.length : 0 },
             { id: 'evidence', label: 'Exploit Evidence', count: evidenceCount },
             { id: 'trace', label: 'Agent Trace & Logs', count: traceCount },
           ] as const
@@ -478,6 +499,13 @@ export function IncidentCommandPage() {
             <ImpactBlock detail={detail} />
           </div>
           <RemediationBlock detail={detail} />
+        </div>
+      ) : activeTab === 'shield' ? (
+        <div className="space-y-4">
+          {shield?.error && <InlineAlert tone="warning">{shield.error}</InlineAlert>}
+          <ExposureClock metrics={shield?.metrics ?? null} />
+          <ContainmentBlock merged={detail.incident.status === 'resolved'} actions={shield?.actions ?? []} detectionRules={shield?.detectionRules ?? []} onChanged={() => void reloadShield()} />
+          <RolloutBlock rollouts={shield?.rollouts ?? []} onChanged={() => void reloadShield()} />
         </div>
       ) : activeTab === 'evidence' ? (
         <EvidenceBlock detail={detail} />

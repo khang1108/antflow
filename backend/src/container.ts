@@ -32,7 +32,6 @@ import {
 import { createReachabilityStep } from './modules/security-engine/code-graph/reachabilityStep';
 import { createExploitStep } from './modules/security-engine/workforce/exploitStep';
 import { createEngagementStep } from './modules/security-engine/workforce/engagementStep';
-import { createNullAutonomyPolicyReader } from './modules/security-engine/remediation/changeClassifier';
 import { provisionResponseTeam } from './modules/security-engine/workforce/coreWorkers';
 import type { SandboxExecutor } from './modules/security-engine/sandbox/dockerSandbox';
 import { createIntakeStep } from './modules/security-engine/intel/intakeStep';
@@ -110,6 +109,12 @@ export interface ContainerOptions {
   pipelineSteps?: readonly IncidentPipelineStep[];
   githubPublisherPort?: GitHubPublisherPort;
   worktreeResolver?: WorktreeResolver;
+  /** P3 stable/candidate runner; absent in tests and when Docker is not wanted (no level 2). */
+  deployment?: DeploymentPort;
+  /** Shield Gateway server port (probes go through it); defaults to 4330. */
+  gatewayPort?: number;
+  /** ANTFLOW_DEMO: enables demo-only routes (canary scenarios). */
+  demoEnabled?: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './modules/notifications/notifications.outbox';
@@ -117,7 +122,7 @@ import { createNotificationDispatcher } from './modules/notifications/notificati
 import { createInAppChannel } from './modules/notifications/channels/inAppChannel';
 import { createOutboxDispatcherJob } from './jobs/outboxDispatcher';
 
-import { createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
+import { createAutonomyPolicyReader, createPoliciesRepository, type PoliciesRepository } from './modules/policies/policies.repository';
 import { createPoliciesService, type PoliciesService } from './modules/policies/policies.service';
 import { createGitHubAppClient } from './modules/integrations/github/githubAppClient';
 import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './modules/integrations/github/githubPublisherPort';
@@ -126,6 +131,19 @@ import { createPrStatusPoller } from './jobs/prStatusPoller';
 import { createFindingWorktreeResolver } from './modules/integrations/github/findingWorktreeResolver';
 import { createBenchRunsRepository } from './modules/security-engine/bench/benchRuns.repository';
 import { createBadPatchBenchService, type BadPatchBenchService } from './modules/security-engine/bench/badPatchBench.service';
+import { createGatewayControl, type GatewayControl } from './gateway/gatewayControl';
+import { createContainmentRepository } from './modules/containment/containment.repository';
+import { createContainmentService, type ContainmentService } from './modules/containment/containment.service';
+import { createContainStep } from './modules/containment/containStep';
+import { createContainmentJob } from './jobs/containmentJob';
+import type { DeploymentPort } from './modules/deployment/deploymentPort';
+import { createRolloutsRepository } from './modules/rollouts/rollouts.repository';
+import { createRolloutController, type RolloutController } from './modules/rollouts/rolloutController';
+import { createRolloutTicker } from './jobs/rolloutTicker';
+import { createRolloutHooks, createRolloutStep } from './modules/rollouts/rolloutStep';
+import { createIncidentMetrics, type IncidentMetricsService } from './modules/incidents/incidentMetrics';
+import { createTrafficMonitor, type TrafficMonitor } from './modules/monitoring/trafficMonitor';
+import { createCanaryScenarioService, type CanaryScenarioService } from './modules/security-engine/bench/canaryScenario.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -163,11 +181,20 @@ export interface AppContainer {
     githubPublisher: GitHubPublisher;
     bench: BadPatchBenchService;
     costRecorder: CostRecorder;
+    containment: ContainmentService;
+    rollouts: RolloutController;
+    metrics: IncidentMetricsService;
+    trafficMonitor: TrafficMonitor;
+    /** Null unless ANTFLOW_DEMO is on. */
+    canaryScenarios: CanaryScenarioService | null;
   };
   guards: ReturnType<typeof createAuthGuard>;
+  /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
+  gateway: GatewayControl;
+  deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
-  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller> };
+  jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob>; rolloutTicker: ReturnType<typeof createRolloutTicker> };
   close: () => Promise<void>;
 }
 
@@ -312,10 +339,40 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const appConfig = options.github?.app;
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
+  const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo });
+  const rolloutsRepo = createRolloutsRepository(dbClient);
   const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
-    worktreeResolver: options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo }),
+    worktreeResolver,
+    // Staging canary results become Draft PR evidence.
+    canaryFor: async (orgId, incidentId, findingId) => (await rolloutsRepo.listByIncident(orgId, incidentId)).find((r) => r.findingId === findingId) ?? null,
   });
-  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg });
+  // Shield Gateway + level-1 containment (P3). Hits flow gateway -> containment via late binding.
+  let onRuleHit: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void = () => undefined;
+  const gateway = createGatewayControl({ dbClient, clock, tokenGenerator, onRuleHit: (hit) => onRuleHit(hit) });
+  gateway.start();
+  const containmentRepo = createContainmentRepository(dbClient);
+  const containment = createContainmentService({
+    dbClient, repo: containmentRepo, policies: policyRepo, incidents: incidentService,
+    organizations, audits, clock, gateway, outbox: options.outboxWriter ?? notifications,
+  });
+  onRuleHit = (hit) => containment.recordHit(hit);
+  void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
+  const containmentJob = createContainmentJob(containment, clock);
+  containmentJob.start();
+  // Pre-merge staging canary (P3). Never serves real users; rollback never touches containment.
+  let resumePipeline: (orgId: string, incidentId: string) => void = () => undefined;
+  const rollouts = createRolloutController({
+    repo: rolloutsRepo, incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
+    policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, fixturesRoot,
+    gatewayBaseUrl: `http://127.0.0.1:${options.gatewayPort ?? 4330}`, outbox: options.outboxWriter ?? notifications,
+    hooks: createRolloutHooks({ incidents: incidentService, resumePipeline: (orgId, incidentId) => resumePipeline(orgId, incidentId) }),
+  });
+  void rollouts.recover().catch(() => { /* Nothing to recover on a fresh DB. */ });
+  const rolloutTicker = createRolloutTicker(rollouts);
+  rolloutTicker.start();
+  const prStatusPoller = createPrStatusPoller({ dbClient, incidents: incidentService, targets: securityTargetsRepo, audits, portForOrg,
+    // Spec §3.9 step 7: the fix is merged, so containment is no longer needed.
+  });
   prStatusPoller.start();
 
   const resolveWorkerModel: WorkerModelResolver =
@@ -353,6 +410,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               resolveWorkerModel,
               costRecorder,
             }),
+            // P3 level 1: arm gateway containment right after the exploit is confirmed.
+            createContainStep({ containment }),
             // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
             createEngagementStep({
               workers: workerService,
@@ -366,13 +425,18 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
               costRecorder,
-              // P2: no AutonomyPolicy yet, so every patch ends at level 3 (P3 plugs in the real reader).
-              autonomyPolicies: createNullAutonomyPolicyReader(),
+              // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
+              autonomyPolicies: createAutonomyPolicyReader(policyRepo),
             }),
           ]
         : []),
-    ]), createPublishStep(githubPublisher)],
+    ]),
+    // P3: canary a verified level-2 fix on staging first; otherwise it falls through to publish.
+    createRolloutStep({ rollouts, incidentsRepo }),
+    createPublishStep(githubPublisher)],
   });
+  // A passed staging canary resumes the pipeline so its finding is published as a Draft PR.
+  resumePipeline = (orgId, incidentId) => { incidentPipeline.enqueue(orgId, incidentId); };
   // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
   // from the source tree (resolves to backend/src/... from both src/ and dist/).
   const benchService = createBadPatchBenchService({
@@ -386,6 +450,17 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     benchRoot: join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench', 'bad-patches'),
     collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
   });
+  const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'security-engine', 'bench');
+  const canaryScenarios = options.demoEnabled
+    ? createCanaryScenarioService({
+        queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts, containment,
+        autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
+        benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
+        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+      })
+    : null;
+  const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
+  const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -403,7 +478,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();
   const guards = createAuthGuard(authService);
-
   return {
     dbClient,
     security: {
@@ -440,13 +514,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       githubPublisher,
       bench: benchService,
       costRecorder,
+      containment,
+      rollouts,
+      metrics,
+      trafficMonitor,
+      canaryScenarios,
     },
     guards,
+    gateway,
+    deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,
-    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller },
+    jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop()]);
+      await gateway.stop();
+      await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();
     },
   };

@@ -28,10 +28,22 @@ import { createRemediationPolicySchema, revokeRemediationPolicySchema, listPolic
 import { remediationPolicySchema } from '../../modules/security-engine/contracts/incident';
 import { targetManifestSchema } from '../../modules/security-engine/contracts/types';
 import { describeSkillPacks } from '../../modules/security-engine/skills';
+import type { ContainmentService } from '../../modules/containment/containment.service';
+import type { RolloutController } from '../../modules/rollouts/rolloutController';
+import { containmentDeploymentInputSchema, containmentRenewalInputSchema, containmentActionSchema, detectionRuleSchema, incidentMetricsSchema, rolloutSchema, trafficEventSchema } from '../../modules/security-engine/contracts/incident';
+import type { IncidentMetricsService } from '../../modules/incidents/incidentMetrics';
+import type { TrafficMonitor } from '../../modules/monitoring/trafficMonitor';
+import type { CanaryScenarioService } from '../../modules/security-engine/bench/canaryScenario.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  containment: ContainmentService;
+  rollouts: RolloutController;
+  metrics: IncidentMetricsService;
+  trafficMonitor: TrafficMonitor;
+  /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
+  canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
@@ -89,18 +101,104 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     return { orgId: auth.orgId, actorId: auth.actorId, correlationId: auth.correlationId };
   }
 
-  app.get('/policies/remediation', async (request) => {
-    const filters = listPoliciesQuerySchema.parse(request.query);
-    return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
-  });
-  app.post('/policies/remediation', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
-    const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
-    return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
-  });
-  app.post('/policies/remediation/:id/revoke', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+  // P3: the Autonomy Policy extends the remediation policy; /policies/remediation stays as an alias.
+  for (const base of ['/policies/autonomy', '/policies/remediation']) {
+    app.get(base, async (request) => {
+      const filters = listPoliciesQuerySchema.parse(request.query);
+      return z.object({ policies: z.array(remediationPolicySchema) }).parse({ policies: await options.policies.listPolicies(toCtx(request), filters) });
+    });
+    app.post(base, { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+      const policy = await options.policies.signPolicy(toCtx(request), createRemediationPolicySchema.parse(request.body));
+      return reply.status(201).send(z.object({ policy: remediationPolicySchema }).parse({ policy }));
+    });
+    app.post(`${base}/:id/revoke`, { preHandler: options.requireRoles('org_admin') }, async (request) => {
+      const { id } = incidentIdParamsSchema.parse(request.params);
+      const body = revokeRemediationPolicySchema.parse(request.body ?? {});
+      return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+    });
+  }
+
+  // Level-1 containment (P3 R3). Lifting is org_admin only at the route; the service re-checks.
+  app.get('/incidents/:id/containment', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);
-    const body = revokeRemediationPolicySchema.parse(request.body ?? {});
-    return z.object({ policy: remediationPolicySchema }).parse({ policy: await options.policies.revokePolicy(toCtx(request), id, body.reason) });
+    const view = await options.containment.getForIncident(toCtx(request), id);
+    return z.object({ actions: z.array(containmentActionSchema), detectionRules: z.array(detectionRuleSchema) }).parse(view);
+  });
+  app.get('/containment/pending', async (request) => {
+    return z.object({ actions: z.array(containmentActionSchema) }).parse({ actions: await options.containment.listPending(toCtx(request)) });
+  });
+  app.post('/containment/:id/lift', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(500) }).parse(request.body);
+    const { emergency } = z.object({ emergency: z.boolean().default(false) }).parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.lift(toCtx(request), id, body.reason, emergency) });
+  });
+  app.post('/containment/:id/renew', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentRenewalInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.renew(toCtx(request), id, body) });
+  });
+  app.post('/containment/:id/deployment', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = containmentDeploymentInputSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.confirmDeployment(toCtx(request), id, body) });
+  });
+  app.post('/containment/:id/decision', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = approvalDecisionSchema.parse(request.body);
+    return z.object({ action: containmentActionSchema }).parse({ action: await options.containment.decide(toCtx(request), id, body.decision, body.note) });
+  });
+  // Staging canary rollouts (pre-merge verification). Abort/rollback are org_admin; neither touches containment.
+  app.get('/incidents/:id/rollouts', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollouts: z.array(rolloutSchema) }).parse({ rollouts: await options.rollouts.listForIncident(toCtx(request), id) });
+  });
+  app.get('/rollouts/:id', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.get(toCtx(request), id) });
+  });
+  app.post('/rollouts/:id/abort', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.abort(toCtx(request), id, body.reason) });
+  });
+  app.post('/rollouts/:id/rollback', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    const body = z.object({ reason: z.string().trim().min(1).max(300) }).parse(request.body);
+    await options.rollouts.get(toCtx(request), id);
+    return z.object({ rollout: rolloutSchema }).parse({ rollout: await options.rollouts.rollback(toCtx(request), id, `manual rollback by ${toCtx(request).actorId}: ${body.reason}`) });
+  });
+  // Stable variant behind the Shield Gateway (needed before any traffic or rollout).
+  app.get('/targets/:id/deployment', async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.deploymentStatus(toCtx(request), id);
+  });
+  app.post('/targets/:id/deployment/start', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const { id } = targetIdParamsSchema.parse(request.params);
+    return options.rollouts.ensureServing(toCtx(request), id);
+  });
+  // Demo metrics M1/M2/M3/M6 measured from stored events (spec §9.3).
+  app.get('/incidents/:id/metrics', async (request) => {
+    const { id } = incidentIdParamsSchema.parse(request.params);
+    return z.object({ metrics: incidentMetricsSchema }).parse({ metrics: await options.metrics.compute(toCtx(request), id) });
+  });
+  // Shield Gateway monitoring for Signal Sources (counts and PII-masked blocked requests only).
+  app.get('/monitoring/traffic', async (request) => {
+    const query = z.object({ targetId: z.string().trim().min(1).max(120), windowSeconds: z.coerce.number().int().min(10).max(3600).optional() }).strict().parse(request.query);
+    return { traffic: await options.trafficMonitor.summary(toCtx(request).orgId, query.targetId, query.windowSeconds) };
+  });
+  app.get('/monitoring/detections', async (request) => {
+    const query = z.object({ targetId: z.string().trim().min(1).max(120).optional(), limit: z.coerce.number().int().min(1).max(100).optional() }).strict().parse(request.query);
+    return z.object({ detections: z.array(trafficEventSchema) }).parse({ detections: await options.trafficMonitor.detections(toCtx(request).orgId, query.targetId, query.limit) });
+  });
+  // Demo only (ANTFLOW_DEMO=1): a real-but-slow fix through the real Trust Gate and staging canary.
+  app.post('/demo/canary-scenarios/:name/run', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    if (!options.canaryScenarios) throw new NotFoundError('Demo routes are disabled (set ANTFLOW_DEMO=1)');
+    const { name } = z.object({ name: z.string().trim().min(1).max(60) }).parse(request.params);
+    const body = z.object({ targetId: z.string().trim().min(1).max(120).default('minibank-mobile') }).strict().parse(request.body ?? {});
+    const started = await options.canaryScenarios.run(toCtx(request), { name, targetId: body.targetId });
+    return reply.status(202).send(started);
   });
   app.get('/approvals', async (request) => {
     z.object({}).strict().parse(request.query);

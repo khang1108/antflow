@@ -161,6 +161,24 @@ A standalone desktop app lets us remove editor/debugger/workbench complexity and
 - Core workers are identified by `roleTitle`, which is unique across the core profiles, not by a user-chosen name.
 - The canvas, sessions, assignments and deliverables screens no longer exist; the 3D Office renders the fixed roster at fixed desks.
 
+## ADR 004 — Staging canary as PR evidence, human-approved containment
+
+**Context.** P3 first planned a "level 2" path where a verified stateless fix would be canaried on live traffic, kept as a provisional fix, and reverted automatically if no human confirmed it, and where a signed policy could arm a gateway block rule without a human. For a payments company an AI that changes what production serves, or blocks customer traffic on its own, is a liability and a hard claim to defend. Diagrams: `docs/diagrams/p3-shield.md`.
+
+**Decision.**
+- **The Shield Gateway** is a separate Fastify instance (`:4330`) in the backend process. It reaches the rest of the system only through `GatewayControl` (routes, armed rules, candidate weight, per-variant metrics). It routes `/t/:orgId/:targetId/*` to a staging replica run by `DeploymentPort.local_docker`: `stable` comes from the target root, and `candidate` from the finding worktree at the commit the Trust Gate verified. Containers bind to `127.0.0.1`, have read-only code, drop all capabilities, and get no secret env.
+- **The staging canary is verification, not deployment.** It runs only when the Trust Report is `verified` with `autonomyLevel 2`, the worktree `diffSha256` still matches, and an active Autonomy Policy has `level2Enabled` (`assertRolloutAllowed`). The candidate serves only synthetic traffic, split by a sticky salted principal hash.
+- **The evaluator** runs every second. It checks hard signals first: health, invariant probes, and replay of the exploit against the candidate. It then waits for `minRequestsPerStep`; if `maxStepSeconds` passes first, it rolls back for insufficient traffic. Finally it compares 5xx, p95 (ratio **and** absolute delta) and business success against stable over the same 10s window. `passed` resumes the pipeline, and the Draft PR body carries the per-step results. `rolled_back` escalates the incident with no Draft PR.
+- **Rollback** sets the candidate weight to 0 in memory first, then persists and stops the candidate. It never lifts containment.
+- **Containment** (`block_signature` rule derived deterministically from the exploit and public variants, no LLM) is always proposed as `pending_approval`, with an approval of scope `gateway_containment` (TTL 24h). It is armed only when a human approves and expires after at most 7 days. PR merge never lifts it. A human `org_admin` must explicitly approve removal after a manual deployment attestation, or choose emergency removal with a reason. The attestation is not automatic verification. Admins may extend an unexpired unchanged rule up to 7 days from the renewal time, with a reason and expected current expiry; expired rules need a new proposal/approval. The existing expiry job enqueues a reminder in the last 2 hours and a separate expired warning, deduplicated per action and expiry. In-app notifications remain organization-scoped (not individually assigned delivery).
+- **Production** deployment remains external to AntFlow. A human merge only changes repository state; it is not evidence that the fix is running. AntFlow has no merge, deploy or promote action. The legacy incident `resolved` status still denotes merge completion; Shield and deployment status are tracked separately.
+
+**Consequences.**
+- Every autonomous step is reversible and confined to staging. The two actions that affect real users, blocking traffic and shipping code, stay with a human.
+- The canary needs enough synthetic principals to put traffic on both sides of the split (the demo generator spreads legit traffic over `--users` bearer identities). Otherwise it fails closed with "insufficient traffic".
+- The `local_docker` adapter cannot block container egress while publishing a port (threat-model limitation). The fixtures make no outbound calls.
+- `x-antflow-demo-actor` exists only for the M2/M3 display metrics and never feeds a block or rollback decision. The demo route `POST /demo/canary-scenarios/:name/run` is available only with `ANTFLOW_DEMO=1` and still goes through the real Trust Gate and canary.
+
 ## Sources for integration design (verified November 2026)
 
 - Code - OSS license: https://github.com/microsoft/vscode

@@ -30,7 +30,17 @@ export const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatu
   unsupported_runtime: [],
   exploiting: ['not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
   not_exploitable: [],
-  contained_remediating: ['pr_opened', 'awaiting_approval', 'escalated', 'failed', 'cancelled'],
+  contained_remediating: [
+    'rolling_out',
+    'pr_opened',
+    'awaiting_approval',
+    'escalated',
+    'failed',
+    'cancelled',
+  ],
+  // Staging canary (pre-merge verification, never real users). Pass or fail, the incident returns
+  // to contained_remediating: a pass is then published as a Draft PR, a fail escalates.
+  rolling_out: ['contained_remediating', 'failed', 'cancelled'],
   awaiting_approval: ['pr_opened', 'escalated', 'failed', 'cancelled'],
   pr_opened: ['resolved', 'escalated', 'failed', 'cancelled'],
   escalated: ['contained_remediating', 'resolved', 'failed', 'cancelled'],
@@ -48,7 +58,11 @@ export const TERMINAL_INCIDENT_STATUSES = new Set<IncidentStatus>(
 export const FINDING_TRANSITIONS: Record<FindingStatus, readonly FindingStatus[]> = {
   confirmed: ['engaging', 'rejected'],
   engaging: ['verified', 'escalated', 'rejected'],
-  verified: ['published', 'escalated', 'rejected'],
+  verified: ['rolling_out', 'published', 'escalated', 'rejected'],
+  // In the staging canary: back to verified when it passes (then published), reverted when not.
+  rolling_out: ['verified', 'reverted', 'rejected'],
+  // Canary failed in staging: Blue may retry, or a human takes over.
+  reverted: ['engaging', 'escalated', 'rejected'],
   published: ['merged', 'escalated', 'rejected'],
   merged: [],
   escalated: ['engaging', 'rejected'],
