@@ -2,6 +2,7 @@ import {
   Building2,
   FileCheck2,
   LayoutDashboard,
+  Network,
   Radar,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +19,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'fleet-graph', label: 'Fleet Graph', icon: Network },
   { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
   { id: 'watchdog', label: 'Signal Sources', icon: Radar },
   { id: 'policies', label: 'Policies', icon: FileCheck2 },
@@ -29,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
 export const ROUTE_TITLES: Record<AppRoute, string> = {
   office: '3D Virtual Office',
   overview: 'Overview',
+  'fleet-graph': 'Fleet Knowledge Graph',
   incidents: 'Incidents',
   'incident-command': 'Incident Command',
   watchdog: 'Signal Sources',

@@ -311,4 +311,38 @@ describe('T-3: decideAutonomyLevel', () => {
     expect(decideAutonomyLevel({ ...ok, manifest: MANIFEST }).reason).toMatch(/deployment/);
     expect(decideAutonomyLevel({ ...ok, verified: false }).reason).toMatch(/verified/);
   });
+
+  it('supports configurable manifest.sourceRoots (FastAPI app/ & monorepos) while rejecting wildcard root "."', () => {
+    const fastApiManifest = { statePaths: ['app/db.py'], sourceRoots: ['app'] };
+    const monorepoManifest = { statePaths: [], sourceRoots: ['packages/api/src', 'packages/shared/src'] };
+    const wildcardManifest = { statePaths: [], sourceRoots: ['.'] };
+
+    expect(
+      classifyChange({
+        files: [source('app/routes/vault.py', ['    if not payload: raise ValueError("bad")'])],
+        manifest: fastApiManifest,
+        advisoryPackage: null,
+        protectedPaths: DEFAULT_PROTECTED_PATHS,
+      }).changeClass,
+    ).toBe('stateless');
+
+    expect(
+      classifyChange({
+        files: [source('packages/api/src/handler.ts', ['  if (!ok) return;'])],
+        manifest: monorepoManifest,
+        advisoryPackage: null,
+        protectedPaths: DEFAULT_PROTECTED_PATHS,
+      }).changeClass,
+    ).toBe('stateless');
+
+    // Wildcard '.' must never allow arbitrary scripts/fix.ts to slip through as stateless Level 2
+    expect(
+      classifyChange({
+        files: [source('scripts/fix.ts', ['  return true;'])],
+        manifest: wildcardManifest,
+        advisoryPackage: null,
+        protectedPaths: DEFAULT_PROTECTED_PATHS,
+      }).changeClass,
+    ).toBe('stateful');
+  });
 });

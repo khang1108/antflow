@@ -69,6 +69,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
       ownerPrincipalId,
       nowIso: clock.now().toISOString(),
     });
+    options.fleetGraphService?.invalidate(ctx.orgId);
     // `target` is the frontend contract; `language`/`defaultSkillPacks` are flattened for it.
     return reply.status(201).send({
       target: {
@@ -97,6 +98,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
 
     const updated = await targetsRepo.updateManifest(ctx.orgId, id, next, clock.now().toISOString());
     if (!updated) throw new NotFoundError(`Target '${id}' not found`);
+    options.fleetGraphService?.invalidate(ctx.orgId);
     await options.audits.append(ctx, {
       action: 'security:target:resync',
       targetType: 'security_target',
