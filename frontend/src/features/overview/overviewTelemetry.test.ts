@@ -1,0 +1,397 @@
+import { describe, expect, it, vi } from 'vitest';
+import { httpClient } from '@/shared/auth/authClient';
+import {
+  telemetryApi,
+  telemetryDashboardResponseSchema,
+  telemetryWindowSchema,
+  type TelemetryDashboardResponse,
+} from '@/shared/api/telemetryApi';
+import {
+  buildPipelineFunnelSummary,
+  formatCompactNumber,
+  formatCountdown,
+  formatDurationMs,
+  formatPct,
+  formatUsd,
+  toPercentWidth,
+} from './telemetryFormatters';
+
+function makeSampleDashboard(
+  overrides: Partial<TelemetryDashboardResponse> = {},
+): TelemetryDashboardResponse {
+  return {
+    generatedAt: '2026-11-25T15:00:00.000Z',
+    window: '24h',
+    windowSeconds: 86_400,
+    bucketSeconds: 3_600,
+    selectedTargetId: null,
+    targets: [
+      {
+        id: 't-1',
+        targetId: 'finledger-pay',
+        displayName: 'FinLedger Pay',
+        auditSchedule: 'weekly',
+      },
+    ],
+    subsystems: {
+      gateway: {
+        servingTargetsCount: 2,
+        activeBlockRulesCount: 1,
+        canaryActiveCount: 1,
+        currentRps: 14.5,
+      },
+      watchdog: {
+        enabled: true,
+        trackedAdvisoriesCount: 12,
+      },
+      anomalyDetector: {
+        enabled: true,
+        openClustersCount: 1,
+      },
+      sandbox: {
+        maxConcurrent: 2,
+        runsInWindow: 7,
+        totalDurationMsInWindow: 18_400,
+      },
+    },
+    alerts: {
+      pendingApprovalsCount: 1,
+      pendingContainmentCount: 1,
+      expiringContainmentCount: 0,
+      escalatedIncidentsCount: 0,
+      activeRolloutsCount: 1,
+    },
+    kpis: {
+      m1Exposure: {
+        measuredIncidents: 3,
+        openIncidentsCount: 2,
+        medianToContainmentMs: 12_000,
+        medianToVerifiedFixMs: 95_000,
+        medianToProtectedMs: null,
+        industryBenchmarkDays: 43,
+      },
+      m2m3Shield: {
+        totalRequests: 1200,
+        blockedRequests: 120,
+        attackerRequests: 120,
+        attackerBlocked: 118,
+        attackerSucceeded: 2,
+        attackBlockRatePct: 98.3,
+        attackerPassRatePct: 1.7,
+        legitRequests: 1080,
+        legitBlocked: 0,
+        falsePositiveRatePct: 0,
+        activeContainmentCount: 1,
+      },
+      m4m5Trust: {
+        totalTrustEvaluations: 5,
+        verifiedCount: 4,
+        rejectedCount: 1,
+        passRatePct: 80,
+        round1FindingsCount: 4,
+        round1BypassedCount: 1,
+        round1BypassRatePct: 25,
+        gateRejectionsByGate: {
+          G1: 0,
+          G2: 0,
+          G3: 1,
+          G4: 0,
+          G5: 0,
+          G6: 0,
+          G7: 0,
+        },
+        latestBench: {
+          targetId: 'minibank-mobile',
+          badCaught: 6,
+          badTotal: 6,
+          falseRejects: 0,
+          goodTotal: 4,
+          baselineBadCaught: 2,
+          completedAt: '2026-11-25T14:00:00.000Z',
+        },
+      },
+      m6Rollout: {
+        totalRollouts: 2,
+        passedCount: 1,
+        rolledBackCount: 1,
+        activeCount: 0,
+        medianRollbackLatencyMs: 650,
+      },
+      m7m8Operations: {
+        inputTokens: 45_000,
+        outputTokens: 12_500,
+        estimatedUsd: 0.42,
+        sandboxRuns: 7,
+        sandboxMs: 18_400,
+        avgUsdPerIncident: 0.14,
+        deterministicZeroTokenFixes: 2,
+        totalVerifiedFixes: 4,
+        iamDeniedCount: 3,
+        iamUnauthorizedSuccessCount: 0,
+      },
+    },
+    trafficSeries: {
+      buckets: [
+        {
+          bucketStart: '2026-11-25T14:00:00.000Z',
+          bucketEnd: '2026-11-25T15:00:00.000Z',
+          totalRequests: 500,
+          legitRequests: 450,
+          legitBlocked: 0,
+          attackerBlocked: 49,
+          attackerPassed: 1,
+          error5xxCount: 0,
+          p95LatencyMs: 24.5,
+        },
+      ],
+      markers: [
+        {
+          id: 'm-1',
+          occurredAt: '2026-11-25T14:30:00.000Z',
+          kind: 'containment_activated',
+          label: 'Containment armed',
+          incidentId: 'inc-1',
+          targetId: 'finledger-pay',
+        },
+      ],
+    },
+    pipelineFunnel: {
+      bySource: { cve: 4, audit: 5, runtime: 1 },
+      stages: {
+        totalIntake: 10,
+        filteredNoise: 3,
+        activeInvestigation: 2,
+        containedOrCanary: 2,
+        awaitingHumanOrPrOpen: 1,
+        resolved: 2,
+        escalatedOrFailed: 0,
+      },
+    },
+    activeDefenses: {
+      containmentShields: [
+        {
+          id: 'ca-1',
+          incidentId: 'inc-1',
+          targetId: 'finledger-pay',
+          status: 'active',
+          activatedAt: '2026-11-25T14:30:00.000Z',
+          expiresAt: '2026-11-26T14:30:00.000Z',
+          ruleSummary: 'Block prototype pollution key __proto__ on POST /api/split',
+        },
+      ],
+      recentRollouts: [],
+      openAnomalyClusters: [],
+    },
+    workforceTelemetry: [
+      {
+        workerId: 'w-red',
+        slug: 'red-team-operator',
+        displayName: 'Rex',
+        roleTitle: 'Red Team Operator',
+        department: 'Offensive Security',
+        lifecycleState: 'active',
+        tier: 'strong',
+        activeIncidentId: 'inc-1',
+        activeIncidentTitle: 'Prototype pollution in split service',
+        inputTokens: 20_000,
+        outputTokens: 5_000,
+        estimatedUsd: 0.25,
+        sandboxRuns: 4,
+        sandboxMs: 10_000,
+      },
+    ],
+    liveFeed: [
+      {
+        id: 'lf-1',
+        occurredAt: '2026-11-25T14:55:00.000Z',
+        category: 'adversarial',
+        tone: 'success',
+        actorLabel: 'Trust Gate',
+        headline: 'Verified patch held against 4 held-out bypass variants',
+        detail: 'G1–G7 passed',
+        incidentId: 'inc-1',
+        targetId: 'finledger-pay',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('Telemetry Dashboard Wire Contract & Formatters', () => {
+  it('validates telemetry windows and full dashboard payload including nullable honest states', () => {
+    expect(telemetryWindowSchema.parse('15m')).toBe('15m');
+    expect(telemetryWindowSchema.parse('30d')).toBe('30d');
+    expect(() => telemetryWindowSchema.parse('1y')).toThrow();
+
+    const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
+    expect(parsed.kpis.m1Exposure.medianToProtectedMs).toBeNull();
+    expect(parsed.kpis.m7m8Operations.iamUnauthorizedSuccessCount).toBe(0);
+
+    const nullKpisSample = makeSampleDashboard({
+      kpis: {
+        m1Exposure: {
+          measuredIncidents: 0,
+          openIncidentsCount: 0,
+          medianToContainmentMs: null,
+          medianToVerifiedFixMs: null,
+          medianToProtectedMs: null,
+          industryBenchmarkDays: 43,
+        },
+        m2m3Shield: {
+          totalRequests: 0,
+          blockedRequests: 0,
+          attackerRequests: 0,
+          attackerBlocked: 0,
+          attackerSucceeded: 0,
+          attackBlockRatePct: null,
+          attackerPassRatePct: null,
+          legitRequests: 0,
+          legitBlocked: 0,
+          falsePositiveRatePct: null,
+          activeContainmentCount: 0,
+        },
+        m4m5Trust: {
+          totalTrustEvaluations: 0,
+          verifiedCount: 0,
+          rejectedCount: 0,
+          passRatePct: null,
+          round1FindingsCount: 0,
+          round1BypassedCount: 0,
+          round1BypassRatePct: null,
+          gateRejectionsByGate: { G1: 0, G2: 0, G3: 0, G4: 0, G5: 0, G6: 0, G7: 0 },
+          latestBench: null,
+        },
+        m6Rollout: {
+          totalRollouts: 0,
+          passedCount: 0,
+          rolledBackCount: 0,
+          activeCount: 0,
+          medianRollbackLatencyMs: null,
+        },
+        m7m8Operations: {
+          inputTokens: 0,
+          outputTokens: 0,
+          estimatedUsd: 0,
+          sandboxRuns: 0,
+          sandboxMs: 0,
+          avgUsdPerIncident: null,
+          deterministicZeroTokenFixes: 0,
+          totalVerifiedFixes: 0,
+          iamDeniedCount: 0,
+          iamUnauthorizedSuccessCount: 0,
+        },
+      },
+    });
+    expect(telemetryDashboardResponseSchema.parse(nullKpisSample).kpis.m4m5Trust.latestBench).toBeNull();
+  });
+
+  it('rejects non-zero iamUnauthorizedSuccessCount or out-of-range percentages', () => {
+    const bad = makeSampleDashboard();
+    const invalidIam = {
+      ...bad,
+      kpis: {
+        ...bad.kpis,
+        m7m8Operations: {
+          ...bad.kpis.m7m8Operations,
+          iamUnauthorizedSuccessCount: 1,
+        },
+      },
+    };
+    expect(() => telemetryDashboardResponseSchema.parse(invalidIam)).toThrow();
+
+    const invalidPct = {
+      ...bad,
+      kpis: {
+        ...bad.kpis,
+        m2m3Shield: {
+          ...bad.kpis.m2m3Shield,
+          attackBlockRatePct: 105,
+        },
+      },
+    };
+    expect(() => telemetryDashboardResponseSchema.parse(invalidPct)).toThrow();
+  });
+
+  it('calls the locked telemetry endpoint with query parameters via httpClient.get', async () => {
+    const sample = makeSampleDashboard({ selectedTargetId: 'finledger-pay', window: '1h' });
+    const spy = vi.spyOn(httpClient, 'get').mockResolvedValueOnce(sample);
+
+    const res = await telemetryApi.getDashboard({ window: '1h', targetId: 'finledger-pay' });
+    expect(spy).toHaveBeenCalledWith(
+      '/security/telemetry/dashboard?window=1h&targetId=finledger-pay',
+      { signal: undefined },
+    );
+    expect(res.selectedTargetId).toBe('finledger-pay');
+    spy.mockRestore();
+  });
+
+  it('formats durations, percentages, USD spend, compact numbers, and percentages honestly', () => {
+    expect(formatDurationMs(null)).toBe('—');
+    expect(formatDurationMs(undefined)).toBe('—');
+    expect(formatDurationMs(420)).toBe('420ms');
+    expect(formatDurationMs(4200)).toBe('4.2s');
+    expect(formatDurationMs(45_000)).toBe('45s');
+    expect(formatDurationMs(125_000)).toBe('2m 5s');
+    expect(formatDurationMs(3_720_000)).toBe('1h 2m');
+    expect(formatDurationMs(90_000_000)).toBe('1d 1h');
+
+    expect(formatPct(null)).toBe('—');
+    expect(formatPct(100)).toBe('100%');
+    expect(formatPct(98.34)).toBe('98.3%');
+    expect(formatPct(0)).toBe('0%');
+
+    expect(formatUsd(null)).toBe('—');
+    expect(formatUsd(0)).toBe('$0.00');
+    expect(formatUsd(0.0025)).toBe('$0.0025');
+    expect(formatUsd(0.42)).toBe('$0.42');
+    expect(formatUsd(1240)).toBe('$1,240');
+
+    expect(formatCompactNumber(842)).toBe('842');
+    expect(formatCompactNumber(12_400)).toBe('12.4K');
+    expect(formatCompactNumber(2_500_000)).toBe('2.5M');
+
+    expect(toPercentWidth(0, 10)).toBe(0);
+    expect(toPercentWidth(5, 0)).toBe(0);
+    expect(toPercentWidth(3, 10)).toBe(30);
+    expect(toPercentWidth(20, 10)).toBe(100);
+  });
+
+  it('computes shield expiry countdowns and pipeline funnel math without division by zero', () => {
+    const now = Date.parse('2026-11-25T15:00:00.000Z');
+    expect(formatCountdown('2026-11-25T14:59:00.000Z', now)).toEqual({
+      label: 'Expired',
+      tone: 'rose',
+      expired: true,
+    });
+    expect(formatCountdown('2026-11-25T15:30:00.000Z', now)).toEqual({
+      label: '30m left',
+      tone: 'amber',
+      expired: false,
+    });
+    expect(formatCountdown('2026-11-25T20:15:00.000Z', now)).toEqual({
+      label: '5h 15m left',
+      tone: 'emerald',
+      expired: false,
+    });
+
+    const emptyFunnel = buildPipelineFunnelSummary({
+      bySource: { cve: 0, audit: 0, runtime: 0 },
+      stages: {
+        totalIntake: 0,
+        filteredNoise: 0,
+        activeInvestigation: 0,
+        containedOrCanary: 0,
+        awaitingHumanOrPrOpen: 0,
+        resolved: 0,
+        escalatedOrFailed: 0,
+      },
+    });
+    expect(emptyFunnel.totalIntake).toBe(0);
+    expect(emptyFunnel.sources.every((s) => s.sharePct === null)).toBe(true);
+    expect(emptyFunnel.stages.every((s) => s.sharePct === null)).toBe(true);
+
+    const activeFunnel = buildPipelineFunnelSummary(makeSampleDashboard().pipelineFunnel);
+    expect(activeFunnel.sources[0]?.sharePct).toBe(40);
+    expect(activeFunnel.stages.find((s) => s.key === 'resolved')?.sharePct).toBe(20);
+  });
+});
