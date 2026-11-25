@@ -12,11 +12,18 @@ import {
   ArrowLeft,
   ChevronRight,
   Layers,
+  MessageSquare,
   Network,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  fleetCoordinationApi,
+  type FleetIncident,
+  type NegotiationMessageKind,
+} from '@/shared/api/fleetCoordinationApi';
 import {
   fleetGraphApi,
   type FleetDispatchPlanResponse,
@@ -31,6 +38,12 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { GraphInspectorRail, type InspectorSelection } from './components/GraphInspectorRail';
 import { LensToolbar } from './components/LensToolbar';
+import {
+  getIncidentDepartmentOptions,
+  getIncidentReplyDraft,
+  updateIncidentReplyDraft,
+  type IncidentReplyDraft,
+} from './coordinationDrafts';
 import { computeFleetTopologyLayout, computeLayeredGraphLayout } from './layout/layeredLayout';
 import { ChannelBridgeNode } from './nodes/ChannelBridgeNode';
 import { GroupRankHeaderNode } from './nodes/GroupRankHeaderNode';
@@ -64,7 +77,9 @@ export function FleetGraphPage() {
   const [fleet, setFleet] = useState<FleetKnowledgeGraph | null>(null);
   const [fleetLoading, setFleetLoading] = useState(true);
   const [l2Graph, setL2Graph] = useState<TargetCodeGraphResponse | null>(null);
-  const [l2Loading, setL2Loading] = useState(false);
+  const [l2Loading, setL2Loading] = useState(
+    () => graphNavIntent?.level === 'service' && Boolean(graphNavIntent.targetId),
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +94,10 @@ export function FleetGraphPage() {
   const [queryBusy, setQueryBusy] = useState(false);
   const [selection, setSelection] = useState<InspectorSelection | null>(null);
 
+  const [incidents, setIncidents] = useState<FleetIncident[]>([]);
+  const [dispatchBusy, setDispatchBusy] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, IncidentReplyDraft>>({});
+
   useEffect(() => {
     if (graphNavIntent) {
       clearGraphNavIntent();
@@ -90,8 +109,12 @@ export function FleetGraphPage() {
     else setFleetLoading(true);
     setError(null);
     try {
-      const res = await fleetGraphApi.getFleetGraph(forceRefresh);
+      const [res, incRes] = await Promise.all([
+        fleetGraphApi.getFleetGraph(forceRefresh),
+        fleetCoordinationApi.listIncidents(),
+      ]);
       setFleet(res.fleet);
+      setIncidents(incRes.incidents);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load fleet knowledge graph');
     } finally {
@@ -102,10 +125,15 @@ export function FleetGraphPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fleetGraphApi
-      .getFleetGraph(false)
-      .then((res) => {
-        if (!cancelled) setFleet(res.fleet);
+    Promise.all([
+      fleetGraphApi.getFleetGraph(false),
+      fleetCoordinationApi.listIncidents(),
+    ])
+      .then(([res, incRes]) => {
+        if (!cancelled) {
+          setFleet(res.fleet);
+          setIncidents(incRes.incidents);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -212,6 +240,64 @@ export function FleetGraphPage() {
       setError(err instanceof Error ? err.message : 'Dispatch lookup failed');
     } finally {
       setQueryBusy(false);
+    }
+  };
+
+  const handleDispatchIncident = async () => {
+    const pkg = appliedCve.pkg || pkgQuery.trim();
+    const symsRaw = appliedCve.syms || symbolQuery.trim();
+    const symbols = symsRaw
+      ? symsRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    setDispatchBusy(true);
+    setError(null);
+    try {
+      const { incident } = await fleetCoordinationApi.dispatchIncident({
+        title: pkg
+          ? `CVE-${pkg}${symbols.length > 0 ? `.${symbols.join(',')}` : ''} Coordinated Fix`
+          : 'Cross-Service Incident',
+        ...(pkg ? { package: pkg } : {}),
+        ...(symbols.length > 0 ? { symbols } : {}),
+      });
+      try {
+        const incRes = await fleetCoordinationApi.listIncidents();
+        setIncidents(incRes.incidents);
+      } catch {
+        setIncidents((prev) => [incident, ...prev.filter((i) => i.id !== incident.id)]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to dispatch incident');
+    } finally {
+      setDispatchBusy(false);
+    }
+  };
+
+  const handleNegotiateReply = async (incident: FleetIncident) => {
+    const draft = getIncidentReplyDraft(replyDrafts, incident);
+    const text = draft.replyBody.trim();
+    if (!text || draft.replyBusy) return;
+    setReplyDrafts((prev) => updateIncidentReplyDraft(prev, incident, { replyBusy: true }));
+    setError(null);
+    try {
+      const firstChannel = incident.sharedChannels[0];
+      const { incident: updated } = await fleetCoordinationApi.postNegotiationMessage(incident.id, {
+        fromDepartmentId: draft.fromDepartmentId,
+        kind: draft.replyKind,
+        body: text,
+        ...(firstChannel
+          ? { channelRef: `${firstChannel.protocol}:${firstChannel.channelName}` }
+          : {}),
+      });
+      setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setReplyDrafts((prev) =>
+        updateIncidentReplyDraft(prev, updated, { replyBody: '', replyBusy: false }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to post negotiation message');
+      setReplyDrafts((prev) => updateIncidentReplyDraft(prev, incident, { replyBusy: false }));
     }
   };
 
@@ -495,23 +581,35 @@ export function FleetGraphPage() {
           </form>
 
           {dispatchPlan && (
-            <div className="rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
-              <div className="font-semibold text-[#fb923c]">
-                Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
-                {dispatchPlan.sharedChannels.length} shared channel(s)
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
+              <div>
+                <div className="font-semibold text-[#fb923c]">
+                  Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
+                  {dispatchPlan.sharedChannels.length} shared channel(s)
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {dispatchPlan.affectedServices.map((svc) => (
+                    <button
+                      key={svc}
+                      type="button"
+                      onClick={() => drillIntoService(svc, 'cve_reachability')}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200 hover:border-[#fb923c]"
+                    >
+                      {svc} →
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {dispatchPlan.affectedServices.map((svc) => (
-                  <button
-                    key={svc}
-                    type="button"
-                    onClick={() => drillIntoService(svc, 'cve_reachability')}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200 hover:border-[#fb923c]"
-                  >
-                    {svc} →
-                  </button>
-                ))}
-              </div>
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="dispatch-affected-teams-btn"
+                disabled={dispatchBusy || dispatchPlan.affectedServices.length === 0}
+                onClick={() => void handleDispatchIncident()}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {dispatchBusy ? 'Dispatching…' : 'Dispatch to Affected Teams'}
+              </Button>
             </div>
           )}
 
@@ -565,7 +663,7 @@ export function FleetGraphPage() {
                   {fleet.crossServiceLinks.length === 0 ? (
                     <p className="text-xs text-zinc-500">No cross-service links detected yet.</p>
                   ) : (
-                    <ul className="space-y-2 font-mono text-xs">
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
                       {fleet.crossServiceLinks.map((link, idx) => (
                         <li
                           key={`${link.producerServiceId}-${link.consumerServiceId}-${idx}`}
@@ -591,7 +689,7 @@ export function FleetGraphPage() {
                   {fleet.crossServiceAttackPaths.length === 0 ? (
                     <p className="text-xs text-zinc-500">No cross-service attack paths detected.</p>
                   ) : (
-                    <ul className="space-y-2 font-mono text-xs">
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
                       {fleet.crossServiceAttackPaths.map((p, idx) => (
                         <li
                           key={`${p.producerServiceId}-${p.consumerServiceId}-${idx}`}
@@ -613,6 +711,115 @@ export function FleetGraphPage() {
                   )}
                 </section>
               </div>
+
+              {incidents.length > 0 && (
+                <section
+                  data-testid="fleet-incidents-negotiation-panel"
+                  className="rounded-lg border border-zinc-800 bg-[#111114] p-4"
+                >
+                  <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                    <MessageSquare className="h-3.5 w-3.5 text-[#fb923c]" />
+                    Active Multi-Repo Incidents &amp; Peer Negotiation ({incidents.length})
+                  </h2>
+                  <div className="space-y-4">
+                    {incidents.map((inc) => {
+                      const draft = getIncidentReplyDraft(replyDrafts, inc);
+                      const departmentOptions = getIncidentDepartmentOptions(inc);
+                      return (
+                        <div
+                          key={inc.id}
+                          data-testid={`fleet-incident-${inc.id}`}
+                          className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-semibold text-zinc-100">{inc.title}</span>
+                              <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
+                            </div>
+                            <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-[#fb923c]">
+                              {inc.status}
+                            </span>
+                          </div>
+
+                          <div className="max-h-72 space-y-1.5 overflow-y-auto border-l border-zinc-800 pl-3 pr-1">
+                            {inc.negotiationThread.map((msg) => (
+                              <div key={msg.id} className="text-zinc-300">
+                                <span className="font-mono text-[11px] text-[#fb923c]">
+                                  [{msg.fromDepartmentId} · {msg.kind}]
+                                </span>{' '}
+                                <span>{msg.body}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleNegotiateReply(inc);
+                            }}
+                            className="flex flex-wrap items-center gap-2 pt-1"
+                          >
+                            <select
+                              aria-label={`Sender department for ${inc.id}`}
+                              value={draft.fromDepartmentId}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    fromDepartmentId: e.target.value,
+                                  }),
+                                )
+                              }
+                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                            >
+                              {departmentOptions.map((deptId) => (
+                                <option key={deptId} value={deptId}>
+                                  {deptId}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              aria-label={`Reply kind for ${inc.id}`}
+                              value={draft.replyKind}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    replyKind: e.target.value as NegotiationMessageKind,
+                                  }),
+                                )
+                              }
+                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                            >
+                              <option value="proposal">proposal</option>
+                              <option value="ack">ack</option>
+                              <option value="counter">counter</option>
+                              <option value="agreed">agreed</option>
+                            </select>
+                            <input
+                              value={draft.replyBody}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) =>
+                                  updateIncidentReplyDraft(prev, inc, {
+                                    replyBody: e.target.value,
+                                  }),
+                                )
+                              }
+                              placeholder="Peer negotiation message…"
+                              className="h-8 min-w-[200px] flex-1 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                            />
+                            <Button
+                              type="submit"
+                              variant="secondary"
+                              disabled={draft.replyBusy}
+                            >
+                              Send
+                            </Button>
+                          </form>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </>
           )}
         </>
