@@ -50,7 +50,7 @@ export function HolographicTeamGrid({ onFocusWorkerInOffice }: HolographicTeamGr
     <div>
       <div className="mb-10 max-w-3xl" data-reveal="">
         <h2 className="text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl">
-          Eight persistent roles bound to default-deny IAM.
+          Eight roles, default-deny IAM
         </h2>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-zinc-400">
           Every worker owns a fixed desk in the 3D office, a versioned job description, and strict

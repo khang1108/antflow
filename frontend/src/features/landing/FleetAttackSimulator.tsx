@@ -97,7 +97,7 @@ export function FleetAttackSimulator() {
     <div>
       <div className="max-w-3xl" data-reveal="">
         <h2 className="text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl">
-          Cross-repo containment across the fleet graph.
+          Cross-repo fleet containment
         </h2>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-zinc-400">
           Security Graphify prunes guarded decoys at zero LLM token cost before proving
@@ -168,7 +168,7 @@ export function FleetAttackSimulator() {
         </div>
 
         <div className="mt-4 grid gap-3 lg:grid-cols-12">
-          <div className="flex flex-col justify-between gap-2.5 rounded-xl bg-zinc-950/70 p-4 lg:col-span-4">
+          <div className="flex flex-col justify-between gap-4 rounded-xl bg-zinc-950/70 p-4 lg:col-span-5">
             <div>
               <div className="flex items-center justify-between gap-2 text-[14px] text-zinc-400">
                 <span>Ingress node</span>
@@ -189,47 +189,7 @@ export function FleetAttackSimulator() {
                 {scenario.decoyRoute}
               </div>
             </div>
-          </div>
 
-          <div className="flex flex-col justify-between gap-3 rounded-xl bg-zinc-950/70 p-4 lg:col-span-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[15px] font-semibold text-zinc-100">Shield Gateway :4330</span>
-              {phase === 'contained' ? (
-                <ShieldCheck className="h-4 w-4 text-emerald-300" aria-hidden="true" />
-              ) : phase === 'attacking' ? (
-                <ShieldAlert className="h-4 w-4 text-rose-300" aria-hidden="true" />
-              ) : (
-                <Shield className="h-4 w-4 text-zinc-300" aria-hidden="true" />
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-lg bg-zinc-900/80 px-3 py-2">
-                <div className="text-[14px] text-zinc-400">Attack pass</div>
-                <div
-                  className={`mt-0.5 text-[15px] font-semibold ${
-                    phase === 'attacking'
-                      ? 'text-rose-300'
-                      : phase === 'contained'
-                        ? 'text-emerald-300'
-                        : 'text-zinc-100'
-                  }`}
-                >
-                  {phase === 'contained' ? '100% to 0%' : `${snapshot.attackPassPct}%`}
-                </div>
-              </div>
-              <div className="rounded-lg bg-zinc-900/80 px-3 py-2">
-                <div className="text-[14px] text-zinc-400">Legit blocked</div>
-                <div className="mt-0.5 text-[15px] font-semibold text-emerald-300">
-                  {snapshot.legitBlocked}
-                </div>
-              </div>
-            </div>
-
-            <div className="text-[14px] text-zinc-300">{snapshot.oracleState}</div>
-          </div>
-
-          <div className="flex flex-col justify-between gap-2.5 rounded-xl bg-zinc-950/70 p-4 lg:col-span-4">
             <div className="space-y-2">
               <div
                 className={`rounded-lg px-3 py-2 transition-colors duration-200 ease-out ${
@@ -271,10 +231,49 @@ export function FleetAttackSimulator() {
                 </div>
               </div>
             </div>
+          </div>
 
-            <div className="flex items-center gap-1.5 truncate text-[14px] text-zinc-300">
-              <GitBranch className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
-              <span className="truncate">{snapshot.worktreeStatus}</span>
+          <div className="flex flex-col justify-between gap-4 rounded-xl bg-zinc-950/70 p-4 sm:p-5 lg:col-span-7">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-base font-semibold text-zinc-100">Shield Gateway :4330</span>
+              {phase === 'contained' ? (
+                <ShieldCheck className="h-5 w-5 text-emerald-300" aria-hidden="true" />
+              ) : phase === 'attacking' ? (
+                <ShieldAlert className="h-5 w-5 text-rose-300" aria-hidden="true" />
+              ) : (
+                <Shield className="h-5 w-5 text-zinc-300" aria-hidden="true" />
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-lg bg-zinc-900/80 px-4 py-3">
+                <div className="text-[14px] text-zinc-400">Attack pass</div>
+                <div
+                  className={`mt-1 text-lg font-semibold ${
+                    phase === 'attacking'
+                      ? 'text-rose-300'
+                      : phase === 'contained'
+                        ? 'text-emerald-300'
+                        : 'text-zinc-100'
+                  }`}
+                >
+                  {phase === 'contained' ? '100% to 0%' : `${snapshot.attackPassPct}%`}
+                </div>
+              </div>
+              <div className="rounded-lg bg-zinc-900/80 px-4 py-3">
+                <div className="text-[14px] text-zinc-400">Legit blocked</div>
+                <div className="mt-1 text-lg font-semibold text-emerald-300">
+                  {snapshot.legitBlocked}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg bg-zinc-900/60 px-4 py-3">
+              <div className="text-[14px] font-medium text-zinc-200">{snapshot.oracleState}</div>
+              <div className="flex items-center gap-1.5 truncate text-[14px] text-zinc-300">
+                <GitBranch className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                <span className="truncate">{snapshot.worktreeStatus}</span>
+              </div>
             </div>
           </div>
         </div>

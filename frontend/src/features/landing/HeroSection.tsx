@@ -53,7 +53,7 @@ export function HeroSection({
 
             <a
               href="#office-stage"
-              className="landing-glass inline-flex items-center rounded-full px-5 py-3 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-zinc-800/80"
+              className="inline-flex items-center rounded-full bg-zinc-800/90 px-5 py-3 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-zinc-700"
             >
               Explore 3D office
             </a>
@@ -62,7 +62,7 @@ export function HeroSection({
 
         <div
           data-load=""
-          className="relative flex items-center justify-center lg:col-span-5"
+          className="relative flex items-center justify-center lg:col-span-5 lg:justify-end"
           style={{ transitionDelay: '180ms' }}
         >
           <div className="landing-glass relative h-[340px] w-full max-w-[440px] overflow-hidden rounded-2xl sm:h-[400px] lg:h-[480px]">

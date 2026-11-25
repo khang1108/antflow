@@ -111,7 +111,7 @@ export function LandingPage({
       <PrismaticWaveBackground />
 
       <header className="landing-glass-bar sticky top-0 z-40">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
           <a href="#top" className="flex shrink-0 items-center gap-2.5">
             <img src={logoUrl} alt="AntFlow" className="h-7 w-7 object-contain" />
             <span className="text-base font-semibold tracking-tight text-[#f4f4f5]">
@@ -136,7 +136,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="rounded-full px-4 py-1.5 text-sm font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]"
+                className="hidden rounded-full px-4 py-1.5 text-sm font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]"
               >
                 Sign In
               </button>
@@ -144,7 +144,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f5] px-4 py-1.5 text-sm font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f5] px-3.5 py-1.5 text-sm font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-4 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
             >
               <span>{ctaLabel}</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
