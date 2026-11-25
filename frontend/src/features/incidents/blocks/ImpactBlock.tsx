@@ -1,21 +1,51 @@
 import type { IncidentDetail } from '@contracts/index';
+import { Network } from 'lucide-react';
+import { Button } from '@/shared/ui/Button';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 
 interface ImpactBlockProps {
   detail: IncidentDetail;
 }
 
 export function ImpactBlock({ detail }: ImpactBlockProps) {
-  const { incident, impactBlock } = detail;
+  const { incident, impactBlock, cveBlock } = detail;
   const { exposure, huntSummary, tt77SeverityRef } = impactBlock;
+  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
+
+  const handleInspectGraph = () => {
+    const pkg = cveBlock.digest?.package;
+    const sym = cveBlock.digest?.symbolsVerified
+      ? cveBlock.digest.vulnerableSymbols[0]
+      : undefined;
+    openKnowledgeGraph({
+      level: 'service',
+      targetId: incident.targetId,
+      lens: pkg ? 'cve_reachability' : 'attack_surface',
+      incidentId: incident.id,
+      ...(pkg ? { cvePackage: pkg } : {}),
+      ...(sym ? { cveSymbol: sym } : {}),
+    });
+  };
 
   return (
     <section className="flex h-full flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
           <h2 className="text-xs font-semibold text-zinc-100">Impact & Exposure</h2>
-          <span className="font-mono text-[0.75rem] text-zinc-400">
-            TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[0.75rem] text-zinc-400">
+              TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
+            </span>
+            <Button
+              size="xs"
+              variant="secondary"
+              data-testid="inspect-in-knowledge-graph"
+              onClick={handleInspectGraph}
+            >
+              <Network className="h-3 w-3 text-[#fb923c]" />
+              Inspect Graph
+            </Button>
+          </div>
         </div>
 
         <dl className="grid grid-cols-2 gap-4 text-xs">
