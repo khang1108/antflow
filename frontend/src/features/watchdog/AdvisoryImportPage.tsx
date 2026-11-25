@@ -5,7 +5,6 @@ import {
   type AdvisoryRecordSummary,
   type ImportAdvisoryResponse,
 } from '@/shared/api/incidentsApi';
-import { securityApi, useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -13,8 +12,8 @@ import { GatewayMonitorPanel } from './GatewayMonitorPanel';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { AuditRunPanel } from './AuditRunPanel';
 import { NewSecurityAuditModal } from './NewSecurityAuditModal';
-import { formatAuditSummary, summarizeAuditVerifications } from './auditSummary';
 
 const SAMPLE_OSV_JSON = JSON.stringify(
   {
@@ -42,35 +41,11 @@ export function AdvisoryImportPage() {
   const [result, setResult] = useState<ImportAdvisoryResponse | null>(null);
   const [advisories, setAdvisories] = useState<AdvisoryRecordSummary[]>([]);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [auditRunId, setAuditRunId] = useState<string | null>(null);
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
+  const setIncidentFilter = useIncidentsStore((s) => s.setFilter);
   const setRoute = useWorkforceStore((s) => s.setRoute);
-  const security = useWorkforceStore((s) => s.security);
-  const hydrateSecuritySession = useWorkforceStore((s) => s.hydrateSecuritySession);
-  const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
-  const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
-
-  useEffect(() => {
-    if (!security.activeSessionId) return;
-    let cancelled = false;
-    void securityApi
-      .getSessionDetail(security.activeSessionId)
-      .then((detail) => {
-        if (!cancelled) hydrateSecuritySession(detail);
-      })
-      .catch(() => {
-        // Ignore when offline
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [hydrateSecuritySession, security.activeSessionId]);
-
-  useSecuritySessionEvents(security.activeSessionId, {
-    initialCursor: security.lastEventCursor,
-    onEvent: ingestSecurityEvent,
-    onStatusChange: setSecuritySseStatus,
-  });
 
   const loadAdvisories = async () => {
     try {
@@ -134,6 +109,11 @@ export function AdvisoryImportPage() {
     setRoute('incident-command');
   };
 
+  const viewAuditIncidents = () => {
+    setIncidentFilter({ source: 'audit' });
+    setRoute('incidents');
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -155,23 +135,16 @@ export function AdvisoryImportPage() {
       <NewSecurityAuditModal
         open={auditModalOpen}
         onClose={() => setAuditModalOpen(false)}
+        onAuditCreated={setAuditRunId}
+      />
+
+      <AuditRunPanel
+        auditRunId={auditRunId}
+        onOpenIncident={openIncident}
+        onViewAuditIncidents={viewAuditIncidents}
       />
 
       <GatewayMonitorPanel onOpenIncident={openIncident} />
-
-      {security.activeSessionId && (
-        <InlineAlert
-          tone={security.sessionStatus === 'failed' ? 'danger' : 'info'}
-          title={`Active Code Audit · ${security.activeSessionId}`}
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <StatusPill status={security.sessionStatus ?? 'running'} subtle />
-            <span className="text-zinc-200">
-              {formatAuditSummary(summarizeAuditVerifications(security.verifications))}
-            </span>
-          </div>
-        </InlineAlert>
-      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
         <form

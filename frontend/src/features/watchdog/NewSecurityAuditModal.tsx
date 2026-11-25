@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { GitBranch, Layers, PlusCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { GitBranch, PlusCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Modal } from '@/shared/ui/Modal';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -14,7 +14,7 @@ import { useWorkforceStore } from '../../store/useWorkforceStore';
 interface NewSecurityAuditModalProps {
   open: boolean;
   onClose: () => void;
-  onAuditCreated?: (sessionId: string) => void;
+  onAuditCreated?: (auditRunId: string) => void;
 }
 
 type ModalTab = 'audit' | 'register';
@@ -27,13 +27,7 @@ export function NewSecurityAuditModal({
   onClose,
   onAuditCreated,
 }: NewSecurityAuditModalProps) {
-  const {
-    security,
-    setSecurityTargets,
-    ingestSecurityEvent,
-    resetSecuritySessionState,
-    showToast,
-  } = useWorkforceStore();
+  const { security, setSecurityTargets, showToast } = useWorkforceStore();
 
   const [tab, setTab] = useState<ModalTab>('audit');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -41,7 +35,6 @@ export function NewSecurityAuditModal({
   const [selectedTargetId, setSelectedTargetId] = useState('');
   const [auditScope, setAuditScope] = useState<AuditScope>('full_service');
   const [baseRef, setBaseRef] = useState('main');
-  const [selectedSkillPacks, setSelectedSkillPacks] = useState<string[]>([]);
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
@@ -76,9 +69,7 @@ export function NewSecurityAuditModal({
           setSelectedTargetId((prev) => {
             const existing = res.targets.find((t) => t.targetId === prev);
             if (existing) return prev;
-            const first = res.targets[0]!;
-            setSelectedSkillPacks(first.defaultSkillPacks);
-            return first.targetId;
+            return res.targets[0]!.targetId;
           });
         }
       })
@@ -98,7 +89,6 @@ export function NewSecurityAuditModal({
 
   function handleSelectTarget(target: RegisteredTargetDto) {
     setSelectedTargetId(target.targetId);
-    setSelectedSkillPacks(target.defaultSkillPacks);
     setBaseRef(target.baseBranch || 'main');
   }
 
@@ -125,28 +115,14 @@ export function NewSecurityAuditModal({
         targetId: selectedTargetId,
         auditScope,
         baseRef: auditScope === 'diff_scoped' ? baseRef.trim() || 'main' : undefined,
-        skillPacks: selectedSkillPacks,
-      });
-
-      resetSecuritySessionState();
-      ingestSecurityEvent({
-        id: `local-init-${response.sessionId}`,
-        sessionId: response.sessionId,
-        sequenceNumber: 0,
-        eventType: response.status === 'queued' ? 'AUDIT_QUEUED' : 'AUDIT_STARTED',
-        payload: {
-          queuePosition: response.queuePosition,
-          targetId: selectedTargetId,
-        },
-        occurredAt: new Date().toISOString(),
       });
 
       showToast(
-        response.status === 'queued'
-          ? `Audit queued (Sandbox slot #${response.queuePosition ?? 1})`
-          : `Security audit started for ${activeTarget?.displayName ?? selectedTargetId}`,
+        response.status === 'unsupported_runtime'
+          ? `${activeTarget?.displayName ?? selectedTargetId}: unsupported runtime, no audit run`
+          : `Recon started for ${activeTarget?.displayName ?? selectedTargetId}`,
       );
-      onAuditCreated?.(response.sessionId);
+      onAuditCreated?.(response.auditRunId);
       onClose();
     } catch (err) {
       setAuditError(
@@ -286,8 +262,8 @@ export function NewSecurityAuditModal({
             {activeTarget?.language === 'other' && (
               <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                Dynamic Docker verification supports Node.js/TS and Python only. This target will
-                run Security Graphify + Recon and report <code className="font-mono">UNSUPPORTED_RUNTIME</code>.
+                Dynamic Docker verification supports Node.js/TS and Python only. This target is
+                reported as <code className="font-mono">UNSUPPORTED_RUNTIME</code> without running Recon.
               </p>
             )}
           </div>
@@ -337,40 +313,6 @@ export function NewSecurityAuditModal({
                 />
               </div>
             )}
-          </div>
-
-          <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-[0.75rem] font-medium text-zinc-400">
-              <Layers className="h-3 w-3" /> Domain Skill Packs
-            </label>
-            <div className="space-y-1.5">
-              {skillPacks.map((pack) => {
-                const checked = selectedSkillPacks.includes(pack.id);
-                return (
-                  <label
-                    key={pack.id}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 text-xs transition-colors ${
-                      checked
-                        ? 'border-zinc-600 bg-zinc-900 text-zinc-100'
-                        : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:border-zinc-700'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        toggleSkillPack(pack.id, selectedSkillPacks, setSelectedSkillPacks)
-                      }
-                      className="mt-0.5 accent-zinc-200"
-                    />
-                    <span>
-                      <strong className="block font-medium text-zinc-200">{pack.label}</strong>
-                      <span className="text-[0.75rem] text-zinc-500">{pack.description}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
           </div>
 
           {auditError && <InlineAlert tone="danger">{auditError}</InlineAlert>}

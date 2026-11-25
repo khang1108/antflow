@@ -32,6 +32,7 @@ export const API_ENDPOINTS = {
     health: '/security/health',
     targets: '/security/targets',
     audits: '/security/audits',
+    auditDetail: (auditRunId: string) => `/security/audits/${encodeURIComponent(auditRunId)}`,
     sessionDetail: (sessionId: string) =>
       `/security/sessions/${encodeURIComponent(sessionId)}`,
     sessionEvents: (sessionId: string, cursor = 0) =>

@@ -283,14 +283,44 @@ export interface CreateAuditInputDto {
   targetId: string;
   auditScope: AuditScope;
   baseRef?: string;
-  skillPacks: string[];
 }
 
+export type AuditRunStatus = 'running' | 'completed' | 'failed' | 'unsupported_runtime';
+
 export interface CreateAuditResponseDto {
-  sessionId: string;
-  assignmentId: string;
-  status: 'queued' | 'running';
-  queuePosition?: number;
+  auditRunId: string;
+  status: AuditRunStatus;
+}
+
+/** One Recon hypothesis as stored on the audit run (and on each `source: audit` incident). */
+export interface AuditHypothesisDto {
+  id: string;
+  origin: 'recon' | 'triage';
+  title: string;
+  cweId: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  attackVector: string;
+  affectedFiles: string[];
+  entrypoints: { kind: string; methodOrAction: string; location: string }[];
+  tt77ControlRef?: string;
+}
+
+export interface AuditRunDto {
+  id: string;
+  targetId: string;
+  auditScope: AuditScope;
+  baseRef: string | null;
+  headCommit: string | null;
+  status: AuditRunStatus;
+  hypotheses: AuditHypothesisDto[];
+  incidentIds: string[];
+  error: string | null;
+  startedAt: string;
+  completedAt: string | null;
+  modelId: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number | null;
 }
 
 export interface ApprovalDecisionInputDto {
@@ -361,6 +391,12 @@ export function createSecurityApi(client: HttpClient) {
 
     createAudit: (input: CreateAuditInputDto) =>
       client.post<CreateAuditResponseDto>(API_ENDPOINTS.security.audits, input),
+
+    listAudits: (limit = 1) =>
+      client.get<{ auditRuns: AuditRunDto[] }>(`${API_ENDPOINTS.security.audits}?limit=${limit}`),
+
+    getAudit: (auditRunId: string) =>
+      client.get<AuditRunDto>(API_ENDPOINTS.security.auditDetail(auditRunId)),
 
     getSessionDetail: (sessionId: string) =>
       client.get<SecuritySessionDetailDto>(
