@@ -31,156 +31,156 @@ interface MissionPreset {
 const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
   {
     slug: 'threat-intel-analyst',
-    displayName: 'Threat Intel',
+    displayName: 'Signal Watcher',
     role: 'Threat Intel Analyst',
-    initials: 'TI',
+    initials: 'SW',
     tier: 'fast',
-    department: 'Pod A | Signals',
+    department: 'Early Detection',
     characterId: 'office-char-06',
-    defaultActivity: 'Monitoring CVE/GHSA & :4330 traffic clusters',
+    defaultActivity: 'Watching incoming security reports and live traffic spikes',
   },
   {
     slug: 'triage-hunt-analyst',
-    displayName: 'Triage & Hunt',
+    displayName: 'Noise Filter',
     role: 'Triage & Hunt Analyst',
-    initials: 'TH',
+    initials: 'NF',
     tier: 'fast',
-    department: 'Pod A | Triage',
+    department: 'Noise Filtering',
     characterId: 'office-char-08',
-    defaultActivity: 'Deduplicating multi-repo signal alerts',
+    defaultActivity: 'Grouping duplicate alerts and discarding harmless false alarms',
   },
   {
     slug: 'recon-threat-modeler',
-    displayName: 'Recon Modeler',
+    displayName: 'Path Mapper',
     role: 'Recon & Threat Modeler',
-    initials: 'RM',
+    initials: 'PM',
     tier: 'fast',
-    department: 'Pod A | Graphify',
+    department: 'Code Mapping',
     characterId: 'office-char-02',
-    defaultActivity: '142 AST nodes, 2 decoys pruned, 0 LLM tokens',
+    defaultActivity: 'Mapping which parts of your app are actually exposed to risk',
   },
   {
     slug: 'arbiter',
-    displayName: 'Arbiter',
+    displayName: 'Policy Guard',
     role: 'Arbiter',
-    initials: 'AR',
+    initials: 'PG',
     tier: 'fast',
-    department: 'Pod A | Policy',
+    department: 'Change Guard',
     characterId: 'office-char-09',
-    defaultActivity: 'Validating single-use SHA256 approval fingerprint',
+    defaultActivity: 'Confirming every proposed action stays inside team safety rules',
   },
   {
     slug: 'security-gatekeeper',
-    displayName: 'Gatekeeper',
+    displayName: 'Release Gate',
     role: 'Security Gatekeeper',
-    initials: 'SG',
+    initials: 'RG',
     tier: 'fast',
-    department: 'Pod A | Trust G1-G7',
+    department: 'Release Check',
     characterId: 'office-char-05',
-    defaultActivity: 'G1-G7 PASS | SHA256 approval ready for Draft PR',
+    defaultActivity: 'Bundling clean, verified patches for one-click human approval',
   },
   {
     slug: 'red-team-verifier',
-    displayName: 'Red Team',
+    displayName: 'Attack Prover',
     role: 'Red Team Operator',
-    initials: 'RT',
+    initials: 'AP',
     tier: 'strong',
-    department: 'Pod B | Exploit',
+    department: 'Bug Proof',
     characterId: 'office-char-03',
-    defaultActivity: 'Replaying concurrent race PoC in --network=none',
+    defaultActivity: 'Reproducing suspected flaws safely to prove what is truly exploitable',
   },
   {
     slug: 'patch-engineer',
-    displayName: 'Blue Patcher',
+    displayName: 'Fix Builder',
     role: 'Blue Team Engineer',
-    initials: 'BP',
+    initials: 'FB',
     tier: 'strong',
-    department: 'Pod B | Worktree',
+    department: 'Fix & Test',
     characterId: 'office-char-04',
-    defaultActivity: 'Applying atomic saga lock | Oracle GREEN',
+    defaultActivity: 'Writing clean code fixes and checking that existing tests stay green',
   },
   {
     slug: 'containment-officer',
-    displayName: 'Shield Officer',
+    displayName: 'Live Shield',
     role: 'Containment Officer',
-    initials: 'SO',
+    initials: 'LS',
     tier: 'fast',
-    department: 'Pod B | Shield :4330',
+    department: 'Attack Blocking',
     characterId: 'office-char-07',
-    defaultActivity: 'block_signature active | 100% -> 0% attack pass',
+    defaultActivity: 'Blocking malicious requests immediately while fixes are reviewed',
   },
 ];
 
 const MISSION_PRESETS: readonly MissionPreset[] = [
   {
-    id: 'signal-sweep',
-    label: 'Signal Sweep',
-    focusSlug: 'threat-intel-analyst',
-    shortStatus: '142 AST nodes, 0 LLM tokens',
-    headline: 'CVE/OSV + AST Graphify Correlated',
+    id: 'filter-noise',
+    label: 'Filter False Alarms',
+    focusSlug: 'triage-hunt-analyst',
+    shortStatus: 'Only real risks reach your team',
+    headline: 'False Alarms Filtered Out',
     overrides: {
       'threat-intel-analyst': {
         status: 'working',
-        activity: 'Correlating OSV/CVE & :4330 live traffic cluster',
+        activity: 'Collecting new vulnerability reports and suspicious request patterns',
       },
       'triage-hunt-analyst': {
         status: 'collaborating',
-        activity: 'Binding antflow.target.json & .env.sandbox',
+        activity: 'Filtering out noisy scanner alerts so engineers focus on real bugs',
       },
       'recon-threat-modeler': {
         status: 'working',
-        activity: '142 AST nodes, 2 decoys pruned, 0 LLM tokens',
+        activity: 'Checking whether flagged code paths are actually reachable',
       },
     },
   },
   {
-    id: 'red-vs-blue',
-    label: 'Red vs Blue',
-    focusSlug: 'red-team-verifier',
-    shortStatus: 'Docker PoC RED -> Worktree GREEN',
-    headline: 'Isolated Docker PoC vs 1-Finding Worktree',
-    overrides: {
-      'red-team-verifier': {
-        status: 'collaborating',
-        activity: 'Docker --network=none PoC RED -> verifying fix',
-      },
-      'patch-engineer': {
-        status: 'collaborating',
-        activity: 'Isolated worktree fix GREEN | 42/42 tests PASS',
-      },
-    },
-  },
-  {
-    id: 'shield-4330',
-    label: 'Shield :4330',
+    id: 'block-attacks',
+    label: 'Block Live Attacks',
     focusSlug: 'containment-officer',
-    shortStatus: 'block_signature active (0% pass)',
-    headline: 'Human-Approved block_signature Active',
+    shortStatus: 'Exploit attempts stopped right away',
+    headline: 'Live Attacks Shielded',
     overrides: {
       'containment-officer': {
         status: 'working',
-        activity: 'Human-approved block_signature active | 100% -> 0% pass',
+        activity: 'Stopping harmful exploit traffic in real time with team approval',
       },
       arbiter: {
         status: 'collaborating',
-        activity: 'Attested gateway_containment approval (24h TTL)',
+        activity: 'Keeping emergency shield rules bounded and reversible',
       },
     },
   },
   {
-    id: 'verified-pr',
-    label: 'Verified PR',
+    id: 'verify-fixes',
+    label: 'Verify Code Fixes',
+    focusSlug: 'patch-engineer',
+    shortStatus: 'Every fix tested before review',
+    headline: 'Fixes Proven Safe Before Merge',
+    overrides: {
+      'red-team-verifier': {
+        status: 'collaborating',
+        activity: 'Confirming the original attack no longer succeeds after the patch',
+      },
+      'patch-engineer': {
+        status: 'collaborating',
+        activity: 'Testing the isolated code fix against the full product test suite',
+      },
+    },
+  },
+  {
+    id: 'ready-approval',
+    label: 'Ready for Approval',
     focusSlug: 'security-gatekeeper',
-    shortStatus: 'G1-G7 Pass, Draft PR #148',
-    headline: 'G1-G7 PASS | 1 Finding = 1 Draft PR',
+    shortStatus: 'Clean fixes queued for sign-off',
+    headline: 'Ready for Human Sign-Off',
     overrides: {
       'security-gatekeeper': {
         status: 'completed',
-        activity: 'G1-G7 PASS | SHA256 human approval ready for Draft PR',
+        activity: 'All safety checks passed and queued for your team to approve',
       },
       'patch-engineer': {
         status: 'completed',
-        activity: 'Worktree diffSha256 sealed | Draft PR #148',
+        activity: 'Clean pull request ready for final developer review',
       },
     },
   },
@@ -316,14 +316,14 @@ export function LandingOfficeStage({
         avatarUrl,
         initials: spec.initials,
         accountableHumanName: 'SecOps Lead',
-        activeTaskId: `mission-${activePreset?.id ?? 'signal-sweep'}`,
+        activeTaskId: `mission-${activePreset?.id ?? 'filter-noise'}`,
         activeTaskTitle: activePreset?.headline ?? 'Autonomous Response',
         activeSessionId: 'session-9a2f',
         activityLabel,
         lastUpdatedAt: timestamp,
         recentEvents: [
           {
-            id: `ev-${spec.slug}-${activePreset?.id ?? 'signal-sweep'}`,
+            id: `ev-${spec.slug}-${activePreset?.id ?? 'filter-noise'}`,
             timestamp,
             workerId: spec.slug,
             workerName: spec.displayName,
@@ -388,7 +388,7 @@ export function LandingOfficeStage({
   };
 
   return (
-    <section id="office-stage" className="scroll-mt-20 pb-24 lg:pb-32">
+    <div>
       {/* Top Bar (outside [data-ui]) */}
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -397,7 +397,7 @@ export function LandingOfficeStage({
             className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
             style={{ textWrap: 'balance' }}
           >
-            Live 3D Security Studio
+            Watch Your AI Team Work
           </h2>
 
           <div
@@ -536,8 +536,8 @@ export function LandingOfficeStage({
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
-                <span className="tabular-nums text-zinc-400">
-                  {activeWorker.deskAnchorId}
+                <span className="text-zinc-400">
+                  {activeWorker.department}
                 </span>
                 <span
                   className="font-medium"
@@ -609,6 +609,6 @@ export function LandingOfficeStage({
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

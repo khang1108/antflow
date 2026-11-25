@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import console3dCampusImg from '../../assets/landing/console-3d-campus.png';
+import consoleFleetGraphImg from '../../assets/landing/console-fleet-graph.png';
 import logoUrl from '../../assets/Logo.png';
-import { FleetAttackSimulator } from './FleetAttackSimulator';
+import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
+import { ScrambleText } from '../auth/ScrambleText';
 import { HeroSection } from './HeroSection';
-import { HolographicTeamGrid } from './HolographicTeamGrid';
-import { InteractivePipelineDemo } from './InteractivePipelineDemo';
 import { LandingOfficeStage } from './LandingOfficeStage';
 import { PrismaticWaveBackground } from './PrismaticWaveBackground';
 
@@ -15,9 +15,8 @@ interface LandingPageProps {
 }
 
 const NAV_LINKS: readonly { href: string; label: string }[] = [
-  { href: '#office-stage', label: 'Floor' },
-  { href: '#battle-arena', label: 'Pipeline' },
-  { href: '#workforce', label: 'Workforce' },
+  { href: '#office-stage', label: 'Live Studio' },
+  { href: '#problem-solved', label: 'What We Solve' },
 ];
 
 export function LandingPage({
@@ -32,15 +31,12 @@ export function LandingPage({
     const revealEls = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
 
     let frameA = 0;
-    let frameB = 0;
 
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       frameA = window.requestAnimationFrame(() => {
-        frameB = window.requestAnimationFrame(() => {
-          for (const el of loadEls) {
-            el.classList.add('is-in');
-          }
-        });
+        for (const el of loadEls) {
+          el.classList.add('is-in');
+        }
       });
     } else {
       for (const el of loadEls) {
@@ -54,7 +50,6 @@ export function LandingPage({
       }
       return () => {
         if (frameA) window.cancelAnimationFrame(frameA);
-        if (frameB) window.cancelAnimationFrame(frameB);
       };
     }
 
@@ -76,7 +71,6 @@ export function LandingPage({
 
     return () => {
       if (frameA) window.cancelAnimationFrame(frameA);
-      if (frameB) window.cancelAnimationFrame(frameB);
       observer.disconnect();
     };
   }, []);
@@ -89,54 +83,53 @@ export function LandingPage({
     onSignIn();
   };
 
-  const handleFocusWorkerInOffice = (slug: string) => {
-    setFocusedWorkerSlug(slug);
-    const stageEl = document.getElementById('office-stage');
-    if (stageEl) {
-      const reducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      stageEl.scrollIntoView({
-        behavior: reducedMotion ? 'auto' : 'smooth',
-        block: 'center',
-      });
-    }
-  };
-
-  const ctaLabel = isAuthenticated ? 'Open Console' : 'Launch Console';
+  const redTeamAvatar = avatarSrcForRole('Red Team Operator');
+  const blueTeamAvatar = avatarSrcForRole('Blue Team Engineer');
+  const ctaLabel = isAuthenticated ? 'Open Studio' : 'Enter Studio';
 
   return (
     <div className="relative min-h-[100svh] overflow-x-clip bg-[#09090b] text-[#f4f4f5] selection:bg-zinc-700 selection:text-white">
       <PrismaticWaveBackground />
 
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed left-[-80px] top-[12%] h-[520px] w-[520px] rounded-full bg-white/[0.05] blur-[150px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed bottom-[-100px] right-[-100px] h-[460px] w-[460px] rounded-full bg-[#f97316]/[0.11] blur-[150px]"
+      />
+
       <header className="landing-glass-bar sticky top-0 z-40">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8">
           <a href="#top" className="flex shrink-0 items-center gap-2.5">
-            <img src={logoUrl} alt="AntFlow" className="h-7 w-7 object-contain" />
-            <span className="text-base font-semibold tracking-tight text-[#f4f4f5]">
-              AntFlow
+            <img src={logoUrl} alt="AntFlow" className="h-8 w-8 object-contain" />
+            <span className="text-lg font-bold tracking-tight text-[#f4f4f5]">
+              <ScrambleText text="AntFlow" />
             </span>
           </a>
 
-          <nav aria-label="Landing sections" className="hidden items-center gap-1 md:flex">
+          <nav
+            aria-label="Landing sections"
+            className="hidden items-center gap-7 text-sm font-medium text-[#e4e4e7] md:flex"
+          >
             {NAV_LINKS.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
-                className="rounded-full px-4 py-1.5 text-sm font-medium text-zinc-300 transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]"
+                className="transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
               >
                 {link.label}
               </a>
             ))}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-3">
             {!isAuthenticated && (
               <button
                 type="button"
                 onClick={onSignIn}
-                className="hidden rounded-full px-4 py-1.5 text-sm font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]"
+                className="hidden cursor-pointer rounded-full px-4 py-2 text-sm font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
               >
                 Sign In
               </button>
@@ -144,10 +137,9 @@ export function LandingPage({
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f5] px-3.5 py-1.5 text-sm font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-4 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
+              className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-4 py-2 text-sm font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
             >
-              <span>{ctaLabel}</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              {ctaLabel} →
             </button>
           </div>
         </div>
@@ -156,110 +148,181 @@ export function LandingPage({
       <main id="top" className="relative z-10">
         <HeroSection isAuthenticated={isAuthenticated} onPrimaryCta={handlePrimaryCta} />
 
-        <div className="bg-[#0e0e11] pt-24 lg:pt-32">
+        <section id="office-stage" className="relative scroll-mt-20 py-20 lg:py-24">
           <LandingOfficeStage
             focusedWorkerSlug={focusedWorkerSlug}
             onSelectWorkerSlug={setFocusedWorkerSlug}
             onLaunchConsole={handlePrimaryCta}
           />
-        </div>
-
-        <section
-          id="battle-arena"
-          className="scroll-mt-20 bg-[#09090b] py-24 lg:py-32"
-        >
-          <div className="mx-auto max-w-6xl px-6">
-            <InteractivePipelineDemo />
-          </div>
         </section>
 
-        <section
-          id="workforce"
-          className="scroll-mt-20 bg-[#0e0e11] py-24 lg:py-32"
-        >
-          <div className="mx-auto max-w-6xl px-6">
-            <HolographicTeamGrid onFocusWorkerInOffice={handleFocusWorkerInOffice} />
-          </div>
-        </section>
-
-        <section
-          id="fleet-sim"
-          className="scroll-mt-20 bg-[#09090b] py-24 lg:py-32"
-        >
-          <div className="mx-auto max-w-6xl px-6">
-            <FleetAttackSimulator />
-          </div>
-        </section>
-
-        <section className="bg-[#0e0e11] py-24 lg:py-32">
-          <div className="mx-auto max-w-6xl px-6">
-            <div
+        <section id="problem-solved" className="relative scroll-mt-20 py-20 lg:py-24">
+          <div className="mx-auto max-w-7xl px-5 sm:px-8">
+            <h2
               data-reveal=""
-              className="landing-glass rounded-3xl p-8 sm:p-12 lg:p-14"
+              className="text-3xl font-bold tracking-[-0.03em] text-[#f4f4f5] sm:text-4xl"
+              style={{ textWrap: 'balance' }}
             >
-              <div className="flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
-                <div className="max-w-2xl" data-reveal="">
-                  <h2
-                    className="text-3xl font-semibold tracking-tight text-[#f4f4f5] sm:text-4xl"
-                    style={{ textWrap: 'balance' }}
-                  >
-                    Verify patches before they merge
-                  </h2>
-                  <p className="mt-4 text-base leading-relaxed text-zinc-300 sm:text-[17px]">
-                    Register a product target with antflow.target.json, trace cross-service
-                    paths through zero-token Security Graphify, and gate every verified fix
-                    behind seven checks and human SHA256 approval.
-                  </p>
-                </div>
+              Three Problems, Solved
+            </h2>
 
-                <div className="flex flex-wrap items-center gap-3" data-reveal="">
-                  {!isAuthenticated && (
-                    <button
-                      type="button"
-                      onClick={onSignIn}
-                      className="rounded-full bg-zinc-800/80 px-5 py-3 text-[15px] font-medium text-[#f4f4f5] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-zinc-700"
-                    >
-                      Sign In
-                    </button>
+            <div className="mt-10 grid items-center gap-6 lg:grid-cols-12">
+              <div
+                data-reveal=""
+                className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-5"
+              >
+                <h3
+                  className="text-[22px] font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5] sm:text-2xl"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Cut False-Positive Noise
+                </h3>
+                <p className="mt-3 text-[17px] leading-relaxed text-[#e4e4e7]">
+                  Stop chasing thousands of scanner alerts. AI specialists reproduce real bugs in
+                  isolated sandboxes before waking your team.
+                </p>
+              </div>
+
+              <figure
+                data-reveal=""
+                className="landing-glass rounded-3xl p-3 lg:col-span-7"
+              >
+                <img
+                  src={console3dCampusImg}
+                  alt="AntFlow 3D response floor tracking active security workers"
+                  width={1200}
+                  height={750}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
+                />
+                <figcaption className="px-3 pb-2 pt-3 text-base font-medium text-[#f4f4f5]">
+                  Live AI specialists verify real risks before alerting engineers.
+                </figcaption>
+              </figure>
+            </div>
+
+            <div className="mt-6 grid items-center gap-6 lg:grid-cols-12">
+              <figure
+                data-reveal=""
+                className="landing-glass rounded-3xl p-3 lg:col-span-6"
+              >
+                <img
+                  src={consoleFleetGraphImg}
+                  alt="Connected application map highlighting exposed paths across services"
+                  width={1200}
+                  height={750}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
+                />
+                <figcaption className="px-3 pb-2 pt-3 text-base font-medium text-[#f4f4f5]">
+                  Pinpoint exposed paths across your apps and queue safe patches.
+                </figcaption>
+              </figure>
+
+              <div
+                data-reveal=""
+                className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-6"
+              >
+                <h3
+                  className="text-[21px] font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5] sm:text-2xl"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Block Threats Instantly &amp; Ship Human-Approved Fixes
+                </h3>
+                <p className="mt-3 text-[17px] leading-relaxed text-[#e4e4e7]">
+                  Live attacks are shielded right away while clean code fixes are tested and queued
+                  for one-click human approval.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-4">
+                  {redTeamAvatar && (
+                    <div className="rounded-2xl bg-[#111114] p-2">
+                      <img
+                        src={redTeamAvatar}
+                        alt="Red Team Operator verifying real bugs"
+                        width={156}
+                        height={140}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-[140px] w-[156px] rounded-xl object-contain"
+                      />
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={handlePrimaryCta}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#f4f4f5] px-6 py-3 text-[15px] font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
-                  >
-                    <span>{ctaLabel}</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  {blueTeamAvatar && (
+                    <div className="rounded-2xl bg-[#111114] p-2">
+                      <img
+                        src={blueTeamAvatar}
+                        alt="Blue Team Engineer preparing tested fixes"
+                        width={156}
+                        height={140}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-[140px] w-[156px] rounded-xl object-contain"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </div>
         </section>
+
+        <section className="relative py-20 lg:py-24">
+          <div className="mx-auto max-w-7xl px-5 pb-4 sm:px-8">
+            <div
+              data-reveal=""
+              className="landing-glass flex flex-col gap-6 rounded-3xl p-8 sm:flex-row sm:items-center sm:justify-between sm:p-12"
+            >
+              <div>
+                <h2
+                  className="text-3xl font-bold tracking-[-0.03em] text-[#f4f4f5] sm:text-4xl"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Ready When You Are
+                </h2>
+                <p className="mt-3 max-w-xl text-[17px] leading-relaxed text-[#e4e4e7]">
+                  Open the live studio to see real bugs proven, live attacks blocked, and clean
+                  fixes ready for your approval.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handlePrimaryCta}
+                className="inline-flex shrink-0 cursor-pointer items-center rounded-full bg-[#f97316] px-7 py-3.5 text-[15px] font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+              >
+                {ctaLabel} →
+              </button>
+            </div>
+          </div>
+        </section>
       </main>
 
-      <footer className="relative z-10 bg-[#09090b] py-16 lg:py-24">
-        <div className="mx-auto max-w-6xl px-6">
+      <footer className="relative z-10 pb-12 pt-8">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <div
             data-reveal=""
-            className="select-none text-[clamp(3.25rem,11vw,8.5rem)] font-semibold leading-[0.92] tracking-[-0.04em] text-zinc-800"
+            className="select-none text-[clamp(3.25rem,11vw,8.5rem)] font-bold leading-[0.92] tracking-[-0.04em] text-zinc-800"
           >
             AntFlow
           </div>
 
           <div
             data-reveal=""
-            className="mt-10 flex flex-col items-start justify-between gap-4 text-sm text-zinc-400 sm:flex-row sm:items-center"
+            className="mt-8 flex flex-col items-start justify-between gap-4 text-base text-[#e4e4e7] sm:flex-row sm:items-center"
           >
-            <p className="text-sm text-zinc-400">
-              AntFlow Digital Workforce Studio. TT-77 and TT-50 verified remediation, one draft
-              pull request per confirmed finding.
+            <p className="text-base text-[#e4e4e7]">
+              AntFlow Digital Workforce Studio. Real bugs proven, live attacks blocked, fixes
+              verified for human approval.
             </p>
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="shrink-0 text-sm font-medium text-zinc-200 transition-[color,transform] duration-150 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
+              className="shrink-0 cursor-pointer text-base font-semibold text-[#fb923c] transition-[color,transform] duration-150 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
             >
-              {ctaLabel}
+              {ctaLabel} →
             </button>
           </div>
         </div>
