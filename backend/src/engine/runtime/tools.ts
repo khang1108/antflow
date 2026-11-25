@@ -16,7 +16,7 @@ import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretReda
 import type { SandboxExecutor } from './dockerSandbox';
 import { querySecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
 import { approvalGateArtifactSchema, type ApprovalGateArtifact } from '../contracts/types';
-import { impactCheckSpecSchema, variantScenarioSchema } from '../contracts/incident';
+import { impactCheckSpecSchema, MAX_ENGAGEMENT_ROUNDS_PER_FINDING, variantScenarioSchema } from '../contracts/incident';
 import {
   hashImpactCheck,
   reviewImpactCheck,
@@ -191,22 +191,53 @@ function runRipgrepJson(
 
 const MAX_FILE_SLICE_CHARS = 200_000;
 
+/**
+ * Turns git's stderr into a message Blue can act on. Server paths (worktree, temp patch file) are
+ * replaced so the model never sees host layout; unknown errors keep git's wording, truncated.
+ */
+export function describeGitApplyError(error: unknown, worktreePath: string, patchFile: string): string {
+  const stderr =
+    error && typeof error === 'object' && 'stderr' in error && error.stderr ? String(error.stderr) : '';
+  const raw = (stderr || (error instanceof Error ? error.message : String(error)))
+    .split(patchFile).join('<your diff>')
+    .split(worktreePath).join('.');
+  const corrupt = /corrupt patch at <your diff>:(\d+)/.exec(raw);
+  if (corrupt) {
+    return (
+      `Malformed unified diff at line ${corrupt[1]} of your diff: every line inside a hunk must start with ' ' ` +
+      `(context), '+' or '-'. Copy context lines exactly as read_file_slice returned them and never elide code with '...'.`
+    );
+  }
+  const mismatch = /patch failed: ([^\s:]+):(\d+)/.exec(raw);
+  if (mismatch) {
+    return (
+      `The context lines do not match the current content of ${mismatch[1]} near line ${mismatch[2]}. ` +
+      `Re-read the file with read_file_slice and regenerate the hunk from its exact lines.`
+    );
+  }
+  if (/No valid patches in input/.test(raw)) {
+    return (
+      `No hunks found. Start each file with '--- a/<path>' and '+++ b/<path>', followed by '@@ -l,n +l,n @@' hunks; ` +
+      `send only the diff, without prose or code fences.`
+    );
+  }
+  return `git apply failed: ${raw.trim().slice(0, 500)}`;
+}
+
 // Authoritative path extraction: `git apply --numstat` uses git's own diff parser
 // (handles renames, missing a/b prefixes, etc.) instead of a hand-rolled regex over
 // `---`/`+++` lines, which a crafted diff could format to dodge.
 function listPatchFilePaths(worktreePath: string, patchFile: string): string[] {
   let output: string;
   try {
-    output = execFileSync('git', [...GIT_SAFE_ARGS, 'apply', '--numstat', patchFile], {
+    output = execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, '--numstat', patchFile], {
       cwd: worktreePath,
       env: buildSafeChildEnv(),
       encoding: 'utf-8',
       timeout: 10_000,
     }) as string;
   } catch (error) {
-    throw new ValidationError(
-      `git apply --numstat failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new ValidationError(describeGitApplyError(error, worktreePath, patchFile));
   }
   return output
     .split(/\r?\n/)
@@ -250,9 +281,15 @@ function assertPatchDoesNotEditExistingTests(worktreePath: string, relPaths: str
   }
 }
 
+// Models routinely miscount hunk header line numbers (`@@ -1,5 +1,6 @@`) and drop the final
+// newline; git rejects both as "corrupt patch" although the hunk bodies are fine. `--recount`
+// makes git count the body instead. The SAME flags go to --numstat, --check and apply, so the
+// paths vetted below are exactly the paths that get written.
+const GIT_APPLY_TOLERANT_ARGS = ['apply', '--recount'] as const;
+
 function applyUnifiedDiff(worktreePath: string, unifiedDiff: string): void {
   const patchFile = path.join(worktreePath, `.antflow-patch-${randomUUID()}.diff`);
-  writeFileSync(patchFile, unifiedDiff, 'utf-8');
+  writeFileSync(patchFile, unifiedDiff.endsWith('\n') ? unifiedDiff : `${unifiedDiff}\n`, 'utf-8');
   try {
     const relPaths = listPatchFilePaths(worktreePath, patchFile);
     for (const relPath of relPaths) {
@@ -261,18 +298,18 @@ function applyUnifiedDiff(worktreePath: string, unifiedDiff: string): void {
     assertPatchDoesNotEditExistingTests(worktreePath, relPaths);
 
     try {
-      execFileSync('git', [...GIT_SAFE_ARGS, 'apply', '--check', patchFile], {
+      execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, '--check', patchFile], {
         cwd: worktreePath,
         env: buildSafeChildEnv(),
         timeout: 10_000,
       });
-      execFileSync('git', [...GIT_SAFE_ARGS, 'apply', patchFile], {
+      execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, patchFile], {
         cwd: worktreePath,
         env: buildSafeChildEnv(),
         timeout: 10_000,
       });
     } catch (error) {
-      throw new ValidationError(`git apply failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ValidationError(describeGitApplyError(error, worktreePath, patchFile));
     }
   } finally {
     rmSync(patchFile, { force: true });
@@ -332,8 +369,8 @@ const applyWorktreePatchInputSchema = z.object({
 const submitVariantsInputSchema = z
   .object({
     findingId: z.string().trim().min(1).max(64),
-    /** 0 = the first exploit (carries the impact check to be frozen); 1-3 = Red/Blue rounds. */
-    round: z.number().int().min(0).max(3),
+    /** 0 = the first exploit (carries the impact check to be frozen); 1+ = Red/Blue rounds. */
+    round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
     variants: z.array(variantScenarioSchema).min(1).max(8),
     impactCheck: impactCheckSpecSchema.optional(),
   })

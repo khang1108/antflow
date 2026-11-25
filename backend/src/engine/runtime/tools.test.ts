@@ -359,6 +359,48 @@ describe('security-engine tools', () => {
       expect(readFileSync(path.join(workspaceRoot, 'app.ts'), 'utf-8')).toContain('export const b = 2;');
     });
 
+    it('applies a model diff with a miscounted hunk header and no final newline', async () => {
+      const { context } = buildContext({
+        grants: [
+          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
+        ],
+        findingWorktrees: new Map([['finding-1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+      const sloppy = ['--- a/app.ts', '+++ b/app.ts', '@@ -1,3 +1,4 @@', ' export const a = 1;', '+export const c = 3;'].join(
+        '\n',
+      );
+      const result = (await tools.apply_worktree_patch.execute!(
+        { findingId: 'finding-1', unifiedDiff: sloppy },
+        { toolCallId: 't1', messages: [], context: {} },
+      )) as { applied: boolean };
+      expect(result.applied).toBe(true);
+      expect(readFileSync(path.join(workspaceRoot, 'app.ts'), 'utf-8')).toContain('export const c = 3;');
+    });
+
+    it('a malformed hunk gets an actionable error that never reveals server paths', async () => {
+      const { context } = buildContext({
+        grants: [
+          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
+        ],
+        findingWorktrees: new Map([['finding-1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+      const elided = ['--- a/app.ts', '+++ b/app.ts', '@@ -1,3 +1,3 @@', ' export const a = 1;', '...', '+x', ''].join('\n');
+      const error = await Promise.resolve(
+        tools.apply_worktree_patch.execute!(
+          { findingId: 'finding-1', unifiedDiff: elided },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(error?.message).toMatch(/Malformed unified diff at line \d+/);
+      expect(error?.message).not.toContain(workspaceRoot);
+      expect(error?.message).not.toContain('.antflow-patch-');
+    });
+
     it('rejects a diff whose paths escape the worktree', async () => {
       const { context } = buildContext({
         grants: [
