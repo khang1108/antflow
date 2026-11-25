@@ -249,15 +249,5 @@ export const telemetryDashboardResponseSchema = z.object({
       updatedAt: z.string(),
     }),
   ),
-  calendarDays: z.array(
-    z.object({
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      incidentsCount: z.number().int().nonnegative(),
-      verifiedFixesCount: z.number().int().nonnegative(),
-      shieldsActivatedCount: z.number().int().nonnegative(),
-      auditsCount: z.number().int().nonnegative(),
-      escalationsCount: z.number().int().nonnegative(),
-    }),
-  ),
 });
 export type TelemetryDashboardResponse = z.infer<typeof telemetryDashboardResponseSchema>;

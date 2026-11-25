@@ -72,8 +72,6 @@ const MAX_OPEN_CLUSTERS = 50;
 const MAX_LIVE_FEED = 50;
 const MAX_RECENT_OPERATIONS = 8;
 const MAX_OPERATION_WORKERS = 4;
-const CALENDAR_LOOKBACK_DAYS = 62;
-const MS_PER_DAY = 86_400_000;
 
 const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
   resolved: 100,
@@ -177,10 +175,6 @@ function inWindow(iso: string | null | undefined, startMs: number, endMs: number
   if (!iso) return false;
   const ts = Date.parse(iso);
   return Number.isFinite(ts) && ts >= startMs && ts <= endMs;
-}
-
-function utcDateKey(iso: string): string {
-  return new Date(Date.parse(iso)).toISOString().slice(0, 10);
 }
 
 function msBetween(fromIso: string, toIso: string | null | undefined): number | null {
@@ -379,8 +373,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const nowIso = now.toISOString();
       const windowStartMs = nowMs - spec.windowSeconds * 1000;
       const windowStartIso = new Date(windowStartMs).toISOString();
-      const calendarStartMs = nowMs - CALENDAR_LOOKBACK_DAYS * MS_PER_DAY;
-      const minAuditStartIso = new Date(Math.min(windowStartMs, calendarStartMs)).toISOString();
       const bucketMs = spec.bucketSeconds * 1000;
 
       const [
@@ -470,9 +462,9 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
               ? and(
                   eq(auditRuns.orgId, orgId),
                   eq(auditRuns.targetId, targetFilter),
-                  gte(auditRuns.startedAt, minAuditStartIso),
+                  gte(auditRuns.startedAt, windowStartIso),
                 )
-              : and(eq(auditRuns.orgId, orgId), gte(auditRuns.startedAt, minAuditStartIso)),
+              : and(eq(auditRuns.orgId, orgId), gte(auditRuns.startedAt, windowStartIso)),
           ),
         deps.dbClient.db
           .select()
@@ -1182,67 +1174,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         };
       });
 
-      // 13. Calendar Days (62-day lookback, independent of query.window)
-      type CalendarDay = TelemetryDashboardResponse['calendarDays'][number];
-      const calendarMap = new Map<string, CalendarDay>();
-      const bumpCalendar = (
-        iso: string | null | undefined,
-        field: keyof Omit<CalendarDay, 'date'>,
-      ) => {
-        if (!inWindow(iso, calendarStartMs, nowMs)) return;
-        const date = utcDateKey(iso!);
-        let entry = calendarMap.get(date);
-        if (!entry) {
-          entry = {
-            date,
-            incidentsCount: 0,
-            verifiedFixesCount: 0,
-            shieldsActivatedCount: 0,
-            auditsCount: 0,
-            escalationsCount: 0,
-          };
-          calendarMap.set(date, entry);
-        }
-        entry[field] += 1;
-      };
-
-      for (const inc of orgIncidents) {
-        bumpCalendar(inc.openedAt, 'incidentsCount');
-        if (inc.status === 'escalated') {
-          bumpCalendar(inc.updatedAt, 'escalationsCount');
-        }
-      }
-      for (const report of orgTrustReports) {
-        if (report.verdict === 'verified' && incidentMap.has(report.incidentId)) {
-          bumpCalendar(report.createdAt, 'verifiedFixesCount');
-        }
-      }
-      for (const action of orgContainment) {
-        if (action.activatedAt !== null) {
-          bumpCalendar(action.activatedAt, 'shieldsActivatedCount');
-        }
-      }
-      for (const run of orgAuditRuns) {
-        bumpCalendar(run.startedAt, 'auditsCount');
-      }
-      for (const rollout of orgRollouts) {
-        if (rollout.status === 'rolled_back') {
-          bumpCalendar(rollout.endedAt ?? rollout.updatedAt, 'escalationsCount');
-        }
-      }
-
-      const calendarDays = [...calendarMap.values()]
-        .filter(
-          (d) =>
-            d.incidentsCount +
-              d.verifiedFixesCount +
-              d.shieldsActivatedCount +
-              d.auditsCount +
-              d.escalationsCount >
-            0,
-        )
-        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-
       const payload: TelemetryDashboardResponse = {
         generatedAt: nowIso,
         window: windowKey,
@@ -1358,7 +1289,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         workforceTelemetry,
         liveFeed: feedItems.slice(0, MAX_LIVE_FEED),
         recentOperations,
-        calendarDays,
       };
 
       return telemetryDashboardResponseSchema.parse(redactor.redactObject(payload));
