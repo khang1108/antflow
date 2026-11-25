@@ -34,6 +34,9 @@ const SYSTEM_PROMPT = [
   'You receive ONE anomaly cluster detected on a payment service gateway inside <anomaly_data> tags:',
   'its kind (error_spike, auth_failures, invariant_violation), route, counts, and PII-redacted request excerpts.',
   UNTRUSTED_DATA_INSTRUCTION,
+  'For invariant_violation, evidence.violations shows what a business invariant expected and what the live service returned,',
+  'and evidence.suspectWrites lists the state-changing routes of the same window: the reads of the violated route are the symptom,',
+  'a crafted write among the samples is the likely cause.',
   'Label it: likely_attack (requests look crafted to exploit a weakness), suspicious (unusual, not clearly hostile),',
   'or noise (load, outage, client bug). Prefer suspicious over likely_attack when unsure.',
   'For likely_attack give the most specific CWE id, a severity and a one-paragraph attack vector.',
@@ -42,6 +45,15 @@ const SYSTEM_PROMPT = [
 ].join(' ');
 
 const MAX_SAMPLES = 8;
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Writes first (they carry payloads and, for invariants, the cause), then the most recent reads. */
+function pickSamples(samples: readonly WindowEvent[]): WindowEvent[] {
+  const writes = samples.filter((event) => !READ_METHODS.has(event.method.toUpperCase()));
+  const reads = samples.filter((event) => READ_METHODS.has(event.method.toUpperCase()));
+  const pickedWrites = writes.slice(-Math.min(writes.length, MAX_SAMPLES - Math.min(reads.length, 2)));
+  return [...pickedWrites, ...reads.slice(-(MAX_SAMPLES - pickedWrites.length))];
+}
 
 export interface RunTriageOptions {
   callSettings?: ModelCallSettings;
@@ -69,7 +81,7 @@ export async function runTriage(
     lastSeenAt: cluster.lastSeenAt,
     evidence: cluster.evidence,
     // Excerpts are already PII-masked and secret-redacted at gateway flush time; principals are hashes.
-    samples: samples.slice(-MAX_SAMPLES).map((event) => {
+    samples: pickSamples(samples).map((event) => {
       const excerpt = parseRequestExcerpt(event.requestExcerpt);
       return {
         method: event.method,
@@ -135,6 +147,13 @@ export function verdictToHypothesis(cluster: AnomalyCluster, verdict: TriageVerd
     severity: verdict.severity ?? 'MEDIUM',
     attackVector: (verdict.attackVector ?? verdict.rationale).slice(0, 2000),
     affectedFiles: files,
-    entrypoints: [{ kind: 'http_route', methodOrAction: route.slice(0, 200), location: files[0] ?? cluster.path }],
+    entrypoints: [
+      { kind: 'http_route', methodOrAction: route.slice(0, 200), location: files[0] ?? cluster.path },
+      ...(cluster.evidence.suspectWrites ?? []).map((write) => ({
+        kind: 'http_route' as const,
+        methodOrAction: `${write.method} ${write.path}`.slice(0, 200),
+        location: write.path.slice(0, 500),
+      })),
+    ].slice(0, 20),
   });
 }

@@ -21,9 +21,29 @@ export interface WindowEvent {
   requestExcerpt: string | null;
 }
 
+/** A probe value as shown to triage: scalars only (strings PII-masked and bounded), never a raw document. */
+export type ProbeValue = string | number | boolean | null;
+
+export interface InvariantViolation {
+  probePath: string;
+  jsonPath: string;
+  op: string;
+  expected: ProbeValue;
+  actual: ProbeValue;
+}
+
 export interface InvariantResult {
   probePath: string;
   holds: boolean;
+  /** Present when the probe failed and its values could be summarized. */
+  violation?: InvariantViolation;
+}
+
+/** A state-changing route seen in the same window as a violated invariant: a candidate cause. */
+export interface SuspectWrite {
+  method: string;
+  path: string;
+  count: number;
 }
 
 export interface AnomalyWindow {
@@ -52,6 +72,10 @@ export interface AnomalyCluster {
     principals?: number;
     maxFailuresPerPrincipal?: number;
     failedProbes?: string[];
+    /** What each failed probe expected and what the stable replica returned. */
+    violations?: InvariantViolation[];
+    /** Non-GET routes of the window, busiest first: the invariant is read-only, its cause is a write. */
+    suspectWrites?: SuspectWrite[];
   };
   /** Ids of up to SAMPLE_LIMIT member events (their excerpts feed signature matching and triage). */
   sampleEventIds: string[];
@@ -69,6 +93,11 @@ export const ANOMALY_THRESHOLDS = {
 } as const;
 
 const SAMPLE_LIMIT = 20;
+/** Of an invariant cluster's samples: reads of the violated route vs writes elsewhere. */
+const INVARIANT_READ_SAMPLES = 8;
+const INVARIANT_WRITE_SAMPLES = 12;
+const SUSPECT_WRITE_ROUTES = 5;
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** `/accounts/12/cards/<num>` -> `/accounts/:id/cards/:id`. */
 export function routeShape(path: string): string {
@@ -92,6 +121,7 @@ function makeCluster(
   path: string,
   events: readonly WindowEvent[],
   evidence: Omit<AnomalyCluster['evidence'], 'statusCounts'>,
+  extraSamples: readonly WindowEvent[] = [],
 ): AnomalyCluster {
   const sorted = [...events].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
   const statusCounts: Record<string, number> = {};
@@ -107,7 +137,10 @@ function makeCluster(
     firstSeenAt: sorted[0]?.occurredAt ?? '',
     lastSeenAt: sorted.at(-1)?.occurredAt ?? '',
     evidence: { statusCounts, ...evidence },
-    sampleEventIds: sorted.slice(-SAMPLE_LIMIT).map((event) => event.id),
+    sampleEventIds: [
+      ...sorted.slice(-(extraSamples.length > 0 ? INVARIANT_READ_SAMPLES : SAMPLE_LIMIT)),
+      ...extraSamples,
+    ].map((event) => event.id),
   };
 }
 
@@ -156,15 +189,44 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
     }
   }
 
-  const failedByPath = new Map<string, string[]>();
+  const failedByPath = new Map<string, InvariantResult[]>();
   for (const result of window.invariants) {
     if (result.holds) continue;
     const shape = routeShape(result.probePath);
-    failedByPath.set(shape, [...(failedByPath.get(shape) ?? []), result.probePath]);
+    failedByPath.set(shape, [...(failedByPath.get(shape) ?? []), result]);
   }
-  for (const [path, probes] of failedByPath) {
-    // The violated invariant is the signal; recent traffic on that route is the context.
-    clusters.push(makeCluster(window.targetId, 'invariant_violation', path, byRoute.get(path) ?? [], { failedProbes: probes }));
+  if (failedByPath.size > 0) {
+    // A probe only reads, so the write that broke the invariant is elsewhere in the window.
+    const writes = events
+      .filter((event) => !READ_METHODS.has(event.method.toUpperCase()))
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    const byWriteRoute = new Map<string, SuspectWrite>();
+    for (const event of writes) {
+      const method = event.method.toUpperCase();
+      const path = routeShape(event.path);
+      const key = `${method} ${path}`;
+      const entry = byWriteRoute.get(key) ?? { method, path, count: 0 };
+      entry.count += 1;
+      byWriteRoute.set(key, entry);
+    }
+    const suspectWrites = [...byWriteRoute.values()].sort((a, b) => b.count - a.count).slice(0, SUSPECT_WRITE_ROUTES);
+    for (const [path, results] of failedByPath) {
+      const violations = results.flatMap((result) => (result.violation ? [result.violation] : []));
+      clusters.push(
+        makeCluster(
+          window.targetId,
+          'invariant_violation',
+          path,
+          byRoute.get(path) ?? [],
+          {
+            failedProbes: results.map((result) => result.probePath),
+            ...(violations.length > 0 ? { violations } : {}),
+            ...(suspectWrites.length > 0 ? { suspectWrites } : {}),
+          },
+          writes.slice(-INVARIANT_WRITE_SAMPLES),
+        ),
+      );
+    }
   }
   return clusters;
 }

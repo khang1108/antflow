@@ -5,7 +5,7 @@ import { hypothesisSubject } from '../engine/adversarial/exploitSubject';
 import type { GatewayRule, IncidentStatus } from '../engine/contracts/incident';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { SecurityTargetRecord } from '../targets/targets.repository';
-import { createAnomalyService, type AnomalyServiceDeps } from './anomaly.job';
+import { createAnomalyService, summarizeProbeValue, type AnomalyServiceDeps } from './anomaly.job';
 import { createAnomalyClustersRepository } from './anomalyClusters.repository';
 import { ANOMALY_THRESHOLDS, detectAnomalies, routeShape, type AnomalyWindow, type WindowEvent } from './anomalyHeuristics';
 import { buildRequestExcerpt, sliceRequest } from './requestExcerpt';
@@ -76,7 +76,37 @@ describe('I-8 — Flow C: heuristics detect each anomaly kind', () => {
     expect(clusters.map((c) => [c.key, c.evidence.failedProbes])).toEqual([['minibank:invariant_violation:/debug/ledger', ['/debug/ledger']]]);
     expect(routeShape('/accounts/<num>/cards/42/')).toBe('/accounts/:id/cards/:id');
   });
+
+  it('gives a violated invariant its expected/actual values and the window writes that may have caused it', () => {
+    const reads = Array.from({ length: 3 }, () => event({ path: '/me/limits', status: 200, principal: 'mallory' }));
+    const pollution = Array.from({ length: 3 }, () =>
+      event({ method: 'PATCH', path: '/me/preferences', status: 200, principal: 'mallory', body: '{"constructor":{"prototype":{"isPremium":true}}}' }),
+    );
+    const violation = { probePath: '/me/limits', jsonPath: '$.isPremium', op: 'eq', expected: false, actual: summarizeProbeValue(true) };
+    const [cluster, ...rest] = detectAnomalies(
+      window([...healthy, ...pollution, ...reads], { invariants: [{ probePath: '/me/limits', holds: false, violation }] }),
+    );
+    expect(rest).toEqual([]);
+    expect(cluster).toMatchObject({
+      key: 'minibank:invariant_violation:/me/limits',
+      method: 'GET',
+      eventCount: 3,
+      evidence: { violations: [violation], suspectWrites: [{ method: 'PATCH', path: '/me/preferences', count: 3 }] },
+    });
+    // The crafted writes reach triage (and signature matching), not only the symptomatic reads.
+    for (const write of pollution) expect(cluster!.sampleEventIds).toContain(write.id);
+
+    const hypothesis = verdictToHypothesis(cluster!, LIKELY_POLLUTION, ['src/routes/me.ts']);
+    expect(hypothesis.entrypoints.map((entry) => entry.methodOrAction)).toEqual(['GET /me/limits', 'PATCH /me/preferences']);
+
+    // Probe values are summaries, never raw documents or PII.
+    expect(summarizeProbeValue('mallory@evil.test')).toBe('<email>');
+    expect(summarizeProbeValue({ owner: 'bob' })).toBe('<object>');
+    expect(summarizeProbeValue('x'.repeat(500))).toHaveLength(64);
+  });
 });
+
+const LIKELY_POLLUTION: TriageVerdict = { label: 'likely_attack', rationale: 'constructor.prototype in PATCH body', cweId: 'CWE-1321' };
 
 describe('I-8 — Flow C: one cluster -> at most one open runtime incident; known signatures attach', () => {
   const TARGET = { orgId: 'org1', targetId: 'minibank', ownerPrincipalId: 'hp1' } as SecurityTargetRecord;

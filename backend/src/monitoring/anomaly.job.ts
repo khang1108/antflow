@@ -26,8 +26,10 @@ import {
   type AnomalyWindow,
   type InvariantResult,
   type KnownSignature,
+  type ProbeValue,
   type WindowEvent,
 } from './anomalyHeuristics';
+import { maskRequestText } from './requestExcerpt';
 import type { AnomalyClusterRecord, AnomalyClustersRepository } from './anomalyClusters.repository';
 import { resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from './triage';
 
@@ -166,6 +168,27 @@ export interface AnomalyJobDeps {
   fixturesRoot: string;
   worktreesRoot: string;
   fetchImpl?: typeof fetch;
+  /** Reports a swallowed failure (triage, per-target tick). Receives only a short, secret-free summary. */
+  onError?: (scope: string, summary: string) => void;
+}
+
+/** Name, status and a bounded message: enough to diagnose, never a request/response payload. */
+export function summarizeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'non-error thrown';
+  const status = (error as { statusCode?: unknown }).statusCode;
+  const message = error.message.replace(/\s+/g, ' ').slice(0, 200);
+  return `${error.name}${typeof status === 'number' ? ` (HTTP ${status})` : ''}: ${message}`;
+}
+
+const PROBE_VALUE_MAX_CHARS = 64;
+
+/** Scalars pass (strings PII-masked, bounded); documents are reduced to their shape. */
+export function summarizeProbeValue(value: unknown): ProbeValue {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'string') return maskRequestText(value).slice(0, PROBE_VALUE_MAX_CHARS);
+  if (Array.isArray(value)) return `<array:${value.length}>`;
+  return `<${typeof value}>`;
 }
 
 /** Reads one invariant probe from the stable replica (loopback only, bounded, never throws). */
@@ -181,7 +204,19 @@ async function checkInvariant(stable: string, probe: ImpactCheckProbe, fetchImpl
     } catch {
       parsed = undefined;
     }
-    return { probePath: probe.path, holds: evaluateOp(probe.op, readJsonPath(parsed, probe.jsonPath), probe.value) };
+    const actual = readJsonPath(parsed, probe.jsonPath);
+    if (evaluateOp(probe.op, actual, probe.value)) return { probePath: probe.path, holds: true };
+    return {
+      probePath: probe.path,
+      holds: false,
+      violation: {
+        probePath: probe.path,
+        jsonPath: probe.jsonPath,
+        op: probe.op,
+        expected: summarizeProbeValue(probe.value),
+        actual: summarizeProbeValue(actual),
+      },
+    };
   } catch {
     // An unreachable replica is an availability problem (5xx spike / canary health), not a violated invariant.
     return { probePath: probe.path, holds: true };
@@ -242,9 +277,10 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
         // Cost rows are incident-scoped (cost_records.incident_id), so pre-incident triage is not costed.
         return await runTriage(resolved.model, cluster, samples, { callSettings: resolved.callSettings });
-      } catch {
+      } catch (error) {
         // Denied / suspended analyst (audited by the gate), no model, or an invalid verdict:
         // no label, never a guess.
+        deps.onError?.('anomaly.triage', summarizeError(error));
         return null;
       }
     },
@@ -252,7 +288,9 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
       try {
         const root = resolveContainedPath(deps.fixturesRoot, target.targetId, { mustExist: true, allowRoot: false });
         const graph = buildSecurityCodeGraph({ workspaceRoot: root, targetId: target.targetId, auditScope: 'full_service' });
-        return resolveRouteFiles(graph, cluster.method, cluster.path);
+        // The violated route first, then the writes that may have caused it.
+        const routes = [{ method: cluster.method, path: cluster.path }, ...(cluster.evidence.suspectWrites ?? [])];
+        return [...new Set(routes.flatMap((route) => resolveRouteFiles(graph, route.method, route.path)))].slice(0, 20);
       } catch {
         return [];
       }
@@ -340,8 +378,9 @@ export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
           const window = await loadWindow(deps, target, fromIso, toIso);
           const clusters = detectAnomalies(window);
           if (clusters.length > 0) await service.processClusters(target, clusters, window.events);
-        } catch {
+        } catch (error) {
           // One target's failure never stops monitoring of the others; retried next window.
+          deps.onError?.('anomaly.tick', summarizeError(error));
         }
       }
     })();

@@ -470,6 +470,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         dbClient, clock, gateway, targets: securityTargetsRepo, repo: createAnomalyClustersRepository(dbClient),
         incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
         capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel, fixturesRoot, worktreesRoot,
+        onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
       })
     : null;
   anomalyJob?.start();
