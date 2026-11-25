@@ -121,10 +121,13 @@ export interface ContainerOptions {
   anomalyEnabled?: boolean;
   /** ANTFLOW_WATCHDOG: polls OSV for every target's locked versions (Flow A automatic). */
   watchdog?: { enabled: boolean; intervalMs: number };
+  /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
+  slackWebhookUrl?: string;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
 import { createNotificationDispatcher } from './notifications/notifications.dispatcher';
+import { createSlackChannel } from './notifications/channels/slackChannel';
 import { createInAppChannel } from './notifications/channels/inAppChannel';
 import { createOutboxDispatcherJob } from './notifications/outboxDispatcher.job';
 
@@ -318,7 +321,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     llmProviderService,
   });
 
-  const notifications = createNotificationOutboxWriter({ dbClient, securityTargetsRepo, clock });
+  // Validated here, so a bad webhook URL fails startup instead of every delivery.
+  const slackChannel = options.slackWebhookUrl
+    ? createSlackChannel({ webhookUrl: options.slackWebhookUrl, webAppUrl: options.oauth?.webAppUrl })
+    : null;
+  const notifications = createNotificationOutboxWriter({ dbClient, securityTargetsRepo, clock, orgSlack: slackChannel !== null });
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
@@ -538,7 +545,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   osvWatchdogJob?.start();
 
   const notificationDispatcher = createNotificationDispatcher({
-    dbClient, channels: [createInAppChannel()], incidents: incidentService, audits, clock,
+    dbClient, channels: slackChannel ? [createInAppChannel(), slackChannel] : [createInAppChannel()], incidents: incidentService, audits, clock,
   });
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();

@@ -45,6 +45,8 @@ const backendEnvSchema = z.object({
   ANTFLOW_DEMO: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
   /** Flow C: heuristic anomaly clusters over gateway traffic + LLM triage. */
   ANTFLOW_ANOMALY: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
+  /** Slack incoming webhook (https://hooks.slack.com/services/...). A secret: never logged. */
+  ANTFLOW_SLACK_WEBHOOK_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   /** Flow A automatic: poll OSV (api.osv.dev) for every target's locked versions. */
   ANTFLOW_WATCHDOG: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
   ANTFLOW_WATCHDOG_INTERVAL_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(60_000).max(24 * 60 * 60_000).default(15 * 60_000)),
@@ -197,6 +199,7 @@ export interface BackendEnv {
   demoEnabled: boolean;
   anomalyEnabled: boolean;
   watchdog: { enabled: boolean; intervalMs: number };
+  slackWebhookUrl?: string;
   oauth: OAuthBackendConfig;
   security: SecurityEngineConfig;
 }
@@ -289,6 +292,7 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
     demoEnabled: parsed.ANTFLOW_DEMO,
     anomalyEnabled: parsed.ANTFLOW_ANOMALY,
     watchdog: { enabled: parsed.ANTFLOW_WATCHDOG, intervalMs: parsed.ANTFLOW_WATCHDOG_INTERVAL_MS },
+    slackWebhookUrl: parsed.ANTFLOW_SLACK_WEBHOOK_URL,
     oauth: {
       publicUrl,
       webAppUrl: parsed.ANTFLOW_WEB_APP_URL?.replace(/\/+$/, ''),

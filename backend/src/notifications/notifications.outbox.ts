@@ -7,7 +7,7 @@ import type { Clock } from '../core/security';
 import type { NotificationOutboxWriter } from '../incidents/incidents.service';
 import type { SecurityTargetsRepository } from '../targets/targets.repository';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
-import { notificationChannelKindSchema, notificationSchema, type Notification, type NotificationChannelKind } from '../engine/contracts/incident';
+import { notificationChannelKindSchema, notificationSchema, type Notification, type NotificationChannelKind, type NotificationEventKind } from '../engine/contracts/incident';
 
 export type NotificationMessage = Pick<Notification, 'id' | 'orgId' | 'incidentId' | 'eventKind' | 'channelId' | 'channelKind' | 'severity' | 'title' | 'summary' | 'deepLink'>;
 export interface NotificationChannel {
@@ -16,8 +16,15 @@ export interface NotificationChannel {
   send(msg: NotificationMessage): Promise<void>;
 }
 const ranks = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 };
+/** Shield events that always reach the org-wide Slack channel, whatever the severity. */
+const ALWAYS_SLACK_EVENTS: ReadonlySet<NotificationEventKind> = new Set([
+  'containment_activated', 'containment_expiring', 'containment_expired', 'hunt_hit_before_disclosure',
+  'rollout_rolled_back',
+]);
 export function createNotificationOutboxWriter(deps: {
   dbClient: DatabaseClient; securityTargetsRepo: SecurityTargetsRepository; clock: Clock;
+  /** ANTFLOW_SLACK_WEBHOOK_URL is set: HIGH/CRITICAL and containment/rollback events also go to `slack`. */
+  orgSlack?: boolean;
 }) {
   const { dbClient, securityTargetsRepo, clock } = deps;
   const table = notificationOutbox;
@@ -27,6 +34,9 @@ export function createNotificationOutboxWriter(deps: {
       await dbClient.withTransaction(async () => {
         const target = await securityTargetsRepo.getByTargetId(ctx.orgId, input.targetId);
         const channels = new Set(['in_app']);
+        if (deps.orgSlack && (ranks[input.severity] >= ranks.HIGH || ALWAYS_SLACK_EVENTS.has(input.eventKind))) {
+          channels.add('slack');
+        }
         for (const route of target?.manifest.notificationRoutes ?? []) {
           if (ranks[input.severity] >= ranks[route.minSeverity]) {
             for (const id of route.channelIds) channels.add(id);

@@ -21,6 +21,7 @@ const { app, container } = buildApp({
   demoEnabled: env.demoEnabled,
   anomalyEnabled: env.anomalyEnabled,
   watchdog: env.watchdog,
+  slackWebhookUrl: env.slackWebhookUrl,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });
