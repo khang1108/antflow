@@ -143,7 +143,7 @@ v6.1 không đổi định vị 3 trụ cột. Nó sửa spec cho khớp với n
 | 2 | Có dính nhưng không với tới hàm lỗi                                                                                                    | `not_reachable`                                                                       | Exposure Report + khuyến nghị nâng cấp định kỳ                                                                                     |
 | 3 | Với tới được nhưng không khai thác được trong ngân sách                                                                           | `not_exploitable`                                                                     | Report + PoC đã thử; không chặn tạm                                                                                                 |
 | 4 | Khai thác được → qua Cổng tin cậy → **mức 2**: canary staging pass → Draft PR → người merge                                 | `rolling_out` → `contained_remediating` → `pr_opened` → `resolved`           | PR kèm Trust Report + Rollout Record; chặn tạm vẫn bật sau merge cho tới khi người xác nhận deploy và gỡ                      |
-| 5 | Như #4 nhưng canary vi phạm ngưỡng                                                                                                        | `rolling_out` → **rollback** → `contained_remediating`                      | Rollback ghi `rollbackLatencyMs` và chỉ số vi phạm; chặn tạm vẫn bật; finding `reverted`, Blue thêm 1 vòng hoặc escalate   |
+| 5 | Như #4 nhưng canary vi phạm ngưỡng | `rolling_out` → **rollback** → `contained_remediating` → `escalated` | Rollback ghi `rollbackLatencyMs` và chỉ số vi phạm; chặn tạm vẫn bật; **không mở Draft PR**; người xem bằng chứng rồi chạy lại hoặc đóng |
 | 6 | *(bỏ ở v6.1: không còn `confirmWindow`)*                                                                                               | —                                                                                      | —                                                                                                                                        |
 | 7 | Khai thác được → qua Cổng tin cậy nhưng **không đủ điều kiện mức 2** (có trạng thái, vùng bảo vệ, chưa có policy) | `pr_opened` (có policy) hoặc `awaiting_approval` → `pr_opened` → `resolved` | Mức 3: Draft PR + bằng chứng; chặn tạm giữ sau merge tới khi người gỡ                                                           |
 | 8 | Quá 3 vòng Red ↔ Blue chưa hội tụ                                                                                                        | `escalated`                                                                           | Chặn tạm giữ nguyên; gói bằng chứng cho người chịu trách nhiệm                                                                |
@@ -167,7 +167,7 @@ Tín hiệu (A/B/C) → Incident
   → Sửa: thử nâng cấp tất định → nếu không đủ, Red ↔ Blue (≤ 3 vòng)
   → Cổng tin cậy G1–G7 (Arbiter, tất định)
   → Phân loại thay đổi + đối chiếu Autonomy Policy
-      ├─ [Mức 2] Canary trong staging → pass | rollback (Blue sửa lại)
+      ├─ [Mức 2] Canary trong staging → pass | rollback → escalated (không Draft PR)
       │           → pass thì đi tiếp như mức 3, PR kèm Rollout Record
       └─ [Mức 3] Có policy: tự mở Draft PR · không có: ApprovalRequest → người duyệt
   → Người review + merge trên GitHub → Incident resolved (chặn tạm VẪN bật)
@@ -342,7 +342,7 @@ Cổng `DeploymentPort` chỉ có adapter `local_docker`. Không có adapter pro
    - tỷ lệ giao dịch thành công của các route nghiệp vụ khai báo;
    - `invariantProbes`;
    - **phát lại exploit và biến thể vào `candidate` qua Gateway, phải bị chặn bởi code**: chạy với chặn tạm bỏ qua cho riêng request kiểm tra nội bộ, có ký token nội bộ.
-4. Vượt ngưỡng ở bất kỳ nấc nào thì **rollback ngay**: Gateway trả 100% về `stable` trong một thao tác cập nhật rule, ghi `ROLLOUT_ROLLED_BACK` với chỉ số vi phạm trên đúng nấc đó. Finding `reverted`, Incident quay về `contained_remediating` để Blue sửa thêm hoặc escalate. Chặn tạm vẫn bật.
+4. Vượt ngưỡng ở bất kỳ nấc nào thì **rollback ngay**: Gateway trả 100% về `stable` trong một thao tác cập nhật rule, ghi `ROLLOUT_ROLLED_BACK` với chỉ số vi phạm trên đúng nấc đó. Rollout hook chuyển finding và incident sang `escalated` (`INCIDENT_ESCALATED`), **không mở Draft PR**; người xem bằng chứng rồi chạy lại hoặc đóng. Chặn tạm vẫn bật.
 5. Qua hết các nấc thì Rollout `passed` (`ROLLOUT_PASSED`), Incident quay về `contained_remediating` và pipeline đi tiếp bước publish: mở Draft PR kèm Rollout Record. Không có trạng thái "đang bảo vệ production" và không có đồng hồ chờ xác nhận.
 6. Sau đó mọi thứ như mức 3: người review, merge, deploy bằng quy trình của chính tổ chức, rồi xác nhận deploy để gỡ chặn tạm (Mục 3.4).
 
@@ -447,7 +447,7 @@ received → triaging
 triaging → (not_affected | not_reachable | unsupported_runtime | exploiting)
 exploiting → (not_exploitable | contained_remediating)
 contained_remediating → (rolling_out | awaiting_approval | pr_opened | escalated)
-rolling_out → contained_remediating          [canary passed hoặc rolled_back]
+rolling_out → contained_remediating          [canary passed → publish; rolled_back/aborted → hook escalate ngay]
 awaiting_approval → (pr_opened | escalated)
 pr_opened → (resolved [mọi PR merged] | escalated [PR đóng không merge])
 escalated → (contained_remediating [người chạy lại] | resolved [người đóng, bắt buộc lý do])
@@ -462,7 +462,7 @@ mọi trạng thái chưa kết thúc → failed | cancelled
 confirmed → engaging
 engaging → (verified | escalated)
 verified → (rolling_out | published | escalated)
-rolling_out → (verified [canary passed] | reverted [canary rolled back])
+rolling_out → (verified [canary passed] | reverted [canary rolled back / aborted, rồi hook chuyển escalated])
 reverted → (engaging | escalated)
 published → (merged | escalated)
 escalated → engaging
