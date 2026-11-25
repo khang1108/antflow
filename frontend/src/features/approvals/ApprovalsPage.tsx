@@ -6,6 +6,8 @@ import {
   type SecurityApproval,
 } from '@/shared/api/policiesApi';
 import { securityApi, type FindingApprovalDto } from '@/shared/api/securityApi';
+import { shieldApi } from '@/shared/api/shieldApi';
+import type { ContainmentAction } from '@contracts/index';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
@@ -33,6 +35,7 @@ export function ApprovalsPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [securityApprovals, setSecurityApprovals] = useState<SecurityApproval[]>([]);
   const [securityBusyIds, setSecurityBusyIds] = useState<Record<string, boolean>>({});
+  const [containmentRequests, setContainmentRequests] = useState<ContainmentAction[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +43,12 @@ export function ApprovalsPage() {
       try {
         const list = await approvalsApi.list();
         if (!cancelled) setSecurityApprovals(list);
+      } catch {
+        // Ignore when backend session is not active
+      }
+      try {
+        const pending = await shieldApi.listPendingContainment();
+        if (!cancelled) setContainmentRequests(pending);
       } catch {
         // Ignore when backend session is not active
       }
@@ -72,6 +81,20 @@ export function ApprovalsPage() {
       showToast(err instanceof Error ? err.message : 'Failed to decide PR approval.');
     } finally {
       setSecurityBusyIds((prev) => ({ ...prev, [approval.id]: false }));
+    }
+  }
+
+  async function handleContainmentDecision(action: ContainmentAction, decision: 'approved' | 'rejected') {
+    if (securityBusyIds[action.id]) return;
+    setSecurityBusyIds((prev) => ({ ...prev, [action.id]: true }));
+    try {
+      await shieldApi.decideContainment(action.id, decision, decision === 'rejected' ? 'Rejected via Approval Inbox' : undefined);
+      setContainmentRequests((prev) => prev.filter((a) => a.id !== action.id));
+      showToast(decision === 'approved' ? `Gateway block ${action.rule.id} is now active.` : `Rejected gateway block ${action.rule.id}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to decide containment.');
+    } finally {
+      setSecurityBusyIds((prev) => ({ ...prev, [action.id]: false }));
     }
   }
 
@@ -121,7 +144,7 @@ export function ApprovalsPage() {
     }
   }
 
-  const totalCount = securityApprovals.length + findingApprovals.length + approvals.length;
+  const totalCount = containmentRequests.length + securityApprovals.length + findingApprovals.length + approvals.length;
 
   return (
     <div className="space-y-6">
@@ -136,6 +159,36 @@ export function ApprovalsPage() {
           title="No pending approvals"
           description="Requests requiring human authorization before remote Git mutations or privileged actions will appear here."
         />
+      )}
+
+      {/* Containment (level 1): gateway block rules wait for a human before they block anything */}
+      {containmentRequests.length > 0 && (
+        <section className="space-y-2.5" data-testid="containment-requests">
+          <h2 className="text-xs font-semibold text-zinc-300">Containment Requests ({containmentRequests.length})</h2>
+          <div className="divide-y divide-zinc-800/80 overflow-hidden rounded-lg border border-zinc-800 bg-[#111114]">
+            {containmentRequests.map((action) => (
+              <article key={action.id} className="flex flex-wrap items-start justify-between gap-4 px-4 py-3.5">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-zinc-100">{action.rule.description}</span>
+                    <StatusPill status={action.status} />
+                  </div>
+                  <div className="font-mono text-[0.75rem] text-zinc-500">
+                    {action.targetId} · {action.rule.method ?? 'ANY'} {action.rule.path} · incident {action.incidentId} · expires {new Date(action.expiresAt).toLocaleString()}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="primary" disabled={Boolean(securityBusyIds[action.id])} onClick={() => void handleContainmentDecision(action, 'approved')}>
+                    <Check className="h-3.5 w-3.5" /> Approve block
+                  </Button>
+                  <Button variant="ghost" disabled={Boolean(securityBusyIds[action.id])} onClick={() => void handleContainmentDecision(action, 'rejected')}>
+                    <X className="h-3.5 w-3.5" /> Reject
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Security PR Approval Requests */}

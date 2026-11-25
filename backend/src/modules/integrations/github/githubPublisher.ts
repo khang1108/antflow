@@ -13,7 +13,7 @@ import type { IncidentsRepository, SecurityFindingRecord } from '../../incidents
 import type { SecurityTargetsRepository } from '../../incidents/securityTargets.repository';
 import type { PoliciesService } from '../../policies/policies.service';
 import { approvalDecisionSchema, approvalSchema } from '../../policies/policies.schemas';
-import type { RemediationPolicy, TrustReport } from '../../security-engine/contracts/incident';
+import type { RemediationPolicy, Rollout, TrustReport, VariantMetrics } from '../../security-engine/contracts/incident';
 import { createSecretRedactor } from '../../security-engine/guardrails/secretRedactor';
 import type { GitHubPublisherPort, WorktreeResolver } from './githubPublisherPort';
 
@@ -57,7 +57,23 @@ export function evaluatePublishEligibility(input: {
   return { kind: 'auto_draft_pr', policyId: policy.id };
 }
 
-export function renderDraftPrBody(detail: IncidentDetailResult, finding: SecurityFindingRecord, fingerprint: string) {
+function fmtMetrics(m: VariantMetrics | null): string {
+  if (!m) return 'n/a';
+  return `${m.requests} req, 5xx ${m.err5xxPct.toFixed(1)}%, p95 ${Math.round(m.p95Ms)}ms, business ok ${m.businessSuccessPct.toFixed(1)}%`;
+}
+
+/** Staging canary results for the PR body; only a `passed` rollout of this exact diff counts. */
+export function renderCanaryEvidence(canary: Rollout | null, finding: SecurityFindingRecord): string[] {
+  if (!canary || canary.status !== 'passed' || canary.diffSha256 !== finding.diffSha256) return [];
+  return [
+    '## Staging canary (pre-merge verification)',
+    `This commit (${canary.commitSha.slice(0, 12)}) ran on a staging replica behind the AntFlow Shield Gateway with synthetic traffic only; no real user was routed to it. Steps ${canary.canary.steps.join(' → ')}%:`,
+    ...canary.steps.map(st => `Step ${st.index + 1} (${st.weightPct}%): ${st.verdict.toUpperCase()}; candidate ${fmtMetrics(st.candidate)}; stable ${fmtMetrics(st.stable)}; exploit replay blocked: ${st.exploitReplayBlocked === true ? 'yes' : 'no'}; invariants: ${st.invariantsPassed === true ? 'hold' : 'not verified'}`),
+    'Merging this PR is the only way the fix reaches production, through your normal CI/CD.',
+  ];
+}
+
+export function renderDraftPrBody(detail: IncidentDetailResult, finding: SecurityFindingRecord, fingerprint: string, canary: Rollout | null = null) {
   const rounds = detail.findings.find(f => f.id === finding.id)?.rounds ?? [];
   const lines = [
     '## Security remediation (Draft)',
@@ -71,6 +87,7 @@ export function renderDraftPrBody(detail: IncidentDetailResult, finding: Securit
     '## Held-out verification',
     `Tried: ${finding.finalVerification?.hiddenVariantsTried ?? 0}; passed: ${(finding.finalVerification?.hiddenVariantsTried ?? 0) - (finding.finalVerification?.hiddenVariantsWon ?? 0)}; failed: ${finding.finalVerification?.hiddenVariantsWon ?? 0}`,
     `Regression tests: ${finding.finalVerification?.testCommandPassed ? 'PASS' : 'not verified'}`,
+    ...renderCanaryEvidence(canary, finding),
     `TT-77: ${detail.incident.detail.tt77SeverityRef ?? 'Not mapped'}`,
     `Action fingerprint: ${fingerprint}`,
     'Human review and merge on GitHub are required. AntFlow never merges pull requests.',
@@ -101,6 +118,8 @@ export function createGitHubPublisher(deps: {
   dbClient: DatabaseClient; incidents: IncidentService; repo: IncidentsRepository; targets: SecurityTargetsRepository;
   policies: PoliciesService; audits: AuditRepository; organizations: OrganizationRepository; clock: Clock;
   portForOrg: (orgId: string) => GitHubPublisherPort; worktreeResolver: WorktreeResolver;
+  /** Latest staging canary for the finding (evidence only; it never gates publication). */
+  canaryFor?: (orgId: string, incidentId: string, findingId: string) => Promise<Rollout | null>;
 }) {
   const { dbClient, incidents, repo, targets, policies, audits, organizations, clock, portForOrg, worktreeResolver } = deps;
   const redactor = createSecretRedactor();
@@ -156,9 +175,10 @@ export function createGitHubPublisher(deps: {
     await port.pushBranch(worktree.worktreePath, data.githubRepo, data.branchName);
     await resolveWorktree(ctx, data);
     if (beforeCreate) await beforeCreate();
+    const canary = await deps.canaryFor?.(ctx.orgId, data.detail.incident.id, data.finding.id).catch(() => null) ?? null;
     return draftPrResultSchema.parse(await port.createDraftPullRequest({
       repo: data.githubRepo, title: redactor.redact(data.finding.title).slice(0, 200), head: data.branchName,
-      base: data.target.baseBranch, body: renderDraftPrBody(data.detail, data.finding, fingerprint),
+      base: data.target.baseBranch, body: renderDraftPrBody(data.detail, data.finding, fingerprint, canary),
     }));
   }
 

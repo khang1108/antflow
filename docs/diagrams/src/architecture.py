@@ -1,4 +1,4 @@
-"""Spec v5.0 §6.1 — Overall architecture (hand-placed layout).
+"""Spec v6.1 §6.1 — Overall architecture (hand-placed layout).
 
 Regenerate:  python3 src/architecture.py > architecture.svg
 """
@@ -56,12 +56,12 @@ def wire(points, color="#495057", label=None, lx=None, ly=None, dash=False, both
 COLORS = ["#495057", "#d9480f", "#6741d9", "#e67700", "#2b8a3e", "#868e96"]
 
 # ── groups ──────────────────────────────────────────────────────────────
-group(280, 118, 400, 100, "Biên runtime", stroke="#ffc9a8", title_color="#d9480f")
+group(280, 118, 400, 100, "Biên runtime · staging", stroke="#ffc9a8", title_color="#d9480f")
 group(20, 250, 1060, 465, "AntFlow Control Plane · Fastify", stroke="#495057", fill="#fbfbfc", title_color="#212529", size=13, sw=1.6)
 group(40, 280, 520, 110, "Tiếp nhận")
 group(600, 280, 460, 305, "Phản ứng")
 group(40, 605, 1020, 95, "Kernel tất định")
-group(20, 745, 1060, 105, "Digital Workers · Vercel AI SDK · Bedrock", stroke="#b197fc", fill="#f8f5ff", title_color="#2b1a66")
+group(20, 745, 1060, 105, "8 Digital Workers cố định · Vercel AI SDK · Bedrock", stroke="#b197fc", fill="#f8f5ff", title_color="#2b1a66")
 
 # ── external ────────────────────────────────────────────────────────────
 node(60, 20, 180, 56, "OSV · GHSA · NVD", "nguồn CVE uy tín", "ext")
@@ -70,11 +70,11 @@ node(845, 20, 195, 56, "Slack · Teams · Jira", "GitHub Issues · in-app", "ext
 node(1110, 20, 170, 56, "GitHub", "Draft PR · branch protection", "ext")
 
 # ── runtime edge ────────────────────────────────────────────────────────
-node(305, 145, 170, 58, "Shield Gateway", "cảm biến + điểm chặn", "env", bold=True)
-node(505, 145, 155, 58, "Target app", "production-like", "env")
+node(305, 145, 170, 58, "Shield Gateway", ":4330 · cùng process", "env", bold=True)
+node(505, 145, 155, 58, "Target app", "stable + candidate", "env")
 
 # ── humans ──────────────────────────────────────────────────────────────
-node(1110, 380, 170, 58, "Con người", "ký policy · review · merge", "human", bold=True)
+node(1110, 380, 170, 58, "Con người", "duyệt chặn · review · merge", "human", bold=True)
 node(1110, 630, 170, 58, "Frontend", "Incident Command · SOC", "human")
 
 # ── control plane ───────────────────────────────────────────────────────
@@ -82,11 +82,12 @@ node(60, 315, 180, 52, "CVE Watchdog", "scheduler · egress allowlist")
 node(300, 315, 180, 52, "Monitoring", "rules · heuristics · hunt")
 node(150, 425, 280, 62, "Incident Orchestrator", "state machines", "inc", bold=True)
 
-node(615, 315, 205, 52, "Containment Service", "kiểm tra playbook")
+node(615, 315, 205, 52, "Containment Service", "chờ người duyệt · ≤ 7 ngày")
 node(840, 315, 205, 52, "Notification Outbox", "+ adapters")
 node(615, 410, 205, 52, "Engagement Loop", "Red ↔ Blue · ≤ 3 vòng")
-node(840, 410, 205, 52, "Arbiter", "Pha 1 · Frozen Oracle · bộ ẩn")
-node(840, 505, 170, 52, "GitHub Publisher", "kiểm tra policy")
+node(840, 410, 205, 52, "Trust Gate", "G1–G7 · Frozen Oracle")
+node(840, 505, 170, 52, "GitHub Publisher", "Draft PR · không merge")
+node(615, 505, 205, 52, "Rollout Controller", "canary staging · rollback")
 
 node(60, 632, 200, 52, "Security Graphify", "+ dependency_reachability")
 node(300, 632, 230, 52, "IAM Kernel", "SecretRedactor · PathContainment", bold=True)
@@ -94,9 +95,10 @@ node(570, 632, 150, 52, "SQLite · Drizzle")
 node(860, 632, 150, 52, "SSE", "runtime_events")
 
 # ── workers & sandbox ───────────────────────────────────────────────────
-for i, (name, kind) in enumerate([("Threat Intel", "ai"), ("Red Team", "red"), ("Blue Team", "blue"),
-                                  ("Containment Officer", "ai"), ("Triage & Hunt", "ai")]):
-    node(45 + i * 205, 782, 190, 48, name, None, kind)
+for i, (name, kind) in enumerate([("Recon", "ai"), ("Threat Intel", "ai"), ("Triage & Hunt", "ai"),
+                                  ("Red Team", "red"), ("Blue Team", "blue"), ("Gatekeeper", "ai"),
+                                  ("Containment", "ai"), ("Arbiter", "ai")]):
+    node(40 + i * 128, 782, 120, 48, name, None, kind)
 node(1110, 775, 170, 62, "Docker Sandbox", "--network=none · 1 worktree", "env", bold=True)
 
 # ── wires ───────────────────────────────────────────────────────────────
@@ -109,10 +111,11 @@ wire([(200, 367), (200, 425)])
 wire([(380, 367), (380, 425)])
 wire([(430, 456), (600, 456)], G, "điều phối", 470, 450)
 wire([(820, 436), (840, 436)])
-wire([(942, 462), (942, 505)], GR, "verified", 948, 488)
+wire([(942, 462), (942, 505)], GR, "pass", 948, 488)
+wire([(717, 462), (717, 505)], G)
 wire([(1010, 531), (1095, 531), (1095, 48), (1110, 48)], G, "Draft PR ↑ · merged ↓", 1088, 300, both=True, anchor="end")
 wire([(942, 315), (942, 76)], G, "thông báo", 948, 240)
-wire([(660, 315), (660, 232), (440, 232), (440, 203)], O, "rules", 600, 228)
+wire([(660, 315), (660, 232), (440, 232), (440, 203)], O, "rules · weight", 590, 228, anchor="end")
 wire([(290, 487), (290, 595), (950, 595), (950, 632)])
 wire([(645, 595), (645, 632)])
 wire([(1010, 658), (1110, 658)], G, "SSE", 1040, 652)

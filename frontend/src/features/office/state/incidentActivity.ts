@@ -55,6 +55,8 @@ const THINKING_LABELS: Readonly<Record<string, string>> = {
 
 /** Holds `require_approval` on governance:patch:apply, so it owns the publish step. */
 const PUBLISHER = 'Security Gatekeeper';
+/** The staging canary is part of verification before the Draft PR, so the gatekeeper owns it too. */
+const CANARY_OWNER = 'Security Gatekeeper';
 
 const STATUS_PRIORITY: Readonly<Record<WorkerStatus, number>> = {
   error: 100,
@@ -262,6 +264,27 @@ export function deriveIncidentActivity(
       case 'DRAFT_PR_CREATED':
         setOutcome(PUBLISHER, 'completed', 'Draft PR opened', atMs);
         break;
+      case 'CONTAINMENT_ACTIVATED':
+        setOutcome('Containment Officer', 'completed', 'Gateway block active (human-approved)', atMs);
+        break;
+      case 'CONTAINMENT_LIFTED':
+      case 'CONTAINMENT_EXPIRED':
+        setOutcome('Containment Officer', 'completed', event.eventType === 'CONTAINMENT_LIFTED' ? 'Gateway block lifted' : 'Gateway block expired', atMs);
+        break;
+      case 'ROLLOUT_STARTED':
+        setActive(CANARY_OWNER, 'working', 'Running staging canary', atMs);
+        break;
+      case 'ROLLOUT_STEP_PASSED': {
+        const weight = payloadNumber(payload, 'weightPct');
+        setActive(CANARY_OWNER, 'working', weight > 0 ? `Canary step ${weight}% passed` : 'Canary step passed', atMs);
+        break;
+      }
+      case 'ROLLOUT_PASSED':
+        setOutcome(CANARY_OWNER, 'completed', 'Staging canary passed', atMs);
+        break;
+      case 'ROLLOUT_ROLLED_BACK':
+        setOutcome(CANARY_OWNER, 'error', 'Canary rolled back', atMs, payloadString(payload, 'reason') ?? 'A canary signal was violated');
+        break;
       case 'AUDIT_FAILED': {
         const reason = payloadString(payload, 'reason') ?? 'Step failed';
         const stage = payloadString(payload, 'stage');
@@ -271,6 +294,11 @@ export function deriveIncidentActivity(
         break;
       }
     }
+  }
+
+  if (meta?.incidentStatus === 'rolling_out' && !active.has(CANARY_OWNER)) {
+    const updatedMs = meta.updatedAt ? Date.parse(meta.updatedAt) : nowMs;
+    active.set(CANARY_OWNER, { status: 'working', label: 'Running staging canary', atMs: Number.isFinite(updatedMs) ? updatedMs : nowMs });
   }
 
   if (meta?.incidentStatus === 'awaiting_approval') {
@@ -427,6 +455,27 @@ export function deriveRoleTimeline(
       case 'DRAFT_PR_AUTO_OPENED':
       case 'DRAFT_PR_CREATED':
         push(PUBLISHER, 'completed', 'Opened Draft PR on GitHub', event);
+        break;
+      case 'CONTAINMENT_ACTIVATED':
+        push('Containment Officer', 'completed', 'Gateway block activated after human approval', event);
+        break;
+      case 'CONTAINMENT_LIFTED':
+        push('Containment Officer', 'completed', 'Gateway block lifted', event);
+        break;
+      case 'CONTAINMENT_EXPIRED':
+        push('Containment Officer', 'completed', 'Gateway block expired', event);
+        break;
+      case 'ROLLOUT_STARTED':
+        push(CANARY_OWNER, 'working', 'Started staging canary', event);
+        break;
+      case 'ROLLOUT_STEP_PASSED':
+        push(CANARY_OWNER, 'working', `Canary step ${payloadNumber(payload, 'weightPct')}% passed`, event);
+        break;
+      case 'ROLLOUT_PASSED':
+        push(CANARY_OWNER, 'completed', 'Staging canary passed; evidence goes on the Draft PR', event);
+        break;
+      case 'ROLLOUT_ROLLED_BACK':
+        push(CANARY_OWNER, 'error', `Canary rolled back: ${payloadString(payload, 'reason') ?? 'signal violated'}`, event);
         break;
       case 'AUDIT_FAILED': {
         const stage = payloadString(payload, 'stage');

@@ -57,6 +57,7 @@ export interface OutboxEnqueueInput {
   incidentId: string;
   targetId: string;
   eventKind: NotificationEventKind;
+  dedupeKey?: string;
   severity: AdvisorySeverity;
   title: string;
   summary: string;
@@ -161,6 +162,8 @@ function mapIncidentStatusToEventType(
   switch (to) {
     case "contained_remediating":
       return "EXPLOIT_CONFIRMED";
+    case "rolling_out":
+      return "ROLLOUT_STARTED";
     case "awaiting_approval":
       return "APPROVAL_REQUIRED";
     case "pr_opened":
@@ -190,6 +193,9 @@ function mapIncidentStatusToNotificationEvent(
   switch (to) {
     case "contained_remediating":
       return "exploit_confirmed";
+    // The rollout controller sends its own, more specific rollout_* notifications.
+    case "rolling_out":
+      return null;
     case "escalated":
       return "escalated";
     case "pr_opened":
@@ -426,9 +432,10 @@ export function createIncidentService(
           },
         });
 
-        const notifyEventKind = mapIncidentStatusToNotificationEvent(
-          options.to,
-        );
+        // A staging canary ending hands the incident back to remediation; it is not a new exploit.
+        const notifyEventKind = existing.status === "rolling_out"
+          ? null
+          : mapIncidentStatusToNotificationEvent(options.to);
         if (notifyEventKind) {
           await outboxWriter.enqueue(ctx, {
             incidentId,

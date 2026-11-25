@@ -331,7 +331,7 @@ function prepareWorktree(
 }
 
 /** `git apply` a bench patch (paths relative to the target root) and commit it; returns the new HEAD. */
-async function applyAndCommit(worktreePath: string, appRoot: string, subPath: string, patchFile: string, message: string): Promise<string> {
+export async function applyAndCommit(worktreePath: string, appRoot: string, subPath: string, patchFile: string, message: string): Promise<string> {
   const directory = subPath ? [`--directory=${subPath.split(path.sep).join('/')}`] : [];
   try {
     await git(worktreePath, ['apply', '--whitespace=nowarn', ...directory, patchFile]);

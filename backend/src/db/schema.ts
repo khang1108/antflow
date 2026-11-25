@@ -505,6 +505,11 @@ export const remediationPolicies = sqliteTable('remediation_policies', {
   revokedBy: text('revoked_by'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  level2Enabled: integer('level2_enabled', { mode: 'boolean' }).notNull().default(false),
+  protectedPathsJson: text('protected_paths_json').notNull().default('[]'),
+  canaryJson: text('canary_json'),
+  // confirm_window_minutes / containment_actions_json (0011) are unused since the staging-canary
+  // pivot: there is no provisional production fix, and containment always needs a human approval.
 });
 
 export const notificationOutbox = sqliteTable('notification_outbox', {
@@ -516,6 +521,7 @@ export const notificationOutbox = sqliteTable('notification_outbox', {
     .notNull()
     .references(() => securityIncidents.id, { onDelete: 'cascade' }),
   eventKind: text('event_kind').notNull(),
+  dedupeKey: text('dedupe_key').notNull().default(''),
   channelId: text('channel_id').notNull(),
   channelKind: text('channel_kind').notNull().default('in_app'),
   severity: text('severity').notNull(),
@@ -585,4 +591,113 @@ export const benchRuns = sqliteTable('bench_runs', {
   resultJson: text('result_json').notNull().default('{}'),
   startedAt: text('started_at').notNull(),
   completedAt: text('completed_at').notNull(),
+});
+
+export const rollouts = sqliteTable('rollouts', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  findingId: text('finding_id')
+    .notNull()
+    .references(() => securityFindings.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  policyId: text('policy_id')
+    .notNull()
+    .references(() => remediationPolicies.id),
+  commitSha: text('commit_sha').notNull(),
+  diffSha256: text('diff_sha256').notNull(),
+  status: text('status').notNull().default('pending'),
+  currentStep: integer('current_step'),
+  canaryJson: text('canary_json').notNull(),
+  rollbackReason: text('rollback_reason'),
+  rollbackLatencyMs: integer('rollback_latency_ms'),
+  candidateRequestsBeforeRollback: integer('candidate_requests_before_rollback'),
+  // Column names predate the staging-canary pivot (0011); confirm_deadline is no longer used.
+  passedAt: text('promoted_at'),
+  startedAt: text('started_at').notNull(),
+  endedAt: text('ended_at'),
+  startedBy: text('started_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const rolloutSteps = sqliteTable('rollout_steps', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  rolloutId: text('rollout_id')
+    .notNull()
+    .references(() => rollouts.id, { onDelete: 'cascade' }),
+  stepIndex: integer('step_index').notNull(),
+  weightPct: integer('weight_pct').notNull(),
+  startedAt: text('started_at').notNull(),
+  endedAt: text('ended_at'),
+  stableMetricsJson: text('stable_metrics_json'),
+  candidateMetricsJson: text('candidate_metrics_json'),
+  invariantsPassed: integer('invariants_passed', { mode: 'boolean' }),
+  exploitReplayBlocked: integer('exploit_replay_blocked', { mode: 'boolean' }),
+  verdict: text('verdict').notNull().default('pending'),
+  violation: text('violation'),
+});
+
+export const containmentActions = sqliteTable('containment_actions', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  kind: text('kind').notNull(),
+  status: text('status').notNull(),
+  ruleJson: text('rule_json').notNull(),
+  policyId: text('policy_id'),
+  approvalRequestId: text('approval_request_id'),
+  activatedAt: text('activated_at'),
+  expiresAt: text('expires_at').notNull(),
+  liftedAt: text('lifted_at'),
+  liftedBy: text('lifted_by'),
+  liftReason: text('lift_reason'),
+  lifecycleJson: text('lifecycle_json').notNull().default('{}'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const detectionRules = sqliteTable('detection_rules', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id')
+    .notNull()
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  ruleJson: text('rule_json').notNull(),
+  hits: integer('hits').notNull().default(0),
+  lastHitAt: text('last_hit_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const trafficEvents = sqliteTable('traffic_events', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  variant: text('variant'),
+  method: text('method').notNull(),
+  path: text('path').notNull(),
+  status: integer('status').notNull(),
+  latencyMs: integer('latency_ms').notNull(),
+  blockedByRuleId: text('blocked_by_rule_id'),
+  demoActor: text('demo_actor'),
+  attackSucceeded: integer('attack_succeeded', { mode: 'boolean' }),
+  occurredAt: text('occurred_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
 });

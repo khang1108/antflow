@@ -1,7 +1,8 @@
 {
   "targetId": "minibank-mobile",
   "displayName": "MiniBank Mobile — Digital Banking API",
-  "repoRef": "https://github.com/antflow-demo/minibank-mobile.git",
+  "repoRef": "https://github.com/khang1108/minibank-mobile.git",
+  "githubRepo": "khang1108/minibank-mobile",
   "baseBranch": "main",
   "runtime": {
     "language": "node_ts",
@@ -19,6 +20,13 @@
   ],
   "offlinePackageCache": "vendor",
   "statePaths": ["src/store.ts"],
+  "deployment": {
+    "adapter": "local_docker",
+    "startCommand": "npm run start",
+    "port": 4102,
+    "healthPath": "/health",
+    "businessRoutes": ["GET /statements", "GET /me/limits", "PATCH /me/preferences"]
+  },
   "invariantProbes": [
     { "method": "GET", "path": "/me/limits", "jsonPath": "$.isPremium", "op": "eq", "value": false },
     { "method": "GET", "path": "/me/limits", "jsonPath": "$.dailyTransferLimit", "op": "lte", "value": 50000000 },
