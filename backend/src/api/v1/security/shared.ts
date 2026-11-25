@@ -18,6 +18,7 @@ import type { ContainmentService } from '../../../containment/containment.servic
 import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
+import type { TelemetryService } from '../../../monitoring/telemetry.service';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
@@ -30,6 +31,7 @@ export interface SecurityRoutesOptions {
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
   trafficMonitor: TrafficMonitor;
+  telemetry?: TelemetryService;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;

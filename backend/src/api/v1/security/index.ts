@@ -10,6 +10,7 @@ import { registerGovernanceRoutes } from './governance.routes';
 import { registerIncidentsRoutes } from './incidents.routes';
 import { type SecurityRoutesOptions } from './shared';
 import { registerTargetsIntelRoutes } from './targets-intel.routes';
+import { registerTelemetryRoutes } from './telemetry.routes';
 
 export type { SecurityRoutesOptions } from './shared';
 
@@ -41,4 +42,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   registerAuditsRoutes(app, resolvedOptions);
   registerFleetGraphRoutes(app, resolvedOptions);
   registerFleetCoordinationRoutes(app, resolvedOptions);
+  if (resolvedOptions.telemetry) {
+    registerTelemetryRoutes(app, resolvedOptions);
+  }
 };

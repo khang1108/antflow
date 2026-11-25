@@ -154,6 +154,7 @@ import { createRolloutTicker } from './rollouts/rolloutTicker.job';
 import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-rollout.step';
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
+import { createTelemetryService, type TelemetryService } from './monitoring/telemetry.service';
 import { createAnomalyJob } from './monitoring/anomaly.job';
 import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
@@ -203,6 +204,7 @@ export interface AppContainer {
     rollouts: RolloutController;
     metrics: IncidentMetricsService;
     trafficMonitor: TrafficMonitor;
+    telemetry: TelemetryService;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
   };
@@ -513,6 +515,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
   const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
+  const telemetry = createTelemetryService({
+    dbClient,
+    gateway,
+    clock,
+    watchdogEnabled: Boolean(options.watchdog?.enabled),
+    anomalyEnabled: Boolean(options.anomalyEnabled),
+    maxConcurrentSandboxes: 2,
+  });
   const anomalyJob = options.anomalyEnabled
     ? createAnomalyJob({
         dbClient, clock, gateway, targets: securityTargetsRepo, repo: createAnomalyClustersRepository(dbClient),
@@ -605,6 +615,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       rollouts,
       metrics,
       trafficMonitor,
+      telemetry,
       canaryScenarios,
     },
     guards,
