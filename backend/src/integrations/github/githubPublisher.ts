@@ -73,7 +73,19 @@ export function renderCanaryEvidence(canary: Rollout | null, finding: SecurityFi
   ];
 }
 
-export function renderDraftPrBody(detail: IncidentDetailResult, finding: SecurityFindingRecord, fingerprint: string, canary: Rollout | null = null) {
+/** The Security Gatekeeper's advisory review (it can only ever have lowered autonomy). */
+export function renderGatekeeperReview(report: TrustReport | null): string[] {
+  const review = report?.advisoryReview;
+  if (!review) return [];
+  return [
+    '## Security Gatekeeper review (advisory)',
+    `Verdict: ${review.verdict}${report.autonomyLevel !== null ? `; autonomy level ${report.autonomyLevel}` : ''}`,
+    ...review.findings.slice(0, 10).map((f) => `- ${f.severity} · ${f.ruleRef}: ${f.rationale} → ${f.recommendedAction}`),
+    ...(review.summaryMarkdown.trim() ? [review.summaryMarkdown.trim().slice(0, 3000)] : []),
+  ];
+}
+
+export function renderDraftPrBody(detail: IncidentDetailResult, finding: SecurityFindingRecord, fingerprint: string, canary: Rollout | null = null, trustReport: TrustReport | null = null) {
   const rounds = detail.findings.find(f => f.id === finding.id)?.rounds ?? [];
   const lines = [
     '## Security remediation (Draft)',
@@ -88,6 +100,7 @@ export function renderDraftPrBody(detail: IncidentDetailResult, finding: Securit
     `Tried: ${finding.finalVerification?.hiddenVariantsTried ?? 0}; passed: ${(finding.finalVerification?.hiddenVariantsTried ?? 0) - (finding.finalVerification?.hiddenVariantsWon ?? 0)}; failed: ${finding.finalVerification?.hiddenVariantsWon ?? 0}`,
     `Regression tests: ${finding.finalVerification?.testCommandPassed ? 'PASS' : 'not verified'}`,
     ...renderCanaryEvidence(canary, finding),
+    ...renderGatekeeperReview(trustReport),
     `TT-77: ${detail.incident.detail.tt77SeverityRef ?? 'Not mapped'}`,
     `Action fingerprint: ${fingerprint}`,
     'Human review and merge on GitHub are required. AntFlow never merges pull requests.',
@@ -178,7 +191,8 @@ export function createGitHubPublisher(deps: {
     const canary = await deps.canaryFor?.(ctx.orgId, data.detail.incident.id, data.finding.id).catch(() => null) ?? null;
     return draftPrResultSchema.parse(await port.createDraftPullRequest({
       repo: data.githubRepo, title: redactor.redact(data.finding.title).slice(0, 200), head: data.branchName,
-      base: data.target.baseBranch, body: renderDraftPrBody(data.detail, data.finding, fingerprint, canary),
+      base: data.target.baseBranch,
+      body: renderDraftPrBody(data.detail, data.finding, fingerprint, canary, await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id)),
     }));
   }
 

@@ -32,6 +32,7 @@ import {
 import { createReachabilityStep } from './incidents/pipeline/02-reachability.step';
 import { createExploitStep } from './incidents/pipeline/03-exploit.step';
 import { createEngagementStep } from './incidents/pipeline/05-engagement.step';
+import { createGatekeeperReviewer } from './engine/adversarial/gatekeeperReview';
 import { provisionResponseTeam } from './workers/coreWorkers';
 import type { SandboxExecutor } from './engine/runtime/dockerSandbox';
 import { createIntakeStep } from './incidents/pipeline/01-intake.step';
@@ -157,6 +158,7 @@ import { createAnomalyJob } from './monitoring/anomaly.job';
 import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
 import { createAuditRunsRepository } from './audits/audits.repository';
+import { createAuditScheduler } from './audits/auditScheduler.job';
 import { createAnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
 
@@ -472,6 +474,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               costRecorder,
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
+              gatekeeper: createGatekeeperReviewer({
+                workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock,
+                worktreesRoot, resolveWorkerModel,
+                onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+              }),
             }),
           ]
         : []),
@@ -515,13 +522,20 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       })
     : null;
   anomalyJob?.start();
+  const auditRunsRepo = createAuditRunsRepository(dbClient);
   const auditRunsService = createAuditService({
-    repo: createAuditRunsRepository(dbClient), targets: securityTargetsRepo, incidents: incidentService,
+    repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
     fixturesRoot, worktreesRoot, costRecorder,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
+  // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
+  const auditScheduler = createAuditScheduler({
+    targets: securityTargetsRepo, runs: auditRunsRepo, audits: auditRunsService, clock,
+    log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'audit-scheduler' }),
+  });
+  auditScheduler.start();
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -600,7 +614,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob?.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob?.stop(), auditScheduler.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

@@ -174,7 +174,8 @@ export interface StartAuditResult {
 }
 
 export interface AuditService {
-  start(ctx: RequestContext, input: StartAuditInput): Promise<StartAuditResult>;
+  /** `trigger` is never client-supplied: only the scheduler passes `scheduled`. */
+  start(ctx: RequestContext, input: StartAuditInput, options?: { trigger?: 'manual' | 'scheduled' }): Promise<StartAuditResult>;
   get(ctx: RequestContext, auditRunId: string): Promise<AuditRunRecord>;
   list(ctx: RequestContext, options: { targetId?: string; limit: number }): Promise<AuditRunRecord[]>;
   /** Resolves once every background run started so far has finished (tests, shutdown). */
@@ -240,7 +241,8 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         auditRunId: run.id,
         targetRoot,
         worktreesRoot: deps.worktreesRoot,
-        baseRef: run.baseRef ?? manifest.baseBranch,
+        // A diff-scoped run audits the current base branch; its baseRef is only the diff base.
+        baseRef: run.auditScope === 'diff_scoped' ? manifest.baseBranch : (run.baseRef ?? manifest.baseBranch),
       });
       let hypotheses: AuditHypothesis[];
       let threatModel: ThreatModelArtifact | null;
@@ -338,7 +340,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
   }
 
   return {
-    async start(ctx, input) {
+    async start(ctx, input, options = {}) {
       const key = `${ctx.orgId}:${input.targetId}`;
       if (inFlight.has(key)) throw new ConflictError(`An audit of '${input.targetId}' is already running`);
       inFlight.add(key);
@@ -356,6 +358,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
           baseRef: input.baseRef ?? null,
           requestedBy: ctx.actorId,
           startedAt: deps.clock.now().toISOString(),
+          trigger: options.trigger ?? 'manual',
         });
 
         // Honest, zero-token refusal: never pretend to audit a runtime we cannot boot or patch.

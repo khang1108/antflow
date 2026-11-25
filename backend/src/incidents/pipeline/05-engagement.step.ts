@@ -51,6 +51,7 @@ import {
   type ScenarioEvaluator,
 } from '../../engine/adversarial/engagementLoop';
 import { gitToplevel } from './03-exploit.step';
+import { applyGatekeeperReview, type GatekeeperReviewer } from '../../engine/adversarial/gatekeeperReview';
 import { createGitTrustGateRepo, runTrustGate } from '../../engine/adversarial/trustGate';
 import { compileSystemPrompt, encodeRuntimeBindingRef, type CoreWorkerSlug } from '../../workers/workerProfiles';
 
@@ -77,6 +78,8 @@ export interface EngagementStepDeps {
   autonomyPolicies: AutonomyPolicyReader;
   /** Optional LLM & sandbox telemetry recorder (T9); best-effort, never fails the step. */
   costRecorder?: CostTelemetry;
+  /** Security Gatekeeper advisory review of verified patches; it can only lower autonomy (D4). */
+  gatekeeper?: GatekeeperReviewer;
 }
 
 // ---------------------------------------------------------------------------
@@ -763,9 +766,26 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                 policy,
               },
             });
+            // Gatekeeper reviews only verified patches, before the report is persisted. Its verdict
+            // can move level 2 to level 3, never the reverse, and never touches the gate verdict.
+            let report = gateRun.report;
+            if (gateRun.verdict === 'verified' && deps.gatekeeper) {
+              const diff = await git(appRoot, ['diff', '--relative', `refs/heads/${manifest.baseBranch}...${commitSha}`]).catch(() => '');
+              const review = await deps.gatekeeper.review(ctx, {
+                incidentId: incident.id,
+                findingId: finding.id,
+                findingTitle: finding.title,
+                vulnClass: finding.vulnClass,
+                worktreePath,
+                accountableHumanId: incident.accountableHumanId,
+                diff,
+                report,
+              });
+              report = applyGatekeeperReview(report, review);
+            }
             // Stores the report (incl. change class + autonomy level) and emits TRUST_GATE_RESULT and
             // CHANGE_CLASSIFIED. P2 keeps the level-3 path (publisher) whatever the level says.
-            await incidents.recordTrustReport(ctx, gateRun.report);
+            await incidents.recordTrustReport(ctx, report);
             verifiedRun =
               gateRun.verdict === 'verified' ? { diffSha256: gateRun.report.diffSha256, heldOutTried: gateRun.heldOutTried } : null;
             return {

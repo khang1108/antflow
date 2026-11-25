@@ -174,6 +174,7 @@ function baseManifest(language: TargetManifest['runtime']['language'] = 'node_ts
     statePaths: [],
     invariantProbes: [],
     notificationRoutes: [],
+    auditSchedule: 'off',
   };
 }
 

@@ -557,6 +557,7 @@ export const trustReports = sqliteTable('trust_reports', {
   autonomyLevel: integer('autonomy_level'),
   autonomyReason: text('autonomy_reason'),
   warningsJson: text('warnings_json').notNull().default('[]'),
+  advisoryReviewJson: text('advisory_review_json'),
   createdAt: text('created_at').notNull(),
 });
 

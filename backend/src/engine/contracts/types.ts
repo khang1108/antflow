@@ -112,6 +112,11 @@ export const targetManifestSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * Flow B on a schedule (spec §3.2 B): `nightly_diff` audits what changed since the last audited
+   * commit at 02:00 server-local time; `weekly_full` audits the whole service on Sundays at 02:00.
+   */
+  auditSchedule: z.enum(['off', 'nightly_diff', 'weekly_full']).default('off'),
 });
 export type TargetManifest = z.infer<typeof targetManifestSchema>;
 
@@ -283,22 +288,9 @@ export const patchArtifactSchema = z.object({
 });
 export type PatchArtifact = z.infer<typeof patchArtifactSchema>;
 
-export const advisoryReviewArtifactSchema = z.object({
-  workerId: z.string().trim().min(1),
-  workerDisplayName: z.string().trim().min(1),
-  focusPolicyRef: z.string().trim().min(1),
-  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
-  findings: z.array(
-    z.object({
-      ruleRef: z.string().trim().min(1),
-      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
-      rationale: z.string().trim().min(1),
-      recommendedAction: z.string().trim().min(1),
-    }),
-  ),
-  summaryMarkdown: z.string(),
-});
-export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
+// Lives in ./incident (TrustReport carries it); re-exported for the audit DAG.
+export { advisoryReviewArtifactSchema, type AdvisoryReviewArtifact } from './incident';
+import { advisoryReviewArtifactSchema } from './incident';
 
 export const nodeExecutionOutputSchema = z.object({
   nodeId: z.string().trim().min(1),

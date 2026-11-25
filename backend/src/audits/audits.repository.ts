@@ -67,9 +67,10 @@ export function createAuditRunsRepository(client: DatabaseClient) {
       baseRef: string | null;
       requestedBy: string;
       startedAt: string;
+      trigger?: 'manual' | 'scheduled';
     }): Promise<AuditRunRecord> {
       const id = `audit_${randomUUID()}`;
-      await client.db.insert(auditRuns).values({ id, ...input, trigger: 'manual', status: 'running' });
+      await client.db.insert(auditRuns).values({ id, ...input, trigger: input.trigger ?? 'manual', status: 'running' });
       const created = await this.get(input.orgId, id);
       if (!created) throw new Error('audit run insert failed');
       return created;

@@ -9,6 +9,7 @@ import type { SecurityTargetRecord } from '../targets/targets.repository';
 import type { AuditRunsRepository } from './audits.repository';
 import { gitRefSchema, type AuditRunRecord } from './audits.schemas';
 import { createAuditService, toAuditHypotheses, type AuditServiceDeps } from './audits.service';
+import { dueAudit } from './auditScheduler.job';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -161,5 +162,43 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     await expect(service.start(ctx, { targetId: 'finledger-pay', auditScope: 'full_service' })).rejects.toBeInstanceOf(ConflictError);
     release();
     await service.idle();
+  });
+});
+
+describe('I-11 — scheduled audits: opt-in, once per window, never over an active run', () => {
+  // Local-time constructors: the schedule is defined in server-local time.
+  const sunday2am = new Date(2026, 10, 29, 2, 15);
+  const monday2am = new Date(2026, 10, 30, 2, 15);
+  const monday3am = new Date(2026, 10, 30, 3, 15);
+  type RunView = Pick<AuditRunRecord, 'status' | 'trigger' | 'startedAt' | 'headCommit'>;
+  const run = (over: Partial<RunView>): RunView => ({
+    status: 'completed', trigger: 'manual', startedAt: new Date(2026, 10, 20).toISOString(), headCommit: null, ...over,
+  });
+
+  it('off never runs; nothing runs outside the 02:00 hour', () => {
+    expect(dueAudit('off', monday2am, [])).toBeNull();
+    expect(dueAudit('nightly_diff', monday3am, [])).toBeNull();
+  });
+
+  it('nightly_diff diffs against the last audited commit, once per night', () => {
+    expect(dueAudit('nightly_diff', monday2am, [])).toEqual({ auditScope: 'full_service' });
+    expect(dueAudit('nightly_diff', monday2am, [run({ headCommit: 'abc1234' })])).toEqual({ auditScope: 'diff_scoped', baseRef: 'abc1234' });
+    const ranTonight = run({ trigger: 'scheduled', startedAt: new Date(2026, 10, 30, 2, 0).toISOString(), headCommit: 'def5678' });
+    expect(dueAudit('nightly_diff', monday2am, [ranTonight])).toBeNull();
+  });
+
+  it('weekly_full runs on Sundays only, at most once a week', () => {
+    expect(dueAudit('weekly_full', monday2am, [])).toBeNull();
+    expect(dueAudit('weekly_full', sunday2am, [])).toEqual({ auditScope: 'full_service' });
+    const lastWeek = run({ trigger: 'scheduled', startedAt: new Date(2026, 10, 22, 2, 0).toISOString() });
+    expect(dueAudit('weekly_full', sunday2am, [lastWeek])).toEqual({ auditScope: 'full_service' });
+    const thisWeek = run({ trigger: 'scheduled', startedAt: new Date(2026, 10, 25, 2, 0).toISOString() });
+    expect(dueAudit('weekly_full', sunday2am, [thisWeek])).toBeNull();
+  });
+
+  it('skips a target with an active audit, whatever the schedule', () => {
+    for (const schedule of ['nightly_diff', 'weekly_full'] as const) {
+      expect(dueAudit(schedule, sunday2am, [run({ status: 'running' })])).toBeNull();
+    }
   });
 });

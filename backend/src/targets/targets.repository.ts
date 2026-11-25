@@ -67,6 +67,7 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         baseBranch: input.manifest.baseBranch,
         ownerPrincipalId: input.ownerPrincipalId,
         manifestJson: JSON.stringify(input.manifest),
+        auditSchedule: input.manifest.auditSchedule,
         createdBy: ctx.actorId,
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
@@ -97,6 +98,7 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
           githubRepo: manifest.githubRepo ?? null,
           baseBranch: manifest.baseBranch,
           manifestJson: JSON.stringify(manifest),
+          auditSchedule: manifest.auditSchedule,
           updatedAt: nowIso,
         })
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
