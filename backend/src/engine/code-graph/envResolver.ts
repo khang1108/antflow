@@ -1,16 +1,66 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { createSecretRedactor } from '../guardrails/secretRedactor';
+
+const envRedactor = createSecretRedactor();
+
+function resolveContainedEnvFilePath(workspaceRoot: string, envFile: string): string | null {
+  if (!envFile || envFile.includes('\0') || envFile.includes('\\')) {
+    return null;
+  }
+  const trimmed = envFile.trim();
+  if (!trimmed || trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed)) {
+    return null;
+  }
+  const normalized = path.posix.normalize(trimmed);
+  if (
+    normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('../') ||
+    normalized.split('/').includes('..')
+  ) {
+    return null;
+  }
+
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(workspaceRoot);
+  } catch {
+    return null;
+  }
+
+  const candidate = path.resolve(rootReal, normalized);
+  const rootPrefix = rootReal.endsWith(path.sep) ? rootReal : `${rootReal}${path.sep}`;
+  if (!candidate.startsWith(rootPrefix) || !existsSync(candidate)) {
+    return null;
+  }
+
+  try {
+    const stat = lstatSync(candidate);
+    // Reject symlinks so `.env.sandbox` can never point out to a host `.env` or `/etc/passwd`.
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      return null;
+    }
+    const resolved = realpathSync(candidate);
+    if (!resolved.startsWith(rootPrefix)) {
+      return null;
+    }
+    return resolved;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Safely reads a sandbox env file (defaults to `.env.sandbox`) inside `workspaceRoot`.
- * Returns an empty map if the file does not exist or cannot be read.
+ * Safely reads a sandbox env file (defaults to `.env.sandbox`) strictly contained inside
+ * `workspaceRoot` (rejecting traversal and symlinks). Returns an empty map if missing/unsafe.
  */
 export function loadSandboxEnv(
   workspaceRoot: string,
   envFile = '.env.sandbox',
 ): Record<string, string> {
-  const envPath = path.resolve(workspaceRoot, envFile);
-  if (!existsSync(envPath)) {
+  const envPath = resolveContainedEnvFilePath(workspaceRoot, envFile);
+  if (!envPath) {
     return {};
   }
   try {
@@ -30,7 +80,7 @@ export function loadSandboxEnv(
         val = val.slice(1, -1);
       }
       if (key) {
-        result[key] = val;
+        result[key] = envRedactor.redact(val);
       }
     }
     return result;
@@ -41,7 +91,7 @@ export function loadSandboxEnv(
 
 /**
  * Resolves `${VAR}`, `$VAR`, `process.env.VAR`, `os.environ.get("VAR")`, and `os.getenv("VAR")`
- * placeholders using the provided `envMap`. Unresolved variables are left intact.
+ * placeholders using the provided `envMap`, passing the result through `SecretRedactor`.
  */
 export function resolveEnvPlaceholders(
   value: string,
@@ -49,10 +99,9 @@ export function resolveEnvPlaceholders(
 ): string {
   const trimmed = value.trim();
 
-  // Direct expression forms: process.env.FOO, os.environ.get("FOO"), os.getenv("FOO")
   const directProcessEnv = /^process\.env\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(trimmed);
   if (directProcessEnv?.[1] && directProcessEnv[1] in envMap) {
-    return envMap[directProcessEnv[1]] ?? trimmed;
+    return envRedactor.redact(envMap[directProcessEnv[1]] ?? trimmed);
   }
 
   const directPyEnv =
@@ -60,15 +109,15 @@ export function resolveEnvPlaceholders(
       trimmed,
     );
   if (directPyEnv?.[1] && directPyEnv[1] in envMap) {
-    return envMap[directPyEnv[1]] ?? trimmed;
+    return envRedactor.redact(envMap[directPyEnv[1]] ?? trimmed);
   }
 
-  // Template / shell placeholders: ${VAR} or $VAR
-  return trimmed
+  const substituted = trimmed
     .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string) =>
       name in envMap ? (envMap[name] ?? match) : match,
     )
     .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (match, name: string) =>
       name in envMap ? (envMap[name] ?? match) : match,
     );
+  return envRedactor.redact(substituted);
 }

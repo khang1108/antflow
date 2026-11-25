@@ -5,7 +5,7 @@ import type {
   TopologyChannel,
 } from '../contracts/types';
 import { resolveEnvPlaceholders } from './envResolver';
-import type { SecurityCodeGraph } from './types';
+import type { RawCodeGraphNode, SecurityCodeGraph } from './types';
 
 export interface FleetServiceInput {
   targetId: string;
@@ -63,31 +63,62 @@ export type FleetGraphQueryInput =
   | { query: 'cve_impact'; package: string; symbols?: readonly string[] }
   | { query: 'cross_service_attack_paths'; targetId?: string };
 
-interface EndpointEndpoint {
+interface ChannelEndpoint {
   serviceId: string;
   protocol: ChannelProtocol;
-  normalizedChannel: string;
-  rawChannel: string;
+  matchKey: string;
+  displayChannel: string;
   source: 'declared' | 'static_ast';
   confidence: CodeGraphConfidence;
   handlerId?: string;
   location?: string;
 }
 
-function normalizeChannelName(protocol: ChannelProtocol, raw: string): string {
+function stripHttpPath(raw: string): string {
   const trimmed = raw.trim();
-  if (protocol === 'http') {
-    try {
-      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        return new URL(trimmed).pathname.replace(/\/+$/, '') || '/';
-      }
-    } catch {
-      // fall through
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      // Decode percent-encoded `{` / `}` so `${walletId}` and `{id}` stay recognizable after `new URL()`.
+      const decoded = decodeURIComponent(new URL(trimmed).pathname);
+      return decoded.replace(/\/+$/, '') || '/';
     }
-    const stripped = trimmed.replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '');
-    return stripped.replace(/\/+$/, '') || '/';
+  } catch {
+    // Template expressions that fail URL parse:
+    const schemeHostReplaced = trimmed.replace(/^https?:\/\/[^/]+/i, '');
+    if (schemeHostReplaced.startsWith('/')) {
+      return (schemeHostReplaced.split('?')[0] ?? '/').replace(/\/+$/, '') || '/';
+    }
   }
-  return trimmed;
+  const stripped = (trimmed.replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '').split('?')[0] ?? '');
+  return stripped.replace(/\/+$/, '') || '/';
+}
+
+/**
+ * Canonicalizes dynamic HTTP path segments (`:id`, `{id}`, `${walletId}`) into `:param`
+ * so producer `fetch(\`.../wallets/\${id}/withdraw\`)` matches consumer `/wallets/:id/withdraw`
+ * or FastAPI `/wallets/{id}/withdraw` deterministically.
+ */
+export function canonicalizeChannelMatchKey(protocol: ChannelProtocol, raw: string): string {
+  if (protocol !== 'http') {
+    return raw.trim();
+  }
+  const pathname = stripHttpPath(raw);
+  if (pathname === '/') return '/';
+  return (
+    pathname
+      .split('/')
+      .map((seg) => {
+        if (!seg) return '';
+        if (seg.startsWith(':')) return ':param';
+        if (/^\$\{[^}]+\}$/.test(seg) || /^\{[^}]+\}$/.test(seg)) return ':param';
+        return seg;
+      })
+      .join('/') || '/'
+  );
+}
+
+function normalizeDisplayChannel(protocol: ChannelProtocol, raw: string): string {
+  return protocol === 'http' ? stripHttpPath(raw) : raw.trim();
 }
 
 function resolveTopologyName(
@@ -95,9 +126,84 @@ function resolveTopologyName(
   envMap: Record<string, string>,
 ): string {
   if (ch.envVar && envMap[ch.envVar]) {
-    return envMap[ch.envVar] ?? ch.name;
+    return resolveEnvPlaceholders(envMap[ch.envVar] ?? ch.name, envMap);
   }
   return resolveEnvPlaceholders(ch.name, envMap);
+}
+
+function isEntrypointNode(node: RawCodeGraphNode): boolean {
+  return (
+    node.kind === 'entry_http' ||
+    node.kind === 'entry_bridge' ||
+    node.kind === 'entry_ai_tool'
+  );
+}
+
+/** Forward BFS over intra-service call/sink edges (`calls`, `reaches_sink`). */
+function collectForwardReachableIds(graph: SecurityCodeGraph, startId: string): Set<string> {
+  const adj = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relation !== 'calls' && edge.relation !== 'reaches_sink') continue;
+    const list = adj.get(edge.source) ?? [];
+    list.push(edge.target);
+    adj.set(edge.source, list);
+  }
+  const visited = new Set<string>([startId]);
+  const queue = [startId];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const next of adj.get(curr) ?? []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return visited;
+}
+
+/** Reverse BFS to find entrypoints that reach `targetHandlerId` (including when `targetHandlerId` itself is an entrypoint). */
+function findEntrypointsReachingHandler(
+  graph: SecurityCodeGraph,
+  targetHandlerId: string | undefined,
+): RawCodeGraphNode[] {
+  const entries = graph.nodes.filter(isEntrypointNode);
+  if (!targetHandlerId) {
+    return entries;
+  }
+  return entries.filter((entry) =>
+    collectForwardReachableIds(graph, entry.id).has(targetHandlerId),
+  );
+}
+
+/** Finds sinks reachable from a specific consumer handler (`handlerId`), or any sink for declared service-level links. */
+function findSinksReachedFromConsumer(
+  graph: SecurityCodeGraph,
+  consumerHandlerId: string | undefined,
+): RawCodeGraphNode[] {
+  const sinks = graph.nodes.filter((n) => n.kind === 'sink');
+  if (!consumerHandlerId) {
+    return sinks;
+  }
+  const reachable = collectForwardReachableIds(graph, consumerHandlerId);
+  return sinks.filter((s) => reachable.has(s.id));
+}
+
+/**
+ * Checks whether the specific consumer handler (`consumerHandlerId`) is protected by a
+ * `guarded_by` middleware edge. Never marks an unguarded consumer guarded just because
+ * an unrelated `/admin` route in the same repo has a guard.
+ */
+function isConsumerHandlerGuarded(
+  graph: SecurityCodeGraph,
+  consumerHandlerId: string | undefined,
+): boolean {
+  if (!consumerHandlerId) {
+    return false;
+  }
+  return graph.edges.some(
+    (e) => e.source === consumerHandlerId && e.relation === 'guarded_by',
+  );
 }
 
 /**
@@ -108,8 +214,8 @@ export function buildFleetKnowledgeGraph(
   services: readonly FleetServiceInput[],
 ): FleetKnowledgeGraph {
   const serviceSummaries: FleetServiceSummary[] = [];
-  const producers: EndpointEndpoint[] = [];
-  const consumers: EndpointEndpoint[] = [];
+  const producers: ChannelEndpoint[] = [];
+  const consumers: ChannelEndpoint[] = [];
   const fleetDependencyIndex: Record<string, FleetDependencyUsage[]> = {};
   const graphByService = new Map<string, SecurityCodeGraph>();
 
@@ -144,8 +250,8 @@ export function buildFleetKnowledgeGraph(
         producers.push({
           serviceId: svc.targetId,
           protocol: pub.protocol,
-          normalizedChannel: normalizeChannelName(pub.protocol, resolved),
-          rawChannel: resolved,
+          matchKey: canonicalizeChannelMatchKey(pub.protocol, resolved),
+          displayChannel: normalizeDisplayChannel(pub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
         });
@@ -155,8 +261,8 @@ export function buildFleetKnowledgeGraph(
         consumers.push({
           serviceId: svc.targetId,
           protocol: sub.protocol,
-          normalizedChannel: normalizeChannelName(sub.protocol, resolved),
-          rawChannel: resolved,
+          matchKey: canonicalizeChannelMatchKey(sub.protocol, resolved),
+          displayChannel: normalizeDisplayChannel(sub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
         });
@@ -174,14 +280,13 @@ export function buildFleetKnowledgeGraph(
       if (edge.relation === 'publishes_to') {
         const chNode = channelNodes.get(edge.target);
         if (chNode?.metadata?.channelProtocol && chNode.metadata.channelName) {
+          const proto = chNode.metadata.channelProtocol;
+          const raw = chNode.metadata.channelName;
           producers.push({
             serviceId: svc.targetId,
-            protocol: chNode.metadata.channelProtocol,
-            normalizedChannel: normalizeChannelName(
-              chNode.metadata.channelProtocol,
-              chNode.metadata.channelName,
-            ),
-            rawChannel: chNode.metadata.channelName,
+            protocol: proto,
+            matchKey: canonicalizeChannelMatchKey(proto, raw),
+            displayChannel: normalizeDisplayChannel(proto, raw),
             source: 'static_ast',
             confidence: edge.confidence,
             handlerId: edge.source,
@@ -191,14 +296,13 @@ export function buildFleetKnowledgeGraph(
       } else if (edge.relation === 'consumes_from') {
         const chNode = channelNodes.get(edge.source);
         if (chNode?.metadata?.channelProtocol && chNode.metadata.channelName) {
+          const proto = chNode.metadata.channelProtocol;
+          const raw = chNode.metadata.channelName;
           consumers.push({
             serviceId: svc.targetId,
-            protocol: chNode.metadata.channelProtocol,
-            normalizedChannel: normalizeChannelName(
-              chNode.metadata.channelProtocol,
-              chNode.metadata.channelName,
-            ),
-            rawChannel: chNode.metadata.channelName,
+            protocol: proto,
+            matchKey: canonicalizeChannelMatchKey(proto, raw),
+            displayChannel: normalizeDisplayChannel(proto, raw),
             source: 'static_ast',
             confidence: edge.confidence,
             handlerId: edge.target,
@@ -208,14 +312,14 @@ export function buildFleetKnowledgeGraph(
       }
     }
 
-    // 4. Also register HTTP entrypoints as implicit HTTP consumers
+    // 4. Register HTTP entrypoints as implicit HTTP consumers
     for (const node of svc.graph.nodes) {
       if (node.kind === 'entry_http' && node.metadata?.routePath) {
         consumers.push({
           serviceId: svc.targetId,
           protocol: 'http',
-          normalizedChannel: normalizeChannelName('http', node.metadata.routePath),
-          rawChannel: node.metadata.routePath,
+          matchKey: canonicalizeChannelMatchKey('http', node.metadata.routePath),
+          displayChannel: normalizeDisplayChannel('http', node.metadata.routePath),
           source: 'static_ast',
           confidence: 'EXTRACTED',
           handlerId: node.id,
@@ -225,69 +329,65 @@ export function buildFleetKnowledgeGraph(
     }
   }
 
-  // Stitch producers -> consumers
+  // Stitch producers -> consumers and compute handler-scoped cross-service attack paths
   const crossServiceLinks: CrossServiceLink[] = [];
+  const crossServiceAttackPaths: CrossServiceAttackPath[] = [];
   const seenLinks = new Set<string>();
+  const seenPaths = new Set<string>();
 
   for (const pub of producers) {
     for (const sub of consumers) {
       if (pub.serviceId === sub.serviceId) continue;
       if (pub.protocol !== sub.protocol) continue;
-      if (pub.normalizedChannel !== sub.normalizedChannel) continue;
+      if (pub.matchKey !== sub.matchKey) continue;
 
-      const key = `${pub.serviceId}->${sub.serviceId}:${pub.protocol}:${pub.normalizedChannel}`;
-      if (seenLinks.has(key)) continue;
-      seenLinks.add(key);
+      // Prefer the consumer's canonical route display (e.g. `/wallets/:id/withdraw`) over `${walletId}`.
+      const channelName =
+        pub.protocol === 'http' && !sub.displayChannel.includes('${')
+          ? sub.displayChannel
+          : pub.displayChannel;
 
-      crossServiceLinks.push({
-        producerServiceId: pub.serviceId,
-        consumerServiceId: sub.serviceId,
-        protocol: pub.protocol,
-        channelName: pub.normalizedChannel,
-        source:
-          pub.source === 'declared' || sub.source === 'declared'
-            ? 'declared'
-            : 'static_ast',
-        confidence: pub.confidence,
-        ...(pub.location ? { producerLocation: pub.location } : {}),
-        ...(sub.location ? { consumerLocation: sub.location } : {}),
-      });
-    }
-  }
-
-  // Compute cross-service attack paths: Entry (Service A) -> Channel -> Sink (Service B)
-  const crossServiceAttackPaths: CrossServiceAttackPath[] = [];
-  const seenPaths = new Set<string>();
-
-  for (const link of crossServiceLinks) {
-    const prodGraph = graphByService.get(link.producerServiceId);
-    const consGraph = graphByService.get(link.consumerServiceId);
-    if (!prodGraph || !consGraph) continue;
-
-    const prodEntries = prodGraph.nodes
-      .filter((n) => n.kind === 'entry_http' || n.kind === 'entry_bridge' || n.kind === 'entry_ai_tool')
-      .map((n) => n.label);
-    const consSinks = consGraph.nodes
-      .filter((n) => n.kind === 'sink')
-      .map((n) => n.label);
-
-    const consHasGuard = consGraph.edges.some((e) => e.relation === 'guarded_by');
-
-    if (prodEntries.length > 0 && consSinks.length > 0) {
-      const entryLabel = prodEntries[0] ?? link.producerServiceId;
-      const sinkLabel = consSinks[0] ?? link.consumerServiceId;
-      const pKey = `${link.producerServiceId}:${entryLabel}:${link.protocol}:${link.channelName}:${link.consumerServiceId}:${sinkLabel}`;
-      if (!seenPaths.has(pKey)) {
-        seenPaths.add(pKey);
-        crossServiceAttackPaths.push({
-          producerServiceId: link.producerServiceId,
-          producerEntry: entryLabel,
-          protocol: link.protocol,
-          channelName: link.channelName,
-          consumerServiceId: link.consumerServiceId,
-          consumerSink: sinkLabel,
-          consumerGuarded: consHasGuard,
+      const linkKey = `${pub.serviceId}->${sub.serviceId}:${pub.protocol}:${pub.matchKey}`;
+      if (!seenLinks.has(linkKey)) {
+        seenLinks.add(linkKey);
+        crossServiceLinks.push({
+          producerServiceId: pub.serviceId,
+          consumerServiceId: sub.serviceId,
+          protocol: pub.protocol,
+          channelName,
+          source:
+            pub.source === 'declared' || sub.source === 'declared'
+              ? 'declared'
+              : 'static_ast',
+          confidence: pub.confidence,
+          ...(pub.location ? { producerLocation: pub.location } : {}),
+          ...(sub.location ? { consumerLocation: sub.location } : {}),
         });
+      }
+
+      const prodGraph = graphByService.get(pub.serviceId);
+      const consGraph = graphByService.get(sub.serviceId);
+      if (!prodGraph || !consGraph) continue;
+
+      const prodEntries = findEntrypointsReachingHandler(prodGraph, pub.handlerId);
+      const consSinks = findSinksReachedFromConsumer(consGraph, sub.handlerId);
+      const consumerGuarded = isConsumerHandlerGuarded(consGraph, sub.handlerId);
+
+      for (const entry of prodEntries) {
+        for (const sink of consSinks) {
+          const pKey = `${pub.serviceId}:${entry.label}:${pub.protocol}:${channelName}:${sub.serviceId}:${sink.label}`;
+          if (seenPaths.has(pKey)) continue;
+          seenPaths.add(pKey);
+          crossServiceAttackPaths.push({
+            producerServiceId: pub.serviceId,
+            producerEntry: entry.label,
+            protocol: pub.protocol,
+            channelName,
+            consumerServiceId: sub.serviceId,
+            consumerSink: sink.label,
+            consumerGuarded,
+          });
+        }
       }
     }
   }
@@ -328,7 +428,7 @@ export function queryFleetKnowledgeGraph(
       const usages = fleet.fleetDependencyIndex[input.package] ?? [];
       const filtered =
         input.symbols && input.symbols.length > 0
-          ? usages.filter((u) => u.member && input.symbols?.includes(u.member))
+          ? usages.filter((u) => u.member === undefined || input.symbols?.includes(u.member))
           : usages;
       const affectedServices = [...new Set(filtered.map((u) => u.targetId))];
       return {

@@ -63,15 +63,37 @@ function runSafeGitDiff(workspaceRootReal: string, baseRef: string): string[] {
   return tryDiff(['diff', '--name-only', `${baseRef}...HEAD`]) ?? tryDiff(['diff', '--name-only', 'HEAD']) ?? [];
 }
 
+function normalizeSourceRoots(sourceRoots?: readonly string[]): string[] | null {
+  if (!sourceRoots || sourceRoots.length === 0) return null;
+  const prefixes: string[] = [];
+  for (const raw of sourceRoots) {
+    const trimmed = raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!trimmed || trimmed === '.') {
+      // '.' means whole-repository scan.
+      return null;
+    }
+    if (trimmed.split('/').includes('..')) continue;
+    prefixes.push(trimmed);
+  }
+  return prefixes.length > 0 ? prefixes : null;
+}
+
+function isWithinSourceRoots(relPosix: string, prefixes: readonly string[] | null): boolean {
+  if (!prefixes) return true;
+  return prefixes.some((prefix) => relPosix === prefix || relPosix.startsWith(`${prefix}/`));
+}
+
 export function detectRepositoryFiles(options: {
   workspaceRoot: string;
   auditScope: AuditScope;
   baseRef?: string;
   diffChangedFiles?: readonly string[];
   includeTests?: boolean;
+  sourceRoots?: readonly string[];
 }): DetectRepoResult {
   const rootReal = realpathSync(options.workspaceRoot);
   const includeTests = options.includeTests ?? false;
+  const scopedPrefixes = normalizeSourceRoots(options.sourceRoots);
   const files: DetectedRepoFile[] = [];
 
   const walk = (currentDir: string) => {
@@ -105,6 +127,10 @@ export function detectRepositoryFiles(options: {
       }
 
       if (!stat.isFile()) {
+        continue;
+      }
+
+      if (!isWithinSourceRoots(relPosix, scopedPrefixes)) {
         continue;
       }
 

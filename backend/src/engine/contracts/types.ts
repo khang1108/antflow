@@ -130,6 +130,7 @@ export const targetManifestSchema = z.object({
       }),
     )
     .default([]),
+  sourceRoots: z.array(z.string().trim().min(1)).optional(),
   topology: z
     .object({
       produces: z.array(topologyChannelSchema).default([]),

@@ -45,8 +45,24 @@ export function FleetGraphPage() {
   }, []);
 
   useEffect(() => {
-    void loadGraph(false);
-  }, [loadGraph]);
+    let cancelled = false;
+    fleetGraphApi
+      .getFleetGraph(false)
+      .then((res) => {
+        if (!cancelled) setFleet(res.fleet);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load fleet knowledge graph');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleDispatchLookup = async (e: React.FormEvent) => {
     e.preventDefault();

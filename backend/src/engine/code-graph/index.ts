@@ -31,9 +31,10 @@ export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): Security
     baseRef: options.baseRef,
     diffChangedFiles: options.diffChangedFiles,
     includeTests: options.includeTests,
+    sourceRoots: options.sourceRoots,
   });
 
-  const envMap = loadSandboxEnv(detected.workspaceRootReal);
+  const envMap = loadSandboxEnv(detected.workspaceRootReal, options.envFile);
   const extractions: FileExtraction[] = [];
   const pyFiles = [];
 

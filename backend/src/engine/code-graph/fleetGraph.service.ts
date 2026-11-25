@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import path from 'node:path';
+import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import type { TargetManifest } from '../contracts/types';
-import { listRegisteredTargets } from '../../targets/targetRegistry';
+import { resolveContainedPath } from '../guardrails/pathContainment';
 import { loadSandboxEnv } from './envResolver';
 import {
   buildFleetKnowledgeGraph,
@@ -20,12 +20,14 @@ export interface FleetTargetDescriptor {
   targetId: string;
   workspaceRoot: string;
   topology?: TargetManifest['topology'];
+  sourceRoots?: readonly string[];
   envFile?: string;
 }
 
 export interface FleetGraphServiceOptions {
   fixturesRoot: string;
-  listOrgTargets?: (orgId: string) => FleetTargetDescriptor[];
+  targetsRepo?: Pick<SecurityTargetsRepository, 'listByOrg'>;
+  listOrgTargets?: (orgId: string) => Promise<FleetTargetDescriptor[]> | FleetTargetDescriptor[];
 }
 
 export interface FleetGraphResult {
@@ -36,16 +38,16 @@ export interface FleetGraphResult {
 }
 
 /**
- * Automatically discovers registered targets for an organization, builds per-repo
- * `SecurityCodeGraph` instances (0 LLM tokens), and stitches them into a
- * `FleetKnowledgeGraph` with per-org caching.
+ * Discovers org-registered targets via `targetsRepo.listByOrg(orgId)` (strict tenant isolation —
+ * never enumerates `fixturesRoot` across tenants), builds per-repo `SecurityCodeGraph` instances
+ * (0 LLM tokens), and stitches them into a `FleetKnowledgeGraph` with per-org caching.
  */
 export class FleetGraphService {
   private readonly cache = new Map<string, { fleet: FleetKnowledgeGraph; report: string }>();
 
   constructor(private readonly options: FleetGraphServiceOptions) {}
 
-  getFleetGraph(orgId: string, opts?: { forceRefresh?: boolean }): FleetGraphResult {
+  async getFleetGraph(orgId: string, opts?: { forceRefresh?: boolean }): Promise<FleetGraphResult> {
     if (!opts?.forceRefresh) {
       const hit = this.cache.get(orgId);
       if (hit) {
@@ -53,7 +55,7 @@ export class FleetGraphService {
       }
     }
 
-    const targets = this.resolveTargets(orgId);
+    const targets = await this.resolveTargets(orgId);
     const serviceInputs: FleetServiceInput[] = [];
 
     for (const target of targets) {
@@ -64,6 +66,8 @@ export class FleetGraphService {
           workspaceRoot: target.workspaceRoot,
           targetId: target.targetId,
           auditScope: 'full_service',
+          sourceRoots: target.sourceRoots,
+          envFile: target.envFile,
         });
         serviceInputs.push({
           targetId: target.targetId,
@@ -83,8 +87,12 @@ export class FleetGraphService {
     return { orgId, fleet, report, cached: false };
   }
 
-  queryFleetGraph(orgId: string, query: FleetGraphQueryInput, opts?: { forceRefresh?: boolean }) {
-    const { fleet } = this.getFleetGraph(orgId, opts);
+  async queryFleetGraph(
+    orgId: string,
+    query: FleetGraphQueryInput,
+    opts?: { forceRefresh?: boolean },
+  ) {
+    const { fleet } = await this.getFleetGraph(orgId, opts);
     return queryFleetKnowledgeGraph(fleet, query);
   }
 
@@ -92,16 +100,16 @@ export class FleetGraphService {
    * Computes which child service teams (repos) are affected by a CVE or target/channel
    * incident, along with the shared cross-service channels they must coordinate on.
    */
-  planFleetDispatch(
+  async planFleetDispatch(
     orgId: string,
     input: { package?: string; symbols?: readonly string[]; targetId?: string; channel?: string },
-  ): {
+  ): Promise<{
     affectedServices: string[];
     sharedChannels: CrossServiceLink[];
     attackPaths: CrossServiceAttackPath[];
     cveUsages: FleetDependencyUsage[];
-  } {
-    const { fleet } = this.getFleetGraph(orgId);
+  }> {
+    const { fleet } = await this.getFleetGraph(orgId);
     const affectedSet = new Set<string>();
     let cveUsages: FleetDependencyUsage[] = [];
 
@@ -109,7 +117,7 @@ export class FleetGraphService {
       const usages = fleet.fleetDependencyIndex[input.package] ?? [];
       cveUsages =
         input.symbols && input.symbols.length > 0
-          ? usages.filter((u) => u.member && input.symbols?.includes(u.member))
+          ? usages.filter((u) => u.member === undefined || input.symbols?.includes(u.member))
           : usages;
       for (const u of cveUsages) affectedSet.add(u.targetId);
     }
@@ -150,16 +158,34 @@ export class FleetGraphService {
     this.cache.delete(orgId);
   }
 
-  private resolveTargets(orgId: string): FleetTargetDescriptor[] {
+  private async resolveTargets(orgId: string): Promise<FleetTargetDescriptor[]> {
     if (this.options.listOrgTargets) {
       return this.options.listOrgTargets(orgId);
     }
-    const manifests = listRegisteredTargets(this.options.fixturesRoot);
-    return manifests.map((m) => ({
-      targetId: m.targetId,
-      workspaceRoot: path.resolve(this.options.fixturesRoot, m.targetId),
-      envFile: m.runtime.envFile,
-      ...(m.topology ? { topology: m.topology } : {}),
-    }));
+    if (!this.options.targetsRepo) {
+      // Fail closed: never enumerate fixturesRoot across tenants without org-scoped targetsRepo.
+      return [];
+    }
+
+    const records = await this.options.targetsRepo.listByOrg(orgId);
+    const out: FleetTargetDescriptor[] = [];
+    for (const rec of records) {
+      try {
+        const workspaceRoot = resolveContainedPath(this.options.fixturesRoot, rec.targetId, {
+          mustExist: true,
+          allowRoot: false,
+        });
+        out.push({
+          targetId: rec.targetId,
+          workspaceRoot,
+          envFile: rec.manifest.runtime.envFile,
+          ...(rec.manifest.sourceRoots ? { sourceRoots: rec.manifest.sourceRoots } : {}),
+          ...(rec.manifest.topology ? { topology: rec.manifest.topology } : {}),
+        });
+      } catch {
+        continue;
+      }
+    }
+    return out;
   }
 }
