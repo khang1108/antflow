@@ -1,7 +1,7 @@
 import { ShieldLifecycleControls } from './ShieldLifecycleControls';
 import { useEffect, useState } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { ContainmentAction, DetectionRule } from '@contracts/index';
+import type { ContainmentAction, ContainmentReview, DetectionRule } from '@contracts/index';
 import { shieldApi } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -16,6 +16,25 @@ interface ContainmentBlockProps {
 
 function fmt(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : '—';
+}
+
+/** Advisory only: the Containment Officer's replay over recent legitimate traffic. */
+function ContainmentReviewNote({ review }: { review: ContainmentReview }) {
+  const pct = (review.falsePositiveRate * 100).toFixed(1);
+  const tone = review.falsePositiveRate === 0 ? 'text-emerald-400' : review.falsePositiveRate < 0.01 ? 'text-amber-300' : 'text-rose-400';
+  return (
+    <div className="space-y-1 rounded-md border border-zinc-800/80 bg-[#111114] px-3 py-2 text-[0.75rem]" data-testid="containment-review">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400">
+        <span className="font-medium text-zinc-200">Containment Officer review</span>
+        <span>
+          Est. false positives <span className={`font-mono tabular-nums ${tone}`}>{pct}%</span>
+          {' '}({review.matchedLegitRequests}/{review.sampledLegitRequests} legit requests)
+        </span>
+      </div>
+      {review.sampledLegitRequests === 0 && <p className="text-zinc-500">No recent legitimate traffic to replay yet.</p>}
+      <p className="break-words text-zinc-300">{review.rationale ?? 'Rationale unavailable (model not reachable); the replay numbers above still apply.'}</p>
+    </div>
+  );
 }
 
 /**
@@ -77,6 +96,7 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
                 <div><dt className="text-zinc-500">Expires</dt><dd className="font-mono text-zinc-300">{fmt(a.expiresAt)}</dd></div>
                 <div><dt className="text-zinc-500">Lifted</dt><dd className="break-words font-mono text-zinc-300">{a.liftedAt ? `${fmt(a.liftedAt)} (${a.liftReason ?? ''})` : '—'}</dd></div>
               </dl>
+              {a.review && <ContainmentReviewNote review={a.review} />}
               {a.status === 'pending_approval' && (
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" disabled={busy !== null} onClick={() => void act(a.id, () => shieldApi.decideContainment(a.id, 'approved'))}>

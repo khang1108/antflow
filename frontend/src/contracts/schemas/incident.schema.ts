@@ -661,6 +661,17 @@ export const containmentHistoryEntrySchema = z.object({
   actorId: z.string().min(1),
   note: z.string().max(1500),
 });
+/** Containment Officer's advisory review: never changes the rule or the action's status. */
+export const containmentReviewSchema = z.object({
+  falsePositiveRate: z.number().min(0).max(1),
+  sampledLegitRequests: z.number().int().nonnegative(),
+  matchedLegitRequests: z.number().int().nonnegative(),
+  rationale: z.string().max(1200).nullable(),
+  reviewedBy: z.string().min(1).nullable(),
+  reviewedAt: isoDatetime(),
+});
+export type ContainmentReview = z.infer<typeof containmentReviewSchema>;
+
 export const containmentActionSchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
@@ -678,6 +689,7 @@ export const containmentActionSchema = z.object({
   liftReason: z.string().max(500).nullable(),
   deployment: containmentDeploymentSchema.nullable().default(null),
   history: z.array(containmentHistoryEntrySchema).default([]),
+  review: containmentReviewSchema.nullable().default(null),
   createdAt: isoDatetime(),
 });
 export type ContainmentAction = z.infer<typeof containmentActionSchema>;

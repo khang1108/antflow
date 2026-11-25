@@ -39,6 +39,8 @@ export interface ContainmentServiceDeps {
   outbox?: NotificationOutboxWriter;
   /** Fire-and-forget after a rule goes live (the hunt over stored traffic, spec §3.4). Must not throw. */
   onActivated?: (ctx: RequestContext, action: ContainmentAction) => void;
+  /** Fire-and-forget once a rule awaits a human (the Containment Officer review). Must not throw. */
+  onProposed?: (ctx: RequestContext, action: ContainmentAction) => void;
 }
 
 export function containmentFingerprint(incidentId: string, rule: GatewayRule): string {
@@ -154,6 +156,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
       } else {
         await refreshIncidentMode(ctx, result.action.incidentId, 'Containment proposed; waiting for human approval');
         await notifyProposed(ctx, result.action).catch(() => undefined);
+        deps.onProposed?.(ctx, result.action);
       }
       return result.action;
     },

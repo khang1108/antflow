@@ -7,16 +7,18 @@ import {
   containmentActionSchema,
   containmentDeploymentSchema,
   containmentHistoryEntrySchema,
+  containmentReviewSchema,
   detectionRuleSchema,
   gatewayRuleSchema,
   type ContainmentAction,
   type ContainmentActionStatus,
+  type ContainmentReview,
   type DetectionRule,
   type GatewayRule,
 } from '../engine/contracts/incident';
 
 function mapAction(row: typeof containmentActions.$inferSelect): ContainmentAction {
-  const lifecycle = z.object({ deployment: containmentDeploymentSchema.nullable().default(null), history: z.array(containmentHistoryEntrySchema).default([]) }).parse(JSON.parse(row.lifecycleJson) as unknown);
+  const lifecycle = z.object({ deployment: containmentDeploymentSchema.nullable().default(null), history: z.array(containmentHistoryEntrySchema).default([]), review: containmentReviewSchema.nullable().default(null) }).parse(JSON.parse(row.lifecycleJson) as unknown);
   return containmentActionSchema.parse({ ...row, ...lifecycle, rule: gatewayRuleSchema.parse(JSON.parse(row.ruleJson) as unknown) });
 }
 
@@ -111,10 +113,24 @@ export function createContainmentRepository(client: DatabaseClient) {
           liftedAt: patch.liftedAt,
           liftedBy: patch.liftedBy,
           liftReason: patch.liftReason,
-          lifecycleJson: patch.lifecycle ? JSON.stringify(patch.lifecycle) : undefined,
+          // Merge, so lifecycle keys this patch does not own (the Officer's review) survive.
+          lifecycleJson: patch.lifecycle ? sql`json_patch(${containmentActions.lifecycleJson}, ${JSON.stringify(patch.lifecycle)})` : undefined,
           updatedAt: patch.nowIso,
         })
         .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.id, id), inArray(containmentActions.status, [...from]), patch.expectedExpiresAt ? eq(containmentActions.expiresAt, patch.expectedExpiresAt) : undefined))
+        .returning();
+      const row = result[0];
+      return row ? mapAction(row) : null;
+    },
+    /**
+     * Attaches the Containment Officer's review. Writes only `lifecycle_json.review`: the rule,
+     * status, expiry and approval of the action are untouched by construction (I-7).
+     */
+    async setReview(orgId: string, id: string, review: ContainmentReview): Promise<ContainmentAction | null> {
+      const parsed = containmentReviewSchema.parse(review);
+      const result = await client.db.update(containmentActions)
+        .set({ lifecycleJson: sql`json_set(${containmentActions.lifecycleJson}, '$.review', json(${JSON.stringify(parsed)}))` })
+        .where(and(eq(containmentActions.orgId, orgId), eq(containmentActions.id, id)))
         .returning();
       const row = result[0];
       return row ? mapAction(row) : null;

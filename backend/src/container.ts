@@ -142,6 +142,7 @@ import { createContainmentRepository } from './containment/containment.repositor
 import { createContainmentService, type ContainmentService } from './containment/containment.service';
 import { createContainStep } from './incidents/pipeline/04-contain.step';
 import { createContainmentJob } from './containment/containment.job';
+import { createContainmentOfficerPort, createContainmentReviewer } from './containment/containmentReview';
 import type { DeploymentPort } from './rollouts/deployment/deploymentPort';
 import { createRolloutsRepository } from './rollouts/rollouts.repository';
 import { createRolloutController, type RolloutController } from './rollouts/rolloutController';
@@ -363,6 +364,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const gateway = createGatewayControl({ dbClient, clock, tokenGenerator, onRuleHit: (hit) => onRuleHit(hit) });
   gateway.start();
   const containmentRepo = createContainmentRepository(dbClient);
+  const containmentReviewer = createContainmentReviewer({
+    dbClient, repo: containmentRepo, clock,
+    officer: createContainmentOfficerPort({
+      workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock, worktreesRoot,
+      // Late-bound: the resolver is built further down, the review only runs after startup.
+      resolveWorkerModel: (orgId, ref) => resolveWorkerModel(orgId, ref),
+      accountableHumanOf: async (ctx, incidentId) => (await incidentService.get(ctx, incidentId)).incident.accountableHumanId,
+    }),
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
   const hunt = createHuntService({
     dbClient, incidents: incidentService, workers: workerService, capabilityGrantRepository: capabilityGrants,
     auditRepository: audits, clock, worktreesRoot, outbox: options.outboxWriter ?? notifications,
@@ -374,6 +385,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       // Spec §3.4: once a rule is live, the Triage & Hunt Analyst replays it over stored traffic.
       void hunt.runHunt(ctx, { incidentId: action.incidentId, rule: action.rule }).catch(() => {
         /* Best effort: the incident keeps huntSummary 'not_run' and the gate audit records any denial. */
+      });
+    },
+    onProposed: (ctx, action) => {
+      void containmentReviewer.reviewContainment(ctx, action).catch(() => {
+        /* Advisory only: the human decides with or without the review. */
       });
     },
   });
