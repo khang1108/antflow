@@ -20,10 +20,10 @@ AntFlow combines **Maximum Capability in Exploration** (frontier LLM Digital Wor
 
 * **SOC Overview:** Open incidents, active Shield Gateway containments, live staging rollouts, and Bad Patch Bench catch rates.
 * **Incident Command:** Exposure clock (`M1`), Frozen Impact Oracle evidence, Trust Report (`G1–G7`), Containment & Staging Canary telemetry (`M2/M3/M6`), and per-role LLM/sandbox cost (`M7`).
-* **Fleet Knowledge Graph:** Multi-repo topology across TypeScript & Python microservices (`HTTP`, `Kafka`, `RabbitMQ`, `gRPC`), cross-service attack paths, and CVE blast-radius dispatch planning.
-* **Signal Sources:** OSV vulnerability intake, scheduled/on-demand code audits, and PII-masked Shield Gateway runtime monitoring.
-* **Policies & Approvals:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds) and single-use approvals for containment & Draft PRs.
-* **Response Team & 3D Virtual SOC Office:** Fixed roster of 8 accountable Digital Workers (`Threat Intel`, `Recon`, `Triage & Hunt`, `Red Team`, `Blue Team`, `Containment Officer`, `Arbiter`, `Security Gatekeeper`) driven by live redacted SSE `runtime_events`.
+* **Fleet Knowledge Graph:** Multi-repo topology across TypeScript & Python microservices (`HTTP`, `Kafka`, `RabbitMQ`, `gRPC`), cross-service attack paths, CVE blast-radius dispatch planning, and multi-department peer negotiation.
+* **Signal Sources:** Automated OSV Watchdog (`Poll OSV Now` + per-org incident cap), scheduled/on-demand code audits (`off` / `nightly_diff` / `weekly_full`), and PII-masked Shield Gateway runtime anomaly clusters + 30-day Historical Hunt.
+* **Policies, Approvals & Admin:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds), Containment Officer false-positive replay review, Security Gatekeeper advisory diff review, single-use approvals, and secret-blind Runtime Subsystems status.
+* **Response Team, 3D Multi-Department Campus & SOC War Room:** Fixed roster of 8 accountable Digital Workers per repo department (`Threat Intel`, `Recon`, `Triage & Hunt`, `Red Team`, `Blue Team`, `Containment Officer`, `Arbiter`, `Security Gatekeeper`) rendered on an isometric 3D Campus alongside a right-docked Telegram-style **1-way `SOC War Room` SSE group chat**.
 
 ---
 
@@ -44,8 +44,8 @@ AntFlow combines **Maximum Capability in Exploration** (frontier LLM Digital Wor
 ├── docker/                   # Hardened network-disabled PoC/verification sandbox image
 ├── docs/
 │   ├── momo_shieldops_spec.md  # Canonical PRD / SRS (v6.2) with embedded SVG diagrams
-│   ├── architecture.md         # Architecture Decision Records (ADRs 001–004)
-│   └── diagrams/               # Standalone SVGs + HTML sources (docs/diagrams/src/)
+│   ├── architecture.md         # Architecture Decision Records (ADRs 001–006)
+│   └── diagrams/               # Standalone SVGs + Mermaid flows (p3-shield.md, p4-completion.md)
 ├── backend/                  # Control-plane API (:4310), Shield Gateway (:4330) & security engine
 └── frontend/                 # Thin-client React 19 web workspace (:4173)
 ```

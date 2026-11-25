@@ -92,7 +92,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                  | Chạy dev, tự restart khi sửa file. **Lưu ý:** khi restart, backend dọn các container deployment cũ (`cleanupOrphans`). |
 | `npm run typecheck`                                            | `tsc --noEmit`                                                                                                                       |
-| `npm test`                                                     | Vitest (57 file, 405 test)                                                                                                            |
+| `npm test`                                                     | Vitest (58 file, 406 test)                                                                                                            |
 | `npm run build` / `npm start`                                | Build ra `dist/` rồi chạy bằng node                                                                                               |
 | `npm run traffic -- --org <orgId>`                             | Bộ sinh traffic demo qua gateway (xem §5.10). Không phải test.                                                                     |
 | `npx vitest run src/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
@@ -526,7 +526,7 @@ src/
 ├── container.ts           ★ GỐC DI: nối mọi repo/service/job/pipeline. Đọc file này đầu tiên.
 ├── api/
 │   ├── router.ts          /api/v1
-│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo, fleet-graph)
+│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo, audits, fleet-graph, fleet-coordination)
 ├── core/
 │   ├── config/            env.ts (parse env bằng Zod), paths.ts (resolveBackendSrcPath cho cả src/ và dist/)
 │   ├── context.ts         RequestContext (orgId, actorId, correlationId)
@@ -559,6 +559,7 @@ src/
 ├── workers/               Quản trị worker, coreWorkers, workerProfiles, worker/capabilityGrant ★/assignment/canvas repo
 ├── targets/               targets.repository, targetRegistry (antflow.target.json, git worktree), findingWorktreeResolver
 ├── intel/                 advisories.repository, intel.service, osv, lockfile (npm/PyPI/Composer/Maven), exposure, threatIntel, symbolVerifier, osvClient + osvWatchdog.job (Flow A)
+├── fleet/                 fleetCoordination.service (Fleet Command + phòng ban 8 worker mỗi repo, điều phối & đàm phán liên dịch vụ — PR #8)
 ├── audits/                Flow B: audits.service (Recon → giả thuyết → incident), audits.repository, auditScheduler.job (10 phút)
 ├── incidents/             Incident/finding service + repo, stateMachine, metrics, detailView + pipeline/ (incidentPipeline, 01..06-*.step.ts)
 ├── policies/              Autonomy Policy (ký, thu hồi; /policies/autonomy, alias /policies/remediation)

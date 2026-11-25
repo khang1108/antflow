@@ -573,12 +573,13 @@ Sơ đồ chi tiết luồng tuần tự của Gateway, chặn tạm và canary 
 | `monitoring/` | `trafficMonitor`, `anomalyHeuristics.ts`, `anomaly.job.ts`, `triage.ts`, `hunt.ts`, `requestExcerpt.ts` | Đã build (P3 + P4) |
 | `gateway/` | Shield Gateway `:4330` trong process, `ruleEngine.ts`, `trafficSplit.ts` (sticky + probe token HMAC), `piiMasker.ts` | Đã build (P3) |
 | `engine/code-graph/` | Whole-repo `Security Graphify` (TS Compiler + Python `ast` + `GUARDED_BY`, hỗ trợ `sourceRoots`) + **Multi-Repo `FleetKnowledgeGraph`** (`fleetGraph.ts`, `fleetGraph.service.ts`, `envResolver.ts`) | Đã build & merge (**PR #6** — `227fe37`) |
+| `fleet/` | **Multi-Department Workforce & Peer Negotiation** (`fleetCoordination.service.ts`: `Fleet Command` + phòng ban 8 worker theo từng repo, điều phối CVE liên dịch vụ và luồng đàm phán có `SecretRedactor`) | Đã build & merge (**PR #8** — `b3c9d07`) |
 | `engine/adversarial/` | `exploitSubject.ts`, `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng mỗi lần chạy, trần 12 vòng/finding qua rerun), `arbiter.ts`, `trustGate.ts` (G1–G7), `gatekeeperReview.ts`, `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts`, `variants/` | Đã build (P2 + PR #6 + P4) |
 | `engine/runtime/` | `dockerSandbox.ts` (`--network=none`), `tools.ts` (ACI IAM-gated tools, bao gồm `fleet_*` trên `query_code_graph`), `skills/*/SKILL.md` | Đã build |
 | `engine/audit-dag/` & `engine/bench/` | `dagCompiler.ts`, `dagExecutor.ts` (`runReconPhase` cho Luồng B); `badPatchBench.ts` + `bad-patches/` | Đã build (nối qua `audits/` ở P4) |
 | `intel/` | OSV ingest, `osvClient.ts`, `osvWatchdog.job.ts`, `lockfile.ts` (npm, PyPI, Composer, Maven) | Đã build (P1 + P4) |
 | `integrations/{github,llm}/` & `notifications/` | Draft PR Publisher + `prStatusPoller`, Bedrock `modelRegistry` + `costRecorder`, transactional `outboxDispatcher` (`in_app` + `slackChannel.ts`) | Đã build (P1 + P4) |
-| `api/v1/security/*.routes.ts` | Các cụm route bảo mật tách theo miền (`incidents`, `targets-intel`, `defense-rollouts`, `governance`, `bench-demo`, `fleet-graph`) | Đã build (`55a6b20` + PR #6) |
+| `api/v1/security/*.routes.ts` | Các cụm route bảo mật tách theo miền (`incidents`, `targets-intel`, `defense-rollouts`, `governance`, `bench-demo`, `audits`, `fleet-graph`, `fleet-coordination`) | Đã build (`55a6b20` + PR #6 + PR #8 + P4) |
 
 ### 6.3 `antflow.target.json` (bổ sung v6.2)
 
@@ -639,6 +640,8 @@ Giữ các route v5. Đã thêm ở P2–P3 (danh sách đầy đủ ở `backen
 | `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest`                          | Chạy và xem Bad Patch Bench                                                   |
 | `GET /incidents/:id/cost`                                                                 | Chi phí theo vai                                                               |
 | `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`          | Đồ thị tri thức đa repo theo `orgId`, truy vấn CVE liên dịch vụ và kế hoạch điều phối (**PR #6**) |
+| `GET /fleet/departments`, `GET/POST /fleet/incidents/dispatch`, `POST /fleet/incidents/:id/negotiate` | Phòng ban 8 worker theo từng repo, điều phối sự cố liên dịch vụ và luồng đàm phán ngang hàng (**PR #8**) |
+| `POST /audits`, `GET /audits`, `GET /audits/:id`                                          | Khởi chạy và theo dõi phiên Code Audit theo yêu cầu (`org_admin`, **P4**) |
 | `GET/POST /targets/:id/audit-schedule`                                                    | Xem và cấu hình lịch audit theo target (`off`/`nightly_diff`/`weekly_full`, **P4**) |
 | `GET /monitoring/anomalies`, `GET /runtime-status`, `POST /watchdog/poll`                 | Danh sách cụm bất thường Luồng C, trạng thái subsystem (không lộ secret), trigger poll OSV (`org_admin`, **P4**) |
 | `POST /demo/canary-scenarios/:name/run`                                                   | Chỉ khi `ANTFLOW_DEMO=1`: kịch bản "bản vá chậm" để thấy rollback    |
@@ -737,15 +740,16 @@ Các schema v5 (`AdvisoryDigest`, `ExposureReport`, `FrozenImpactOracle`, `Remed
 
 **Điều kiện trước khi xoá:** commit toàn bộ thay đổi đang dở để có thể checkout lại; xoá trong một commit riêng; `typecheck`, `lint`, `test`, `build` của cả hai project phải xanh sau khi xoá.
 
-### 6.9 Văn phòng 3D & SOC War Room Group Chat — màn hình sống của đội SOC [Đã chốt hướng; chi tiết là Đề xuất]
+### 6.9 Văn phòng 3D Đa Phòng Ban & SOC War Room Group Chat — màn hình sống của đội SOC [Đã build — PR #8 + P4 Completion]
 
-Để chủ đề *Imagine the Future Workspace (Human-Centered · AI-Powered)* không dừng ở hoạt cảnh trang trí, Văn phòng 3D kết hợp **không gian 8 bàn làm việc cố định** với **kênh hội thoại trực tiếp `SOC War Room Group Chat`** hiển thị rõ mạch suy luận, bàn giao và phản biện giữa các Digital Worker theo từng incident.
+Để chủ đề *Imagine the Future Workspace (Human-Centered · AI-Powered)* không dừng ở hoạt cảnh trang trí, Văn phòng 3D kết hợp **toàn cảnh 3D Campus đa phòng ban (`CampusViewport3D.tsx`) + phòng 8 bàn cố định theo từng dịch vụ (`OfficeViewport3D.tsx`)** với **cửa sổ nổi bên phải `SOC War Room Group Chat` kiểu Telegram (`WarRoomChatPanel.tsx`)** hiển thị rõ mạch suy luận, bàn giao và phản biện giữa các Digital Worker theo từng incident.
 
 ![Văn phòng SOC 3D và War Room Group Chat với biên chiếu sự kiện một chiều](diagrams/soc-war-room-chat.svg)
 
-- **Đội hình cố định:** 8 agent ở Mục 4.1, mỗi agent có bàn cố định. Không kéo thả, không thêm agent. Roster đọc từ backend.
-- **Kênh thảo luận trực tiếp `SOC War Room Group Chat`:**
-  - Chuyển hóa dòng SSE `runtime_events` đã qua `SecretRedactor` thành một luồng tin nhắn có cấu trúc theo từng `incidentId`: ví dụ *Threat Intel* đăng tóm tắt advisory & bán kính ảnh hưởng → *Red Team* báo cáo giả thuyết tấn công và kết quả `FrozenImpactOracle` → *Containment Officer* trình đề xuất rule chặn tạm chờ người duyệt → *Blue Team* giải thích `RemediationPlan` → *Red Team* phản hồi biến thể phá vỡ ở vòng 1 (`ROUND_BYPASSED`) → *Arbiter* công bố bảng điểm `G1–G7` (`TRUST_GATE_RESULT`).
+- **Đa phòng ban theo repo + Đội hình 8 vai cố định:** Chế độ `All Departments` dựng đồng thời `Fleet Command` và các phòng ban 8 worker tương ứng với từng repo đã đăng ký (nối bằng cáp 3D phát sáng theo kênh giao tiếp liên dịch vụ); bấm vào một phòng ban để đi sâu vào 8 bàn cố định của dịch vụ đó. Không kéo thả, không tự tạo agent ngoài chuẩn.
+- **Cửa sổ nổi bên phải `SOC War Room Group Chat` (Telegram-style):**
+  - Neo gọn ở góc dưới bên phải (`right-3 bottom-3`), tự động trượt mượt sang cạnh trái (`translate3d(-404px, 0, 0)`) khi người dùng mở `OfficeInspectorPanel`, hoặc thu gọn thành viên thuốc nổi khi cần quan sát toàn cảnh 3D.
+  - Chuyển hóa dòng SSE `runtime_events` đã qua `SecretRedactor` thành luồng hội thoại nhóm có gom cụm tin nhắn liên tiếp cùng vai trò trong 5 phút (`groupWarRoomMessages`), kèm avatar chibi tròn, đuôi thoại SVG, thẻ trích dẫn sự cố kiểu Reply (`Inspect ↗`) và bộ lọc theo `incidentId` / `@role` / từ khóa: ví dụ *Threat Intel* đăng tóm tắt advisory → *Red Team* báo cáo `EXPLOIT_CONFIRMED` → *Containment Officer* & *Triage & Hunt* báo cáo chặn tạm + `HUNT_COMPLETED` → *Blue Team* đăng `REMEDIATION_PLAN_READY` → *Red Team* phản hồi `ROUND_BYPASSED` → *Arbiter* công bố bảng điểm `G1–G7` (`TRUST_GATE_RESULT`).
   - Mỗi tin nhắn gắn huy hiệu vai trò, model tier, thời lượng/token và liên kết bấm thẳng sang bằng chứng gốc (diff, PoC summary, Trust Report, nút duyệt Containment) trong Incident Command.
 - **Luật bất biến "Chiếu Một Chiều" (One-Way Projection — chống nhiễm bẩn ngữ cảnh):**
   - War Room Group Chat là **kênh quan sát dành cho con người**, được dựng một chiều từ `runtime_events` sau khi các bước chạy đã ghi nhận sự kiện.

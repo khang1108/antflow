@@ -25,6 +25,7 @@ import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.se
 import type { RuntimeStatusSnapshot } from '../../../container';
 import type { RequestContext } from '../../../core/context';
 import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
+import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -41,6 +42,7 @@ export interface SecurityRoutesOptions {
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   fleetGraphService?: FleetGraphService;
+  fleetCoordinationService?: FleetCoordinationService;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
