@@ -46,14 +46,14 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
   }, [filter, items]);
 
   return (
-    <section className="rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
+    <section className="rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-4">
         <div>
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-white">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
             <Radio className="h-4 w-4 text-emerald-400" />
             Live Security Telemetry Feed
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Chronological stream of Red ↔ Blue rounds, gateway events, and IAM governance actions
           </p>
         </div>
@@ -69,8 +69,8 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 onClick={() => setFilter(chip.id)}
                 className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-indigo-400/40 bg-indigo-500/15 text-white'
-                    : 'border-white/[0.08] bg-[#1a1c29]/70 text-slate-400 hover:border-white/20 hover:text-slate-200'
+                    ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-[#17171b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
                 }`}
               >
                 {chip.label}
@@ -81,11 +81,11 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
       </div>
 
       {filtered.length === 0 ? (
-        <div className="px-5 py-8 text-center text-xs text-slate-400">
+        <div className="px-5 py-8 text-center text-xs text-zinc-400">
           No telemetry events match this filter in the current window.
         </div>
       ) : (
-        <div className="max-h-96 divide-y divide-white/[0.05] overflow-y-auto">
+        <div className="max-h-96 divide-y divide-zinc-800/80 overflow-y-auto">
           {filtered.map((item) => (
             <div
               key={item.id}
@@ -98,30 +98,30 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 />
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-medium text-slate-200">{item.actorLabel}</span>
-                    <span className="rounded-md bg-white/[0.06] px-1.5 py-0.25 text-[0.68rem] text-slate-300">
+                    <span className="font-medium text-zinc-200">{item.actorLabel}</span>
+                    <span className="rounded-md border border-zinc-800 bg-[#17171b] px-1.5 py-0.25 text-[0.68rem] text-zinc-300">
                       {CATEGORY_LABEL[item.category]}
                     </span>
                     {item.targetId && (
-                      <span className="font-mono text-slate-400">{item.targetId}</span>
+                      <span className="font-mono text-zinc-400">{item.targetId}</span>
                     )}
                   </div>
-                  <div className="text-xs text-slate-100">{item.headline}</div>
+                  <div className="text-xs text-zinc-100">{item.headline}</div>
                   {item.detail && (
-                    <div className="break-words text-[0.72rem] text-slate-400">{item.detail}</div>
+                    <div className="break-words text-[0.72rem] text-zinc-400">{item.detail}</div>
                   )}
                 </div>
               </div>
 
               <div className="flex shrink-0 flex-col items-end gap-1">
-                <span className="font-mono text-[0.72rem] text-slate-400 tabular-nums">
+                <span className="font-mono text-[0.72rem] text-zinc-400 tabular-nums">
                   {formatRelativeTime(item.occurredAt, nowMs)}
                 </span>
                 {item.incidentId && (
                   <button
                     type="button"
                     onClick={() => onOpenIncident(item.incidentId!)}
-                    className="text-xs font-medium text-indigo-300 hover:text-indigo-200 hover:underline"
+                    className="text-xs font-medium text-zinc-200 hover:text-white hover:underline"
                   >
                     Inspect
                   </button>

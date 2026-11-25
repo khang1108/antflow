@@ -18,7 +18,6 @@ import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { PriorityActionQueue } from './PriorityActionQueue';
 import { RecentOperationsTable } from './RecentOperationsTable';
-import { SecurityCalendarCard } from './SecurityCalendarCard';
 import { GatewayRuntimeTab } from './GatewayRuntimeTab';
 import { PipelineFunnelPanel } from './PipelineFunnelPanel';
 import { WorkforceCostPanel } from './WorkforceCostPanel';
@@ -136,11 +135,11 @@ export function OverviewPage() {
       />
 
       {/* Compact Filter & View Switcher Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#12131d]/90 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#111114] px-3.5 py-2.5">
         <div
           role="tablist"
           aria-label="Telemetry command sections"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[#0b0d14] p-1 ring-1 ring-white/[0.06]"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-zinc-800 bg-[#09090b] p-1"
         >
           {TABS.map((tab) => {
             const selected = activeTab === tab.id;
@@ -153,10 +152,10 @@ export function OverviewPage() {
                 aria-selected={selected}
                 aria-controls={`telemetry-panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all ${
+                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   selected
-                    ? 'bg-indigo-500/20 text-white shadow-[inset_0_0_0_1px_rgba(129,140,248,0.35)]'
-                    : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                    ? 'border border-zinc-700 bg-zinc-800 text-zinc-100'
+                    : 'border border-transparent text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
                 }`}
               >
                 {tab.label}
@@ -167,7 +166,7 @@ export function OverviewPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-slate-400">
+            <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-zinc-400">
               Target
             </label>
             <select
@@ -175,7 +174,7 @@ export function OverviewPage() {
               aria-label="Filter telemetry by target"
               value={selectedTargetId}
               onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="h-8 max-w-[200px] rounded-lg border border-white/10 bg-[#1a1c29] px-2.5 text-xs text-slate-200 outline-none focus:border-indigo-400"
+              className="h-8 max-w-[200px] rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
             >
               <option value="">All targets</option>
               {(dashboard?.targets ?? []).map((t) => (
@@ -186,7 +185,7 @@ export function OverviewPage() {
             </select>
           </div>
 
-          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1a1c29]/70 px-2.5 text-[0.72rem] text-slate-300">
+          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-[0.72rem] text-zinc-300">
             <span
               aria-hidden="true"
               className={`h-1.5 w-1.5 rounded-full ${
@@ -290,7 +289,7 @@ export function OverviewPage() {
               />
             </div>
 
-            {/* Row 4: Recent Security Operations + Security Calendar */}
+            {/* Row 4: Recent Security Operations + Security Intake & Triage Funnel */}
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.85fr_1fr]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
@@ -299,8 +298,8 @@ export function OverviewPage() {
                 onNavigate={setRoute}
                 onOpenIncident={handleOpenIncident}
               />
-              <SecurityCalendarCard
-                calendarDays={dashboard?.calendarDays ?? []}
+              <PipelineFunnelPanel
+                funnel={dashboard?.pipelineFunnel ?? null}
                 onNavigate={setRoute}
               />
             </div>
@@ -308,20 +307,14 @@ export function OverviewPage() {
         )}
 
         {activeTab === 'gateway' && (
-          <div className="space-y-4">
-            <GatewayRuntimeTab
-              dashboard={dashboard}
-              windowDuration={windowDuration}
-              selectedTargetId={selectedTargetId}
-              onWindowChange={setWindowDuration}
-              onNavigate={setRoute}
-              onOpenIncident={handleOpenIncident}
-            />
-            <PipelineFunnelPanel
-              funnel={dashboard?.pipelineFunnel ?? null}
-              onNavigate={setRoute}
-            />
-          </div>
+          <GatewayRuntimeTab
+            dashboard={dashboard}
+            windowDuration={windowDuration}
+            selectedTargetId={selectedTargetId}
+            onWindowChange={setWindowDuration}
+            onNavigate={setRoute}
+            onOpenIncident={handleOpenIncident}
+          />
         )}
 
         {activeTab === 'workforce' && (
