@@ -147,7 +147,7 @@ export function HeroWelcomeBanner({
         />
 
         {/* Center-right multi-faceted glowing 3D Isometric Shield Prism */}
-        <g transform="translate(745, 118)" className="hidden md:block">
+        <g transform="translate(620, 118)" className="hidden md:block">
           {/* Outer soft halo */}
           <circle cx="0" cy="0" r="102" fill="url(#prism-core-glow)" opacity="0.48" />
 
@@ -251,7 +251,7 @@ export function HeroWelcomeBanner({
           </p>
         </div>
 
-        <div className="flex flex-col items-start gap-3.5 lg:items-end">
+        <div className="flex flex-col items-start gap-3.5 lg:max-w-[360px] lg:items-end">
           <div className="space-y-2 lg:text-right">
             <p className="max-w-xs text-xs leading-relaxed text-slate-200/85 italic">
               &ldquo;Zero trust in verification. Human authority in production.&rdquo;
