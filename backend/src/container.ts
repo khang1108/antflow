@@ -115,6 +115,8 @@ export interface ContainerOptions {
   gatewayPort?: number;
   /** ANTFLOW_DEMO: enables demo-only routes (canary scenarios). */
   demoEnabled?: boolean;
+  /** ANTFLOW_ANOMALY: runs the Flow C anomaly job (heuristics + LLM triage -> runtime incidents). */
+  anomalyEnabled?: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
@@ -143,6 +145,8 @@ import { createRolloutTicker } from './rollouts/rolloutTicker.job';
 import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-rollout.step';
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
+import { createAnomalyJob } from './monitoring/anomaly.job';
+import { createAnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
 
 export interface AppContainer {
@@ -461,6 +465,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
   const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
+  const anomalyJob = options.anomalyEnabled
+    ? createAnomalyJob({
+        dbClient, clock, gateway, targets: securityTargetsRepo, repo: createAnomalyClustersRepository(dbClient),
+        incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
+        capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel, fixturesRoot, worktreesRoot,
+      })
+    : null;
+  anomalyJob?.start();
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -527,7 +539,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

@@ -79,6 +79,8 @@ export interface GatewayControl {
   issueProbeToken(rolloutId: string): string;
   status(orgId: string, targetId: string): GatewayRouteStatus | null;
   activeRuleIds(orgId: string, targetId: string): string[];
+  /** Every (org, target) the gateway currently routes. */
+  listRoutes(): { orgId: string; targetId: string }[];
   removeTarget(orgId: string, targetId: string): void;
   /** Gateway server hooks. */
   decide(orgId: string, targetId: string, req: GatewayRequestView, clientIp: string): RouteDecision;
@@ -258,6 +260,9 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
       if (route?.candidate) probes.revoke(route.candidate.rolloutId);
       // Rules stay armed: removing an upstream must never lift containment.
       routes.delete(routeKey(orgId, targetId));
+    },
+    listRoutes() {
+      return [...routes.values()].map((route) => ({ orgId: route.orgId, targetId: route.targetId }));
     },
     decide(orgId, targetId, req, clientIp) {
       const route = routes.get(routeKey(orgId, targetId));

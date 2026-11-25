@@ -43,6 +43,8 @@ const backendEnvSchema = z.object({
   ANTFLOW_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).default(4330),
   /** Enables demo-only routes (canary scenarios). "1" or "true". */
   ANTFLOW_DEMO: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
+  /** Flow C: heuristic anomaly clusters over gateway traffic + LLM triage. */
+  ANTFLOW_ANOMALY: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
   ANTFLOW_PUBLIC_URL: optionalTrimmedString,
   ANTFLOW_WEB_APP_URL: optionalTrimmedString,
   OAUTH_GOOGLE_CLIENT_ID: optionalTrimmedString,
@@ -190,6 +192,7 @@ export interface BackendEnv {
   sessionTtlMs: number;
   gateway: { host: '127.0.0.1'; port: number };
   demoEnabled: boolean;
+  anomalyEnabled: boolean;
   oauth: OAuthBackendConfig;
   security: SecurityEngineConfig;
 }
@@ -280,6 +283,7 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
     sessionTtlMs: parsed.ANTFLOW_SESSION_TTL_MS,
     gateway: { host: '127.0.0.1', port: parsed.ANTFLOW_GATEWAY_PORT },
     demoEnabled: parsed.ANTFLOW_DEMO,
+    anomalyEnabled: parsed.ANTFLOW_ANOMALY,
     oauth: {
       publicUrl,
       webAppUrl: parsed.ANTFLOW_WEB_APP_URL?.replace(/\/+$/, ''),

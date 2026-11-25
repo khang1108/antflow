@@ -19,6 +19,7 @@ const { app, container } = buildApp({
   deployment,
   gatewayPort: env.gateway.port,
   demoEnabled: env.demoEnabled,
+  anomalyEnabled: env.anomalyEnabled,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });

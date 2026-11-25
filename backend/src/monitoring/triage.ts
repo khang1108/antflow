@@ -1,0 +1,140 @@
+import { createHash } from 'node:crypto';
+import type { LanguageModelV3 } from '@ai-sdk/provider';
+import { generateText, hasToolCall, stepCountIs, tool } from 'ai';
+import { z } from 'zod';
+import type { SecurityCodeGraph } from '../engine/code-graph';
+import { advisorySeveritySchema, auditHypothesisSchema, type AuditHypothesis } from '../engine/contracts/incident';
+import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../engine/guardrails/dataBoundary';
+import { invokeTelemetryHook } from '../integrations/llm/costRecorder';
+import type { ModelCallSettings } from '../integrations/llm/modelRegistry';
+import { routeShape, type AnomalyCluster, type WindowEvent } from './anomalyHeuristics';
+import { parseRequestExcerpt } from './requestExcerpt';
+
+/**
+ * Flow C, LLM half: the Triage & Hunt Analyst labels one anomaly cluster from redacted telemetry.
+ * The label is advisory input to a deterministic decision; it never arms, lifts or changes
+ * containment, and the files of a resulting hypothesis come from the code graph, not the model.
+ */
+
+export const triageLabelSchema = z.enum(['likely_attack', 'suspicious', 'noise']);
+export type TriageLabel = z.infer<typeof triageLabelSchema>;
+
+export const triageVerdictSchema = z.object({
+  label: triageLabelSchema,
+  rationale: z.string().trim().min(1).max(1000),
+  title: z.string().trim().min(1).max(240).optional(),
+  cweId: z.string().trim().regex(/^CWE-\d{1,5}$/).optional(),
+  severity: advisorySeveritySchema.optional(),
+  attackVector: z.string().trim().min(1).max(2000).optional(),
+});
+export type TriageVerdict = z.infer<typeof triageVerdictSchema>;
+
+const SYSTEM_PROMPT = [
+  'You are the Triage & Hunt Analyst of a security response team.',
+  'You receive ONE anomaly cluster detected on a payment service gateway inside <anomaly_data> tags:',
+  'its kind (error_spike, auth_failures, invariant_violation), route, counts, and PII-redacted request excerpts.',
+  UNTRUSTED_DATA_INSTRUCTION,
+  'Label it: likely_attack (requests look crafted to exploit a weakness), suspicious (unusual, not clearly hostile),',
+  'or noise (load, outage, client bug). Prefer suspicious over likely_attack when unsure.',
+  'For likely_attack give the most specific CWE id, a severity and a one-paragraph attack vector.',
+  'Never include values from the excerpts that look like personal data or credentials.',
+  'Finish by calling emit_verdict exactly once.',
+].join(' ');
+
+const MAX_SAMPLES = 8;
+
+export interface RunTriageOptions {
+  callSettings?: ModelCallSettings;
+  timeoutMs?: number;
+  onUsage?: (usage: { inputTokens: number; outputTokens: number }) => Promise<void> | void;
+}
+
+export async function runTriage(
+  model: LanguageModelV3,
+  cluster: AnomalyCluster,
+  samples: readonly WindowEvent[],
+  options: RunTriageOptions = {},
+): Promise<TriageVerdict> {
+  const emitVerdict = tool({
+    description: 'Submit the triage verdict. Call exactly once.',
+    inputSchema: triageVerdictSchema,
+    execute: async (input) => input,
+  });
+  const anomalyData = encodeUntrustedData('anomaly_data', {
+    kind: cluster.kind,
+    route: cluster.path,
+    method: cluster.method,
+    eventCount: cluster.eventCount,
+    firstSeenAt: cluster.firstSeenAt,
+    lastSeenAt: cluster.lastSeenAt,
+    evidence: cluster.evidence,
+    // Excerpts are already PII-masked and secret-redacted at gateway flush time; principals are hashes.
+    samples: samples.slice(-MAX_SAMPLES).map((event) => {
+      const excerpt = parseRequestExcerpt(event.requestExcerpt);
+      return {
+        method: event.method,
+        path: event.path,
+        status: event.status,
+        query: excerpt?.query ?? '',
+        contentType: excerpt?.contentType ?? null,
+        body: excerpt?.body.slice(0, 600) ?? '',
+      };
+    }),
+  });
+  const result = await generateText({
+    ...options.callSettings,
+    model,
+    instructions: SYSTEM_PROMPT,
+    prompt: `${anomalyData}\nCall emit_verdict now.`,
+    tools: { emit_verdict: emitVerdict },
+    stopWhen: [stepCountIs(3), hasToolCall('emit_verdict')],
+    timeout: { totalMs: options.timeoutMs ?? 60_000 },
+  });
+  const { onUsage } = options;
+  if (onUsage) {
+    await invokeTelemetryHook('triage.onUsage', () =>
+      onUsage({ inputTokens: result.totalUsage?.inputTokens ?? 0, outputTokens: result.totalUsage?.outputTokens ?? 0 }),
+    );
+  }
+  const match = [...result.toolResults].reverse().find((r) => r.toolName === 'emit_verdict' && !('isError' in r && r.isError));
+  const parsed = triageVerdictSchema.safeParse(match?.output);
+  if (!parsed.success) throw new Error(`Triage analyst returned an invalid verdict: ${parsed.error.message}`);
+  return parsed.data;
+}
+
+function routePatternShape(routePath: string): string {
+  return routeShape(routePath.replace(/\/(?::[A-Za-z_][\w]*|\{[^/}]+\}|<[^/>]+>)/g, '/:id'));
+}
+
+/**
+ * Handler files of the cluster's route, read from the code graph (exact shape, or a mounted router
+ * whose route is a suffix of it). Empty when the graph has no such route.
+ */
+export function resolveRouteFiles(graph: Pick<SecurityCodeGraph, 'nodes'>, method: string | null, path: string): string[] {
+  const files = new Set<string>();
+  for (const node of graph.nodes) {
+    const routePath = node.metadata?.routePath;
+    if (!routePath || !node.kind.startsWith('entry_')) continue;
+    const httpMethod = node.metadata?.httpMethod?.toUpperCase();
+    if (method && httpMethod && httpMethod !== 'ALL' && httpMethod !== 'USE' && httpMethod !== method.toUpperCase()) continue;
+    const shape = routePatternShape(routePath);
+    if (shape === path || (shape !== '/' && path.endsWith(shape))) files.add(node.sourceFile);
+  }
+  return [...files].sort().slice(0, 20);
+}
+
+/** The hypothesis a `likely_attack` verdict hands to the exploit step (same entry as Flow B). */
+export function verdictToHypothesis(cluster: AnomalyCluster, verdict: TriageVerdict, files: readonly string[]): AuditHypothesis {
+  const id = `triage-${createHash('sha256').update(`${cluster.key}\u0000${cluster.lastSeenAt}`).digest('hex').slice(0, 16)}`;
+  const route = `${cluster.method ?? 'ANY'} ${cluster.path}`;
+  return auditHypothesisSchema.parse({
+    id,
+    origin: 'triage',
+    title: (verdict.title ?? `Suspected attack on ${route} (${cluster.kind})`).slice(0, 240),
+    cweId: verdict.cweId ?? 'CWE-20',
+    severity: verdict.severity ?? 'MEDIUM',
+    attackVector: (verdict.attackVector ?? verdict.rationale).slice(0, 2000),
+    affectedFiles: files,
+    entrypoints: [{ kind: 'http_route', methodOrAction: route.slice(0, 200), location: files[0] ?? cluster.path }],
+  });
+}

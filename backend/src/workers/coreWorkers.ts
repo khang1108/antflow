@@ -13,22 +13,23 @@ import {
 // Core profiles are policy templates (action + effect). A concrete DigitalWorker needs a
 // resourceScope, and the IAM validator rejects any scope ending in ':*', so each domain gets the
 // narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`,
-// incident ids `inc_*`, workspaces are paths under the findings' worktree root).
-function resourceScopeFor(actionScope: string, workspaceRoot: string): string {
+// incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
+// covers anomaly clusters (`anom_*`): Flow C triage reads a cluster's telemetry before any incident exists.
+function resourceScopesFor(actionScope: string, workspaceRoot: string): string[] {
   const [domain] = actionScope.split(':');
   switch (domain) {
     case 'workspace':
-      return `workspace:${workspaceRoot.replace(/\/+$/, '')}/*`;
+      return [`workspace:${workspaceRoot.replace(/\/+$/, '')}/*`];
     case 'sandbox':
-      return 'sandbox:session:sess_*';
+      return ['sandbox:session:sess_*'];
     case 'governance':
-      return 'governance:session:sess_*';
+      return ['governance:session:sess_*'];
     case 'intel':
-      return 'intel:advisory:osv';
+      return ['intel:advisory:osv'];
     case 'monitoring':
-      return 'monitoring:target:inc_*';
+      return ['monitoring:target:inc_*', 'monitoring:cluster:anom_*'];
     case 'containment':
-      return 'containment:target:inc_*';
+      return ['containment:target:inc_*'];
     default:
       throw new ConflictError(`No resource scope mapping for core capability '${actionScope}'`);
   }
@@ -64,10 +65,10 @@ function assertGrantsWithinProfile(
     const template = profile.capabilities.find(
       (capability) => capability.actionScope === grant.actionScope && capability.effect !== 'deny',
     );
-    const expectedScope = template ? resourceScopeFor(template.actionScope, workspaceRoot) : null;
+    const expectedScopes = template ? resourceScopesFor(template.actionScope, workspaceRoot) : [];
     if (
       !template ||
-      grant.resourceScope !== expectedScope ||
+      !expectedScopes.includes(grant.resourceScope) ||
       EFFECT_STRICTNESS[grant.effect] < EFFECT_STRICTNESS[template.effect]
     ) {
       throw new ConflictError(
@@ -137,12 +138,14 @@ async function ensureCoreWorkerUnlocked(
       accountableHumanId,
       runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
       initialJd: profile.jd,
-      initialGrants: profile.capabilities.map((capability) => ({
-        effect: capability.effect,
-        actionScope: capability.actionScope,
-        resourceScope: resourceScopeFor(capability.actionScope, scopes.workspaceRoot),
-        conditions: {},
-      })),
+      initialGrants: profile.capabilities.flatMap((capability) =>
+        resourceScopesFor(capability.actionScope, scopes.workspaceRoot).map((resourceScope) => ({
+          effect: capability.effect,
+          actionScope: capability.actionScope,
+          resourceScope,
+          conditions: {},
+        })),
+      ),
     });
     record = created.worker;
   }
