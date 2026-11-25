@@ -104,14 +104,14 @@ export function LandingPage({
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8">
           <a href="#top" className="flex shrink-0 items-center gap-2.5">
             <img src={logoUrl} alt="AntFlow" className="h-8 w-8 object-contain" />
-            <span className="text-lg font-bold tracking-tight text-[#f4f4f5]">
+            <span className="text-[17px] font-bold tracking-tight text-[#f4f4f5]">
               <ScrambleText text="AntFlow" />
             </span>
           </a>
 
           <nav
             aria-label="Landing sections"
-            className="hidden items-center gap-7 text-sm font-medium text-[#e4e4e7] md:flex"
+            className="hidden items-center gap-7 text-[15px] font-medium text-[#e4e4e7] md:flex"
           >
             {NAV_LINKS.map((link) => (
               <a
@@ -129,7 +129,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="hidden cursor-pointer rounded-full px-4 py-2 text-sm font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
+                className="hidden cursor-pointer rounded-full px-4 py-2 text-[15px] font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
               >
                 Sign In
               </button>
@@ -137,7 +137,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-4 py-2 text-sm font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+              className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-4 py-2 text-[15px] font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
             >
               {ctaLabel} →
             </button>
@@ -160,7 +160,7 @@ export function LandingPage({
           <div className="mx-auto max-w-7xl px-5 sm:px-8">
             <h2
               data-reveal=""
-              className="text-3xl font-bold tracking-[-0.03em] text-[#f4f4f5] sm:text-4xl"
+              className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
               style={{ textWrap: 'balance' }}
             >
               Three Problems, Solved
@@ -172,7 +172,7 @@ export function LandingPage({
                 className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-5"
               >
                 <h3
-                  className="text-[22px] font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5] sm:text-2xl"
+                  className="text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
                   style={{ textWrap: 'balance' }}
                 >
                   Cut False-Positive Noise
@@ -196,7 +196,7 @@ export function LandingPage({
                   decoding="async"
                   className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
                 />
-                <figcaption className="px-3 pb-2 pt-3 text-base font-medium text-[#f4f4f5]">
+                <figcaption className="px-3 pb-2 pt-3 text-[17px] font-medium text-[#f4f4f5]">
                   Live AI specialists verify real risks before alerting engineers.
                 </figcaption>
               </figure>
@@ -216,7 +216,7 @@ export function LandingPage({
                   decoding="async"
                   className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
                 />
-                <figcaption className="px-3 pb-2 pt-3 text-base font-medium text-[#f4f4f5]">
+                <figcaption className="px-3 pb-2 pt-3 text-[17px] font-medium text-[#f4f4f5]">
                   Pinpoint exposed paths across your apps and queue safe patches.
                 </figcaption>
               </figure>
@@ -226,10 +226,10 @@ export function LandingPage({
                 className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-6"
               >
                 <h3
-                  className="text-[21px] font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5] sm:text-2xl"
+                  className="text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Block Threats Instantly &amp; Ship Human-Approved Fixes
+                  Block Threats &amp; Ship Verified Fixes
                 </h3>
                 <p className="mt-3 text-[17px] leading-relaxed text-[#e4e4e7]">
                   Live attacks are shielded right away while clean code fixes are tested and queued
@@ -277,7 +277,7 @@ export function LandingPage({
             >
               <div>
                 <h2
-                  className="text-3xl font-bold tracking-[-0.03em] text-[#f4f4f5] sm:text-4xl"
+                  className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
                   style={{ textWrap: 'balance' }}
                 >
                   Ready When You Are
@@ -304,23 +304,23 @@ export function LandingPage({
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <div
             data-reveal=""
-            className="select-none text-[clamp(3.25rem,11vw,8.5rem)] font-bold leading-[0.92] tracking-[-0.04em] text-zinc-800"
+            className="select-none text-[clamp(3.25rem,11vw,8.5rem)] font-bold leading-[0.92] tracking-[-0.04em] text-zinc-400"
           >
             AntFlow
           </div>
 
           <div
             data-reveal=""
-            className="mt-8 flex flex-col items-start justify-between gap-4 text-base text-[#e4e4e7] sm:flex-row sm:items-center"
+            className="mt-8 flex flex-col items-start justify-between gap-4 text-[17px] text-[#e4e4e7] sm:flex-row sm:items-center"
           >
-            <p className="text-base text-[#e4e4e7]">
+            <p className="text-[17px] text-[#e4e4e7]">
               AntFlow Digital Workforce Studio. Real bugs proven, live attacks blocked, fixes
               verified for human approval.
             </p>
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="shrink-0 cursor-pointer text-base font-semibold text-[#fb923c] transition-[color,transform] duration-150 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
+              className="shrink-0 cursor-pointer text-[17px] font-semibold text-[#fb923c] transition-[color,transform] duration-150 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
             >
               {ctaLabel} →
             </button>

@@ -58,7 +58,8 @@ export function HologramAntMascot3D() {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
-    camera.position.set(0, 0.36, 2.38);
+    camera.position.set(0, 0.1, 3.3);
+    camera.lookAt(0, 0.04, 0);
 
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -105,10 +106,10 @@ export function HologramAntMascot3D() {
 
     // Orbital architectural rings & 42 floating 3D starlight particles
     const orbitalGroup = new THREE.Group();
-    orbitalGroup.position.set(0, 0.24, 0);
+    orbitalGroup.position.set(0, 0.04, 0);
     scene.add(orbitalGroup);
 
-    const ringPrimaryGeometry = new THREE.TorusGeometry(0.86, 0.0045, 16, 128);
+    const ringPrimaryGeometry = new THREE.TorusGeometry(0.8, 0.0045, 16, 128);
     const ringPrimaryMaterial = new THREE.MeshBasicMaterial({
       color: 0x52525b,
       transparent: true,
@@ -118,7 +119,7 @@ export function HologramAntMascot3D() {
     ringPrimary.rotation.set(Math.PI * 0.38, Math.PI * 0.14, 0);
     orbitalGroup.add(ringPrimary);
 
-    const ringAccentGeometry = new THREE.TorusGeometry(1.02, 0.0038, 16, 128);
+    const ringAccentGeometry = new THREE.TorusGeometry(0.94, 0.0038, 16, 128);
     const ringAccentMaterial = new THREE.MeshBasicMaterial({
       color: 0xfb923c,
       transparent: true,
@@ -224,7 +225,7 @@ export function HologramAntMascot3D() {
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 2.0 / maxDim;
+        const scale = 1.65 / maxDim;
         model.scale.setScalar(scale);
         model.position.set(
           -center.x * scale,
@@ -232,15 +233,9 @@ export function HologramAntMascot3D() {
           -center.z * scale,
         );
 
-        const headNode = model.getObjectByName('BONE_Head');
-        const headTarget = new THREE.Vector3(0, 0.36, 0);
-        if (headNode) {
-          model.updateMatrixWorld(true);
-          headNode.getWorldPosition(headTarget);
-        }
-        camera.position.set(headTarget.x, headTarget.y - 0.06, 2.38);
-        camera.lookAt(headTarget);
-        orbitalGroup.position.set(headTarget.x, headTarget.y - 0.14, headTarget.z);
+        camera.position.set(0, 0.1, 3.3);
+        camera.lookAt(0, 0.04, 0);
+        orbitalGroup.position.set(0, 0.04, 0);
 
         pivot.add(model);
 

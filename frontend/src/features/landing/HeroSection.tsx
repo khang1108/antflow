@@ -35,7 +35,7 @@ export function HeroSection({
 
           <p
             data-load=""
-            className="mt-5 text-lg font-medium text-[#f4f4f5] sm:text-xl"
+            className="mt-5 text-[17px] font-medium text-[#f4f4f5]"
             style={{ transitionDelay: '220ms' }}
           >
             <span className="sr-only">Imagine The Future Workforce</span>
@@ -44,7 +44,7 @@ export function HeroSection({
 
           <p
             data-load=""
-            className="mt-4 max-w-lg text-[17px] leading-relaxed text-[#e4e4e7] sm:text-[18px]"
+            className="mt-4 max-w-lg text-[17px] leading-relaxed text-[#e4e4e7]"
             style={{ transitionDelay: '260ms' }}
           >
             AI security workers prove real vulnerabilities, block live attacks, and prepare tested
@@ -82,7 +82,7 @@ export function HeroSection({
 
           <div
             data-ui=""
-            className="landing-glass landing-float-slow pointer-events-none absolute left-2 top-8 flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-medium text-[#f4f4f5] sm:left-4 sm:top-12"
+            className="landing-glass landing-float-slow pointer-events-none absolute left-0 top-4 flex items-center gap-2.5 rounded-full px-4 py-2 text-[15px] font-medium text-[#f4f4f5] sm:left-2 sm:top-6"
           >
             <span className="h-2 w-2 rounded-full bg-[#34d399]" aria-hidden="true" />
             <span>Real Bugs Only</span>
@@ -90,7 +90,7 @@ export function HeroSection({
 
           <div
             data-ui=""
-            className="landing-glass landing-float-slow pointer-events-none absolute bottom-8 right-2 flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-medium text-[#f4f4f5] sm:bottom-12 sm:right-4"
+            className="landing-glass landing-float-slow pointer-events-none absolute bottom-6 right-0 flex items-center gap-2.5 rounded-full px-4 py-2 text-[15px] font-medium text-[#f4f4f5] sm:bottom-8 sm:right-2"
             style={{ animationDelay: '1.6s' }}
           >
             <span className="h-2 w-2 rounded-full bg-[#fb923c]" aria-hidden="true" />

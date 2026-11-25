@@ -394,7 +394,7 @@ export function LandingOfficeStage({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h2
             data-reveal
-            className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
+            className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
             style={{ textWrap: 'balance' }}
           >
             Watch Your AI Team Work
@@ -414,7 +414,7 @@ export function LandingOfficeStage({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => handleSelectPreset(idx)}
-                  className={`rounded-full px-4 py-2 text-sm transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
+                  className={`rounded-full px-4 py-2 text-[15px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
                     isActive
                       ? 'bg-[#f97316] text-[#0a1020] font-semibold'
                       : 'bg-[#17171b] text-[#e4e4e7] font-medium hover:bg-[#27272a]'
@@ -563,7 +563,7 @@ export function LandingOfficeStage({
             {/* Bottom-Center Floating 8-Agent Chibi Dock */}
             <nav
               aria-label="Select 3D security specialist"
-              className="landing-glass pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl px-2.5 py-2 sm:gap-2"
+              className="landing-glass pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl px-2 py-1.5 sm:gap-2 sm:px-2.5 sm:py-2"
             >
               {CORE_WORKER_SPECS.map((spec) => {
                 const isSelected = effectiveSelectedSlug === spec.slug;
@@ -583,14 +583,14 @@ export function LandingOfficeStage({
                       <img
                         src={avatar}
                         alt={spec.displayName}
-                        className={`h-9 w-9 rounded-xl object-cover sm:h-11 sm:w-11 ${
+                        className={`h-8 w-8 rounded-xl object-cover sm:h-11 sm:w-11 ${
                           isSelected
                             ? 'bg-[#27272a]'
                             : 'bg-[#09090b] opacity-80 group-hover:opacity-100'
                         }`}
                       />
                     ) : (
-                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#17171b] text-[13px] font-bold text-[#f4f4f5] sm:h-11 sm:w-11">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#17171b] text-[13px] font-bold text-[#f4f4f5] sm:h-11 sm:w-11">
                         {spec.initials}
                       </span>
                     )}
