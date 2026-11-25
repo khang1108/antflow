@@ -974,6 +974,11 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
 
     // Live feed
     expect(d1.liveFeed.length).toBeGreaterThanOrEqual(2);
+    const deniedFeedItem = d1.liveFeed.find((item) => item.id === 'aud_denied_1');
+    expect(deniedFeedItem).toBeDefined();
+    expect(deniedFeedItem?.category).toBe('iam_governance');
+    expect(deniedFeedItem?.tone).toBe('danger');
+    expect(deniedFeedItem?.actorLabel).toBe(redWorker.displayName);
 
     // 2. Target filter (?targetId=docflow-vault-py) excludes finledger-pay metrics
     const resTarget = await app.inject({
