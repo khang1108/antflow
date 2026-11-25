@@ -7,6 +7,24 @@ export type AuditScope = z.infer<typeof auditScopeSchema>;
 export const targetLanguageSchema = z.enum(['node_ts', 'python', 'other']);
 export type TargetLanguage = z.infer<typeof targetLanguageSchema>;
 
+export const channelProtocolSchema = z.enum([
+  'http',
+  'kafka',
+  'mq',
+  'grpc',
+  'redis',
+  'shared_db',
+]);
+export type ChannelProtocol = z.infer<typeof channelProtocolSchema>;
+
+export const topologyChannelSchema = z.object({
+  protocol: channelProtocolSchema,
+  name: z.string().trim().min(1),
+  envVar: z.string().trim().min(1).optional(),
+  targetServiceId: z.string().trim().min(1).optional(),
+});
+export type TopologyChannel = z.infer<typeof topologyChannelSchema>;
+
 export const prModeSchema = z.enum([
   'github_sandbox_draft_pr',
   'read_only_patch_export',
@@ -117,6 +135,13 @@ export const targetManifestSchema = z.object({
    * commit at 02:00 server-local time; `weekly_full` audits the whole service on Sundays at 02:00.
    */
   auditSchedule: z.enum(['off', 'nightly_diff', 'weekly_full']).default('off'),
+  sourceRoots: z.array(z.string().trim().min(1)).optional(),
+  topology: z
+    .object({
+      produces: z.array(topologyChannelSchema).default([]),
+      consumes: z.array(topologyChannelSchema).default([]),
+    })
+    .optional(),
 });
 export type TargetManifest = z.infer<typeof targetManifestSchema>;
 
@@ -130,6 +155,7 @@ export const codeGraphNodeKindSchema = z.enum([
   'middleware',
   'sink',
   'state_store',
+  'channel',
 ]);
 export type CodeGraphNodeKind = z.infer<typeof codeGraphNodeKindSchema>;
 
@@ -142,6 +168,8 @@ export const codeGraphEdgeRelationSchema = z.enum([
   'reads_state',
   'writes_state',
   'reaches_sink',
+  'publishes_to',
+  'consumes_from',
 ]);
 export type CodeGraphEdgeRelation = z.infer<typeof codeGraphEdgeRelationSchema>;
 

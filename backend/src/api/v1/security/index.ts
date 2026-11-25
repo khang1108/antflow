@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { registerAuditsRoutes } from './audits.routes';
+import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
+import { registerFleetGraphRoutes } from './fleet-graph.routes';
 import { registerGovernanceRoutes } from './governance.routes';
 import { registerIncidentsRoutes } from './incidents.routes';
 import { type SecurityRoutesOptions } from './shared';
@@ -15,10 +17,19 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 ) => {
   app.addHook('preHandler', options.authenticate);
 
-  registerGovernanceRoutes(app, options);
-  registerDefenseRolloutRoutes(app, options);
-  registerBenchDemoRoutes(app, options);
-  registerTargetsIntelRoutes(app, options);
-  registerIncidentsRoutes(app, options);
-  registerAuditsRoutes(app, options);
+  const fleetGraphService =
+    options.fleetGraphService ??
+    new FleetGraphService({
+      fixturesRoot: options.fixturesRoot,
+      targetsRepo: options.targetsRepo,
+    });
+  const resolvedOptions: SecurityRoutesOptions = { ...options, fleetGraphService };
+
+  registerGovernanceRoutes(app, resolvedOptions);
+  registerDefenseRolloutRoutes(app, resolvedOptions);
+  registerBenchDemoRoutes(app, resolvedOptions);
+  registerTargetsIntelRoutes(app, resolvedOptions);
+  registerIncidentsRoutes(app, resolvedOptions);
+  registerAuditsRoutes(app, resolvedOptions);
+  registerFleetGraphRoutes(app, resolvedOptions);
 };

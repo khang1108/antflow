@@ -14,7 +14,12 @@ import { enforceWorkerGate } from '../guardrails/iamGate';
 import { isBlockedSensitivePath, resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from './dockerSandbox';
-import { querySecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
+import {
+  queryFleetKnowledgeGraph,
+  querySecurityCodeGraph,
+  type FleetKnowledgeGraph,
+  type SecurityCodeGraph,
+} from '../code-graph';
 import { approvalGateArtifactSchema, type ApprovalGateArtifact } from '../contracts/types';
 import { impactCheckSpecSchema, MAX_ENGAGEMENT_ROUNDS_PER_FINDING, variantScenarioSchema } from '../contracts/incident';
 import {
@@ -44,6 +49,8 @@ export interface SecurityToolsContext {
   onSubmitApprovalGate?: (artifact: ApprovalGateArtifact) => Promise<void>;
   /** Role-scoped ContextPack injected by the engagement step (T8); read-only via get_context_pack. */
   contextPack?: unknown;
+  /** Optional org-scoped multi-repo FleetKnowledgeGraph provider for cross-service exploration. */
+  fleetGraphProvider?: () => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   execFileSyncFn?: typeof execFileSync;
 }
 
@@ -325,6 +332,10 @@ const codeGraphQueryModeSchema = z.enum([
   'blast_radius',
   'search_symbol',
   'dependency_reachability',
+  'fleet_overview',
+  'fleet_related_services',
+  'fleet_cve_impact',
+  'fleet_attack_paths',
 ]);
 
 const dependencyReachabilityFilterSchema = z.object({
@@ -333,11 +344,22 @@ const dependencyReachabilityFilterSchema = z.object({
   symbolsVerified: z.boolean(),
 });
 
+const fleetCveFilterSchema = z.object({
+  package: z.string().trim().min(1).max(200),
+  symbols: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+});
+
 // One flat object (not a discriminated union): some providers require the tool input
 // schema to be a plain `type: object` at the top level.
 const queryCodeGraphInputSchema = z.object({
   query: codeGraphQueryModeSchema,
-  filter: z.union([z.string().trim().min(1).max(200), dependencyReachabilityFilterSchema]).optional(),
+  filter: z
+    .union([
+      z.string().trim().min(1).max(200),
+      dependencyReachabilityFilterSchema,
+      fleetCveFilterSchema,
+    ])
+    .optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -426,18 +448,79 @@ export function createSecurityTools(context: SecurityToolsContext) {
 
     query_code_graph: tool({
       description:
-        'Query the pre-built security code graph for this target (attack paths, middleware chains, shared-state contention, god nodes, blast radius, symbol search, or dependency_reachability — entrypoint paths that reach a call of a vulnerable package; pass filter as {package, symbols, symbolsVerified}).',
+        'Query the pre-built security code graph for this target (overview, attack_paths, middleware_chain, shared_state, god_nodes, blast_radius, search_symbol, dependency_reachability with {package, symbols, symbolsVerified}), or the org-scoped multi-repo Fleet Knowledge Graph (fleet_overview, fleet_related_services, fleet_cve_impact with string package or {package, symbols}, fleet_attack_paths).',
       inputSchema: queryCodeGraphInputSchema,
       execute: async (input) =>
-        runGated(context, gateParams(context, 'workspace:files:read', input.query), () => {
+        runGated(context, gateParams(context, 'workspace:files:read', input.query), async () => {
           const mode = input.query;
+          if (
+            mode === 'fleet_overview' ||
+            mode === 'fleet_related_services' ||
+            mode === 'fleet_cve_impact' ||
+            mode === 'fleet_attack_paths'
+          ) {
+            if (!context.fleetGraphProvider) {
+              return { status: 'not_available' as const };
+            }
+            const fleet = await context.fleetGraphProvider();
+            if (mode === 'fleet_overview') {
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, { query: 'overview' }),
+              );
+            }
+            if (mode === 'fleet_related_services') {
+              const targetOrChannel = typeof input.filter === 'string' ? input.filter : undefined;
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, {
+                  query: 'related_services',
+                  ...(targetOrChannel ? { targetId: targetOrChannel } : {}),
+                }),
+              );
+            }
+            if (mode === 'fleet_attack_paths') {
+              const targetId = typeof input.filter === 'string' ? input.filter : undefined;
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, {
+                  query: 'cross_service_attack_paths',
+                  ...(targetId ? { targetId } : {}),
+                }),
+              );
+            }
+            // fleet_cve_impact
+            if (typeof input.filter === 'string') {
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, { query: 'cve_impact', package: input.filter }),
+              );
+            }
+            if (input.filter && typeof input.filter === 'object' && 'package' in input.filter) {
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, {
+                  query: 'cve_impact',
+                  package: input.filter.package,
+                  ...(input.filter.symbols ? { symbols: input.filter.symbols } : {}),
+                }),
+              );
+            }
+            throw new ValidationError('fleet_cve_impact requires a package string or {package, symbols}');
+          }
+
           if (mode === 'dependency_reachability') {
-            if (typeof input.filter !== 'object') {
+            if (
+              !input.filter ||
+              typeof input.filter !== 'object' ||
+              !('symbolsVerified' in input.filter) ||
+              typeof input.filter.symbolsVerified !== 'boolean' ||
+              !Array.isArray(input.filter.symbols)
+            ) {
               throw new ValidationError('dependency_reachability needs filter {package, symbols, symbolsVerified}');
             }
             return querySecurityCodeGraph(context.codeGraph, {
               query: mode,
-              filter: input.filter,
+              filter: {
+                package: input.filter.package,
+                symbols: input.filter.symbols,
+                symbolsVerified: input.filter.symbolsVerified,
+              },
               limit: input.limit,
             });
           }

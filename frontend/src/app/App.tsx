@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { FleetGraphPage } from '@/features/fleet/FleetGraphPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
 import { LandingPage } from '@/features/landing/LandingPage';
@@ -96,6 +97,7 @@ export function App() {
         <AppShell>
           {route === 'office' && <VirtualOfficePage />}
           {route === 'overview' && <OverviewPage />}
+          {route === 'fleet-graph' && <FleetGraphPage />}
           {route === 'incidents' && <IncidentsListPage />}
           {route === 'watchdog' && <AdvisoryImportPage />}
           {route === 'incident-command' && <IncidentCommandPage />}

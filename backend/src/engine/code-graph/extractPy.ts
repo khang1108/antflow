@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
+import { resolveEnvPlaceholders } from './envResolver';
 import type { DetectedRepoFile, FileExtraction } from './types';
 
 const PYTHON_AST_EXTRACTOR = String.raw`
@@ -72,7 +73,20 @@ def analyze_file(rel_path):
     unresolved_calls = []
     writes_state = []
     reads_state = []
+    external_calls = []
+    pkg_bindings = {}
     seen_nodes = {file_id}
+
+    for top in tree.body:
+        if isinstance(top, ast.Import):
+            for alias in top.names:
+                local = alias.asname or alias.name.split('.')[0]
+                pkg_bindings[local] = (alias.name.split('.')[0], None)
+        elif isinstance(top, ast.ImportFrom) and (top.level or 0) == 0 and top.module:
+            root_pkg = top.module.split('.')[0]
+            for alias in top.names:
+                local = alias.asname or alias.name
+                pkg_bindings[local] = (root_pkg, alias.name)
 
     def add_node(node):
         if node["id"] not in seen_nodes:
@@ -192,6 +206,56 @@ def analyze_file(rel_path):
                             unresolved_calls.append({"callerId": caller_id, "calleeName": parts[-1], "qualifier": parts[0], "location": f"{rel_path}:{line}"})
                         else:
                             unresolved_calls.append({"callerId": caller_id, "calleeName": parts[0], "location": f"{rel_path}:{line}"})
+                    # External package usage + cross-service channel detection
+                    if full:
+                        parts = full.split('.')
+                        root_sym = parts[0]
+                        if root_sym in pkg_bindings:
+                            pkg_name, bound_member = pkg_bindings[root_sym]
+                            member_name = bound_member or ('.'.join(parts[1:]) if len(parts) > 1 else None)
+                            ext_entry = {"callerId": caller_id, "packageName": pkg_name, "location": f"{rel_path}:{line}"}
+                            if member_name:
+                                ext_entry["member"] = member_name
+                            external_calls.append(ext_entry)
+
+                        def str_or_env(arg_node):
+                            if isinstance(arg_node, ast.Constant) and isinstance(arg_node.value, str):
+                                return arg_node.value
+                            if isinstance(arg_node, ast.Call):
+                                fn_name = dotted_name(arg_node.func)
+                                if fn_name in ('os.environ.get', 'os.getenv') and arg_node.args and isinstance(arg_node.args[0], ast.Constant) and isinstance(arg_node.args[0].value, str):
+                                    return f"{chr(36)}{{{arg_node.args[0].value}}}"
+                            if isinstance(arg_node, ast.JoinedStr):
+                                out_s = ""
+                                for v in arg_node.values:
+                                    if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                                        out_s += v.value
+                                    elif isinstance(v, ast.FormattedValue):
+                                        out_s += f"{chr(36)}{{{dotted_name(v.value)}}}"
+                                return out_s
+                            return None
+
+                        def emit_channel(protocol, raw_name, relation):
+                            if not raw_name:
+                                return
+                            cid = f"channel:{protocol}:{raw_name}"
+                            add_node({"id": cid, "label": f"{protocol.upper()} {raw_name}", "kind": "channel", "sourceFile": rel_path, "line": line, "metadata": {"channelProtocol": protocol, "channelName": raw_name}})
+                            edges.append({"source": caller_id if relation == "publishes_to" else cid, "target": cid if relation == "publishes_to" else caller_id, "relation": relation, "confidence": "EXTRACTED", "location": f"{rel_path}:{line}"})
+
+                        if root_sym in ('httpx', 'requests') and sub.args:
+                            emit_channel('http', str_or_env(sub.args[0]), 'publishes_to')
+                        elif parts[-1] in ('send', 'send_and_wait', 'subscribe'):
+                            topic_arg = sub.args[0] if sub.args else next((kw.value for kw in sub.keywords if kw.arg in ('topic', 'topics')), None)
+                            if topic_arg is not None:
+                                emit_channel('kafka', str_or_env(topic_arg), 'consumes_from' if parts[-1] == 'subscribe' else 'publishes_to')
+                        elif parts[-1] in ('basic_publish', 'basic_consume', 'publish', 'consume'):
+                            q_arg = next((kw.value for kw in sub.keywords if kw.arg in ('routing_key', 'queue')), None)
+                            if q_arg is None and len(sub.args) >= 2 and parts[-1] == 'basic_publish':
+                                q_arg = sub.args[1]
+                            elif q_arg is None and sub.args:
+                                q_arg = sub.args[0]
+                            if q_arg is not None:
+                                emit_channel('mq', str_or_env(q_arg), 'consumes_from' if 'consume' in parts[-1] else 'publishes_to')
                 elif isinstance(sub, (ast.Assign, ast.AugAssign)):
                     targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
                     for tgt in targets:
@@ -214,6 +278,7 @@ def analyze_file(rel_path):
         "unresolvedCalls": unresolved_calls,
         "writesState": writes_state,
         "readsState": reads_state,
+        "externalCalls": external_calls,
     }
 
 out = [analyze_file(p) for p in sys.argv[1:]]
@@ -223,6 +288,7 @@ print(json.dumps(out))
 export function extractPythonFiles(
   workspaceRootReal: string,
   pyFiles: readonly DetectedRepoFile[],
+  envMap: Record<string, string> = {},
 ): FileExtraction[] {
   if (pyFiles.length === 0) {
     return [];
@@ -237,5 +303,32 @@ export function extractPythonFiles(
     maxBuffer: 8 * 1024 * 1024,
   });
 
-  return JSON.parse(rawJson) as FileExtraction[];
+  const parsed = JSON.parse(rawJson) as FileExtraction[];
+  if (Object.keys(envMap).length === 0) {
+    return parsed;
+  }
+
+  return parsed.map((ext) => {
+    const idMap = new Map<string, string>();
+    const nodes = ext.nodes.map((n) => {
+      if (n.kind === 'channel' && n.metadata?.channelName && n.metadata.channelProtocol) {
+        const resolved = resolveEnvPlaceholders(n.metadata.channelName, envMap).trim();
+        const newId = `channel:${n.metadata.channelProtocol}:${resolved}`;
+        idMap.set(n.id, newId);
+        return {
+          ...n,
+          id: newId,
+          label: `${n.metadata.channelProtocol.toUpperCase()} ${resolved}`,
+          metadata: { ...n.metadata, channelName: resolved },
+        };
+      }
+      return n;
+    });
+    const edges = ext.edges.map((e) => ({
+      ...e,
+      source: idMap.get(e.source) ?? e.source,
+      target: idMap.get(e.target) ?? e.target,
+    }));
+    return { ...ext, nodes, edges };
+  });
 }

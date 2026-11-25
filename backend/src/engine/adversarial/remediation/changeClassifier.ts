@@ -44,6 +44,8 @@ export interface DiffFile {
 
 export interface ClassifierManifestView {
   statePaths: readonly string[];
+  /** Explicit source roots (e.g. `["app/"]` for FastAPI or `["packages/api/src/"]` for monorepos). Defaults to `SOURCE_ROOTS` (`["src/"]`). */
+  sourceRoots?: readonly string[];
 }
 
 export interface ChangeClassification {
@@ -87,10 +89,28 @@ export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
   'src/transfer/**',
 ];
 
-/** Source directories of a target (relative to the app root) where code edits may be stateless. */
+/** Default source directories (relative to the app root) when `manifest.sourceRoots` is omitted. */
 export const SOURCE_ROOTS: readonly string[] = ['src/'];
 
-const SOURCE_FILE_REGEX = /\.(?:ts|js|py)$/;
+const SOURCE_FILE_REGEX = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
+
+/**
+ * Resolves explicit source directory prefixes for stateless Level-2 classification.
+ * Wildcard roots (`"."`, `"/"`), dot-segments, or traversal fall closed back to `SOURCE_ROOTS`
+ * so arbitrary top-level scripts (`scripts/fix.ts`) are never silently treated as stateless source.
+ */
+export function resolveClassifierSourceRoots(sourceRoots?: readonly string[]): readonly string[] {
+  if (!sourceRoots || sourceRoots.length === 0) return SOURCE_ROOTS;
+  const resolved: string[] = [];
+  for (const raw of sourceRoots) {
+    const clean = raw.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean || clean === '.') continue;
+    const segments = clean.split('/');
+    if (segments.some((s) => !s || s === '.' || s === '..' || s.startsWith('.'))) continue;
+    resolved.push(`${clean}/`);
+  }
+  return resolved.length > 0 ? resolved : SOURCE_ROOTS;
+}
 const REGULAR_FILE_MODES: ReadonlySet<string> = new Set(['100644', '100755']);
 /** Paths a newly added, data-free test file may live in to be `neutral` (never under SOURCE_ROOTS). */
 const NEUTRAL_TEST_GLOBS: readonly string[] = ['tests/**', 'test/**', '__tests__/**', '**/*.test.*', '**/*.spec.*'];
@@ -363,7 +383,8 @@ function classifyFile(
   if (lines.length === 0) return { kind: 'stateful', reason: `${where}: no changed lines could be read from the diff` };
   const marker = findDataMarker(lines);
   if (marker) return { kind: 'stateful', reason: `${where}: changed lines touch data, schema or storage (${marker.source.slice(0, 60)})` };
-  const inSourceRoot = SOURCE_ROOTS.some((root) => file.path.startsWith(root));
+  const effectiveSourceRoots = resolveClassifierSourceRoots(manifest.sourceRoots);
+  const inSourceRoot = effectiveSourceRoots.some((root) => file.path.startsWith(root));
 
   // Neutral: a new regular test file outside the source dir with no data markers.
   if (!inSourceRoot && file.status === 'A' && file.mode === '100644' && matchesAnyGlob(file.path, NEUTRAL_TEST_GLOBS)) {
@@ -372,7 +393,7 @@ function classifyFile(
 
   // Rule 2: source file in the target's source dir.
   if (!inSourceRoot) {
-    return { kind: 'stateful', reason: `${where}: source file outside the target source dir (${SOURCE_ROOTS.join(', ')})` };
+    return { kind: 'stateful', reason: `${where}: source file outside the target source dir (${effectiveSourceRoots.join(', ')})` };
   }
   return { kind: 'stateless', reason: `${where}: source change outside statePaths/protectedPaths with no data markers` };
 }

@@ -20,6 +20,7 @@ import type { IncidentMetricsService } from '../../../incidents/incidentMetrics'
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
+import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -32,6 +33,7 @@ export interface SecurityRoutesOptions {
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
+  fleetGraphService?: FleetGraphService;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;

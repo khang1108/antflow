@@ -1,5 +1,6 @@
 import type {
   AuditScope,
+  ChannelProtocol,
   CodeGraphArtifact,
   CodeGraphConfidence,
   CodeGraphEdgeRelation,
@@ -31,6 +32,8 @@ export interface GraphNodeMetadata {
   hasAtomicLockHint?: boolean;
   guardName?: string;
   enclosingFunctionId?: string;
+  channelProtocol?: ChannelProtocol;
+  channelName?: string;
 }
 
 export interface RawCodeGraphNode {
@@ -101,7 +104,6 @@ export interface FileExtraction {
   unresolvedCalls: UnresolvedCallHint[];
   writesState: StateAccessHint[];
   readsState: StateAccessHint[];
-  // Optional: the Python extractor does not report external package calls.
   externalCalls?: ExternalPackageCall[];
 }
 
@@ -138,4 +140,6 @@ export interface BuildCodeGraphOptions {
   baseRef?: string;
   diffChangedFiles?: readonly string[];
   includeTests?: boolean;
+  sourceRoots?: readonly string[];
+  envFile?: string;
 }
