@@ -9,5 +9,12 @@
     "testCommand": "npm test",
     "envFile": ".env.sandbox"
   },
-  "defaultSkillPacks": ["owasp-deep", "fintech-superapp-tt77", "anti-scam-patterns"]
+  "defaultSkillPacks": ["owasp-deep", "fintech-superapp-tt77", "anti-scam-patterns"],
+  "topology": {
+    "produces": [],
+    "consumes": [
+      { "protocol": "http", "name": "/wallets/:id/withdraw" },
+      { "protocol": "kafka", "name": "payment.transfer.requested" }
+    ]
+  }
 }

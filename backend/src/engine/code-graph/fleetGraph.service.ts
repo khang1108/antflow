@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { TargetManifest } from '../contracts/types';
-import { listRegisteredTargets } from '../targets/targetRegistry';
+import { listRegisteredTargets } from '../../targets/targetRegistry';
 import { loadSandboxEnv } from './envResolver';
 import {
   buildFleetKnowledgeGraph,
