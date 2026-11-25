@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import { drizzle, type SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
+import { resolveBackendSrcPath } from '../core/config/paths';
 import * as schema from './schema';
 
 export type AppDatabase = SqliteRemoteDatabase<typeof schema>;
@@ -15,10 +15,7 @@ export interface DatabaseClient {
   close: () => void;
 }
 
-const DEFAULT_MIGRATIONS_DIR = join(
-  dirname(fileURLToPath(import.meta.url)),
-  'migrations',
-);
+const DEFAULT_MIGRATIONS_DIR = resolveBackendSrcPath('db', 'migrations');
 
 function runMigrations(sqlite: DatabaseSync, migrationsDir: string): void {
   sqlite.exec(`

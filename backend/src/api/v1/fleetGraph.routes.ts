@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
 import { ValidationError } from '../../core/errors';
-import { FleetGraphService } from '../../modules/security-engine/code-graph/fleetGraph.service';
+import { FleetGraphService } from '../../engine/code-graph/fleetGraph.service';
 
 export interface FleetGraphRoutesOptions {
   authenticate: preHandlerHookHandler;

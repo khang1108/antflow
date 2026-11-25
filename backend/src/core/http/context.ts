@@ -1,4 +1,4 @@
-import type { RequestContext } from '../../repositories/types';
+import type { RequestContext } from '../context';
 
 export interface AuthenticatedContext extends RequestContext {
   sessionId: string;

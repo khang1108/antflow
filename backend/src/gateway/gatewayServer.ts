@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { demoActorSchema, type DemoActor } from '../modules/security-engine/contracts/incident';
+import { demoActorSchema, type DemoActor } from '../engine/contracts/incident';
 import type { GatewayControl } from './gatewayControl';
 
 /** Per RFC 9110 §7.6.1 plus headers the gateway owns; never forwarded upstream. */

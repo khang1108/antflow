@@ -83,7 +83,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | `npm test`                                                     | Vitest (hiện 43 file, 359 test)                                                                                                       |
 | `npm run build` / `npm start`                                | Build ra `dist/` rồi chạy bằng node                                                                                               |
 | `npm run traffic -- --org <orgId>`                             | Bộ sinh traffic demo qua gateway (xem §5.10). Không phải test.                                                                     |
-| `npx vitest run src/modules/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
+| `npx vitest run src/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
 
 ### Biến môi trường chính (`src/core/config/env.ts`)
 
@@ -112,7 +112,7 @@ flowchart LR
     API["Control-plane API :4310<br/>app.ts → /api/v1/*"]
     GW["Shield Gateway :4330<br/>gateway/gatewayServer.ts"]
     C["container.ts<br/>(nối mọi repository / service / job)"]
-    PIPE["Incident pipeline<br/>jobs/incidentPipeline.ts"]
+    PIPE["Incident pipeline<br/>incidents/pipeline/incidentPipeline.ts"]
     JOBS["Background jobs<br/>outbox · PR poller · containment · rollout ticker"]
     DB[("SQLite + Drizzle<br/>db/schema.ts")]
   end
@@ -138,12 +138,11 @@ flowchart LR
 **Các lớp trong code:**
 
 ```
-api/v1/*.routes.ts        ← nhận HTTP, parse bằng Zod, gọi service (không chứa logic nghiệp vụ)
-modules/<tên>/*.service   ← logic nghiệp vụ, kiểm tra state machine, quyền
-modules/<tên>/*.repository, repositories/   ← truy vấn SQLite, LUÔN lọc theo orgId
-core/                      ← cấu hình, lỗi, auth guard, crypto (inject qua "port", không gọi tĩnh)
-jobs/                      ← việc chạy nền và hàng đợi pipeline
-gateway/                   ← Shield Gateway (chỉ nói chuyện với phần còn lại qua GatewayControl)
+api/v1/**                 ← nhận HTTP, parse bằng Zod, gọi service (không chứa logic nghiệp vụ)
+<domain>/*                ← domain control plane trực tiếp dưới src/ (auth, workers, targets, intel, incidents, containment, rollouts, policies, notifications, monitoring, integrations)
+engine/*                  ← lõi phân tích & thực thi: contracts, guardrails, code-graph, runtime, adversarial, audit-dag, bench
+core/                     ← cấu hình, lỗi, auth guard, crypto, audit repo, jobQueue (inject qua "port")
+gateway/                  ← Shield Gateway (chỉ nói chuyện với phần còn lại qua GatewayControl)
 ```
 
 **Quy tắc DI:** mọi phụ thuộc (clock, sinh token, hash mật khẩu, sandbox, deployment, GitHub port…) được truyền vào hàm `create…()`. Nhờ vậy test có thể thay bằng bản giả. Muốn biết một service lấy dữ liệu từ đâu thì mở `container.ts`.
@@ -186,24 +185,24 @@ ta
 
 ### Cơ chế chạy pipeline
 
-- `jobs/incidentPipeline.ts` có danh sách **step** chạy tuần tự. Mỗi step khai báo `appliesTo` (step chạy ở trạng thái incident nào). Nhờ vậy khi chạy lại (`POST /incidents/:id/rerun`) từ `escalated → contained_remediating`, hệ thống không chạy lại intake hay exploit.
+- `incidents/pipeline/incidentPipeline.ts` có danh sách **step** chạy tuần tự. Mỗi step khai báo `appliesTo` (step chạy ở trạng thái incident nào). Nhờ vậy khi chạy lại (`POST /incidents/:id/rerun`) từ `escalated → contained_remediating`, hệ thống không chạy lại intake hay exploit.
 - Thứ tự step (trong `container.ts`): `intake` → `reachability` → `exploit` → `contain` → `engagement` → `rollout` → `publish`. Ba step `exploit`, `contain`, `engagement` chỉ có khi sandbox Docker được cấu hình.
-- Hàng đợi `jobs/jobQueue.ts` chạy **tối đa 2 incident song song**. Mỗi incident chỉ được xếp hàng một lần.
+- Hàng đợi `core/queue/jobQueue.ts` chạy **tối đa 2 incident song song**. Mỗi incident chỉ được xếp hàng một lần.
 - Mỗi bước phát **runtime event** (`NODE_STARTED`, `EXPLOIT_CONFIRMED`, `TRUST_GATE_RESULT`, `ROLLOUT_*`…). UI nhận qua SSE `GET /incidents/:id/events`.
 
 ### Chi tiết từng step
 
 | #  | Step             | File                                                                                                            | Vào                                        | Ra                                                                                                                                                                                                                                                                                                                                |
 | :- | :--------------- | :-------------------------------------------------------------------------------------------------------------- | :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| — | Nhập advisory   | `intel/intel.service.ts`, `intel/exposure.ts`, `intel/lockfile.ts`                                        | OSV JSON                                    | Với mỗi target: đọc lockfile, so phiên bản. Bị ảnh hưởng thì mở incident và đưa vào hàng đợi.                                                                                                                                                                                                                  |
-| ① | `intake`       | `intel/intakeStep.ts`, `intel/threatIntel.ts`, `intel/symbolVerifier.ts`                                  | incident `received`                       | `AdvisoryDigest`. Trường tất định lấy từ OSV; LLM chỉ **đề xuất** symbol/lớp lỗi/tóm tắt, và symbol được kiểm tra tĩnh với package thật.                                                                                                                                                           |
-| ② | `reachability` | `code-graph/reachabilityStep.ts`, `code-graph/*`                                                            | `triaging`                                | Dựng code graph (TS Compiler API / Python `ast`), tìm đường từ entrypoint tới lời gọi hàm lỗi. Không có đường thì kết thúc ở `not_reachable`.                                                                                                                                                             |
-| ③ | `exploit`      | `workforce/exploitStep.ts`, `workforce/exploitPhase.ts`, `workforce/arbiter.ts`                           | `triaging/exploiting`                     | Tạo worktree riêng cho finding. Red viết exploit + impact check (tối đa 3 lần thử, 12 tool step mỗi lần, chung một ngân sách 180s). Arbiter chạy trong sandbox. Chỉ khi oracle đổi từ **sạch=false → bị khai thác=true** thì oracle mới được đóng băng và finding mới được `confirmed`. |
-| ④ | `contain`      | `containment/containStep.ts`, `containment/signature.ts`                                                    | `contained_remediating`                   | Sinh rule chặn tất định từ exploit, tạo **approval chờ người duyệt**. Lỗi ở bước này không làm hỏng incident.                                                                                                                                                                                             |
-| ⑤ | `engagement`   | `workforce/engagementStep.ts`, `workforce/engagementLoop.ts`, `workforce/trustGate.ts`, `remediation/*` | `contained_remediating`                   | Thử nâng dependency tất định trước (0 token LLM). Sau đó chạy vòng Red↔Blue (≤ 3 lượt, ≤ 10 phút mỗi finding), rồi Trust Gate. Finding `verified` (kèm `branchName`, `diffSha256`) hoặc `escalated`.                                                                                                 |
-| ⑥ | `rollout`      | `rollouts/rolloutStep.ts`, `rollouts/rolloutController.ts`                                                  | finding `verified` + Trust Report level 2 | Chạy canary staging. Pass thì pipeline chạy tiếp tới publish. Rollback thì incident chuyển `escalated`, không có PR.                                                                                                                                                                                                   |
-| ⑦ | `publish`      | `jobs/incidentPipeline.ts` (`publishVerifiedFindings`), `integrations/github/githubPublisher.ts`          | finding `verified`                        | Đủ điều kiện policy thì tự mở **Draft PR**. Không đủ thì tạo **ApprovalRequest** chờ người duyệt.                                                                                                                                                                                                    |
-| — | Theo dõi merge  | `jobs/prStatusPoller.ts`                                                                                      | incident `pr_opened`                      | Mỗi 60s hỏi GitHub. PR đã merge thì finding `merged` và incident `resolved`. **Không gỡ chặn tạm**: merge chỉ đổi code trong repo, chưa chứng minh bản vá đang chạy.                                                                                                                                                                                                               |
+| — | Nhập advisory   | `intel/{intel.service,exposure,lockfile}.ts`                                                                    | OSV JSON                                    | Với mỗi target: đọc lockfile, so phiên bản. Bị ảnh hưởng thì mở incident và đưa vào hàng đợi.                                                                                                                                                                                                                  |
+| ① | `intake`       | `incidents/pipeline/01-intake.step.ts`, `intel/{threatIntel,symbolVerifier}.ts`                                 | incident `received`                       | `AdvisoryDigest`. Trường tất định lấy từ OSV; LLM chỉ **đề xuất** symbol/lớp lỗi/tóm tắt, và symbol được kiểm tra tĩnh với package thật.                                                                                                                                                           |
+| ② | `reachability` | `incidents/pipeline/02-reachability.step.ts`, `engine/code-graph/*`                                             | `triaging`                                | Dựng code graph (TS Compiler API / Python `ast`), tìm đường từ entrypoint tới lời gọi hàm lỗi. Không có đường thì kết thúc ở `not_reachable`.                                                                                                                                                             |
+| ③ | `exploit`      | `incidents/pipeline/03-exploit.step.ts`, `engine/adversarial/{exploitPhase,arbiter}.ts`                         | `triaging/exploiting`                     | Tạo worktree riêng cho finding. Red viết exploit + impact check (tối đa 3 lần thử, 12 tool step mỗi lần, chung một ngân sách 180s). Arbiter chạy trong sandbox. Chỉ khi oracle đổi từ **sạch=false → bị khai thác=true** thì oracle mới được đóng băng và finding mới được `confirmed`. |
+| ④ | `contain`      | `incidents/pipeline/04-contain.step.ts`, `containment/signature.ts`                                             | `contained_remediating`                   | Sinh rule chặn tất định từ exploit, tạo **approval chờ người duyệt**. Lỗi ở bước này không làm hỏng incident.                                                                                                                                                                                             |
+| ⑤ | `engagement`   | `incidents/pipeline/05-engagement.step.ts`, `engine/adversarial/{engagementLoop,trustGate}.ts`, `engine/adversarial/remediation/*` | `contained_remediating`                   | Thử nâng dependency tất định trước (0 token LLM). Sau đó chạy vòng Red↔Blue (≤ 3 lượt, ≤ 10 phút mỗi finding), rồi Trust Gate. Finding `verified` (kèm `branchName`, `diffSha256`) hoặc `escalated`.                                                                                                 |
+| ⑥ | `rollout`      | `incidents/pipeline/06-rollout.step.ts`, `rollouts/rolloutController.ts`                                        | finding `verified` + Trust Report level 2 | Chạy canary staging. Pass thì pipeline chạy tiếp tới publish. Rollback thì incident chuyển `escalated`, không có PR.                                                                                                                                                                                                   |
+| ⑦ | `publish`      | `incidents/pipeline/incidentPipeline.ts` (`publishVerifiedFindings`), `integrations/github/githubPublisher.ts`  | finding `verified`                        | Đủ điều kiện policy thì tự mở **Draft PR**. Không đủ thì tạo **ApprovalRequest** chờ người duyệt.                                                                                                                                                                                                    |
+| — | Theo dõi merge  | `integrations/github/prStatusPoller.job.ts`                                                                     | incident `pr_opened`                      | Mỗi 60s hỏi GitHub. PR đã merge thì finding `merged` và incident `resolved`. **Không gỡ chặn tạm**: merge chỉ đổi code trong repo, chưa chứng minh bản vá đang chạy.                                                                                                                                                                                                               |
 
 ---
 
@@ -407,12 +406,12 @@ Mọi chuyển trạng thái đều được kiểm tra ở backend. Chuyển sa
 
 | Thực thể               | File                                            | Luồng chính                                                                                                                                                                                                                                                                    |
 | :----------------------- | :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Incident                 | `modules/incidents/incidents.stateMachine.ts` | `received → triaging → exploiting → contained_remediating → (rolling_out ↔) → awaiting_approval / pr_opened → resolved`; nhánh kết thúc: `not_affected`, `not_reachable`, `unsupported_runtime`, `not_exploitable`, `escalated`, `failed`, `cancelled` |
-| Finding                  | cùng file                                      | `confirmed → engaging → verified → (rolling_out → verified \| reverted) → published → merged`; `escalated`, `rejected`                                                                                                                                                |
-| Engagement round, Policy | cùng file                                      | —                                                                                                                                                                                                                                                                               |
-| Rollout                  | `modules/rollouts/rollouts.stateMachine.ts`   | `pending → starting → canary → passed \| rolled_back \| aborted` (cả ba đều là trạng thái cuối)                                                                                                                                                                        |
-| Containment action       | `modules/containment/containment.service.ts`  | `pending_approval → active → lifted \| expired`; `active → active` (gia hạn); `pending_approval → lifted` (từ chối) / `expired` (approval quá 24h). Gỡ thường cần xác nhận deploy, gỡ khẩn cấp cần `emergency: true`                                                                                                                                                 |
-| Worker                   | `modules/workers/workers.stateMachine.ts`     | `draft → qualifying → active → suspended → retired`                                                                                                                                                                                                                        |
+| Incident                 | `incidents/incidents.stateMachine.ts` | `received → triaging → exploiting → contained_remediating → (rolling_out ↔) → awaiting_approval / pr_opened → resolved`; nhánh kết thúc: `not_affected`, `not_reachable`, `unsupported_runtime`, `not_exploitable`, `escalated`, `failed`, `cancelled` |
+| Finding                  | cùng file                             | `confirmed → engaging → verified → (rolling_out → verified \| reverted) → published → merged`; `escalated`, `rejected`                                                                                                                                                |
+| Engagement round, Policy | cùng file                             | —                                                                                                                                                                                                                                                                               |
+| Rollout                  | `rollouts/rollouts.stateMachine.ts`   | `pending → starting → canary → passed \| rolled_back \| aborted` (cả ba đều là trạng thái cuối)                                                                                                                                                                        |
+| Containment action       | `containment/containment.service.ts`  | `pending_approval → active → lifted \| expired`; `active → active` (gia hạn); `pending_approval → lifted` (từ chối) / `expired` (approval quá 24h). Gỡ thường cần xác nhận deploy, gỡ khẩn cấp cần `emergency: true`                                                                                                                                                 |
+| Worker                   | `workers/workers.stateMachine.ts`     | `draft → qualifying → active → suspended → retired`                                                                                                                                                                                                                        |
 | ApprovalRequest          | `db/schema.ts` + publisher/containment        | `pending → approved \| rejected \| expired`, `approved → consumed` (dùng một lần)                                                                                                                                                                                         |
 
 Diagram dạng hình: [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) §4.
@@ -433,9 +432,12 @@ src/
 ├── container.ts           ★ GỐC DI: nối mọi repo/service/job/pipeline. Đọc file này đầu tiên.
 ├── api/
 │   ├── router.ts          /api/v1
-│   └── v1/                auth · workers · integrations · security (.routes.ts)
+│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo)
 ├── core/
-│   ├── config/env.ts      Parse env bằng Zod
+│   ├── config/            env.ts (parse env bằng Zod), paths.ts (resolveBackendSrcPath cho cả src/ và dist/)
+│   ├── context.ts         RequestContext (orgId, actorId, correlationId)
+│   ├── audit/             auditRepository.ts (append-only audit_events)
+│   ├── queue/             jobQueue.ts (hàng đợi song song ≤ 2)
 │   ├── errors/            AppError có kiểu + error handler
 │   ├── http/authGuard.ts  Kiểm Bearer token, gắn authContext, requireRoles
 │   ├── security/          ScryptPasswordHasher, CryptoTokenGenerator, SystemClock, vaultCrypto
@@ -451,45 +453,30 @@ src/
 │   ├── ruleEngine.ts      Khớp rule chặn
 │   ├── metricsWindow.ts   Cửa sổ trượt theo variant (p95, 5xx, business)
 │   └── piiMasker.ts       Che PII trong path trước khi ghi
-├── jobs/
-│   ├── incidentPipeline.ts  Chạy các step theo thứ tự + bước publish
-│   ├── jobQueue.ts          Hàng đợi (song song 2)
-│   ├── outboxDispatcher.ts  Gửi thông báo (1s)
-│   ├── prStatusPoller.ts    Theo dõi PR merge (60s)
-│   ├── containmentJob.ts    Cho rule hết hạn (5s)
-│   └── rolloutTicker.ts     Tick canary (1s)
-├── repositories/          Repo dùng chung: organization, worker, capabilityGrant ★, audit, assignment, canvas
-└── modules/
-    ├── auth/              Đăng ký/đăng nhập, phiên, OAuth (Google, FPT OIDC, GitHub); đăng ký → tạo đội 8 worker
-    ├── workers/           Quản trị worker: JD version, capability grant, lifecycle; workers.capabilities.ts
-    ├── incidents/         Incident/finding service + repo, state machine, targets, advisories, metrics
-    ├── policies/          Autonomy Policy (ký, thu hồi; /policies/autonomy, alias /policies/remediation)
-    ├── containment/       Rule chặn tạm: signature, service, step trong pipeline
-    ├── rollouts/          Canary: guard, evaluator, controller, probes, step + hooks
-    ├── deployment/        DeploymentPort + local_docker (stable/candidate trên 127.0.0.1)
-    ├── monitoring/        trafficMonitor (tóm tắt traffic, danh sách request bị chặn)
-    ├── notifications/     Outbox + dispatcher + kênh in-app
-    ├── integrations/
-    │   ├── github/        GitHub App, publisher Draft PR, worktree resolver
-    │   └── llm/           Cấu hình provider LLM theo org (vault mã hoá), test kết nối, catalog model
-    └── security-engine/
-        ├── contracts/     Kiểu dữ liệu + Zod cho incident, finding, trust report, rollout… (incident.ts, types.ts)
-        ├── intel/         OSV, lockfile, exposure, threat intel, symbol verifier, intake step
-        ├── code-graph/    "Security Graphify": TS/Python → graph, entry/guard/sink, reachability
-        ├── workforce/     8 worker profile, exploit, engagement loop, arbiter, trust gate, (DAG cũ)
-        ├── remediation/   changeClassifier, dependencyUpgrade, contextPack
-        ├── sandbox/       DockerSandboxExecutor (cờ hardening, semaphore ≤ 2)
-        ├── guardrails/    pathContainment, secretRedactor, iamGate, dataBoundary
-        ├── tools/         Tool cho LLM (có kiểm IAM)
-        ├── variants/      Biến thể public / held-out + mutator tất định
-        ├── targets/       targetRegistry (đọc antflow.target.json, tạo worktree)
-        ├── llm/           modelRegistry, costRecorder, describeProviderError
-        ├── skills/        Skill pack dạng SKILL.md đưa vào system prompt
-        ├── bench/         Bad Patch Bench + kịch bản canary demo
-        └── arbiter/       scenarioRunner.mjs (chạy trong sandbox)
+├── engine/                Lõi phân tích & thực thi bảo mật (7 cụm)
+│   ├── contracts/         Kiểu dữ liệu + Zod cho incident, finding, trust report, rollout… (incident.ts, types.ts)
+│   ├── guardrails/        pathContainment, secretRedactor, iamGate, dataBoundary
+│   ├── code-graph/        "Security Graphify": TS/Python → graph, entry/guard/sink, dependencyReachability
+│   ├── runtime/           DockerSandboxExecutor, tools.ts (tool cho LLM có kiểm IAM), skills/ (SKILL.md)
+│   ├── adversarial/       exploitPhase, engagementLoop, arbiter + scenarioRunner.mjs, trustGate, remediation/, variants/
+│   ├── audit-dag/         dagCompiler, dagExecutor (luồng audit DAG)
+│   └── bench/             Bad Patch Bench + kịch bản canary demo (bad-patches/, canary-scenarios/)
+├── auth/                  Đăng ký/đăng nhập, phiên, OAuth, organization.repository; đăng ký → tạo đội 8 worker
+├── workers/               Quản trị worker, coreWorkers, workerProfiles, worker/capabilityGrant ★/assignment/canvas repo
+├── targets/               targets.repository, targetRegistry (antflow.target.json, git worktree), findingWorktreeResolver
+├── intel/                 advisories.repository, intel.service, OSV, lockfile, exposure, threatIntel, symbolVerifier
+├── incidents/             Incident/finding service + repo, stateMachine, metrics, detailView + pipeline/ (incidentPipeline, 01..06-*.step.ts)
+├── policies/              Autonomy Policy (ký, thu hồi; /policies/autonomy, alias /policies/remediation)
+├── containment/           Rule chặn tạm: signature, service, repository, containment.job (5s)
+├── rollouts/              Canary: guard, evaluator, controller, probes, rolloutTicker.job (1s) + deployment/ (local_docker)
+├── monitoring/            trafficMonitor (tóm tắt traffic, danh sách request bị chặn)
+├── notifications/         Outbox + dispatcher + outboxDispatcher.job (1s) + kênh in-app
+└── integrations/
+    ├── github/            GitHub App, publisher Draft PR, prStatusPoller.job (60s)
+    └── llm/               Provider vault theo org, Bedrock catalog, modelRegistry, costRecorder, describeProviderError
 ```
 
-### Tool cho LLM (`security-engine/tools/tools.ts`)
+### Tool cho LLM (`engine/runtime/tools.ts`)
 
 Mỗi tool đều đi qua IAM gate (`guardrails/iamGate.ts`), dùng `listEffectiveByWorker()` và ưu tiên deny. Output được lọc secret.
 
@@ -632,12 +619,12 @@ Các bất biến này được code kiểm tra, không dựa vào prompt hay UI
 Đọc theo thứ tự này để không bị ngợp:
 
 1. `src/server.ts` → `src/container.ts`: xem cái gì được tạo và nối với cái gì.
-2. `modules/security-engine/contracts/incident.ts`: các kiểu dữ liệu chính (incident, finding, trust report, rollout, policy).
-3. `modules/incidents/incidents.stateMachine.ts`: các trạng thái hợp lệ.
-4. `jobs/incidentPipeline.ts`, rồi danh sách step trong `container.ts`.
-5. Theo từng step: `intel/intakeStep.ts` → `code-graph/reachabilityStep.ts` → `workforce/exploitStep.ts` → `containment/containStep.ts` → `workforce/engagementStep.ts` (dài, đọc `engagementLoop.ts` trước) → `rollouts/rolloutStep.ts` → `integrations/github/githubPublisher.ts`.
-6. Thuật toán thuần (dễ đọc, có test đi kèm): `trustGate.ts` (`verdictFromGates`), `changeClassifier.ts` (`decideAutonomyLevel`), `rolloutEvaluator.ts`, `rolloutGuard.ts`, `trafficSplit.ts`, `containment/signature.ts`.
-7. Gateway: `gatewayServer.ts` → `gatewayControl.ts` (`decide`, `recordOutcome`).
-8. Bảo mật: `guardrails/*`, `sandbox/dockerSandbox.ts`, `repositories/capabilityGrantRepository.ts`.
+2. `engine/contracts/incident.ts`: các kiểu dữ liệu chính (incident, finding, trust report, rollout, policy).
+3. `incidents/incidents.stateMachine.ts`: các trạng thái hợp lệ.
+4. `incidents/pipeline/incidentPipeline.ts`, rồi danh sách step `01..06-*.step.ts` cùng thư mục.
+5. Theo từng step: `01-intake.step.ts` → `02-reachability.step.ts` → `03-exploit.step.ts` → `04-contain.step.ts` → `05-engagement.step.ts` (đọc `engine/adversarial/engagementLoop.ts` trước) → `06-rollout.step.ts` → `integrations/github/githubPublisher.ts`.
+6. Thuật toán thuần (dễ đọc, có test đi kèm): `engine/adversarial/trustGate.ts` (`verdictFromGates`), `engine/adversarial/remediation/changeClassifier.ts` (`decideAutonomyLevel`), `rollouts/rolloutEvaluator.ts`, `rollouts/rolloutGuard.ts`, `gateway/trafficSplit.ts`, `containment/signature.ts`.
+7. Gateway: `gateway/gatewayServer.ts` → `gateway/gatewayControl.ts` (`decide`, `recordOutcome`).
+8. Bảo mật: `engine/guardrails/*`, `engine/runtime/dockerSandbox.ts`, `workers/capabilityGrant.repository.ts`.
 
 Mẹo: mỗi file quan trọng đều có comment `/** … */` ở đầu hàm chính, giải thích lý do thiết kế. Đọc comment đó trước khi đọc thân hàm.

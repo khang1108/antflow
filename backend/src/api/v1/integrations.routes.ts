@@ -1,14 +1,14 @@
 import type { FastifyInstance, FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
 import { ValidationError } from '../../core/errors';
-import type { GitHubIntegrationService } from '../../modules/integrations/github/githubIntegration.service';
+import type { GitHubIntegrationService } from '../../integrations/github/githubIntegration.service';
 import {
   createLlmProviderSchema,
   llmProviderIdParamsSchema,
   testLlmProviderBodySchema,
   updateLlmProviderSchema,
-} from '../../modules/integrations/llm/llmProvider.schemas';
-import type { LlmProviderService } from '../../modules/integrations/llm/llmProvider.service';
+} from '../../integrations/llm/llmProvider.schemas';
+import type { LlmProviderService } from '../../integrations/llm/llmProvider.service';
 
 const githubCallbackQuerySchema = z.object({
   installation_id: z

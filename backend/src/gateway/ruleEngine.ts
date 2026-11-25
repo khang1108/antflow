@@ -1,5 +1,5 @@
 import { ValidationError } from '../core/errors';
-import type { GatewayRule, GatewayRuleMatcher } from '../modules/security-engine/contracts/incident';
+import type { GatewayRule, GatewayRuleMatcher } from '../engine/contracts/incident';
 
 /** Upper bound of text a matcher regex is run against (limits ReDoS blast radius). */
 const MAX_VIEW_CHARS = 64 * 1024;

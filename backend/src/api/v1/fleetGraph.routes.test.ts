@@ -4,7 +4,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UnauthorizedError } from '../../core/errors';
-import { FleetGraphService } from '../../modules/security-engine/code-graph/fleetGraph.service';
+import { FleetGraphService } from '../../engine/code-graph/fleetGraph.service';
 import { fleetGraphRoutes } from './fleetGraph.routes';
 
 describe('Fleet Graph API Routes (/api/v1/security/fleet-graph)', () => {

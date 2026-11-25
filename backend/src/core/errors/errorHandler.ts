@@ -3,7 +3,7 @@ import { ZodError } from 'zod';
 import {
   ConflictError as RepoConflictError,
   NotFoundError as RepoNotFoundError,
-} from '../../repositories/types';
+} from '../context';
 import { AppError } from './appErrors';
 
 export function registerErrorHandler(
