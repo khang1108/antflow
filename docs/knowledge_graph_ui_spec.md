@@ -1,9 +1,9 @@
 # ĐẶC TẢ GIAO DIỆN & API HIỂN THỊ SECURITY KNOWLEDGE GRAPH (v1.0)
 
 **Tên phân hệ:** AntFlow Security Knowledge Graph UI *(nâng cấp màn hình `FleetGraphPage.tsx` từ bản đồ dịch vụ phẳng lên không gian quan sát đồ thị an ninh 2 tầng + 4 Security Lenses)*
-**Phiên bản:** `v1.0` *(đồng bộ với `docs/momo_shieldops_spec.md` `v6.2` và `PR #6` `227fe37`)*
+**Phiên bản:** `v1.0` *(đồng bộ với `docs/momo_shieldops_spec.md` `v6.3` — **[Đã build & merge ở PR #9, `eb6e097`]**)*
 **Ngày lập:** 2026-11-25
-**Tài liệu liên quan:** [`docs/momo_shieldops_spec.md`](momo_shieldops_spec.md) (`v6.2`), [`AGENTS.md`](../AGENTS.md), [`docs/diagrams/README.md`](diagrams/README.md)
+**Tài liệu liên quan:** [`docs/SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](momo_shieldops_spec.md) (`v6.3`), [`docs/architecture.md`](architecture.md) (ADR 007), [`AGENTS.md`](../AGENTS.md), [`docs/diagrams/README.md`](diagrams/README.md)
 
 > **Ký hiệu trong tài liệu:**
 >

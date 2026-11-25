@@ -1,37 +1,55 @@
-# AntFlow — Trustworthy Autonomous Security Response
+# AntFlow — Trustworthy Autonomous Security Response (`v6.3`)
 
 **24/7 AI-Powered Security & Anti-Scam Response Workforce** — shrinking the exposure window from weeks to minutes under human-signed governance (*MoMo Techday: Imagine the Future Workspace — Human-Centered · AI-Powered*).
 
 ![Image AntFlow](assets/background.jpg)
 
----
-
-## Core Architecture: Three Pillars & Zero-Trust Verification
-
-AntFlow combines **Maximum Capability in Exploration** (frontier LLM Digital Workers equipped with IAM-gated ACI tools, domain Skill Packs, and whole-repo / multi-repo knowledge graphs) with **Zero Trust in Verification** (100% deterministic oracles, gates, and human-approved runtime controls):
-
-1. **Trustworthy (`Trust Gate G1–G7`):** Every patch must defeat an adversarial Red ↔ Blue engagement loop, pass a SHA-256 **Frozen Impact Oracle** inside a `--network=none` Docker sandbox, clear held-out exploit variants, and preserve existing tests. The gate itself is measured against an intentional **Bad Patch Bench**.
-2. **Repair (`Deterministic First, LLM Last`):** Attempts 0-token offline dependency upgrades first, then falls back to context-isolated Red ↔ Blue rounds (`ContextPack`) and deterministic `ChangeClassifier` (`stateless` vs `stateful` over configurable `sourceRoots`).
-3. **Reversible Rollout & Containment (`Shield Gateway :4330`):** Proposes `block_signature` containment rules (armed only after human approval, ≤7-day TTL, never auto-lifted by merge or rollback) and runs `stateless` Level-2 fixes through a sticky **staging canary** (`5% → 25% → 50% → 100%`) with automatic `<5s` rollback before opening a GitHub **Draft PR**. Humans always own merge and production deployment.
+> **Start Here (Master Documentation):**
+> - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.3` end-to-end walkthrough, evolution across `P1 → PR #11`, and deep-dive rationale behind every engineering & security technique.
+> - **[`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md)** *(Vietnamese — Canonical PRD / SRS `v6.3`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
+> - **[`backend/README.md`](./backend/README.md)** *(Vietnamese — Backend System Walkthrough)*: Module-by-module algorithms, HTTP/SSE APIs, SQLite schema (`0001..0015`), and invariant test suites (`P-1..P-6`, `I-1..I-9`).
+> - **[`docs/architecture.md`](./docs/architecture.md)** *(English — ADRs 001–007)*: Key architectural decisions from the worker-first control plane to 2-tier graph projection and the single-scene 3D campus.
 
 ---
 
-## Core Views
+## Core Architecture (`v6.3`): Maximum Capability in Exploration · Zero Trust in Verification
 
-* **SOC Overview:** Open incidents, active Shield Gateway containments, live staging rollouts, and Bad Patch Bench catch rates.
-* **Incident Command:** Exposure clock (`M1`), Frozen Impact Oracle evidence, Trust Report (`G1–G7`), Containment & Staging Canary telemetry (`M2/M3/M6`), and per-role LLM/sandbox cost (`M7`).
-* **Fleet Knowledge Graph:** Multi-repo topology across TypeScript & Python microservices (`HTTP`, `Kafka`, `RabbitMQ`, `gRPC`), cross-service attack paths, and CVE blast-radius dispatch planning.
-* **Signal Sources:** OSV vulnerability intake, scheduled/on-demand code audits, and PII-masked Shield Gateway runtime monitoring.
-* **Policies & Approvals:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds) and single-use approvals for containment & Draft PRs.
-* **Response Team & 3D Virtual SOC Office:** Fixed roster of 8 accountable Digital Workers (`Threat Intel`, `Recon`, `Triage & Hunt`, `Red Team`, `Blue Team`, `Containment Officer`, `Arbiter`, `Security Gatekeeper`) driven by live redacted SSE `runtime_events`.
+AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Workers equipped with IAM-gated ACI tools, domain Skill Packs, and 2-tier multi-repo knowledge graphs) with **Zero Trust in Verification** (100% deterministic oracles, gates, and human-approved runtime controls):
+
+![AntFlow v6.3 System Architecture](docs/diagrams/architecture.svg)
+
+![AntFlow v6.3 End-to-End Zero-Trust Workflow](docs/diagrams/v63-end-to-end-workflow.svg)
+
+1. **Three Autonomous Signal Sources → Unified `ExploitSubject` (`P4 / PR #11`):**
+   - **Flow A (`OSV Watchdog`):** Polls `api.osv.dev` (`15m` tick + manual `Poll OSV Now`, per-org incident cap, `boundedFetch` egress allowlist) across `npm`, `PyPI`, `Composer`, and `Maven` lockfiles (stopping honestly at `unsupported_runtime` for ecosystems without a sandbox).
+   - **Flow B (`Code Audits`):** On-demand (`POST /security/audits`) and scheduled (`02:00` `off | nightly_diff | weekly_full`) Recon threat modeling grounded strictly in real repository files.
+   - **Flow C (`Runtime Anomaly & 30-Day Hunt`):** Deterministic 2-minute Shield Gateway clustering (`5xx` spikes, `401/403` bursts, `invariantProbes`) + rate-limited LLM triage, paired with a **30-day Historical Hunt** over off-hot-path redacted `request_excerpt` logs whenever containment activates.
+2. **Trustworthy Verification (`Trust Gate G1–G7` & Advisory-Only AI):**
+   - Every confirmed finding must flip a SHA-256 **Frozen Impact Oracle** (`false → true`) inside a hardened `--network=none` Docker sandbox, survive context-isolated **Red ↔ Blue** rounds (`ContextPack`, ceiling `12` rounds via human re-run), clear import-isolated static & dynamic **`held_out`** variants (`G3`), preserve existing tests (`G4`), and pass measured **Bad Patch Bench** checks (`M4`).
+   - **Containment Officer** (500-legit deterministic FP replay + rationale) and **Security Gatekeeper** (advisory diff review that can only downgrade autonomy `2 → 3`) make the system *more cautious, never less*.
+3. **Repair (`Deterministic First, LLM Last`):** Attempts 0-token offline dependency upgrades first, then falls back to isolated worktree patches (`1 Confirmed Finding = 1 Git Worktree`) and fail-closed `ChangeClassifier` (`stateless` vs `stateful` over configurable `sourceRoots`).
+4. **Reversible Containment & Staging Canary (`Shield Gateway :4330`):** Proposes deterministic `block_signature` rules (armed only after human approval, `≤7`-day TTL, lifted only after human deployment attestation or emergency override) and runs `stateless` Level-2 fixes through a sticky **staging canary** (`5% → 25% → 50% → 100%` on `127.0.0.1` replicas) with `<5s` in-memory auto-rollback before opening an independent **GitHub Draft PR** (`draft: true`, TOCTOU-checked via `diffSha256`). Humans always own merge and production deployment.
+
+---
+
+## Core Workspace Views
+
+* **SOC Overview:** Open incidents across `cve` / `audit` / `runtime`, active Shield Gateway containments, live staging rollouts, and Bad Patch Bench catch rates.
+* **Incident Command:** Signal & hypothesis provenance, Exposure Clock (`M1`), Frozen Impact Oracle evidence, 30-day Historical Hunt (`First seen · Last seen`), smart `Inspect Graph` deep-link, Trust Report (`G1–G7` + Gatekeeper review), Containment & Staging Canary telemetry (`M2/M3/M6`), and per-role LLM/sandbox cost (`M7`).
+* **2-Tier Security Knowledge Graph & Multi-Department Coordination (`PR #6 + PR #8 + PR #9`):**
+  * **L1 (`Macro Fleet Topology`):** Cross-service `HTTP`, `Kafka`, `RabbitMQ`, and `gRPC` topology across TypeScript & Python repos, CVE blast-radius `Dispatch Plan`, coordinated multi-team dispatch, and per-incident **Peer Negotiation** threads (`proposal` / `ack` / `counter` / `agreed`).
+  * **L2 (`Intra-Service Graph`):** Deterministic `<= 150`-node projection across **4 Security Lenses** (`Attack Surface`, `CVE Reachability`, `Shared-State & Race Contention`, `Hubs & Blast Radius`), 5-rank Sugiyama barycenter layout, and a memoized `<= 25`-line **Redacted Read-Only Code Peek** (IDE-free).
+* **Signal Sources & Admin:** OSV Watchdog controls, per-target `auditSchedule`, Shield Gateway runtime monitoring & Flow C `Anomaly Clusters`, and secret-blind `Runtime Subsystems` status.
+* **Policies & Approvals:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds) and single-use approvals for Draft PRs and Containment (displaying `Containment Officer` FP/500 review).
+* **Unified 3D Cybernetic SOC Campus & Telegram `SOC War Room` (`PR #10 + PR #11`):** Single-scene WebGL campus rendering `Fleet Command` + per-repo 8-worker islands concurrently with `Camera Fly-to`, Smart LOD scoped nameplates, and GLSL comet-shader optical floor conduits (`Command Bus` + `Service Mesh`), paired with a right-dock **1-way SSE `SOC War Room Group Chat`** that never feeds back into Red/Blue prompts.
 
 ---
 
 ## Tech Stack
 
-* **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite`), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
-* **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js.
-* **Quality & Testing:** Vitest, ESLint, `tsc --noEmit`, geometry-verified `/diagram-design` SVGs.
+* **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite` WAL), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify` + `FleetKnowledgeGraph`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
+* **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js (`EffectComposer` HalfFloat MSAA + CSS-1x `UnrealBloomPass`).
+* **Quality & Testing:** Vitest (`59` backend suites / `409` tests; `15` frontend suites / `63` tests), ESLint, `tsc --noEmit`, and `15` geometry-verified `/diagram-design` SVGs.
 
 ---
 
@@ -39,24 +57,27 @@ AntFlow combines **Maximum Capability in Exploration** (frontier LLM Digital Wor
 
 ```text
 .
-├── AGENTS.md                 # Engineering rules, security invariants & status checkpoint
-├── configs/                  # Shared ESLint and Vitest configurations
-├── docker/                   # Hardened network-disabled PoC/verification sandbox image
+├── AGENTS.md                        # Engineering rules, security invariants & live status checkpoint
+├── configs/                         # Shared ESLint and Vitest configurations
+├── docker/                          # Hardened network-disabled PoC/verification sandbox image
 ├── docs/
-│   ├── momo_shieldops_spec.md  # Canonical PRD / SRS (v6.2) with embedded SVG diagrams
-│   ├── architecture.md         # Architecture Decision Records (ADRs 001–004)
-│   └── diagrams/               # Standalone SVGs + HTML sources (docs/diagrams/src/)
-├── backend/                  # Control-plane API (:4310), Shield Gateway (:4330) & security engine
-└── frontend/                 # Thin-client React 19 web workspace (:4173)
+│   ├── SYSTEM_GUIDE.md              # ★ Master Vietnamese guide: architecture, E2E flow & technical "Why"
+│   ├── momo_shieldops_spec.md       # Canonical PRD / SRS (v6.3) with embedded SVG diagrams
+│   ├── architecture.md              # Architecture Decision Records (ADRs 001–007)
+│   ├── knowledge_graph_ui_spec.md   # 2-Tier L1/L2 + 4 Security Lenses + Code Peek specification (PR #9)
+│   ├── open-source-analysis.md      # Deep-dive comparison of 7 open-source autonomous security systems
+│   ├── diagrams/                    # 15 verified standalone SVGs (src/*.html) + Mermaid companions
+│   └── pr-evidence/                 # Real browser & E2E verification captures across phases
+├── backend/                         # Control-plane API (:4310), Shield Gateway (:4330) & security engine
+│   └── README.md                    # Deep-dive backend walkthrough, routes, state machines & invariants
+└── frontend/                        # Thin-client React 19 web workspace (:4173)
 ```
-
-See [`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md) for the full specification, [`backend/README.md`](./backend/README.md) for the backend walkthrough, and [`docs/architecture.md`](./docs/architecture.md) for ADRs.
 
 ---
 
 ## Getting Started
 
-### 1. Backend (`:4310` API + `:4330` Shield Gateway)
+### 1. Backend (`:4310` Control-Plane API + `:4330` Shield Gateway)
 
 ```bash
 cd backend
@@ -65,7 +86,7 @@ npm install
 npm run dev
 ```
 
-Optional P4 signal sources (all off by default): `ANTFLOW_WATCHDOG=1` polls OSV for every locked package, `ANTFLOW_ANOMALY=1` turns gateway traffic anomalies into triaged runtime incidents, `ANTFLOW_SLACK_WEBHOOK_URL` sends HIGH/CRITICAL and containment alerts to Slack, and a target's `auditSchedule` (`nightly_diff` / `weekly_full`) schedules code audits. Architecture walkthrough: [`backend/README.md`](backend/README.md); decisions: [`docs/architecture.md`](docs/architecture.md) (ADR 005 for P4).
+Optional P4 autonomous subsystems (all off by default so local dev makes zero outbound calls): `ANTFLOW_WATCHDOG=1` polls `api.osv.dev` every 15 minutes for locked packages, `ANTFLOW_ANOMALY=1` enables 2-minute Shield Gateway anomaly clustering + LLM triage, `ANTFLOW_SLACK_WEBHOOK_URL` (`https://hooks.slack.com/services/...`) delivers HIGH/CRITICAL & containment/hunt alerts via `boundedFetch`, and per-target `auditSchedule` (`nightly_diff` / `weekly_full`) runs scheduled 02:00 code audits.
 
 ### 2. Frontend (`http://127.0.0.1:4173`)
 
@@ -76,23 +97,23 @@ npm install
 npm run dev
 ```
 
-### 3. Verification
+### 3. Verification Commands
 
 ```bash
-# Backend
+# Backend (0 type errors · 59/59 test suites · 409/409 tests · clean build)
 cd backend && npm run typecheck && npm test && npm run build
 
-# Frontend
+# Frontend (0 type errors · 15/15 test suites · 63/63 tests · clean Vite build)
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 
 ---
 
-## Security & Governance
+## Security & Governance Invariants
 
-* **Thin Web Client:** Every authorization check (`orgId`, principal role, `accountableHumanId`, and `listEffectiveByWorker()` IAM grants with `deny` precedence) runs on the backend; the browser holds only an opaque Bearer token.
-* **Secret-Blind Execution:** Child environments are scrubbed via `buildSafeChildEnv()`, paths are contained with `realpathSync` (`pathContainment.ts`), and tool/SSE/notification payloads pass through `SecretRedactor`.
-* **Human Final Authority:** No worker or control-plane path can merge a PR (`scm:pr:merge` is `hard_deny`) or deploy to production.
+* **Thin Web Client:** Every authorization check (`orgId` tenant isolation, principal role, `accountableHumanId`, and `listEffectiveByWorker()` IAM grants with `hard_deny > explicit deny` precedence) runs on the backend; the browser holds only an opaque Bearer token.
+* **Secret-Blind Execution:** Child environments are scrubbed via `buildSafeChildEnv()`, filesystem access is locked inside `realpathSync` (`pathContainment.ts`), outbound HTTP goes strictly through `boundedFetch`, and tool/SSE/War Room/snippet payloads pass through `SecretRedactor` + `piiMasker`.
+* **Human Final Authority:** No worker or control-plane path can arm containment without human approval, merge a PR (`scm:pr:merge` is `hard_deny`), or deploy to production.
 
 ---
 

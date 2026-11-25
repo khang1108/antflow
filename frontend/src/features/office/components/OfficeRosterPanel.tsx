@@ -168,6 +168,7 @@ export function OfficeRosterPanel({
                   </p>
                   <div className="mt-1 flex items-center justify-between gap-1">
                     <span
+                      title={worker.activityLabel}
                       className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[0.6875rem] font-medium"
                       style={{
                         color: meta.color,
