@@ -234,6 +234,30 @@ export const telemetryDashboardResponseSchema = z.object({
       targetId: z.string().nullable(),
     }),
   ),
+  recentOperations: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      targetId: z.string(),
+      source: z.enum(['cve', 'audit', 'runtime']),
+      severity: z.string().nullable(),
+      status: z.string(),
+      progressPct: z.number().int().min(0).max(100),
+      workerSlugs: z.array(z.string()),
+      openedAt: z.string(),
+      updatedAt: z.string(),
+    }),
+  ),
+  calendarDays: z.array(
+    z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      incidentsCount: z.number().int().nonnegative(),
+      verifiedFixesCount: z.number().int().nonnegative(),
+      shieldsActivatedCount: z.number().int().nonnegative(),
+      auditsCount: z.number().int().nonnegative(),
+      escalationsCount: z.number().int().nonnegative(),
+    }),
+  ),
 });
 
 export type TelemetryDashboardResponse = z.infer<typeof telemetryDashboardResponseSchema>;
@@ -241,6 +265,8 @@ export type TelemetryTrafficBucket = TelemetryDashboardResponse['trafficSeries']
 export type TelemetryTrafficMarker = TelemetryDashboardResponse['trafficSeries']['markers'][number];
 export type TelemetryWorkforceItem = TelemetryDashboardResponse['workforceTelemetry'][number];
 export type TelemetryLiveFeedItem = TelemetryDashboardResponse['liveFeed'][number];
+export type TelemetryRecentOperation = TelemetryDashboardResponse['recentOperations'][number];
+export type TelemetryCalendarDay = TelemetryDashboardResponse['calendarDays'][number];
 export type TelemetryContainmentShield = TelemetryDashboardResponse['activeDefenses']['containmentShields'][number];
 export type TelemetryRolloutItem = TelemetryDashboardResponse['activeDefenses']['recentRollouts'][number];
 export type TelemetryAnomalyCluster = TelemetryDashboardResponse['activeDefenses']['openAnomalyClusters'][number];
