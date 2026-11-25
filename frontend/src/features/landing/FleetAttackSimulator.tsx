@@ -195,7 +195,7 @@ export function FleetAttackSimulator() {
               MULTI-REPO FLEET KNOWLEDGE GRAPH · 0 LLM TOKENS
             </div>
             <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Live Cross-Repo Attack &amp; Shield `:4330` Simulator
+              Live Cross-Repo Attack &amp; Shield :4330 Simulator
             </h2>
             <p className="mt-1.5 max-w-2xl text-sm text-zinc-400">
               Watch <span className="font-mono text-zinc-200">Security Graphify</span> prune guarded
