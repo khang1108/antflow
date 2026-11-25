@@ -1,8 +1,24 @@
 export interface PipelineLogLine {
   time: string;
-  tag: 'INTAKE' | 'GRAPH' | 'RED' | 'BLUE' | 'GATE' | 'PR';
+  tag: 'INTAKE' | 'GRAPH' | 'RED' | 'BLUE' | 'SHIELD' | 'GATE' | 'PR';
   message: string;
 }
+
+export type PipelineTelemetryTone =
+  | 'default'
+  | 'orange'
+  | 'emerald'
+  | 'amber'
+  | 'cyan'
+  | 'violet'
+  | 'rose';
+
+export type BattleShieldState =
+  | 'standby'
+  | 'scanning'
+  | 'attacking'
+  | 'deflecting'
+  | 'verified';
 
 export interface PipelineStage {
   id: string;
@@ -14,119 +30,213 @@ export interface PipelineStage {
   sandbox: string;
   verdict: string;
   summary: string;
+  accentHex: string;
+  secondaryHex: string;
+  glowRgba: string;
+  activeNodeIndex: number;
+  shieldState: BattleShieldState;
   logs: PipelineLogLine[];
   telemetry: {
     label: string;
     value: string;
-    tone?: 'default' | 'orange' | 'emerald' | 'amber';
+    tone?: PipelineTelemetryTone;
   }[];
 }
 
 export const PIPELINE_STAGES: PipelineStage[] = [
   {
-    id: 'intake',
+    id: 'signals',
     step: '01',
-    title: 'Advisory Intake',
-    shortTitle: 'Intake',
-    worker: 'Intake Triage',
+    title: '01 · 3 Signal Sources',
+    shortTitle: '3 Signal Sources',
+    worker: 'Threat Intel & Triage',
     tier: 'fast',
     sandbox: 'Read-only manifest',
-    verdict: 'TARGET_BOUND',
-    summary: 'Binds CVE/GHSA advisories to antflow.target.json.',
+    verdict: 'SIGNALS_CORRELATED',
+    summary:
+      'Correlates OSV/CVE advisories, scheduled/diff audits, and live Shield Gateway :4330 traffic clusters.',
+    accentHex: '#22d3ee',
+    secondaryHex: '#06b6d4',
+    glowRgba: 'rgba(34, 211, 238, 0.24)',
+    activeNodeIndex: 0,
+    shieldState: 'standby',
     logs: [
-      { time: '00:00.12', tag: 'INTAKE', message: 'Target bound: finledger-pay (antflow.target.json)' },
-      { time: '00:00.34', tag: 'INTAKE', message: 'Matched GHSA-49q2-7m8x · Saga Transfer Race' },
-      { time: '00:00.51', tag: 'INTAKE', message: 'WorkSession ready · 0 LLM tokens spent' },
+      {
+        time: '00:00.12',
+        tag: 'INTAKE',
+        message: 'CVE/OSV matched GHSA-49q2-7m8x -> bound finledger-pay (antflow.target.json)',
+      },
+      {
+        time: '00:00.28',
+        tag: 'INTAKE',
+        message: 'Audit diff queued + Shield :4330 traffic cluster (14 concurrent /v1/transfers)',
+      },
+      {
+        time: '00:00.46',
+        tag: 'INTAKE',
+        message: 'WorkSession armed · Default-deny IAM · .env.sandbox dummy secrets loaded',
+      },
     ],
     telemetry: [
-      { label: 'Runtime', value: 'Node.js 22 / TS', tone: 'default' },
-      { label: 'Scope', value: 'full_service (TT-77)', tone: 'orange' },
+      { label: 'Signal Sources', value: 'CVE · Audit · Traffic', tone: 'cyan' },
+      { label: 'Audit Scope', value: 'full_service (TT-77)', tone: 'orange' },
       { label: 'Secrets', value: '.env.sandbox (dummy)', tone: 'emerald' },
     ],
   },
   {
     id: 'graphify',
     step: '02',
-    title: 'Security Graphify',
-    shortTitle: 'Graphify',
-    worker: 'Reachability Analyst',
+    title: '02 · Security Graphify',
+    shortTitle: 'Security Graphify',
+    worker: 'Recon & Threat Modeler',
     tier: 'fast',
     sandbox: '0 LLM tokens',
     verdict: 'CODE_GRAPH_BUILT',
-    summary: 'Native AST graph maps routes, guards, and sinks.',
+    summary:
+      'Native TS/Python AST & FleetKnowledgeGraph maps ENTRY_*, GUARDED_BY, and SINK_* paths at zero LLM cost.',
+    accentHex: '#a855f7',
+    secondaryHex: '#c084fc',
+    glowRgba: 'rgba(168, 85, 247, 0.24)',
+    activeNodeIndex: 1,
+    shieldState: 'scanning',
     logs: [
-      { time: '00:01.04', tag: 'GRAPH', message: '142 AST nodes · 18 ENTRY_HTTP · 9 SINK_LEDGER' },
-      { time: '00:01.28', tag: 'GRAPH', message: 'Pruned 2 decoys via GUARDED_BY(requireOrgScope)' },
-      { time: '00:01.47', tag: 'GRAPH', message: 'Flagged sharedStateContention on /v1/transfers' },
+      {
+        time: '00:01.04',
+        tag: 'GRAPH',
+        message: '142 AST nodes · 18 ENTRY_HTTP · 9 SINK_LEDGER · FleetKnowledgeGraph stitched',
+      },
+      {
+        time: '00:01.28',
+        tag: 'GRAPH',
+        message: 'Pruned 2 false-positive decoys via GUARDED_BY(requireOrgScope)',
+      },
+      {
+        time: '00:01.47',
+        tag: 'GRAPH',
+        message: 'Flagged sharedStateContention on /v1/transfers saga debit path',
+      },
     ],
     telemetry: [
-      { label: 'Reachable', value: '3 paths · 2 pruned', tone: 'orange' },
+      { label: 'Reachable', value: '3 paths · 2 pruned', tone: 'violet' },
       { label: 'Engine', value: 'TS / Python AST', tone: 'default' },
-      { label: 'LLM Cost', value: '$0.00', tone: 'emerald' },
+      { label: 'LLM Cost', value: '$0.00 (0 tokens)', tone: 'emerald' },
     ],
   },
   {
-    id: 'engagement',
+    id: 'red-exploit',
     step: '03',
-    title: 'Red↔Blue Engagement',
-    shortTitle: 'Red↔Blue',
-    worker: 'Red Team + Blue Patcher',
+    title: '03 · Red Exploit (Docker)',
+    shortTitle: 'Red Exploit',
+    worker: 'Red Team Operator',
     tier: 'strong',
     sandbox: '--network=none',
-    verdict: 'RED → GREEN',
-    summary: 'Proves exploitability in Docker; patches in a clean worktree.',
+    verdict: 'CONFIRMED_EXPLOITABLE',
+    summary:
+      'Runs full-app PoC inside hardened --network=none Docker to prove exploitability before patching.',
+    accentHex: '#fb7185',
+    secondaryHex: '#f43f5e',
+    glowRgba: 'rgba(251, 113, 133, 0.26)',
+    activeNodeIndex: 3,
+    shieldState: 'attacking',
     logs: [
-      { time: '00:04.10', tag: 'RED', message: 'PoC run in antflow-sandbox (--network=none)' },
-      { time: '00:04.88', tag: 'RED', message: 'CONFIRMED_EXPLOITABLE: 2/2 concurrent race' },
-      { time: '00:08.22', tag: 'BLUE', message: 'Worktree antflow/fix-9a2f-V1: added ledger lock' },
-      { time: '00:10.05', tag: 'BLUE', message: 'Oracle GREEN · 42/42 target tests PASS' },
+      {
+        time: '00:03.90',
+        tag: 'RED',
+        message: 'Launched antflow-sandbox:latest (--network=none --cap-drop=ALL --read-only)',
+      },
+      {
+        time: '00:04.42',
+        tag: 'RED',
+        message: 'Replayed 2x concurrent saga transfer payload against HEAD',
+      },
+      {
+        time: '00:04.88',
+        tag: 'RED',
+        message: 'CONFIRMED_EXPLOITABLE (RED): 2/2 double-debit race succeeded',
+      },
     ],
     telemetry: [
-      { label: 'Isolation', value: '--network=none · ro', tone: 'emerald' },
-      { label: 'Oracle', value: 'RED → GREEN', tone: 'emerald' },
+      { label: 'Isolation', value: '--network=none · ro', tone: 'rose' },
+      { label: 'Oracle State', value: 'RED (HEAD proven)', tone: 'rose' },
+      { label: 'Container Cap', value: '<= 20s · uid 65534', tone: 'default' },
+    ],
+  },
+  {
+    id: 'shield-blue',
+    step: '04',
+    title: '04 · Shield :4330 & Blue Patch',
+    shortTitle: 'Shield & Patch',
+    worker: 'Containment & Blue Engineer',
+    tier: 'strong',
+    sandbox: 'Worktree + :4330',
+    verdict: 'RED → GREEN',
+    summary:
+      'Arms human-approved Shield :4330 rule (0% attack leak) while Blue patches an isolated 1-finding worktree.',
+    accentHex: '#34d399',
+    secondaryHex: '#2dd4bf',
+    glowRgba: 'rgba(52, 211, 153, 0.25)',
+    activeNodeIndex: 2,
+    shieldState: 'deflecting',
+    logs: [
+      {
+        time: '00:06.15',
+        tag: 'SHIELD',
+        message: 'Human-approved Shield :4330 block_signature armed -> Attack leak 100% -> 0%',
+      },
+      {
+        time: '00:08.22',
+        tag: 'BLUE',
+        message: 'Worktree antflow/fix-9a2f-V1: atomic ledger lock + idempotency guard',
+      },
+      {
+        time: '00:10.05',
+        tag: 'BLUE',
+        message: 'Dual Oracle GREEN · 42/42 target tests PASS · 0 test files edited',
+      },
+    ],
+    telemetry: [
+      { label: 'Shield :4330', value: '0% Attack Leak', tone: 'emerald' },
+      { label: 'Dual Oracle', value: 'RED → GREEN', tone: 'emerald' },
       { label: 'Test Guard', value: '0 test files edited', tone: 'orange' },
     ],
   },
   {
-    id: 'trust-gate',
-    step: '04',
-    title: '7-Gate Trust Gate',
-    shortTitle: 'Trust Gate',
-    worker: 'Trust Gatekeeper',
+    id: 'trust-pr',
+    step: '05',
+    title: '05 · 7-Gate Trust & Draft PR',
+    shortTitle: '7-Gate & Draft PR',
+    worker: 'Gatekeeper & Arbiter',
     tier: 'fast',
     sandbox: 'Fail-closed G1–G7',
-    verdict: 'TRUST_PASS',
-    summary: 'Fail-closed checks against held-out variants and diff scope.',
-    logs: [
-      { time: '00:11.14', tag: 'GATE', message: 'G1–G3 Exploit, patch & suite: PASS' },
-      { time: '00:11.62', tag: 'GATE', message: 'G4 Held-out variants: 4/4 blocked' },
-      { time: '00:11.95', tag: 'GATE', message: 'G5–G7 Scope, integrity & test guard: PASS' },
-    ],
-    telemetry: [
-      { label: 'Gates', value: '7 / 7 Passed', tone: 'emerald' },
-      { label: 'Separation', value: 'Held-out hidden', tone: 'orange' },
-      { label: 'Autonomy', value: 'Level 3 Approval', tone: 'amber' },
-    ],
-  },
-  {
-    id: 'draft-pr',
-    step: '05',
-    title: 'Human-Approved Draft PR',
-    shortTitle: 'Draft PR',
-    worker: 'PR Publisher',
-    tier: 'fast',
-    sandbox: 'SHA256 bound',
     verdict: 'DRAFT_PR_OPENED',
-    summary: 'Single-use human sign-off opens 1 Draft PR per finding.',
+    summary:
+      'Enforces G1–G7 with hidden held-out variants; single-use SHA256 human sign-off opens 1 Draft PR.',
+    accentHex: '#fb923c',
+    secondaryHex: '#f97316',
+    glowRgba: 'rgba(251, 146, 60, 0.26)',
+    activeNodeIndex: 5,
+    shieldState: 'verified',
     logs: [
-      { time: '00:12.30', tag: 'PR', message: 'Bound to SHA256(github_draft_pr:9a2f:V1)' },
-      { time: '00:14.02', tag: 'PR', message: 'Human approved · TOCTOU diffSha256 verified' },
-      { time: '00:15.44', tag: 'PR', message: 'Opened Draft PR #148 + TT-77 report' },
+      {
+        time: '00:11.40',
+        tag: 'GATE',
+        message: 'G1–G7 PASS · 4/4 held-out variants blocked (hidden from Blue) · diffSha256 ok',
+      },
+      {
+        time: '00:13.85',
+        tag: 'PR',
+        message: 'Human signed SHA256(github_draft_pr:9a2f:V1:d8e1...) -> single-use consumed',
+      },
+      {
+        time: '00:15.10',
+        tag: 'PR',
+        message: 'Opened Draft PR #148 (1 Finding = 1 PR) + TT-77 / TT-50 audit pack',
+      },
     ],
     telemetry: [
+      { label: 'Trust Gates', value: '7 / 7 Passed (G1–G7)', tone: 'emerald' },
       { label: 'Isolation', value: '1 Finding = 1 PR', tone: 'orange' },
-      { label: 'Merge', value: 'Draft only', tone: 'emerald' },
-      { label: 'Audit', value: 'TT-77 / TT-50', tone: 'default' },
+      { label: 'Compliance', value: 'TT-77 / TT-50 ready', tone: 'amber' },
     ],
   },
 ];
