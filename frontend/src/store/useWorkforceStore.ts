@@ -41,6 +41,7 @@ import {
 export type AppRoute =
   | 'office'
   | 'overview'
+  | 'fleet-graph'
   | 'incidents'
   | 'incident-command'
   | 'watchdog'
