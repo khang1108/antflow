@@ -310,10 +310,13 @@ function classifyRuntimeEvent(
 function classifyAuditEvent(
   row: typeof auditEvents.$inferSelect,
   evidence: Record<string, unknown>,
+  workerNameById: ReadonlyMap<string, string>,
 ): { tone: FeedTone; actorLabel: string; headline: string; detail: string | null } {
   const isDenied = row.outcome === 'denied';
   const tone: FeedTone = isDenied ? 'danger' : row.outcome === 'error' ? 'warning' : 'neutral';
-  const actorLabel = row.workerId ? `Worker ${row.workerId}` : row.actorPrincipalId;
+  const actorLabel = row.workerId
+    ? (workerNameById.get(row.workerId) ?? `Worker ${row.workerId}`)
+    : row.actorPrincipalId;
   const headline = isDenied
     ? `IAM denied ${row.action} (${row.targetType})`
     : `${row.action} (${row.outcome})`;
@@ -1009,6 +1012,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         });
       }
 
+      const workerNameById = new Map(orgWorkers.map((w) => [w.id, w.displayName]));
+
       for (const aud of filteredAuditEvents) {
         const evidence = parseJsonWith(aud.evidenceJson, recordSchema, {});
         const isGovernanceOrDenied =
@@ -1018,7 +1023,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           aud.action.startsWith('containment.') ||
           aud.action.startsWith('rollout.');
         if (!isGovernanceOrDenied) continue;
-        const classified = classifyAuditEvent(aud, evidence);
+        const classified = classifyAuditEvent(aud, evidence, workerNameById);
         const evIncidentId =
           payloadStr(evidence, 'incidentId') ??
           (incidentMap.has(aud.targetId) ? aud.targetId : null);
