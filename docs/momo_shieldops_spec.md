@@ -173,7 +173,7 @@ Một hệ thống an ninh quá phụ thuộc vào quy tắc tĩnh sẽ bỏ só
 | 5 | Như #4 nhưng canary vi phạm ngưỡng | `rolling_out` → **rollback** → `contained_remediating` → `escalated` | Rollback ghi `rollbackLatencyMs` và chỉ số vi phạm; chặn tạm vẫn bật; **không mở Draft PR**; người xem bằng chứng rồi chạy lại hoặc đóng |
 | 6 | *(bỏ ở v6.1: không còn `confirmWindow`)*                                                                                               | —                                                                                      | —                                                                                                                                        |
 | 7 | Khai thác được → qua Cổng tin cậy nhưng **không đủ điều kiện mức 2** (có trạng thái, vùng bảo vệ, chưa có policy) | `pr_opened` (có policy) hoặc `awaiting_approval` → `pr_opened` → `resolved` | Mức 3: Draft PR + bằng chứng; chặn tạm giữ sau merge tới khi người gỡ                                                           |
-| 8 | Quá 3 vòng Red ↔ Blue chưa hội tụ                                                                                                        | `escalated`                                                                           | Chặn tạm giữ nguyên; gói bằng chứng cho người chịu trách nhiệm                                                                |
+| 8 | Quá 3 vòng Red ↔ Blue (một lần chạy) chưa hội tụ                                                                                                     | `escalated`                                                                           | Chặn tạm giữ nguyên; gói bằng chứng cho người chịu trách nhiệm. Người có thể **chạy lại** (`POST /incidents/:id/rerun`): mỗi lần cấp thêm 3 vòng, trần 12 vòng/finding |
 | 9 | Runtime không được sandbox hỗ trợ                                                                                                        | `unsupported_runtime`                                                                 | Exposure (+ reachability nếu có), dừng trung thực                                                                                     |
 | 10 | Lỗi môi trường (Docker, LLM, GitHub, Gateway)                                                                                              | `failed`                                                                              | Lý do rõ ràng; chặn tạm đã bật vẫn giữ tới khi hết hạn hoặc người gỡ; người nhập lại advisory để mở incident mới |
 
@@ -311,7 +311,7 @@ Bộ seeded chia `public` (Red dùng trong vòng) và `held_out` (chỉ Arbiter 
 
 **Bước 4 — Blue vá có giới hạn.** Blue chỉ nhận exploit đã thắng và biến thể công khai đã thắng, **không bao giờ thấy held-out hay lập luận của Red**. Ràng buộc: giới hạn số file/dòng thay đổi; cấm sửa test có sẵn; nộp kèm `RemediationPlan` (`dependency_upgrade` | `code_mitigation` | `both`) và `changeKind` tự khai (Arbiter kiểm lại tất định).
 
-**Bước 5 — Mỗi vòng Arbiter chấm.** Bản vá pass hết thì đạt; bị vượt thì sang vòng sau; quá 3 vòng thì `escalated`.
+**Bước 5 — Mỗi vòng Arbiter chấm.** Bản vá pass hết thì đạt; bị vượt thì sang vòng sau; quá 3 vòng thì `escalated`. Người chạy lại (`rerun`) thì vòng đánh số tiếp (4, 5, 6…), mỗi lần thêm tối đa 3 vòng, trần **12 vòng/finding**; chạm trần thì finding ở lại với người, không tốn thêm token. Vòng bị dừng giữa chừng (hết giờ, lỗi) được đóng là `abandoned`, không bao giờ ghi thành `held`/`bypassed`.
 
 **Bước 6 — Dừng sớm:** oracle đã rõ thì không chạy tiếp; biến thể trùng hash với biến thể đã chấm thì bỏ qua; kết quả chạy sandbox được cache theo `(diffSha256, scenarioSha256)`.
 
@@ -573,7 +573,7 @@ Sơ đồ chi tiết luồng tuần tự của Gateway, chặn tạm và canary 
 | `monitoring/` | `trafficMonitor`: tổng hợp chỉ số theo bản (stable/candidate), detection theo signature | Đã build (P3); heuristic + LLM triage + Hunt là P4 |
 | `gateway/` | Shield Gateway `:4330` trong process, `ruleEngine.ts`, `trafficSplit.ts` (sticky + probe token HMAC), `piiMasker.ts` | Đã build (P3) |
 | `engine/code-graph/` | Whole-repo `Security Graphify` (TS Compiler + Python `ast` + `GUARDED_BY`, hỗ trợ `sourceRoots`) + **Multi-Repo `FleetKnowledgeGraph`** (`fleetGraph.ts`, `fleetGraph.service.ts`, `envResolver.ts`) | Đã build & merge (**PR #6** — `227fe37`) |
-| `engine/adversarial/` | `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng), `arbiter.ts`, `trustGate.ts` (G1–G7), `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts` (`sourceRoots` cấu hình được), `variants/` | Đã build (P2 + PR #6) |
+| `engine/adversarial/` | `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng mỗi lần chạy, trần 12 vòng/finding qua rerun), `arbiter.ts`, `trustGate.ts` (G1–G7), `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts` (`sourceRoots` cấu hình được), `variants/` | Đã build (P2 + PR #6) |
 | `engine/runtime/` | `dockerSandbox.ts` (`--network=none`), `tools.ts` (ACI IAM-gated tools, bao gồm `fleet_*` trên `query_code_graph`), `skills/*/SKILL.md` | Đã build |
 | `engine/audit-dag/` & `engine/bench/` | `dagCompiler.ts`, `dagExecutor.ts` (Luồng B); `badPatchBench.ts` + `bad-patches/` | Đã build (nối route Luồng B ở P4) |
 | `intel/` | OSV ingest, `lockfileNpm.ts`, `lockfilePython.ts`; thêm parser `composer.lock`, Maven/Gradle và poller tự động | npm/PyPI đã build; Maven/Composer + poller là **P4** |
@@ -842,7 +842,7 @@ Giữ 8 mối đe dọa của v4.2 và #9–#16 của v5 (advisory độc, traff
 1. **AC-01 (Nguồn tín hiệu):** advisory OSV cho gói trong lockfile → Incident; gói không dùng → `not_affected`; `composer.lock` / Maven dính → Incident dừng trung thực ở `unsupported_runtime`; audit theo lịch tự tạo Incident nguồn B.
 2. **AC-02 (Reachability), AC-03 (Exploit & Frozen Oracle):** như v5.
 3. **AC-04 (Chặn tạm):** exploit xác nhận → chặn tạm `pending_approval`, rule chưa có hiệu lực; người duyệt → rule bật ≤ 7 ngày; chặn tạm giữ nguyên qua canary, rollback và sau merge; gỡ thường bị từ chối khi chưa có xác nhận deploy; quá hạn → `expired` và rule rời Gateway.
-4. **AC-05 (Red ↔ Blue):** Blue không bao giờ nhận held-out (test trên context truyền vào); patch chỉ chặn payload gốc bị biến thể vượt → vòng 2; quá 3 vòng → `escalated`.
+4. **AC-05 (Red ↔ Blue):** Blue không bao giờ nhận held-out (test trên context truyền vào); patch chỉ chặn payload gốc bị biến thể vượt → vòng 2; quá 3 vòng → `escalated`; rerun tiếp tục từ vòng 4 và không vượt 12 vòng/finding.
 5. **AC-06 (Vá tất định):** CVE thư viện có bản vá trong cache → nâng cấp không gọi Blue (0 token cho bước vá) và qua cổng.
 6. **AC-07 (Cổng tin cậy):** Bad Patch Bench: mọi bản vá dởm bị ít nhất một cửa loại, đúng cửa dự kiến; bản vá đúng không bị loại. `diffSha256` đổi sau khi chấm → bị từ chối ở mọi bước sau.
 7. **AC-08 (Phân loại):** diff chạm `migrations/**` hoặc `protectedPaths` → mức 3 dù policy bật mức 2.
