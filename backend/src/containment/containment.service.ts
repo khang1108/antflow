@@ -37,6 +37,8 @@ export interface ContainmentServiceDeps {
   clock: Clock;
   gateway: GatewayControl;
   outbox?: NotificationOutboxWriter;
+  /** Fire-and-forget after a rule goes live (the hunt over stored traffic, spec §3.4). Must not throw. */
+  onActivated?: (ctx: RequestContext, action: ContainmentAction) => void;
 }
 
 export function containmentFingerprint(incidentId: string, rule: GatewayRule): string {
@@ -100,6 +102,7 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
     await incidents.emitEvent(ctx, action.incidentId, 'DETECTION_RULE_CREATED', { ruleId: action.rule.id, path: action.rule.path });
     await refreshIncidentMode(ctx, action.incidentId, `Containment active: ${action.rule.description}`);
     await notify(ctx, action.incidentId, 'containment_activated', `Gateway blocks ${action.rule.path} until ${action.expiresAt}`);
+    deps.onActivated?.(ctx, action);
   }
 
   const service = {

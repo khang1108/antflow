@@ -146,6 +146,7 @@ import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-r
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
 import { createAnomalyJob } from './monitoring/anomaly.job';
+import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
 import { createAuditRunsRepository } from './audits/audits.repository';
 import { createAnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
@@ -358,9 +359,19 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const gateway = createGatewayControl({ dbClient, clock, tokenGenerator, onRuleHit: (hit) => onRuleHit(hit) });
   gateway.start();
   const containmentRepo = createContainmentRepository(dbClient);
+  const hunt = createHuntService({
+    dbClient, incidents: incidentService, workers: workerService, capabilityGrantRepository: capabilityGrants,
+    auditRepository: audits, clock, worktreesRoot, outbox: options.outboxWriter ?? notifications,
+  });
   const containment = createContainmentService({
     dbClient, repo: containmentRepo, policies: policyRepo, incidents: incidentService,
     organizations, audits, clock, gateway, outbox: options.outboxWriter ?? notifications,
+    onActivated: (ctx, action) => {
+      // Spec §3.4: once a rule is live, the Triage & Hunt Analyst replays it over stored traffic.
+      void hunt.runHunt(ctx, { incidentId: action.incidentId, rule: action.rule }).catch(() => {
+        /* Best effort: the incident keeps huntSummary 'not_run' and the gate audit records any denial. */
+      });
+    },
   });
   onRuleHit = (hit) => containment.recordHit(hit);
   void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });

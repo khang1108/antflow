@@ -11,6 +11,8 @@ import {
   parseRequestExcerpt,
   sliceRequest,
 } from './requestExcerpt';
+import { huntStoredEvents } from './hunt';
+import type { GatewayRule } from '../engine/contracts/incident';
 
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTQyIn0.c2lnbmF0dXJlLXZhbHVl';
 const SENSITIVE = {
@@ -140,5 +142,60 @@ describe('I-6 (redaction) — request excerpts never carry secrets or PII', () =
     }
     // Same principal -> same pseudonym across requests.
     expect(new Set(rows.map((row) => parseRequestExcerpt(row.requestExcerpt)?.principal)).size).toBe(1);
+  });
+});
+
+describe('I-6 (hunt) — replaying a rule over stored excerpts agrees with the live gateway matcher', () => {
+  const redactor = createSecretRedactor();
+  const rule: GatewayRule = {
+    id: 'r-proto',
+    kind: 'block_signature',
+    method: 'PATCH',
+    path: '/me/preferences',
+    matchers: [
+      { location: 'body', pattern: '__proto__' },
+      { location: 'query', pattern: 'debug=1' },
+      { location: 'header', pattern: 'x-evil' },
+    ],
+    description: 'Block prototype pollution on preferences',
+  };
+  const requests = [
+    { method: 'PATCH', path: '/me/preferences', query: '', body: '{"__proto__":{"isPremium":true}}', at: '2026-11-20T10:00:00.000Z' },
+    { method: 'PATCH', path: '/me/preferences', query: 'debug=1', body: '{"theme":"dark"}', at: '2026-11-22T10:00:00.000Z' },
+    { method: 'PATCH', path: '/me/preferences', query: '', body: '{"theme":"dark"}', at: '2026-11-21T10:00:00.000Z' },
+    { method: 'GET', path: '/me/preferences', query: '', body: '{"__proto__":1}', at: '2026-11-19T10:00:00.000Z' },
+    { method: 'PATCH', path: '/transfers', query: '', body: '{"__proto__":1}', at: '2026-11-18T10:00:00.000Z' },
+  ];
+  const events = requests.map((r) => ({
+    method: r.method,
+    path: r.path,
+    occurredAt: r.at,
+    requestExcerpt: buildRequestExcerpt(slice(r.body, r.query), redactor),
+  }));
+
+  it('a stored event is a hit iff matchRules matches the same live request', () => {
+    const compiled = compileRules([rule]);
+    const expected = requests.filter((r) =>
+      matchRules(compiled, { method: r.method, path: r.path, query: r.query, headers: {}, body: Buffer.from(r.body) }) !== null).length;
+    const result = huntStoredEvents(rule, events);
+    expect(expected).toBe(2);
+    expect(result.matchCount).toBe(expected);
+    expect(result.status).toBe('hits_found');
+    expect(result.firstSeenAt).toBe('2026-11-20T10:00:00.000Z');
+    expect(result.lastSeenAt).toBe('2026-11-22T10:00:00.000Z');
+    expect(result.scannedCount).toBe(5);
+  });
+
+  it('flags hits before disclosure only when one predates the advisory', () => {
+    expect(huntStoredEvents(rule, events, '2026-11-21T00:00:00.000Z').seenBeforeDisclosure).toBe(true);
+    expect(huntStoredEvents(rule, events, '2026-11-01T00:00:00.000Z').seenBeforeDisclosure).toBe(false);
+    expect(huntStoredEvents(rule, events, null).seenBeforeDisclosure).toBe(false);
+  });
+
+  it('never guesses on rows without an excerpt, and header-only rules report clean', () => {
+    const result = huntStoredEvents(rule, [{ method: 'PATCH', path: '/me/preferences', occurredAt: '2026-11-20T00:00:00.000Z', requestExcerpt: null }]);
+    expect(result).toMatchObject({ status: 'clean', matchCount: 0, unscannableCount: 1, firstSeenAt: null });
+    const headerOnly: GatewayRule = { ...rule, matchers: [{ location: 'header', pattern: '.' }] };
+    expect(huntStoredEvents(headerOnly, events).status).toBe('clean');
   });
 });
