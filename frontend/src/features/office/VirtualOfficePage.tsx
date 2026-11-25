@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fleetCoordinationApi, type FleetDepartment } from '@/shared/api/fleetCoordinationApi';
+import { fleetGraphApi, type CrossServiceLink } from '@/shared/api/fleetGraphApi';
+import { CampusViewport3D } from './components/CampusViewport3D';
 import { useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
@@ -53,14 +55,19 @@ export function VirtualOfficePage() {
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
   const [departments, setDepartments] = useState<FleetDepartment[]>([]);
+  const [crossServiceLinks, setCrossServiceLinks] = useState<CrossServiceLink[]>([]);
   const [activeDepartmentId, setActiveDepartmentId] = useState<string>('all');
 
   useEffect(() => {
     let active = true;
-    void fleetCoordinationApi
-      .listDepartments()
-      .then((res) => {
-        if (active) setDepartments(res.departments);
+    void Promise.all([
+      fleetCoordinationApi.listDepartments(),
+      fleetGraphApi.getFleetGraph(),
+    ])
+      .then(([deptRes, graphRes]) => {
+        if (!active) return;
+        setDepartments(deptRes.departments);
+        setCrossServiceLinks(graphRes.fleet.crossServiceLinks);
       })
       .catch(() => {
         // Offline / unauthenticated fallback
@@ -253,53 +260,11 @@ export function VirtualOfficePage() {
       className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
       {showCampusOverview ? (
-        <div className="h-full w-full overflow-y-auto px-4 pb-6 pt-16">
-          <div className="mx-auto grid max-w-[1600px] gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            {departments.map((dept) => {
-              const dotClass =
-                dept.status === 'negotiating'
-                  ? 'bg-[#fb923c] animate-pulse'
-                  : dept.status === 'active'
-                    ? 'bg-emerald-400'
-                    : 'bg-zinc-500';
-              return (
-                <div
-                  key={dept.id}
-                  className="flex h-[420px] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114]"
-                >
-                  <div className="flex items-center justify-between border-b border-zinc-800/80 px-3.5 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full ${dotClass}`} />
-                      <span className="font-mono text-xs font-semibold text-zinc-100">
-                        {dept.name}
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-500">
-                        ({dept.workers.length})
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveDepartmentId(dept.id)}
-                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-[#fb923c]/50 hover:text-white"
-                    >
-                      Focus →
-                    </button>
-                  </div>
-                  <div className="relative flex-1 bg-[#09090b]">
-                    <OfficeViewport3D
-                      workers={workersForDepartment(dept)}
-                      selectedWorkerId={null}
-                      hoveredWorkerId={null}
-                      reducedMotion={reducedMotion}
-                      onSelectWorker={() => setActiveDepartmentId(dept.id)}
-                      onHoverWorker={() => undefined}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <CampusViewport3D
+          departments={departments}
+          links={crossServiceLinks}
+          onSelectDepartment={setActiveDepartmentId}
+        />
       ) : (
         <OfficeViewport3D
           ref={viewportRef}
