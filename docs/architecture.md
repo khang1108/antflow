@@ -179,6 +179,25 @@ A standalone desktop app lets us remove editor/debugger/workbench complexity and
 - The `local_docker` adapter cannot block container egress while publishing a port (threat-model limitation). The fixtures make no outbound calls.
 - `x-antflow-demo-actor` exists only for the M2/M3 display metrics and never feeds a block or rollback decision. The demo route `POST /demo/canary-scenarios/:name/run` is available only with `ANTFLOW_DEMO=1` and still goes through the real Trust Gate and canary.
 
+## ADR 005 — Three signal sources, one pipeline; LLM reviews are advisory only
+
+**Context.** P3 handled only incidents opened by a manually imported advisory. The spec asks for a team that also finds problems on its own: new CVEs for locked packages (Flow A), weaknesses in the code itself (Flow B), and attacks visible in live traffic (Flow C). It also names three more workers (Gatekeeper, Containment Officer, Triage & Hunt Analyst) that had profiles but no work. Diagrams: `docs/diagrams/p4-signal-convergence.svg`, `docs/diagrams/p4-worker-swimlane.svg`. Plan: `docs/plans/2026-11-25-P4-PLAN.md`.
+
+**Decision.**
+- **One pipeline.** Every source opens an incident with `source` `cve`, `audit` or `runtime` and enters the same steps. From exploit onward the subject is an `ExploitSubject`: an advisory (package and version) or an `AuditHypothesis` (vuln class from a total CWE map, files contained to the target root, entrypoints). No exploit, containment, Trust Gate or publish rule is relaxed for any source.
+- **Flow A** (`ANTFLOW_WATCHDOG=1`) polls OSV `querybatch` for every locked package and imports a hit through the same path as a manual import. An incident is opened only on an exact lockfile version match, at most once per (target, advisory id or alias). Composer/Maven matches are real but cannot be graphed, so they stop at `unsupported_runtime` instead of claiming `not_reachable`.
+- **Flow B** runs Recon & Threat Modeler in a throwaway worktree, on demand (`POST /security/audits`, org_admin) or on the manifest's `auditSchedule`. Only hypotheses grounded in real files become incidents.
+- **Flow C** (`ANTFLOW_ANOMALY=1`) clusters gateway traffic deterministically. The LLM triage only labels a cluster; files come from the code graph, never from the model. Known-signature traffic attaches to the incident that owns the rule, and a cluster key has at most one open runtime incident.
+- **Request excerpts** are cut and redacted (PII + secrets) in the asynchronous batch flush, never on the proxy hot path. Hunt replays a newly approved rule over them with the gateway's own matcher.
+- **LLM reviews are advisory.** The Containment Officer attaches a false-positive rate (deterministic replay) and a rationale to a proposed rule, and can never change the rule or its status; a human still approves. The Security Gatekeeper reviews a verified diff and can only lower autonomy (2 → 3), never change the Trust Gate verdict. A failed review changes nothing.
+- **Egress** (OSV, Slack) goes only through `boundedFetch`: HTTPS on 443, exact-host allowlist, no URL credentials, timeout, byte cap, `redirect: 'error'`, errors that never include the URL.
+
+**Consequences.**
+- All three sources share one set of guarantees. A new source only has to produce an `ExploitSubject`.
+- The LLM can make the system more cautious, never less. That bounds the damage of a prompt-injected advisory, repo or request.
+- Watchdog and anomaly jobs are opt-in, so a dev backend makes no outbound calls by default. The scheduled audit hour is server-local, not per-org.
+- PHP/Java remain exposure-only until there is a code graph for them.
+
 ## Sources for integration design (verified November 2026)
 
 - Code - OSS license: https://github.com/microsoft/vscode

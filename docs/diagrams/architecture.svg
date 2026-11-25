@@ -1,130 +1,144 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="870" viewBox="0 0 1300 870" font-family="Noto Sans, DejaVu Sans, sans-serif">
-<defs><marker id="a-495057" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#495057"/></marker><marker id="a-d9480f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d9480f"/></marker><marker id="a-6741d9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6741d9"/></marker><marker id="a-e67700" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e67700"/></marker><marker id="a-2b8a3e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2b8a3e"/></marker><marker id="a-868e96" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#868e96"/></marker></defs>
-<rect width="1300" height="870" fill="white"/>
-<rect x="280" y="118" width="400" height="100" rx="12" fill="none" stroke="#ffc9a8" stroke-width="1.2"/>
-<text x="294" y="136" font-size="11" font-weight="700" fill="#d9480f">Biên runtime · staging</text>
-<rect x="20" y="250" width="1060" height="465" rx="12" fill="#fbfbfc" stroke="#495057" stroke-width="1.6"/>
-<text x="34" y="268" font-size="13" font-weight="700" fill="#212529">AntFlow Control Plane · Fastify</text>
-<rect x="40" y="280" width="520" height="110" rx="12" fill="none" stroke="#ced4da" stroke-width="1.2"/>
-<text x="54" y="298" font-size="11" font-weight="700" fill="#495057">Tiếp nhận</text>
-<rect x="600" y="280" width="460" height="305" rx="12" fill="none" stroke="#ced4da" stroke-width="1.2"/>
-<text x="614" y="298" font-size="11" font-weight="700" fill="#495057">Phản ứng</text>
-<rect x="40" y="605" width="1020" height="95" rx="12" fill="none" stroke="#ced4da" stroke-width="1.2"/>
-<text x="54" y="623" font-size="11" font-weight="700" fill="#495057">Kernel tất định</text>
-<rect x="20" y="745" width="1060" height="105" rx="12" fill="#f8f5ff" stroke="#b197fc" stroke-width="1.2"/>
-<text x="34" y="763" font-size="11" font-weight="700" fill="#2b1a66">8 Digital Workers cố định · Vercel AI SDK · Bedrock</text>
-<rect x="60" y="20" width="180" height="56" rx="9" fill="#ffffff" stroke="#868e96" stroke-width="1.4" stroke-dasharray="5 3"/>
-<text x="150.0" y="45.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#343a40">OSV · GHSA · NVD</text>
-<text x="150.0" y="60.0" text-anchor="middle" font-size="9.5" fill="#343a40">nguồn CVE uy tín</text>
-<rect x="300" y="20" width="180" height="56" rx="9" fill="#ffffff" stroke="#868e96" stroke-width="1.4" stroke-dasharray="5 3"/>
-<text x="390.0" y="52.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#343a40">Người dùng app</text>
-<rect x="845" y="20" width="195" height="56" rx="9" fill="#ffffff" stroke="#868e96" stroke-width="1.4" stroke-dasharray="5 3"/>
-<text x="942.5" y="45.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#343a40">Slack · Teams · Jira</text>
-<text x="942.5" y="60.0" text-anchor="middle" font-size="9.5" fill="#343a40">GitHub Issues · in-app</text>
-<rect x="1110" y="20" width="170" height="56" rx="9" fill="#ffffff" stroke="#868e96" stroke-width="1.4" stroke-dasharray="5 3"/>
-<text x="1195.0" y="45.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#343a40">GitHub</text>
-<text x="1195.0" y="60.0" text-anchor="middle" font-size="9.5" fill="#343a40">Draft PR · branch protection</text>
-<rect x="305" y="145" width="170" height="58" rx="9" fill="#fff4e6" stroke="#d9480f" stroke-width="2.2"/>
-<text x="390.0" y="171.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c2a00">Shield Gateway</text>
-<text x="390.0" y="186.0" text-anchor="middle" font-size="9.5" fill="#5c2a00">:4330 · cùng process</text>
-<rect x="505" y="145" width="155" height="58" rx="9" fill="#fff4e6" stroke="#d9480f" stroke-width="1.4"/>
-<text x="582.5" y="171.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c2a00">Target app</text>
-<text x="582.5" y="186.0" text-anchor="middle" font-size="9.5" fill="#5c2a00">stable + candidate</text>
-<rect x="1110" y="380" width="170" height="58" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="2.2"/>
-<text x="1195.0" y="406.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c3c00">Con người</text>
-<text x="1195.0" y="421.0" text-anchor="middle" font-size="9.5" fill="#5c3c00">duyệt chặn · review · merge</text>
-<rect x="1110" y="630" width="170" height="58" rx="9" fill="#fff3bf" stroke="#e67700" stroke-width="1.4"/>
-<text x="1195.0" y="656.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c3c00">Frontend</text>
-<text x="1195.0" y="671.0" text-anchor="middle" font-size="9.5" fill="#5c3c00">Incident Command · SOC</text>
-<rect x="60" y="315" width="180" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="150.0" y="338.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">CVE Watchdog</text>
-<text x="150.0" y="353.0" text-anchor="middle" font-size="9.5" fill="#212529">scheduler · egress allowlist</text>
-<rect x="300" y="315" width="180" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="390.0" y="338.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Monitoring</text>
-<text x="390.0" y="353.0" text-anchor="middle" font-size="9.5" fill="#212529">rules · heuristics · hunt</text>
-<rect x="150" y="425" width="280" height="62" rx="9" fill="#e9ecef" stroke="#212529" stroke-width="2.2"/>
-<text x="290.0" y="453.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Incident Orchestrator</text>
-<text x="290.0" y="468.0" text-anchor="middle" font-size="9.5" fill="#212529">state machines</text>
-<rect x="615" y="315" width="205" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="717.5" y="338.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Containment Service</text>
-<text x="717.5" y="353.0" text-anchor="middle" font-size="9.5" fill="#212529">chờ người duyệt · ≤ 7 ngày</text>
-<rect x="840" y="315" width="205" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="942.5" y="338.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Notification Outbox</text>
-<text x="942.5" y="353.0" text-anchor="middle" font-size="9.5" fill="#212529">+ adapters</text>
-<rect x="615" y="410" width="205" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="717.5" y="433.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Engagement Loop</text>
-<text x="717.5" y="448.0" text-anchor="middle" font-size="9.5" fill="#212529">Red ↔ Blue · ≤ 3 vòng</text>
-<rect x="840" y="410" width="205" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="942.5" y="433.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Trust Gate</text>
-<text x="942.5" y="448.0" text-anchor="middle" font-size="9.5" fill="#212529">G1–G7 · Frozen Oracle</text>
-<rect x="840" y="505" width="170" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="925.0" y="528.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">GitHub Publisher</text>
-<text x="925.0" y="543.0" text-anchor="middle" font-size="9.5" fill="#212529">Draft PR · không merge</text>
-<rect x="615" y="505" width="205" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="717.5" y="528.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Rollout Controller</text>
-<text x="717.5" y="543.0" text-anchor="middle" font-size="9.5" fill="#212529">canary staging · rollback</text>
-<rect x="60" y="632" width="200" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="160.0" y="655.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">Security Graphify</text>
-<text x="160.0" y="670.0" text-anchor="middle" font-size="9.5" fill="#212529">+ dependency_reachability</text>
-<rect x="300" y="632" width="230" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="2.2"/>
-<text x="415.0" y="655.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">IAM Kernel</text>
-<text x="415.0" y="670.0" text-anchor="middle" font-size="9.5" fill="#212529">SecretRedactor · PathContainment</text>
-<rect x="570" y="632" width="150" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="645.0" y="662.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">SQLite · Drizzle</text>
-<rect x="860" y="632" width="150" height="52" rx="9" fill="#f1f3f5" stroke="#495057" stroke-width="1.4"/>
-<text x="935.0" y="655.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#212529">SSE</text>
-<text x="935.0" y="670.0" text-anchor="middle" font-size="9.5" fill="#212529">runtime_events</text>
-<rect x="40" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="100.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Recon</text>
-<rect x="168" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="228.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Threat Intel</text>
-<rect x="296" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="356.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Triage &amp; Hunt</text>
-<rect x="424" y="782" width="120" height="48" rx="9" fill="#ffe3e3" stroke="#c92a2a" stroke-width="1.4"/>
-<text x="484.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c0f0f">Red Team</text>
-<rect x="552" y="782" width="120" height="48" rx="9" fill="#dbe4ff" stroke="#364fc7" stroke-width="1.4"/>
-<text x="612.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1b2a6b">Blue Team</text>
-<rect x="680" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="740.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Gatekeeper</text>
-<rect x="808" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="868.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Containment</text>
-<rect x="936" y="782" width="120" height="48" rx="9" fill="#e5dbff" stroke="#6741d9" stroke-width="1.4"/>
-<text x="996.0" y="810.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2b1a66">Arbiter</text>
-<rect x="1110" y="775" width="170" height="62" rx="9" fill="#fff4e6" stroke="#d9480f" stroke-width="2.2"/>
-<text x="1195.0" y="803.0" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5c2a00">Docker Sandbox</text>
-<text x="1195.0" y="818.0" text-anchor="middle" font-size="9.5" fill="#5c2a00">--network=none · 1 worktree</text>
-<polyline points="150,76 150,315" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="390,76 390,145" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="475,174 505,174" fill="none" stroke="#d9480f" stroke-width="1.4" marker-end="url(#a-d9480f)" stroke-linejoin="round"/>
-<polyline points="390,203 390,315" fill="none" stroke="#d9480f" stroke-width="1.4" marker-end="url(#a-d9480f)" stroke-linejoin="round"/>
-<text x="396" y="270" text-anchor="start" font-size="10" fill="#d9480f" paint-order="stroke" stroke="white" stroke-width="4">traffic_events</text>
-<polyline points="200,367 200,425" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="380,367 380,425" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="430,456 600,456" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<text x="470" y="450" text-anchor="start" font-size="10" fill="#495057" paint-order="stroke" stroke="white" stroke-width="4">điều phối</text>
-<polyline points="820,436 840,436" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="942,462 942,505" fill="none" stroke="#2b8a3e" stroke-width="1.4" marker-end="url(#a-2b8a3e)" stroke-linejoin="round"/>
-<text x="948" y="488" text-anchor="start" font-size="10" fill="#2b8a3e" paint-order="stroke" stroke="white" stroke-width="4">pass</text>
-<polyline points="717,462 717,505" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="1010,531 1095,531 1095,48 1110,48" fill="none" stroke="#495057" stroke-width="1.4" marker-start="url(#a-495057)" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<text x="1088" y="300" text-anchor="end" font-size="10" fill="#495057" paint-order="stroke" stroke="white" stroke-width="4">Draft PR ↑ · merged ↓</text>
-<polyline points="942,315 942,76" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<text x="948" y="240" text-anchor="start" font-size="10" fill="#495057" paint-order="stroke" stroke="white" stroke-width="4">thông báo</text>
-<polyline points="660,315 660,232 440,232 440,203" fill="none" stroke="#d9480f" stroke-width="1.4" marker-end="url(#a-d9480f)" stroke-linejoin="round"/>
-<text x="590" y="228" text-anchor="end" font-size="10" fill="#d9480f" paint-order="stroke" stroke="white" stroke-width="4">rules · weight</text>
-<polyline points="290,487 290,595 950,595 950,632" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="645,595 645,632" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="1010,658 1110,658" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<text x="1040" y="652" text-anchor="start" font-size="10" fill="#495057" paint-order="stroke" stroke="white" stroke-width="4">SSE</text>
-<polyline points="1195,380 1195,76" fill="none" stroke="#e67700" stroke-width="1.8" marker-end="url(#a-e67700)" stroke-linejoin="round"/>
-<text x="1189" y="230" text-anchor="end" font-size="10" fill="#e67700" paint-order="stroke" stroke="white" stroke-width="4">review · merge</text>
-<polyline points="1195,438 1195,630" fill="none" stroke="#e67700" stroke-width="1.4" marker-end="url(#a-e67700)" stroke-linejoin="round"/>
-<polyline points="300,658 260,658" fill="none" stroke="#495057" stroke-width="1.4" marker-end="url(#a-495057)" stroke-linejoin="round"/>
-<polyline points="415,745 415,684" fill="none" stroke="#6741d9" stroke-width="2.2" marker-end="url(#a-6741d9)" stroke-linejoin="round"/>
-<text x="407" y="738" text-anchor="end" font-size="10" fill="#6741d9" paint-order="stroke" stroke="white" stroke-width="4">tool calls — đường duy nhất</text>
-<polyline points="480,684 480,728 1095,728 1095,805 1110,805" fill="none" stroke="#d9480f" stroke-width="1.4" marker-end="url(#a-d9480f)" stroke-linejoin="round"/>
-<text x="760" y="723" text-anchor="middle" font-size="10" fill="#d9480f" paint-order="stroke" stroke="white" stroke-width="4">chạy PoC · test · biến thể</text>
-<polyline points="1030,462 1030,728" fill="none" stroke="#d9480f" stroke-width="1.4" stroke-linejoin="round"/>
-<polyline points="150,470 32,470 32,806 45,806" fill="none" stroke="#6741d9" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a-6741d9)" stroke-linejoin="round"/>
-<text x="40" y="560" text-anchor="start" font-size="10" fill="#6741d9" paint-order="stroke" stroke="white" stroke-width="4">giao việc</text>
-</svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-title arch-desc" id="architecture-root">
+        <title id="arch-title">Kiến trúc Tổng thể AntFlow v6.2</title>
+        <desc id="arch-desc">Kiến trúc ba miền của AntFlow v6.2: biên tín hiệu và Shield Gateway (:4330) trước cặp replica staging stable/candidate; Control Plane Fastify + SQLite với Incident Orchestrator, Arbiter G1-G7 và Fleet Security Graphify; miền thực thi cô lập gồm 8 Digital Workers, Docker Sandbox không mạng và con người quản trị qua 3D War Room và GitHub Draft PR.</desc>
+        <defs>
+      <style>#architecture-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #architecture-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #architecture-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#architecture-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="architecture-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="28" width="360" height="508" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">BIÊN TÍN HIỆU &amp; STAGING GATEWAY</text>
+
+        <rect x="440" y="28" width="400" height="508" rx="8" fill="#4f5d75" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.06" stroke-opacity="0.30"/>
+        <text x="456" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">ANTFLOW CONTROL PLANE (FASTIFY · SQLITE)</text>
+
+        <rect x="880" y="28" width="360" height="508" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="896" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">WORKERS · SANDBOX &amp; CON NGƯỜI</text>
+
+        <!-- ================= ARROWS (drawn before boxes) ================= -->
+        <!-- A1: Signal Sources -> Orchestrator -->
+        <line x1="376" y1="120" x2="468" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#architecture-arrow)"/>
+        <rect x="384" y="96" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="106" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">INGEST A/B/C</text>
+
+        <!-- A2: Shield Gateway -> Staging Replicas -->
+        <line x1="220" y1="304" x2="220" y2="360" stroke="#bf4520" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
+        <rect x="232" y="324" width="124" height="14" rx="2" fill="#ececec"/>
+        <text x="294" y="334" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">5-&gt;25-&gt;50-&gt;100%</text>
+
+        <!-- A3: Orchestrator -> Shield Gateway -->
+        <path d="M 468 148 H 424 A 8 8 0 0 0 416 156 V 244 A 8 8 0 0 1 408 252 H 376" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
+        <rect x="380" y="264" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="274" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RULES/WEIGHT</text>
+
+        <!-- A4: Orchestrator -> Arbiter -->
+        <line x1="640" y1="164" x2="640" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#architecture-arrow)"/>
+        <rect x="652" y="184" width="96" height="14" rx="2" fill="#edf0f2"/>
+        <text x="700" y="194" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENGAGE LOOP</text>
+
+        <!-- A5: Arbiter -> Graphify & IAM Kernel -->
+        <line x1="640" y1="304" x2="640" y2="360" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#architecture-arrow)"/>
+        <rect x="652" y="324" width="108" height="14" rx="2" fill="#edf0f2"/>
+        <text x="706" y="334" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GRAPH + AUDIT</text>
+
+        <!-- A6: Orchestrator -> 8 Fixed Workers -->
+        <line x1="812" y1="120" x2="904" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#architecture-arrow)"/>
+        <rect x="820" y="96" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="106" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DISPATCH</text>
+
+        <!-- A7: 8 Fixed Workers -> Docker Sandbox -->
+        <line x1="1060" y1="164" x2="1060" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#architecture-arrow)"/>
+        <rect x="1072" y="184" width="116" height="14" rx="2" fill="#ececec"/>
+        <text x="1130" y="194" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ACI TOOL CALLS</text>
+
+        <!-- A8: Docker Sandbox -> Arbiter -->
+        <line x1="904" y1="260" x2="812" y2="260" stroke="#bf4520" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
+        <rect x="816" y="236" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="246" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POC VERDICT</text>
+
+        <!-- A9: Arbiter -> Human SOC & GitHub Draft PR -->
+        <path d="M 812 284 H 852 A 8 8 0 0 1 860 292 V 376 A 8 8 0 0 0 868 384 H 904" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#architecture-arrow-link)"/>
+        <rect x="804" y="308" width="48" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="828" y="318" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PR</text>
+
+        <!-- A10: Graphify/SSE -> Human SOC & GitHub Draft PR -->
+        <line x1="812" y1="416" x2="904" y2="416" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#architecture-arrow)"/>
+        <rect x="820" y="428" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="438" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SSE STREAM</text>
+
+        <!-- ================= NODES ================= -->
+        <!-- N1 -->
+        <rect x="64" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Signal Sources (A · B · C)</text>
+        <text x="220" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OSV WATCHDOG · AUDIT CRON · TRAFFIC</text>
+
+        <!-- N2 (Focal Coral #1) -->
+        <rect x="64" y="216" width="312" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="64" y="216" width="312" height="88" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="220" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Shield Gateway (:4330)</text>
+        <text x="220" y="274" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">BLOCK_SIGNATURE · STICKY CANARY SPLIT</text>
+
+        <!-- N3 -->
+        <rect x="64" y="360" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Staging Replicas (local_docker)</text>
+        <text x="220" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">127.0.0.1 STABLE + CANDIDATE · SYNTHETIC</text>
+
+        <!-- N4 -->
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Incident &amp; Rollout Orchestrator</text>
+        <text x="640" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">STATE MACHINES · CONTAINMENT · ROLLBACK</text>
+
+        <!-- N5 (Focal Coral #2) -->
+        <rect x="468" y="216" width="344" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="468" y="216" width="344" height="88" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="640" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Arbiter · Trust Gate G1–G7</text>
+        <text x="640" y="274" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FROZEN ORACLE · CHANGE CLASSIFIER</text>
+
+        <!-- N6 -->
+        <rect x="468" y="360" width="344" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Fleet Security Graphify &amp; IAM Kernel</text>
+        <text x="640" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MULTI-REPO GRAPH · SECRET/PATH GUARD</text>
+
+        <!-- N7 -->
+        <rect x="904" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">8 Fixed Digital Workers</text>
+        <text x="1060" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VERCEL AI SDK · BEDROCK FAST/STRONG</text>
+
+        <!-- N8 -->
+        <rect x="904" y="216" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Ephemeral Docker Sandbox</text>
+        <text x="1060" y="274" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">--NETWORK=NONE · 1 FINDING = 1 WORKTREE</text>
+
+        <!-- N9 -->
+        <rect x="904" y="360" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Human SOC &amp; GitHub Draft PR</text>
+        <text x="1060" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3D WAR ROOM · SIGNED POLICY · HUMAN MERGE</text>
+
+        <!-- ================= LEGEND STRIP ================= -->
+        <line x1="40" y1="560" x2="1240" y2="560" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <rect x="40" y="576" width="12" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <text x="60" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">CỔNG KIỂM CHỨNG G1–G7 &amp; ĐIỂM CHẶN RUNTIME (:4330)</text>
+
+        <line x1="428" y1="582" x2="460" y2="582" stroke="#2e5aa8" stroke-width="1.4"/>
+        <text x="468" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">XUẤT BẢN DRAFT PR KÈM TRUST &amp; ROLLOUT RECORD</text>
+
+        <line x1="828" y1="582" x2="860" y2="582" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="868" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">LUỒNG SSE ĐÃ REDACT CHO UI &amp; 3D WAR ROOM</text>
+      </svg>

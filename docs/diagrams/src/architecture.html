@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>System Architecture: Kiến trúc Tổng thể AntFlow v6.2</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">System Architecture · Spec v6.2 §6.1</p>
+    <h1>Kiến trúc Tổng thể AntFlow v6.2</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">Kiến trúc Tổng thể AntFlow v6.2</title>
+        <desc id="arch-desc">Kiến trúc ba miền của AntFlow v6.2: biên tín hiệu và Shield Gateway (:4330) trước cặp replica staging stable/candidate; Control Plane Fastify + SQLite với Incident Orchestrator, Arbiter G1-G7 và Fleet Security Graphify; miền thực thi cô lập gồm 8 Digital Workers, Docker Sandbox không mạng và con người quản trị qua 3D War Room và GitHub Draft PR.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="28" width="360" height="508" rx="8" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">BIÊN TÍN HIỆU &amp; STAGING GATEWAY</text>
+
+        <rect x="440" y="28" width="400" height="508" rx="8" fill="rgba(79,93,117,0.06)" stroke="rgba(90,101,128,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="456" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">ANTFLOW CONTROL PLANE (FASTIFY · SQLITE)</text>
+
+        <rect x="880" y="28" width="360" height="508" rx="8" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="896" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">WORKERS · SANDBOX &amp; CON NGƯỜI</text>
+
+        <!-- ================= ARROWS (drawn before boxes) ================= -->
+        <!-- A1: Signal Sources -> Orchestrator -->
+        <line x1="376" y1="120" x2="468" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="384" y="96" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="106" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">INGEST A/B/C</text>
+
+        <!-- A2: Shield Gateway -> Staging Replicas -->
+        <line x1="220" y1="304" x2="220" y2="360" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="232" y="324" width="124" height="14" rx="2" fill="#ececec"/>
+        <text x="294" y="334" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">5-&gt;25-&gt;50-&gt;100%</text>
+
+        <!-- A3: Orchestrator -> Shield Gateway -->
+        <path d="M 468 148 H 424 A 8 8 0 0 0 416 156 V 244 A 8 8 0 0 1 408 252 H 376" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="380" y="264" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="274" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RULES/WEIGHT</text>
+
+        <!-- A4: Orchestrator -> Arbiter -->
+        <line x1="640" y1="164" x2="640" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="652" y="184" width="96" height="14" rx="2" fill="#edf0f2"/>
+        <text x="700" y="194" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENGAGE LOOP</text>
+
+        <!-- A5: Arbiter -> Graphify & IAM Kernel -->
+        <line x1="640" y1="304" x2="640" y2="360" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="652" y="324" width="108" height="14" rx="2" fill="#edf0f2"/>
+        <text x="706" y="334" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GRAPH + AUDIT</text>
+
+        <!-- A6: Orchestrator -> 8 Fixed Workers -->
+        <line x1="812" y1="120" x2="904" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="820" y="96" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="106" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DISPATCH</text>
+
+        <!-- A7: 8 Fixed Workers -> Docker Sandbox -->
+        <line x1="1060" y1="164" x2="1060" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="1072" y="184" width="116" height="14" rx="2" fill="#ececec"/>
+        <text x="1130" y="194" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ACI TOOL CALLS</text>
+
+        <!-- A8: Docker Sandbox -> Arbiter -->
+        <line x1="904" y1="260" x2="812" y2="260" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="816" y="236" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="246" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POC VERDICT</text>
+
+        <!-- A9: Arbiter -> Human SOC & GitHub Draft PR -->
+        <path d="M 812 284 H 852 A 8 8 0 0 1 860 292 V 376 A 8 8 0 0 0 868 384 H 904" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <rect x="804" y="308" width="48" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="828" y="318" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PR</text>
+
+        <!-- A10: Graphify/SSE -> Human SOC & GitHub Draft PR -->
+        <line x1="812" y1="416" x2="904" y2="416" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="820" y="428" width="76" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="438" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SSE STREAM</text>
+
+        <!-- ================= NODES ================= -->
+        <!-- N1 -->
+        <rect x="64" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Signal Sources (A · B · C)</text>
+        <text x="220" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OSV WATCHDOG · AUDIT CRON · TRAFFIC</text>
+
+        <!-- N2 (Focal Coral #1) -->
+        <rect x="64" y="216" width="312" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="64" y="216" width="312" height="88" rx="6" fill="rgba(191,69,32,0.08)"/>
+        <text x="220" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Shield Gateway (:4330)</text>
+        <text x="220" y="274" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">BLOCK_SIGNATURE · STICKY CANARY SPLIT</text>
+
+        <!-- N3 -->
+        <rect x="64" y="360" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Staging Replicas (local_docker)</text>
+        <text x="220" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">127.0.0.1 STABLE + CANDIDATE · SYNTHETIC</text>
+
+        <!-- N4 -->
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Incident &amp; Rollout Orchestrator</text>
+        <text x="640" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">STATE MACHINES · CONTAINMENT · ROLLBACK</text>
+
+        <!-- N5 (Focal Coral #2) -->
+        <rect x="468" y="216" width="344" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="468" y="216" width="344" height="88" rx="6" fill="rgba(191,69,32,0.08)"/>
+        <text x="640" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Arbiter · Trust Gate G1–G7</text>
+        <text x="640" y="274" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FROZEN ORACLE · CHANGE CLASSIFIER</text>
+
+        <!-- N6 -->
+        <rect x="468" y="360" width="344" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Fleet Security Graphify &amp; IAM Kernel</text>
+        <text x="640" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MULTI-REPO GRAPH · SECRET/PATH GUARD</text>
+
+        <!-- N7 -->
+        <rect x="904" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">8 Fixed Digital Workers</text>
+        <text x="1060" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VERCEL AI SDK · BEDROCK FAST/STRONG</text>
+
+        <!-- N8 -->
+        <rect x="904" y="216" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="252" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Ephemeral Docker Sandbox</text>
+        <text x="1060" y="274" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">--NETWORK=NONE · 1 FINDING = 1 WORKTREE</text>
+
+        <!-- N9 -->
+        <rect x="904" y="360" width="312" height="88" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Human SOC &amp; GitHub Draft PR</text>
+        <text x="1060" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3D WAR ROOM · SIGNED POLICY · HUMAN MERGE</text>
+
+        <!-- ================= LEGEND STRIP ================= -->
+        <line x1="40" y1="560" x2="1240" y2="560" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <rect x="40" y="576" width="12" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="60" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">CỔNG KIỂM CHỨNG G1–G7 &amp; ĐIỂM CHẶN RUNTIME (:4330)</text>
+
+        <line x1="428" y1="582" x2="460" y2="582" stroke="#2e5aa8" stroke-width="1.4"/>
+        <text x="468" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">XUẤT BẢN DRAFT PR KÈM TRUST &amp; ROLLOUT RECORD</text>
+
+        <line x1="828" y1="582" x2="860" y2="582" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="868" y="586" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">LUỒNG SSE ĐÃ REDACT CHO UI &amp; 3D WAR ROOM</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

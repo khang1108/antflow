@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kg-flow-title kg-flow-desc" id="kg-ui-lenses-dataflow-root">
+        <title id="kg-flow-title">Luồng dữ liệu hiển thị Knowledge Graph từ Backend ra Frontend</title>
+        <desc id="kg-flow-desc">Dữ liệu SecurityCodeGraph và file nguồn được kiểm soát orgId và containment đi qua bộ chiếu Lens cắt ngọn tối đa 150 nút, làm giàu với trạng thái Shield và SecretRedactor, rồi tính tọa độ phân cột Rank Layout trên trình duyệt.</desc>
+        <defs>
+      <style>#kg-ui-lenses-dataflow-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #kg-ui-lenses-dataflow-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #kg-ui-lenses-dataflow-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#kg-ui-lenses-dataflow-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="kg-ui-lenses-dataflow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="kg-ui-lenses-dataflow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="kg-ui-lenses-dataflow-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="28" width="360" height="504" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">BACKEND GRAPH CACHE (0 LLM TOKENS)</text>
+
+        <rect x="440" y="28" width="400" height="504" rx="8" fill="#4f5d75" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.06" stroke-opacity="0.32"/>
+        <text x="456" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">BỘ CHIẾU LENS &amp; BẢO VỆ BIÊN API</text>
+
+        <rect x="880" y="28" width="360" height="504" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="896" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">FRONTEND RENDERER (MONOCHROME ZINC)</text>
+
+        <!-- ================= ARROWS (drawn before nodes) ================= -->
+        <!-- A1: Org-Scoped Target Registry -> SecurityCodeGraph Cache -->
+        <line x1="220" y1="164" x2="220" y2="224" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-lenses-dataflow-arrow)"/>
+        <rect x="232" y="188" width="100" height="14" rx="2" fill="#ececec"/>
+        <text x="282" y="198" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ISOLATE ORGID</text>
+
+        <!-- A2: SecurityCodeGraph Cache -> Deterministic Lens Projector -->
+        <path d="M 376 252 H 412 A 8 8 0 0 0 420 244 V 128 A 8 8 0 0 1 428 120 H 468" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-lenses-dataflow-arrow-accent)"/>
+        <rect x="380" y="176" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="420" y="186" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FILTER LENS</text>
+
+        <!-- A3: SecurityCodeGraph Cache -> Incident & Containment Enricher -->
+        <line x1="376" y1="276" x2="468" y2="276" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-lenses-dataflow-arrow)"/>
+        <rect x="380" y="288" width="84" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="298" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PATHS/STORE</text>
+
+        <!-- A4: Contained Source Files -> SecretRedactor Boundary -->
+        <line x1="376" y1="412" x2="468" y2="412" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#kg-ui-lenses-dataflow-arrow)"/>
+        <rect x="382" y="388" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="398" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SAFE SLICE</text>
+
+        <!-- A5: Deterministic Lens Projector -> Enricher -->
+        <line x1="640" y1="164" x2="640" y2="224" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-lenses-dataflow-arrow)"/>
+        <rect x="652" y="188" width="112" height="14" rx="2" fill="#edf0f2"/>
+        <text x="708" y="198" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LENS SUBGRAPH</text>
+
+        <!-- A6: Enricher -> SecretRedactor Boundary -->
+        <line x1="640" y1="308" x2="640" y2="368" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-lenses-dataflow-arrow-accent)"/>
+        <rect x="652" y="332" width="112" height="14" rx="2" fill="#edf0f2"/>
+        <text x="708" y="342" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SANITIZE JSON</text>
+
+        <!-- A7: SecretRedactor Boundary -> Rank Layout Engine -->
+        <path d="M 812 380 H 848 A 8 8 0 0 0 856 372 V 200 A 8 8 0 0 1 864 192 H 904" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-lenses-dataflow-arrow-accent)"/>
+        <rect x="864" y="252" width="76" height="14" rx="2" fill="#ececec"/>
+        <text x="902" y="262" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">JSON API</text>
+
+        <!-- A8: Rank Layout Engine -> Custom ReactFlow Primitives -->
+        <line x1="1060" y1="236" x2="1060" y2="328" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#kg-ui-lenses-dataflow-arrow-link)"/>
+        <rect x="1072" y="276" width="100" height="14" rx="2" fill="#ececec"/>
+        <text x="1122" y="286" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">XY POSITIONS</text>
+
+        <!-- ================= NODES ================= -->
+        <!-- N1 -->
+        <rect x="64" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Org-Scoped Target Registry</text>
+        <text x="220" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TARGETSREPO.GETBYTARGETID(ORGID)</text>
+
+        <!-- N2 -->
+        <rect x="64" y="224" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="258" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SecurityCodeGraph &amp; Fleet Cache</text>
+        <text x="220" y="280" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AST NODES · EDGES · EXTERNALCALLS</text>
+
+        <!-- N3 -->
+        <rect x="64" y="368" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="220" y="402" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Contained Source Files</text>
+        <text x="220" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RESOLVECONTAINEDPATH · NO .ENV/.GIT</text>
+
+        <!-- N4 (Focal Coral #1) -->
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="640" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Deterministic Lens Projector</text>
+        <text x="640" y="136" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CAP &lt;=150 NODES · &lt;=300 EDGES</text>
+
+        <!-- N5 -->
+        <rect x="468" y="224" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="258" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Incident &amp; Containment Enricher</text>
+        <text x="640" y="280" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">REACHABLEPATHS · SHIELD · DIFF FILES</text>
+
+        <!-- N6 -->
+        <rect x="468" y="368" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="402" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">SecretRedactor Boundary</text>
+        <text x="640" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">REDACTOBJECT · &lt;=25-LINE CODE PEEK</text>
+
+        <!-- N7 (Focal Coral #2) -->
+        <rect x="904" y="148" width="312" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="904" y="148" width="312" height="88" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="1060" y="184" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Rank Layout Engine (Pure TS)</text>
+        <text x="1060" y="206" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SUGIYAMA COLUMNS · BARYCENTER SORT</text>
+
+        <!-- N8 -->
+        <rect x="904" y="328" width="312" height="96" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="368" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Custom ReactFlow Primitives</text>
+        <text x="1060" y="390" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ENTITY CARD · GUARD PILL · PEEK RAIL</text>
+
+        <!-- ================= LEGEND STRIP ================= -->
+        <line x1="40" y1="556" x2="1240" y2="556" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <rect x="40" y="572" width="12" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <text x="60" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">BỘ CHIẾU CẮT NGỌN TRÁNH RỐI ĐỒ THỊ &amp; THUẬT TOÁN XẾP CỘT UI</text>
+
+        <line x1="484" y1="578" x2="516" y2="578" stroke="#2e5aa8" stroke-width="1.4"/>
+        <text x="524" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">TỌA ĐỘ CỐ ĐỊNH KHÔNG ĐÈ KHỐI TRÊN @XYFLOW/REACT</text>
+
+        <line x1="868" y1="578" x2="900" y2="578" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="908" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">ĐỌC CHỈ ĐỌC LÁT CODE QUA CONTAINMENT &amp; REDACT</text>
+      </svg>
