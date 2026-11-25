@@ -204,6 +204,28 @@ export const reachablePathSchema = z.object({
 });
 export type ReachablePath = z.infer<typeof reachablePathSchema>;
 
+export const auditHypothesisSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  origin: z.enum(['recon', 'triage']).default('recon'),
+  title: z.string().trim().min(1).max(240),
+  cweId: z.string().trim().min(1).max(40),
+  severity: advisorySeveritySchema,
+  attackVector: z.string().trim().min(1).max(2000),
+  affectedFiles: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+  entrypoints: z
+    .array(
+      z.object({
+        kind: z.enum(['http_route', 'bridge_handler', 'cli_job', 'ai_tool']),
+        methodOrAction: z.string().trim().min(1).max(200),
+        location: z.string().trim().min(1).max(500),
+      }),
+    )
+    .max(20)
+    .default([]),
+  tt77ControlRef: z.string().trim().min(1).max(120).optional(),
+});
+export type AuditHypothesis = z.infer<typeof auditHypothesisSchema>;
+
 export const exposureReportSchema = z.object({
   incidentId: z.string().trim().min(1),
   targetId: z.string().trim().min(1),
@@ -367,6 +389,7 @@ export const incidentDetailSchema = z.object({
   }),
   impactBlock: z.object({
     exposure: exposureReportSchema.nullable(),
+    hypothesis: auditHypothesisSchema.nullable().default(null),
     huntSummary: z.object({
       status: z.enum(['not_run', 'clean', 'hits_found']),
       matchCount: z.number().int().nonnegative(),

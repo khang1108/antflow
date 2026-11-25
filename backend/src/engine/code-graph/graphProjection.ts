@@ -225,12 +225,6 @@ export function projectSecurityCodeGraph(
       .map((c) => c.storeId),
   );
 
-  for (const contention of graph.artifact.sharedStateContention) {
-    if (contention.writers.some((w) => !w.hasAtomicLockHint)) {
-      raceCandidateStoreIds.add(contention.storeId);
-    }
-  }
-
   let reachabilitySummary: TargetCodeGraphResponse['reachabilitySummary'] = null;
   const effectiveDiffFiles = new Set<string>(
     options.diffFilesOverride && options.diffFilesOverride.length > 0

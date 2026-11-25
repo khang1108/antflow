@@ -1,35 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Code2, Lock, X } from 'lucide-react';
 import {
   fleetGraphApi,
-  type CrossServiceLink,
-  type FleetServiceSummary,
-  type ProjectedGraphEdge,
-  type ProjectedGraphNode,
   type TargetCodeSnippetResponse,
 } from '@/shared/api/fleetGraphApi';
 import { Button } from '@/shared/ui/Button';
+import {
+  deriveSnippetRequest,
+  type InspectorSelection,
+  type SnippetRequest,
+} from './snippetRequest';
 
-export type InspectorSelection =
-  | { kind: 'fleet_service'; service: FleetServiceSummary; relatedLinks: CrossServiceLink[] }
-  | { kind: 'l2_node'; targetId: string; node: ProjectedGraphNode }
-  | { kind: 'l2_edge'; targetId: string; edge: ProjectedGraphEdge };
+export type { InspectorSelection } from './snippetRequest';
 
 interface GraphInspectorRailProps {
   selection: InspectorSelection | null;
   onClose: () => void;
   onInspectL2?: (targetId: string) => void;
   onJumpToPeer?: (peerId: string) => void;
-}
-
-function parseLocation(loc?: string): { relativePath: string; line: number } | null {
-  if (!loc) return null;
-  const idx = loc.lastIndexOf(':');
-  if (idx <= 0) return null;
-  const relativePath = loc.slice(0, idx);
-  const line = Number(loc.slice(idx + 1));
-  if (!relativePath || !Number.isFinite(line) || line < 1) return null;
-  return { relativePath, line };
 }
 
 export function GraphInspectorRail({
@@ -44,29 +32,21 @@ export function GraphInspectorRail({
     error: string | null;
   } | null>(null);
 
-  const snippetRequest = (() => {
-    if (!selection) return null;
-    if (selection.kind === 'l2_node' && selection.node.line > 0 && selection.node.sourceFile) {
-      return {
-        key: `${selection.targetId}:${selection.node.sourceFile}:${selection.node.line}`,
-        targetId: selection.targetId,
-        relativePath: selection.node.sourceFile,
-        line: selection.node.line,
-      };
-    }
-    if (selection.kind === 'l2_edge') {
-      const loc = parseLocation(selection.edge.location);
-      if (loc) {
-        return {
-          key: `${selection.targetId}:${loc.relativePath}:${loc.line}`,
-          targetId: selection.targetId,
-          relativePath: loc.relativePath,
-          line: loc.line,
-        };
-      }
-    }
-    return null;
-  })();
+  const rawSnippet = useMemo(() => deriveSnippetRequest(selection), [selection]);
+  const reqKey = rawSnippet?.key ?? null;
+  const reqTargetId = rawSnippet?.targetId ?? null;
+  const reqRelativePath = rawSnippet?.relativePath ?? null;
+  const reqLine = rawSnippet?.line ?? null;
+
+  const snippetRequest = useMemo<SnippetRequest | null>(() => {
+    if (!reqKey || !reqTargetId || !reqRelativePath || reqLine === null) return null;
+    return {
+      key: reqKey,
+      targetId: reqTargetId,
+      relativePath: reqRelativePath,
+      line: reqLine,
+    };
+  }, [reqKey, reqTargetId, reqRelativePath, reqLine]);
 
   useEffect(() => {
     if (!snippetRequest) return;

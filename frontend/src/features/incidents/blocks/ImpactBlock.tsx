@@ -2,29 +2,19 @@ import type { IncidentDetail } from '@contracts/index';
 import { Network } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { deriveIncidentGraphIntent } from './impactGraphIntent';
 
 interface ImpactBlockProps {
   detail: IncidentDetail;
 }
 
 export function ImpactBlock({ detail }: ImpactBlockProps) {
-  const { incident, impactBlock, cveBlock } = detail;
+  const { incident, impactBlock } = detail;
   const { exposure, huntSummary, tt77SeverityRef } = impactBlock;
   const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
 
   const handleInspectGraph = () => {
-    const pkg = cveBlock.digest?.package;
-    const sym = cveBlock.digest?.symbolsVerified
-      ? cveBlock.digest.vulnerableSymbols[0]
-      : undefined;
-    openKnowledgeGraph({
-      level: 'service',
-      targetId: incident.targetId,
-      lens: pkg ? 'cve_reachability' : 'attack_surface',
-      incidentId: incident.id,
-      ...(pkg ? { cvePackage: pkg } : {}),
-      ...(sym ? { cveSymbol: sym } : {}),
-    });
+    openKnowledgeGraph(deriveIncidentGraphIntent(detail));
   };
 
   return (
