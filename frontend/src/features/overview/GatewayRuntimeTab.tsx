@@ -1,0 +1,264 @@
+import { useEffect, useState } from 'react';
+import { AlertTriangle, FlaskConical, ShieldAlert } from 'lucide-react';
+import type { TrafficEvent } from '@contracts/index';
+import { shieldApi } from '@/shared/api/shieldApi';
+import type { TelemetryDashboardResponse, TelemetryWindow } from '@/shared/api/telemetryApi';
+import type { AppRoute } from '@/store/useWorkforceStore';
+import { StatusPill } from '@/shared/ui/StatusPill';
+import { GatewayTrafficChart } from './GatewayTrafficChart';
+import { formatDurationMs, formatRelativeTime } from './telemetryFormatters';
+
+interface GatewayRuntimeTabProps {
+  dashboard: TelemetryDashboardResponse | null;
+  windowDuration: TelemetryWindow;
+  selectedTargetId: string;
+  onNavigate: (route: AppRoute) => void;
+  onOpenIncident: (incidentId: string) => void;
+}
+
+export function GatewayRuntimeTab({
+  dashboard,
+  windowDuration,
+  selectedTargetId,
+  onNavigate,
+  onOpenIncident,
+}: GatewayRuntimeTabProps) {
+  const [detections, setDetections] = useState<TrafficEvent[]>([]);
+  const [detectionsError, setDetectionsError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadDetections = async () => {
+      try {
+        const list = await shieldApi.getDetections(selectedTargetId || undefined, 20);
+        if (cancelled) return;
+        setDetections(list);
+        setDetectionsError(null);
+        setNowMs(Date.now());
+      } catch (err) {
+        if (cancelled) return;
+        setDetectionsError(err instanceof Error ? err.message : 'Unable to load recent detections');
+      }
+    };
+    void loadDetections();
+    const timer = window.setInterval(() => void loadDetections(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedTargetId]);
+
+  const m6 = dashboard?.kpis.m6Rollout;
+  const rollouts = dashboard?.activeDefenses.recentRollouts ?? [];
+  const clusters = dashboard?.activeDefenses.openAnomalyClusters ?? [];
+
+  return (
+    <div className="space-y-5">
+      <GatewayTrafficChart
+        buckets={dashboard?.trafficSeries.buckets ?? []}
+        markers={dashboard?.trafficSeries.markers ?? []}
+        window={windowDuration}
+        onNavigate={onNavigate}
+        onOpenIncident={onOpenIncident}
+      />
+
+      {/* Staging Canary Rollouts & M6 Rollback Latency */}
+      <section className="rounded-lg border border-zinc-800 bg-[#111114]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 px-4 py-3">
+          <div>
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+              <FlaskConical className="h-3.5 w-3.5 text-sky-400" />
+              Staging Canary Rollouts &amp; M6 Rollback Latency
+            </h2>
+            <p className="text-[0.75rem] text-zinc-500">
+              Pre-merge canary runs comparing candidate patches against stable traffic on 127.0.0.1
+            </p>
+          </div>
+          {m6 && (
+            <div className="flex flex-wrap items-center gap-3 text-[0.75rem] text-zinc-400 tabular-nums">
+              <span>
+                Median rollback:{' '}
+                <strong className="font-mono text-zinc-100">
+                  {formatDurationMs(m6.medianRollbackLatencyMs)}
+                </strong>
+              </span>
+              <span className="text-emerald-400">{m6.passedCount} passed</span>
+              <span className={m6.rolledBackCount > 0 ? 'text-rose-400' : 'text-zinc-500'}>
+                {m6.rolledBackCount} rolled back
+              </span>
+              {m6.activeCount > 0 && <span className="text-sky-400">{m6.activeCount} active</span>}
+            </div>
+          )}
+        </div>
+
+        {rollouts.length === 0 ? (
+          <div className="px-4 py-8 text-center text-xs text-zinc-500">
+            No staging canary rollouts recorded in this window.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-zinc-800/80 text-[0.75rem] text-zinc-500">
+                  <th className="px-4 py-2.5 font-medium">Target / Finding</th>
+                  <th className="px-4 py-2.5 font-medium">Status</th>
+                  <th className="px-4 py-2.5 font-medium">Weight</th>
+                  <th className="px-4 py-2.5 font-medium">M6 Rollback</th>
+                  <th className="px-4 py-2.5 font-medium">Notes</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Started</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/60">
+                {rollouts.map((r) => (
+                  <tr
+                    key={r.id}
+                    onClick={() => onOpenIncident(r.incidentId)}
+                    className="cursor-pointer transition-colors hover:bg-zinc-800/35"
+                  >
+                    <td className="px-4 py-2.5">
+                      <div className="font-mono text-zinc-200">{r.targetId}</div>
+                      <div className="font-mono text-[0.75rem] text-zinc-500">{r.findingId}</div>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StatusPill status={r.status} subtle />
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-zinc-300 tabular-nums">
+                      {r.currentWeightPct !== null ? `${r.currentWeightPct}%` : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-zinc-300 tabular-nums">
+                      {formatDurationMs(r.rollbackLatencyMs)}
+                    </td>
+                    <td className="max-w-xs truncate px-4 py-2.5 text-zinc-400">
+                      {r.rollbackReason ?? 'Healthy'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono text-[0.75rem] text-zinc-500 tabular-nums">
+                      {formatRelativeTime(r.startedAt, nowMs)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Bottom 2-col: Open Anomaly Clusters + Recent Blocked Detections */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="flex flex-col rounded-lg border border-zinc-800 bg-[#111114]">
+          <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                Open Anomaly Clusters
+              </h2>
+              <p className="text-[0.75rem] text-zinc-500">
+                Grouped 5xx spikes, latency shifts, and suspicious probe patterns
+              </p>
+            </div>
+            <span className="font-mono text-xs text-zinc-400 tabular-nums">{clusters.length}</span>
+          </div>
+
+          <div className="flex-1 divide-y divide-zinc-800/70">
+            {clusters.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-zinc-500">
+                No open anomaly clusters detected.
+              </div>
+            ) : (
+              clusters.map((cluster) => (
+                <div
+                  key={cluster.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono font-medium text-amber-400">{cluster.kind}</span>
+                      <span className="font-mono text-zinc-300">{cluster.targetId}</span>
+                      {cluster.triageLabel && (
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[0.6875rem] text-zinc-300">
+                          {cluster.triageLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate font-mono text-[0.75rem] text-zinc-400">
+                      {cluster.path}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <div className="text-right tabular-nums">
+                      <div className="font-mono text-xs font-semibold text-zinc-100">
+                        {cluster.eventCount}
+                      </div>
+                      <div className="text-[0.6875rem] text-zinc-500">
+                        {formatRelativeTime(cluster.lastSeenAt, nowMs)}
+                      </div>
+                    </div>
+                    {cluster.incidentId && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenIncident(cluster.incidentId!)}
+                        className="rounded border border-zinc-800 bg-[#17171b] px-2 py-1 text-[0.75rem] text-zinc-200 hover:border-zinc-700 hover:bg-[#1f1f24]"
+                      >
+                        Inspect
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="flex flex-col rounded-lg border border-zinc-800 bg-[#111114]">
+          <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+                Recent Blocked Detections
+              </h2>
+              <p className="text-[0.75rem] text-zinc-500">
+                PII-masked paths intercepted by active Shield Gateway block rules
+              </p>
+            </div>
+            <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              {detections.length}
+            </span>
+          </div>
+
+          <div className="max-h-72 flex-1 divide-y divide-zinc-800/70 overflow-y-auto">
+            {detectionsError ? (
+              <div className="px-4 py-6 text-xs text-rose-400">{detectionsError}</div>
+            ) : detections.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-zinc-500">
+                No blocked requests recorded yet.
+              </div>
+            ) : (
+              detections.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 font-mono text-[0.75rem]"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-zinc-200">
+                      <span className="text-zinc-400">{d.method}</span> {d.path}
+                    </div>
+                    <div className="truncate text-[0.6875rem] text-zinc-500">
+                      {d.blockedByRuleId ?? 'gateway-rule'}
+                      {d.demoActor ? ` · ${d.demoActor}` : ''}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="text-amber-400">{d.status}</div>
+                    <div className="text-[0.6875rem] text-zinc-500">
+                      {formatRelativeTime(d.occurredAt, nowMs)}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
