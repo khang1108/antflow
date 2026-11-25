@@ -237,8 +237,15 @@ export function VirtualOfficePage() {
   }, []);
 
   const showCampusOverview = activeDepartmentId === 'all' && departments.length > 0;
-  const fleetCommandDept = departments.find((d) => d.kind === 'fleet_command') ?? null;
-  const repoDepts = departments.filter((d) => d.kind === 'repo_department');
+  const activeDept = departments.find((d) => d.id === activeDepartmentId) ?? null;
+
+  const workersForDepartment = useCallback(
+    (dept: FleetDepartment | null) => {
+      if (!dept || dept.kind === 'repo_department') return displayWorkers;
+      return displayWorkers.slice(0, 1);
+    },
+    [displayWorkers],
+  );
 
   return (
     <section
@@ -246,88 +253,57 @@ export function VirtualOfficePage() {
       className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
       {showCampusOverview ? (
-        <div className="h-full w-full overflow-y-auto px-6 pb-10 pt-20">
-          <div className="mx-auto max-w-5xl space-y-6">
-            {/* Top-level Fleet Command */}
-            {fleetCommandDept && (
-              <div className="rounded-xl border border-[#fb923c]/30 bg-[#111114] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#fb923c]">
-                      Top-Level Coordinator
-                    </span>
-                    <h2 className="mt-1 text-lg font-semibold text-zinc-100">
-                      {fleetCommandDept.name}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveDepartmentId(fleetCommandDept.id)}
-                    className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-200 transition-colors hover:border-[#fb923c]/50 hover:text-white"
-                  >
-                    Enter 3D Room →
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Repo Departments Grid */}
-            <div className="grid gap-4 md:grid-cols-2">
-              {repoDepts.map((dept) => {
-                const dotClass =
-                  dept.status === 'negotiating'
-                    ? 'bg-[#fb923c] animate-pulse'
-                    : dept.status === 'active'
-                      ? 'bg-emerald-400'
-                      : 'bg-zinc-500';
-                return (
-                  <button
-                    key={dept.id}
-                    type="button"
-                    onClick={() => setActiveDepartmentId(dept.id)}
-                    className="group flex flex-col justify-between rounded-xl border border-zinc-800 bg-[#111114] p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[#fb923c]/50"
-                  >
-                    <div className="flex w-full items-start justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
-                          Repo Department · {dept.workers.length} Workers
-                        </span>
-                        <h3 className="mt-1 font-mono text-base font-semibold text-zinc-100">
-                          {dept.name}
-                        </h3>
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-[#09090b] px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
-                        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                        {dept.status}
+        <div className="h-full w-full overflow-y-auto px-4 pb-6 pt-16">
+          <div className="mx-auto grid max-w-[1600px] gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            {departments.map((dept) => {
+              const dotClass =
+                dept.status === 'negotiating'
+                  ? 'bg-[#fb923c] animate-pulse'
+                  : dept.status === 'active'
+                    ? 'bg-emerald-400'
+                    : 'bg-zinc-500';
+              return (
+                <div
+                  key={dept.id}
+                  className="flex h-[420px] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114]"
+                >
+                  <div className="flex items-center justify-between border-b border-zinc-800/80 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+                      <span className="font-mono text-xs font-semibold text-zinc-100">
+                        {dept.name}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-500">
+                        ({dept.workers.length})
                       </span>
                     </div>
-
-                    <div className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {dept.workers.map((w) => (
-                        <div
-                          key={w.role}
-                          className="truncate rounded border border-zinc-800/80 bg-[#09090b] px-2 py-1 font-mono text-[10px] text-zinc-400"
-                          title={w.role}
-                        >
-                          {w.role}
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="mt-4 flex w-full items-center justify-between border-t border-zinc-800/70 pt-3 font-mono text-[11px] text-zinc-500 group-hover:text-[#fb923c]">
-                      <span>Click to inspect 3D Office</span>
-                      <span>→</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDepartmentId(dept.id)}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-[#fb923c]/50 hover:text-white"
+                    >
+                      Focus →
+                    </button>
+                  </div>
+                  <div className="relative flex-1 bg-[#09090b]">
+                    <OfficeViewport3D
+                      workers={workersForDepartment(dept)}
+                      selectedWorkerId={null}
+                      hoveredWorkerId={null}
+                      reducedMotion={reducedMotion}
+                      onSelectWorker={() => setActiveDepartmentId(dept.id)}
+                      onHoverWorker={() => undefined}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : (
         <OfficeViewport3D
           ref={viewportRef}
-          workers={displayWorkers}
+          workers={workersForDepartment(activeDept)}
           selectedWorkerId={selectedWorkerId}
           hoveredWorkerId={hoveredWorkerId}
           reducedMotion={reducedMotion}
@@ -337,7 +313,7 @@ export function VirtualOfficePage() {
       )}
 
       {departments.length > 0 && (
-        <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/92 p-1.5 shadow-lg backdrop-blur">
+        <div className="pointer-events-auto absolute right-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/92 p-1.5 shadow-lg backdrop-blur">
           <button
             type="button"
             onClick={() => setActiveDepartmentId('all')}
