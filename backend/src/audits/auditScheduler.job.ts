@@ -68,7 +68,7 @@ export function createAuditScheduler(deps: AuditSchedulerDeps, intervalMs = AUDI
     const now = deps.clock.now();
     const started: string[] = [];
     for (const target of await deps.targets.listAll()) {
-      const schedule = target.manifest.auditSchedule;
+      const schedule = target.auditSchedule ?? target.manifest.auditSchedule;
       if (schedule === 'off') continue;
       try {
         const due = dueAudit(schedule, now, await deps.runs.list(target.orgId, { targetId: target.targetId, limit: 20 }));

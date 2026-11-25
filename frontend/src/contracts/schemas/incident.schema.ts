@@ -331,6 +331,23 @@ export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
 export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
+export const advisoryReviewArtifactSchema = z.object({
+  workerId: z.string().trim().min(1),
+  workerDisplayName: z.string().trim().min(1),
+  focusPolicyRef: z.string().trim().min(1),
+  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
+  findings: z.array(
+    z.object({
+      ruleRef: z.string().trim().min(1),
+      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
+      rationale: z.string().trim().min(1),
+      recommendedAction: z.string().trim().min(1),
+    }),
+  ),
+  summaryMarkdown: z.string(),
+});
+export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
+
 /**
  * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
  * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
@@ -347,6 +364,8 @@ export const trustReportSchema = z.object({
   autonomyReason: z.string().nullable().default(null),
   /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
   warnings: z.array(z.string()).default([]),
+  /** Security Gatekeeper's advisory review of a verified patch; it can only lower autonomy. */
+  advisoryReview: advisoryReviewArtifactSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
 export type TrustReport = z.infer<typeof trustReportSchema>;

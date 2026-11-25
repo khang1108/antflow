@@ -35,6 +35,25 @@ export const trafficSummarySchema = z.object({
 });
 export type TrafficSummary = z.infer<typeof trafficSummarySchema>;
 
+export const anomalyClusterSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  targetId: z.string(),
+  clusterKey: z.string(),
+  kind: z.string(),
+  path: z.string(),
+  status: z.string(),
+  eventCount: z.number().int().nonnegative(),
+  triageLabel: z.string().nullable(),
+  lastTriagedAt: z.string().nullable(),
+  incidentId: z.string().nullable(),
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+  evidence: z.record(z.string(), z.unknown()).default({}),
+  triage: z.record(z.string(), z.unknown()).nullable().default(null),
+});
+export type AnomalyClusterDto = z.infer<typeof anomalyClusterSchema>;
+
 const enc = encodeURIComponent;
 
 /** Shield Gateway surface: containment (level 1), staging canary rollouts, demo metrics, monitoring. */
@@ -77,6 +96,10 @@ export const shieldApi = {
   async getDetections(targetId?: string, limit = 20): Promise<TrafficEvent[]> {
     const qs = new URLSearchParams({ limit: String(limit), ...(targetId ? { targetId } : {}) });
     return z.object({ detections: z.array(trafficEventSchema) }).parse(await httpClient.get<unknown>(`/security/monitoring/detections?${qs}`)).detections;
+  },
+  async getAnomalies(targetId?: string, limit = 10): Promise<AnomalyClusterDto[]> {
+    const qs = new URLSearchParams({ limit: String(limit), ...(targetId ? { targetId } : {}) });
+    return z.object({ clusters: z.array(anomalyClusterSchema) }).parse(await httpClient.get<unknown>(`/security/monitoring/anomalies?${qs}`)).clusters;
   },
   async runCanaryScenario(name: string, targetId: string): Promise<{ incidentId: string; findingId: string }> {
     const raw = await httpClient.post<unknown>(`/security/demo/canary-scenarios/${enc(name)}/run`, { targetId });

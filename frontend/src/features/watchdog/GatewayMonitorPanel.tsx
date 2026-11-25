@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Activity, FlaskConical } from 'lucide-react';
+import { Activity, ArrowRight, FlaskConical } from 'lucide-react';
 import type { TrafficEvent } from '@contracts/index';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
-import { shieldApi, type TrafficSummary } from '@/shared/api/shieldApi';
+import { shieldApi, type AnomalyClusterDto, type TrafficSummary } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
+import { StatusPill } from '@/shared/ui/StatusPill';
 
 const POLL_MS = 3000;
 const INPUT_CLASS = 'h-8 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600';
@@ -21,6 +22,7 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
   const [targetId, setTargetId] = useState('');
   const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
   const [detections, setDetections] = useState<TrafficEvent[]>([]);
+  const [anomalies, setAnomalies] = useState<AnomalyClusterDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [scenarioBusy, setScenarioBusy] = useState(false);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
@@ -40,10 +42,15 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
     let cancelled = false;
     const tick = async () => {
       try {
-        const [summary, recent] = await Promise.all([shieldApi.getTraffic(targetId), shieldApi.getDetections(targetId, 20)]);
+        const [summary, recent, clusters] = await Promise.all([
+          shieldApi.getTraffic(targetId),
+          shieldApi.getDetections(targetId, 20),
+          shieldApi.getAnomalies(targetId, 10),
+        ]);
         if (cancelled) return;
         setTraffic(summary);
         setDetections(recent);
+        setAnomalies(clusters);
         setError(null);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Monitoring unavailable');
@@ -115,6 +122,41 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
                 <span>{d.status}</span>
                 <span className="text-amber-300">{d.blockedByRuleId}</span>
                 {d.demoActor && <span className="text-zinc-500">{d.demoActor}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-zinc-800/70 pt-3" data-testid="anomaly-clusters">
+        <div className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
+          Flow C Anomaly Clusters ({anomalies.length})
+        </div>
+        {anomalies.length === 0 ? (
+          <p className="text-[0.75rem] text-zinc-500">No runtime anomaly clusters detected yet.</p>
+        ) : (
+          <div className="divide-y divide-zinc-800/60 text-xs">
+            {anomalies.map((cluster) => (
+              <div key={cluster.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-medium text-zinc-200">{cluster.kind}</span>
+                    <span className="font-mono text-[0.75rem] text-zinc-400">{cluster.path}</span>
+                    <StatusPill status={cluster.triageLabel ?? cluster.status} subtle />
+                  </div>
+                  <div className="font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                    {cluster.eventCount} events · last seen {new Date(cluster.lastSeenAt).toLocaleTimeString()}
+                  </div>
+                </div>
+                {cluster.incidentId && (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => onOpenIncident(cluster.incidentId!)}
+                  >
+                    Open <ArrowRight className="h-3 w-3" />
+                  </Button>
+                )}
               </div>
             ))}
           </div>
