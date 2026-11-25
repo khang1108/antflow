@@ -16,9 +16,9 @@
 - **Trực tiếp:** Kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO của tổ chức Fintech.
 - **Gián tiếp:** Người dùng cuối ví điện tử và ngân hàng số, những người được bảo vệ khi cửa sổ phơi nhiễm co lại.
 
-**Phiên bản:** `v6.3` *(Bổ sung Điều phối Đa Phòng Ban & Thương lượng Ngang hàng từ PR #8 và Khuôn viên SOC 3D Hợp nhất trên nhánh `feat/3d-campus-chibi-conduits`, kế thừa toàn bộ nền tảng v6.2 gồm "Khám phá mở bằng AI · Kiểm chứng tất định Zero-Trust", Đồ thị Tri thức Đa Repo PR #6 và SOC War Room Group Chat chiếu một chiều)*
-**Ngày cập nhật:** 2026-11-25
-**Bản trước:** `v6.2` (2026-11-25), `v6.1` (2026-11-25), `v6.0` (2026-11-22) và `v5.0.1` có trong lịch sử git. Mục 0 tóm tắt khác biệt.
+**Phiên bản:** `v6.3` *(Hợp nhất đầy đủ trên `develop`: Điều phối Đa Phòng Ban & Thương lượng Ngang hàng [PR #8], Giao diện Đồ thị Tri thức 2 tầng & 4 Security Lenses [PR #9], Khuôn viên SOC 3D Hợp nhất [PR #10], và Hoàn thiện 3 Nguồn Tín hiệu P4 + Cửa sổ nổi Telegram SOC War Room chiếu một chiều [PR #11], kế thừa nền tảng v6.2 "Khám phá mở bằng AI · Kiểm chứng tất định Zero-Trust" & Fleet Graph [PR #6])*
+**Ngày cập nhật:** 2026-11-26
+**Bản trước:** `v6.2` (2026-11-25), `v6.1` (2026-11-25), `v6.0` (2026-11-22) và `v5.0.1` có trong lịch sử git. Mục 0 tóm tắt khác biệt. Cẩm nang đọc hiểu đầu-cuối nằm tại [`docs/SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md).
 
 > **Ký hiệu trong tài liệu:**
 >
@@ -30,12 +30,14 @@
 
 ## 0. Thay đổi so với v6.2 (Tóm tắt cho người đọc nhanh)
 
-`v6.3` giữ nguyên toàn bộ kiến trúc lõi, 3 trụ cột và các bất biến an toàn của `v6.2`, đồng thời cập nhật hai năng lực cấp đội hình vừa hợp nhất ở **PR #8 (`Multi-Department Workforce & Peer Negotiation`)** và hoàn thiện trên nhánh **`feat/3d-campus-chibi-conduits`**:
+`v6.3` giữ nguyên toàn bộ kiến trúc lõi, 3 trụ cột và các bất biến an toàn của `v6.2`, đồng thời chính thức hóa bốn mảng năng lực đã hoàn thiện và merge vào `develop` qua **PR #8**, **PR #9**, **PR #10** và **PR #11 (P4)**:
 
-| Hạng mục | v6.2 | v6.3 (PR #8 & Khuôn viên SOC 3D Hợp nhất) |
+| Hạng mục | v6.2 | v6.3 (PR #8 · PR #9 · PR #10 · PR #11 đã merge) |
 | :--- | :--- | :--- |
-| **Điều phối Đa Phòng Ban & Thương lượng Ngang hàng** | `FleetGraphService` dừng ở mức dựng đồ thị liên dịch vụ và tính `Dispatch Plan` tĩnh | **Multi-Department Workforce & Peer Negotiation** (**đã build ở PR #8**, Mục 3.2.D, 6.4): mỗi target đăng ký được cấp một phòng ban 8 agent độc lập (`dept:<targetId>`) + trung tâm `Fleet Command` (`fleet-command`), mở bộ route `/api/v1/security/fleet/{departments,incidents,incidents/dispatch,incidents/:id/negotiate}` và kênh thương lượng chung (`proposal` / `ack` / `counter` / `agreed`) có kiểm tra thành viên tham gia, cô lập `orgId` và lọc đầu ra qua `SecretRedactor` **[Đã chốt & Đã build]** |
-| **Khuôn viên SOC 3D Hợp nhất** | Một phòng 3D đơn lẻ 8 bàn cố định (`OfficeViewport3D`); bản ghép đa phòng ban sơ khai dùng cáp nối đơn giản | **Unified 3D Cybernetic SOC Campus** (**đã build trên `feat/3d-campus-chibi-conduits`**, Mục 6.8, 6.9): gộp toàn bộ phòng ban và `Fleet Command` lên cùng một mặt bằng 3D liền mạch (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập cho mỗi đảo), toàn bộ nhân vật chibi hiện diện & hoạt động đồng thời ở mọi phòng, camera bay mượt (`Camera Fly-to`) không huỷ canvas giữa `All Departments` và từng phòng, bảng tên ẩn/hiện thông minh theo mức zoom (Smart LOD), cùng hệ thống mạch dẫn quang học nối từ trụ cổng rìa phòng (`Command Bus` cam hổ phách + `Service Mesh` HTTP/Kafka với GLSL comet shader & hậu kỳ Bloom) **[Đã chốt & Đã build]** |
+| **Điều phối Đa Phòng Ban & Thương lượng Ngang hàng** | `FleetGraphService` dừng ở mức dựng đồ thị liên dịch vụ và tính `Dispatch Plan` tĩnh | **Multi-Department Workforce & Peer Negotiation** (**[Đã build — PR #8]**, `b3c9d07`, Mục 3.2.D, 6.4): mỗi target đăng ký được cấp một phòng ban 8 agent độc lập (`dept:<targetId>`) + trung tâm `Fleet Command` (`fleet-command`), mở bộ route `/api/v1/security/fleet/{departments,incidents,incidents/dispatch,incidents/:id/negotiate}` và kênh thương lượng chung (`proposal` / `ack` / `counter` / `agreed`) có kiểm tra thành viên tham gia, cô lập `orgId` và lọc đầu ra qua `SecretRedactor` |
+| **Giao diện Đồ thị Tri thức An ninh 2 tầng & 4 Security Lenses** | `FleetGraphPage.tsx` mới hiển thị lưới cấp dịch vụ (L1), chưa xuống được đồ thị nội vi hay xem lát code an toàn | **2-Tier 4-Lens Security Knowledge Graph UI** (**[Đã build — PR #9]**, `eb6e097`, Mục 6.4, 6.8, 6.10): điều hướng hai tầng `L1 Macro Fleet Topology` (kèm điều phối & bản nháp đàm phán cô lập theo từng `incident.id` từ PR #8) ↔ `L2 Intra-Service Graph` (`/targets/:id/code-graph`) lọc qua **4 Security Lenses** cắt ngọn `<= 150` nút / `<= 300` cạnh, xếp bố cục 5 cột bằng Sugiyama Barycenter (`layeredLayout.ts`), deep-link thông minh từ `ImpactBlock.tsx`, và thanh trượt `GraphInspectorRail` xem tối đa `25` dòng code chỉ đọc đã redact (`/targets/:id/code-snippet` được `useMemo` ổn định) |
+| **Khuôn viên SOC 3D Hợp nhất** | Một phòng 3D đơn lẻ 8 bàn cố định (`OfficeViewport3D`); bản ghép đa phòng ban sơ khai dễ hủy canvas và tốn GPU | **Unified 3D Cybernetic SOC Campus** (**[Đã build — PR #10]**, `e5e10d7`, Mục 6.8, 6.9): gộp toàn bộ phòng ban và `Fleet Command` lên cùng một mặt bằng 3D đơn cảnh (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập khóa theo `roomTopologyKey`), toàn bộ nhân vật chibi hiện diện & hoạt động đồng thời (`elevateWorkerForDepartment` + `visibleDepartmentWorkers`), `Camera Fly-to` không hủy canvas, bảng tên Smart LOD theo `effectiveSelectedScopedId`, và mạch dẫn quang học từ trụ cổng rìa phòng (`Command Bus` + `Service Mesh` với GLSL comet shader, `HalfFloatType` MSAA `samples: 4` & CSS-`1x` Bloom) |
+| **Hoàn thiện 3 Nguồn Tín hiệu P4 & Cửa sổ Telegram `SOC War Room`** | P4 mới ở mức đặc tả cho Watchdog đa hệ sinh thái, lịch audit, Luồng C anomaly/Hunt, AI review tham vấn và War Room chat | **P4 Signal Convergence & Right-Dock Telegram SOC War Room** (**[Đã build — PR #11]**, `bc4c60b`, Mục 3.2, 3.4, 4.1, 6.4, 6.9): hội tụ **3 nguồn tín hiệu** (OSV Watchdog 15m + `POST /watchdog/poll` + trần mỗi org + PyPI/Composer/Maven; Code Audit theo yêu cầu & lịch `02:00` `/targets/:id/audit-schedule`; Luồng C anomaly 2m + LLM triage `/monitoring/anomalies`) về `ExploitSubject`; bổ sung **Containment Officer** (replay 500 request hợp lệ), **Historical Hunt** 30 ngày, **Security Gatekeeper** (chỉ hạ autonomy `2 → 3`), `/runtime-status` không lộ secret, kênh Slack qua `boundedFetch`, và cửa sổ nổi bên phải **`SOC War Room Group Chat` kiểu Telegram chiếu một chiều** (`WarRoomChatPanel.tsx`) |
 
 ### 0.1 Lịch sử: thay đổi v6.1 → v6.2
 
@@ -216,41 +218,41 @@ Tín hiệu (A/B/C) → Incident
 - **Luồng B** thay Exposure/Reachability bằng Whole-Repo Security Graphify + Fleet Graph + Recon (`audits.service.ts`, `auditScheduler.job.ts`, `POST /security/audits`), rồi nhập vào bước Exploit (đã build ở P4).
 - **Luồng C** thay bằng heuristic tất định + LLM Triage (`monitoring/anomaly.job.ts`, `monitoring/triage.ts`) và Hunt (`monitoring/hunt.ts`), rồi nhập vào bước Exploit (đã build ở P4).
 
-### 3.2 Ba nguồn tín hiệu & Đồ thị Tri thức Đa Repo [Đã chốt]
+### 3.2 Ba nguồn tín hiệu & Đồ thị Tri thức Đa Repo [Đã chốt & Đã build — PR #6, PR #8, PR #9, PR #11]
 
 ![Ba nguồn tín hiệu A, B, C hội tụ về lõi phản ứng chung của AntFlow](diagrams/p4-signal-convergence.svg)
 
-**A. Watchdog lỗ hổng công bố**
+**A. Watchdog lỗ hổng công bố [Đã build — PR #11]**
 
 - Nguồn chính **OSV** (`api.osv.dev`, không cần key). OSV đã gom GitHub Advisory, npm, PyPI, Maven, Packagist, Go về một định dạng. GHSA/NVD trực tiếp là tùy chọn sau.
-- Lịch quét mặc định 15 phút. Watchdog **tính diff**: chỉ quan tâm advisory mới hoặc đã sửa, và chỉ khi khớp **đúng phiên bản** trong lockfile của target đã đăng ký.
-- Hệ sinh thái **[Đã chốt hướng; Đề xuất thứ tự]**:
+- Lịch quét mặc định 15 phút (`ANTFLOW_WATCHDOG=1`) kèm nút kích hoạt tức thì `POST /api/v1/security/watchdog/poll` (`org_admin`). Watchdog **tính diff**: chỉ quan tâm advisory chưa từng mở cho target (khử trùng lặp theo cả `advisoryId` lẫn `aliases`), khớp **đúng phiên bản** trong lockfile của target đã đăng ký, và áp trần `maxNewIncidents` tách riêng theo từng `orgId` (`orgState(orgId)`).
+- Hệ sinh thái **[Đã chốt & Đã build — PR #11]**:
 - | Hệ sinh thái  | Lockfile                                       | Exposure         | Reachability + Exploit                     |
   | :-------------- | :--------------------------------------------- | :--------------- | :----------------------------------------- |
   | npm             | `package-lock.json`                          | Có (đã build) | Có (đã build)                           |
-  | PyPI            | `poetry.lock`, `requirements.txt` có pin  | Có              | Có (graph Python đã có)                |
-  | Maven           | `pom.xml` đã resolve / `gradle.lockfile` | Mới             | Ngoài phạm vi → `unsupported_runtime` |
-  | Packagist (PHP) | `composer.lock`                              | Mới             | Ngoài phạm vi → `unsupported_runtime` |
-- Egress chỉ tới allowlist hostname, HTTPS, timeout, giới hạn kích thước, chống SSRF. Chạy từ backend, **không bao giờ từ sandbox**. Khử trùng lặp theo `advisoryId` + alias.
+  | PyPI            | `poetry.lock`, `requirements*.txt` có pin `==` | Có (đã build — PR #11) | Có (graph Python đã có)          |
+  | Maven           | `pom.xml` literal / `gradle.lockfile`        | Có (đã build — PR #11) | Ngoài phạm vi → `unsupported_runtime` |
+  | Packagist (PHP) | `composer.lock`                              | Có (đã build — PR #11) | Ngoài phạm vi → `unsupported_runtime` |
+- Egress đi qua `boundedFetch` (`core/http/boundedFetch.ts`): chỉ HTTPS cổng `443`, khớp chính xác allowlist hostname, không chứa credential trên URL, `redirect: 'error'`, timeout, giới hạn byte, lỗi không in URL. Chạy từ backend, **không bao giờ từ sandbox**.
 - Nhập thủ công (`POST /advisories`) dùng chung pipeline.
 
-**B. Tự tìm lỗi trong code**
+**B. Tự tìm lỗi trong code [Đã build — PR #11]**
 
-- **Theo lịch:** mỗi target có `auditSchedule` (cron, ví dụ hằng đêm `diff_scoped` trên các commit mới, hằng tuần `full_service`). **[Đề xuất]**
-- **Theo yêu cầu:** người bấm "Audit" cho một target hoặc một khu vực.
-- Năng lực v4.2 giữ nguyên (Security Graphify, Recon, Red xác minh, loại decoy).
+- **Theo lịch:** mỗi target có cấu hình `auditSchedule` (`off | nightly_diff | weekly_full`, xem và cập nhật qua `GET/POST /api/v1/security/targets/:id/audit-schedule`, chạy lúc `02:00` giờ server qua `auditScheduler.job.ts`).
+- **Theo yêu cầu:** `org_admin` bấm "Audit" (`POST /api/v1/security/audits`, khóa tối đa 1 phiên đang chạy mỗi target → `409`).
+- Năng lực v4.2 giữ nguyên (Security Graphify, Recon chạy trong worktree tạm, chỉ giả thuyết gắn với file thật trong repo mới mở incident `source = 'audit'`, Red xác minh, loại decoy).
 
-**C. Runtime Monitoring**
+**C. Runtime Monitoring [Đã build — P3 & PR #11]**
 
 - **Shield Gateway** (reverse proxy trước app; Fastify riêng ở `:4330` trong cùng process backend) vừa là cảm biến vừa là điểm chặn, đồng thời là **bộ chia traffic cho canary staging** (Mục 3.8).
-- Ghi `traffic_events` đã che PII. Phát hiện 3 lớp, rẻ trước đắt sau:
+- Ghi `traffic_events` đã che PII kèm `request_excerpt` (cắt và lọc PII + `SecretRedactor` bất đồng bộ lúc flush lô SQLite, ngoài đường nóng proxy). Phát hiện 3 lớp, rẻ trước đắt sau:
   1. **Signature:** rule sinh từ exploit của Red + bộ rule nền.
-  2. **Heuristic tất định:** tăng đột biến, chuỗi 401/403, phân bố status bất thường, vi phạm `invariantProbes` (ví dụ không tài khoản nào có số dư âm).
-  3. **LLM triage theo cụm:** chỉ khi lớp 1–2 gom được cụm bất thường; payload đi qua data boundary.
-- Khớp finding đã biết thì gắn vào Incident hiện có; mẫu lạ thì mở Incident nguồn C.
+  2. **Heuristic tất định (`anomalyHeuristics.ts`, cửa sổ 2 phút):** tăng đột biến `5xx`, chuỗi `401/403` theo định danh đã băm, và vi phạm `invariantProbes` (ví dụ không tài khoản nào có số dư âm). Tra cứu qua `GET /api/v1/security/monitoring/anomalies`.
+  3. **LLM triage theo cụm (`monitoring/triage.ts`):** tối đa 1 lần/giờ cho mỗi khóa cụm; payload đi qua `dataBoundary`; file đích luôn tra ngược từ code graph thay vì tin lời LLM.
+- Khớp finding đã biết thì gắn vào Incident hiện có; mẫu lạ (`likely_attack`) mở tối đa 1 Incident nguồn C cho mỗi khóa cụm.
 - **Phạm vi trung thực:** chỉ giám sát traffic qua Shield Gateway của target đã đăng ký.
 
-**D. Mở rộng lên hệ thống Microservices — Multi-Repo Fleet Knowledge Graph & Điều phối Đa Phòng Ban [PR #6 & PR #8 đã build]**
+**D. Mở rộng lên hệ thống Microservices — Multi-Repo Fleet Knowledge Graph, 2-Tier UI & Điều phối Đa Phòng Ban [Đã build — PR #6, PR #8, PR #9]**
 
 Trong thực tế Fintech/SuperApp, một lỗ hổng hiếm khi nằm gọn trong một thư mục `src/` của một repo đơn lẻ: dịch vụ cổng ví (`minibank-mobile`, Node/TS) nhận input từ người dùng rồi đẩy qua HTTP hoặc Kafka sang sổ cái (`finledger-pay`, Node/TS) hoặc kho chứng từ (`docflow-vault-py`, Python FastAPI). Nếu chỉ quét từng repo rời rạc, hệ thống không thấy được chuỗi tấn công xuyên dịch vụ (ví dụ Service A validate lỏng rồi đẩy message vào consumer không có guard ở Service B) và không biết một CVE thư viện ảnh hưởng đồng thời những microservice nào.
 
@@ -280,23 +282,23 @@ Trong thực tế Fintech/SuperApp, một lỗ hổng hiếm khi nằm gọn tro
 - Impact check được **băm SHA-256 và đóng băng**. Mọi vòng sau, mọi biến thể, mọi kiểm tra canary đều chấm bằng đúng script này. **Red không đổi được định nghĩa "thắng", Blue không đổi được định nghĩa "an toàn".**
 - Không khai thác được trong ngân sách thì `not_exploitable`.
 
-### 3.4 Mức tự chủ 1: Chặn tạm, Detect, Hunt [Đã chốt; đã build ở P3 trừ Hunt]
+### 3.4 Mức tự chủ 1: Chặn tạm, Detect, Hunt [Đã chốt & Đã build — P3 + PR #11]
 
 ![Vòng đời trạng thái của biện pháp chặn tạm ContainmentAction](diagrams/containment-states.svg)
 
-- **Đề xuất, không tự bật.** Khi exploit được xác nhận, control plane sinh tất định một rule `block_signature` từ exploit (`deriveSignatureRule`) và tạo `ContainmentAction` ở `pending_approval` kèm một `ApprovalRequest` (hạn duyệt 24 giờ). Rule **chưa** có hiệu lực. Không có playbook nào cho phép tự bật. **[Đã chốt]**
+- **Đề xuất, không tự bật.** Khi exploit được xác nhận, control plane sinh tất định một rule `block_signature` từ exploit (`deriveSignatureRule`) và tạo `ContainmentAction` ở `pending_approval` kèm một `ApprovalRequest` (hạn duyệt 24 giờ). Ngay sau đó, **Containment Officer** (`containmentReview.ts`, PR #11) chạy lại rule trên tối đa `500` request hợp lệ gần nhất để gắn tỷ lệ chặn nhầm tất định (`falsePositiveRate`) và lời giải thích (`lifecycle_json.$.review`) phục vụ người duyệt. Rule **chưa** có hiệu lực và Officer không bao giờ tự đổi trạng thái rule. **[Đã chốt & Đã build]**
 - **Duyệt:** chỉ `org_admin` hoặc người chịu trách nhiệm của incident (`accountableHumanId`). Duyệt thì rule bật trên Gateway với `expiresAt` = lúc duyệt + 7 ngày; từ chối thì kết thúc ở `lifted` và không áp dụng.
 - **Gia hạn** (`org_admin`): chỉ cho rule đang `active` và chưa hết hạn; hạn mới phải sau hạn cũ và không quá 7 ngày kể từ lúc gia hạn; phải gửi kèm hạn cũ (`expectedExpiresAt`), lệch thì 409 để hai người không ghi đè nhau.
 - **Xác nhận đã deploy** (`org_admin`): ghi môi trường, revision, bằng chứng và ghi chú. Chỉ được khi incident `resolved`, có ít nhất một finding `merged` và mọi finding còn lại `merged` hoặc `rejected`. Đây là **lời khai của người**, AntFlow không tự kiểm production.
 - **Gỡ** (`org_admin`, bắt buộc lý do): gỡ thường cần bước xác nhận deploy ở trên; gỡ khẩn cấp (`emergency: true`) thì không cần nhưng được ghi riêng trong lịch sử và audit.
 - **Hết hạn:** job 5 giây báo `containment_expiring` khi còn ≤ 2 giờ, và khi quá hạn thì chuyển `expired`, gỡ rule khỏi Gateway, báo `containment_expired`. Hết hạn **không** đóng incident. Thông báo khử trùng lặp theo `actionId:expiresAt`.
 - **Merge PR không gỡ chặn tạm; rollback canary cũng không.** Đây là điều kiện để rollback không bao giờ mở lại lỗ hổng, và để khoảng giữa "đã merge" và "đã deploy" vẫn được bảo vệ. **[Đã chốt]**
-- **Detect:** khi chặn tạm được duyệt, một `DetectionRule` tương ứng được tạo. **Hunt** (chạy rule trên traffic lịch sử, khớp trước thời điểm công bố thì báo "có dấu hiệu đã bị khai thác") là **P4**.
+- **Detect & Historical Hunt (đã build — PR #11):** khi chặn tạm được duyệt, một `DetectionRule` tương ứng được tạo và **Hunt** (`monitoring/hunt.ts`) tự động chạy lại rule bằng bộ khớp lệnh thật của Gateway trên tối đa 30 ngày `traffic_events.request_excerpt` (`<= 50,000` bản ghi), báo cáo `matchCount`, `firstSeenAt`, `lastSeenAt` và bắn cảnh báo `hunt_hit_before_disclosure` nếu phát hiện dấu vết tấn công trước ngày công bố CVE.
 - Ranh giới: chỉ tác động lên Shield Gateway do AntFlow sở hữu.
 
 ### 3.5 Trụ cột 2 — Năng lực vá: "Tất định trước, LLM sau cùng" [Đã chốt hướng; chi tiết là Đề xuất]
 
-**Hiện trạng code (v6.2):** đã build ở P2 trong `engine/adversarial/`: vá tất định (`remediation/dependencyUpgrade.ts`), `ContextPack` (`remediation/contextPack.ts`), vòng Red ↔ Blue (`engagementLoop.ts`), biến thể `public`/`held_out` (`variants/`), Cổng tin cậy (`trustGate.ts`, `arbiter.ts`), Bad Patch Bench (`engine/bench/`) và `cost_records` (`integrations/llm/costRecorder.ts`).
+**Hiện trạng code (`v6.3`):** đã build đầy đủ trong `engine/adversarial/`: vá tất định (`remediation/dependencyUpgrade.ts`), `ContextPack` (`remediation/contextPack.ts`), vòng Red ↔ Blue (`engagementLoop.ts`), biến thể `public`/`held_out` động (`variants/`), Cổng tin cậy (`trustGate.ts`, `arbiter.ts`), đánh giá tham vấn sau cổng của `Security Gatekeeper` (`gatekeeperReview.ts`), Bad Patch Bench (`engine/bench/`) và `cost_records` (`integrations/llm/costRecorder.ts`).
 
 ![Biểu đồ tuần tự vòng đối kháng Red và Blue Team tối đa 3 vòng](diagrams/engagement.svg)
 
@@ -565,11 +567,13 @@ active → expired             [quá expiresAt; job gỡ rule khỏi Gateway]
 
 ### 6.1 Tổng thể
 
-![Kiến trúc tổng thể ba miền của AntFlow v6.2](diagrams/architecture.svg)
+![Kiến trúc tổng thể ba miền của AntFlow v6.3](diagrams/architecture.svg)
 
-Sơ đồ chi tiết luồng tuần tự của Gateway, chặn tạm và canary nằm thêm ở [`diagrams/p3-shield.md`](diagrams/p3-shield.md).
+![Luồng tác chiến đầu-cuối qua ba mặt phẳng tin cậy của AntFlow v6.3](diagrams/v63-end-to-end-workflow.svg)
 
-- **Control plane (Fastify):** Incident pipeline, Arbiter / Cổng tin cậy, ChangeClassifier (theo `sourceRoots`), **Fleet Knowledge Graph Service**, **Rollout Controller**, Publisher, Containment, Notification outbox, PR status poller, **OSV Watchdog**, **Audit Scheduler**, và **Flow C Anomaly Job**.
+Sơ đồ tuần tự chi tiết của Gateway, chặn tạm, canary và hội tụ tín hiệu P4 / War Room nằm thêm ở [`diagrams/p3-shield.md`](diagrams/p3-shield.md) và [`diagrams/p4-completion.md`](diagrams/p4-completion.md); cẩm nang giải mã kỹ thuật từ A–Z nằm ở [`SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md).
+
+- **Control plane (Fastify):** Incident pipeline, Arbiter / Cổng tin cậy, ChangeClassifier (theo `sourceRoots`), **Fleet Knowledge Graph & Projection Service**, **Fleet Coordination Service**, **Rollout Controller**, Publisher, Containment, Notification outbox, PR status poller, **OSV Watchdog**, **Audit Scheduler**, và **Flow C Anomaly Job**.
 - **Agent (AI SDK `generateText` + ACI Tools + Skill Packs + Read-Only MCP):** khám phá ngữ nghĩa sâu toàn repo, chạy thử nghiệm trong sandbox, ghi worktree riêng của finding (Blue). Không bao giờ chạm Gateway, deploy, git remote, hay đọc lại kênh War Room Chat.
 - **Sandbox Docker `--network=none`:** exploit, biến thể, test, Cổng tin cậy.
 - **Shield Gateway (Fastify riêng ở `:4330`, cùng process backend):** ghi traffic, áp rule chặn đã duyệt, **chia traffic stable/candidate** (sticky theo principal có salt, probe token HMAC). Chỉ điều khiển được qua `GatewayControl` trong process (route, rule đang bật, trọng số candidate, chỉ số theo bản), không có endpoint điều khiển mở ra ngoài.
@@ -582,19 +586,20 @@ Sơ đồ chi tiết luồng tuần tự của Gateway, chặn tạm và canary 
 | `incidents/` (`pipeline/01..06`, `incidentPipeline.ts`) | Aggregate Incident/Finding, state machine (có `rolling_out`), orchestrator 7 bước, chỉ số M1/M2/M3/M6 | Đã build (P1–P3) |
 | `policies/` | **AutonomyPolicy** (mở rộng RemediationPolicy: mức 2, `protectedPaths`, canary) | Đã build (P3) |
 | `rollouts/` (`deployment/`, `rolloutTicker.ts`) | `rolloutGuard`, `rolloutEvaluator` (hàm thuần), `rolloutController`, `DeploymentPort.local_docker` (`127.0.0.1`) | Đã build (P3) |
-| `containment/` (`containmentJob.ts`) | Chặn tạm luôn cần duyệt, gia hạn, xác nhận deploy, gỡ, hết hạn | Đã build (P3) |
-| `monitoring/` | `trafficMonitor`, `anomalyHeuristics.ts`, `anomaly.job.ts`, `triage.ts`, `hunt.ts`, `requestExcerpt.ts` | Đã build (P3 + P4) |
+| `containment/` (`containmentReview.ts`, `containmentJob.ts`) | Chặn tạm luôn cần duyệt, `Containment Officer` review tỷ lệ chặn nhầm 500 request hợp lệ (`lifecycle_json.$.review`), gia hạn, xác nhận deploy, gỡ, hết hạn | Đã build (P3 + **PR #11**) |
+| `monitoring/` | `trafficMonitor`, `anomalyHeuristics.ts`, `anomaly.job.ts`, `triage.ts`, `hunt.ts`, `requestExcerpt.ts` | Đã build (P3 + **PR #11**) |
 | `gateway/` | Shield Gateway `:4330` trong process, `ruleEngine.ts`, `trafficSplit.ts` (sticky + probe token HMAC), `piiMasker.ts` | Đã build (P3) |
-| `engine/code-graph/` | Whole-repo `Security Graphify` (TS Compiler + Python `ast` + `GUARDED_BY`, hỗ trợ `sourceRoots`) + **Multi-Repo `FleetKnowledgeGraph`** (`fleetGraph.ts`, `fleetGraph.service.ts`, `envResolver.ts`) | Đã build & merge (**PR #6** — `227fe37`) |
+| `engine/code-graph/` | Whole-repo `Security Graphify` (TS Compiler + Python `ast` + `GUARDED_BY`, hỗ trợ `sourceRoots`), **Multi-Repo `FleetKnowledgeGraph`** (`fleetGraph.ts`, `fleetGraph.service.ts`, `envResolver.ts`) và **L2 Lens Projection & Code Peek** (`graphProjection.ts`: 4 lenses `<= 150` nút, `extractContainedCodeSnippet` `<= 25` dòng) | Đã build & merge (**PR #6** `227fe37` + **PR #9** `eb6e097`) |
 | `fleet/` | **Multi-Department Workforce & Peer Negotiation** (`fleetCoordination.service.ts`: `Fleet Command` + phòng ban 8 worker theo từng repo, điều phối CVE liên dịch vụ và luồng đàm phán có `SecretRedactor`) | Đã build & merge (**PR #8** — `b3c9d07`) |
-| `engine/adversarial/` | `exploitSubject.ts`, `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng mỗi lần chạy, trần 12 vòng/finding qua rerun), `arbiter.ts`, `trustGate.ts` (G1–G7), `gatekeeperReview.ts`, `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts`, `variants/` | Đã build (P2 + PR #6 + P4) |
-| `engine/runtime/` | `dockerSandbox.ts` (`--network=none`), `tools.ts` (ACI IAM-gated tools, bao gồm `fleet_*` trên `query_code_graph`), `skills/*/SKILL.md` | Đã build |
-| `engine/audit-dag/` & `engine/bench/` | `dagCompiler.ts`, `dagExecutor.ts` (`runReconPhase` cho Luồng B); `badPatchBench.ts` + `bad-patches/` | Đã build (nối qua `audits/` ở P4) |
-| `intel/` | OSV ingest, `osvClient.ts`, `osvWatchdog.job.ts`, `lockfile.ts` (npm, PyPI, Composer, Maven) | Đã build (P1 + P4) |
-| `integrations/{github,llm}/` & `notifications/` | Draft PR Publisher + `prStatusPoller`, Bedrock `modelRegistry` + `costRecorder`, transactional `outboxDispatcher` (`in_app` + `slackChannel.ts`) | Đã build (P1 + P4) |
-| `api/v1/security/*.routes.ts` | Các cụm route bảo mật tách theo miền (`incidents`, `targets-intel`, `defense-rollouts`, `governance`, `bench-demo`, `audits`, `fleet-graph`, `fleet-coordination`) | Đã build (`55a6b20` + PR #6 + PR #8 + P4) |
+| `audits/` | **Flow B Code Audit** theo yêu cầu & theo lịch (`audits.service.ts`, `audits.repository.ts`, `auditScheduler.job.ts` lúc `02:00` giờ server) | Đã build & merge (**PR #11** — `bc4c60b`) |
+| `engine/adversarial/` | `exploitSubject.ts`, `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng mỗi lần chạy, trần 12 vòng/finding qua rerun), `arbiter.ts`, `trustGate.ts` (G1–G7), `gatekeeperReview.ts`, `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts`, `variants/` | Đã build (P2 + **PR #6** + **PR #11**) |
+| `engine/runtime/` | `dockerSandbox.ts` (`--network=none`), `tools.ts` (ACI IAM-gated tools, bao gồm `fleet_*` trên `query_code_graph` và `git apply --recount`), `skills/*/SKILL.md` | Đã build |
+| `engine/audit-dag/` & `engine/bench/` | `dagCompiler.ts`, `dagExecutor.ts` (`runReconPhase` cho Luồng B); `badPatchBench.ts` + `bad-patches/` | Đã build (nối qua `audits/` ở **PR #11**) |
+| `intel/` | OSV ingest, `osvClient.ts`, `osvWatchdog.job.ts` (trần mỗi `orgId`), `lockfile.ts` (npm, PyPI, Composer, Maven) | Đã build (P1 + **PR #11**) |
+| `integrations/{github,llm}/` & `notifications/` | Draft PR Publisher + `prStatusPoller`, Bedrock `modelRegistry` + `costRecorder`, transactional `outboxDispatcher` (`in_app` + `slackChannel.ts` qua `boundedFetch`) | Đã build (P1 + **PR #11**) |
+| `api/v1/security/*.routes.ts` | Các cụm route bảo mật tách theo miền (`incidents`, `targets-intel`, `defense-rollouts`, `governance`, `bench-demo`, `audits`, `fleet-graph`, `fleet-coordination`) | Đã build (`55a6b20` + **PR #6, #8, #9, #11**) |
 
-### 6.3 `antflow.target.json` (bổ sung v6.2)
+### 6.3 `antflow.target.json` (bổ sung v6.2–v6.3)
 
 ```typescript
 // Giữ các trường v5 (targetId, displayName, repoRef, baseBranch, runtime, defaultSkillPacks,
@@ -618,10 +623,7 @@ topology: z.object({                         // khai báo kênh liên dịch v�
     targetServiceId: z.string().trim().min(1).optional(),
   })).default([]),
 }).optional(),
-auditSchedule: z.object({
-  diffScopedCron: z.string().optional(),     // ví dụ '0 2 * * *'
-  fullServiceCron: z.string().optional(),
-}).optional(),
+auditSchedule: z.enum(['off', 'nightly_diff', 'weekly_full']).default('off'), // cấu hình lịch Luồng B (PR #11; ghi đè được qua POST /targets/:id/audit-schedule)
 deployment: z.object({                       // bắt buộc để được mức 2
   adapter: z.literal('local_docker'),
   buildCommand: z.string(),
@@ -637,7 +639,7 @@ invariantProbes: z.array(impactCheckProbeSchema).default([]), // probe GET chỉ
 
 ### 6.4 REST API `/api/v1/security/*`
 
-Giữ các route v5. Đã thêm ở P2–P3 (danh sách đầy đủ ở `backend/README.md`):
+Giữ các route v5. Đã hoàn thiện xuyên suốt P2–P4 & các PR #6, #8, #9, #11 (danh sách đầy đủ ở `backend/README.md`):
 
 | Method & Path                                                                               | Mục đích                                                                     |
 | :------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------ |
@@ -649,14 +651,15 @@ Giữ các route v5. Đã thêm ở P2–P3 (danh sách đầy đủ ở `backen
 | `POST /rollouts/:id/abort`, `POST /rollouts/:id/rollback`                               | Nút của con người (`org_admin`)                                           |
 | `GET /targets/:id/deployment`, `POST /targets/:id/deployment/start`                     | Trạng thái và khởi động replica staging (`org_admin`)                   |
 | `GET /incidents/:id/metrics`, `GET /monitoring/traffic`, `GET /monitoring/detections` | M1/M2/M3/M6; traffic và detection của Gateway                                 |
-| `GET /incidents/:id/trust-report`                                                         | Kết quả Cổng tin cậy + phân loại thay đổi                               |
+| `GET /incidents/:id/trust-report`                                                         | Kết quả Cổng tin cậy + phân loại thay đổi + nhận xét tham vấn của `Security Gatekeeper` |
 | `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest`                          | Chạy và xem Bad Patch Bench                                                   |
 | `GET /incidents/:id/cost`                                                                 | Chi phí theo vai                                                               |
-| `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`          | Đồ thị tri thức đa repo theo `orgId`, truy vấn CVE liên dịch vụ và kế hoạch điều phối (**PR #6**) |
-| `GET /fleet/departments`, `GET /fleet/incidents`, `POST /fleet/incidents/dispatch`, `POST /fleet/incidents/:id/negotiate` | Danh sách phòng ban 8 worker theo từng target + `Fleet Command`, điều phối sự cố liên dịch vụ và kênh thương lượng ngang hàng có kiểm tra thành viên & redact (**PR #8**) |
-| `POST /audits`, `GET /audits`, `GET /audits/:id`                                          | Khởi chạy và theo dõi phiên Code Audit theo yêu cầu (`org_admin`, **P4 / PR #11**) |
-| `GET/POST /targets/:id/audit-schedule`                                                    | Xem và cấu hình lịch audit theo target (`off`/`nightly_diff`/`weekly_full`, **P4 / PR #11**) |
-| `GET /monitoring/anomalies`, `GET /runtime-status`, `POST /watchdog/poll`                 | Danh sách cụm bất thường Luồng C, trạng thái subsystem (không lộ secret), trigger poll OSV (`org_admin`, **P4 / PR #11**) |
+| `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`          | Đồ thị tri thức đa repo L1 theo `orgId`, truy vấn CVE liên dịch vụ và kế hoạch điều phối (**[Đã build — PR #6]**) |
+| `GET /targets/:id/code-graph`, `GET /targets/:id/code-snippet`                            | Chiếu đồ thị an ninh nội vi L2 qua **4 Security Lenses** (`<= 150` nút, gắn trạng thái Shield & blast radius của `incidentId`) và xem trước tối đa `25` dòng code chỉ đọc đã redact (**[Đã build — PR #9]**) |
+| `GET /fleet/departments`, `GET /fleet/incidents`, `POST /fleet/incidents/dispatch`, `POST /fleet/incidents/:id/negotiate` | Danh sách phòng ban 8 worker theo từng target + `Fleet Command`, điều phối sự cố liên dịch vụ và kênh thương lượng ngang hàng có kiểm tra thành viên & redact (**[Đã build — PR #8]**) |
+| `POST /audits`, `GET /audits`, `GET /audits/:id`                                          | Khởi chạy và theo dõi phiên Code Audit theo yêu cầu (`org_admin`, **[Đã build — PR #11]**) |
+| `GET/POST /targets/:id/audit-schedule`                                                    | Xem và cấu hình lịch audit theo target (`off`/`nightly_diff`/`weekly_full`, **[Đã build — PR #11]**) |
+| `GET /monitoring/anomalies`, `GET /runtime-status`, `POST /watchdog/poll`                 | Danh sách cụm bất thường Luồng C, trạng thái subsystem (không lộ secret), trigger poll OSV (`org_admin`, **[Đã build — PR #11]**) |
 | `POST /demo/canary-scenarios/:name/run`                                                   | Chỉ khi `ANTFLOW_DEMO=1`: kịch bản "bản vá chậm" để thấy rollback    |
 
 ### 6.5 Hợp đồng dữ liệu mới (Zod, rút gọn)
@@ -732,16 +735,16 @@ Các schema v5 (`AdvisoryDigest`, `ExposureReport`, `FrozenImpactOracle`, `Remed
 
 | Màn hình                              | Nội dung                                                                                                                                                                                                                              |
 | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Incident Command**              | 4 khối v5 + **đồng hồ cửa sổ phơi nhiễm** + **Trust Report** (G1–G7) + tab "Containment & Canary" (chặn tạm và vòng đời, nấc canary staging, chỉ số stable vs candidate, nút dừng/rollback) + chi phí |
-| **Incidents List**                | Lọc theo nguồn A/B/C, trạng thái, target                                                                                                                                                                                           |
-| **Fleet Knowledge Graph** (`fleet/`) | Điều hướng **2 tầng**: **L1** bản đồ liên kết đa repo (`HTTP`, `Kafka`, `MQ`, `gRPC`) + tra cứu bán kính CVE / `Dispatch Plan` (**đã build ở PR #6**), tích hợp điều phối sự cố đa phòng ban & luồng thương lượng ngang hàng (`fleetCoordinationApi`, **đã build ở PR #8**); **L2** đồ thị nội vi qua **4 Security Lenses** + Slide-Over Inspector Rail (`Redacted Code Peek`, **đề xuất chi tiết** ở [`knowledge_graph_ui_spec.md`](knowledge_graph_ui_spec.md)) |
-| **Nguồn tín hiệu**             | Gộp Watchdog (OSV), lịch audit + nút Audit, Monitoring traffic/detection                                                                                                                                                            |
+| **Incident Command**              | 4 khối v5 + hiển thị `Signal & Hypothesis` (`affectedFiles`, `entrypoints`) + `Historical Hunt` (`First seen · Last seen`) + nút nhảy thông minh `Inspect Graph` (**PR #9 + PR #11**) + **đồng hồ cửa sổ phơi nhiễm** + **Trust Report** (`G1–G7` + nhận xét `Security Gatekeeper`) + tab "Containment & Canary" + chi phí |
+| **Incidents List**                | Lọc theo nguồn A (`cve`) / B (`audit`) / C (`runtime`), trạng thái, target                                                                                                                                                        |
+| **Fleet Knowledge Graph** (`fleet/`) | Điều hướng **2 tầng**: **L1** bản đồ liên kết đa repo (`HTTP`, `Kafka`, `MQ`, `gRPC`) + tra cứu bán kính CVE / `Dispatch Plan` (**[Đã build — PR #6]**), tích hợp điều phối sự cố đa phòng ban & luồng thương lượng ngang hàng có cô lập bản nháp theo từng `incident.id` (`fleetCoordinationApi`, **[Đã build — PR #8 & PR #9]**); **L2** đồ thị nội vi qua **4 Security Lenses** + bố cục Barycenter 5 cột + Slide-Over `GraphInspectorRail` xem tối đa `25` dòng code chỉ đọc đã redact (**[Đã build — PR #9]**, xem Mục 6.10 & [`knowledge_graph_ui_spec.md`](knowledge_graph_ui_spec.md)) |
+| **Nguồn tín hiệu** (`watchdog/`) | Gộp Watchdog OSV (`Poll OSV Now` + nhập OSV), cấu hình `auditSchedule` theo từng target + nút chạy Code Audit theo yêu cầu (`AuditRunPanel`), và `GatewayMonitorPanel` theo dõi traffic/detection + cụm bất thường Luồng C `Anomaly Clusters` (**[Đã build — PR #11]**) |
 | **Policies**                      | Autonomy Policy (mức 2, `protectedPaths`, ngưỡng canary)                                                                                                                                                                          |
-| **Approvals**                     | Duyệt mở Draft PR (khi không có policy) + "Containment Requests" (duyệt chặn tạm)                                                                                                                                               |
+| **Approvals**                     | Duyệt mở Draft PR (khi không có policy) + "Containment Requests" hiển thị kèm tỷ lệ chặn nhầm (`FP / 500 legit`) và lý giải của `Containment Officer` (**[Đã build — P3 + PR #11]**)                                    |
 | **SOC Dashboard** (`overview/`) | Incident đang mở, chặn tạm đang bật, rollout đang chạy, kết quả Bad Patch Bench gần nhất                                                                                                                                   |
-| **Đội phản ứng**              | Thay trang Digital Workers: 8 agent cố định, model, IAM (chỉ siết), người chịu trách nhiệm, suspend                                                                                                                          |
-| **Văn phòng 3D & SOC War Room** (`office/`) | **Khuôn viên SOC 3D Hợp nhất** (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập cho mỗi đảo phòng ban & `Fleet Command`, chibi hoạt động đồng thời ở mọi phòng, Camera Fly-to không huỷ canvas, Smart LOD, mạch dẫn quang học rìa phòng — **đã build — PR #10**) + cửa sổ nổi bên phải `SOC War Room Group Chat` kiểu Telegram chiếu một chiều (`WarRoomChatPanel` — **đã build — PR #11**, xem Mục 6.9) |
-| **Settings / Admin**              | LLM, GitHub, kênh thông báo, trạng thái Watchdog/Gateway/Docker                                                                                                                                                                   |
+| **Đội phản ứng** (`workforce/`) | Thay trang Digital Workers: 8 agent cố định, model, IAM (chỉ siết), người chịu trách nhiệm, suspend                                                                                                                          |
+| **Văn phòng 3D & SOC War Room** (`office/`) | **Khuôn viên SOC 3D Hợp nhất** (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập cho mỗi đảo phòng ban & `Fleet Command`, chibi hoạt động đồng thời ở mọi phòng, Camera Fly-to không hủy canvas, Smart LOD theo `effectiveSelectedScopedId`, mạch dẫn quang học rìa phòng — **[Đã build — PR #10]**) + cửa sổ nổi bên phải `SOC War Room Group Chat` kiểu Telegram chiếu một chiều (`WarRoomChatPanel` — **[Đã build — PR #11]**, xem Mục 6.9) |
+| **Settings / Admin**              | LLM, GitHub, kênh thông báo, và bảng `Runtime Subsystems` hiển thị trạng thái Watchdog / Anomaly / Audit Scheduler / Gateway / Sandbox / Slack không lộ secret (**[Đã build — PR #11]**)                                   |
 
 **Xoá hẳn khỏi codebase [Đã chốt; đã làm ở P1.5]** (v5 vẫn còn trong lịch sử git):
 
@@ -801,15 +804,17 @@ Các schema v5 (`AdvisoryDigest`, `ExposureReport`, `FrozenImpactOracle`, `Remed
 - **Bấm vào agent:** đang làm gì, trong incident nào, model, token đã dùng, lọc nhanh các phát biểu của agent đó trong War Room.
 - Hành vi và tin nhắn War Room đều đi qua `SecretRedactor` + `piiMasker`; không có secret, payload `held_out` thô hay PII nào hiện trong cảnh 3D hoặc kênh chat.
 
-### 6.10 Hiển thị Security Knowledge Graph trên UI (L1 Fleet ↔ L2 Service & 4 Lenses) [Đề xuất chi tiết]
+### 6.10 Hiển thị Security Knowledge Graph trên UI (L1 Fleet ↔ L2 Service & 4 Lenses) [Đã chốt & Đã build — PR #9]
 
-PR #6 mới đưa lên UI lưới cấp dịch vụ (L1), trong khi `engine/code-graph/` đã tính sẵn chi tiết `entry_*`, `GUARDED_BY`, `sink` (`8` loại), `sharedStateContention`, `godNodes`, `surprisingConnections`, `dependencyReachability` và `diffBlastRadiusFiles`. Để người duyệt nhìn trực quan mà không bị "rối mạng nhện" hay biến app thành IDE, UI đồ thị được tách làm **2 tầng + 4 chế độ lọc (Security Lenses)** theo đặc tả đầy đủ tại **[`docs/knowledge_graph_ui_spec.md`](knowledge_graph_ui_spec.md)**:
+Kế thừa đồ thị liên dịch vụ L1 của PR #6 và bộ điều phối đa phòng ban của PR #8, **PR #9 (`eb6e097`)** hoàn thiện giao diện Đồ thị Tri thức An ninh **2 tầng + 4 chế độ lọc (Security Lenses)** theo đặc tả tại **[`docs/knowledge_graph_ui_spec.md`](knowledge_graph_ui_spec.md)** mà vẫn giữ chặt nguyên tắc chống "rối mạng nhện" và không biến ứng dụng thành IDE:
 
 ![Kiến trúc điều hướng hai tầng và Inspector Rail của Knowledge Graph UI](diagrams/kg-ui-drilldown.svg)
 
-- **L1 (Macro Fleet Topology) ↔ L2 (Intra-Service Graph):** Ở L1 xem tương quan đa dịch vụ và `Dispatch Plan`; nhấp đúp một microservice (hoặc nhảy từ Incident Command) để mở đồ thị phân lớp (`Entry → Guards → Handlers → Sinks/Stores → Outbound Channels`) bên trong đúng dịch vụ đó.
-- **4 Security Lenses chống rối mắt + Cắt ngọn ở Backend (`<= 150` nút, `<= 300` cạnh):** `Attack Surface & Guard Coverage` (kèm công tắc ẩn/hiện decoy có guard), `CVE & Dependency Reachability` (hiển thị cả Fallback bảo thủ khi lời gọi động/mơ hồ), `Shared-State & Race Contention`, và `Architecture Hubs & Diff Blast Radius`.
-- **Slide-Over Inspector & Bất biến IDE-Free:** Click vào bất kỳ nút/cạnh nào mở thanh Inspector (`360px`) kèm **Redacted Read-Only Code Peek** tối đa `25` dòng qua `resolveContainedPath` + `SecretRedactor` — không nhúng Monaco, không cho sửa code trên UI, và cưỡng chế cô lập `orgId` (`404` cho target ngoài tổ chức).
+![Luồng chiếu dữ liệu 4 Security Lenses và Redacted Code Peek](diagrams/kg-ui-lenses-dataflow.svg)
+
+- **L1 (Macro Fleet Topology & Peer Negotiation) ↔ L2 (Intra-Service Graph):** Ở L1 (`computeFleetTopologyLayout`), người dùng xem tương quan đa dịch vụ, lập `Dispatch Plan`, bấm *"Dispatch to Affected Teams"* và trao đổi trực tiếp trên bảng *Active Multi-Repo Incidents & Peer Negotiation* (bản nháp `replyBody`, `replyKind`, `fromDepartmentId` được cô lập theo từng `incident.id`). Nhấp đúp một microservice, bấm pill dịch vụ trên `Dispatch Plan`, hoặc bấm *"Inspect Graph"* từ `ImpactBlock` trên Incident Command (`deriveIncidentGraphIntent` tự chọn `cve_reachability` khi có gói CVE hoặc `attack_surface` kèm `incidentId`) sẽ mở đồ thị 5 cột phân lớp (`Entrypoints → Auth Guards → Call Handlers → Sinks & Stores → Peer Channels`) xếp bằng thuật toán **Sugiyama Barycenter 1 lượt** (`computeLayeredGraphLayout`).
+- **4 Security Lenses chống rối mắt + Cắt ngọn tất định ở Backend (`<= 150` nút, `<= 300` cạnh, `0` cạnh mồ côi — `graphProjection.ts`):** `Attack Surface & Guard Coverage` (kèm công tắc ẩn/hiện decoy có guard và huy hiệu `SHIELD ACTIVE` / `SHIELD PENDING`), `CVE & Dependency Reachability` (hiển thị cả Fallback bảo thủ khi lời gọi động/mơ hồ), `Shared-State & Race Contention` (`RACE CANDIDATE` vs `ATOMIC HINT`), và `Architecture Hubs & Diff Blast Radius`.
+- **Slide-Over Inspector & Bất biến IDE-Free (`GraphInspectorRail.tsx`):** Click vào bất kỳ nút/cạnh nào mở thanh Inspector (`360px`) kèm **Redacted Read-Only Code Peek** tối đa `25` dòng qua `extractContainedCodeSnippet` (`resolveContainedPath` + `SecretRedactor`). Request tải lát code được `useMemo` ổn định trên các khóa nguyên thủy (`snippetRequest.ts`, không bao giờ lặp request thừa), không nhúng Monaco, không cho sửa code trên UI, và cưỡng chế cô lập `orgId` (`404` cho target ngoài tổ chức).
 
 ---
 
@@ -904,13 +909,15 @@ Giữ 8 mối đe dọa của v4.2 và #9–#16 của v5 (advisory độc, traff
 
 ### 10.1 So sánh
 
-| Tiêu chí                                    | Dependency scanner | AI Autofix / Coding Agent | Progressive delivery                  | **AntFlow v6.1**                                                                                                             |
+| Tiêu chí                                    | Dependency scanner | AI Autofix / Coding Agent | Progressive delivery                  | **AntFlow `v6.3`**                                                                                                             |
 | :-------------------------------------------- | :----------------- | :------------------------ | :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
-| CVE mới → "mình có thật sự bị không?" | Theo phiên bản   | —                        | —                                    | **Phơi nhiễm + với tới + khai thác thật**                                                                              |
-| Giảm rủi ro trong lúc chờ duyệt          | —                 | —                        | —                                    | **Chặn tạm do người duyệt, giữ tới khi xác nhận deploy**                                                            |
-| Kiểm chứng bản vá bằng tấn công        | —                 | AI tự kiểm              | —                                    | **Red ↔ Blue + bộ ẩn + Frozen Oracle + bench đo được**                                                                |
-| Tự rollback khi bản vá gây hại           | —                 | —                        | Có (theo chỉ số, trên production) | **Có, trong staging trước khi mở PR; rollback không mở lại lỗ hổng**                                                |
-| Quản trị AI                                 | Không áp dụng   | Quyền máy dev           | Không áp dụng                      | **3 mức tự chủ do người ký; chặn tạm, merge và deploy luôn cần người; mọi hành động đảo ngược được** |
+| Nguồn phát hiện chủ động                  | Theo lockfile      | Khi dev gọi tay          | —                                    | **3 nguồn 24/7: OSV Watchdog đa hệ sinh thái + Code Audit theo lịch/yêu cầu + Gateway Anomaly Triage & 30d Hunt**               |
+| CVE / lỗi → "mình có thật sự bị không?"   | Theo phiên bản   | —                        | —                                    | **Phơi nhiễm + đồ thị 2 tầng (`L1/L2` 4 Lenses) + khai thác thật trong sandbox `--network=none`**                                 |
+| Bảo vệ liên dịch vụ (Microservices)       | Từng repo rời rạc | Từng repo rời rạc       | Từng service                          | **Fleet Knowledge Graph (`HTTP`/`Kafka`/`MQ`/`gRPC`) + Điều phối Đa Phòng Ban 8 worker & Thương lượng Ngang hàng**             |
+| Giảm rủi ro trong lúc chờ duyệt          | —                 | —                        | —                                    | **Chặn tạm do người duyệt (kèm đo FP/500 của Containment Officer), giữ tới khi xác nhận deploy**                                 |
+| Kiểm chứng bản vá bằng tấn công        | —                 | AI tự kiểm              | —                                    | **Red ↔ Blue cô lập ngữ cảnh + bộ ẩn động `G3` + `FrozenImpactOracle` + `Trust Gate G1–G7` + Bad Patch Bench**                   |
+| Tự rollback khi bản vá gây hại           | —                 | —                        | Có (theo chỉ số, trên production) | **Có, trong staging (`<5s`) trước khi mở PR; rollback không mở lại lỗ hổng**                                                      |
+| Quản trị & Quan sát AI                      | Không áp dụng   | Quyền máy dev           | Không áp dụng                      | **3 mức tự chủ (`Gatekeeper` chỉ hạ `2 → 3`), Khuôn viên SOC 3D Hợp nhất + `SOC War Room` chiếu một chiều; merge/deploy luôn của người** |
 
 *Lưu ý trung thực:* bảng mô tả **nhóm** công cụ ở mức khái quát; nhận định về sản phẩm cụ thể phải kiểm chứng từ tài liệu công khai.
 
@@ -928,16 +935,17 @@ Giữ 8 mối đe dọa của v4.2 và #9–#16 của v5 (advisory độc, traff
 
 **Ràng buộc [Đã chốt]:** hạn nộp **2026-12-03**; 2 người (backend + frontend), có coding agent hỗ trợ.
 
-*Trạng thái tại 2026-11-25. Plan chi tiết của P1–P3 đã xoá khỏi repo (xem lịch sử git); việc còn mở nằm ở `AGENTS.md` Mục 8 "Open backlog".*
+*Trạng thái tại 2026-11-26. Plan chi tiết của P1–P4 đã hoàn thành và được dọn khỏi `docs/plans/` (còn lưu trong lịch sử git: P1–P3 tại `62b5f8f`, P4 tại `5ea4b54`); việc còn mở nằm ở `AGENTS.md` Mục 8 "Open backlog" và `docs/SYSTEM_GUIDE.md` Mục 5.2.*
 
 - **P1 — xong:** lõi Luồng A tới Exploit + Publisher + Incident Command + engagement loop (B9).
-- **P1.5 — xong:** xoá phần Digital Worker theo Mục 6.8; tạo đủ 8 agent khi tạo org; Văn phòng 3D đọc roster cố định.
-- **P2 — xong:** vá tất định, ContextPack, Cổng tin cậy G1–G7, ChangeClassifier, Bad Patch Bench, cost records, Trust Report UI.
-- **P3 — xong (đã merge lên `main` cùng chuẩn hóa cấu trúc `backend/src/` tại `55a6b20`):** Shield Gateway + chặn tạm cần duyệt + vòng đời chặn tạm; chia traffic; `DeploymentPort.local_docker`; Rollout Controller (canary staging); AutonomyPolicy; bộ sinh traffic; UI Containment & Canary; Văn phòng 3D theo sự kiện.
+- **P1.5 — xong (PR #2):** xoá phần Digital Worker theo Mục 6.8; tạo đủ 8 agent khi tạo org; Văn phòng 3D đọc roster cố định.
+- **P2 — xong (PR #3):** vá tất định, ContextPack, Cổng tin cậy G1–G7, ChangeClassifier, Bad Patch Bench, cost records, Trust Report UI.
+- **P3 — xong (PR #5 + chuẩn hóa cấu trúc phẳng `backend/src/` tại `55a6b20`):** Shield Gateway + chặn tạm cần duyệt + vòng đời chặn tạm; chia traffic; `DeploymentPort.local_docker`; Rollout Controller (canary staging); AutonomyPolicy; bộ sinh traffic; UI Containment & Canary; Văn phòng 3D theo sự kiện.
 - **PR #6 (`feat/multi-repo-knowledge-graph` — xong, đã merge `227fe37`):** Multi-Repo Fleet Knowledge Graph cho TS + Python (`HTTP` chuẩn hóa tham số động, `Kafka`, `MQ`, `gRPC`), tra cứu bán kính ảnh hưởng CVE + `Dispatch Plan`, màn hình `FleetGraphPage.tsx`, cô lập `orgId` qua `targetsRepo.listByOrg`, containment `.env.sandbox` + `SecretRedactor`, kiểm tra `guarded_by` theo đúng consumer handler, mở rộng `sourceRoots` cho cả `code-graph` & `ChangeClassifier`, và bổ sung truy vấn `fleet_*` trên `query_code_graph`.
-- **PR #8 (`Multi-Department Workforce & Peer Negotiation` — xong, đã merge):** `FleetCoordinationService` + 4 route `/api/v1/security/fleet/{departments,incidents,incidents/dispatch,incidents/:id/negotiate}`, mô hình phòng ban 8 agent cho mỗi target + `Fleet Command`, điều phối sự cố liên dịch vụ và kênh thương lượng ngang hàng (`proposal` / `ack` / `counter` / `agreed`) có kiểm tra thành viên, cô lập `orgId` và lọc qua `SecretRedactor`.
-- **PR #10 (`feat/3d-campus-chibi-conduits` — Khuôn viên SOC 3D Hợp nhất):** nâng cấp Văn phòng 3D thành **Khuôn viên SOC 3D Hợp nhất** (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập cho mỗi đảo) với đội hình chibi đồng thời ở mọi phòng (`elevateWorkerForDepartment`), Camera Fly-to mượt không huỷ canvas (`roomTopologyKey`), Smart LOD bảng tên theo `scopedId` và hệ thống mạch dẫn quang học từ trụ cổng rìa phòng dùng GLSL comet shader + `UnrealBloomPass`.
-- **PR #11 / P4 — xong (đã merge `bc4c60b`, theo `docs/plans/2026-11-25-P4-PLAN.md`):** Watchdog OSV tự động (`api.osv.dev` + ngân sách theo từng `orgId` + `POST /watchdog/poll`) + PyPI/Maven/Composer; audit theo yêu cầu (`POST /security/audits`) và theo lịch (`GET/POST /targets/:id/audit-schedule`); Luồng C heuristic + LLM triage (`GET /monitoring/anomalies`) + Hunt; Containment Officer review (`lifecycle_json.$.review`) và Security Gatekeeper review (`advisoryReview`); cửa sổ nổi bên phải **SOC War Room Group Chat** kiểu Telegram chiếu một chiều trong Văn phòng 3D; kênh Slack (`hooks.slack.com`).
+- **PR #8 (`feat/multi-department-workforce` — xong, đã merge `b3c9d07`):** `FleetCoordinationService` + 4 route `/api/v1/security/fleet/{departments,incidents,incidents/dispatch,incidents/:id/negotiate}`, mô hình phòng ban 8 agent cho mỗi target + `Fleet Command`, điều phối sự cố liên dịch vụ và kênh thương lượng ngang hàng (`proposal` / `ack` / `counter` / `agreed`) có kiểm tra thành viên, cô lập `orgId` và lọc qua `SecretRedactor`.
+- **PR #9 (`feat/knowledge-graph-ui` — xong, đã merge `eb6e097`):** giao diện Đồ thị Tri thức An ninh 2 tầng (`L1 Fleet Topology` tích hợp điều phối & đàm phán cô lập theo `incident.id` của PR #8 ↔ `L2 Intra-Service Graph`), **4 Security Lenses** cắt ngọn `<= 150` nút / `<= 300` cạnh (`graphProjection.ts`), bố cục 5 cột Sugiyama Barycenter (`layeredLayout.ts`), deep-link thông minh từ `ImpactBlock.tsx`, và `GraphInspectorRail` xem trước tối đa `25` dòng code chỉ đọc đã redact có `useMemo` ổn định (`/targets/:id/code-snippet`).
+- **PR #10 (`feat/3d-campus-chibi-conduits` — xong, đã merge `e5e10d7`):** nâng cấp Văn phòng 3D thành **Khuôn viên SOC 3D Hợp nhất** (`CampusViewport3D` + `campusConduits` + `OfficeAgentManager` độc lập khóa theo `roomTopologyKey`) với đội hình chibi đồng thời ở mọi phòng (`elevateWorkerForDepartment` + `visibleDepartmentWorkers`), Camera Fly-to mượt không hủy canvas, Smart LOD bảng tên theo `effectiveSelectedScopedId` và hệ thống mạch dẫn quang học từ trụ cổng rìa phòng dùng GLSL comet shader + `HalfFloatType` MSAA + CSS-`1x` `UnrealBloomPass`.
+- **PR #11 / P4 (`feat/p4-signal-sources` + `feat/p4-completion` — xong, đã merge `bc4c60b`):** Watchdog OSV tự động (`api.osv.dev` + ngân sách theo từng `orgId` + `POST /watchdog/poll`) + PyPI/Maven/Composer; audit theo yêu cầu (`POST /security/audits`) và theo lịch (`GET/POST /targets/:id/audit-schedule`); Luồng C heuristic + LLM triage (`GET /monitoring/anomalies`) + Historical Hunt 30 ngày; Containment Officer review (`lifecycle_json.$.review`) và Security Gatekeeper review (`advisoryReview`); API `/runtime-status` không lộ secret; cửa sổ nổi bên phải **SOC War Room Group Chat** kiểu Telegram chiếu một chiều trong Văn phòng 3D; kênh Slack (`hooks.slack.com`).
 - **Tầm nhìn sau cuộc thi (Post-Hackathon — Hệ sinh thái Bảo vệ Microservices):** Multi-container staging canary phản ánh đúng topology liên dịch vụ, tích hợp OpenAPI/Protobuf schema registry & Read-Only MCP cho đội hình Digital Worker ở quy mô hàng trăm microservices.
 
 ### 11.2 Hạng mục nộp thi
@@ -957,11 +965,12 @@ Giữ 4 hạng mục MoMo Techday (hướng dẫn 1 trang A4, mã nguồn + READ
 
 ### 11.3 Tài liệu liên quan (trạng thái v6.3)
 
-- `AGENTS.md`: chuẩn kỹ thuật, bất biến bảo mật, cấu trúc thư mục phẳng của `backend/src/` và trạng thái hoàn thành P1–P3.
-- `docs/architecture.md`: ADR 003 (đội phản ứng cố định) và ADR 004 (canary staging, chặn tạm do người duyệt, vòng đời chặn tạm).
-- `docs/knowledge_graph_ui_spec.md`: đặc tả chi tiết UI 2 tầng (`L1 Fleet` / `L2 Service`), 4 Security Lenses chống rối đồ thị, Slide-Over Inspector (`Redacted Code Peek`), hợp đồng API (`/targets/:id/code-graph`, `/targets/:id/code-snippet`) và checklist triển khai.
-- `docs/diagrams/`: toàn bộ 14 sơ đồ SVG nhúng trong bộ tài liệu đặc tả (`exploration-vs-verification.svg`, `pipeline.svg`, `p4-signal-convergence.svg`, `fleet-knowledge-graph.svg`, `kg-ui-drilldown.svg`, `kg-ui-lenses-dataflow.svg`, `containment-states.svg`, `engagement.svg`, `rollout-states.svg`, `p4-worker-swimlane.svg`, `entities.svg`, `incident-states.svg`, `architecture.svg`, `soc-war-room-chat.svg`) được thiết kế bằng `/diagram-design` từ nguồn `docs/diagrams/src/*.html` và kiểm định hình học tự động (`0` lỗi). `p3-shield.md` giữ thêm các sơ đồ Mermaid chi tiết của P3.
-- `backend/README.md`: hướng dẫn đọc hệ thống backend (kiến trúc, pipeline, thuật toán, module phẳng, API).
-- `docs/plans/2026-11-25-P4-PLAN.md`: kế hoạch triển khai chi tiết các hạng mục P4.
+- [`docs/SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md): **cẩm nang tổng hợp toàn diện (Tiếng Việt)** giải thích bức tranh toàn cảnh, toàn bộ các giai đoạn/PR (`P1 → PR #11`), hành trình đầu-cuối của một sự cố và lý do kỹ thuật đằng sau từng thiết kế.
+- [`AGENTS.md`](../AGENTS.md): chuẩn kỹ thuật, bất biến bảo mật, cấu trúc thư mục phẳng của `backend/src/` và trạng thái hoàn thành mới nhất trên `develop`.
+- [`docs/architecture.md`](architecture.md): hồ sơ quyết định kiến trúc **ADRs 001–007** (từ Worker-first control plane, đội phản ứng 8 worker cố định, canary staging & chặn tạm do người duyệt, 3 nguồn tín hiệu P4, War Room một chiều & điều phối đa phòng ban, tới chiếu đồ thị 2 tầng & Khuôn viên 3D đơn cảnh).
+- [`docs/knowledge_graph_ui_spec.md`](knowledge_graph_ui_spec.md): đặc tả chi tiết UI 2 tầng (`L1 Fleet` / `L2 Service`), 4 Security Lenses chống rối đồ thị, Slide-Over Inspector (`Redacted Code Peek`) và hợp đồng API (`/targets/:id/code-graph`, `/targets/:id/code-snippet`) — đã build ở PR #9.
+- [`docs/open-source-analysis.md`](open-source-analysis.md): phân tích đối chiếu chuyên sâu mã nguồn 7 hệ thống bảo mật tự chủ mã nguồn mở với kiến trúc AntFlow.
+- [`docs/diagrams/README.md`](diagrams/README.md): toàn bộ **15 sơ đồ SVG** nhúng trong bộ tài liệu (`exploration-vs-verification.svg`, `v63-end-to-end-workflow.svg`, `pipeline.svg`, `p4-signal-convergence.svg`, `fleet-knowledge-graph.svg`, `kg-ui-drilldown.svg`, `kg-ui-lenses-dataflow.svg`, `containment-states.svg`, `engagement.svg`, `rollout-states.svg`, `p4-worker-swimlane.svg`, `entities.svg`, `incident-states.svg`, `architecture.svg`, `soc-war-room-chat.svg`) được thiết kế bằng `/diagram-design` từ nguồn `docs/diagrams/src/*.html` và kiểm định hình học tự động (`0` lỗi), cùng 2 bộ sơ đồ tuần tự Mermaid đi kèm tại [`diagrams/p3-shield.md`](diagrams/p3-shield.md) và [`diagrams/p4-completion.md`](diagrams/p4-completion.md).
+- [`backend/README.md`](../backend/README.md): hướng dẫn đọc hệ thống backend (kiến trúc, pipeline, thuật toán, module phẳng, API, bộ test bất biến).
 
 ---

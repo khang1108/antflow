@@ -1,16 +1,16 @@
-# AntFlow Backend — MoMo ShieldOps
+# AntFlow Backend — MoMo ShieldOps (`v6.3`)
 
-Tài liệu này giúp bạn **đọc hiểu toàn bộ backend theo đúng thứ tự**: hệ thống làm gì, một sự cố đi qua hệ thống ra sao, từng thuật toán quyết định thế nào, code nằm ở đâu, và những gì **chưa** hoạt động. Mọi thông tin đều đối chiếu với code trên nhánh `feat/p4-completion` (2026-11-25): `main` sau P3 #5, cấu trúc phẳng `55a6b20`, Fleet Knowledge Graph #6 `227fe37`, P4 (`feat/p4-signal-sources`), và phần hoàn tất P4 trên `feat/p4-completion` (lịch audit theo target, runtime-status, API anomaly clusters, giới hạn watchdog theo org, UI & SOC War Room chat).
+Tài liệu này giúp bạn **đọc hiểu toàn bộ backend theo đúng thứ tự**: hệ thống làm gì, một sự cố đi qua hệ thống ra sao, từng thuật toán quyết định thế nào, code nằm ở đâu, và những gì **chưa** hoạt động. Mọi thông tin đều đối chiếu trực tiếp với code hợp nhất trên `develop` (`v6.3`, 2026-11-26): `main` sau P3 #5, cấu trúc phẳng `55a6b20`, Fleet Knowledge Graph #6 (`227fe37`), Multi-Department Coordination #8 (`b3c9d07`), 2-Tier Knowledge Graph Projection & Redacted Code Peek #9 (`eb6e097`), Unified 3D Campus #10 (`e5e10d7`), và P4 Signal Convergence + SOC War Room #11 (`bc4c60b`).
 
-> **Cách đọc gợi ý:** đọc §1–§4 để nắm bức tranh tổng thể (khoảng 15 phút). §5 là phần thuật toán, đọc khi cần đi sâu. §7–§11 dùng để tra cứu. §12 liệt kê những phần chưa xong hoặc chưa được nối vào hệ thống.
+> **Cách đọc gợi ý:** đọc [`docs/SYSTEM_GUIDE.md`](../docs/SYSTEM_GUIDE.md) trước nếu bạn muốn nắm toàn cảnh sản phẩm và lý do thiết kế từ A–Z; sau đó đọc §1–§4 tại đây để đi sâu vào backend (khoảng 15 phút). §5 là phần thuật toán chi tiết. §7–§11 dùng để tra cứu. §12 liệt kê trung thực những phần chưa chạy với dịch vụ ngoài.
 
 Tài liệu liên quan:
 
-- [`AGENTS.md`](../AGENTS.md): quy tắc kỹ thuật, bảo mật, checkpoint tiến độ.
-- [`docs/architecture.md`](../docs/architecture.md): các ADR (ADR 004 = canary chỉ trên staging, chặn tạm phải có người duyệt).
-- [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md): diagram Mermaid của P3.
-- [`docs/plans/2026-11-25-P4-PLAN.md`](../docs/plans/2026-11-25-P4-PLAN.md): plan P4 (T0–T11, bất biến I-1…I-9); diagram `docs/diagrams/p4-signal-convergence.svg`, `p4-worker-swimlane.svg`.
-- [`docs/momo_shieldops_spec.md`](../docs/momo_shieldops_spec.md): spec gốc.
+- [`docs/SYSTEM_GUIDE.md`](../docs/SYSTEM_GUIDE.md): cẩm nang tổng hợp toàn diện (`v6.3`) — kiến trúc, tiến trình các PR, walkthrough đầu-cuối và bảng giải mã kỹ thuật (*Techniques & Why*).
+- [`AGENTS.md`](../AGENTS.md): quy tắc kỹ thuật, bảo mật, checkpoint tiến độ và số liệu kiểm thử mới nhất.
+- [`docs/architecture.md`](../docs/architecture.md): các quyết định kiến trúc **ADRs 001–007** (ADR 004 = canary chỉ trên staging & chặn tạm do người duyệt; ADR 005 = 3 nguồn tín hiệu P4; ADR 006 = War Room một chiều & đa phòng ban; ADR 007 = chiếu đồ thị 2 tầng & Khuôn viên 3D đơn cảnh).
+- [`docs/diagrams/README.md`](../docs/diagrams/README.md): danh mục 15 sơ đồ SVG độc lập (`v63-end-to-end-workflow.svg`, `p4-signal-convergence.svg`, `p4-worker-swimlane.svg`, ...) kèm 2 tài liệu Mermaid [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) và [`docs/diagrams/p4-completion.md`](../docs/diagrams/p4-completion.md) *(plan triển khai P4 đã hoàn thành và lưu trong lịch sử git tại `5ea4b54`)*.
+- [`docs/momo_shieldops_spec.md`](../docs/momo_shieldops_spec.md): đặc tả PRD / SRS chính tắc (`v6.3`).
 
 ---
 
@@ -92,7 +92,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                  | Chạy dev, tự restart khi sửa file. **Lưu ý:** khi restart, backend dọn các container deployment cũ (`cleanupOrphans`). |
 | `npm run typecheck`                                            | `tsc --noEmit`                                                                                                                       |
-| `npm test`                                                     | Vitest (58 file, 406 test)                                                                                                            |
+| `npm test`                                                     | Vitest (59 file, 409 test)                                                                                                            |
 | `npm run build` / `npm start`                                | Build ra `dist/` rồi chạy bằng node                                                                                               |
 | `npm run traffic -- --org <orgId>`                             | Bộ sinh traffic demo qua gateway (xem §5.10). Không phải test.                                                                     |
 | `npx vitest run src/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
@@ -550,7 +550,7 @@ src/
 ├── engine/                Lõi phân tích & thực thi bảo mật (7 cụm)
 │   ├── contracts/         Kiểu dữ liệu + Zod cho incident, finding, trust report, rollout… (incident.ts, types.ts)
 │   ├── guardrails/        pathContainment, secretRedactor, iamGate, dataBoundary
-│   ├── code-graph/        "Security Graphify" (toàn repo / sourceRoots) + Multi-Repo FleetKnowledgeGraph (fleetGraph.ts, fleetGraph.service.ts, envResolver.ts)
+│   ├── code-graph/        "Security Graphify" (toàn repo / sourceRoots), Multi-Repo FleetKnowledgeGraph (fleetGraph.ts, fleetGraph.service.ts, envResolver.ts) & L2 Lens Projection / Redacted Code Peek (graphProjection.ts — PR #9)
 │   ├── runtime/           DockerSandboxExecutor, tools.ts (tool cho LLM có kiểm IAM), skills/ (SKILL.md)
 │   ├── adversarial/       exploitSubject (advisory | hypothesis), exploitPhase, engagementLoop, arbiter + scenarioRunner.mjs, trustGate, gatekeeperReview, remediation/, variants/
 │   ├── audit-dag/         dagCompiler, dagExecutor (Recon cho Flow B)
@@ -633,8 +633,9 @@ Mọi route nằm dưới `/api/v1` và cần `Authorization: Bearer <token>`, t
 | `/auth`                                | `POST /sign-up`, `POST /sign-in`, `POST /sign-out`, `GET /me`, `GET /sessions`, `DELETE /sessions/:id`, `GET /providers`, `GET /oauth/:provider/start` + `/callback`, `POST /oauth/exchange`, `GET /status`                                                                              |
 | `/workers`                             | `GET /`, `GET /:id`, `PATCH /:id`, `POST /:id/lifecycle`, `POST /:id/jd-versions`, `POST /:id/grants`, `POST /:id/grants/:grantId/revoke`, `GET /capability-catalog`, `GET /principals`                                                                                                      |
 | `/integrations`                        | GitHub: `GET /github/status`, `POST /github/install/start`, `GET /github/callback`, `GET /github/repos`, `DELETE /github`. LLM: `GET/POST /llm/providers`, `PATCH/DELETE /llm/providers/:id`, `GET /llm/providers/:id/models`, `POST /llm/providers/:id/test`, `GET /llm/available-models` |
-| `/security` — target, advisory, fleet | `GET/POST /targets`, `GET /targets/:id`, `POST /targets/:id/resync`, `GET/POST /advisories`, `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan` |
-| `/security` — code audit (P4)          | `POST /audits` (`org_admin`; `{targetId, auditScope, baseRef?}` → `{auditRunId, status}`, 409 nếu target đang chạy), `GET /audits?targetId=`, `GET /audits/:id`, `GET/POST /targets/:id/audit-schedule` (`org_admin`) |
+| `/security` — target, advisory, đồ thị (PR #6, #9) | `GET/POST /targets`, `GET /targets/:id`, `POST /targets/:id/resync`, `GET/POST /advisories`, `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`, `GET /targets/:id/code-graph` (L2 4 Security Lenses `<= 150` nút), `GET /targets/:id/code-snippet` (`<= 25` dòng chỉ đọc đã redact) |
+| `/security` — điều phối đa phòng ban (PR #8) | `GET /fleet/departments` (`Fleet Command` + phòng ban 8 worker mỗi repo), `GET /fleet/incidents`, `POST /fleet/incidents/dispatch`, `POST /fleet/incidents/:id/negotiate` (`proposal` / `ack` / `counter` / `agreed`, kiểm tra thành viên & redact) |
+| `/security` — code audit (P4 / PR #11)  | `POST /audits` (`org_admin`; `{targetId, auditScope, baseRef?}` → `{auditRunId, status}`, 409 nếu target đang chạy), `GET /audits?targetId=`, `GET /audits/:id`, `GET/POST /targets/:id/audit-schedule` (`org_admin`, `off\|nightly_diff\|weekly_full`) |
 | `/security` — incident                | `GET /incidents`, `GET /incidents/:id`, `GET /incidents/:id/events` (SSE), `/trust-report`, `/cost`, `/metrics`, `POST /incidents/:id/close`, `/publish`, `/rerun`                                                                                                                           |
 | `/security` — duyệt, thông báo     | `GET /approvals`, `POST /approvals/:id/decision`, `GET /notifications`, `POST /notifications/:id/read`                                                                                                                                                                                                 |
 | `/security` — policy                  | `GET/POST /policies/autonomy`, `POST /policies/autonomy/:id/revoke` (alias `/policies/remediation`)                                                                                                                                                                                                      |
@@ -673,8 +674,11 @@ Ghi chú: hai cột `confirm_window_minutes` và `containment_actions_json` củ
 | P1.5       | Đội 8 worker cố định, tự tạo cho org mới, bỏ CRUD worker                                                                                                           | ✅ đã merge (#2)                                        |
 | P2         | Red↔Blue, Trust Gate G1–G7, change class + autonomy level, Bad Patch Bench, nâng dependency tất định, context pack, ghi chi phí LLM                                  | ✅ đã merge (#3)                                        |
 | P3         | Shield Gateway, chặn tạm có người duyệt, deployment Docker, canary staging + rollback, Autonomy Policy, M1/M2/M3/M6, giám sát traffic, demo slow-fix; vòng đời chặn tạm (gia hạn, xác nhận deploy, gỡ thường/khẩn cấp, nhắc hết hạn) | ✅ đã merge (#5) |
-| Fleet Graph | Đồ thị tri thức đa repo (TS + Python, `HTTP`/`Kafka`/`MQ`/`gRPC`), cô lập `orgId`, containment `.env.sandbox` + `SecretRedactor`, `sourceRoots` cho `code-graph` & `ChangeClassifier`, `FleetGraphPage` + mode `fleet_*` trên `query_code_graph` | ✅ đã merge (#6) |
-| P4         | Ba nguồn tín hiệu (OSV Watchdog, code audit theo yêu cầu/lịch, Flow C anomaly + triage), `ExploitSubject` chung, race/response probe, held-out G3 động, excerpt đã che, Hunt, Containment Officer review, Security Gatekeeper review, Slack, lockfile PyPI/Composer/Maven, hoàn tất trên `feat/p4-completion` (routes `audit-schedule` / `monitoring/anomalies` / `runtime-status` / `watchdog/poll`, giới hạn watchdog theo org, UI P4 + 1-way `SOC War Room Group Chat`) | ✅ code + test bất biến I-1…I-9 + E2E Playwright (`feat/p4-completion`) |
+| Fleet Graph | Đồ thị tri thức đa repo L1 (TS + Python, `HTTP`/`Kafka`/`MQ`/`gRPC`), cô lập `orgId`, containment `.env.sandbox` + `SecretRedactor`, `sourceRoots` cho `code-graph` & `ChangeClassifier`, `FleetGraphPage` + mode `fleet_*` trên `query_code_graph` | ✅ đã merge (#6, `227fe37`) |
+| Multi-Department | `FleetCoordinationService` (`fleet/`), phòng ban 8 worker theo từng repo + `Fleet Command`, điều phối sự cố liên dịch vụ & kênh thương lượng ngang hàng có kiểm tra thành viên & redact | ✅ đã merge (#8, `b3c9d07`) |
+| 2-Tier Graph UI | Chiếu đồ thị L2 qua 4 Security Lenses (`<= 150` nút, `<= 300` cạnh), bố cục Barycenter 5 cột, `GraphInspectorRail` xem `<= 25` dòng code chỉ đọc đã redact có `useMemo`, tích hợp đàm phán đa phòng ban ở L1 | ✅ đã merge (#9, `eb6e097`) |
+| 3D SOC Campus | Khuôn viên SOC 3D đơn cảnh (`CampusViewport3D`), chibi hoạt động đồng thời ở mọi phòng (`roomTopologyKey` + `elevateWorkerForDepartment`), mạch dẫn quang học GLSL comet shader + MSAA HalfFloat & CSS-1x Bloom | ✅ đã merge (#10, `e5e10d7`) |
+| P4         | Ba nguồn tín hiệu (OSV Watchdog + trần mỗi org, code audit theo yêu cầu/lịch, Flow C anomaly + triage), `ExploitSubject` chung, race/response probe, held-out G3 động, excerpt đã che ngoài đường nóng, Hunt 30 ngày, Containment Officer review, Security Gatekeeper review, Slack qua `boundedFetch`, lockfile PyPI/Composer/Maven, `/runtime-status`, UI P4 + 1-way `SOC War Room Group Chat` | ✅ đã merge (#11, `bc4c60b`) |
 
 **Những phần chưa xong hoặc chưa được nối vào hệ thống** (cần biết để không hiểu nhầm):
 
@@ -716,7 +720,7 @@ Các bất biến này được code kiểm tra, không dựa vào prompt hay UI
   - **P-4** `assertRolloutAllowed`;
   - **P-5** chia traffic sticky và probe token;
   - **P-6** rule signature chặn exploit nhưng không chặn chuỗi hợp lệ giống nó.
-- P4 có các test I-1…I-9 (bảng đầy đủ trong `docs/plans/2026-11-25-P4-PLAN.md`):
+- P4 có các test I-1…I-9 (plan gốc đã hoàn thành và lưu trữ trong lịch sử git tại `5ea4b54`; tổng hợp kỹ thuật tại [`docs/SYSTEM_GUIDE.md`](../docs/SYSTEM_GUIDE.md)):
   - **I-1** `ExploitSubject` cho giả thuyết, held-out động (`exploitSubject.test.ts`);
   - **I-2** request song song + response probe (`arbiter.test.ts`);
   - **I-3** watchdog không mở trùng, lockfile PyPI/Composer/Maven, `unsupported_runtime` hợp lệ (`intel/watchdog.test.ts`);

@@ -1,6 +1,6 @@
 # Diagrams for `momo_shieldops_spec.md` (`v6.3`) & `knowledge_graph_ui_spec.md` (`v1.0`)
 
-All 15 standalone SVGs embedded in `docs/momo_shieldops_spec.md`, `docs/architecture.md`, and `docs/knowledge_graph_ui_spec.md` are authored with `/diagram-design` as self-contained HTML files in `src/*.html` (editorial light palette, offline system-font mode) and verified + exported via:
+All 15 standalone SVGs embedded across `README.md`, `docs/SYSTEM_GUIDE.md`, `docs/momo_shieldops_spec.md`, `docs/architecture.md`, and `docs/knowledge_graph_ui_spec.md` are authored with `/diagram-design` as self-contained HTML files in `src/*.html` (editorial light palette, offline system-font mode) and verified + exported via:
 
 ```bash
 SKILL="../../.agents/skills/diagram-design"
