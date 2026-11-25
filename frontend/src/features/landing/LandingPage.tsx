@@ -1,10 +1,12 @@
-import { ArrowRight, Terminal } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ShieldCheck, Sparkles, Swords } from 'lucide-react';
 import logoUrl from '../../assets/Logo.png';
-import { AntMascot3D } from '../auth/AntMascot3D';
-import { TechMeshBackground } from '../auth/TechMeshBackground';
-import { TypingText } from '../auth/TypingText';
+import { FleetAttackSimulator } from './FleetAttackSimulator';
+import { HeroSection } from './HeroSection';
+import { HolographicTeamGrid } from './HolographicTeamGrid';
 import { InteractivePipelineDemo } from './InteractivePipelineDemo';
-import { TRUST_GATES } from './landingData';
+import { LandingOfficeStage } from './LandingOfficeStage';
+import { PrismaticWaveBackground } from './PrismaticWaveBackground';
 
 interface LandingPageProps {
   onSignIn: () => void;
@@ -12,11 +14,20 @@ interface LandingPageProps {
   onLaunchConsole?: () => void;
 }
 
+const NAV_LINKS: readonly { href: string; label: string }[] = [
+  { href: '#office-stage', label: '3D Office' },
+  { href: '#battle-arena', label: 'Live Battle' },
+  { href: '#workforce', label: '8 AI Workers' },
+  { href: '#fleet-sim', label: 'Attack Sim' },
+];
+
 export function LandingPage({
   onSignIn,
   isAuthenticated = false,
   onLaunchConsole,
 }: LandingPageProps) {
+  const [focusedWorkerSlug, setFocusedWorkerSlug] = useState<string | null>(null);
+
   const handlePrimaryCta = () => {
     if (isAuthenticated && onLaunchConsole) {
       onLaunchConsole();
@@ -25,34 +36,74 @@ export function LandingPage({
     onSignIn();
   };
 
+  const handleFocusWorkerInOffice = (slug: string) => {
+    setFocusedWorkerSlug(slug);
+    const stageEl = document.getElementById('office-stage');
+    if (stageEl) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      stageEl.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    }
+  };
+
+  const ctaLabel = isAuthenticated ? 'Open Console' : 'Launch Console';
+
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-black text-white selection:bg-[#f97316]/25 selection:text-white">
-      <TechMeshBackground />
+    <div className="relative min-h-screen overflow-x-hidden bg-[#050508] text-white selection:bg-[#ec4899]/30 selection:text-white">
+      <PrismaticWaveBackground />
 
-      {/* Ambient glows matching LoginPage */}
+      {/* Multi-color ambient aurora blurs */}
       <div
         aria-hidden="true"
-        className="landing-float-glow pointer-events-none fixed left-[-80px] top-[10%] h-[480px] w-[480px] rounded-full bg-white/[0.05] blur-[150px]"
+        className="landing-float-glow pointer-events-none fixed -left-24 top-[8%] z-0 h-[460px] w-[460px] rounded-full bg-[#f97316]/[0.14] blur-[150px]"
       />
       <div
         aria-hidden="true"
-        className="landing-float-glow pointer-events-none fixed bottom-[-120px] right-[-80px] h-[480px] w-[480px] rounded-full bg-[#f97316]/[0.14] blur-[150px]"
+        className="landing-float-glow pointer-events-none fixed right-[-100px] top-[18%] z-0 h-[440px] w-[440px] rounded-full bg-[#ec4899]/[0.13] blur-[150px]"
+        style={{ animationDelay: '-2.5s' }}
+      />
+      <div
+        aria-hidden="true"
+        className="landing-float-glow pointer-events-none fixed bottom-[-120px] left-[16%] z-0 h-[440px] w-[440px] rounded-full bg-[#22d3ee]/[0.12] blur-[150px]"
+        style={{ animationDelay: '-5s' }}
+      />
+      <div
+        aria-hidden="true"
+        className="landing-float-glow pointer-events-none fixed bottom-[-100px] right-[10%] z-0 h-[420px] w-[420px] rounded-full bg-[#34d399]/[0.11] blur-[150px]"
+        style={{ animationDelay: '-7s' }}
       />
 
-      {/* Minimal Sticky Navbar */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-black/75 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
-          <a href="#top" className="flex items-center gap-2.5">
+      {/* Sticky Cyber-Glass Navbar */}
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#06070c]/75 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
+          <a href="#top" className="flex shrink-0 items-center gap-2.5">
             <img src={logoUrl} alt="AntFlow" className="h-8 w-8 object-contain" />
             <span className="text-base font-bold tracking-tight text-white">AntFlow</span>
           </a>
 
-          <div className="flex items-center gap-2.5">
+          <nav aria-label="Landing sections" className="hidden items-center gap-1 md:flex">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="rounded-full px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2.5">
             {!isAuthenticated && (
               <button
                 type="button"
                 onClick={onSignIn}
-                className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+                className="rounded-full px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-[background-color,color,transform] duration-150 active:scale-[0.97] hover:bg-white/[0.07] hover:text-white"
               >
                 Sign In
               </button>
@@ -60,173 +111,138 @@ export function LandingPage({
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="inline-flex items-center gap-1.5 rounded-md bg-white px-3.5 py-1.5 text-xs font-semibold text-black transition-all hover:-translate-y-0.5 hover:bg-zinc-100"
+              className="landing-conic-beam inline-flex items-center justify-center rounded-full p-[1.5px] shadow-[0_0_24px_rgba(34,211,238,0.25)] transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5"
             >
-              {isAuthenticated ? 'Open Console' : 'Launch Console'}
-              <ArrowRight className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#09090f]/95 px-4 py-1.5 text-xs font-semibold text-white">
+                {ctaLabel}
+                <ArrowRight className="h-3.5 w-3.5 text-[#22d3ee]" />
+              </span>
             </button>
           </div>
         </div>
       </header>
 
       <main id="top" className="relative z-10">
-        {/* Hero + 3D Ant Mascot */}
-        <section className="mx-auto max-w-6xl px-6 pb-14 pt-12 sm:pt-16">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="landing-fade-up lg:col-span-7">
-              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-300">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#fb923c]" />
-                <TypingText
-                  segments={[
-                    { text: 'Imagine The ' },
-                    { text: 'Future', className: 'text-[#fb923c]' },
-                    { text: ' Workforce' },
-                  ]}
-                />
+        {/* Hero + Prismatic Hologram 3D Ant Mascot */}
+        <HeroSection isAuthenticated={isAuthenticated} onPrimaryCta={handlePrimaryCta} />
+
+        {/* Live 3D Virtual Office Tour */}
+        <LandingOfficeStage
+          focusedWorkerSlug={focusedWorkerSlug}
+          onSelectWorkerSlug={setFocusedWorkerSlug}
+          onLaunchConsole={handlePrimaryCta}
+        />
+
+        {/* Red <-> Blue <-> Shield Live Battle Arena */}
+        <section id="battle-arena" className="mx-auto max-w-6xl scroll-mt-20 px-6 pb-20">
+          <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 font-mono text-xs text-rose-300">
+                <Swords className="h-3.5 w-3.5 text-[#fb923c]" />
+                LIVE EXPLOIT · WORKTREE PATCH · SHIELD CONTAINMENT
+              </div>
+              <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                Red ↔ Blue ↔ Shield Live Battle Arena
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm text-zinc-400">
+                Watch every signal traverse <span className="font-mono text-zinc-200">AST Graphify</span>,
+                isolate inside <span className="font-mono text-cyan-300">--network=none</span> Docker,
+                lock traffic on <span className="font-mono text-teal-300">Shield :4330</span>, and pass
+                all 7 fail-closed gates before opening a single Draft PR.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#111116]/85 px-3.5 py-2 font-mono text-xs text-zinc-300">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              SHA256 action-bound approval
+            </div>
+          </div>
+
+          <InteractivePipelineDemo />
+        </section>
+
+        {/* 8 Holographic 3D-Tilt Core Digital Workers */}
+        <section id="workforce" className="mx-auto max-w-6xl scroll-mt-20 px-6 pb-20">
+          <HolographicTeamGrid onFocusWorkerInOffice={handleFocusWorkerInOffice} />
+        </section>
+
+        {/* Multi-Repo Fleet Attack Simulator & Architecture Pillars */}
+        <section id="fleet-sim" className="mx-auto max-w-6xl scroll-mt-20 px-6 pb-20">
+          <FleetAttackSimulator />
+        </section>
+
+        {/* Closing Prismatic CTA Banner */}
+        <section className="mx-auto max-w-6xl px-6 pb-20">
+          <div className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-[#0b0d14]/90 p-8 shadow-2xl shadow-black/80 backdrop-blur-xl sm:p-12">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -left-20 -top-24 h-72 w-72 rounded-full bg-[#fb923c]/[0.16] blur-[110px]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-24 right-0 h-72 w-72 rounded-full bg-[#22d3ee]/[0.16] blur-[110px]"
+            />
+
+            <div className="relative z-10 flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+              <div className="max-w-2xl">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 font-mono text-xs text-zinc-200">
+                  <Sparkles className="h-3.5 w-3.5 text-[#fb923c]" />
+                  TT-77 / TT-50 READY · ZERO-TRUST REMEDIATION
+                </div>
+                <h2 className="mt-4 text-balance text-2xl font-bold tracking-tight text-white sm:text-4xl">
+                  Deploy Your{' '}
+                  <span className="landing-prismatic-text">Autonomous Security Workforce</span>{' '}
+                  Today.
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-zinc-300 sm:text-base">
+                  Onboard a registered target with <code className="font-mono text-xs text-cyan-300">antflow.target.json</code>,
+                  run 0-token Security Graphify across your fleet, and turn proven exploits into
+                  human-approved Draft PRs.
+                </p>
               </div>
 
-              <h1 className="text-balance text-4xl font-bold tracking-tight text-white sm:text-5xl lg:text-6xl">
-                Prove Exploits.{' '}
-                <span className="text-[#fb923c]">Verify Patches.</span>
-                <br />1 Draft PR per Finding.
-              </h1>
-
-              <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-400 sm:text-base">
-                Autonomous security workforce for fintech. Isolated Docker PoCs, per-finding
-                worktrees, and 7-gate Trust Reports.
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {!isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="rounded-full border border-white/[0.12] bg-white/[0.04] px-5 py-2.5 text-sm font-medium text-zinc-200 transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] hover:border-white/[0.25] hover:bg-white/[0.08]"
+                  >
+                    Sign In
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handlePrimaryCta}
-                  className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-black transition-all hover:-translate-y-0.5 hover:bg-zinc-100"
+                  className="landing-conic-beam inline-flex items-center justify-center rounded-full p-[1.5px] shadow-[0_0_32px_rgba(236,72,153,0.28)] transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5"
                 >
-                  {isAuthenticated ? 'Open Console' : 'Launch Console'}
-                  <ArrowRight className="h-4 w-4" />
+                  <span className="inline-flex items-center gap-2 rounded-full bg-[#09090f]/95 px-6 py-2.5 text-sm font-semibold text-white">
+                    {ctaLabel}
+                    <ArrowRight className="h-4 w-4 text-[#fb923c]" />
+                  </span>
                 </button>
-                <a
-                  href="#pipeline"
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.03] px-5 py-2.5 text-sm font-medium text-zinc-200 transition-all hover:-translate-y-0.5 hover:border-[#fb923c]/40 hover:bg-white/[0.06]"
-                >
-                  <Terminal className="h-4 w-4 text-[#fb923c]" />
-                  Live Pipeline
-                </a>
-              </div>
-            </div>
-
-            {/* 3D Ant Mascot with LoginPage radial spotlight & mask */}
-            <div
-              style={{ animationDelay: '120ms' }}
-              className="landing-fade-up relative hidden items-center justify-center lg:col-span-5 lg:flex"
-            >
-              <div className="relative flex h-[340px] w-[340px] shrink-0 items-center justify-center xl:h-[420px] xl:w-[420px]">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.08) 36%, rgba(249,115,22,0.06) 58%, transparent 74%)',
-                  }}
-                />
-                <div
-                  className="relative z-10 h-full w-full"
-                  style={{
-                    maskImage:
-                      'radial-gradient(circle at 50% 42%, black 44%, rgba(0,0,0,0.85) 56%, rgba(0,0,0,0.22) 68%, transparent 78%)',
-                    WebkitMaskImage:
-                      'radial-gradient(circle at 50% 42%, black 44%, rgba(0,0,0,0.85) 56%, rgba(0,0,0,0.22) 68%, transparent 78%)',
-                  }}
-                >
-                  <AntMascot3D />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Pipeline Workbench */}
-          <div id="pipeline" className="mt-12 scroll-mt-20">
-            <InteractivePipelineDemo />
-          </div>
-        </section>
-
-        {/* Single 3-Column Highlights Strip */}
-        <section className="mx-auto max-w-6xl px-6 pb-20">
-          <div className="grid gap-4 lg:grid-cols-3">
-            {/* 01: Digital Workforce */}
-            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#111114]/90 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#fb923c]/40">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-[#fb923c]">
-                  01 · Digital Workforce
-                </span>
-                <h2 className="mt-1.5 text-lg font-semibold text-white">8 Core Workers</h2>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                  Watchdog, Triage, Reachability, Red, Blue, Gatekeeper, Approval, Publisher.
-                </p>
-              </div>
-              <div className="mt-4 border-t border-white/[0.06] pt-3 font-mono text-xs text-zinc-300">
-                Default-deny IAM
-              </div>
-            </div>
-
-            {/* 02: Fail-Closed Oracle */}
-            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#111114]/90 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#fb923c]/40">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-[#fb923c]">
-                  02 · Fail-Closed Oracle
-                </span>
-                <h2 className="mt-1.5 text-lg font-semibold text-white">7-Gate Trust Gate</h2>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {TRUST_GATES.map((gate) => (
-                    <span
-                      key={gate.code}
-                      title={gate.name}
-                      className="rounded border border-white/[0.08] bg-black/60 px-2 py-0.5 font-mono text-xs text-zinc-200"
-                    >
-                      {gate.code}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-4 border-t border-white/[0.06] pt-3 font-mono text-xs text-zinc-300">
-                Held-out variants hidden
-              </div>
-            </div>
-
-            {/* 03: Zero-Trust Runtime */}
-            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#111114]/90 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#fb923c]/40">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-[#fb923c]">
-                  03 · Zero-Trust Runtime
-                </span>
-                <h2 className="mt-1.5 text-lg font-semibold text-white">
-                  1 Finding = 1 Draft PR
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                  Security Graphify AST · --network=none Docker · SHA256 approval.
-                </p>
-              </div>
-              <div className="mt-4 border-t border-white/[0.06] pt-3 font-mono text-xs text-zinc-300">
-                TT-77 / TT-50 ready
               </div>
             </div>
           </div>
         </section>
       </main>
 
-      {/* Minimal Footer */}
-      <footer className="relative z-10 border-t border-white/[0.06] bg-black py-7">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 text-xs text-zinc-500">
-          <div className="flex items-center gap-2">
+      {/* Footer */}
+      <footer className="relative z-10 border-t border-white/[0.08] bg-[#050508]/95 py-8 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-6 text-xs text-zinc-500 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5">
             <img src={logoUrl} alt="AntFlow" className="h-5 w-5 object-contain" />
-            <span>AntFlow — Digital Workforce Studio</span>
+            <span className="text-zinc-300">AntFlow — Digital Workforce Studio</span>
+            <span className="hidden text-zinc-600 sm:inline">·</span>
+            <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
+              Shield :4330 · Trust G1–G7 · 1 Finding = 1 Draft PR
+            </span>
           </div>
           <button
             type="button"
             onClick={handlePrimaryCta}
-            className="font-medium text-zinc-300 transition-colors hover:text-white"
+            className="font-medium text-zinc-300 transition-colors hover:text-white active:scale-[0.97]"
           >
-            {isAuthenticated ? 'Open Console' : 'Launch Console'} →
+            {ctaLabel} →
           </button>
         </div>
       </footer>
