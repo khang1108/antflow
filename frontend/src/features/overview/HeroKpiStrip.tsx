@@ -183,28 +183,32 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
       className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
       {cards.map((card) => {
-        const spark = buildSparklineGeometry(card.values, 84, 38, 5);
+        const spark = buildSparklineGeometry(card.values, 76, 34, 4);
         const gradId = `kpi-spark-${card.id}`;
         const Icon = card.Icon;
 
         return (
           <div
             key={card.id}
-            className="group relative flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-4 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)] transition-colors hover:border-white/[0.13]"
+            className="group relative flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-4 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)] transition-colors hover:border-white/[0.13]"
           >
-            <div className="flex min-w-0 items-center gap-3">
+            {/* Top row: tinted icon badge + full untruncated label */}
+            <div className="flex items-center gap-2.5">
               <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.iconBoxClass}`}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${card.iconBoxClass}`}
               >
-                <Icon className="h-4.5 w-4.5" />
+                <Icon className="h-4 w-4" />
               </div>
+              <div className="text-[0.75rem] font-medium text-slate-300">
+                {card.label}
+              </div>
+            </div>
 
+            {/* Bottom row: KPI value + trend on left, mini-sparkline on right */}
+            <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <div className="truncate text-[0.72rem] font-medium text-slate-400">
-                  {card.label}
-                </div>
                 <div
-                  className={`mt-0.5 text-2xl leading-tight font-bold tracking-tight tabular-nums ${card.valueClass}`}
+                  className={`text-2xl leading-tight font-bold tracking-tight tabular-nums ${card.valueClass}`}
                 >
                   {card.value}
                 </div>
@@ -213,66 +217,65 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
                     {card.subline}
                   </span>
                   <span className="text-slate-600">·</span>
-                  <span className="truncate text-slate-400">{card.metaLine}</span>
+                  <span className="text-slate-400">{card.metaLine}</span>
                 </div>
               </div>
-            </div>
 
-            {/* Smooth cubic-bezier mini-sparkline */}
-            <svg
-              aria-hidden="true"
-              width={84}
-              height={38}
-              viewBox="0 0 84 38"
-              className="shrink-0 overflow-visible"
-            >
-              <defs>
-                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={card.strokeColor} stopOpacity="0.28" />
-                  <stop offset="100%" stopColor={card.strokeColor} stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {spark.hasSignal ? (
-                <>
-                  {spark.areaPath && <path d={spark.areaPath} fill={`url(#${gradId})`} />}
+              <svg
+                aria-hidden="true"
+                width={76}
+                height={34}
+                viewBox="0 0 76 34"
+                className="shrink-0 overflow-visible"
+              >
+                <defs>
+                  <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={card.strokeColor} stopOpacity="0.28" />
+                    <stop offset="100%" stopColor={card.strokeColor} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {spark.hasSignal ? (
+                  <>
+                    {spark.areaPath && <path d={spark.areaPath} fill={`url(#${gradId})`} />}
+                    <path
+                      d={spark.linePath}
+                      fill="none"
+                      stroke={card.strokeColor}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {spark.endPoint && (
+                      <>
+                        <circle
+                          cx={spark.endPoint.x}
+                          cy={spark.endPoint.y}
+                          r={4.2}
+                          fill={card.strokeColor}
+                          fillOpacity={0.28}
+                        />
+                        <circle
+                          cx={spark.endPoint.x}
+                          cy={spark.endPoint.y}
+                          r={2.1}
+                          fill={card.strokeColor}
+                        />
+                      </>
+                    )}
+                  </>
+                ) : (
                   <path
                     d={spark.linePath}
                     fill="none"
-                    stroke={card.strokeColor}
-                    strokeWidth={2}
+                    stroke="#475569"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
                     strokeLinecap="round"
-                    strokeLinejoin="round"
+                    strokeOpacity={0.65}
                   />
-                  {spark.endPoint && (
-                    <>
-                      <circle
-                        cx={spark.endPoint.x}
-                        cy={spark.endPoint.y}
-                        r={4.5}
-                        fill={card.strokeColor}
-                        fillOpacity={0.28}
-                      />
-                      <circle
-                        cx={spark.endPoint.x}
-                        cy={spark.endPoint.y}
-                        r={2.2}
-                        fill={card.strokeColor}
-                      />
-                    </>
-                  )}
-                </>
-              ) : (
-                <path
-                  d={spark.linePath}
-                  fill="none"
-                  stroke="#475569"
-                  strokeWidth={1.5}
-                  strokeDasharray="3 3"
-                  strokeLinecap="round"
-                  strokeOpacity={0.65}
-                />
-              )}
-            </svg>
+                )}
+              </svg>
+            </div>
           </div>
         );
       })}
