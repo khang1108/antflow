@@ -7,12 +7,21 @@ import {
   type TelemetryDashboardResponse,
 } from '@/shared/api/telemetryApi';
 import {
+  buildMonthGridDays,
   buildPipelineFunnelSummary,
+  buildSmoothAreaPath,
+  buildSmoothLinePath,
+  buildSparklineGeometry,
+  extractFirstName,
+  formatCalendarMonthLabel,
   formatCompactNumber,
   formatCountdown,
   formatDurationMs,
   formatPct,
+  formatShortDate,
   formatUsd,
+  getGreetingForHour,
+  toLocalDateKey,
   toPercentWidth,
 } from './telemetryFormatters';
 
@@ -213,6 +222,30 @@ function makeSampleDashboard(
         targetId: 'finledger-pay',
       },
     ],
+    recentOperations: [
+      {
+        id: 'inc-1',
+        title: 'Prototype pollution in split service',
+        targetId: 'finledger-pay',
+        source: 'audit',
+        severity: 'high',
+        status: 'contained_remediating',
+        progressPct: 68,
+        workerSlugs: ['recon-threat-modeler', 'red-team-verifier', 'patch-engineer'],
+        openedAt: '2026-11-24T10:00:00.000Z',
+        updatedAt: '2026-11-25T14:55:00.000Z',
+      },
+    ],
+    calendarDays: [
+      {
+        date: '2026-11-25',
+        incidentsCount: 2,
+        verifiedFixesCount: 1,
+        shieldsActivatedCount: 1,
+        auditsCount: 1,
+        escalationsCount: 0,
+      },
+    ],
     ...overrides,
   };
 }
@@ -393,5 +426,107 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
     const activeFunnel = buildPipelineFunnelSummary(makeSampleDashboard().pipelineFunnel);
     expect(activeFunnel.sources[0]?.sharePct).toBe(40);
     expect(activeFunnel.stages.find((s) => s.key === 'resolved')?.sharePct).toBe(20);
+  });
+
+  it('validates recentOperations and calendarDays contracts including edge constraints', () => {
+    const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
+    expect(parsed.recentOperations).toHaveLength(1);
+    expect(parsed.recentOperations[0]?.workerSlugs).toEqual([
+      'recon-threat-modeler',
+      'red-team-verifier',
+      'patch-engineer',
+    ]);
+    expect(parsed.calendarDays[0]?.date).toBe('2026-11-25');
+
+    const badProgress = makeSampleDashboard({
+      recentOperations: [
+        {
+          id: 'inc-bad',
+          title: 'Invalid progress',
+          targetId: 'finledger-pay',
+          source: 'cve',
+          severity: 'critical',
+          status: 'escalated',
+          progressPct: 120,
+          workerSlugs: [],
+          openedAt: '2026-11-25T10:00:00.000Z',
+          updatedAt: '2026-11-25T10:00:00.000Z',
+        },
+      ],
+    });
+    expect(() => telemetryDashboardResponseSchema.parse(badProgress)).toThrow();
+
+    const badCalendarDate = makeSampleDashboard({
+      calendarDays: [
+        {
+          date: '11/25/2026',
+          incidentsCount: 1,
+          verifiedFixesCount: 0,
+          shieldsActivatedCount: 0,
+          auditsCount: 0,
+          escalationsCount: 0,
+        },
+      ],
+    });
+    expect(() => telemetryDashboardResponseSchema.parse(badCalendarDate)).toThrow();
+  });
+
+  it('builds smooth cubic-bezier spline and sparkline paths with flat fallback when unmeasured', () => {
+    expect(buildSmoothLinePath([])).toBe('');
+    expect(buildSmoothLinePath([{ x: 10, y: 20 }])).toBe('M 10.0 20.0');
+
+    const pts = [
+      { x: 0, y: 30 },
+      { x: 20, y: 10 },
+      { x: 40, y: 25 },
+    ];
+    const line = buildSmoothLinePath(pts);
+    expect(line).toContain('M 0.0 30.0 C');
+    expect(line).toContain('40.0 25.0');
+
+    const area = buildSmoothAreaPath(pts, 40);
+    expect(area.endsWith('L 40.0 40.0 L 0.0 40.0 Z')).toBe(true);
+
+    const flatSpark = buildSparklineGeometry([0, 0, 0]);
+    expect(flatSpark.hasSignal).toBe(false);
+    expect(flatSpark.areaPath).toBe('');
+    expect(flatSpark.endPoint).toBeNull();
+
+    const liveSpark = buildSparklineGeometry([4, 12, 8, 20], 84, 38, 5);
+    expect(liveSpark.hasSignal).toBe(true);
+    expect(liveSpark.linePath).toContain('C');
+    expect(liveSpark.areaPath).toContain('Z');
+    expect(liveSpark.endPoint).not.toBeNull();
+    expect(liveSpark.endPoint?.x).toBeCloseTo(79, 1);
+    expect(liveSpark.endPoint?.y).toBeCloseTo(5, 1);
+  });
+
+  it('formats greetings, first names, short dates, and Monday-first calendar grids', () => {
+    expect(getGreetingForHour(8)).toBe('Good morning');
+    expect(getGreetingForHour(14)).toBe('Good afternoon');
+    expect(getGreetingForHour(21)).toBe('Good evening');
+
+    expect(extractFirstName('Huy Nguyen')).toBe('Huy');
+    expect(extractFirstName('  ')).toBe('Operator');
+    expect(extractFirstName(null)).toBe('Operator');
+
+    expect(formatShortDate('2026-11-25T10:00:00.000Z')).toMatch(/25 Nov/);
+    expect(formatShortDate('invalid')).toBe('—');
+    expect(toLocalDateKey(new Date(2026, 10, 25))).toBe('2026-11-25');
+    expect(formatCalendarMonthLabel(2026, 10)).toBe('November 2026');
+
+    const nov2026 = buildMonthGridDays(2026, 10);
+    // Nov 1, 2026 is a Sunday -> Monday-first grid needs 6 leading Oct days + 30 Nov days = 36 -> 42 cells
+    expect(nov2026).toHaveLength(42);
+    expect(nov2026[0]).toEqual({
+      isoDate: '2026-10-26',
+      dayOfMonth: 26,
+      inCurrentMonth: false,
+    });
+    expect(nov2026[6]).toEqual({
+      isoDate: '2026-11-01',
+      dayOfMonth: 1,
+      inCurrentMonth: true,
+    });
   });
 });

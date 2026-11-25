@@ -97,8 +97,8 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
   };
 
   return (
-    <section className="rounded-lg border border-zinc-800 bg-[#111114]">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <section className="rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <button
           type="button"
           onClick={() => setBenchExpanded((prev) => !prev)}
@@ -106,15 +106,15 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
           className="flex items-center gap-2 text-left"
         >
           <ChevronDown
-            className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+            className={`h-4 w-4 text-slate-400 transition-transform duration-150 ${
               benchExpanded ? 'rotate-0' : '-rotate-90'
             }`}
           />
           <div>
-            <h2 className="text-xs font-semibold text-zinc-200">
+            <h2 className="text-sm font-semibold tracking-tight text-white">
               Trust Gate · Bad Patch Bench
             </h2>
-            <p className="text-[0.75rem] text-zinc-500">
+            <p className="mt-0.5 text-xs text-slate-400">
               Verification benchmark comparing G1–G7 against G1+G4 baseline
               {benchRun ? ` · ${benchRun.gate.badCaught}/${benchRun.gate.badTotal} caught` : ''}
             </p>
@@ -126,7 +126,7 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
             aria-label="Bench target"
             value={benchTargetId}
             onChange={(e) => handleBenchTargetChange(e.target.value)}
-            className="h-8 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-200 outline-none focus:border-zinc-600"
+            className="h-8 rounded-lg border border-white/10 bg-[#1a1c29] px-2.5 text-xs text-slate-200 outline-none focus:border-indigo-400"
           >
             {BENCH_TARGET_IDS.map((tid) => (
               <option key={tid} value={tid}>
@@ -145,13 +145,13 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
               {isBenchRunning ? 'Running…' : startingBench ? 'Starting…' : 'Run Bench'}
             </Button>
           ) : (
-            <span className="text-[0.75rem] text-zinc-500">Admin only</span>
+            <span className="text-xs text-slate-400">Admin only</span>
           )}
         </div>
       </div>
 
       {(benchExpanded || benchError || benchState?.lastFailure) && (
-        <div className="disclosure-enter space-y-3 border-t border-zinc-800/80 px-4 py-4 text-xs">
+        <div className="disclosure-enter space-y-3 border-t border-white/[0.06] px-5 py-4 text-xs">
           {benchError && <InlineAlert tone="danger">{benchError}</InlineAlert>}
 
           {benchState?.lastFailure && benchState.lastFailure.targetId === benchTargetId && (
@@ -163,31 +163,31 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
           {benchRun ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
-                  <div className="text-[0.75rem] text-zinc-500">Full Trust Gate (G1–G7)</div>
+                <div className="rounded-xl border border-white/[0.07] bg-[#0e1019]/80 p-3.5">
+                  <div className="text-xs text-slate-400">Full Trust Gate (G1–G7)</div>
                   <div className="mt-1 text-base font-semibold text-emerald-400 tabular-nums">
                     {benchRun.gate.badCaught}/{benchRun.gate.badTotal} caught
                   </div>
                 </div>
-                <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
-                  <div className="text-[0.75rem] text-zinc-500">Baseline (G1 + G4 only)</div>
-                  <div className="mt-1 text-base font-semibold text-amber-400 tabular-nums">
+                <div className="rounded-xl border border-white/[0.07] bg-[#0e1019]/80 p-3.5">
+                  <div className="text-xs text-slate-400">Baseline (G1 + G4 only)</div>
+                  <div className="mt-1 text-base font-semibold text-amber-300 tabular-nums">
                     {benchRun.baseline.badCaught}/{benchRun.baseline.badTotal} caught
                   </div>
                 </div>
-                <div className="rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
-                  <div className="text-[0.75rem] text-zinc-500">False rejects</div>
-                  <div className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
+                <div className="rounded-xl border border-white/[0.07] bg-[#0e1019]/80 p-3.5">
+                  <div className="text-xs text-slate-400">False rejects</div>
+                  <div className="mt-1 text-base font-semibold text-white tabular-nums">
                     {benchRun.gate.falseRejects}/{benchRun.gate.goodTotal}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-slate-400 tabular-nums">
                 {TRUST_GATE_IDS.map((gid) => (
                   <span key={gid}>
-                    <span className="text-zinc-500">{gid}:</span>{' '}
-                    <span className="text-zinc-200">{benchRun.gate.caughtByGate[gid] ?? 0}</span>
+                    <span className="text-slate-500">{gid}:</span>{' '}
+                    <span className="text-slate-200">{benchRun.gate.caughtByGate[gid] ?? 0}</span>
                   </span>
                 ))}
               </div>
@@ -195,7 +195,7 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
               {(benchRun.gate.missedPatchIds.length > 0 ||
                 benchRun.gate.falseRejectPatchIds.length > 0 ||
                 unexpectedCatches.length > 0) && (
-                <div className="space-y-1 text-[0.75rem] text-zinc-400">
+                <div className="space-y-1 text-xs text-slate-400">
                   {benchRun.gate.missedPatchIds.length > 0 && (
                     <div>Missed bad patches: {benchRun.gate.missedPatchIds.join(', ')}</div>
                   )}
@@ -209,7 +209,7 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
               )}
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-slate-400">
               {isBenchRunning
                 ? 'Bench run in progress — polling every 3s…'
                 : 'No completed Bad Patch Bench run yet for this target.'}
