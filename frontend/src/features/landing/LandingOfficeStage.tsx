@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  Cpu,
-  Eye,
-  Pause,
-  Play,
-  RotateCcw,
-  ShieldCheck,
-} from 'lucide-react';
+import { Eye, Pause, Play, RotateCcw } from 'lucide-react';
 import {
   OfficeViewport3D,
   type OfficeViewportHandle,
@@ -24,8 +16,6 @@ interface CoreWorkerSpec {
   tier: 'fast' | 'strong';
   department: string;
   characterId: string;
-  accentHex: string;
-  iamSummary: string;
   defaultActivity: string;
 }
 
@@ -33,9 +23,8 @@ interface MissionPreset {
   id: string;
   label: string;
   focusSlug: string;
-  accentHex: string;
+  shortStatus: string;
   headline: string;
-  detail: string;
   overrides: Partial<Record<string, { status: WorkerStatus; activity: string }>>;
 }
 
@@ -48,8 +37,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod A | Signals',
     characterId: 'office-char-06',
-    accentHex: '#22d3ee',
-    iamSummary: 'OSV/CVE feed & target matcher',
     defaultActivity: 'Monitoring CVE/GHSA & :4330 traffic clusters',
   },
   {
@@ -60,8 +47,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod A | Triage',
     characterId: 'office-char-08',
-    accentHex: '#38bdf8',
-    iamSummary: 'Signal cluster & WorkSession binder',
     defaultActivity: 'Deduplicating multi-repo signal alerts',
   },
   {
@@ -72,8 +57,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod A | Graphify',
     characterId: 'office-char-02',
-    accentHex: '#7dd3fc',
-    iamSummary: 'Security Graphify AST (0 LLM tokens)',
     defaultActivity: '142 AST nodes, 2 decoys pruned, 0 LLM tokens',
   },
   {
@@ -84,9 +67,7 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod A | Policy',
     characterId: 'office-char-09',
-    accentHex: '#fbbf24',
-    iamSummary: 'Action-bound SHA256 approval gate',
-    defaultActivity: 'Validating single-use approval fingerprint',
+    defaultActivity: 'Validating single-use SHA256 approval fingerprint',
   },
   {
     slug: 'security-gatekeeper',
@@ -96,8 +77,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod A | Trust G1-G7',
     characterId: 'office-char-05',
-    accentHex: '#fb923c',
-    iamSummary: 'Fail-closed G1-G7 Trust Gate & PR',
     defaultActivity: 'G1-G7 PASS | SHA256 approval ready for Draft PR',
   },
   {
@@ -108,8 +87,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'strong',
     department: 'Pod B | Exploit',
     characterId: 'office-char-03',
-    accentHex: '#fb7185',
-    iamSummary: 'Hardened --network=none Docker PoC',
     defaultActivity: 'Replaying concurrent race PoC in --network=none',
   },
   {
@@ -120,8 +97,6 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'strong',
     department: 'Pod B | Worktree',
     characterId: 'office-char-04',
-    accentHex: '#34d399',
-    iamSummary: '1 Finding = 1 Isolated Git Worktree',
     defaultActivity: 'Applying atomic saga lock | Oracle GREEN',
   },
   {
@@ -132,21 +107,17 @@ const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
     tier: 'fast',
     department: 'Pod B | Shield :4330',
     characterId: 'office-char-07',
-    accentHex: '#2dd4bf',
-    iamSummary: 'Shield Gateway :4330 block_signature',
     defaultActivity: 'block_signature active | 100% -> 0% attack pass',
   },
 ];
 
 const MISSION_PRESETS: readonly MissionPreset[] = [
   {
-    id: 'signal-intake',
-    label: 'Signal Intake',
+    id: 'signal-sweep',
+    label: 'Signal Sweep',
     focusSlug: 'threat-intel-analyst',
-    accentHex: '#22d3ee',
-    headline: 'CVE/OSV + Audit + Traffic Correlated',
-    detail:
-      'Threat Intel matches GHSA-49q2-7m8x while Triage correlates live :4330 traffic anomalies.',
+    shortStatus: '142 AST nodes, 0 LLM tokens',
+    headline: 'CVE/OSV + AST Graphify Correlated',
     overrides: {
       'threat-intel-analyst': {
         status: 'working',
@@ -156,35 +127,18 @@ const MISSION_PRESETS: readonly MissionPreset[] = [
         status: 'collaborating',
         activity: 'Binding antflow.target.json & .env.sandbox',
       },
-    },
-  },
-  {
-    id: 'ast-graphify',
-    label: 'AST Graphify',
-    focusSlug: 'recon-threat-modeler',
-    accentHex: '#38bdf8',
-    headline: '142 AST Nodes | 0 LLM Tokens',
-    detail:
-      'Native TS/Python AST maps ENTRY_*, GUARDED_BY, and SINK_* paths and prunes 2 decoys.',
-    overrides: {
       'recon-threat-modeler': {
         status: 'working',
         activity: '142 AST nodes, 2 decoys pruned, 0 LLM tokens',
       },
-      'threat-intel-analyst': {
-        status: 'completed',
-        activity: 'Signal pack handed to Reachability Graph',
-      },
     },
   },
   {
-    id: 'red-blue-duel',
-    label: 'Red-Blue Duel',
+    id: 'red-vs-blue',
+    label: 'Red vs Blue',
     focusSlug: 'red-team-verifier',
-    accentHex: '#fb7185',
-    headline: 'Docker --network=none RED -> Worktree GREEN',
-    detail:
-      'Red Team proves exploitability in isolated Docker; Blue Team patches a clean 1-finding worktree.',
+    shortStatus: 'Docker PoC RED -> Worktree GREEN',
+    headline: 'Isolated Docker PoC vs 1-Finding Worktree',
     overrides: {
       'red-team-verifier': {
         status: 'collaborating',
@@ -197,17 +151,15 @@ const MISSION_PRESETS: readonly MissionPreset[] = [
     },
   },
   {
-    id: 'shield-gateway',
+    id: 'shield-4330',
     label: 'Shield :4330',
     focusSlug: 'containment-officer',
-    accentHex: '#2dd4bf',
+    shortStatus: 'block_signature active (0% pass)',
     headline: 'Human-Approved block_signature Active',
-    detail:
-      'Containment Officer and Arbiter arm Shield :4330 rule, dropping exploit pass rate to 0%.',
     overrides: {
       'containment-officer': {
         status: 'working',
-        activity: 'Human-approved block_signature active | 100% -> 0% attack pass',
+        activity: 'Human-approved block_signature active | 100% -> 0% pass',
       },
       arbiter: {
         status: 'collaborating',
@@ -216,13 +168,11 @@ const MISSION_PRESETS: readonly MissionPreset[] = [
     },
   },
   {
-    id: 'trust-draft-pr',
-    label: '7-Gate & Draft PR',
+    id: 'verified-pr',
+    label: 'Verified PR',
     focusSlug: 'security-gatekeeper',
-    accentHex: '#fb923c',
+    shortStatus: 'G1-G7 Pass, Draft PR #148',
     headline: 'G1-G7 PASS | 1 Finding = 1 Draft PR',
-    detail:
-      'Fail-closed Gatekeeper verifies held-out variants; SHA256 approval opens Draft PR #148.',
     overrides: {
       'security-gatekeeper': {
         status: 'completed',
@@ -236,60 +186,20 @@ const MISSION_PRESETS: readonly MissionPreset[] = [
   },
 ];
 
-const STATUS_BADGE_STYLES: Record<
-  WorkerStatus,
-  { label: string; color: string; bg: string }
-> = {
-  working: {
-    label: 'Working',
-    color: '#67e8f9',
-    bg: 'rgba(34, 211, 238, 0.14)',
-  },
-  collaborating: {
-    label: 'Collaborating',
-    color: '#7dd3fc',
-    bg: 'rgba(56, 189, 248, 0.14)',
-  },
-  completed: {
-    label: 'Verified',
-    color: '#6ee7b7',
-    bg: 'rgba(52, 211, 153, 0.16)',
-  },
-  waiting: {
-    label: 'Awaiting Gate',
-    color: '#fcd34d',
-    bg: 'rgba(251, 191, 36, 0.14)',
-  },
-  idle: {
-    label: 'Standby',
-    color: '#cbd5e1',
-    bg: 'rgba(148, 163, 184, 0.14)',
-  },
-  meeting: {
-    label: 'Syncing',
-    color: '#93c5fd',
-    bg: 'rgba(59, 130, 246, 0.14)',
-  },
-  error: {
-    label: 'Alert',
-    color: '#fda4af',
-    bg: 'rgba(251, 113, 133, 0.16)',
-  },
-  offline: {
-    label: 'Offline',
-    color: '#a1a1aa',
-    bg: 'rgba(113, 113, 122, 0.16)',
-  },
-  unknown: {
-    label: 'Ready',
-    color: '#a1a1aa',
-    bg: 'rgba(113, 113, 122, 0.16)',
-  },
+const STATUS_META: Record<WorkerStatus, { label: string; color: string }> = {
+  working: { label: 'Working', color: '#fb923c' },
+  collaborating: { label: 'Collaborating', color: '#38bdf8' },
+  completed: { label: 'Verified', color: '#34d399' },
+  waiting: { label: 'Awaiting Gate', color: '#fbbf24' },
+  idle: { label: 'Standby', color: '#a1a1aa' },
+  meeting: { label: 'Syncing', color: '#93c5fd' },
+  error: { label: 'Alert', color: '#fb7185' },
+  offline: { label: 'Offline', color: '#71717a' },
+  unknown: { label: 'Ready', color: '#a1a1aa' },
 };
 
 function findPresetIndexForSlug(slug: string): number {
-  const idx = MISSION_PRESETS.findIndex((preset) => preset.focusSlug === slug);
-  return idx >= 0 ? idx : -1;
+  return MISSION_PRESETS.findIndex((preset) => preset.focusSlug === slug);
 }
 
 export function LandingOfficeStage({
@@ -321,7 +231,7 @@ export function LandingOfficeStage({
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [isAutoTour, setIsAutoTour] = useState(() => !reducedMotion);
 
-  // Track external prop changes cleanly without calling setState in useEffect.
+  // Sync external focus requests cleanly without calling setState inside useEffect.
   const [lastPropSlug, setLastPropSlug] = useState<string | null>(focusedWorkerSlug);
   if (focusedWorkerSlug !== lastPropSlug) {
     setLastPropSlug(focusedWorkerSlug);
@@ -335,7 +245,7 @@ export function LandingOfficeStage({
     }
   }
 
-  // WebGL Context Guard: mount OfficeViewport3D only when near/inside viewport.
+  // WebGL context guard: mount OfficeViewport3D only near or inside viewport.
   useEffect(() => {
     const el = stageContainerRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
@@ -354,7 +264,7 @@ export function LandingOfficeStage({
     return () => observer.disconnect();
   }, []);
 
-  // Auto Tour across the 5 Mission Camera Presets.
+  // Auto-tour across the 4 studio mode presets.
   useEffect(() => {
     if (!isAutoTour || !isNearViewport) return;
     const timer = window.setInterval(() => {
@@ -373,7 +283,7 @@ export function LandingOfficeStage({
   const activePreset = MISSION_PRESETS[activePresetIdx] ?? MISSION_PRESETS[0];
   const effectiveSelectedSlug = localSelectedSlug;
 
-  // Imperatively fly the 3D isometric camera when selection or viewport visibility updates.
+  // Fly 3D camera when active specialist selection or viewport visibility updates.
   useEffect(() => {
     if (!isNearViewport) return;
     if (effectiveSelectedSlug) {
@@ -406,14 +316,14 @@ export function LandingOfficeStage({
         avatarUrl,
         initials: spec.initials,
         accountableHumanName: 'SecOps Lead',
-        activeTaskId: `mission-${activePreset?.id ?? 'signals'}`,
+        activeTaskId: `mission-${activePreset?.id ?? 'signal-sweep'}`,
         activeTaskTitle: activePreset?.headline ?? 'Autonomous Response',
         activeSessionId: 'session-9a2f',
         activityLabel,
         lastUpdatedAt: timestamp,
         recentEvents: [
           {
-            id: `ev-${spec.slug}-${activePreset?.id ?? 'signals'}`,
+            id: `ev-${spec.slug}-${activePreset?.id ?? 'signal-sweep'}`,
             timestamp,
             workerId: spec.slug,
             workerName: spec.displayName,
@@ -430,13 +340,12 @@ export function LandingOfficeStage({
     effectiveSelectedSlug ?? activePreset?.focusSlug ?? 'threat-intel-analyst';
   const activeWorker =
     workers.find((w) => w.workerId === telemetrySlug) ?? workers[0];
-  const activeSpec =
-    CORE_WORKER_SPECS.find((s) => s.slug === telemetrySlug) ?? CORE_WORKER_SPECS[0];
 
-  if (!activePreset || !activeWorker || !activeSpec) return null;
+  if (!activePreset || !activeWorker) return null;
 
-  const statusMeta = STATUS_BADGE_STYLES[activeWorker.status];
-  const stageAccent = activePreset.accentHex;
+  const statusMeta = STATUS_META[activeWorker.status];
+  const liveDotColor =
+    activeWorker.status === 'completed' ? '#34d399' : '#fb923c';
 
   const handleSelectPreset = (index: number) => {
     const preset = MISSION_PRESETS[index];
@@ -444,6 +353,7 @@ export function LandingOfficeStage({
     setIsAutoTour(false);
     setActivePresetIdx(index);
     setLocalSelectedSlug(preset.focusSlug);
+    viewportRef.current?.focusWorker(preset.focusSlug);
     onSelectWorkerSlug?.(preset.focusSlug);
   };
 
@@ -454,6 +364,7 @@ export function LandingOfficeStage({
     if (matchedPreset >= 0) {
       setActivePresetIdx(matchedPreset);
     }
+    viewportRef.current?.focusWorker(slug);
     onSelectWorkerSlug?.(slug);
   };
 
@@ -477,39 +388,22 @@ export function LandingOfficeStage({
   };
 
   return (
-    <section id="office-stage" className="mx-auto max-w-6xl scroll-mt-20 px-6 pb-24 lg:pb-32">
-      {/* Editorial section header outside [data-ui] */}
-      <div data-reveal className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div className="max-w-2xl">
+    <section id="office-stage" className="scroll-mt-20 pb-24 lg:pb-32">
+      {/* Top Bar (outside [data-ui]) */}
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <h2
-            className="text-3xl font-semibold tracking-tight text-[#f4f4f5] sm:text-4xl"
+            data-reveal
+            className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
             style={{ textWrap: 'balance' }}
           >
-            Live autonomous security floor
+            Live 3D Security Studio
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-zinc-300">
-            Eight fixed Digital Workers across Pod A detection and Pod B containment.
-            Select a mission preset or click any workstation to inspect live scope.
-          </p>
-        </div>
-        <p className="text-sm text-zinc-400">
-          Pod A Detect and Pod B Red, Blue, Shield :4330
-        </p>
-      </div>
 
-      {/* Interactive 3D Office Stage [data-ui] */}
-      <div
-        ref={stageContainerRef}
-        data-ui
-        data-reveal
-        className="landing-glass mt-8 overflow-hidden rounded-2xl"
-      >
-        {/* Floating mission control strip */}
-        <div className="landing-glass-bar flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-2"
             role="tablist"
-            aria-label="3D office mission camera presets"
+            aria-label="3D studio mission scenes"
           >
             {MISSION_PRESETS.map((preset, idx) => {
               const isActive = idx === activePresetIdx;
@@ -520,53 +414,31 @@ export function LandingOfficeStage({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => handleSelectPreset(idx)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] ${
+                  className={`rounded-full px-4 py-2 text-sm transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
                     isActive
-                      ? 'bg-white/[0.14] text-[#f4f4f5]'
-                      : 'bg-white/[0.04] text-zinc-300 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.09] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]'
+                      ? 'bg-[#f97316] text-[#0a1020] font-semibold'
+                      : 'bg-[#17171b] text-[#e4e4e7] font-medium hover:bg-[#27272a]'
                   }`}
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{
-                      backgroundColor: isActive ? preset.accentHex : 'rgba(255,255,255,0.28)',
-                    }}
-                  />
-                  <span>{preset.label}</span>
+                  {preset.label}
                 </button>
               );
             })}
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleResetOverview}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.12] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Overview
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsAutoTour((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] ${
-                isAutoTour
-                  ? 'bg-[#f4f4f5] text-zinc-950'
-                  : 'bg-white/[0.06] text-zinc-200 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.12]'
-              }`}
-              aria-label={isAutoTour ? 'Pause 3D office auto tour' : 'Start 3D office auto tour'}
-            >
-              {isAutoTour ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {isAutoTour ? 'Pause Tour' : 'Auto Tour'}
-            </button>
-          </div>
         </div>
+      </div>
 
-        {/* 3D Isometric Office + Worker Inspector HUD */}
-        <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-12">
-          {/* 3D Isometric Viewport */}
-          <div className="relative h-[300px] overflow-hidden rounded-xl bg-[#090b10] sm:h-[400px] lg:col-span-8 lg:h-[460px]">
+      {/* Full-Width Playable 3D Isometric Stage */}
+      <div className="mx-auto max-w-7xl px-5 sm:px-8 mt-7">
+        <div
+          ref={stageContainerRef}
+          data-reveal
+          className="landing-glass rounded-3xl p-2 sm:p-3"
+        >
+          <div
+            data-ui
+            className="relative h-[500px] sm:h-[560px] lg:h-[620px] w-full overflow-hidden rounded-2xl bg-[#09090b]"
+          >
             {isNearViewport ? (
               <OfficeViewport3D
                 ref={viewportRef}
@@ -578,61 +450,68 @@ export function LandingOfficeStage({
                 onHoverWorker={setHoveredSlug}
               />
             ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#0c0d11] p-6 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] text-zinc-200">
-                  <Eye className="h-5 w-5" />
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#09090b] p-6 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#17171b] text-zinc-200">
+                  <Eye className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="text-sm font-semibold text-[#f4f4f5]">
-                  WebGL context guard active
+                  3D Studio Standby
                 </div>
-                <p className="max-w-sm text-xs text-zinc-400">
-                  The 3D isometric floor renders automatically when scrolled into view.
+                <p className="max-w-sm text-[13px] text-zinc-400">
+                  The isometric floor renders automatically when scrolled into view.
                 </p>
               </div>
             )}
 
-            {/* Floating mission readout strip */}
-            <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2">
-              <div className="landing-glass-bar inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-1.5">
+            {/* Top-Left Floating HUD Bar */}
+            <div className="landing-glass pointer-events-auto absolute top-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl px-3 py-2 sm:max-w-[calc(100%-20.5rem)]">
+              <div className="flex min-w-0 items-center gap-2 pr-1">
                 <span
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: stageAccent }}
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: liveDotColor }}
+                  aria-hidden="true"
                 />
-                <span className="truncate text-xs font-semibold text-[#f4f4f5]">
+                <span className="truncate text-[13px] font-semibold text-[#f4f4f5]">
                   {activePreset.label}
                 </span>
-                <span className="hidden truncate text-xs text-zinc-300 sm:inline">
-                  {activePreset.headline}
+                <span className="hidden truncate text-[13px] text-zinc-300 md:inline">
+                  {activePreset.shortStatus}
                 </span>
               </div>
 
-              <span className="landing-glass-bar hidden rounded-lg px-2.5 py-1.5 text-xs text-zinc-300 md:inline-block">
-                Click any agent to focus desk
-              </span>
-            </div>
-          </div>
-
-          {/* Live Worker Inspector HUD */}
-          <aside className="flex flex-col justify-between rounded-xl bg-zinc-900/75 p-4 sm:p-5 lg:col-span-4">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-zinc-400">
-                  Worker Inspector
-                </span>
-                <span
-                  className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold"
-                  style={{
-                    color: statusMeta.color,
-                    backgroundColor: statusMeta.bg,
-                  }}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleResetOverview}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#17171b] px-2.5 py-1.5 text-[13px] font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#27272a] active:scale-[0.97]"
                 >
-                  {statusMeta.label}
-                </span>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Overview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAutoTour((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
+                    isAutoTour
+                      ? 'bg-[#27272a] text-[#f4f4f5] hover:bg-[#3f3f46]'
+                      : 'bg-[#17171b] text-[#e4e4e7] hover:bg-[#27272a]'
+                  }`}
+                  aria-label={isAutoTour ? 'Pause 3D studio tour' : 'Start 3D studio tour'}
+                >
+                  {isAutoTour ? (
+                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{isAutoTour ? 'Pause' : 'Tour'}</span>
+                </button>
               </div>
+            </div>
 
-              {/* Avatar + Identity */}
-              <div className="mt-3.5 flex items-center gap-3 rounded-xl bg-white/[0.04] p-3">
-                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-950">
+            {/* Top-Right Floating Specialist Card */}
+            <aside className="landing-glass pointer-events-auto absolute top-3 right-3 z-20 hidden w-72 rounded-2xl p-4 sm:block">
+              <div className="flex items-center gap-3">
+                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#09090b]">
                   {activeWorker.avatarUrl ? (
                     <img
                       src={activeWorker.avatarUrl}
@@ -640,131 +519,93 @@ export function LandingOfficeStage({
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="text-sm font-bold text-[#f4f4f5]">
+                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-[#f4f4f5]">
                       {activeWorker.initials}
-                    </span>
+                    </div>
                   )}
                 </div>
 
-                <div className="min-w-0">
-                  <div className="truncate text-base font-semibold text-[#f4f4f5]">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-[#f4f4f5]">
                     {activeWorker.displayName}
                   </div>
-                  <span
-                    className="mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: `${activeSpec.accentHex}1f`,
-                      color: activeSpec.accentHex,
-                    }}
-                  >
+                  <div className="truncate text-[13px] font-medium text-[#fb923c]">
                     {activeWorker.role}
-                  </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Telemetry Key-Values */}
-              <div className="mt-3 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-xl bg-white/[0.04] px-3 py-2">
-                    <div className="text-xs text-zinc-400">Desk Anchor</div>
-                    <div className="mt-0.5 tabular-nums text-xs font-semibold text-[#f4f4f5]">
-                      {activeWorker.deskAnchorId}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl bg-white/[0.04] px-3 py-2">
-                    <div className="text-xs text-zinc-400">Model Tier</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold">
-                      <Cpu
-                        className="h-3.5 w-3.5"
-                        style={{
-                          color: activeSpec.tier === 'strong' ? '#fb7185' : '#22d3ee',
-                        }}
-                      />
-                      <span
-                        className={
-                          activeSpec.tier === 'strong' ? 'text-rose-300' : 'text-cyan-300'
-                        }
-                      >
-                        {activeSpec.tier === 'strong' ? 'Strong' : 'Fast'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-white/[0.04] px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                    <span>Live Activity</span>
-                    <span className="truncate text-zinc-300">{activeWorker.department}</span>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#f4f4f5]">
-                    {activeWorker.activityLabel}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-white/[0.04] px-3 py-2.5">
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-400">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>IAM Capability Scope</span>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-300">
-                    {activeSpec.iamSummary} (Default-deny IAM)
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onLaunchConsole?.()}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f4f4f5] px-4 py-2.5 text-xs font-semibold text-zinc-950 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
-            >
-              Inspect Worker in Live Studio
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </aside>
-        </div>
-
-        {/* 8 Worker Quick-Jump Chips */}
-        <div className="landing-glass-bar px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-xs font-medium text-zinc-400">
-              Quick-Jump
-            </span>
-            {CORE_WORKER_SPECS.map((spec) => {
-              const deskId = DESK_BY_SLUG[spec.slug] ?? 'desk';
-              const shortDesk = deskId.replace('desk-', '');
-              const isSelected = effectiveSelectedSlug === spec.slug;
-              const avatar = avatarSrcForRole(spec.role);
-
-              return (
-                <button
-                  key={spec.slug}
-                  type="button"
-                  onClick={() => handleSelectWorkerChip(spec.slug)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] ${
-                    isSelected
-                      ? 'bg-white/[0.16] text-[#f4f4f5]'
-                      : 'bg-white/[0.04] text-zinc-300 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.1] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]'
-                  }`}
+              <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
+                <span className="tabular-nums text-zinc-400">
+                  {activeWorker.deskAnchorId}
+                </span>
+                <span
+                  className="font-medium"
+                  style={{ color: statusMeta.color }}
                 >
-                  {avatar ? (
-                    <img
-                      src={avatar}
-                      alt=""
-                      className="h-4 w-4 rounded-full object-cover"
-                    />
-                  ) : (
+                  {statusMeta.label}
+                </span>
+              </div>
+
+              <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-zinc-300">
+                {activeWorker.activityLabel}
+              </p>
+
+              <button
+                type="button"
+                onClick={() => onLaunchConsole?.()}
+                className="mt-3.5 inline-flex w-full items-center justify-center rounded-xl bg-[#f4f4f5] px-3.5 py-2 text-[13px] font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-out hover:bg-white active:scale-[0.98]"
+              >
+                Open in Studio →
+              </button>
+            </aside>
+
+            {/* Bottom-Center Floating 8-Agent Chibi Dock */}
+            <nav
+              aria-label="Select 3D security specialist"
+              className="landing-glass pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl px-2.5 py-2 sm:gap-2"
+            >
+              {CORE_WORKER_SPECS.map((spec) => {
+                const isSelected = effectiveSelectedSlug === spec.slug;
+                const avatar = avatarSrcForRole(spec.role);
+
+                return (
+                  <button
+                    key={spec.slug}
+                    type="button"
+                    onClick={() => handleSelectWorkerChip(spec.slug)}
+                    title={`${spec.displayName} (${spec.role})`}
+                    aria-label={`Focus ${spec.displayName}`}
+                    aria-pressed={isSelected}
+                    className="group relative flex shrink-0 flex-col items-center rounded-xl p-0.5 transition-transform duration-150 ease-out hover:-translate-y-1 hover:scale-105 active:scale-95"
+                  >
+                    {avatar ? (
+                      <img
+                        src={avatar}
+                        alt={spec.displayName}
+                        className={`h-9 w-9 rounded-xl object-cover sm:h-11 sm:w-11 ${
+                          isSelected
+                            ? 'bg-[#27272a]'
+                            : 'bg-[#09090b] opacity-80 group-hover:opacity-100'
+                        }`}
+                      />
+                    ) : (
+                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#17171b] text-[13px] font-bold text-[#f4f4f5] sm:h-11 sm:w-11">
+                        {spec.initials}
+                      </span>
+                    )}
                     <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: spec.accentHex }}
+                      aria-hidden="true"
+                      className={`mt-1 h-1 rounded-full transition-[width,background-color] duration-150 ease-out ${
+                        isSelected
+                          ? 'w-5 bg-[#f97316]'
+                          : 'w-1.5 bg-zinc-600 group-hover:w-3 group-hover:bg-zinc-400'
+                      }`}
                     />
-                  )}
-                  <span>{spec.displayName}</span>
-                  <span className="tabular-nums text-zinc-400">{shortDesk}</span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         </div>
       </div>
