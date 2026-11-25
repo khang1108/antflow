@@ -118,6 +118,73 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
     expect(outcomes).toEqual(['not_affected']);
     expect(incidents).toHaveLength(0);
   });
+
+  it('enforces maxNewIncidents per org so one org hitting its cap does not starve another', async () => {
+    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-multiorg-'));
+    tempDirs.push(fixturesRoot);
+    for (const dir of ['app-a', 'app-b']) {
+      mkdirSync(path.join(fixturesRoot, dir));
+      writeFileSync(
+        path.join(fixturesRoot, dir, 'package-lock.json'),
+        JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
+      );
+    }
+    const mkTarget = (orgId: string, targetId: string) =>
+      ({
+        orgId,
+        targetId,
+        ownerPrincipalId: `usr_${orgId}`,
+        manifest: targetManifestSchema.parse({
+          targetId,
+          displayName: targetId,
+          repoRef: `backend/fixtures/targets/${targetId}`,
+          runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+          dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+        }),
+      }) as unknown as SecurityTargetRecord;
+
+    const targetA = mkTarget('org_1', 'app-a');
+    const targetB = mkTarget('org_2', 'app-b');
+    const opened: Array<{ orgId: string; advisoryId: string }> = [];
+    const records: Record<string, unknown> = {
+      'GHSA-0001': lodashAdvisory('GHSA-0001', []),
+      'GHSA-0002': lodashAdvisory('GHSA-0002', []),
+    };
+    const watchdog = createOsvWatchdog({
+      targets: { listAll: async () => [targetA, targetB] },
+      advisories: { listByOrg: async () => [] },
+      incidents: { list: async () => [] },
+      intel: {
+        importAdvisory: vi.fn(async (ctx: RequestContext, raw: unknown, opts?: { targetIds?: string[] }) => {
+          const core = parseOsvAdvisory(raw);
+          const tid = opts?.targetIds?.[0] ?? '';
+          opened.push({ orgId: ctx.orgId, advisoryId: core.advisoryId });
+          return {
+            advisory: { advisoryId: core.advisoryId, aliases: [] } as unknown as SecurityAdvisoryRecord,
+            createdNew: true,
+            results: [{ targetId: tid, outcome: 'incident_opened' as const, incidentId: `inc_${opened.length}`, resolvedVersion: '4.17.11' }],
+          };
+        }),
+      },
+      osv: {
+        queryBatch: vi.fn(async () => [
+          { vulnId: 'GHSA-0001', modified: null, packageIndexes: [0] },
+          { vulnId: 'GHSA-0002', modified: null, packageIndexes: [0] },
+        ]),
+        getVuln: vi.fn(async (id: string) => records[id]),
+      },
+      clock: { now: () => new Date('2026-11-25T00:00:00Z') },
+      fixturesRoot,
+      budget: { maxPackages: 100, maxAdvisories: 10, maxNewIncidents: 1 },
+    });
+
+    const tick = await watchdog.tick();
+    expect(tick.incidentsOpened).toBe(2);
+    expect(opened).toEqual([
+      { orgId: 'org_1', advisoryId: 'GHSA-0001' },
+      { orgId: 'org_2', advisoryId: 'GHSA-0001' },
+    ]);
+  });
 });
 
 describe('I-3 — PyPI, Composer and Maven lockfiles', () => {

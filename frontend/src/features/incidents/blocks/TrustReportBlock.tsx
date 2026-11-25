@@ -37,7 +37,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
             <span className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400">
               <Lock className="h-3 w-3 text-zinc-500" />
               Level {report.autonomyLevel}
-              {report.autonomyLevel === 2 ? ' (auto-merge eligible)' : ' (human approval)'}
+              {report.autonomyLevel === 2 ? ' (staging canary)' : ' (proposal / human review)'}
             </span>
           )}
         </div>
@@ -95,6 +95,50 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
           );
         })}
       </div>
+
+      {report.advisoryReview && (
+        <div
+          data-testid="gatekeeper-advisory-review"
+          className="space-y-2 rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2.5 text-[0.75rem]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-zinc-200">{report.advisoryReview.workerDisplayName}</span>
+              <span
+                className={
+                  report.advisoryReview.verdict === 'PASS_ADVISORY'
+                    ? 'rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-emerald-400'
+                    : report.advisoryReview.verdict === 'WARN_NEEDS_ATTENTION'
+                      ? 'rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-amber-300'
+                      : 'rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-rose-400'
+                }
+              >
+                {report.advisoryReview.verdict}
+              </span>
+            </div>
+            <span className="font-mono text-[0.6875rem] text-zinc-500">
+              {report.advisoryReview.focusPolicyRef}
+            </span>
+          </div>
+          {report.advisoryReview.summaryMarkdown && (
+            <p className="break-words text-zinc-300">{report.advisoryReview.summaryMarkdown}</p>
+          )}
+          {report.advisoryReview.findings.length > 0 && (
+            <ul className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+              {report.advisoryReview.findings.map((item, idx) => (
+                <li key={`${item.ruleRef}-${idx}`} className="space-y-0.5 text-[0.75rem]">
+                  <div className="flex items-center gap-2 font-mono text-[0.6875rem]">
+                    <span className="text-zinc-400">{item.ruleRef}</span>
+                    <span className="text-amber-300">{item.severity}</span>
+                  </div>
+                  <p className="text-zinc-400">{item.rationale}</p>
+                  <p className="text-zinc-500">Action: {item.recommendedAction}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {report.warnings.length > 0 && (
         <div className="flex items-start gap-2 rounded border border-zinc-800 border-l-2 border-l-amber-400 bg-[#09090b] px-2.5 py-1.5 text-[0.75rem] text-amber-300/90">

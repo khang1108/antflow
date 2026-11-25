@@ -10,6 +10,7 @@ import {
   type IncidentActivityMeta,
   type WorkerIncidentActivity,
 } from './incidentActivity';
+import { buildWarRoomMessages, type WarRoomMessage } from './warRoomChat';
 
 const POLL_MS = 4_000;
 const TICK_MS = 15_000;
@@ -28,6 +29,8 @@ const TERMINAL: ReadonlySet<IncidentStatus> = new Set([
 export interface IncidentOfficeSyncResult {
   activityByRole: Record<string, WorkerIncidentActivity>;
   recentEventsByRole: Record<string, OfficeActivityEntry[]>;
+  warRoomMessages: WarRoomMessage[];
+  trackedIncidents: IncidentActivityMeta[];
   connectionState: ConnectionState;
 }
 
@@ -84,6 +87,22 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
           const closedRecently =
             TERMINAL.has(incident.status) && now - Date.parse(incident.updatedAt) <= FAILURE_VISIBLE_MS;
           if (!TERMINAL.has(incident.status) || closedRecently) {
+            wanted.add(incident.id);
+            nextMeta[incident.id] = {
+              incidentId: incident.id,
+              incidentTitle: incident.title,
+              incidentStatus: incident.status,
+              updatedAt: incident.updatedAt,
+            };
+          }
+        }
+        // Keep up to 3 recent incidents visible in the War Room even after they reach a terminal state.
+        if (wanted.size < 3) {
+          const recentTerminal = incidents
+            .filter((inc) => !wanted.has(inc.id))
+            .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+            .slice(0, 3 - wanted.size);
+          for (const incident of recentTerminal) {
             wanted.add(incident.id);
             nextMeta[incident.id] = {
               incidentId: incident.id,
@@ -151,6 +170,8 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
     return {
       activityByRole: mergeIncidentActivities(perIncidentActivities),
       recentEventsByRole: combinedTimelines,
+      warRoomMessages: buildWarRoomMessages(eventsByIncident, metaByIncident),
+      trackedIncidents: Object.values(metaByIncident),
       connectionState,
     };
   }, [connectionState, eventsByIncident, metaByIncident, nowMs]);

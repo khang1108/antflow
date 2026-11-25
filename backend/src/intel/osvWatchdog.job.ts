@@ -130,27 +130,28 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
 
     // 2. Which vulnerabilities hit which targets.
     const hits = await deps.osv.queryBatch(queries);
-    const perOrg = new Map<string, { incidents: Array<{ targetId: string; advisoryId: string | null }>; advisories: SecurityAdvisoryRecord[] }>();
+    const perOrg = new Map<
+      string,
+      { incidents: Array<{ targetId: string; advisoryId: string | null }>; advisories: SecurityAdvisoryRecord[]; incidentsOpened: number }
+    >();
     const orgState = async (orgId: string) => {
       let state = perOrg.get(orgId);
       if (!state) {
         const ctx = systemCtx(orgId, nowIso);
-        state = { incidents: await deps.incidents.list(ctx), advisories: await deps.advisories.listByOrg(orgId) };
+        state = { incidents: await deps.incidents.list(ctx), advisories: await deps.advisories.listByOrg(orgId), incidentsOpened: 0 };
         perOrg.set(orgId, state);
       }
       return state;
     };
 
     for (const hit of hits) {
-      if (result.incidentsOpened >= budget.maxNewIncidents) {
-        log(`osv-watchdog: incident budget ${budget.maxNewIncidents} reached`);
-        break;
-      }
       const targets = [...new Set(hit.packageIndexes.flatMap((i) => owners[i] ?? []))];
-      // Skip the fetch entirely when every hit target already has this id (or an alias of it).
+      // Skip the fetch entirely when every hit target already has this id (or an alias of it)
+      // or that target's organization already hit its per-tick new-incident cap.
       const pending: SecurityTargetRecord[] = [];
       for (const target of targets) {
         const state = await orgState(target.orgId);
+        if (state.incidentsOpened >= budget.maxNewIncidents) continue;
         if (knownIdentities(target.targetId, state.incidents, state.advisories).has(hit.vulnId)) result.skippedKnown += 1;
         else pending.push(target);
       }
@@ -174,8 +175,11 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
       }
 
       for (const target of pending) {
-        if (result.incidentsOpened >= budget.maxNewIncidents) break;
         const state = await orgState(target.orgId);
+        if (state.incidentsOpened >= budget.maxNewIncidents) {
+          result.truncated = true;
+          continue;
+        }
         const known = knownIdentities(target.targetId, state.incidents, state.advisories);
         if (identities.some((id) => known.has(id))) {
           result.skippedKnown += 1;
@@ -186,6 +190,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
           for (const outcome of imported.results) {
             if (outcome.outcome === 'incident_opened') {
               result.incidentsOpened += 1;
+              state.incidentsOpened += 1;
               state.incidents.push({ targetId: outcome.targetId, advisoryId: imported.advisory.advisoryId });
             }
           }
@@ -203,17 +208,25 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
   return { tick };
 }
 
+export interface WatchdogStatusSnapshot {
+  intervalMs: number;
+  inFlight: boolean;
+  lastTick: (WatchdogTickResult & { completedAt: string }) | null;
+}
+
 /** Ticker: off unless ANTFLOW_WATCHDOG=1. One tick at a time, never overlapping. */
 export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_INTERVAL_MS) {
   const watchdog = createOsvWatchdog(deps);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<WatchdogTickResult> | undefined;
+  let lastTick: (WatchdogTickResult & { completedAt: string }) | null = null;
 
   async function tick(): Promise<WatchdogTickResult | undefined> {
     if (running) return undefined;
     running = watchdog.tick();
     try {
       const result = await running;
+      lastTick = { ...result, completedAt: deps.clock.now().toISOString() };
       deps.log?.(
         `osv-watchdog: ${result.packagesQueried} package(s), ${result.advisoriesFetched} advisory(ies), ` +
           `${result.incidentsOpened} incident(s) opened, ${result.skippedKnown} known`,
@@ -229,6 +242,13 @@ export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_I
 
   return {
     tick,
+    status(): WatchdogStatusSnapshot {
+      return {
+        intervalMs,
+        inFlight: running !== undefined,
+        lastTick,
+      };
+    },
     start() {
       if (timer) return;
       void tick();
