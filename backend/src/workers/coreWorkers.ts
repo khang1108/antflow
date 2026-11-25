@@ -79,6 +79,17 @@ function assertGrantsWithinProfile(
   }
 }
 
+function profileGrants(profile: CoreWorkerProfile, workspaceRoot: string) {
+  return profile.capabilities.flatMap((capability) =>
+    resourceScopesFor(capability.actionScope, workspaceRoot).map((resourceScope) => ({
+      effect: capability.effect,
+      actionScope: capability.actionScope,
+      resourceScope,
+      conditions: {},
+    })),
+  );
+}
+
 /** Serialises ensureCoreWorker per (org, role) so concurrent pipelines cannot seed duplicates. */
 const seedLocks = new Map<string, Promise<unknown>>();
 
@@ -127,6 +138,13 @@ async function ensureCoreWorkerUnlocked(
     }
     const detail = await workers.getWorkerDetail(ctx, existing.id);
     assertGrantsWithinProfile(profile, detail.grants, scopes.workspaceRoot);
+    // A worker seeded before its profile gained a scope (e.g. `monitoring:cluster:anom_*`) is
+    // topped up to the current profile. Only (action, scope) pairs the worker has NEVER held are
+    // added: a grant a human revoked, or tightened to deny, is never re-issued.
+    const missing = profileGrants(profile, scopes.workspaceRoot).filter(
+      (grant) => !detail.grants.some((held) => held.actionScope === grant.actionScope && held.resourceScope === grant.resourceScope),
+    );
+    if (missing.length > 0) await workers.grantCapabilities(ctx, existing.id, { grants: missing });
     record = existing;
   } else {
     const created = await workers.createWorker(ctx, {
@@ -138,14 +156,7 @@ async function ensureCoreWorkerUnlocked(
       accountableHumanId,
       runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
       initialJd: profile.jd,
-      initialGrants: profile.capabilities.flatMap((capability) =>
-        resourceScopesFor(capability.actionScope, scopes.workspaceRoot).map((resourceScope) => ({
-          effect: capability.effect,
-          actionScope: capability.actionScope,
-          resourceScope,
-          conditions: {},
-        })),
-      ),
+      initialGrants: profileGrants(profile, scopes.workspaceRoot),
     });
     record = created.worker;
   }
