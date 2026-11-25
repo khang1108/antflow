@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { registerAuditsRoutes } from './audits.routes';
 import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
+import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';
 import { registerFleetGraphRoutes } from './fleet-graph.routes';
 import { registerGovernanceRoutes } from './governance.routes';
 import { registerIncidentsRoutes } from './incidents.routes';
@@ -23,7 +25,13 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       fixturesRoot: options.fixturesRoot,
       targetsRepo: options.targetsRepo,
     });
-  const resolvedOptions: SecurityRoutesOptions = { ...options, fleetGraphService };
+  const fleetCoordinationService =
+    options.fleetCoordinationService ?? new FleetCoordinationService(fleetGraphService);
+  const resolvedOptions: SecurityRoutesOptions = {
+    ...options,
+    fleetGraphService,
+    fleetCoordinationService,
+  };
 
   registerGovernanceRoutes(app, resolvedOptions);
   registerDefenseRolloutRoutes(app, resolvedOptions);
@@ -32,4 +40,5 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   registerIncidentsRoutes(app, resolvedOptions);
   registerAuditsRoutes(app, resolvedOptions);
   registerFleetGraphRoutes(app, resolvedOptions);
+  registerFleetCoordinationRoutes(app, resolvedOptions);
 };
