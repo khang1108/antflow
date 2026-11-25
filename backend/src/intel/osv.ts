@@ -74,7 +74,12 @@ export interface OsvAdvisoryCore {
   details: string;
 }
 
-const ECOSYSTEM_MAP: Record<string, AdvisoryEcosystem> = { npm: 'npm', pypi: 'pypi' };
+const ECOSYSTEM_MAP: Record<string, AdvisoryEcosystem> = {
+  npm: 'npm',
+  pypi: 'pypi',
+  maven: 'maven',
+  packagist: 'packagist',
+};
 
 const CVSS3_WEIGHTS = {
   AV: { N: 0.85, A: 0.62, L: 0.55, P: 0.2 },
@@ -180,7 +185,7 @@ export function parseOsvAdvisory(json: unknown): OsvAdvisoryCore {
   );
   if (supported.length === 0) {
     throw new ValidationError(
-      'Advisory has no affected package in a supported ecosystem (npm, PyPI)',
+      'Advisory has no affected package in a supported ecosystem (npm, PyPI, Maven, Packagist)',
     );
   }
 

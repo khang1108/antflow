@@ -5,7 +5,7 @@ import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import type { SecurityTargetRecord } from '../targets/targets.repository';
 import type { SecurityAdvisoryRecord } from './advisories.repository';
 import type { IntelService } from './intel.service';
-import { readNpmLockfile } from './lockfile';
+import { readLockfile } from './lockfile';
 import { parseOsvAdvisory } from './osv';
 import type { LockedPackage, OsvClient } from './osvClient';
 
@@ -48,9 +48,12 @@ export interface WatchdogTickResult {
 export function lockedPackagesOf(manifest: TargetManifest, targetRoot: string): LockedPackage[] {
   const out = new Map<string, LockedPackage>();
   for (const entry of manifest.dependencyManifests) {
-    if (entry.ecosystem !== 'npm') continue;
-    for (const [name, versions] of readNpmLockfile(targetRoot, entry.lockfilePath)) {
-      for (const version of versions) out.set(`npm\u0000${name}\u0000${version}`, { ecosystem: 'npm', name, version });
+    const parsed = readLockfile(targetRoot, entry.lockfilePath);
+    if (parsed.ecosystem !== entry.ecosystem) continue;
+    for (const [name, versions] of parsed.versions) {
+      for (const version of versions) {
+        out.set(`${parsed.ecosystem}\u0000${name}\u0000${version}`, { ecosystem: parsed.ecosystem, name, version });
+      }
     }
   }
   return [...out.values()];

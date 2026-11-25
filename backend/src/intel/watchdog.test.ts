@@ -10,7 +10,9 @@ import { assessExposure } from './exposure';
 import type { AdvisoryImportResult } from './intel.service';
 import { parseOsvAdvisory } from './osv';
 import type { LockedPackage, OsvHit } from './osvClient';
-import { createOsvWatchdog } from './osvWatchdog.job';
+import { createOsvWatchdog, lockedPackagesOf } from './osvWatchdog.job';
+import { createReachabilityStep } from '../incidents/pipeline/02-reachability.step';
+import { INCIDENT_TRANSITIONS } from '../incidents/incidents.stateMachine';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -115,5 +117,116 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
     expect((await watchdog.tick()).incidentsOpened).toBe(0);
     expect(outcomes).toEqual(['not_affected']);
     expect(incidents).toHaveLength(0);
+  });
+});
+
+describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
+  function target(files: Record<string, string>, manifests: Array<{ ecosystem: string; lockfilePath: string }>, language = 'node_ts') {
+    const root = mkdtempSync(path.join(tmpdir(), 'antflow-lockfiles-'));
+    tempDirs.push(root);
+    mkdirSync(path.join(root, 'svc'));
+    for (const [name, content] of Object.entries(files)) writeFileSync(path.join(root, 'svc', name), content);
+    const manifest = targetManifestSchema.parse({
+      targetId: 'svc',
+      displayName: 'Svc',
+      repoRef: 'backend/fixtures/targets/svc',
+      runtime: { language, startCommand: 'start', testCommand: 'test' },
+      dependencyManifests: manifests,
+    });
+    return { fixturesRoot: root, targetRoot: path.join(root, 'svc'), manifest };
+  }
+
+  function advisory(ecosystem: string, name: string, fixed: string) {
+    return parseOsvAdvisory({
+      id: `GHSA-${ecosystem}`,
+      summary: `Bug in ${name}`,
+      published: '2026-11-20T00:00:00Z',
+      database_specific: { severity: 'HIGH' },
+      affected: [{ package: { ecosystem, name }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed }] }] }],
+    });
+  }
+
+  async function reachability(fixturesRoot: string, ecosystem: string, pkg: string, version: string, language = 'node_ts') {
+    const step = createReachabilityStep({
+      fixturesRoot,
+      targets: { getByTargetId: async () => ({ manifest: { runtime: { language } } }) as unknown as SecurityTargetRecord },
+    });
+    const incident = {
+      id: 'inc_1',
+      targetId: 'svc',
+      source: 'cve',
+      detail: {
+        digest: { ecosystem, package: pkg, vulnerableSymbols: [], symbolsVerified: false },
+        exposure: { resolvedVersion: version },
+      },
+    };
+    return step.run({ ctx: { orgId: 'org_1', actorId: 'usr_1', correlationId: 'c' }, incident, incidents: {} } as unknown as Parameters<typeof step.run>[0]);
+  }
+
+  it('Composer: exact match on composer.lock, then stops at unsupported_runtime (never not_reachable)', async () => {
+    const t = target(
+      { 'composer.lock': JSON.stringify({ packages: [{ name: 'Guzzlehttp/Guzzle', version: 'v7.4.1' }], 'packages-dev': [] }) },
+      [{ ecosystem: 'packagist', lockfilePath: 'composer.lock' }],
+    );
+    const exposure = assessExposure(advisory('Packagist', 'guzzlehttp/guzzle', '7.4.5'), t.manifest, t.targetRoot);
+    expect(exposure).toMatchObject({ affected: true, resolvedVersion: '7.4.1' });
+    expect(lockedPackagesOf(t.manifest, t.targetRoot)).toEqual([{ ecosystem: 'packagist', name: 'guzzlehttp/guzzle', version: '7.4.1' }]);
+    expect(await reachability(t.fixturesRoot, 'packagist', 'guzzlehttp/guzzle', '7.4.1')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
+    expect(INCIDENT_TRANSITIONS.triaging).toContain('unsupported_runtime');
+  });
+
+  it('Maven: gradle.lockfile and literal pom.xml versions match; fixed versions do not; reachability is unsupported', async () => {
+    const t = target(
+      {
+        'gradle.lockfile': 'com.fasterxml.jackson.core:jackson-databind:2.13.0=compileClasspath\nempty=\n',
+        'pom.xml': '<project><dependencies><dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId><version>${snake.version}</version></dependency></dependencies></project>',
+      },
+      [
+        { ecosystem: 'maven', lockfilePath: 'gradle.lockfile' },
+        { ecosystem: 'maven', lockfilePath: 'pom.xml' },
+      ],
+    );
+    expect(assessExposure(advisory('Maven', 'com.fasterxml.jackson.core:jackson-databind', '2.13.4'), t.manifest, t.targetRoot)).toMatchObject({
+      affected: true,
+      resolvedVersion: '2.13.0',
+      lockfilePath: 'gradle.lockfile',
+    });
+    expect(assessExposure(advisory('Maven', 'com.fasterxml.jackson.core:jackson-databind', '2.12.0'), t.manifest, t.targetRoot).affected).toBe(false);
+    // A property reference is never guessed into a version.
+    expect(assessExposure(advisory('Maven', 'org.yaml:snakeyaml', '2.0'), t.manifest, t.targetRoot).affected).toBe(false);
+    expect(await reachability(t.fixturesRoot, 'maven', 'com.fasterxml.jackson.core:jackson-databind', '2.13.0')).toMatchObject({
+      kind: 'terminal',
+      status: 'unsupported_runtime',
+    });
+  });
+
+  it('PyPI: poetry.lock and pinned requirements.txt match with PEP 503 names; unpinned lines ignored; PEP 440 extras fail closed', () => {
+    const t = target(
+      {
+        'poetry.lock': '[[package]]\nname = "PyYAML"\nversion = "5.3"\n\n[package.dependencies]\nfoo = "*"\n\n[[package]]\nname = "idna"\nversion = "3.7"\n',
+        'requirements.txt': '# pins\nRequests[socks]==2.19.1 ; python_version > "3"\nflask>=2.0\n-r other.txt\nDjango==4.2.0rc1\n',
+      },
+      [
+        { ecosystem: 'pypi', lockfilePath: 'poetry.lock' },
+        { ecosystem: 'pypi', lockfilePath: 'requirements.txt' },
+      ],
+    );
+    expect(assessExposure(advisory('PyPI', 'pyyaml', '5.4'), t.manifest, t.targetRoot)).toMatchObject({ affected: true, resolvedVersion: '5.3' });
+    expect(assessExposure(advisory('PyPI', 'requests', '2.20.0'), t.manifest, t.targetRoot)).toMatchObject({
+      affected: true,
+      resolvedVersion: '2.19.1',
+      lockfilePath: 'requirements.txt',
+    });
+    expect(assessExposure(advisory('PyPI', 'flask', '2.3.0'), t.manifest, t.targetRoot).affected).toBe(false);
+    expect(() => assessExposure(advisory('PyPI', 'django', '4.2.1'), t.manifest, t.targetRoot)).toThrow(/non-semver/);
+  });
+
+  it('npm is unchanged and a target with an unsupported runtime language stops at unsupported_runtime', async () => {
+    const t = target({ 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }) }, [
+      { ecosystem: 'npm', lockfilePath: 'package-lock.json' },
+    ]);
+    expect(assessExposure(advisory('npm', 'lodash', '4.17.12'), t.manifest, t.targetRoot)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
+    expect(() => assessExposure(advisory('PyPI', 'pyyaml', '5.4'), t.manifest, t.targetRoot)).toThrow(/declares no pypi lockfile/);
+    expect(await reachability(t.fixturesRoot, 'npm', 'lodash', '4.17.11', 'other')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
   });
 });

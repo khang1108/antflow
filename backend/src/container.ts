@@ -441,7 +441,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         resolveWorkerModel,
         costRecorder,
       }),
-      createReachabilityStep({ fixturesRoot }),
+      createReachabilityStep({ fixturesRoot, targets: securityTargetsRepo }),
       ...(options.sandbox
         ? [
             createExploitStep({
