@@ -2,10 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import mascotGlbUrl from '../../assets/dws-ant-3d/DWS_Ant_Tall_MultiJoint.glb?url';
 
 interface JointRig {
@@ -16,24 +12,25 @@ interface JointRig {
   curY: number;
 }
 
-interface GateNodeSpec {
-  color: number;
-  ringIndex: 0 | 1;
-  angle: number;
-  radius: number;
-  size: number;
-}
+function toBrushedMonochromeMaterial(material: THREE.Material) {
+  if (!(material instanceof THREE.MeshStandardMaterial)) {
+    return;
+  }
 
-// 7 Trust Gates (G1-G7) distributed across the 2 tilted holographic orbital rings
-const TRUST_GATE_NODES: readonly GateNodeSpec[] = [
-  { color: 0x22d3ee, ringIndex: 0, angle: 0.0, radius: 1.06, size: 0.042 },
-  { color: 0x34d399, ringIndex: 0, angle: (Math.PI * 2) / 4, radius: 1.06, size: 0.04 },
-  { color: 0xfb923c, ringIndex: 0, angle: Math.PI, radius: 1.06, size: 0.042 },
-  { color: 0xa78bfa, ringIndex: 0, angle: (Math.PI * 3) / 2, radius: 1.06, size: 0.04 },
-  { color: 0x22d3ee, ringIndex: 1, angle: 0.4, radius: 0.92, size: 0.038 },
-  { color: 0xec4899, ringIndex: 1, angle: 0.4 + (Math.PI * 2) / 3, radius: 0.92, size: 0.04 },
-  { color: 0x34d399, ringIndex: 1, angle: 0.4 + (Math.PI * 4) / 3, radius: 0.92, size: 0.038 },
-];
+  const hsl = { h: 0, s: 0, l: 0 };
+  material.color.getHSL(hsl);
+  const monochromeL = THREE.MathUtils.clamp(hsl.l * 0.92 + 0.08, 0.14, 0.72);
+  material.color.setHSL(0.62, 0.03, monochromeL);
+
+  if (material.emissiveIntensity > 0) {
+    material.emissive.setHex(0xd4d4d8);
+    material.emissiveIntensity = Math.min(material.emissiveIntensity, 0.22);
+  }
+
+  material.metalness = Math.max(material.metalness, 0.58);
+  material.roughness = THREE.MathUtils.clamp(material.roughness, 0.3, 0.58);
+  material.needsUpdate = true;
+}
 
 export function HologramAntMascot3D() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -51,8 +48,8 @@ export function HologramAntMascot3D() {
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-    camera.position.set(0, 0.34, 2.58);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+    camera.position.set(0, 0.34, 2.42);
 
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -64,7 +61,7 @@ export function HologramAntMascot3D() {
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 1.02;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -75,118 +72,27 @@ export function HologramAntMascot3D() {
     const envTexture = pmrem.fromScene(roomEnvironment, 0.04).texture;
     roomEnvironment.dispose();
     scene.environment = envTexture;
-    scene.environmentIntensity = 0.32;
+    scene.environmentIntensity = 0.42;
 
-    // Prismatic cyber lighting: soft white key + cyan/magenta rims + solar orange accent
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
-    keyLight.position.set(2.0, 3.2, 3.4);
+    // Clean monochrome studio lighting: neutral key + cool silver/zinc rims
+    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.55);
+    keyLight.position.set(2.4, 3.4, 3.6);
     scene.add(keyLight);
 
-    const cyanRim = new THREE.DirectionalLight(0x22d3ee, 2.2);
-    cyanRim.position.set(-3.2, 1.4, -2.1);
-    scene.add(cyanRim);
+    const silverRimLeft = new THREE.DirectionalLight(0xd4d4d8, 2.15);
+    silverRimLeft.position.set(-3.2, 1.6, -2.2);
+    scene.add(silverRimLeft);
 
-    const magentaRim = new THREE.DirectionalLight(0xec4899, 1.9);
-    magentaRim.position.set(3.2, 1.0, -2.4);
-    scene.add(magentaRim);
+    const zincRimRight = new THREE.DirectionalLight(0xa1a1aa, 1.45);
+    zincRimRight.position.set(3.0, 1.0, -2.5);
+    scene.add(zincRimRight);
 
-    const orangeAccent = new THREE.DirectionalLight(0xfb923c, 1.15);
-    orangeAccent.position.set(1.8, -1.2, 2.6);
-    scene.add(orangeAccent);
-
-    const renderTarget = new THREE.WebGLRenderTarget(width, height, {
-      type: THREE.HalfFloatType,
-      samples: 4,
-    });
-    const composer = new EffectComposer(renderer, renderTarget);
-    composer.setSize(width, height);
-
-    const renderPass = new RenderPass(scene, camera);
-    renderPass.clearColor = new THREE.Color(0x000000);
-    renderPass.clearAlpha = 0;
-    composer.addPass(renderPass);
-
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.65,
-      0.35,
-      0.78,
-    );
-    composer.addPass(bloomPass);
-
-    const outputPass = new OutputPass();
-    composer.addPass(outputPass);
+    const graphiteFill = new THREE.DirectionalLight(0x71717a, 0.65);
+    graphiteFill.position.set(0, -2.2, 2.4);
+    scene.add(graphiteFill);
 
     const pivot = new THREE.Group();
     scene.add(pivot);
-
-    // Holographic orbital shield (2 tilted rings + 7 Trust Gate G1-G7 nodes)
-    const orbitalRig = new THREE.Group();
-    orbitalRig.position.set(0, 0.34, 0);
-    scene.add(orbitalRig);
-
-    const ringPrimaryGroup = new THREE.Group();
-    ringPrimaryGroup.rotation.set(Math.PI * 0.37, 0.24, -0.22);
-    orbitalRig.add(ringPrimaryGroup);
-
-    const ringSecondaryGroup = new THREE.Group();
-    ringSecondaryGroup.rotation.set(-Math.PI * 0.33, -0.32, 0.28);
-    orbitalRig.add(ringSecondaryGroup);
-
-    const ringPrimaryGeo = new THREE.TorusGeometry(1.06, 0.0085, 16, 120);
-    const ringPrimaryMat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x22d3ee,
-      emissiveIntensity: 1.55,
-      roughness: 0.25,
-      metalness: 0.7,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const ringPrimaryMesh = new THREE.Mesh(ringPrimaryGeo, ringPrimaryMat);
-    ringPrimaryGroup.add(ringPrimaryMesh);
-
-    const ringSecondaryGeo = new THREE.TorusGeometry(0.92, 0.007, 16, 108);
-    const ringSecondaryMat = new THREE.MeshStandardMaterial({
-      color: 0xec4899,
-      emissive: 0xec4899,
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
-      metalness: 0.7,
-      transparent: true,
-      opacity: 0.75,
-    });
-    const ringSecondaryMesh = new THREE.Mesh(ringSecondaryGeo, ringSecondaryMat);
-    ringSecondaryGroup.add(ringSecondaryMesh);
-
-    const orbitalGeometries: THREE.BufferGeometry[] = [ringPrimaryGeo, ringSecondaryGeo];
-    const orbitalMaterials: THREE.Material[] = [ringPrimaryMat, ringSecondaryMat];
-    const gateMeshes: THREE.Mesh[] = [];
-
-    for (const spec of TRUST_GATE_NODES) {
-      const nodeGeo = new THREE.SphereGeometry(spec.size, 16, 16);
-      const nodeMat = new THREE.MeshStandardMaterial({
-        color: spec.color,
-        emissive: spec.color,
-        emissiveIntensity: 2.1,
-        roughness: 0.15,
-        metalness: 0.3,
-      });
-      const nodeMesh = new THREE.Mesh(nodeGeo, nodeMat);
-      nodeMesh.position.set(
-        Math.cos(spec.angle) * spec.radius,
-        Math.sin(spec.angle) * spec.radius,
-        0,
-      );
-      if (spec.ringIndex === 0) {
-        ringPrimaryGroup.add(nodeMesh);
-      } else {
-        ringSecondaryGroup.add(nodeMesh);
-      }
-      orbitalGeometries.push(nodeGeo);
-      orbitalMaterials.push(nodeMat);
-      gateMeshes.push(nodeMesh);
-    }
 
     let mixer: THREE.AnimationMixer | null = null;
     let loadedModel: THREE.Object3D | null = null;
@@ -211,7 +117,7 @@ export function HologramAntMascot3D() {
     timer.connect(document);
 
     const renderOnce = () => {
-      composer.render();
+      renderer.render(scene, camera);
     };
 
     const loader = new GLTFLoader();
@@ -221,6 +127,17 @@ export function HologramAntMascot3D() {
         if (disposed) return;
         const model = gltf.scene;
         loadedModel = model;
+
+        model.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const mat of mats) {
+              if (mat) {
+                toBrushedMonochromeMaterial(mat);
+              }
+            }
+          }
+        });
 
         model.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(model);
@@ -238,17 +155,15 @@ export function HologramAntMascot3D() {
           -center.z * scale,
         );
 
-        // Frame upper torso + head nicely with room for orbital Trust Gate rings
         const headNode = model.getObjectByName('BONE_Head');
-        const frameTarget = new THREE.Vector3(0, 0.32, 0);
+        const frameTarget = new THREE.Vector3(0, 0.3, 0);
         if (headNode) {
           model.updateMatrixWorld(true);
           headNode.getWorldPosition(frameTarget);
-          frameTarget.y -= 0.08;
+          frameTarget.y -= 0.1;
         }
-        camera.position.set(frameTarget.x, frameTarget.y + 0.05, 2.58);
+        camera.position.set(frameTarget.x, frameTarget.y + 0.04, 2.42);
         camera.lookAt(frameTarget);
-        orbitalRig.position.copy(frameTarget);
 
         pivot.add(model);
 
@@ -316,40 +231,28 @@ export function HologramAntMascot3D() {
         }
 
         const frameScale = Math.min(2, delta * 60);
-        const breatheX = Math.sin(elapsed * 1.6) * 0.014;
+        const breatheX = Math.sin(elapsed * 1.4) * 0.012;
         const yaw = THREE.MathUtils.clamp(targetPointer.x, -1, 1);
         const pitch = THREE.MathUtils.clamp(targetPointer.y, -1, 1);
 
         const hasRig = Boolean(joints.head || joints.neck || joints.spine02);
         if (hasRig) {
-          updateJoint(joints.head, yaw, pitch, 0.36, 0.2, 0.14 * frameScale, breatheX * 0.5);
-          updateJoint(joints.neck, yaw, pitch, 0.2, 0.11, 0.095 * frameScale);
-          updateJoint(joints.spine02, yaw, pitch, 0.16, 0.08, 0.055 * frameScale, breatheX);
-          updateJoint(joints.spine01, yaw, pitch, 0.09, 0.04, 0.032 * frameScale);
+          updateJoint(joints.head, yaw, pitch, 0.34, 0.18, 0.12 * frameScale, breatheX * 0.5);
+          updateJoint(joints.neck, yaw, pitch, 0.18, 0.1, 0.09 * frameScale);
+          updateJoint(joints.spine02, yaw, pitch, 0.14, 0.07, 0.05 * frameScale, breatheX);
+          updateJoint(joints.spine01, yaw, pitch, 0.08, 0.04, 0.03 * frameScale);
 
-          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, yaw * 0.08, 0.025 * frameScale);
-          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, pitch * 0.03, 0.025 * frameScale);
+          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, yaw * 0.07, 0.025 * frameScale);
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, pitch * 0.025, 0.025 * frameScale);
         } else {
-          const targetRotY = THREE.MathUtils.clamp(yaw * 0.5, -0.6, 0.6);
-          const targetRotX = THREE.MathUtils.clamp(pitch * 0.25, -0.3, 0.3);
-          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, targetRotY, 0.08 * frameScale);
-          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, targetRotX, 0.08 * frameScale);
-        }
-
-        // Gentle orbital rotation & pulse for Trust Gate nodes
-        ringPrimaryGroup.rotation.z = -0.22 + elapsed * 0.22;
-        ringSecondaryGroup.rotation.z = 0.28 - elapsed * 0.18;
-        orbitalRig.rotation.y = Math.sin(elapsed * 0.35) * 0.12;
-
-        for (let i = 0; i < gateMeshes.length; i++) {
-          const mesh = gateMeshes[i];
-          if (!mesh) continue;
-          const pulse = 1 + Math.sin(elapsed * 2.4 + i * 0.9) * 0.14;
-          mesh.scale.setScalar(pulse);
+          const targetRotY = THREE.MathUtils.clamp(yaw * 0.45, -0.55, 0.55);
+          const targetRotX = THREE.MathUtils.clamp(pitch * 0.22, -0.28, 0.28);
+          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, targetRotY, 0.07 * frameScale);
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, targetRotX, 0.07 * frameScale);
         }
       }
 
-      composer.render(delta);
+      renderer.render(scene, camera);
     };
 
     const syncLoopState = () => {
@@ -372,7 +275,6 @@ export function HologramAntMascot3D() {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
-      composer.setSize(width, height);
       if (reducedMotion || document.hidden || !isIntersecting) {
         renderOnce();
       }
@@ -437,15 +339,6 @@ export function HologramAntMascot3D() {
         });
       }
 
-      for (const geo of orbitalGeometries) {
-        geo.dispose();
-      }
-      for (const mat of orbitalMaterials) {
-        mat.dispose();
-      }
-
-      renderTarget.dispose();
-      composer.dispose();
       envTexture.dispose();
       pmrem.dispose();
       renderer.dispose();
@@ -456,26 +349,15 @@ export function HologramAntMascot3D() {
   }, []);
 
   return (
-    <div ref={containerRef} className="relative h-full w-full">
-      {/* Crisp HUD corner badges */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-black/60 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-cyan-200 backdrop-blur-md"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-[#22d3ee] shadow-[0_0_8px_#22d3ee]" />
-        G1–G7 ORBITAL SHIELD
-      </div>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-pink-400/25 bg-black/60 px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-pink-200 backdrop-blur-md"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-[#34d399] motion-safe:animate-pulse" />
-        3D NEURAL RIG · LIVE
-      </div>
-
+    <div
+      ref={containerRef}
+      role="img"
+      aria-label="Monochrome brushed zinc and matte silver 3D AntFlow security automaton"
+      className="relative h-full w-full"
+    >
       {!loaded && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center font-mono text-xs uppercase tracking-widest text-white/45">
-          Initializing Neural Rig…
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-zinc-400">
+          Loading automaton…
         </div>
       )}
     </div>

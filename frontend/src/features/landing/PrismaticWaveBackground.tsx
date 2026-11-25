@@ -10,84 +10,73 @@ const VERTEX_SHADER = /* glsl */ `
   attribute float aSeed;
   varying float vAlpha;
   varying float vElevation;
-  varying float vPointerGlow;
-  varying vec2 vWorldPos;
+  varying float vPointerProximity;
 
   void main() {
     vec3 pos = position;
 
-    // Multi-layered prismatic wave flow
-    float t = uTime * 0.24;
-    float w1 = sin(pos.x * 0.44 + t + aSeed * 0.35) * cos(pos.y * 0.36 - t * 0.85);
-    float w2 = sin(pos.y * 0.58 - t * 1.05 + pos.x * 0.24) * 0.65;
-    float w3 = cos(pos.x * 0.85 - pos.y * 0.68 + t * 0.62) * 0.35;
+    // Slow kinetic silver-zinc undulation
+    float t = uTime * 0.18;
+    float w1 = sin(pos.x * 0.34 + t + aSeed * 0.3) * cos(pos.y * 0.32 - t * 0.75);
+    float w2 = sin(pos.y * 0.46 - t * 0.8 + pos.x * 0.2) * 0.45;
+    float wave = w1 + w2;
 
-    float wave = w1 + w2 + w3;
-    pos.z += wave * 1.3;
-    pos.x += sin(pos.y * 0.38 + t * 0.65) * 0.32;
-    pos.y += cos(pos.x * 0.32 - t * 0.55) * 0.26;
+    pos.z += wave * 0.85;
+    pos.x += sin(pos.y * 0.3 + t * 0.5) * 0.16;
+    pos.y += cos(pos.x * 0.28 - t * 0.45) * 0.14;
 
-    // Pointer ripple crest & gentle radial repulsion in world XY
-    vec2 pointerWorld = vec2(uPointer.x * 11.2, uPointer.y * 7.2);
+    // Gentle mouse-responsive wave crest
+    vec2 pointerWorld = vec2(uPointer.x * 9.5, uPointer.y * 6.0);
     vec2 toPoint = pos.xy - pointerWorld;
     float pointerDist = length(toPoint);
-    float pointerInfluence = exp(-pointerDist * pointerDist * 0.22) * uPointerStrength;
-    float rippleWave = sin(pointerDist * 2.7 - uTime * 4.2) * pointerInfluence;
+    float pointerInfluence = exp(-pointerDist * pointerDist * 0.14) * uPointerStrength;
+    float ripple = sin(pointerDist * 1.9 - uTime * 2.4) * pointerInfluence;
 
-    vec2 repulseDir = pointerDist > 0.0001 ? toPoint / pointerDist : vec2(0.0);
-    pos.xy += repulseDir * (pointerInfluence * 0.58);
-    pos.z += pointerInfluence * 0.95 + rippleWave * 0.55;
+    vec2 pushDir = pointerDist > 0.0001 ? toPoint / pointerDist : vec2(0.0);
+    pos.xy += pushDir * (pointerInfluence * 0.28);
+    pos.z += pointerInfluence * 0.65 + ripple * 0.3;
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
     float dist = max(1.0, -mvPosition.z);
-    float sizeBoost = 1.0 + pointerInfluence * 0.85;
-    gl_PointSize = clamp((aScale * sizeBoost * uPixelRatio * 18.5) / dist, 1.0, 5.5);
+    float sizeBoost = 1.0 + pointerInfluence * 0.45;
+    gl_PointSize = clamp((aScale * sizeBoost * uPixelRatio * 26.0) / dist, 1.8, 5.2);
 
-    float ridge = smoothstep(-1.25, 1.65, wave + pointerInfluence * 0.8);
-    vAlpha = mix(0.11, 0.78, ridge) * smoothstep(23.0, 5.5, dist);
-    vAlpha = clamp(vAlpha + pointerInfluence * 0.28, 0.0, 0.95);
-    vElevation = clamp((wave + 1.8) / 3.6, 0.0, 1.0);
-    vPointerGlow = pointerInfluence;
-    vWorldPos = pos.xy;
+    float ridge = smoothstep(-1.1, 1.35, wave + pointerInfluence * 0.7);
+    vAlpha = mix(0.18, 0.52, ridge) * smoothstep(24.0, 6.0, dist);
+    vAlpha = clamp(vAlpha + pointerInfluence * 0.22, 0.12, 0.72);
+    vElevation = clamp((wave + 1.45) / 2.9, 0.0, 1.0);
+    vPointerProximity = pointerInfluence;
   }
 `;
 
 const FRAGMENT_SHADER = /* glsl */ `
   varying float vAlpha;
   varying float vElevation;
-  varying float vPointerGlow;
-  varying vec2 vWorldPos;
+  varying float vPointerProximity;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // AntFlow prismatic palette: Solar Orange, MoMo Magenta, Cyber Cyan, Emerald
-    vec3 orange = vec3(0.984, 0.573, 0.235);
-    vec3 magenta = vec3(0.925, 0.282, 0.600);
-    vec3 cyan = vec3(0.133, 0.827, 0.933);
-    vec3 emerald = vec3(0.204, 0.827, 0.600);
+    // Monochrome zinc-700 (#71717a) to cool silver zinc-300 (#d4d4d8)
+    vec3 zincMuted = vec3(0.443, 0.443, 0.478);
+    vec3 silverCool = vec3(0.831, 0.831, 0.847);
 
-    float band = fract(vWorldPos.x * 0.045 + vWorldPos.y * 0.035 + vElevation * 0.65);
-    vec3 color = mix(orange, magenta, smoothstep(0.0, 0.33, band));
-    color = mix(color, cyan, smoothstep(0.33, 0.66, band));
-    color = mix(color, emerald, smoothstep(0.66, 1.0, band));
+    float toneMix = clamp(vElevation * 0.72 + vPointerProximity * 0.45, 0.0, 1.0);
+    vec3 color = mix(zincMuted, silverCool, toneMix);
 
-    // Brighten crests and pointer ripple with crisp white-cyan highlight
-    color = mix(color, vec3(0.96, 0.99, 1.0), vElevation * 0.28 + vPointerGlow * 0.45);
-
-    float core = smoothstep(0.5, 0.07, d);
-    gl_FragColor = vec4(color, core * vAlpha);
+    float disc = smoothstep(0.5, 0.16, d);
+    gl_FragColor = vec4(color, disc * vAlpha);
   }
 `;
 
-const GRID_COLS = 140;
-const GRID_ROWS = 95;
-const SPAN_X = 22;
-const SPAN_Y = 14;
+const GRID_COLS = 22;
+const GRID_ROWS = 16;
+const SPAN_X = 19;
+const SPAN_Y = 12;
 
 export function PrismaticWaveBackground() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -103,17 +92,17 @@ export function PrismaticWaveBackground() {
     let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 50);
-    camera.position.set(0, 0, 10.5);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 50);
+    camera.position.set(0, 0, 11.5);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: false,
+      antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
-    renderer.setClearColor(0x000000, 0);
+    renderer.setClearColor(0x09090b, 1);
     renderer.domElement.style.position = 'relative';
     renderer.domElement.style.zIndex = '1';
     renderer.domElement.style.width = '100%';
@@ -132,15 +121,12 @@ export function PrismaticWaveBackground() {
         const u = c / (GRID_COLS - 1) - 0.5;
         const v = r / (GRID_ROWS - 1) - 0.5;
 
-        const jx = (Math.random() - 0.5) * (SPAN_X / GRID_COLS) * 1.35;
-        const jy = (Math.random() - 0.5) * (SPAN_Y / GRID_ROWS) * 1.35;
+        positions[idx * 3] = u * SPAN_X;
+        positions[idx * 3 + 1] = v * SPAN_Y;
+        positions[idx * 3 + 2] = 0;
 
-        positions[idx * 3] = u * SPAN_X + jx;
-        positions[idx * 3 + 1] = v * SPAN_Y + jy;
-        positions[idx * 3 + 2] = (Math.random() - 0.5) * 1.5;
-
-        scales[idx] = 0.55 + Math.random() * 0.95;
-        seeds[idx] = Math.random() * Math.PI * 2;
+        scales[idx] = 0.85 + ((r + c) % 3) * 0.12;
+        seeds[idx] = ((r * GRID_COLS + c) * 0.37) % (Math.PI * 2);
         idx++;
       }
     }
@@ -171,11 +157,11 @@ export function PrismaticWaveBackground() {
       },
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
 
     const points = new THREE.Points(geometry, material);
-    points.rotation.x = -0.18;
+    points.rotation.x = -0.14;
     scene.add(points);
 
     const timer = new THREE.Timer();
@@ -212,7 +198,7 @@ export function PrismaticWaveBackground() {
     const renderFrame = (timestamp?: number) => {
       timer.update(timestamp);
       const delta = Math.min(timer.getDelta(), 0.05);
-      const lerpAlpha = 1 - Math.exp(-delta * 8);
+      const lerpAlpha = 1 - Math.exp(-delta * 6);
 
       if (!reducedMotion) {
         uTime.value = timer.getElapsed();
@@ -231,6 +217,8 @@ export function PrismaticWaveBackground() {
     const syncLoopState = () => {
       if (reducedMotion) {
         renderer.setAnimationLoop(null);
+        uTime.value = 0;
+        uPointerStrength.value = 0;
         renderer.render(scene, camera);
         return;
       }
@@ -281,30 +269,7 @@ export function PrismaticWaveBackground() {
     <div
       ref={containerRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-    >
-      {/* Layered CSS aurora radial gradients behind the 3D shader wave */}
-      <div
-        className="absolute -left-[12%] -top-[10%] h-[540px] w-[540px] rounded-full opacity-55 blur-[130px]"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(249,115,22,0.22) 0%, rgba(236,72,153,0.12) 45%, transparent 74%)',
-        }}
-      />
-      <div
-        className="absolute right-[-10%] top-[8%] h-[520px] w-[520px] rounded-full opacity-55 blur-[135px]"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(34,211,238,0.20) 0%, rgba(52,211,153,0.10) 48%, transparent 74%)',
-        }}
-      />
-      <div
-        className="absolute bottom-[-18%] left-[24%] h-[560px] w-[620px] rounded-full opacity-45 blur-[145px]"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(236,72,153,0.16) 0%, rgba(249,115,22,0.10) 42%, rgba(34,211,238,0.08) 64%, transparent 76%)',
-        }}
-      />
-    </div>
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#09090b]"
+    />
   );
 }
