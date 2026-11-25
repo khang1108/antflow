@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { TypingText, type TypingSegment } from '../auth/TypingText';
 import { HologramAntMascot3D } from './HologramAntMascot3D';
 
 interface HeroSectionProps {
@@ -6,67 +6,86 @@ interface HeroSectionProps {
   onPrimaryCta: () => void;
 }
 
+const KINETIC_SEGMENTS: TypingSegment[] = [
+  { text: 'Imagine The ' },
+  { text: 'Future', className: 'text-[#fb923c]' },
+  { text: ' Workforce · Live in 3D.' },
+];
+
 export function HeroSection({
   isAuthenticated = false,
   onPrimaryCta,
 }: HeroSectionProps) {
   return (
-    <section className="mx-auto flex min-h-[84svh] max-w-6xl items-center px-6 py-16 sm:py-20">
-      <div className="grid w-full items-center gap-12 lg:grid-cols-12 lg:gap-10">
-        <div className="lg:col-span-7">
-          <h1 className="text-[clamp(2.5rem,5.2vw,4.5rem)] font-semibold leading-[1.04] tracking-[-0.03em] text-[#f4f4f5] [text-wrap:balance]">
+    <section className="mx-auto flex min-h-[88svh] max-w-7xl items-center px-5 py-12 sm:px-8 sm:py-16">
+      <div className="grid w-full items-center gap-10 lg:grid-cols-12 lg:gap-8">
+        <div className="lg:col-span-6">
+          <h1 className="text-[clamp(2.9rem,5.8vw,5.2rem)] font-bold leading-[1.02] tracking-[-0.04em] text-[#f4f4f5] [text-wrap:balance]">
             <span className="landing-line-mask block">
               <span data-load="" className="block" style={{ transitionDelay: '60ms' }}>
-                Prove exploits,
+                Future Security
               </span>
             </span>
             <span className="landing-line-mask block">
               <span data-load="" className="block" style={{ transitionDelay: '150ms' }}>
-                verify every fix
+                <span className="text-[#fb923c]">Workforce.</span>
               </span>
             </span>
           </h1>
 
           <p
             data-load=""
-            className="mt-6 max-w-xl text-[17px] leading-[1.6] text-[#d4d4d8] sm:text-lg [text-wrap:pretty]"
+            className="mt-5 text-lg font-medium text-[#e4e4e7] sm:text-xl"
             style={{ transitionDelay: '220ms' }}
           >
-            Eight digital security workers isolate exploits inside offline Docker
-            sandboxes, contain live traffic on Shield Gateway 4330, and gate every
-            patch behind seven checks before opening one draft pull request per finding.
+            <span className="sr-only">Imagine The Future Workforce · Live in 3D.</span>
+            <TypingText segments={KINETIC_SEGMENTS} />
           </p>
 
           <div
             data-load=""
-            className="mt-9 flex flex-wrap items-center gap-3.5"
+            className="mt-8 flex flex-wrap items-center gap-3.5"
             style={{ transitionDelay: '290ms' }}
           >
             <button
               type="button"
               onClick={onPrimaryCta}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#f4f4f5] px-6 py-3 text-[15px] font-medium text-[#09090b] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white"
+              className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-7 py-3.5 text-[15px] font-semibold text-[#0a1020] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
             >
-              {isAuthenticated ? 'Open console' : 'Launch console'}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              {isAuthenticated ? 'Open Studio' : 'Enter Studio'} →
             </button>
 
             <a
               href="#office-stage"
-              className="inline-flex items-center rounded-full bg-zinc-800/90 px-5 py-3 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-zinc-700"
+              className="inline-flex items-center rounded-full bg-[#17171b] px-6 py-3.5 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#27272a]"
             >
-              Explore 3D office
+              Explore 3D Floor
             </a>
           </div>
         </div>
 
         <div
           data-load=""
-          className="relative flex items-center justify-center lg:col-span-5 lg:justify-end"
+          className="relative h-[380px] w-full sm:h-[460px] lg:col-span-6 lg:h-[560px]"
           style={{ transitionDelay: '180ms' }}
         >
-          <div className="landing-glass relative h-[340px] w-full max-w-[440px] overflow-hidden rounded-2xl sm:h-[400px] lg:h-[480px]">
-            <HologramAntMascot3D />
+          <HologramAntMascot3D />
+
+          <div
+            data-ui=""
+            className="landing-glass landing-float-slow pointer-events-none absolute left-2 top-8 flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-medium text-[#f4f4f5] sm:left-4 sm:top-12"
+          >
+            <span className="h-2 w-2 rounded-full bg-[#34d399]" aria-hidden="true" />
+            <span>8 Live Agents</span>
+          </div>
+
+          <div
+            data-ui=""
+            className="landing-glass landing-float-slow pointer-events-none absolute bottom-8 right-2 flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-medium text-[#f4f4f5] sm:bottom-12 sm:right-4"
+            style={{ animationDelay: '1.6s' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#fb923c]" aria-hidden="true" />
+            <span>Click Ant to Interact</span>
           </div>
         </div>
       </div>

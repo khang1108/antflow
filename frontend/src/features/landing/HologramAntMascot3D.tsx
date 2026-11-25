@@ -12,25 +12,34 @@ interface JointRig {
   curY: number;
 }
 
-function toBrushedMonochromeMaterial(material: THREE.Material) {
-  if (!(material instanceof THREE.MeshStandardMaterial)) {
-    return;
+const STAR_VERTEX_SHADER = /* glsl */ `
+  uniform float uPixelRatio;
+  attribute float aSize;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+
+  void main() {
+    vColor = aColor;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    float dist = max(0.8, -mvPosition.z);
+    gl_PointSize = clamp((aSize * uPixelRatio * 14.0) / dist, 1.5, 5.5);
   }
+`;
 
-  const hsl = { h: 0, s: 0, l: 0 };
-  material.color.getHSL(hsl);
-  const monochromeL = THREE.MathUtils.clamp(hsl.l * 0.92 + 0.08, 0.14, 0.72);
-  material.color.setHSL(0.62, 0.03, monochromeL);
+const STAR_FRAGMENT_SHADER = /* glsl */ `
+  varying vec3 vColor;
 
-  if (material.emissiveIntensity > 0) {
-    material.emissive.setHex(0xd4d4d8);
-    material.emissiveIntensity = Math.min(material.emissiveIntensity, 0.22);
+  void main() {
+    vec2 uv = gl_PointCoord - vec2(0.5);
+    float d = length(uv);
+    if (d > 0.5) discard;
+    float alpha = smoothstep(0.5, 0.08, d) * 0.82;
+    gl_FragColor = vec4(vColor, alpha);
   }
+`;
 
-  material.metalness = Math.max(material.metalness, 0.58);
-  material.roughness = THREE.MathUtils.clamp(material.roughness, 0.3, 0.58);
-  material.needsUpdate = true;
-}
+const STARLIGHT_COUNT = 42;
 
 export function HologramAntMascot3D() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,11 +54,11 @@ export function HologramAntMascot3D() {
     let isIntersecting = true;
     let width = Math.max(1, container.clientWidth);
     let height = Math.max(1, container.clientHeight);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
-    camera.position.set(0, 0.34, 2.42);
+    camera.position.set(0, 0.36, 2.38);
 
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -61,7 +70,7 @@ export function HologramAntMascot3D() {
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 0.95;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -72,27 +81,94 @@ export function HologramAntMascot3D() {
     const envTexture = pmrem.fromScene(roomEnvironment, 0.04).texture;
     roomEnvironment.dispose();
     scene.environment = envTexture;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.30;
 
-    // Clean monochrome studio lighting: neutral key + cool silver/zinc rims
-    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.55);
-    keyLight.position.set(2.4, 3.4, 3.6);
+    // Match LoginPage AntMascot3D studio lighting with subtle warm accent
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    keyLight.position.set(2.2, 3.0, 3.5);
     scene.add(keyLight);
 
-    const silverRimLeft = new THREE.DirectionalLight(0xd4d4d8, 2.15);
-    silverRimLeft.position.set(-3.2, 1.6, -2.2);
-    scene.add(silverRimLeft);
+    const whiteRim = new THREE.DirectionalLight(0xffffff, 2.0);
+    whiteRim.position.set(3.0, 1.2, -2.5);
+    scene.add(whiteRim);
 
-    const zincRimRight = new THREE.DirectionalLight(0xa1a1aa, 1.45);
-    zincRimRight.position.set(3.0, 1.0, -2.5);
-    scene.add(zincRimRight);
+    const slateFill = new THREE.DirectionalLight(0x94a3b8, 0.55);
+    slateFill.position.set(-3.0, -1.0, 2.0);
+    scene.add(slateFill);
 
-    const graphiteFill = new THREE.DirectionalLight(0x71717a, 0.65);
-    graphiteFill.position.set(0, -2.2, 2.4);
-    scene.add(graphiteFill);
+    const warmAccent = new THREE.DirectionalLight(0xfb923c, 0.45);
+    warmAccent.position.set(-2.2, 1.8, 2.4);
+    scene.add(warmAccent);
 
     const pivot = new THREE.Group();
     scene.add(pivot);
+
+    // Orbital architectural rings & 42 floating 3D starlight particles
+    const orbitalGroup = new THREE.Group();
+    orbitalGroup.position.set(0, 0.24, 0);
+    scene.add(orbitalGroup);
+
+    const ringPrimaryGeometry = new THREE.TorusGeometry(0.86, 0.0045, 16, 128);
+    const ringPrimaryMaterial = new THREE.MeshBasicMaterial({
+      color: 0x52525b,
+      transparent: true,
+      opacity: 0.42,
+    });
+    const ringPrimary = new THREE.Mesh(ringPrimaryGeometry, ringPrimaryMaterial);
+    ringPrimary.rotation.set(Math.PI * 0.38, Math.PI * 0.14, 0);
+    orbitalGroup.add(ringPrimary);
+
+    const ringAccentGeometry = new THREE.TorusGeometry(1.02, 0.0038, 16, 128);
+    const ringAccentMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfb923c,
+      transparent: true,
+      opacity: 0.42,
+    });
+    const ringAccent = new THREE.Mesh(ringAccentGeometry, ringAccentMaterial);
+    ringAccent.rotation.set(-Math.PI * 0.31, -Math.PI * 0.22, Math.PI * 0.08);
+    orbitalGroup.add(ringAccent);
+
+    const starPositions = new Float32Array(STARLIGHT_COUNT * 3);
+    const starSizes = new Float32Array(STARLIGHT_COUNT);
+    const starColors = new Float32Array(STARLIGHT_COUNT * 3);
+    const warmColor = new THREE.Color(0xfb923c);
+    const coolColor = new THREE.Color(0xf4f4f5);
+
+    for (let i = 0; i < STARLIGHT_COUNT; i++) {
+      const theta = (i / STARLIGHT_COUNT) * Math.PI * 2 + (i % 5) * 0.23;
+      const radius = 0.72 + ((i * 37) % 100) / 145;
+      const heightOffset = (((i * 53) % 100) / 100 - 0.5) * 1.15;
+
+      starPositions[i * 3] = Math.cos(theta) * radius;
+      starPositions[i * 3 + 1] = heightOffset;
+      starPositions[i * 3 + 2] = Math.sin(theta) * radius;
+
+      starSizes[i] = 0.75 + ((i * 19) % 10) * 0.09;
+      const c = i % 3 === 0 ? warmColor : coolColor;
+      starColors[i * 3] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+    }
+
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+    starGeometry.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
+
+    const starPixelRatioUniform = { value: pixelRatio };
+    const starMaterial = new THREE.ShaderMaterial({
+      vertexShader: STAR_VERTEX_SHADER,
+      fragmentShader: STAR_FRAGMENT_SHADER,
+      uniforms: {
+        uPixelRatio: starPixelRatioUniform,
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+    });
+
+    const starPoints = new THREE.Points(starGeometry, starMaterial);
+    orbitalGroup.add(starPoints);
 
     let mixer: THREE.AnimationMixer | null = null;
     let loadedModel: THREE.Object3D | null = null;
@@ -104,6 +180,17 @@ export function HologramAntMascot3D() {
       spine01?: JointRig;
     } = {};
 
+    // Spring impulse state for click/pointerdown interaction
+    let nodPos = 0;
+    let nodVel = 0;
+    let spinBoost = 0;
+
+    const triggerImpulse = () => {
+      if (reducedMotion) return;
+      nodVel += 2.2;
+      spinBoost = Math.min(spinBoost + 2.8, 5.2);
+    };
+
     const handlePointerMove = (event: PointerEvent) => {
       const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
@@ -111,6 +198,7 @@ export function HologramAntMascot3D() {
       targetPointer.y = ny;
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    renderer.domElement.addEventListener('pointerdown', triggerImpulse, { passive: true });
 
     let disposed = false;
     const timer = new THREE.Timer();
@@ -127,17 +215,6 @@ export function HologramAntMascot3D() {
         if (disposed) return;
         const model = gltf.scene;
         loadedModel = model;
-
-        model.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            const mats = Array.isArray(child.material) ? child.material : [child.material];
-            for (const mat of mats) {
-              if (mat) {
-                toBrushedMonochromeMaterial(mat);
-              }
-            }
-          }
-        });
 
         model.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(model);
@@ -156,14 +233,14 @@ export function HologramAntMascot3D() {
         );
 
         const headNode = model.getObjectByName('BONE_Head');
-        const frameTarget = new THREE.Vector3(0, 0.3, 0);
+        const headTarget = new THREE.Vector3(0, 0.36, 0);
         if (headNode) {
           model.updateMatrixWorld(true);
-          headNode.getWorldPosition(frameTarget);
-          frameTarget.y -= 0.1;
+          headNode.getWorldPosition(headTarget);
         }
-        camera.position.set(frameTarget.x, frameTarget.y + 0.04, 2.42);
-        camera.lookAt(frameTarget);
+        camera.position.set(headTarget.x, headTarget.y - 0.06, 2.38);
+        camera.lookAt(headTarget);
+        orbitalGroup.position.set(headTarget.x, headTarget.y - 0.14, headTarget.z);
 
         pivot.add(model);
 
@@ -230,26 +307,59 @@ export function HologramAntMascot3D() {
           mixer.update(delta);
         }
 
+        // Damped spring nod physics on click
+        const springForce = -52 * nodPos - 7.5 * nodVel;
+        nodVel += springForce * delta;
+        nodPos += nodVel * delta;
+        spinBoost *= Math.exp(-delta * 2.2);
+
         const frameScale = Math.min(2, delta * 60);
-        const breatheX = Math.sin(elapsed * 1.4) * 0.012;
+        const breatheX = Math.sin(elapsed * 1.5) * 0.014;
         const yaw = THREE.MathUtils.clamp(targetPointer.x, -1, 1);
         const pitch = THREE.MathUtils.clamp(targetPointer.y, -1, 1);
 
         const hasRig = Boolean(joints.head || joints.neck || joints.spine02);
         if (hasRig) {
-          updateJoint(joints.head, yaw, pitch, 0.34, 0.18, 0.12 * frameScale, breatheX * 0.5);
-          updateJoint(joints.neck, yaw, pitch, 0.18, 0.1, 0.09 * frameScale);
-          updateJoint(joints.spine02, yaw, pitch, 0.14, 0.07, 0.05 * frameScale, breatheX);
-          updateJoint(joints.spine01, yaw, pitch, 0.08, 0.04, 0.03 * frameScale);
+          updateJoint(
+            joints.head,
+            yaw,
+            pitch,
+            0.38,
+            0.22,
+            0.13 * frameScale,
+            breatheX * 0.5 + nodPos * 0.42,
+          );
+          updateJoint(
+            joints.neck,
+            yaw,
+            pitch,
+            0.22,
+            0.12,
+            0.095 * frameScale,
+            nodPos * 0.22,
+          );
+          updateJoint(joints.spine02, yaw, pitch, 0.16, 0.08, 0.055 * frameScale, breatheX);
+          updateJoint(joints.spine01, yaw, pitch, 0.09, 0.04, 0.032 * frameScale);
 
-          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, yaw * 0.07, 0.025 * frameScale);
-          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, pitch * 0.025, 0.025 * frameScale);
+          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, yaw * 0.08, 0.025 * frameScale);
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, pitch * 0.03, 0.025 * frameScale);
         } else {
-          const targetRotY = THREE.MathUtils.clamp(yaw * 0.45, -0.55, 0.55);
-          const targetRotX = THREE.MathUtils.clamp(pitch * 0.22, -0.28, 0.28);
-          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, targetRotY, 0.07 * frameScale);
-          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, targetRotX, 0.07 * frameScale);
+          const targetRotY = THREE.MathUtils.clamp(yaw * 0.5, -0.6, 0.6);
+          const targetRotX = THREE.MathUtils.clamp(pitch * 0.25, -0.32, 0.32);
+          pivot.rotation.y = THREE.MathUtils.lerp(pivot.rotation.y, targetRotY, 0.08 * frameScale);
+          pivot.rotation.x = THREE.MathUtils.lerp(
+            pivot.rotation.x,
+            targetRotX + nodPos * 0.25,
+            0.08 * frameScale,
+          );
         }
+
+        // Orbital rings & starlight rotation with click spin boost
+        const ringSpinDelta = delta * (0.35 + spinBoost * 1.45);
+        ringPrimary.rotation.z += ringSpinDelta;
+        ringAccent.rotation.z -= ringSpinDelta * 0.78;
+        starPoints.rotation.y += delta * (0.18 + spinBoost * 0.9);
+        starPoints.position.y = Math.sin(elapsed * 0.9) * 0.03;
       }
 
       renderer.render(scene, camera);
@@ -272,9 +382,12 @@ export function HologramAntMascot3D() {
     const resizeObserver = new ResizeObserver(() => {
       width = Math.max(1, container.clientWidth);
       height = Math.max(1, container.clientHeight);
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height);
+      starPixelRatioUniform.value = pixelRatio;
       if (reducedMotion || document.hidden || !isIntersecting) {
         renderOnce();
       }
@@ -312,6 +425,7 @@ export function HologramAntMascot3D() {
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerdown', triggerImpulse);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
       timer.disconnect();
@@ -339,6 +453,12 @@ export function HologramAntMascot3D() {
         });
       }
 
+      ringPrimaryGeometry.dispose();
+      ringPrimaryMaterial.dispose();
+      ringAccentGeometry.dispose();
+      ringAccentMaterial.dispose();
+      starGeometry.dispose();
+      starMaterial.dispose();
       envTexture.dispose();
       pmrem.dispose();
       renderer.dispose();
@@ -352,12 +472,12 @@ export function HologramAntMascot3D() {
     <div
       ref={containerRef}
       role="img"
-      aria-label="Monochrome brushed zinc and matte silver 3D AntFlow security automaton"
-      className="relative h-full w-full"
+      aria-label="Interactive 3D AntFlow security mascot"
+      className="relative h-full w-full cursor-grab active:cursor-grabbing"
     >
       {!loaded && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-zinc-400">
-          Loading automaton…
+          Loading 3D Mascot…
         </div>
       )}
     </div>
