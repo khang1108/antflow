@@ -146,6 +146,8 @@ import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-r
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
 import { createAnomalyJob } from './monitoring/anomaly.job';
+import { createAuditService, type AuditService } from './audits/audits.service';
+import { createAuditRunsRepository } from './audits/audits.repository';
 import { createAnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
 
@@ -180,6 +182,7 @@ export interface AppContainer {
     llmProvider: LlmProviderService;
     incidents: IncidentService;
     intel: IntelService;
+    auditRuns: AuditService;
     notifications: NotificationOutbox;
     policies: PoliciesService;
     githubPublisher: GitHubPublisher;
@@ -474,6 +477,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       })
     : null;
   anomalyJob?.start();
+  const auditRunsService = createAuditService({
+    repo: createAuditRunsRepository(dbClient), targets: securityTargetsRepo, incidents: incidentService,
+    pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
+    clock, resolveWorkerModel, collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+    fixturesRoot, worktreesRoot, costRecorder,
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -522,6 +532,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       llmProvider: llmProviderService,
       incidents: incidentService,
       intel: intelService,
+      auditRuns: auditRunsService,
       notifications,
       policies,
       githubPublisher,

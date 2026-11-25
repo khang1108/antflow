@@ -11,7 +11,7 @@ import type { CapabilityGrantRepository } from '../../workers/capabilityGrant.re
 import { buildSecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
 import type { SecretRedactor } from '../guardrails/secretRedactor';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
-import type { ModelRegistry } from '../../integrations/llm/modelRegistry';
+import type { ModelCallSettings, ModelRegistry } from '../../integrations/llm/modelRegistry';
 import type { SandboxExecutor } from '../runtime/dockerSandbox';
 import { createFindingWorktree, GIT_SAFE_ARGS, type FindingWorktree } from '../../targets/targetRegistry';
 import { createSecurityTools, isTestFilePath, type SecurityToolsContext } from '../runtime/tools';
@@ -292,6 +292,8 @@ async function runReconNode(options: {
   maxSteps: number;
   timeoutMs: number;
   onUsage?: DagExecutorOptions['onUsage'];
+  callSettings?: ModelCallSettings;
+  systemPrompt?: string;
 }): Promise<ThreatModelArtifact | null> {
   const emitThreatModel = tool({
     description: 'Submit the final ThreatModelArtifact once recon is complete. Call exactly once.',
@@ -300,8 +302,9 @@ async function runReconNode(options: {
   });
 
   const result = await generateText({
+    ...options.callSettings,
     model: options.model,
-    instructions: systemPromptFor(options.profile),
+    instructions: options.systemPrompt ?? systemPromptFor(options.profile),
     prompt:
       `Begin reconnaissance for target "${options.targetId}". Use query_code_graph and read_file_slice to ` +
       `build up to 8 attack-path hypotheses, then call emit_threat_model exactly once with your final ` +
@@ -317,6 +320,49 @@ async function runReconNode(options: {
   }));
 
   return extractToolOutput(result.toolResults, 'emit_threat_model', threatModelArtifactSchema);
+}
+
+export interface ReconPhaseOptions {
+  model: LanguageModelV3;
+  callSettings?: ModelCallSettings;
+  /** The Recon worker's compiled prompt; defaults to the built-in profile's. */
+  systemPrompt?: string;
+  /** Tools context without the code graph; the graph is built here from `workspaceRoot`. */
+  toolsContext: Omit<SecurityToolsContext, 'codeGraph'>;
+  targetId: string;
+  auditScope: AuditScope;
+  baseRef?: string;
+  maxSteps?: number;
+  timeoutMs?: number;
+  onUsage?: DagExecutorOptions['onUsage'];
+}
+
+/**
+ * Recon & Threat Modeler on its own (Flow B): builds the code graph for `toolsContext.workspaceRoot`
+ * and asks Recon for a ThreatModelArtifact. Every tool call goes through the worker's IAM gate.
+ * `threatModel` is null when the model never emitted a valid artifact.
+ */
+export async function runReconPhase(
+  options: ReconPhaseOptions,
+): Promise<{ codeGraph: SecurityCodeGraph; threatModel: ThreatModelArtifact | null }> {
+  const codeGraph = buildSecurityCodeGraph({
+    workspaceRoot: options.toolsContext.workspaceRoot,
+    targetId: options.targetId,
+    auditScope: options.auditScope,
+    baseRef: options.baseRef,
+  });
+  const threatModel = await runReconNode({
+    profile: requireCoreProfile('recon-threat-modeler'),
+    model: options.model,
+    callSettings: options.callSettings,
+    systemPrompt: options.systemPrompt,
+    context: { ...options.toolsContext, codeGraph },
+    targetId: options.targetId,
+    maxSteps: options.maxSteps ?? DAG_LIMITS.MAX_TOOL_STEPS_PER_AGENT_NODE,
+    timeoutMs: options.timeoutMs ?? DAG_LIMITS.NODE_TIMEOUT_SECONDS * 1000,
+    onUsage: options.onUsage,
+  });
+  return { codeGraph, threatModel };
 }
 
 const verificationsOutputSchema = z.object({ verifications: z.array(verificationArtifactSchema).min(1) });

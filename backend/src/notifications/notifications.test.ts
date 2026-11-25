@@ -64,7 +64,7 @@ it('redacts secrets, delivers in_app and isolates read/list by organization', as
     requireRoles: container.guards.requireRoles,
     incidents: container.services.incidents, incidentsRepo: container.repositories.incidents,
     targetsRepo: container.repositories.securityTargets, orgRepo: container.repositories.organizations, audits: container.repositories.audits,
-    intel: container.services.intel, pipeline: container.jobs.incidentPipeline,
+    intel: container.services.intel, auditRuns: container.services.auditRuns, pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock, fixturesRoot: container.fixturesRoot,
     authenticate: async (request) => {
       request.authContext = { ...ctx, orgId: request.headers['x-test-org'] === 'other' ? 'other' : ctx.orgId, sessionId: 'test', roles: ['member'], email: 'notify@example.com' };

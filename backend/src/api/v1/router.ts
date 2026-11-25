@@ -57,6 +57,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     orgRepo: container.repositories.organizations,
     audits: container.repositories.audits,
     intel: services.intel,
+    auditRuns: services.auditRuns,
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     fixturesRoot: container.fixturesRoot,

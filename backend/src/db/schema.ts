@@ -721,6 +721,10 @@ export const auditRuns = sqliteTable('audit_runs', {
   requestedBy: text('requested_by').notNull(),
   startedAt: text('started_at').notNull(),
   completedAt: text('completed_at'),
+  modelId: text('model_id'),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  estimatedUsd: real('estimated_usd'),
 });
 
 // UNIQUE(org_id, cluster_key) is declared in 0013_p4_sources.sql.

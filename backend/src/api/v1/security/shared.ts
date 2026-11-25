@@ -19,6 +19,7 @@ import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
+import type { AuditService } from '../../../audits/audits.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -39,6 +40,8 @@ export interface SecurityRoutesOptions {
   orgRepo: OrganizationRepository;
   audits: AuditRepository;
   intel: IntelService;
+  /** Flow B: on-demand code audits (Recon -> one incident per hypothesis). */
+  auditRuns: AuditService;
   pipeline: IncidentPipeline;
   clock: Clock;
   fixturesRoot: string;

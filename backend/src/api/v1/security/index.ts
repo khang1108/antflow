@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { registerAuditsRoutes } from './audits.routes';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
 import { registerGovernanceRoutes } from './governance.routes';
@@ -19,4 +20,5 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
   registerBenchDemoRoutes(app, options);
   registerTargetsIntelRoutes(app, options);
   registerIncidentsRoutes(app, options);
+  registerAuditsRoutes(app, options);
 };
