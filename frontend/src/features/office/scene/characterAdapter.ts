@@ -572,7 +572,10 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
         }
       },
       getLabelWorldPosition: (target) => {
-        return target.set(root.position.x, root.position.y + 1.56, root.position.z);
+        root.updateWorldMatrix(true, false);
+        root.getWorldPosition(target);
+        target.y += 1.56;
+        return target;
       },
       dispose: () => {
         disposed = true;

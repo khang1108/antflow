@@ -46,7 +46,7 @@ interface LandingRingEffect {
 }
 
 export class OfficeAgentManager {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly grid: WalkableGrid;
   private readonly occupancy = new OccupancyManager();
   private readonly adapter: ReturnType<typeof createCharacterAdapter>;
@@ -54,6 +54,7 @@ export class OfficeAgentManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec = new THREE.Vector2();
   private readonly labelWorldVec = new THREE.Vector3();
+  private readonly tempWorldVec = new THREE.Vector3();
 
   private dragPreview: DragPreviewState | null = null;
   private readonly pendingDropFrom = new Map<
@@ -65,7 +66,7 @@ export class OfficeAgentManager {
   private selectedWorkerId: string | null = null;
   private hoveredWorkerId: string | null = null;
 
-  constructor(scene: THREE.Scene, gradientMap: THREE.DataTexture) {
+  constructor(scene: THREE.Object3D, gradientMap: THREE.DataTexture) {
     this.scene = scene;
     this.grid = createWalkableGrid();
     this.adapter = createCharacterAdapter(gradientMap);
@@ -487,7 +488,9 @@ export class OfficeAgentManager {
   getWorkerWorldPosition(workerId: string): { x: number; z: number } | null {
     const agent = this.agents.get(workerId);
     if (!agent) return null;
-    return { x: agent.pos.x, z: agent.pos.z };
+    agent.visual.root.updateWorldMatrix(true, false);
+    agent.visual.root.getWorldPosition(this.tempWorldVec);
+    return { x: this.tempWorldVec.x, z: this.tempWorldVec.z };
   }
 
   projectLabels(
