@@ -668,9 +668,10 @@ export function createIncidentService(
                   findingId,
                   input.roundNumber - 1,
                 );
-                if (!previous || previous.status !== "bypassed") {
+                // 'abandoned': a human re-run continues after a round the previous run left open.
+                if (!previous || (previous.status !== "bypassed" && previous.status !== "abandoned")) {
                   throw new ConflictError(
-                    `Round ${input.roundNumber} requires round ${input.roundNumber - 1} to be 'bypassed'`,
+                    `Round ${input.roundNumber} requires round ${input.roundNumber - 1} to be 'bypassed' or 'abandoned'`,
                   );
                 }
               }

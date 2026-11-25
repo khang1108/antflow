@@ -21,7 +21,10 @@ import {
   remediationPlanSchema,
   trustGateIdSchema,
   variantScenarioSchema,
+  ENGAGEMENT_ROUNDS_PER_RUN,
+  MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
   type AdvisoryDigest,
+  type FindingStatus,
   type ExposureReport,
   type VariantScenario,
 } from '../../engine/contracts/incident';
@@ -555,6 +558,28 @@ function resolveCurrentPackageVersion(
   return null;
 }
 
+const OPEN_ROUND_STATUSES: ReadonlySet<string> = new Set(['blue_patching', 'oracle_check', 'red_reattack']);
+
+const roundNumberOf = (round: ContextPackRoundInput): number => round.roundNumber ?? round.round ?? 0;
+
+/**
+ * First round number of the next engagement run, or null when another run of
+ * ENGAGEMENT_ROUNDS_PER_RUN would pass MAX_ENGAGEMENT_ROUNDS_PER_FINDING.
+ */
+export function nextRunFirstRound(rounds: readonly ContextPackRoundInput[]): number | null {
+  const roundsSoFar = Math.max(0, ...rounds.map(roundNumberOf));
+  return roundsSoFar + ENGAGEMENT_ROUNDS_PER_RUN > MAX_ENGAGEMENT_ROUNDS_PER_FINDING ? null : roundsSoFar + 1;
+}
+
+/** Closes every round a previous (or the current, interrupted) run left open as `abandoned`. */
+async function abandonOpenRounds(tracked: ReturnType<typeof createTrackedRecorder>): Promise<void> {
+  for (const round of tracked.getRounds()) {
+    if (OPEN_ROUND_STATUSES.has(round.status)) {
+      await tracked.recorder.recordRound({ roundNumber: roundNumberOf(round), status: 'abandoned' });
+    }
+  }
+}
+
 function createTrackedRecorder(
   incidents: IncidentService,
   ctx: RequestContext,
@@ -588,6 +613,16 @@ function createTrackedRecorder(
 }
 
 /**
+ * Findings the engagement loop picks up: fresh `confirmed` ones, plus `escalated` ones. An incident
+ * only re-enters `contained_remediating` from `escalated` through a human re-run, and that re-run
+ * must actually give Blue another try; otherwise the incident sits in `contained_remediating` with
+ * nothing to do. Verified, published, merged and rejected findings are never re-engaged.
+ */
+export function findingsToEngage<T extends { status: FindingStatus }>(findings: readonly T[]): T[] {
+  return findings.filter((finding) => finding.status === 'confirmed' || finding.status === 'escalated');
+}
+
+/**
  * Pipeline step "engagement" (B9 + Trust Gate), between exploit and publish: runs the Red <-> Blue
  * loop for every confirmed finding. A held round is graded by the Trust Gate G1-G7 (report stored,
  * TRUST_GATE_RESULT emitted); only a `verified` report moves the finding to `verified`, a rejection
@@ -601,7 +636,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
     async run({ ctx, incident, incidents }) {
       const detail = await incidents.get(ctx, incident.id);
       const { winningExploits } = detail.incident.detail;
-      const pending = detail.findings.filter((finding) => finding.status === 'confirmed');
+      const pending = findingsToEngage(detail.findings);
       if (pending.length === 0) return { kind: 'continue' };
       const subject = resolveExploitSubject(detail.incident);
       // Lockfile sync, the deterministic upgrade and the ChangeClassifier's package all need an npm
@@ -634,6 +669,14 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
 
       const escalations: string[] = [];
       for (const finding of pending) {
+        const firstRound = nextRunFirstRound(finding.rounds);
+        if (firstRound === null) {
+          // Re-runs are exhausted: the finding stays escalated with the human, nothing is spent.
+          escalations.push(
+            `${finding.findingKey}: Red/Blue round ceiling of ${MAX_ENGAGEMENT_ROUNDS_PER_FINDING} reached; a human must take over`,
+          );
+          continue;
+        }
         const original = (winningExploits ?? []).find(
           (win) => win.findingId === finding.findingKey && win.round === 0,
         );
@@ -819,6 +862,9 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                 })
             : undefined;
 
+        // A human re-run of an escalated finding continues after the rounds already on record.
+        await abandonOpenRounds(trackedRecorder);
+
         let outcome: Awaited<ReturnType<typeof runEngagement>>;
         try {
           outcome = await runEngagement(engagementFinding, {
@@ -831,11 +877,17 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             clock: deps.clock,
             attemptUpgrade,
             limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
+            firstRound,
           });
         } catch (error) {
           // Never leave the finding stuck in `engaging`: escalate it (redacted reason), then rethrow
           // so the pipeline applies its usual error handling to the incident (-> `failed`, spec §2.4 #10).
           const message = error instanceof Error ? error.message : 'Unknown engagement error';
+          try {
+            await abandonOpenRounds(trackedRecorder);
+          } catch {
+            // Best effort; escalating the finding below matters more.
+          }
           try {
             await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', {
               reason: redactor.redact(`Engagement aborted: ${message}`).slice(0, 1000),
@@ -865,6 +917,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           const reason = redactor
             .redact(outcome.outcome === 'escalated' ? outcome.reason : 'Candidate has no verified Trust Report for its diff')
             .slice(0, 1000);
+          await abandonOpenRounds(trackedRecorder);
           await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason });
           escalations.push(`${finding.findingKey}: ${reason}`);
         }

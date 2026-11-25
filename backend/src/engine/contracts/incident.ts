@@ -66,12 +66,22 @@ export const findingStatusSchema = z.enum([
 ]);
 export type FindingStatus = z.infer<typeof findingStatusSchema>;
 
+/** Red <-> Blue rounds per engagement run (spec: <= 3, then `escalated`). */
+export const ENGAGEMENT_ROUNDS_PER_RUN = 3;
+/**
+ * Each human re-run of an escalated finding grants one more run of ENGAGEMENT_ROUNDS_PER_RUN.
+ * Ceiling across the first run and up to 3 re-runs; past it the finding stays with the human.
+ */
+export const MAX_ENGAGEMENT_ROUNDS_PER_FINDING = ENGAGEMENT_ROUNDS_PER_RUN * 4;
+
 export const engagementRoundStatusSchema = z.enum([
   'blue_patching',
   'oracle_check',
   'red_reattack',
   'bypassed',
   'held',
+  // Closed without a verdict: the engagement timed out or aborted mid-round.
+  'abandoned',
 ]);
 export type EngagementRoundStatus = z.infer<typeof engagementRoundStatusSchema>;
 
@@ -204,8 +214,8 @@ export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 /** A scenario that demonstrably flipped the frozen impact check; replayed against Blue's patches. */
 export const winningExploitSchema = z.object({
   findingId: z.string().trim().min(1),
-  /** 0 = Red's first exploit; 1-3 = a winning variant from that Red/Blue round. */
-  round: z.number().int().min(0).max(3),
+  /** 0 = Red's first exploit; 1+ = a winning variant from that Red/Blue round. */
+  round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   exploit: variantScenarioSchema,
 });
 export type WinningExploit = z.infer<typeof winningExploitSchema>;
@@ -289,7 +299,7 @@ export type FrozenImpactOracle = z.infer<typeof frozenImpactOracleSchema>;
 
 export const remediationPlanSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   strategy: z.enum(['dependency_upgrade', 'code_mitigation', 'both']),
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
@@ -299,7 +309,7 @@ export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 
 export const engagementRoundSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   patchDiffSha256: z
     .string()

@@ -13,7 +13,7 @@ import type {
   VulnClass,
   WinningExploit,
 } from '../contracts/incident';
-import { trustGateIdSchema } from '../contracts/incident';
+import { ENGAGEMENT_ROUNDS_PER_RUN, trustGateIdSchema } from '../contracts/incident';
 import type { SecurityEventType } from '../contracts/types';
 import type { DependencyUpgradeAttemptResult } from './remediation/dependencyUpgrade';
 import { loadPublicVariants, mutateExploit } from './variants/index';
@@ -37,7 +37,7 @@ import { oracleResponseProbes, scenarioFitsImpactCheck } from './arbiter';
  * fixed generic reason per gate (never gate details, held-out ids, payloads or counts).
  */
 export const ENGAGEMENT_LIMITS = {
-  MAX_ROUNDS: 3,
+  MAX_ROUNDS: ENGAGEMENT_ROUNDS_PER_RUN,
   /** Per-finding wall-clock cap for the whole loop (spec: 10 minutes). */
   FINDING_TIMEOUT_MS: 10 * 60 * 1000,
   /** Scenarios replayed per Red re-attack; each one boots the app in the sandbox. */
@@ -361,6 +361,8 @@ export interface EngagementDeps {
   /** Defaults to the seeded public set; never held-out. */
   publicVariants?: readonly VariantScenario[];
   limits?: Partial<{ maxRounds: number; timeoutMs: number; maxScenariosPerRound: number }>;
+  /** First round number; a human re-run continues after the rounds already recorded. Defaults to 1. */
+  firstRound?: number;
 }
 
 export type EngagementOutcome =
@@ -485,7 +487,8 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
       }
     }
 
-    for (let round = 1; round <= maxRounds; round += 1) {
+    const firstRound = deps.firstRound ?? 1;
+    for (let round = firstRound; round < firstRound + maxRounds; round += 1) {
       const blueInputs = [
         finding.originalExploit,
         ...allWinners.filter((winner) => unresolvedHashes.has(hashScenarioRequests(winner))),

@@ -9,6 +9,7 @@ import {
   finalVerificationSchema,
   findingStatusSchema,
   frozenImpactOracleSchema,
+  MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
   incidentSourceSchema,
   incidentStatusSchema,
   publishModeSchema,
@@ -73,7 +74,7 @@ export const transitionFindingInputSchema = z.object({
 export type TransitionFindingInput = z.infer<typeof transitionFindingInputSchema>;
 
 export const recordRoundInputSchema = z.object({
-  roundNumber: z.number().int().min(1).max(3),
+  roundNumber: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   remediationPlan: remediationPlanSchema.optional(),
   patchDiffSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),

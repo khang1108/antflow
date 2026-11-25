@@ -164,6 +164,16 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
     }
   });
 
+  it('abandoned closes an open round without a verdict and is terminal; held/bypassed can never be rewritten to it', () => {
+    for (const open of ['blue_patching', 'oracle_check', 'red_reattack'] as const) {
+      expect(assertRoundTransition(open, 'abandoned')).toBe('abandoned');
+    }
+    for (const closed of ['held', 'bypassed'] as const) {
+      expect(() => assertRoundTransition(closed, 'abandoned')).toThrow(InvalidTransition);
+    }
+    expect(TERMINAL_ROUND_STATUSES.has('abandoned')).toBe(true);
+  });
+
   it('ensures terminal states have zero exits, every non-terminal incident state reaches failed/cancelled, and escalated reaches contained_remediating or resolved', () => {
     for (const terminal of TERMINAL_INCIDENT_STATUSES) {
       expect(INCIDENT_TRANSITIONS[terminal]).toEqual([]);

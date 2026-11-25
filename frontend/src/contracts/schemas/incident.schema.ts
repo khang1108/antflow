@@ -66,12 +66,17 @@ export const findingStatusSchema = z.enum([
 ]);
 export type FindingStatus = z.infer<typeof findingStatusSchema>;
 
+/** Mirrors the backend: 3 rounds per run, each human re-run grants 3 more, up to 12 per finding. */
+export const MAX_ENGAGEMENT_ROUNDS_PER_FINDING = 12;
+
 export const engagementRoundStatusSchema = z.enum([
   'blue_patching',
   'oracle_check',
   'red_reattack',
   'bypassed',
   'held',
+  // Closed without a verdict: the engagement timed out or aborted mid-round.
+  'abandoned',
 ]);
 export type EngagementRoundStatus = z.infer<typeof engagementRoundStatusSchema>;
 
@@ -168,8 +173,8 @@ export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 /** A scenario that demonstrably flipped the frozen impact check; replayed against Blue's patches. */
 export const winningExploitSchema = z.object({
   findingId: z.string().trim().min(1),
-  /** 0 = Red's first exploit; 1-3 = a winning variant from that Red/Blue round. */
-  round: z.number().int().min(0).max(3),
+  /** 0 = Red's first exploit; 1+ = a winning variant from that Red/Blue round. */
+  round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   exploit: variantScenarioSchema,
 });
 export type WinningExploit = z.infer<typeof winningExploitSchema>;
@@ -227,7 +232,7 @@ export type FrozenImpactOracle = z.infer<typeof frozenImpactOracleSchema>;
 
 export const remediationPlanSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   strategy: z.enum(['dependency_upgrade', 'code_mitigation', 'both']),
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
@@ -237,7 +242,7 @@ export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 
 export const engagementRoundSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   patchDiffSha256: z
     .string()
