@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, FileWarning, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight, CheckCircle2, Clock, FileWarning, Radar, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   incidentsApi,
   type AdvisoryRecordSummary,
   type ImportAdvisoryResponse,
 } from '@/shared/api/incidentsApi';
+import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
+import {
+  securityApi,
+  type AuditScheduleMode,
+  type RuntimeStatusDto,
+  type WatchdogTickDto,
+} from '@/shared/api/securityApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -42,19 +49,30 @@ export function AdvisoryImportPage() {
   const [advisories, setAdvisories] = useState<AdvisoryRecordSummary[]>([]);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
   const [auditRunId, setAuditRunId] = useState<string | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusDto | null>(null);
+  const [lastTick, setLastTick] = useState<WatchdogTickDto | null>(null);
+  const [pollingWatchdog, setPollingWatchdog] = useState(false);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [targets, setTargets] = useState<SecurityTargetSummary[]>([]);
+  const [schedules, setSchedules] = useState<Record<string, AuditScheduleMode>>({});
+  const [savingScheduleFor, setSavingScheduleFor] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setIncidentFilter = useIncidentsStore((s) => s.setFilter);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const authSession = useWorkforceStore((s) => s.authSession);
+  const showToast = useWorkforceStore((s) => s.showToast);
+  const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
-  const loadAdvisories = async () => {
+  const loadAdvisories = useCallback(async () => {
     try {
       const list = await incidentsApi.listAdvisories();
       setAdvisories(list);
     } catch {
       // Keep existing list on transient error
     }
-  };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,13 +81,73 @@ export function AdvisoryImportPage() {
       .then((list) => {
         if (!cancelled) setAdvisories(list);
       })
-      .catch(() => {
-        // Keep existing list on transient error
-      });
+      .catch(() => undefined);
+    void securityApi
+      .getRuntimeStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setRuntimeStatus(status);
+        setLastTick(status.watchdog.lastTick);
+      })
+      .catch(() => undefined);
+    void policiesApi
+      .listTargets()
+      .then(async (list) => {
+        if (cancelled) return;
+        setTargets(list);
+        const entries = await Promise.all(
+          list.map(async (t) => {
+            try {
+              const res = await securityApi.getTargetAuditSchedule(t.targetId);
+              return [t.targetId, res.auditSchedule] as const;
+            } catch {
+              return [t.targetId, 'off' as const] as const;
+            }
+          }),
+        );
+        if (!cancelled) {
+          setSchedules(Object.fromEntries(entries));
+        }
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadAdvisories]);
+
+  const handlePollWatchdog = async () => {
+    setPollingWatchdog(true);
+    setPollError(null);
+    try {
+      const { tick } = await securityApi.pollWatchdog();
+      setLastTick(tick);
+      await loadAdvisories();
+      showToast(
+        `OSV Watchdog polled ${tick.packagesQueried} package(s): ${tick.incidentsOpened} opened, ${tick.skippedKnown} known.`,
+      );
+    } catch (err) {
+      setPollError(err instanceof Error ? err.message : 'Failed to poll OSV');
+    } finally {
+      setPollingWatchdog(false);
+    }
+  };
+
+  const handleScheduleChange = async (targetId: string, nextMode: AuditScheduleMode) => {
+    setSavingScheduleFor(targetId);
+    setScheduleError(null);
+    const prevMode = schedules[targetId] ?? 'off';
+    setSchedules((prev) => ({ ...prev, [targetId]: nextMode }));
+    try {
+      const updated = await securityApi.updateTargetAuditSchedule(targetId, nextMode);
+      setSchedules((prev) => ({ ...prev, [targetId]: updated.auditSchedule }));
+      showToast(`Audit schedule for ${targetId} set to ${updated.auditSchedule}.`);
+    } catch (err) {
+      setSchedules((prev) => ({ ...prev, [targetId]: prevMode }));
+      setScheduleError(err instanceof Error ? err.message : 'Failed to update audit schedule');
+    } finally {
+      setSavingScheduleFor(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,6 +221,95 @@ export function AdvisoryImportPage() {
         onOpenIncident={openIncident}
         onViewAuditIncidents={viewAuditIncidents}
       />
+
+      <section
+        data-testid="signal-automation-panel"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+      >
+        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <Radar className="h-3.5 w-3.5 text-sky-400" />
+              <h2 className="text-xs font-semibold text-zinc-100">OSV Watchdog (Flow A)</h2>
+              <StatusPill
+                status={runtimeStatus?.watchdog.enabled ? 'active' : 'off'}
+                subtle
+              />
+            </div>
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={!isOrgAdmin || pollingWatchdog}
+              onClick={() => void handlePollWatchdog()}
+              title={isOrgAdmin ? 'Query api.osv.dev for locked target packages' : 'org_admin required'}
+            >
+              <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
+              {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Now'}
+            </Button>
+          </div>
+          <p className="text-[0.75rem] text-zinc-400">
+            Polls <code className="font-mono text-zinc-300">api.osv.dev</code> every{' '}
+            {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact locked dependency matches across registered targets.
+          </p>
+          {lastTick ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-300 tabular-nums">
+              <span>{lastTick.packagesQueried} pkg(s)</span>
+              <span>{lastTick.advisoriesFetched} fetched</span>
+              <span>{lastTick.incidentsOpened} opened</span>
+              <span>{lastTick.skippedKnown} known</span>
+            </div>
+          ) : (
+            <p className="text-[0.75rem] text-zinc-500">No poll recorded in this process yet.</p>
+          )}
+          {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5 text-zinc-400" />
+              <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
+            </div>
+            <span className="font-mono text-[0.6875rem] text-zinc-500">
+              Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
+            </span>
+          </div>
+          {targets.length === 0 ? (
+            <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
+          ) : (
+            <div className="divide-y divide-zinc-800/70">
+              {targets.map((target) => {
+                const mode = schedules[target.targetId] ?? 'off';
+                return (
+                  <div
+                    key={target.targetId}
+                    className="flex items-center justify-between gap-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
+                    <select
+                      aria-label={`Audit schedule for ${target.targetId}`}
+                      value={mode}
+                      disabled={!isOrgAdmin || savingScheduleFor === target.targetId}
+                      onChange={(e) =>
+                        void handleScheduleChange(
+                          target.targetId,
+                          e.target.value as AuditScheduleMode,
+                        )
+                      }
+                      className="h-7 rounded-md border border-zinc-800 bg-[#09090b] px-2 font-mono text-[0.75rem] text-zinc-200 outline-none focus:border-zinc-600 disabled:opacity-60"
+                    >
+                      <option value="off">off</option>
+                      <option value="nightly_diff">nightly_diff</option>
+                      <option value="weekly_full">weekly_full</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
+        </div>
+      </section>
 
       <GatewayMonitorPanel onOpenIncident={openIncident} />
 

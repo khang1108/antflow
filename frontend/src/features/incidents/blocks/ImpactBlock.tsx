@@ -5,8 +5,14 @@ interface ImpactBlockProps {
 }
 
 export function ImpactBlock({ detail }: ImpactBlockProps) {
-  const { incident, impactBlock } = detail;
-  const { exposure, huntSummary, tt77SeverityRef } = impactBlock;
+  const { incident, impactBlock, evidenceBlock } = detail;
+  const { exposure, hypothesis, huntSummary, tt77SeverityRef } = impactBlock;
+
+  const reachableCount = exposure
+    ? exposure.reachablePaths.length
+    : evidenceBlock.reachablePaths.length > 0
+      ? evidenceBlock.reachablePaths.length
+      : (hypothesis?.entrypoints.length ?? 0);
 
   return (
     <section className="flex h-full flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
@@ -20,22 +26,30 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
 
         <dl className="grid grid-cols-2 gap-4 text-xs">
           <div>
-            <dt className="text-[0.75rem] text-zinc-500">Target & Version</dt>
+            <dt className="text-[0.75rem] text-zinc-500">
+              {!exposure && hypothesis ? 'Target & Files' : 'Target & Version'}
+            </dt>
             <dd className="mt-1 font-mono font-medium text-zinc-100">{incident.targetId}</dd>
-            <dd className="mt-0.5 font-mono text-[0.75rem] text-zinc-500">
-              {exposure ? `${exposure.resolvedVersion} · ${exposure.lockfilePath}` : 'Not assessed yet'}
+            <dd className="mt-0.5 break-all font-mono text-[0.75rem] text-zinc-500">
+              {exposure
+                ? `${exposure.resolvedVersion} · ${exposure.lockfilePath}`
+                : hypothesis
+                  ? hypothesis.affectedFiles.join(', ')
+                  : 'Not assessed yet'}
             </dd>
           </div>
 
           <div>
             <dt className="text-[0.75rem] text-zinc-500">Reachable Endpoints</dt>
             <dd className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
-              {exposure ? exposure.reachablePaths.length : 0}
+              {reachableCount}
             </dd>
             <dd className="mt-0.5 text-[0.75rem] text-zinc-400">
               {exposure && exposure.businessFunctions.length > 0
                 ? exposure.businessFunctions.join(', ')
-                : 'No business functions mapped'}
+                : hypothesis && hypothesis.entrypoints.length > 0
+                  ? hypothesis.entrypoints.map((e) => e.methodOrAction).join(', ')
+                  : 'No business functions mapped'}
             </dd>
           </div>
         </dl>
@@ -50,11 +64,19 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
               : 'Unknown'}
           </span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-zinc-500">Historical Hunt</span>
-          <span className="font-mono text-[0.75rem] text-zinc-300 tabular-nums">
-            {huntSummary.status} · {huntSummary.matchCount} matches
-          </span>
+        <div className="space-y-0.5" data-testid="hunt-summary">
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-500">Historical Hunt</span>
+            <span className="font-mono text-[0.75rem] text-zinc-300 tabular-nums">
+              {huntSummary.status} · {huntSummary.matchCount} matches
+            </span>
+          </div>
+          {(huntSummary.firstSeenAt || huntSummary.lastSeenAt) && (
+            <div className="text-right font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+              First seen {huntSummary.firstSeenAt ? new Date(huntSummary.firstSeenAt).toLocaleString() : '—'} · Last seen{' '}
+              {huntSummary.lastSeenAt ? new Date(huntSummary.lastSeenAt).toLocaleString() : '—'}
+            </div>
+          )}
         </div>
       </div>
     </section>

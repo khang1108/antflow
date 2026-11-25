@@ -14,6 +14,7 @@ export interface SecurityTargetRecord {
   githubRepo: string | null;
   baseBranch: string;
   ownerPrincipalId: string;
+  auditSchedule: TargetManifest['auditSchedule'];
   manifest: TargetManifest;
   createdBy: string;
   createdAt: string;
@@ -34,9 +35,18 @@ export interface SecurityTargetsRepository {
   listAll(): Promise<SecurityTargetRecord[]>;
   /** Replaces the stored manifest snapshot (and its denormalized columns) of a registered target. */
   updateManifest(orgId: string, targetId: string, manifest: TargetManifest, nowIso: string): Promise<SecurityTargetRecord | null>;
+  /** Updates the persisted audit schedule column and manifest snapshot for an org-scoped target. */
+  updateAuditSchedule(
+    orgId: string,
+    targetId: string,
+    schedule: TargetManifest['auditSchedule'],
+    nowIso: string,
+  ): Promise<SecurityTargetRecord | null>;
 }
 
 function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord {
+  const manifest = targetManifestSchema.parse(JSON.parse(row.manifestJson));
+  const auditSchedule = targetManifestSchema.shape.auditSchedule.catch(manifest.auditSchedule).parse(row.auditSchedule);
   return {
     id: row.id,
     orgId: row.orgId,
@@ -46,7 +56,8 @@ function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord 
     githubRepo: row.githubRepo,
     baseBranch: row.baseBranch,
     ownerPrincipalId: row.ownerPrincipalId,
-    manifest: targetManifestSchema.parse(JSON.parse(row.manifestJson)),
+    auditSchedule,
+    manifest,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -99,6 +110,21 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
           baseBranch: manifest.baseBranch,
           manifestJson: JSON.stringify(manifest),
           auditSchedule: manifest.auditSchedule,
+          updatedAt: nowIso,
+        })
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
+      return this.getByTargetId(orgId, targetId);
+    },
+
+    async updateAuditSchedule(orgId, targetId, schedule, nowIso) {
+      const existing = await this.getByTargetId(orgId, targetId);
+      if (!existing) return null;
+      const nextManifest: TargetManifest = { ...existing.manifest, auditSchedule: schedule };
+      await client.db
+        .update(securityTargets)
+        .set({
+          auditSchedule: schedule,
+          manifestJson: JSON.stringify(nextManifest),
           updatedAt: nowIso,
         })
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));

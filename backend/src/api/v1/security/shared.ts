@@ -18,9 +18,13 @@ import type { ContainmentService } from '../../../containment/containment.servic
 import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
+import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import type { RuntimeStatusSnapshot } from '../../../container';
+import type { RequestContext } from '../../../core/context';
+import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -29,6 +33,9 @@ export interface SecurityRoutesOptions {
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
   trafficMonitor: TrafficMonitor;
+  anomalyClusters?: AnomalyClustersRepository;
+  runtimeStatus?: () => RuntimeStatusSnapshot;
+  triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;

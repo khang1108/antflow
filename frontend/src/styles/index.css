@@ -289,3 +289,146 @@
     animation: none;
   }
 }
+
+/* Telegram-style SOC War Room floating chat window & bubble choreography */
+.war-room-chat-wallpaper {
+  background-color: #0b0d11;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.055), transparent 46%),
+    radial-gradient(circle at 84% 88%, rgba(52, 211, 153, 0.045), transparent 48%),
+    radial-gradient(rgba(244, 244, 245, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 18px 18px;
+}
+
+.war-room-dock {
+  transition: transform 240ms var(--ease-drawer);
+}
+
+.war-room-window {
+  transform-origin: bottom right;
+  transition:
+    transform 240ms var(--ease-drawer),
+    opacity 190ms var(--ease-out);
+}
+
+.war-room-window[data-state="open"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.war-room-window[data-state="collapsed"] {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.94);
+  pointer-events: none;
+}
+
+.war-room-launcher {
+  transform-origin: bottom right;
+  transition:
+    transform 220ms var(--ease-drawer),
+    opacity 180ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.war-room-launcher[data-state="visible"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.war-room-launcher[data-state="hidden"] {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.94);
+  pointer-events: none;
+}
+
+.war-room-bubble-enter {
+  transform-origin: bottom left;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 210ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+  transition-delay: var(--stagger-ms, 0ms);
+}
+
+@starting-style {
+  .war-room-bubble-enter {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0) scale(0.965);
+  }
+}
+
+.war-room-fab {
+  transform-origin: center;
+  transition:
+    transform 170ms var(--ease-out),
+    opacity 150ms var(--ease-out),
+    background-color 150ms ease;
+}
+
+.war-room-fab[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.war-room-fab[data-visible="false"] {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.92);
+  pointer-events: none;
+}
+
+@keyframes war-room-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+.war-room-typing-dot {
+  animation: war-room-typing-dot 1.15s ease-in-out infinite;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .war-room-quote-btn:hover .war-room-quote-arrow {
+    transform: translate3d(1.5px, -1.5px, 0);
+  }
+  .war-room-launcher[data-state="visible"]:hover {
+    transform: translate3d(0, -1.5px, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .war-room-dock,
+  .war-room-window,
+  .war-room-launcher,
+  .war-room-bubble-enter,
+  .war-room-fab {
+    transition: opacity 120ms ease-out;
+    transition-delay: 0ms;
+  }
+
+  .war-room-window[data-state="collapsed"],
+  .war-room-launcher[data-state="hidden"],
+  .war-room-fab[data-visible="false"] {
+    transform: none;
+  }
+
+  @starting-style {
+    .war-room-bubble-enter {
+      opacity: 0;
+      transform: none;
+    }
+  }
+
+  .war-room-typing-dot {
+    animation: none;
+    opacity: 0.7;
+  }
+}

@@ -110,6 +110,50 @@ export interface SecurityHealthDto {
 
 export type TargetLanguage = 'node_ts' | 'python' | 'other';
 export type AuditScope = 'full_service' | 'diff_scoped';
+export type AuditScheduleMode = 'off' | 'nightly_diff' | 'weekly_full';
+
+export interface WatchdogTickDto {
+  packagesQueried: number;
+  advisoriesFetched: number;
+  incidentsOpened: number;
+  skippedKnown: number;
+  truncated: boolean;
+  completedAt?: string;
+}
+
+export interface RuntimeStatusDto {
+  watchdog: {
+    enabled: boolean;
+    intervalMs: number;
+    inFlight: boolean;
+    lastTick: WatchdogTickDto | null;
+  };
+  anomaly: {
+    enabled: boolean;
+    windowSeconds: number;
+  };
+  auditScheduler: {
+    enabled: boolean;
+    scheduledHour: number;
+  };
+  gateway: {
+    port: number;
+  };
+  sandbox: {
+    enabled: boolean;
+  };
+  notifications: {
+    inApp: boolean;
+    slackConfigured: boolean;
+  };
+}
+
+export interface TargetAuditScheduleDto {
+  targetId: string;
+  auditSchedule: AuditScheduleMode;
+  scheduledHour: number;
+  lastScheduledRun: AuditRunDto | null;
+}
 
 export interface TargetRuntimeConfigDto {
   language: TargetLanguage;
@@ -397,6 +441,23 @@ export function createSecurityApi(client: HttpClient) {
 
     getAudit: (auditRunId: string) =>
       client.get<AuditRunDto>(API_ENDPOINTS.security.auditDetail(auditRunId)),
+
+    getTargetAuditSchedule: (targetId: string) =>
+      client.get<TargetAuditScheduleDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/audit-schedule`,
+      ),
+
+    updateTargetAuditSchedule: (targetId: string, auditSchedule: AuditScheduleMode) =>
+      client.post<{ targetId: string; auditSchedule: AuditScheduleMode }>(
+        `/security/targets/${encodeURIComponent(targetId)}/audit-schedule`,
+        { auditSchedule },
+      ),
+
+    getRuntimeStatus: () =>
+      client.get<RuntimeStatusDto>('/security/runtime-status'),
+
+    pollWatchdog: () =>
+      client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
 
     getSessionDetail: (sessionId: string) =>
       client.get<SecuritySessionDetailDto>(
