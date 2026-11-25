@@ -18,6 +18,7 @@ import type { ContainmentService } from '../../../containment/containment.servic
 import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
+import type { TelemetryService } from '../../../monitoring/telemetry.service';
 import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
@@ -34,6 +35,7 @@ export interface SecurityRoutesOptions {
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
   trafficMonitor: TrafficMonitor;
+  telemetry?: TelemetryService;
   anomalyClusters?: AnomalyClustersRepository;
   runtimeStatus?: () => RuntimeStatusSnapshot;
   triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
