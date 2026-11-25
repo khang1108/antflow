@@ -7,7 +7,12 @@ import {
   type Edge,
   type Node,
 } from '@xyflow/react';
-import { Network, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { MessageSquare, Network, RefreshCw, Search, Send, ShieldAlert } from 'lucide-react';
+import {
+  fleetCoordinationApi,
+  type FleetIncident,
+  type NegotiationMessageKind,
+} from '@/shared/api/fleetCoordinationApi';
 import {
   fleetGraphApi,
   type FleetDispatchPlanResponse,
@@ -28,14 +33,23 @@ export function FleetGraphPage() {
   const [symbolQuery, setSymbolQuery] = useState('');
   const [dispatchPlan, setDispatchPlan] = useState<FleetDispatchPlanResponse | null>(null);
   const [queryBusy, setQueryBusy] = useState(false);
+  const [incidents, setIncidents] = useState<FleetIncident[]>([]);
+  const [dispatchBusy, setDispatchBusy] = useState(false);
+  const [replyBody, setReplyBody] = useState('');
+  const [replyKind, setReplyKind] = useState<NegotiationMessageKind>('agreed');
+  const [replyBusy, setReplyBusy] = useState(false);
 
   const loadGraph = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await fleetGraphApi.getFleetGraph(forceRefresh);
+      const [res, incRes] = await Promise.all([
+        fleetGraphApi.getFleetGraph(forceRefresh),
+        fleetCoordinationApi.listIncidents(),
+      ]);
       setFleet(res.fleet);
+      setIncidents(incRes.incidents);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load fleet knowledge graph');
     } finally {
@@ -68,6 +82,48 @@ export function FleetGraphPage() {
       setError(err instanceof Error ? err.message : 'Dispatch lookup failed');
     } finally {
       setQueryBusy(false);
+    }
+  };
+
+  const handleDispatchIncident = async () => {
+    const pkg = pkgQuery.trim();
+    const sym = symbolQuery.trim();
+    setDispatchBusy(true);
+    setError(null);
+    try {
+      const { incident } = await fleetCoordinationApi.dispatchIncident({
+        title: pkg ? `CVE-${pkg}${sym ? `.${sym}` : ''} Coordinated Fix` : 'Cross-Service Incident',
+        ...(pkg ? { package: pkg } : {}),
+        ...(sym ? { symbols: [sym] } : {}),
+      });
+      setIncidents((prev) => [incident, ...prev]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to dispatch incident');
+    } finally {
+      setDispatchBusy(false);
+    }
+  };
+
+  const handleNegotiateReply = async (incident: FleetIncident) => {
+    const text = replyBody.trim();
+    if (!text) return;
+    setReplyBusy(true);
+    setError(null);
+    try {
+      const fromDept = incident.affectedDepartments[0] ?? 'fleet-command';
+      const firstChannel = incident.sharedChannels[0];
+      const { incident: updated } = await fleetCoordinationApi.postNegotiationMessage(incident.id, {
+        fromDepartmentId: fromDept,
+        kind: replyKind,
+        body: text,
+        ...(firstChannel ? { channelRef: `${firstChannel.protocol}:${firstChannel.channelName}` } : {}),
+      });
+      setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setReplyBody('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to post negotiation message');
+    } finally {
+      setReplyBusy(false);
     }
   };
 
@@ -194,21 +250,32 @@ export function FleetGraphPage() {
       </form>
 
       {dispatchPlan && (
-        <div className="rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
-          <div className="font-semibold text-[#fb923c]">
-            Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
-            {dispatchPlan.sharedChannels.length} shared channel(s)
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
+          <div>
+            <div className="font-semibold text-[#fb923c]">
+              Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
+              {dispatchPlan.sharedChannels.length} shared channel(s)
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {dispatchPlan.affectedServices.map((svc) => (
+                <span
+                  key={svc}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200"
+                >
+                  {svc}
+                </span>
+              ))}
+            </div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {dispatchPlan.affectedServices.map((svc) => (
-              <span
-                key={svc}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200"
-              >
-                {svc}
-              </span>
-            ))}
-          </div>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={dispatchBusy || dispatchPlan.affectedServices.length === 0}
+            onClick={() => void handleDispatchIncident()}
+          >
+            <Send className="h-3.5 w-3.5" />
+            {dispatchBusy ? 'Dispatching…' : 'Dispatch to Affected Teams'}
+          </Button>
         </div>
       )}
 
@@ -290,6 +357,71 @@ export function FleetGraphPage() {
               )}
             </section>
           </div>
+
+          {incidents.length > 0 && (
+            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+              <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                <MessageSquare className="h-3.5 w-3.5 text-[#fb923c]" />
+                Active Multi-Repo Incidents &amp; Peer Negotiation ({incidents.length})
+              </h2>
+              <div className="space-y-4">
+                {incidents.map((inc) => (
+                  <div
+                    key={inc.id}
+                    className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-zinc-100">{inc.title}</span>
+                        <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
+                      </div>
+                      <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-[#fb923c]">
+                        {inc.status}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 border-l border-zinc-800 pl-3">
+                      {inc.negotiationThread.map((msg) => (
+                        <div key={msg.id} className="text-zinc-300">
+                          <span className="font-mono text-[11px] text-[#fb923c]">
+                            [{msg.fromDepartmentId} · {msg.kind}]
+                          </span>{' '}
+                          <span>{msg.body}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <select
+                        value={replyKind}
+                        onChange={(e) => setReplyKind(e.target.value as NegotiationMessageKind)}
+                        className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                      >
+                        <option value="proposal">proposal</option>
+                        <option value="ack">ack</option>
+                        <option value="counter">counter</option>
+                        <option value="agreed">agreed</option>
+                      </select>
+                      <input
+                        value={replyBody}
+                        onChange={(e) => setReplyBody(e.target.value)}
+                        placeholder="Peer negotiation message…"
+                        className="h-8 min-w-[200px] flex-1 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={replyBusy}
+                        onClick={() => void handleNegotiateReply(inc)}
+                      >
+                        Send
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

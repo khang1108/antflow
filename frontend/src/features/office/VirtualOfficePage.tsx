@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fleetCoordinationApi, type FleetDepartment } from '@/shared/api/fleetCoordinationApi';
 import { useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
@@ -51,6 +52,23 @@ export function VirtualOfficePage() {
   );
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<FleetDepartment[]>([]);
+  const [activeDepartmentId, setActiveDepartmentId] = useState<string>('all');
+
+  useEffect(() => {
+    let active = true;
+    void fleetCoordinationApi
+      .listDepartments()
+      .then((res) => {
+        if (active) setDepartments(res.departments);
+      })
+      .catch(() => {
+        // Offline / unauthenticated fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [reducedMotion] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -232,6 +250,47 @@ export function VirtualOfficePage() {
         onSelectWorker={setSelectedWorkerId}
         onHoverWorker={setHoveredWorkerId}
       />
+
+      {departments.length > 0 && (
+        <div className="pointer-events-auto absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/90 p-1.5 shadow-lg backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setActiveDepartmentId('all')}
+            className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+              activeDepartmentId === 'all'
+                ? 'bg-zinc-100 text-zinc-950'
+                : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'
+            }`}
+          >
+            All Departments ({departments.length})
+          </button>
+          {departments.map((dept) => {
+            const isSelected = activeDepartmentId === dept.id;
+            const dotClass =
+              dept.status === 'negotiating'
+                ? 'bg-[#fb923c] animate-pulse'
+                : dept.status === 'active'
+                  ? 'bg-emerald-400'
+                  : 'bg-zinc-600';
+            return (
+              <button
+                key={dept.id}
+                type="button"
+                onClick={() => setActiveDepartmentId(dept.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  isSelected
+                    ? 'border border-[#fb923c]/50 bg-[#1c1410] text-zinc-100'
+                    : 'text-zinc-300 hover:bg-zinc-800/70 hover:text-white'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                <span>{dept.name}</span>
+                <span className="text-[10px] text-zinc-500">({dept.workers.length})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {activeSecuritySessionId && (
         <div className="pointer-events-auto absolute top-3 right-3 z-20 flex items-center gap-2">

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
+import { fleetCoordinationRoutes } from './fleetCoordination.routes';
 import { fleetGraphRoutes } from './fleetGraph.routes';
 import { integrationsRoutes } from './integrations.routes';
 import { securityRoutes } from './security';
@@ -65,6 +66,12 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
   });
 
   await app.register(fleetGraphRoutes, {
+    prefix: '/security',
+    authenticate: guards.authenticate,
+    fixturesRoot: container.fixturesRoot,
+  });
+
+  await app.register(fleetCoordinationRoutes, {
     prefix: '/security',
     authenticate: guards.authenticate,
     fixturesRoot: container.fixturesRoot,
