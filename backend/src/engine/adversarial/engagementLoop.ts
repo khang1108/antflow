@@ -18,6 +18,8 @@ import type { SecurityEventType } from '../contracts/types';
 import type { DependencyUpgradeAttemptResult } from './remediation/dependencyUpgrade';
 import { loadPublicVariants, mutateExploit } from './variants/index';
 import { hashScenarioRequests } from './variants/mutators/prototypePollution';
+import type { ExploitSubject } from './exploitSubject';
+import { oracleResponseProbes, scenarioFitsImpactCheck } from './arbiter';
 
 /**
  * B9 Red <-> Blue engagement loop (spec v6.0 §3.5 steps 3-6, AC-05). After the exploit phase froze
@@ -59,9 +61,21 @@ interface AdvisoryView {
   fixedVersions: string[];
 }
 
+/** The code-level hypothesis an audit / runtime finding was confirmed from (no package involved). */
+interface HypothesisView {
+  hypothesisId: string;
+  title: string;
+  cweId: string;
+  vulnClass: VulnClass;
+  severity: AdvisoryDigest['severity'];
+  attackVector: string;
+  affectedFiles: string[];
+}
+
+/** `resolvedVersion` / `lockfilePath` exist only for advisory findings. */
 interface ExposureView {
-  resolvedVersion: string;
-  lockfilePath: string;
+  resolvedVersion?: string;
+  lockfilePath?: string;
   reachablePaths: ReachablePath[];
   businessFunctions: string[];
 }
@@ -94,7 +108,9 @@ export const TRUST_GATE_FEEDBACK: Readonly<Record<TrustGateId, string>> = {
 };
 
 export interface BlueContext {
-  advisory: AdvisoryView;
+  /** Exactly one of `advisory` / `hypothesis` is present, matching the subject kind. */
+  advisory?: AdvisoryView;
+  hypothesis?: HypothesisView;
   exposure: ExposureView;
   winningExploits: BlueWinningExploit[];
   previousPlan: RemediationPlan | null;
@@ -114,7 +130,8 @@ export interface BlueContext {
 }
 
 export interface RedContext {
-  advisory: AdvisoryView;
+  advisory?: AdvisoryView;
+  hypothesis?: HypothesisView;
   exposure: ExposureView;
   publicVariants: VariantScenario[];
   patchedFilesList: string[];
@@ -145,6 +162,37 @@ function exposureView(exposure: ExposureReport): ExposureView {
   };
 }
 
+function hypothesisView(subject: Extract<ExploitSubject, { kind: 'hypothesis' }>): HypothesisView {
+  const { hypothesis } = subject;
+  return {
+    hypothesisId: hypothesis.id,
+    title: hypothesis.title,
+    cweId: hypothesis.cweId,
+    vulnClass: subject.vulnClass,
+    severity: hypothesis.severity,
+    attackVector: hypothesis.attackVector,
+    affectedFiles: [...hypothesis.affectedFiles],
+  };
+}
+
+/** Advisory subjects keep the exact pre-hypothesis context shape (no `hypothesis` key). */
+function subjectContext(subject: ExploitSubject): Pick<BlueContext, 'advisory' | 'hypothesis' | 'exposure'> {
+  if (subject.kind === 'advisory') {
+    return { advisory: advisoryView(subject.digest), exposure: exposureView(subject.exposure) };
+  }
+  return {
+    hypothesis: hypothesisView(subject),
+    exposure: {
+      reachablePaths: subject.reachablePaths.map((reachable) => ({
+        ...reachable,
+        guards: [...reachable.guards],
+        filesInPath: [...reachable.filesInPath],
+      })),
+      businessFunctions: [],
+    },
+  };
+}
+
 function cloneRequests(requests: readonly VariantRequest[]): VariantRequest[] {
   return requests.map((request) => structuredClone(request));
 }
@@ -154,8 +202,7 @@ function cloneRequests(requests: readonly VariantRequest[]): VariantRequest[] {
  * reach Blue) and the frozen impact check is never included.
  */
 export function buildBlueContext(input: {
-  digest: AdvisoryDigest;
-  exposure: ExposureReport;
+  subject: ExploitSubject;
   winningExploits: readonly VariantScenario[];
   previousPlan?: RemediationPlan | null;
   failedTrustGates?: readonly TrustGateId[];
@@ -163,8 +210,7 @@ export function buildBlueContext(input: {
 }): BlueContext {
   const failedGates = [...new Set(input.failedTrustGates ?? [])];
   return {
-    advisory: advisoryView(input.digest),
-    exposure: exposureView(input.exposure),
+    ...subjectContext(input.subject),
     // Ids are relabelled too: Red chose them, and Blue must see none of Red's own strings.
     winningExploits: input.winningExploits.map((exploit, index) => ({
       id: `winner-${index + 1}`,
@@ -189,14 +235,12 @@ export function buildBlueContext(input: {
 
 /** Red's view: no RemediationPlan, only which files the patch touched. */
 export function buildRedContext(input: {
-  digest: AdvisoryDigest;
-  exposure: ExposureReport;
+  subject: ExploitSubject;
   publicVariants: readonly VariantScenario[];
   patchedFilesList: readonly string[];
 }): RedContext {
   return {
-    advisory: advisoryView(input.digest),
-    exposure: exposureView(input.exposure),
+    ...subjectContext(input.subject),
     publicVariants: input.publicVariants.map((variant) => structuredClone(variant)),
     patchedFilesList: [...input.patchedFilesList],
   };
@@ -297,8 +341,7 @@ export interface EngagementFinding {
   /** Worktree key used by the tools (`<vulnClass>-1`). */
   findingKey: string;
   vulnClass: VulnClass;
-  digest: AdvisoryDigest;
-  exposure: ExposureReport;
+  subject: ExploitSubject;
   oracle: FrozenImpactOracle;
   /** The round-0 exploit that confirmed the finding. */
   originalExploit: VariantScenario;
@@ -375,6 +418,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   };
 
   const originalHash = hashScenarioRequests(finding.originalExploit);
+  const oracleSpec = oracleResponseProbes(finding.oracle);
   // Every non-original scenario that ever won, under a harness-assigned round-scoped id, in
   // first-won order. All of them are replayed every round, so a winner can never silently drop out.
   const allWinners: VariantScenario[] = [];
@@ -454,8 +498,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
       });
 
       const blueContext = buildBlueContext({
-        digest: finding.digest,
-        exposure: finding.exposure,
+        subject: finding.subject,
         winningExploits: blueInputs,
         previousPlan,
         failedTrustGates,
@@ -527,8 +570,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
       const newWinners: VariantScenario[] = [];
       if (candidate && originalBlocked) {
         const redContext = buildRedContext({
-          digest: finding.digest,
-          exposure: finding.exposure,
+          subject: finding.subject,
           publicVariants,
           patchedFilesList: await workspace.changedFiles(),
         });
@@ -545,7 +587,10 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         // seeded and mutated sets up to the per-round cap.
         const seen = new Set([originalHash]);
         const regression = dedupeByHash(allWinners, seen);
-        const fresh = dedupeByHash([...redVariants, ...publicVariants, ...mutated], seen).slice(0, maxScenarios);
+        // A variant that cannot express a response-defined impact is dropped, not scored.
+        const fresh = dedupeByHash([...redVariants, ...publicVariants, ...mutated], seen)
+          .filter((scenario) => scenarioFitsImpactCheck(oracleSpec, scenario))
+          .slice(0, maxScenarios);
         replayed = [...regression, ...fresh];
         for (const scenario of replayed) {
           const exploited = await evaluate(candidate.diffSha256, scenario);

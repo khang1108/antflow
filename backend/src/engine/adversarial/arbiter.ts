@@ -60,7 +60,30 @@ export function reviewImpactCheck(rawSpec: unknown): ImpactCheckReview {
       return { ok: false, reason: 'probe value is too large' };
     }
   }
+  for (const probe of parsed.data.responseProbes ?? []) {
+    if (probe.jsonPath !== undefined && !JSON_PATH_REGEX.test(probe.jsonPath)) {
+      return { ok: false, reason: `unsupported jsonPath '${probe.jsonPath}'` };
+    }
+    if (JSON.stringify(probe.value ?? null).length > MAX_PROBE_VALUE_CHARS) {
+      return { ok: false, reason: 'response probe value is too large' };
+    }
+  }
   return { ok: true, spec: parsed.data };
+}
+
+/**
+ * A scenario can only show an impact defined on responses if it sends the probed request with at
+ * least `minMatches` parallel copies. Pure; used to drop unfit variants before replay and to fail
+ * closed (count as exploited) when one reaches the runner anyway.
+ */
+export function scenarioFitsImpactCheck(
+  spec: Pick<ImpactCheckSpec, 'responseProbes'>,
+  scenario: Pick<VariantScenario, 'requests'>,
+): boolean {
+  return (spec.responseProbes ?? []).every((probe) => {
+    const request = scenario.requests[probe.requestIndex];
+    return request !== undefined && (probe.minMatches ?? 1) <= (request.concurrency ?? 1);
+  });
 }
 
 export type VariantScenarioReview =
@@ -139,7 +162,21 @@ export function freezeImpactOracle(input: FreezeImpactOracleInput): FrozenImpact
   });
 }
 
-function oracleSpec(oracle: FrozenImpactOracle): ImpactCheckSpec {
+/**
+ * Response probes of a frozen oracle, for filtering scenarios only (scoring re-verifies the hash).
+ * An unreadable script yields none, so nothing is filtered and the scorer fails closed later.
+ */
+export function oracleResponseProbes(oracle: FrozenImpactOracle): Pick<ImpactCheckSpec, 'responseProbes'> {
+  try {
+    const parsed = impactCheckSpecSchema.safeParse(JSON.parse(oracle.script));
+    return parsed.success ? { responseProbes: parsed.data.responseProbes } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The frozen impact check, re-verified against its SHA-256. */
+export function frozenOracleSpec(oracle: FrozenImpactOracle): ImpactCheckSpec {
   let parsed: unknown;
   try {
     parsed = JSON.parse(oracle.script);
@@ -154,7 +191,7 @@ function oracleSpec(oracle: FrozenImpactOracle): ImpactCheckSpec {
 
 /** Throws unless `spec` is byte-for-byte (canonically) the spec that was frozen. */
 export function assertSpecMatchesFrozenOracle(oracle: FrozenImpactOracle, spec: unknown): ImpactCheckSpec {
-  const frozen = oracleSpec(oracle);
+  const frozen = frozenOracleSpec(oracle);
   if (hashImpactCheck(spec) !== oracle.scriptSha256) {
     throw new ForbiddenError(
       `Impact check differs from the frozen oracle for finding ${oracle.findingId}; refusing to score with a different check`,
@@ -186,6 +223,8 @@ export interface RunScenarioInput {
 
 export interface ScenarioResponse {
   index: number;
+  /** Which parallel copy, for a request sent with `concurrency` > 1. */
+  copy?: number;
   status: number | null;
   bodyPreview: string;
   error?: string;
@@ -205,6 +244,7 @@ const runnerOutputSchema = z.discriminatedUnion('ok', [
     responses: z.array(
       z.object({
         index: z.number().int().nonnegative(),
+        copy: z.number().int().nonnegative().optional(),
         status: z.number().int().nullable(),
         bodyPreview: z.string(),
         error: z.string().optional(),
@@ -252,6 +292,10 @@ export async function runScenario(
     if (problem) throw new ValidationError(`Scenario request rejected: ${problem}`);
     return parsed.data;
   });
+  if (!scenarioFitsImpactCheck(review.spec, { requests })) {
+    // Fail closed: callers treat a ValidationError as "exploited", never as "held".
+    throw new ValidationError('Scenario does not send the request (or parallel copies) the impact check reads responses from');
+  }
   const target = resolveRuntimeTarget(input.runtime);
 
   const runId = randomUUID();

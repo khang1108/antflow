@@ -2,6 +2,8 @@
 // waits for its port, fires a declarative HTTP scenario at 127.0.0.1 only, and scores a
 // read-only impact check (GET probes) before and after. Plain ESM with no dependencies so it
 // can run in any Node image. The control plane copies it into the worktree's `.antflow/`.
+// A request may carry `concurrency` (identical copies fired in parallel, for races), and the
+// impact check may carry `responseProbes` (read-only assertions on responses the scenario got).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
@@ -166,13 +168,60 @@ async function evaluateProbe(port, probe, timeoutMs) {
   }
 }
 
-/** true means the impact is observable (the app is in an exploited state). */
-export async function evaluateImpactCheck(port, spec, timeoutMs) {
+function parseBody(body) {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Copies of request `requestIndex` that satisfy the probe, compared with `minMatches` (default 1). */
+export function evaluateResponseProbe(probe, responses) {
+  const copies = responses.filter((response) => response.index === probe.requestIndex && response.status !== null);
+  let matches = 0;
+  for (const response of copies) {
+    if (probe.status !== undefined && response.status !== probe.status) continue;
+    if (probe.jsonPath !== undefined) {
+      try {
+        if (!evaluateOp(probe.op, readJsonPath(parseBody(response.body), probe.jsonPath), probe.value)) continue;
+      } catch {
+        continue;
+      }
+    }
+    matches += 1;
+  }
+  return matches >= (probe.minMatches ?? 1);
+}
+
+/**
+ * true means the impact is observable (the app is in an exploited state). `responses` is null
+ * before the scenario ran: response probes are then false by definition.
+ */
+export async function evaluateImpactCheck(port, spec, timeoutMs, responses = null) {
   const results = [];
   for (const probe of spec.probes) {
     results.push(await evaluateProbe(port, probe, timeoutMs));
   }
+  for (const probe of spec.responseProbes ?? []) {
+    results.push(responses === null ? false : evaluateResponseProbe(probe, responses));
+  }
   return spec.combinator === 'any' ? results.some(Boolean) : results.every(Boolean);
+}
+
+const MAX_CONCURRENCY = 8;
+
+/** Fires one scenario request (`concurrency` identical copies in parallel); one record per copy. */
+export async function fireRequest(port, index, spec, timeoutMs) {
+  const copies = Math.min(Math.max(Number.isInteger(spec.concurrency) ? spec.concurrency : 1, 1), MAX_CONCURRENCY);
+  const results = await Promise.all(Array.from({ length: copies }, () => request(port, spec, timeoutMs)));
+  return results.map((response, copy) => ({
+    index,
+    ...(copies > 1 ? { copy } : {}),
+    status: response.status,
+    body: response.body,
+    ...(response.error ? { error: response.error } : {}),
+  }));
 }
 
 function killTree(child) {
@@ -225,18 +274,13 @@ export async function runScenario(config) {
     const ready = await waitForReady(config.port, config.readyPath, config.bootTimeoutMs, state);
     if (!ready) return { ok: false, error: 'boot_failed', detail: state.diagnostics };
 
-    const impactBefore = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs);
-    const responses = [];
+    const impactBefore = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, null);
+    const received = [];
     for (const [index, spec] of config.requests.entries()) {
-      const response = await request(config.port, spec, config.requestTimeoutMs);
-      responses.push({
-        index,
-        status: response.status,
-        bodyPreview: response.body.slice(0, PREVIEW_CHARS),
-        ...(response.error ? { error: response.error } : {}),
-      });
+      received.push(...(await fireRequest(config.port, index, spec, config.requestTimeoutMs)));
     }
-    const impactAfter = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs);
+    const impactAfter = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, received);
+    const responses = received.map(({ body, ...rest }) => ({ ...rest, bodyPreview: body.slice(0, PREVIEW_CHARS) }));
     return { ok: true, impactBefore, impactAfter, responses };
   } finally {
     killTree(child);

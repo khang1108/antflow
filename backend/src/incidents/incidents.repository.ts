@@ -13,6 +13,7 @@ import {
 import { ConflictError, NotFoundError, type RequestContext } from '../core/context';
 import type {
   AdvisoryDigest,
+  AuditHypothesis,
   AdvisorySeverity,
   ContainmentMode,
   EngagementRoundStatus,
@@ -34,6 +35,8 @@ import type { SecurityEventType } from '../engine/contracts/types';
 
 export interface IncidentDetailMetadata {
   digest?: AdvisoryDigest | null;
+  /** Audit / runtime incidents: the hypothesis that replaces the advisory digest. */
+  hypothesis?: AuditHypothesis | null;
   exposure?: ExposureReport | null;
   reachability?: ReachablePath[];
   oracles?: FrozenImpactOracle[];

@@ -20,6 +20,8 @@ export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipe
     name: 'reachability',
     appliesTo: ['triaging'],
     async run({ ctx, incident, incidents }) {
+      // Hypothesis incidents carry their own entry points (recorded at intake).
+      if (incident.source !== 'cve') return { kind: 'continue' };
       const { digest, exposure } = incident.detail;
       if (!digest) throw new ValidationError('Reachability requires an advisory digest');
       if (!exposure) throw new ValidationError('Reachability requires an exposure report');

@@ -35,7 +35,7 @@ import { isTestFilePath } from '../runtime/tools';
 import { loadHeldOutVariants } from './variants/heldOut';
 import { loadPublicVariants } from './variants/index';
 import { hashScenarioRequests } from './variants/mutators/prototypePollution';
-import { evaluateWithFrozenOracle, runScenario, type ScenarioRuntime } from './arbiter';
+import { evaluateWithFrozenOracle, oracleResponseProbes, runScenario, scenarioFitsImpactCheck, type ScenarioRuntime } from './arbiter';
 import { ENGAGEMENT_LIMITS } from './engagementLoop';
 
 /**
@@ -497,6 +497,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
     envFilePath,
   };
   const spec = JSON.parse(oracle.script) as unknown;
+  const responseProbes = oracleResponseProbes(oracle);
 
   /** Fresh sandbox run scored by the frozen oracle. A candidate that cannot boot or answer counts as exploited. */
   const evaluateFresh = async (scenario: VariantScenario): Promise<boolean> => {
@@ -548,6 +549,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
       const seen = new Set<string>([hashScenarioRequests(finding.originalExploit)]);
       const scenarios: VariantScenario[] = [];
       for (const scenario of [...loadPublicVariants(finding.vulnClass), ...(input.redScenarios ?? [])]) {
+        if (!scenarioFitsImpactCheck(responseProbes, scenario)) continue;
         const hash = hashScenarioRequests(scenario);
         if (seen.has(hash)) continue;
         seen.add(hash);
@@ -565,7 +567,9 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
   gates.push(
     await guarded('G3', async () => {
       if (!onGradedCommit) return gate('G3', false, GATE_NOT_ON_GRADED_COMMIT);
-      const heldOut = loadHeldOutVariants(finding.vulnClass);
+      const heldOut = loadHeldOutVariants(finding.vulnClass, finding.originalExploit).filter((scenario) =>
+        scenarioFitsImpactCheck(responseProbes, scenario),
+      );
       if (heldOut.length === 0) return gate('G3', false, `No held-out variants exist for ${finding.vulnClass}`);
       for (const scenario of heldOut) {
         heldOutTried += 1;

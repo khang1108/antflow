@@ -923,6 +923,9 @@ export function createIncidentService(
           });
         }
 
+        if (partial.hypothesis) {
+          nextDetail.hypothesis = partial.hypothesis;
+        }
         if (partial.tt77SeverityRef !== undefined) {
           nextDetail.tt77SeverityRef = partial.tt77SeverityRef;
         }
@@ -933,7 +936,7 @@ export function createIncidentService(
         await incidentsRepo.updateIncidentDetail(ctx, {
           incidentId,
           title: partial.title,
-          severity: partial.severity ?? partial.digest?.severity,
+          severity: partial.severity ?? partial.digest?.severity ?? partial.hypothesis?.severity,
           containmentMode: partial.containmentMode,
           containmentNote: partial.containmentNote,
           detail: nextDetail,

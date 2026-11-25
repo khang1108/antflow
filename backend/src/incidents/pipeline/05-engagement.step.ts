@@ -32,6 +32,7 @@ import { bestEffortCostTelemetry, wrapSandboxWithCostRecorder, type BestEffortCo
 import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import type { AutonomyPolicyReader } from '../../engine/adversarial/remediation/changeClassifier';
 import { buildContextPack, type ContextPack, type ContextPackRoundInput } from '../../engine/adversarial/remediation/contextPack';
+import { resolveExploitSubject, subjectNpmPackage, type ExploitSubject } from '../../engine/adversarial/exploitSubject';
 import { attemptDependencyUpgrade, syncPackageToLockfile } from '../../engine/adversarial/remediation/dependencyUpgrade';
 import type { SandboxExecutor } from '../../engine/runtime/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
@@ -223,8 +224,7 @@ interface AgentRuntime {
   appRoot: string;
   findingId: string;
   findingKey: string;
-  digest: AdvisoryDigest;
-  exposure: ExposureReport;
+  subject: ExploitSubject;
   codeGraph: SecurityCodeGraph;
   getRounds: () => readonly ContextPackRoundInput[];
   /** Sandbox for the agent's own tool runs, cost-recorded under the agent's role. */
@@ -284,8 +284,7 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'patch-engineer', accountableHumanId);
       const blueContextPack = buildContextPack({
         role: 'blue',
-        digest: runtime.digest,
-        exposure: runtime.exposure,
+        subject: runtime.subject,
         graph: runtime.codeGraph,
         rounds: runtime.getRounds(),
         blueContext: context,
@@ -408,8 +407,7 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'red-team-verifier', accountableHumanId);
       const redContextPack = buildContextPack({
         role: 'red',
-        digest: runtime.digest,
-        exposure: runtime.exposure,
+        subject: runtime.subject,
         graph: runtime.codeGraph,
         rounds: runtime.getRounds(),
         redContext: context,
@@ -599,11 +597,14 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
     appliesTo: ['contained_remediating'],
     async run({ ctx, incident, incidents }) {
       const detail = await incidents.get(ctx, incident.id);
-      const { digest, exposure, winningExploits } = detail.incident.detail;
+      const { winningExploits } = detail.incident.detail;
       const pending = detail.findings.filter((finding) => finding.status === 'confirmed');
       if (pending.length === 0) return { kind: 'continue' };
-      if (!digest) throw new ValidationError('Engagement requires an advisory digest');
-      if (!exposure) throw new ValidationError('Engagement requires an exposure report');
+      const subject = resolveExploitSubject(detail.incident);
+      // Lockfile sync, the deterministic upgrade and the ChangeClassifier's package all need an npm
+      // advisory; a hypothesis finding (no package) skips them.
+      const advisory = subject.kind === 'advisory' ? subject : null;
+      const npmPackage = subjectNpmPackage(subject);
 
       const target = await deps.targets.getByTargetId(ctx.orgId, incident.targetId);
       if (!target) throw new NotFoundError(`Target '${incident.targetId}' is not registered`);
@@ -642,10 +643,10 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         // node_modules is gitignored: after any reset, and before any grading, the advisory package
         // installed in the worktree must be exactly what the committed lockfile pins (fail closed).
         const syncAdvisoryPackage = (): void => {
-          if (digest.ecosystem !== 'npm') return;
+          if (!npmPackage) return;
           syncPackageToLockfile({
             appRoot,
-            packageName: digest.package,
+            packageName: npmPackage,
             lockfileRelPath,
             baseModulesDir,
             offlinePackageCache: manifest.offlinePackageCache,
@@ -684,8 +685,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           appRoot,
           findingId: finding.id,
           findingKey: finding.findingKey,
-          digest,
-          exposure,
+          subject,
           codeGraph,
           getRounds: trackedRecorder.getRounds,
           sandboxFor,
@@ -758,7 +758,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               redScenarios,
               evaluateKnown,
               classification: {
-                advisoryPackage: digest.ecosystem === 'npm' ? digest.package : null,
+                advisoryPackage: npmPackage,
                 declaredChangeKind: declaredChangeKind ?? null,
                 policy,
               },
@@ -779,18 +779,18 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           findingId: finding.id,
           findingKey: finding.findingKey,
           vulnClass: finding.vulnClass,
-          digest,
-          exposure,
+          subject,
           oracle,
           originalExploit: original.exploit,
         };
-        const currentDepVersion = resolveCurrentPackageVersion(appRoot, digest.package, exposure);
+        const currentDepVersion =
+          advisory && npmPackage ? resolveCurrentPackageVersion(appRoot, npmPackage, advisory.exposure) : null;
         const attemptUpgrade =
-          digest.ecosystem === 'npm' && manifest.offlinePackageCache && currentDepVersion
+          advisory && npmPackage && manifest.offlinePackageCache && currentDepVersion
             ? () =>
                 attemptDependencyUpgrade({
                   appRoot,
-                  advisory: digest,
+                  advisory: advisory.digest,
                   manifest,
                   currentVersion: currentDepVersion,
                   workspace,

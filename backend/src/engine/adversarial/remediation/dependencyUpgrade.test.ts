@@ -74,8 +74,7 @@ const FINDING: EngagementFinding = {
   findingId: 'fnd_1',
   findingKey: 'prototype_pollution-1',
   vulnClass: 'prototype_pollution',
-  digest: DIGEST,
-  exposure: EXPOSURE,
+  subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
   oracle: ORACLE,
   originalExploit: ORIGINAL,
 };

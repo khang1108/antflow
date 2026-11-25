@@ -1,8 +1,7 @@
 import type { SecurityCodeGraph } from '../../code-graph/types';
 import type {
-  AdvisoryDigest,
   EngagementRound,
-  ExposureReport,
+  ReachablePath,
   RemediationPlan,
   TrustGateId,
   VariantScenario,
@@ -13,6 +12,7 @@ import {
   type BlueContext,
   type RedContext,
 } from '../engagementLoop';
+import { subjectReachablePaths, type ExploitSubject } from '../exploitSubject';
 
 /**
  * Harness-built ContextPack (T8, spec v6.0 §3.5).
@@ -65,7 +65,8 @@ export type ContextPackRoundInput = (
 
 export interface BlueContextPack {
   role: 'blue';
-  advisory: BlueContext['advisory'];
+  advisory?: BlueContext['advisory'];
+  hypothesis?: BlueContext['hypothesis'];
   exposure: BlueContext['exposure'];
   graphHighlights: ContextPackGraphHighlights | null;
   roundsSummary: BlueRoundSummary[];
@@ -78,7 +79,8 @@ export interface BlueContextPack {
 
 export interface RedContextPack {
   role: 'red';
-  advisory: RedContext['advisory'];
+  advisory?: RedContext['advisory'];
+  hypothesis?: RedContext['hypothesis'];
   exposure: RedContext['exposure'];
   graphHighlights: ContextPackGraphHighlights | null;
   roundsSummary: ContextPackRoundSummary[];
@@ -92,12 +94,12 @@ const MAX_HIGHLIGHT_ITEMS = 8;
 
 function summarizeGraph(
   graph: SecurityCodeGraph | undefined,
-  exposure: ExposureReport,
+  reachablePaths: readonly ReachablePath[],
 ): ContextPackGraphHighlights | null {
   if (!graph) return null;
   const { artifact } = graph;
-  const entrypoints = new Set(exposure.reachablePaths.map((p) => p.entrypoint));
-  const files = new Set(exposure.reachablePaths.flatMap((p) => p.filesInPath));
+  const entrypoints = new Set(reachablePaths.map((p) => p.entrypoint));
+  const files = new Set(reachablePaths.flatMap((p) => p.filesInPath));
   const matchingPaths = artifact.attackPaths.filter(
     (path) => entrypoints.has(path.entrypoint) || path.filesInPath.some((file) => files.has(file)),
   );
@@ -143,8 +145,7 @@ function summarizeRoundsForBlue(rounds: readonly ContextPackRoundInput[]): BlueR
 export type BuildContextPackInput =
   | {
       role: 'blue';
-      digest: AdvisoryDigest;
-      exposure: ExposureReport;
+      subject: ExploitSubject;
       graph?: SecurityCodeGraph;
       rounds: readonly ContextPackRoundInput[];
       /** Pre-sanitized BlueContext (when called from inside an engagement agent). */
@@ -155,8 +156,7 @@ export type BuildContextPackInput =
     }
   | {
       role: 'red';
-      digest: AdvisoryDigest;
-      exposure: ExposureReport;
+      subject: ExploitSubject;
       graph?: SecurityCodeGraph;
       rounds: readonly ContextPackRoundInput[];
       /** Pre-sanitized RedContext (when called from inside an engagement agent). */
@@ -166,21 +166,21 @@ export type BuildContextPackInput =
     };
 
 export function buildContextPack(input: BuildContextPackInput): ContextPack {
-  const graphHighlights = summarizeGraph(input.graph, input.exposure);
+  const graphHighlights = summarizeGraph(input.graph, subjectReachablePaths(input.subject));
 
   if (input.role === 'blue') {
     const blue =
       input.blueContext ??
       buildBlueContext({
-        digest: input.digest,
-        exposure: input.exposure,
+        subject: input.subject,
         winningExploits: input.winningExploits ?? [],
         previousPlan: input.previousPlan ?? null,
         failedTrustGates: input.failedTrustGates,
       });
     return {
       role: 'blue',
-      advisory: blue.advisory,
+      ...(blue.advisory ? { advisory: blue.advisory } : {}),
+      ...(blue.hypothesis ? { hypothesis: blue.hypothesis } : {}),
       exposure: blue.exposure,
       graphHighlights,
       roundsSummary: summarizeRoundsForBlue(input.rounds),
@@ -196,14 +196,14 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
   const red =
     input.redContext ??
     buildRedContext({
-      digest: input.digest,
-      exposure: input.exposure,
+      subject: input.subject,
       publicVariants: input.publicVariants ?? [],
       patchedFilesList: input.patchedFilesList ?? [],
     });
   return {
     role: 'red',
-    advisory: red.advisory,
+    ...(red.advisory ? { advisory: red.advisory } : {}),
+    ...(red.hypothesis ? { hypothesis: red.hypothesis } : {}),
     exposure: red.exposure,
     graphHighlights,
     roundsSummary: summarizeRounds(input.rounds),

@@ -63,6 +63,7 @@ export function buildIncidentDetailView(
     },
     impactBlock: {
       exposure: meta.exposure ?? null,
+      hypothesis: meta.hypothesis ?? null,
       huntSummary: meta.huntSummary ?? {
         status: 'not_run',
         matchCount: 0,

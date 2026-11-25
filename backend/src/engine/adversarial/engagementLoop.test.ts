@@ -107,8 +107,7 @@ const FINDING: EngagementFinding = {
   findingId: 'fnd_1',
   findingKey: 'prototype_pollution-1',
   vulnClass: 'prototype_pollution',
-  digest: DIGEST,
-  exposure: EXPOSURE,
+  subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
   oracle: ORACLE,
   originalExploit: ORIGINAL,
 };
@@ -352,15 +351,14 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
   });
 
   it('the context builders only carry what the brief allows', () => {
-    const blue = buildBlueContext({ digest: DIGEST, exposure: EXPOSURE, winningExploits: [RED_LLM_VARIANT] });
+    const blue = buildBlueContext({ subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE }, winningExploits: [RED_LLM_VARIANT] });
     expect(Object.keys(blue).sort()).toEqual(['advisory', 'constraints', 'exposure', 'previousPlan', 'winningExploits']);
     expect(JSON.stringify(blue)).not.toContain('RED_REASONING_MARKER');
     expect(blue.winningExploits[0]?.requests).toEqual(RED_LLM_VARIANT.requests);
     expect(blue.winningExploits[0]?.id).toBe('winner-1');
 
     const red = buildRedContext({
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       publicVariants: [ORIGINAL],
       patchedFilesList: ['src/routes/preferences.ts'],
     });
@@ -394,8 +392,7 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     };
     const bluePack = buildContextPack({
       role: 'blue',
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       graph: sampleGraph,
       // Persisted round records carry Red-authored / round-0 exploit ids; Blue must never see them.
       rounds: [
@@ -423,8 +420,7 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
 
     const redPack = buildContextPack({
       role: 'red',
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       graph: sampleGraph,
       rounds: [{ round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: ['winner-1'] }],
       publicVariants: [ORIGINAL],

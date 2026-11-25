@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   advisoryDigestSchema,
+  auditHypothesisSchema,
   advisorySeveritySchema,
   containmentModeSchema,
   engagementRoundStatusSchema,
@@ -89,6 +90,7 @@ export const patchIncidentDetailInputSchema = z.object({
   containmentMode: containmentModeSchema.optional(),
   containmentNote: z.string().trim().max(500).nullable().optional(),
   digest: advisoryDigestSchema.optional(),
+  hypothesis: auditHypothesisSchema.optional(),
   exposure: exposureReportSchema.optional(),
   reachability: z.array(reachablePathSchema).optional(),
   oracle: frozenImpactOracleSchema.optional(),

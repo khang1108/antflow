@@ -365,6 +365,7 @@ export const securityTargets = sqliteTable('security_targets', {
     .notNull()
     .references(() => humanPrincipals.id),
   manifestJson: text('manifest_json').notNull(),
+  auditSchedule: text('audit_schedule').notNull().default('off'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -698,6 +699,49 @@ export const trafficEvents = sqliteTable('traffic_events', {
   blockedByRuleId: text('blocked_by_rule_id'),
   demoActor: text('demo_actor'),
   attackSucceeded: integer('attack_succeeded', { mode: 'boolean' }),
+  requestExcerpt: text('request_excerpt'),
   occurredAt: text('occurred_at').notNull(),
   expiresAt: text('expires_at').notNull(),
+});
+
+export const auditRuns = sqliteTable('audit_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  auditScope: text('audit_scope').notNull(),
+  trigger: text('trigger').notNull().default('manual'),
+  baseRef: text('base_ref'),
+  headCommit: text('head_commit'),
+  status: text('status').notNull().default('running'),
+  hypothesesJson: text('hypotheses_json').notNull().default('[]'),
+  incidentIdsJson: text('incident_ids_json').notNull().default('[]'),
+  error: text('error'),
+  requestedBy: text('requested_by').notNull(),
+  startedAt: text('started_at').notNull(),
+  completedAt: text('completed_at'),
+});
+
+// UNIQUE(org_id, cluster_key) is declared in 0013_p4_sources.sql.
+export const anomalyClusters = sqliteTable('anomaly_clusters', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  clusterKey: text('cluster_key').notNull(),
+  kind: text('kind').notNull(),
+  path: text('path').notNull(),
+  status: text('status').notNull().default('open'),
+  eventCount: integer('event_count').notNull().default(0),
+  evidenceJson: text('evidence_json').notNull().default('{}'),
+  triageLabel: text('triage_label'),
+  triageJson: text('triage_json'),
+  lastTriagedAt: text('last_triaged_at'),
+  incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  firstSeenAt: text('first_seen_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 });

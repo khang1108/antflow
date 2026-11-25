@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, ValidationError } from '../../core/errors';
+import type { ImpactCheckSpec, VariantRequest } from '../contracts/incident';
 import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../runtime/dockerSandbox';
 import { LocalProcessSandboxExecutor } from '../runtime/dockerSandbox';
 import {
@@ -14,6 +15,7 @@ import {
   hashImpactCheck,
   reviewImpactCheck,
   runScenario,
+  scenarioFitsImpactCheck,
 } from './arbiter';
 
 const RESULT_MARKER = 'ANTFLOW_SCENARIO_RESULT:';
@@ -268,6 +270,113 @@ describe('I-5 — Frozen Impact Oracle', () => {
       worktreePath: worktree,
     });
     expect(benign.exploited).toBe(false);
+  });
+});
+
+describe('I-2 — parallel requests and response probes', () => {
+  const tempDirs: string[] = [];
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0, tempDirs.length)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  // One app, two builds: PATCHED=1 reserves the balance synchronously and checks account ownership.
+  async function app(patched: boolean) {
+    const worktree = mkdtempSync(path.join(tmpdir(), 'antflow-i2-'));
+    tempDirs.push(worktree);
+    const port = await freePort();
+    writeFileSync(
+      path.join(worktree, 'server.mjs'),
+      `
+      import http from 'node:http';
+      const PATCHED = ${patched ? 'true' : 'false'};
+      let balance = 100;
+      const accounts = { '1': { owner: 'alice', iban: 'VN-1' }, '2': { owner: 'bob', iban: 'VN-2' } };
+      const json = (res, status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
+      http.createServer((req, res) => {
+        if (req.url === '/health') { res.end('ok'); return; }
+        if (req.method === 'POST' && req.url === '/withdraw') {
+          let raw = ''; req.on('data', (c) => (raw += c)); req.on('end', () => {
+            const amount = JSON.parse(raw).amount;
+            if (balance < amount) { json(res, 409, { error: 'insufficient' }); return; }
+            if (PATCHED) balance -= amount;
+            // Simulated async ledger write: the unpatched build debits only after it.
+            setTimeout(() => { if (!PATCHED) balance -= amount; json(res, 200, { ok: true }); }, 50);
+          });
+          return;
+        }
+        if (req.method === 'GET' && req.url?.startsWith('/accounts/')) {
+          const account = accounts[req.url.slice('/accounts/'.length)];
+          if (!account) { json(res, 404, {}); return; }
+          if (PATCHED && account.owner !== req.headers['x-user']) { json(res, 403, { error: 'forbidden' }); return; }
+          json(res, 200, account);
+          return;
+        }
+        res.statusCode = 404; res.end('nope');
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+      `,
+    );
+    return { worktree, runtime: { startCommand: 'node server.mjs', healthUrl: `http://127.0.0.1:${port}/health` } };
+  }
+
+  const sandbox = new LocalProcessSandboxExecutor({ maxConcurrent: 1, timeoutMs: 30_000 });
+  const raceCheck: ImpactCheckSpec = { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, status: 200, minMatches: 2 }] };
+  const raceRequests: VariantRequest[] = [{ method: 'POST', path: '/withdraw', body: { amount: 100 }, concurrency: 2 }];
+  const bolaCheck: ImpactCheckSpec = {
+    combinator: 'all',
+    probes: [],
+    responseProbes: [{ requestIndex: 0, status: 200, jsonPath: '$.owner', op: 'eq', value: 'bob' }],
+  };
+  const bolaRequests: VariantRequest[] = [{ method: 'GET', path: '/accounts/2', headers: { 'x-user': 'alice' } }];
+
+  it('concurrency: 2 fires both withdrawals in parallel and reproduces the double-200 race only when unpatched', async () => {
+    const unpatched = await app(false);
+    const raced = await runScenario(sandbox, unpatched.worktree, { requests: raceRequests, impactCheck: raceCheck, runtime: unpatched.runtime });
+    expect(raced.impactBefore).toBe(false);
+    expect(raced.impactAfter).toBe(true);
+    expect(raced.responses.map((r) => [r.index, r.copy, r.status])).toEqual([
+      [0, 0, 200],
+      [0, 1, 200],
+    ]);
+
+    const patched = await app(true);
+    const held = await runScenario(sandbox, patched.worktree, { requests: raceRequests, impactCheck: raceCheck, runtime: patched.runtime });
+    expect(held.impactBefore).toBe(false);
+    expect(held.impactAfter).toBe(false);
+    expect(held.responses.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('response probes flip false -> true on an unpatched BOLA read and stay false when patched', async () => {
+    const unpatched = await app(false);
+    const leaked = await runScenario(sandbox, unpatched.worktree, { requests: bolaRequests, impactCheck: bolaCheck, runtime: unpatched.runtime });
+    expect([leaked.impactBefore, leaked.impactAfter]).toEqual([false, true]);
+
+    const patched = await app(true);
+    const held = await runScenario(sandbox, patched.worktree, { requests: bolaRequests, impactCheck: bolaCheck, runtime: patched.runtime });
+    expect([held.impactBefore, held.impactAfter]).toEqual([false, false]);
+    expect(held.responses[0]).toMatchObject({ status: 403 });
+  });
+
+  it('fails closed on a scenario that cannot satisfy the response probes, before anything runs', async () => {
+    expect(scenarioFitsImpactCheck(raceCheck, { requests: raceRequests })).toBe(true);
+    expect(scenarioFitsImpactCheck(raceCheck, { requests: [{ method: 'POST', path: '/withdraw' }] })).toBe(false);
+    expect(scenarioFitsImpactCheck(bolaCheck, { requests: [] })).toBe(false);
+    expect(scenarioFitsImpactCheck({}, { requests: [] })).toBe(true);
+
+    const worktree = mkdtempSync(path.join(tmpdir(), 'antflow-i2-'));
+    tempDirs.push(worktree);
+    const runtime = { startCommand: 'node server.mjs', healthUrl: 'http://127.0.0.1:1/health' };
+    await expect(
+      runScenario(sandbox, worktree, { requests: [{ method: 'POST', path: '/withdraw', body: { amount: 1 } }], impactCheck: raceCheck, runtime }),
+    ).rejects.toThrow(ValidationError);
+    await expect(runScenario(sandbox, worktree, { requests: raceRequests, impactCheck: { probes: [] }, runtime })).rejects.toThrow(
+      ValidationError,
+    );
+    expect(readdirSync(worktree)).toEqual([]);
+  });
+
+  it('leaves the canonical hash of a probe-only oracle unchanged', () => {
+    expect(canonicalizeImpactCheck(spec)).not.toContain('responseProbes');
+    expect(hashImpactCheck(spec)).toBe(hashImpactCheck({ ...spec }));
   });
 });
 
