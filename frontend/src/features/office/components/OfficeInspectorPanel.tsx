@@ -10,6 +10,7 @@ interface OfficeInspectorPanelProps {
   connectionState: ConnectionState;
   onClose: () => void;
   onOpenWorkerProfile: (workerId: string) => void;
+  onFilterWarRoom?: (roleTitle: string) => void;
 }
 
 export function OfficeInspectorPanel({
@@ -17,6 +18,7 @@ export function OfficeInspectorPanel({
   connectionState,
   onClose,
   onOpenWorkerProfile,
+  onFilterWarRoom,
 }: OfficeInspectorPanelProps) {
   const statusMeta = OFFICE_STATUS_META[worker.status];
   const deskAnchor = OFFICE_ANCHORS_BY_ID.get(worker.deskAnchorId);
@@ -158,6 +160,15 @@ export function OfficeInspectorPanel({
           >
             Open Worker Profile
           </Button>
+          {onFilterWarRoom && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onFilterWarRoom(worker.role)}
+            >
+              Filter War Room
+            </Button>
+          )}
         </div>
 
         {/* Recent worker timeline */}

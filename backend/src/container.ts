@@ -1,6 +1,8 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
+import type { RequestContext } from './core/context';
+import { ConflictError } from './core/errors';
 import { createAuthGuard } from './core/http';
 import {
   createVaultCrypto,
@@ -49,8 +51,13 @@ import {
   type IncidentPipelineStep,
 } from './incidents/pipeline/incidentPipeline';
 import { createJobQueue, type JobQueue } from './core/queue/jobQueue';
-import { createOsvClient } from './intel/osvClient';
-import { createOsvWatchdogJob } from './intel/osvWatchdog.job';
+import { createOsvClient, type OsvClient } from './intel/osvClient';
+import {
+  createOsvWatchdogJob,
+  WATCHDOG_INTERVAL_MS,
+  type WatchdogStatusSnapshot,
+  type WatchdogTickResult,
+} from './intel/osvWatchdog.job';
 import {
   createSecurityAdvisoriesRepository,
   type SecurityAdvisoriesRepository,
@@ -122,8 +129,19 @@ export interface ContainerOptions {
   anomalyEnabled?: boolean;
   /** ANTFLOW_WATCHDOG: polls OSV for every target's locked versions (Flow A automatic). */
   watchdog?: { enabled: boolean; intervalMs: number };
+  /** Test override for the OSV client used by the watchdog. */
+  osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
   slackWebhookUrl?: string;
+}
+
+export interface RuntimeStatusSnapshot {
+  watchdog: { enabled: boolean } & WatchdogStatusSnapshot;
+  anomaly: { enabled: boolean; windowSeconds: number };
+  auditScheduler: { enabled: boolean; scheduledHour: number };
+  gateway: { port: number };
+  sandbox: { enabled: boolean };
+  notifications: { inApp: boolean; slackConfigured: boolean };
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
@@ -159,7 +177,7 @@ import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
 import { createAuditRunsRepository } from './audits/audits.repository';
 import { createAuditScheduler } from './audits/auditScheduler.job';
-import { createAnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
+import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
 
 export interface AppContainer {
@@ -184,6 +202,7 @@ export interface AppContainer {
     securityTargets: SecurityTargetsRepository;
     securityAdvisories: SecurityAdvisoriesRepository;
     policies: PoliciesRepository;
+    anomalyClusters: AnomalyClustersRepository;
   };
   services: {
     auth: AuthService;
@@ -203,6 +222,8 @@ export interface AppContainer {
     rollouts: RolloutController;
     metrics: IncidentMetricsService;
     trafficMonitor: TrafficMonitor;
+    runtimeStatus: () => RuntimeStatusSnapshot;
+    triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
   };
@@ -513,9 +534,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
   const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
+  const anomalyClusters = createAnomalyClustersRepository(dbClient);
   const anomalyJob = options.anomalyEnabled
     ? createAnomalyJob({
-        dbClient, clock, gateway, targets: securityTargetsRepo, repo: createAnomalyClustersRepository(dbClient),
+        dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
         incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
         capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel, fixturesRoot, worktreesRoot,
         onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
@@ -546,17 +568,41 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     workers: workerService,
     worktreesRoot,
   });
-  const osvWatchdogJob = options.watchdog?.enabled
-    ? createOsvWatchdogJob(
-        {
-          targets: securityTargetsRepo, advisories: securityAdvisoriesRepo, incidents: incidentService,
-          intel: intelService, osv: createOsvClient(), clock, fixturesRoot,
-          log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'osv-watchdog' }),
-        },
-        options.watchdog.intervalMs,
-      )
-    : null;
-  osvWatchdogJob?.start();
+  const osvWatchdogJob = createOsvWatchdogJob(
+    {
+      targets: securityTargetsRepo, advisories: securityAdvisoriesRepo, incidents: incidentService,
+      intel: intelService, osv: options.osvClient ?? createOsvClient(), clock, fixturesRoot,
+      log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'osv-watchdog' }),
+    },
+    options.watchdog?.intervalMs ?? WATCHDOG_INTERVAL_MS,
+  );
+  if (options.watchdog?.enabled) {
+    osvWatchdogJob.start();
+  }
+
+  const runtimeStatus = (): RuntimeStatusSnapshot => ({
+    watchdog: { enabled: Boolean(options.watchdog?.enabled), ...osvWatchdogJob.status() },
+    anomaly: { enabled: Boolean(options.anomalyEnabled), windowSeconds: 120 },
+    auditScheduler: { enabled: true, scheduledHour: 2 },
+    gateway: { port: options.gatewayPort ?? 4330 },
+    sandbox: { enabled: Boolean(options.sandbox) },
+    notifications: { inApp: true, slackConfigured: slackChannel !== null },
+  });
+
+  const triggerWatchdogPoll = async (ctx: RequestContext): Promise<WatchdogTickResult> => {
+    const tick = await osvWatchdogJob.tick();
+    if (!tick) {
+      throw new ConflictError('OSV watchdog poll is already in progress');
+    }
+    await audits.append(ctx, {
+      action: 'security:watchdog:poll',
+      targetType: 'security_watchdog',
+      targetId: 'osv',
+      outcome: 'success',
+      evidence: { ...tick },
+    });
+    return tick;
+  };
 
   const notificationDispatcher = createNotificationDispatcher({
     dbClient, channels: slackChannel ? [createInAppChannel(), slackChannel] : [createInAppChannel()], incidents: incidentService, audits, clock,
@@ -586,6 +632,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       securityTargets: securityTargetsRepo,
       securityAdvisories: securityAdvisoriesRepo,
       policies: policyRepo,
+      anomalyClusters,
     },
     services: {
       auth: authService,
@@ -605,6 +652,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       rollouts,
       metrics,
       trafficMonitor,
+      runtimeStatus,
+      triggerWatchdogPoll,
       canaryScenarios,
     },
     guards,
@@ -614,7 +663,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob?.stop(), auditScheduler.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

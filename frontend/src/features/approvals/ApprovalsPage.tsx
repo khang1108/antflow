@@ -176,6 +176,20 @@ export function ApprovalsPage() {
                   <div className="font-mono text-[0.75rem] text-zinc-500">
                     {action.targetId} · {action.rule.method ?? 'ANY'} {action.rule.path} · incident {action.incidentId} · expires {new Date(action.expiresAt).toLocaleString()}
                   </div>
+                  {action.review && (
+                    <div
+                      data-testid="containment-approval-review"
+                      className="rounded border border-zinc-800/80 bg-[#09090b] px-2.5 py-1.5 text-[0.75rem] text-zinc-300"
+                    >
+                      <span className="font-medium text-zinc-200">Containment Officer:</span>{' '}
+                      Est. FP{' '}
+                      <span className="font-mono tabular-nums text-emerald-400">
+                        {(action.review.falsePositiveRate * 100).toFixed(1)}%
+                      </span>{' '}
+                      ({action.review.matchedLegitRequests}/{action.review.sampledLegitRequests} legit)
+                      {action.review.rationale ? ` — ${action.review.rationale}` : ''}
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   <Button variant="primary" disabled={Boolean(securityBusyIds[action.id])} onClick={() => void handleContainmentDecision(action, 'approved')}>

@@ -153,6 +153,19 @@ export function deriveIncidentActivity(
       case 'ADVISORY_RECEIVED':
         setOutcome('Threat Intel Analyst', 'completed', 'Advisory ingested', atMs);
         break;
+      case 'RUNTIME_DETECTION':
+        setActive('Triage & Hunt Analyst', 'working', 'Triaging anomalous gateway traffic', atMs);
+        break;
+      case 'HUNT_COMPLETED': {
+        const matches = payloadNumber(payload, 'matchCount');
+        setOutcome(
+          'Triage & Hunt Analyst',
+          'completed',
+          matches > 0 ? `Hunt found ${matches} prior match(es)` : 'Historical hunt clean',
+          atMs,
+        );
+        break;
+      }
       case 'EXPOSURE_ASSESSED': {
         const affected = payload?.affected === true || payloadString(payload, 'outcome') === 'affected';
         if (affected) {
@@ -393,6 +406,20 @@ export function deriveRoleTimeline(
       case 'ADVISORY_RECEIVED':
         push('Threat Intel Analyst', 'completed', 'Ingested advisory', event);
         break;
+      case 'RUNTIME_DETECTION':
+        push('Triage & Hunt Analyst', 'working', 'Flagged anomalous gateway traffic cluster', event);
+        break;
+      case 'HUNT_COMPLETED': {
+        const matches = payloadNumber(payload, 'matchCount');
+        const status = payloadString(payload, 'status') ?? (matches > 0 ? 'hits_found' : 'clean');
+        push(
+          'Triage & Hunt Analyst',
+          'completed',
+          `Historical hunt (${status}): ${matches} match(es)`,
+          event,
+        );
+        break;
+      }
       case 'EXPOSURE_ASSESSED':
         push('Triage & Hunt Analyst', 'completed', 'Assessed lockfile exposure', event);
         break;

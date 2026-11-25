@@ -38,6 +38,7 @@ function getDotClass(status: string): string {
     case 'escalated':
     case 'revoked':
     case 'bypassed':
+    case 'likely_attack':
       return 'bg-rose-400';
     case 'running':
     case 'rolling_out':
