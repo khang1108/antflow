@@ -1,4 +1,4 @@
-# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC KỸ THUẬT (PRD / SRS v6.2 — MOMO TECHDAY)
+# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC KỸ THUẬT (PRD / SRS v6.3 — MOMO TECHDAY)
 
 **Tên sản phẩm:** AntFlow — *Trustworthy Autonomous Security Response*
 **Định vị cốt lõi:** Một đội phản ứng an ninh AI **trực 24/7**, thu hẹp **cửa sổ phơi nhiễm**, tức khoảng thời gian từ lúc lỗ hổng được biết tới lúc hệ thống thật sự an toàn, từ hàng tuần xuống vài phút. Đội này làm ba việc:
@@ -16,9 +16,9 @@
 - **Trực tiếp:** Kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO của tổ chức Fintech.
 - **Gián tiếp:** Người dùng cuối ví điện tử và ngân hàng số, những người được bảo vệ khi cửa sổ phơi nhiễm co lại.
 
-**Phiên bản:** `v6.2` *(Bổ sung triết lý "Khám phá mở bằng AI · Kiểm chứng tất định Zero-Trust", quét toàn repo với `sourceRoots`, Đồ thị Tri thức Đa Repo / Microservices từ PR #6, Văn phòng 3D kèm SOC War Room Group Chat chiếu một chiều, đồng bộ cấu trúc `backend/src/` phẳng và nhúng trực tiếp bộ sơ đồ SVG)*
+**Phiên bản:** `v6.3` *(Bổ sung **SOC Command & Telemetry Dashboard** với endpoint `GET /api/v1/security/telemetry/dashboard` và giao diện `OverviewPage` 3 tab: tổng hợp thực chứng bộ chỉ số `M1–M8`, biểu đồ lưu lượng SVG theo khung thời gian, phễu lọc nhiễu 3 nguồn tín hiệu, phân bổ chi phí 8 nhân sự AI có khử trùng lặp Recon & tách tỷ lệ vá tất định `0-token`, cùng dòng sự kiện trực tiếp `liveFeed` qua `SecretRedactor`; kế thừa toàn bộ triết lý AI/Tất định, Fleet Knowledge Graph và Văn phòng 3D từ `v6.2`)*
 **Ngày cập nhật:** 2026-11-25
-**Bản trước:** `v6.1` (2026-11-25), `v6.0` (2026-11-22) và `v5.0.1` có trong lịch sử git. Mục 0 tóm tắt khác biệt.
+**Bản trước:** `v6.2` (2026-11-25), `v6.1` (2026-11-25), `v6.0` (2026-11-22) và `v5.0.1` có trong lịch sử git. Mục 0 tóm tắt khác biệt.
 
 > **Ký hiệu trong tài liệu:**
 >
@@ -28,7 +28,20 @@
 
 ---
 
-## 0. Thay đổi so với v6.1 & v6.0 (Tóm tắt cho người đọc nhanh)
+## 0. Thay đổi so với v6.2 (Tóm tắt cho người đọc nhanh)
+
+`v6.3` giữ nguyên toàn bộ kiến trúc, mô hình tin cậy và các bất biến an toàn của `v6.2`, đồng thời bổ sung lớp quan sát tập trung **SOC Command & Telemetry Dashboard** (tổng hợp thực chứng từ dữ liệu thật theo `orgId`, không dựng số liệu giả):
+
+| Hạng mục | v6.2 | v6.3 (**SOC Command & Telemetry Dashboard**) |
+| :--- | :--- | :--- |
+| **API Telemetry tập trung** | Các chỉ số M1–M8 nằm rải rác ở `/incidents/:id/metrics`, `/monitoring/*`, `/bench/*`, `/incidents/:id/cost` | Bổ sung endpoint chỉ đọc theo `orgId`: **`GET /api/v1/security/telemetry/dashboard`** (Mục 6.2, 6.4) hỗ trợ lọc `window` (`15m/1h/24h/7d/30d`) và `targetId`, trả về hợp đồng Zod thống nhất đã quét qua `SecretRedactor` **[Đã chốt]** |
+| **Giao diện SOC Dashboard (`overview/`)** | Thẻ tổng quan đơn giản: incident mở, chặn tạm, rollout, Bad Patch Bench gần nhất | Nâng cấp **`OverviewPage` thành 3 tab**: `Command Overview`, `Gateway & Runtime`, `Workforce, Trust & Cost` (Mục 6.8), kèm dải sức khỏe subsystem, banner cảnh báo ưu tiên và 4 thẻ chỉ số **`M1–M8`** hiển thị `—` trung thực khi chưa có mẫu đo **[Đã chốt]** |
+| **Biểu đồ lưu lượng & Mốc phòng thủ** | Chưa có chuỗi thời gian trực quan trên Dashboard | **Biểu đồ SVG tùy biến** theo khung thời gian (`15m/1h/24h/7d/30d`) tách lưu lượng hợp lệ, tấn công bị chặn và tấn công lọt qua, gắn mốc sự kiện dọc (`containment_activated`, `canary_started`, `canary_passed`, `canary_rolled_back`) |
+| **Phễu lọc nhiễu 3 nguồn tín hiệu** | Xem riêng ở danh sách incident | **Phễu 3 nguồn (`CVE / Code Audit / Runtime`)** đo từ tổng intake → lọc nhiễu (`not_affected`, `not_reachable`, `not_exploitable`, `unsupported_runtime`) → điều tra → chặn tạm/canary → chờ duyệt/PR → `resolved` / leo thang |
+| **Chi phí nhân sự AI & Vá `0-token`** | Tổng hợp chi phí rời rạc theo từng incident | Phân bổ **token / USD ước tính / sandbox runs & thời lượng** theo từng thành viên trong đội 8 agent; **khử trùng lặp chi phí Recon** khi `audit_runs` đã mở incident (`incidentIdsJson` khác rỗng) và tách tỷ lệ **vá tất định `0-token`** (`trust_reports.verdict = verified` với 0 vòng engagement) |
+| **Dòng sự kiện trực tiếp & IAM Guard** | Xem trong từng incident hoặc War Room | **`liveFeed`** phân nhóm (`adversarial`, `gateway_canary`, `iam_governance`, `pipeline`) kèm bộ đếm từ chối quyền IAM (`iamDeniedCount`, bảo đảm `iamUnauthorizedSuccessCount === 0`), mọi chuỗi nhạy cảm được lọc qua `SecretRedactor` |
+
+### 0.1 Lịch sử: thay đổi v6.1 → v6.2
 
 `v6.2` giữ nguyên 3 trụ cột và các bất biến an toàn của `v6.1`, đồng thời hợp nhất định hướng kiến trúc mới cùng kết quả review **PR #6 (`feat/multi-repo-knowledge-graph`)**:
 
@@ -40,7 +53,7 @@
 | **Văn phòng 3D & Tương tác đội agent** | 8 agent diễn hoạt cảnh theo SSE trên bàn cố định | Bổ sung **SOC War Room Group Chat trực tiếp** ngay trong Văn phòng 3D (Mục 6.9): hiển thị mạch suy luận, tranh biện Red ↔ Blue và bàn giao giữa các worker từ SSE thật, với **luật Chiếu Một Chiều** (`buildRedContext` / `buildBlueContext` không bao giờ đọc lại kênh chat để giữ nguyên cô lập thông tin) **[Đã chốt]** |
 | **Cấu trúc Backend & Sơ đồ** | Đường dẫn cũ (`modules/*`, `security-engine/*`), chỉ đặt link tới file `.svg` | Đồng bộ cấu trúc phẳng `backend/src/{engine,incidents,policies,rollouts,containment,monitoring,gateway,...}` (`55a6b20`) và **nhúng trực tiếp 12 sơ đồ SVG** chuẩn `/diagram-design` ngay trong Markdown |
 
-### 0.1 Lịch sử: thay đổi v6.0 → v6.1
+### 0.2 Lịch sử: thay đổi v6.0 → v6.1
 
 `v6.1` không đổi định vị 3 trụ cột; nó sửa spec cho khớp với những gì đã build ở P3 và hai quyết định chốt trong ADR 004 (`docs/architecture.md`):
 
@@ -53,7 +66,7 @@
 | Đội phản ứng | 7 agent                                                                                                                                          | **8 agent** (thêm Security Gatekeeper), cấp ngay khi tạo org. Mục 4.1 ghi rõ agent nào đã có bước LLM thật trong pipeline                                                                                                                                                              |
 | Sơ đồ         | `pipeline`, `architecture`, `incident-states`, `containment-states`, `entities`, `engagement` vẽ theo v5                            | Vẽ lại theo v6.1; thêm `rollout-states.svg`                                                                                                                                                                                                                                                         |
 
-### 0.2 Lịch sử: thay đổi v5.0.1 → v6.0
+### 0.3 Lịch sử: thay đổi v5.0.1 → v6.0
 
 *Giữ để tra cứu. Dòng "Quyền tự chủ" bên dưới (vá tạm thời, người xác nhận sau) đã được thay bằng canary staging ở v6.1.*
 
@@ -570,7 +583,7 @@ Sơ đồ chi tiết luồng tuần tự của Gateway, chặn tạm và canary 
 | `policies/` | **AutonomyPolicy** (mở rộng RemediationPolicy: mức 2, `protectedPaths`, canary) | Đã build (P3) |
 | `rollouts/` (`deployment/`, `rolloutTicker.ts`) | `rolloutGuard`, `rolloutEvaluator` (hàm thuần), `rolloutController`, `DeploymentPort.local_docker` (`127.0.0.1`) | Đã build (P3) |
 | `containment/` (`containmentJob.ts`) | Chặn tạm luôn cần duyệt, gia hạn, xác nhận deploy, gỡ, hết hạn | Đã build (P3) |
-| `monitoring/` | `trafficMonitor`: tổng hợp chỉ số theo bản (stable/candidate), detection theo signature | Đã build (P3); heuristic + LLM triage + Hunt là P4 |
+| `monitoring/` | `trafficMonitor` (tổng hợp chỉ số theo bản stable/candidate, detection theo signature); `telemetry.service.ts` & `telemetry.schemas.ts` (read-only org-scoped aggregation cho SOC Command & Telemetry Dashboard) | `trafficMonitor` (P3) & `telemetry` (v6.3) đã build; heuristic + LLM triage + Hunt là P4 |
 | `gateway/` | Shield Gateway `:4330` trong process, `ruleEngine.ts`, `trafficSplit.ts` (sticky + probe token HMAC), `piiMasker.ts` | Đã build (P3) |
 | `engine/code-graph/` | Whole-repo `Security Graphify` (TS Compiler + Python `ast` + `GUARDED_BY`, hỗ trợ `sourceRoots`) + **Multi-Repo `FleetKnowledgeGraph`** (`fleetGraph.ts`, `fleetGraph.service.ts`, `envResolver.ts`) | Đã build & merge (**PR #6** — `227fe37`) |
 | `engine/adversarial/` | `exploitPhase.ts`, `engagementLoop.ts` (Red ↔ Blue ≤ 3 vòng mỗi lần chạy, trần 12 vòng/finding qua rerun), `arbiter.ts`, `trustGate.ts` (G1–G7), `remediation/{dependencyUpgrade,changeClassifier,contextPack}.ts` (`sourceRoots` cấu hình được), `variants/` | Đã build (P2 + PR #6) |
@@ -635,6 +648,7 @@ Giữ các route v5. Đã thêm ở P2–P3 (danh sách đầy đủ ở `backen
 | `POST /rollouts/:id/abort`, `POST /rollouts/:id/rollback`                               | Nút của con người (`org_admin`)                                           |
 | `GET /targets/:id/deployment`, `POST /targets/:id/deployment/start`                     | Trạng thái và khởi động replica staging (`org_admin`)                   |
 | `GET /incidents/:id/metrics`, `GET /monitoring/traffic`, `GET /monitoring/detections` | M1/M2/M3/M6; traffic và detection của Gateway                                 |
+| `GET /telemetry/dashboard?window=...&targetId=...` | Tổng hợp telemetry read-only theo `orgId` cho SOC Dashboard (M1–M8, chuỗi traffic + mốc sự kiện, phễu 3 nguồn, phòng thủ đang bật, chi phí 8 agent, `liveFeed` qua `SecretRedactor`) (**v6.3**) |
 | `GET /incidents/:id/trust-report`                                                         | Kết quả Cổng tin cậy + phân loại thay đổi                               |
 | `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest`                          | Chạy và xem Bad Patch Bench                                                   |
 | `GET /incidents/:id/cost`                                                                 | Chi phí theo vai                                                               |
@@ -721,7 +735,7 @@ Các schema v5 (`AdvisoryDigest`, `ExposureReport`, `FrozenImpactOracle`, `Remed
 | **Nguồn tín hiệu**             | Gộp Watchdog (OSV), lịch audit + nút Audit, Monitoring traffic/detection                                                                                                                                                            |
 | **Policies**                      | Autonomy Policy (mức 2, `protectedPaths`, ngưỡng canary)                                                                                                                                                                          |
 | **Approvals**                     | Duyệt mở Draft PR (khi không có policy) + "Containment Requests" (duyệt chặn tạm)                                                                                                                                               |
-| **SOC Dashboard** (`overview/`) | Incident đang mở, chặn tạm đang bật, rollout đang chạy, kết quả Bad Patch Bench gần nhất                                                                                                                                   |
+| **SOC Dashboard** (`overview/`) | **SOC Command & Telemetry Dashboard (3 tab)** lọc theo khung `15m/1h/24h/7d/30d` & `targetId`: 4 thẻ chỉ số **`M1–M8`** (hiển thị `—` trung thực khi chưa đo), dải sức khỏe subsystem + cảnh báo ưu tiên; Tab 1 `Command Overview` (phễu 3 nguồn tín hiệu, khiên chặn tạm, hàng đợi duyệt, đội 8 agent); Tab 2 `Gateway & Runtime` (biểu đồ SVG thời gian thực kèm mốc sự kiện chặn tạm/canary/rollback, rollout & độ trễ rollback M6, cụm bất thường); Tab 3 `Workforce, Trust & Cost` (bảng chi phí/token/sandbox 8 agent, tỷ lệ vá tất định `0-token`, ma trận `G1–G7`, Bad Patch Bench, `liveFeed` có bộ lọc) (**v6.3**) |
 | **Đội phản ứng**              | Thay trang Digital Workers: 8 agent cố định, model, IAM (chỉ siết), người chịu trách nhiệm, suspend                                                                                                                          |
 | **Văn phòng 3D & SOC War Room** | Xem Mục 6.9                                                                                                                                                                                                                           |
 | **Settings / Admin**              | LLM, GitHub, kênh thông báo, trạng thái Watchdog/Gateway/Docker                                                                                                                                                                   |
