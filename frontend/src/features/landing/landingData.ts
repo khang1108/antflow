@@ -10,7 +10,6 @@ export type PipelineTelemetryTone =
   | 'emerald'
   | 'amber'
   | 'cyan'
-  | 'violet'
   | 'rose';
 
 export type BattleShieldState =
@@ -22,17 +21,18 @@ export type BattleShieldState =
 
 export interface PipelineStage {
   id: string;
-  step: string;
+  code: string;
   title: string;
   shortTitle: string;
-  worker: string;
+  ownerRole: string;
   tier: 'fast' | 'strong';
   sandbox: string;
   verdict: string;
   summary: string;
+  inputArtifact: string;
+  outputArtifact: string;
   accentHex: string;
   secondaryHex: string;
-  glowRgba: string;
   activeNodeIndex: number;
   shieldState: BattleShieldState;
   logs: PipelineLogLine[];
@@ -46,18 +46,19 @@ export interface PipelineStage {
 export const PIPELINE_STAGES: PipelineStage[] = [
   {
     id: 'signals',
-    step: '01',
-    title: '01 · 3 Signal Sources',
-    shortTitle: '3 Signal Sources',
-    worker: 'Threat Intel & Triage',
+    code: 'SIG',
+    title: 'Signal Intake & Correlation',
+    shortTitle: 'Signal Intake',
+    ownerRole: 'Threat Intel & Triage',
     tier: 'fast',
     sandbox: 'Read-only manifest',
     verdict: 'SIGNALS_CORRELATED',
     summary:
-      'Correlates OSV/CVE advisories, scheduled/diff audits, and live Shield Gateway :4330 traffic clusters.',
+      'Correlates OSV/CVE advisories, scheduled or diff-scoped audits, and live Shield Gateway :4330 traffic clusters.',
+    inputArtifact: 'GHSA-49q2-7m8x + :4330 cluster',
+    outputArtifact: 'WorkSession + antflow.target.json',
     accentHex: '#22d3ee',
     secondaryHex: '#06b6d4',
-    glowRgba: 'rgba(34, 211, 238, 0.24)',
     activeNodeIndex: 0,
     shieldState: 'standby',
     logs: [
@@ -74,36 +75,37 @@ export const PIPELINE_STAGES: PipelineStage[] = [
       {
         time: '00:00.46',
         tag: 'INTAKE',
-        message: 'WorkSession armed · Default-deny IAM · .env.sandbox dummy secrets loaded',
+        message: 'WorkSession armed | Default-deny IAM | .env.sandbox dummy secrets loaded',
       },
     ],
     telemetry: [
-      { label: 'Signal Sources', value: 'CVE · Audit · Traffic', tone: 'cyan' },
+      { label: 'Signal Sources', value: 'CVE, Audit, Traffic', tone: 'cyan' },
       { label: 'Audit Scope', value: 'full_service (TT-77)', tone: 'orange' },
       { label: 'Secrets', value: '.env.sandbox (dummy)', tone: 'emerald' },
     ],
   },
   {
     id: 'graphify',
-    step: '02',
-    title: '02 · Security Graphify',
+    code: 'AST',
+    title: 'Native Security Graphify',
     shortTitle: 'Security Graphify',
-    worker: 'Recon & Threat Modeler',
+    ownerRole: 'Recon & Threat Modeler',
     tier: 'fast',
     sandbox: '0 LLM tokens',
     verdict: 'CODE_GRAPH_BUILT',
     summary:
-      'Native TS/Python AST & FleetKnowledgeGraph maps ENTRY_*, GUARDED_BY, and SINK_* paths at zero LLM cost.',
-    accentHex: '#a855f7',
-    secondaryHex: '#c084fc',
-    glowRgba: 'rgba(168, 85, 247, 0.24)',
+      'Native TS/Python AST and FleetKnowledgeGraph map ENTRY_*, GUARDED_BY, and SINK_* paths at zero LLM cost.',
+    inputArtifact: 'finledger-pay + fleet repo AST',
+    outputArtifact: 'ThreatModelArtifact (3 paths)',
+    accentHex: '#38bdf8',
+    secondaryHex: '#0ea5e9',
     activeNodeIndex: 1,
     shieldState: 'scanning',
     logs: [
       {
         time: '00:01.04',
         tag: 'GRAPH',
-        message: '142 AST nodes · 18 ENTRY_HTTP · 9 SINK_LEDGER · FleetKnowledgeGraph stitched',
+        message: '142 AST nodes | 18 ENTRY_HTTP | 9 SINK_LEDGER | FleetKnowledgeGraph stitched',
       },
       {
         time: '00:01.28',
@@ -117,25 +119,26 @@ export const PIPELINE_STAGES: PipelineStage[] = [
       },
     ],
     telemetry: [
-      { label: 'Reachable', value: '3 paths · 2 pruned', tone: 'violet' },
+      { label: 'Reachable', value: '3 paths, 2 pruned', tone: 'cyan' },
       { label: 'Engine', value: 'TS / Python AST', tone: 'default' },
       { label: 'LLM Cost', value: '$0.00 (0 tokens)', tone: 'emerald' },
     ],
   },
   {
     id: 'red-exploit',
-    step: '03',
-    title: '03 · Red Exploit (Docker)',
+    code: 'RED',
+    title: 'Isolated Docker Exploit Proof',
     shortTitle: 'Red Exploit',
-    worker: 'Red Team Operator',
+    ownerRole: 'Red Team Operator',
     tier: 'strong',
     sandbox: '--network=none',
     verdict: 'CONFIRMED_EXPLOITABLE',
     summary:
-      'Runs full-app PoC inside hardened --network=none Docker to prove exploitability before patching.',
+      'Executes full-app PoCs inside hardened --network=none Docker to prove exploitability before any code edit.',
+    inputArtifact: 'ThreatModelArtifact + HEAD image',
+    outputArtifact: 'Confirmed PoC trace (RED)',
     accentHex: '#fb7185',
     secondaryHex: '#f43f5e',
-    glowRgba: 'rgba(251, 113, 133, 0.26)',
     activeNodeIndex: 3,
     shieldState: 'attacking',
     logs: [
@@ -156,25 +159,26 @@ export const PIPELINE_STAGES: PipelineStage[] = [
       },
     ],
     telemetry: [
-      { label: 'Isolation', value: '--network=none · ro', tone: 'rose' },
+      { label: 'Isolation', value: '--network=none, ro', tone: 'rose' },
       { label: 'Oracle State', value: 'RED (HEAD proven)', tone: 'rose' },
-      { label: 'Container Cap', value: '<= 20s · uid 65534', tone: 'default' },
+      { label: 'Container Cap', value: '<= 20s, uid 65534', tone: 'default' },
     ],
   },
   {
     id: 'shield-blue',
-    step: '04',
-    title: '04 · Shield :4330 & Blue Patch',
+    code: 'BLU',
+    title: 'Shield :4330 & Worktree Patch',
     shortTitle: 'Shield & Patch',
-    worker: 'Containment & Blue Engineer',
+    ownerRole: 'Containment & Blue Engineer',
     tier: 'strong',
     sandbox: 'Worktree + :4330',
-    verdict: 'RED → GREEN',
+    verdict: 'RED -> GREEN',
     summary:
-      'Arms human-approved Shield :4330 rule (0% attack leak) while Blue patches an isolated 1-finding worktree.',
+      'Arms human-approved Shield :4330 containment (0% attack leak) while Blue patches an isolated per-finding worktree.',
+    inputArtifact: 'Confirmed PoC + isolated worktree',
+    outputArtifact: 'diffSha256 + 42/42 tests PASS',
     accentHex: '#34d399',
     secondaryHex: '#2dd4bf',
-    glowRgba: 'rgba(52, 211, 153, 0.25)',
     activeNodeIndex: 2,
     shieldState: 'deflecting',
     logs: [
@@ -191,36 +195,37 @@ export const PIPELINE_STAGES: PipelineStage[] = [
       {
         time: '00:10.05',
         tag: 'BLUE',
-        message: 'Dual Oracle GREEN · 42/42 target tests PASS · 0 test files edited',
+        message: 'Dual Oracle GREEN | 42/42 target tests PASS | 0 test files edited',
       },
     ],
     telemetry: [
       { label: 'Shield :4330', value: '0% Attack Leak', tone: 'emerald' },
-      { label: 'Dual Oracle', value: 'RED → GREEN', tone: 'emerald' },
+      { label: 'Dual Oracle', value: 'RED -> GREEN', tone: 'emerald' },
       { label: 'Test Guard', value: '0 test files edited', tone: 'orange' },
     ],
   },
   {
     id: 'trust-pr',
-    step: '05',
-    title: '05 · 7-Gate Trust & Draft PR',
+    code: 'PR',
+    title: '7-Gate Trust & Draft PR',
     shortTitle: '7-Gate & Draft PR',
-    worker: 'Gatekeeper & Arbiter',
+    ownerRole: 'Gatekeeper & Arbiter',
     tier: 'fast',
-    sandbox: 'Fail-closed G1–G7',
+    sandbox: 'Fail-closed G1-G7',
     verdict: 'DRAFT_PR_OPENED',
     summary:
-      'Enforces G1–G7 with hidden held-out variants; single-use SHA256 human sign-off opens 1 Draft PR.',
+      'Enforces G1-G7 against hidden held-out variants; single-use SHA256 human sign-off opens one Draft PR per finding.',
+    inputArtifact: 'Patched worktree + held-out suite',
+    outputArtifact: 'Draft PR #148 + TT-77 pack',
     accentHex: '#fb923c',
     secondaryHex: '#f97316',
-    glowRgba: 'rgba(251, 146, 60, 0.26)',
     activeNodeIndex: 5,
     shieldState: 'verified',
     logs: [
       {
         time: '00:11.40',
         tag: 'GATE',
-        message: 'G1–G7 PASS · 4/4 held-out variants blocked (hidden from Blue) · diffSha256 ok',
+        message: 'G1-G7 PASS | 4/4 held-out variants blocked (hidden from Blue) | diffSha256 ok',
       },
       {
         time: '00:13.85',
@@ -234,7 +239,7 @@ export const PIPELINE_STAGES: PipelineStage[] = [
       },
     ],
     telemetry: [
-      { label: 'Trust Gates', value: '7 / 7 Passed (G1–G7)', tone: 'emerald' },
+      { label: 'Trust Gates', value: '7 / 7 Passed (G1-G7)', tone: 'emerald' },
       { label: 'Isolation', value: '1 Finding = 1 PR', tone: 'orange' },
       { label: 'Compliance', value: 'TT-77 / TT-50 ready', tone: 'amber' },
     ],
@@ -258,7 +263,7 @@ export const TRUST_GATES: TrustGateItem[] = [
 ];
 
 export interface CapabilityItem {
-  eyebrow: string;
+  category: string;
   title: string;
   description: string;
   meta: string;
@@ -266,37 +271,37 @@ export interface CapabilityItem {
 
 export const CORE_CAPABILITIES: CapabilityItem[] = [
   {
-    eyebrow: 'AST Graph',
+    category: 'AST Graph',
     title: 'Security Graphify',
     description: 'Maps ENTRY_*, GUARDED_BY, and SINK_* paths before any LLM call.',
     meta: '0 LLM tokens',
   },
   {
-    eyebrow: 'Sandbox',
+    category: 'Sandbox',
     title: 'Hardened Docker',
     description: 'Runs PoCs with --network=none, --cap-drop=ALL, and read-only rootfs.',
     meta: '<= 20s timeout',
   },
   {
-    eyebrow: 'Worktrees',
+    category: 'Worktrees',
     title: '1 Finding = 1 PR',
     description: 'Each confirmed bug gets an isolated git worktree and Draft PR.',
     meta: 'Never bundled',
   },
   {
-    eyebrow: 'Governance',
+    category: 'Governance',
     title: 'Action-Bound Approval',
     description: 'Single-use sign-off bound to SHA256(session:finding:diffSha256).',
     meta: 'Default-deny IAM',
   },
   {
-    eyebrow: 'Boundary',
+    category: 'Boundary',
     title: 'Secret-Blind Runtime',
     description: 'Scrubs child envs and redacts outputs; .env.sandbox is synthetic.',
     meta: 'Zero PATs in browser',
   },
   {
-    eyebrow: 'Compliance',
+    category: 'Compliance',
     title: 'TT-77 & TT-50 Ready',
     description: 'Immutable event traces, cost telemetry, and exportable audit packs.',
     meta: 'Evidence before KPIs',
@@ -315,7 +320,7 @@ export const RESPONSE_TEAM: WorkerRoleItem[] = [
   { name: 'Reachability Analyst', tier: 'fast', focus: 'Builds AST & prunes decoys' },
   { name: 'Red-Team Exploiter', tier: 'strong', focus: 'Proves PoCs in Docker' },
   { name: 'Blue-Team Patcher', tier: 'strong', focus: 'Patches in isolated worktree' },
-  { name: 'Trust Gatekeeper', tier: 'fast', focus: 'Enforces G1–G7 gates' },
+  { name: 'Trust Gatekeeper', tier: 'fast', focus: 'Enforces G1-G7 gates' },
   { name: 'Approval Coordinator', tier: 'fast', focus: 'Binds SHA256 sign-off' },
   { name: 'PR Publisher', tier: 'fast', focus: 'Opens 1 Draft PR / finding' },
 ];
