@@ -45,9 +45,9 @@ function initialsForName(name: string): string {
 }
 
 function tierBadgeClass(tier: TelemetryWorkforceItem['tier']): string {
-  if (tier === 'strong') return 'border-amber-500/30 bg-amber-500/10 text-amber-300';
-  if (tier === 'deterministic') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
-  return 'border-zinc-700 bg-zinc-800/70 text-zinc-300';
+  if (tier === 'strong') return 'border-zinc-700 bg-[#17171b] text-amber-400';
+  if (tier === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
+  return 'border-zinc-800 bg-[#17171b] text-zinc-300';
 }
 
 export function WorkforceCostPanel({
@@ -74,32 +74,32 @@ export function WorkforceCostPanel({
     <div className="space-y-4">
       {/* Deterministic 0-Token vs LLM summary + IAM Guard */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-5 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)]">
-          <div className="text-xs font-medium text-slate-400">Deterministic 0-token fixes</div>
+        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
+          <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-bold text-emerald-400">
               {m7m8 ? `${m7m8.deterministicZeroTokenFixes}` : '—'}
             </span>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-zinc-400">
               of {m7m8 ? m7m8.totalVerifiedFixes : '—'} verified fixes
             </span>
           </div>
-          <p className="mt-1 text-[0.72rem] text-slate-400">
+          <p className="mt-1 text-[0.72rem] text-zinc-400">
             Resolved via rules &amp; AST codemods without LLM inference
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-5 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)]">
-          <div className="text-xs font-medium text-slate-400">Token &amp; Sandbox Footprint</div>
+        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
+          <div className="text-xs font-medium text-zinc-400">Token &amp; Sandbox Footprint</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-bold text-white">
+            <span className="text-2xl font-bold text-zinc-100">
               {m7m8 ? formatCompactNumber(m7m8.inputTokens + m7m8.outputTokens) : '—'}
             </span>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-zinc-400">
               tokens · {m7m8 ? `${m7m8.sandboxRuns} sandbox runs` : '—'}
             </span>
           </div>
-          <p className="mt-1 text-[0.72rem] text-slate-400 tabular-nums">
+          <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
             {m7m8
               ? `In ${formatCompactNumber(m7m8.inputTokens)} / Out ${formatCompactNumber(
                   m7m8.outputTokens,
@@ -108,43 +108,43 @@ export function WorkforceCostPanel({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-5 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)]">
-          <div className="text-xs font-medium text-slate-400">IAM Capability Guard · M8</div>
+        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
+          <div className="text-xs font-medium text-zinc-400">IAM Capability Guard · M8</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-bold text-emerald-400">
               {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
             </span>
-            <span className="text-xs text-slate-400">unauthorized tool executions</span>
+            <span className="text-xs text-zinc-400">unauthorized tool executions</span>
           </div>
-          <p className="mt-1 text-[0.72rem] text-slate-400 tabular-nums">
+          <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
             {m7m8 ? `${m7m8.iamDeniedCount} policy denial(s) enforced` : '—'}
           </p>
         </div>
       </div>
 
       {/* 8 Core Digital Workers Cost & Activity Breakdown */}
-      <section className="rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-5 py-4">
+      <section className="rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-5 py-4">
           <div>
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-white">
-              <Cpu className="h-4 w-4 text-indigo-400" />
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
+              <Cpu className="h-4 w-4 text-zinc-300" />
               Core Digital Workforce Cost &amp; Compute
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-zinc-400">
               Per-worker token spend, sandbox runtime, and active incident assignment
             </p>
           </div>
-          <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-xs text-slate-300 tabular-nums">
+          <span className="rounded-md border border-zinc-800 bg-[#17171b] px-2 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
             {workforceTelemetry.length} workers
           </span>
         </div>
 
         {workforceTelemetry.length === 0 ? (
-          <div className="px-5 py-8 text-center text-xs text-slate-400">
+          <div className="px-5 py-8 text-center text-xs text-zinc-400">
             No worker telemetry recorded for this window.
           </div>
         ) : (
-          <div className="divide-y divide-white/[0.05]">
+          <div className="divide-y divide-zinc-800/80">
             {workforceTelemetry.map((wt) => {
               const matchedWorker = workers.find(
                 (w) =>
@@ -167,16 +167,16 @@ export function WorkforceCostPanel({
                     <Avatar
                       initials={matchedWorker?.initials ?? initialsForName(wt.displayName)}
                       src={avatarSrc}
-                      color={matchedWorker?.accentColor ?? 'purple'}
+                      color={matchedWorker?.accentColor}
                       size="sm"
-                      className="rounded-full ring-1 ring-white/15"
+                      className="rounded-full ring-1 ring-zinc-800"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onSelectWorker(wt.workerId)}
-                          className="truncate text-xs font-semibold text-slate-100 hover:text-white hover:underline"
+                          className="truncate text-xs font-semibold text-zinc-100 hover:text-white hover:underline"
                         >
                           {wt.displayName}
                         </button>
@@ -189,13 +189,13 @@ export function WorkforceCostPanel({
                         </span>
                         <StatusPill status={wt.lifecycleState} subtle />
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[0.72rem] text-slate-400">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[0.72rem] text-zinc-400">
                         <span className="truncate">{wt.roleTitle}</span>
                         {wt.activeIncidentId && (
                           <button
                             type="button"
                             onClick={() => onOpenIncident(wt.activeIncidentId!)}
-                            className="truncate font-mono text-amber-300 hover:underline"
+                            className="truncate font-mono text-amber-400 hover:underline"
                           >
                             → {wt.activeIncidentTitle ?? wt.activeIncidentId}
                           </button>
@@ -207,16 +207,16 @@ export function WorkforceCostPanel({
                   {/* Cost + Token bar */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[0.72rem] tabular-nums">
-                      <span className="text-slate-400">
+                      <span className="text-zinc-400">
                         {formatCompactNumber(totalTokens)} tok
                       </span>
-                      <span className="font-mono font-semibold text-white">
+                      <span className="font-mono font-semibold text-zinc-100">
                         {formatUsd(wt.estimatedUsd)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
+                        className="h-full rounded-full bg-emerald-400"
                         style={{
                           width: `${wt.estimatedUsd > 0 ? Math.max(4, costWidth) : tokenWidth > 0 ? Math.max(4, tokenWidth) : 0}%`,
                         }}
@@ -227,16 +227,16 @@ export function WorkforceCostPanel({
                   {/* Sandbox runs + duration bar */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[0.72rem] tabular-nums">
-                      <span className="text-slate-400">
+                      <span className="text-zinc-400">
                         {wt.sandboxRuns} sandbox run{wt.sandboxRuns === 1 ? '' : 's'}
                       </span>
-                      <span className="font-mono text-slate-200">
+                      <span className="font-mono text-zinc-200">
                         {formatDurationMs(wt.sandboxMs)}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-purple-400"
+                        className="h-full rounded-full bg-zinc-300"
                         style={{ width: `${wt.sandboxMs > 0 ? Math.max(4, sandboxWidth) : 0}%` }}
                       />
                     </div>
@@ -249,27 +249,27 @@ export function WorkforceCostPanel({
       </section>
 
       {/* Trust Gate G1-G7 Catch Matrix */}
-      <section className="rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] p-5 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+      <section className="rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
           <div>
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-white">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
               Trust Gate G1–G7 Rejection Matrix
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-zinc-400">
               Bad or incomplete patches caught by each deterministic gate before human PR review
             </p>
           </div>
           {m4m5 && (
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 tabular-nums">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400 tabular-nums">
               <span>
-                Pass rate: <strong className="text-white">{formatPct(m4m5.passRatePct)}</strong>
+                Pass rate: <strong className="text-zinc-100">{formatPct(m4m5.passRatePct)}</strong>
               </span>
               <span>
                 Verified: <strong className="text-emerald-400">{m4m5.verifiedCount}</strong>
               </span>
               <span>
-                Rejected: <strong className="text-amber-300">{m4m5.rejectedCount}</strong>
+                Rejected: <strong className="text-amber-400">{m4m5.rejectedCount}</strong>
               </span>
             </div>
           )}
@@ -282,18 +282,18 @@ export function WorkforceCostPanel({
             return (
               <div
                 key={gate.id}
-                className="rounded-xl border border-white/[0.07] bg-[#0e1019]/80 p-3"
+                className="rounded-lg border border-zinc-800 bg-[#17171b] p-3"
               >
                 <div className="flex items-baseline justify-between gap-1">
-                  <span className="font-mono text-xs font-semibold text-slate-200">{gate.id}</span>
-                  <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-zinc-200">{gate.id}</span>
+                  <span className="font-mono text-sm font-semibold text-zinc-100 tabular-nums">
                     {gateCounts ? count : '—'}
                   </span>
                 </div>
-                <div className="mt-0.5 truncate text-[0.68rem] text-slate-400">{gate.label}</div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div className="mt-0.5 truncate text-[0.68rem] text-zinc-400">{gate.label}</div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                   <div
-                    className={`h-full rounded-full ${count > 0 ? 'bg-amber-400' : 'bg-slate-700'}`}
+                    className={`h-full rounded-full ${count > 0 ? 'bg-amber-400' : 'bg-zinc-700'}`}
                     style={{ width: `${count > 0 ? Math.max(8, barPct) : 0}%` }}
                   />
                 </div>

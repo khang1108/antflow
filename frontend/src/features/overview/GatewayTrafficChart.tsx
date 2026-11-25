@@ -50,7 +50,7 @@ function markerColor(kind: TelemetryTrafficMarker['kind']): string {
     case 'canary_rolled_back':
       return '#fb7185';
     case 'canary_started':
-      return '#38bdf8';
+      return '#a1a1aa';
   }
 }
 
@@ -210,30 +210,30 @@ export function GatewayTrafficChart({
       : 50;
 
   return (
-    <section className="flex flex-col rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] p-5 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
+    <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-white">
+          <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
             Security Traffic &amp; Interception
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Legitimate flow, blocked threats, and defense milestones over time
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.72rem] text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.72rem] text-zinc-300">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#60a5fa] shadow-[0_0_6px_rgba(96,165,250,0.8)]" />
+              <span className="h-2 w-2 rounded-full bg-[#34d399]" />
               Legit Traffic
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#a855f7] shadow-[0_0_6px_rgba(168,85,247,0.8)]" />
+              <span className="h-2 w-2 rounded-full bg-[#fbbf24]" />
               Blocked Attacks
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#fb7185] shadow-[0_0_6px_rgba(251,113,133,0.8)]" />
+              <span className="h-2 w-2 rounded-full bg-[#fb7185]" />
               Passed Attacks
             </span>
           </div>
@@ -243,7 +243,7 @@ export function GatewayTrafficChart({
               aria-label="Chart time window"
               value={window}
               onChange={(e) => onWindowChange(e.target.value as TelemetryWindow)}
-              className="h-8 rounded-lg border border-white/10 bg-[#1a1c29] px-2.5 text-xs font-medium text-slate-200 outline-none transition-colors hover:border-white/20 focus:border-indigo-400"
+              className="h-8 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
             >
               {WINDOW_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -257,14 +257,14 @@ export function GatewayTrafficChart({
 
       {/* Empty / Calm Baseline vs Active Spline Chart */}
       {!hasTraffic && markers.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] bg-[#0d0f18]/60 px-6 py-10 text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-300 ring-1 ring-indigo-400/20">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-[#09090b] px-6 py-10 text-center">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-[#17171b] text-zinc-300">
             <Activity className="h-5 w-5" />
           </div>
-          <p className="text-xs font-medium text-slate-200">
+          <p className="text-xs font-medium text-zinc-200">
             Calm baseline — no Shield Gateway traffic in this window
           </p>
-          <p className="mt-1 max-w-md text-[0.75rem] text-slate-400">
+          <p className="mt-1 max-w-md text-[0.75rem] text-zinc-400">
             Route requests through the Shield Gateway proxy or run a canary scenario from Signal
             Sources to observe live spline interception curves.
           </p>
@@ -279,16 +279,16 @@ export function GatewayTrafficChart({
         </div>
       ) : geometry ? (
         <div className="relative" onMouseLeave={() => setHoveredIndex(null)}>
-          {/* Floating frosted-glass tooltip card above active point */}
+          {/* Floating tooltip card above active point */}
           {activeBucket && activePoint && (
             <div
               role="status"
               style={{ left: `${tooltipLeftPct}%` }}
-              className="pointer-events-none relative z-20 mb-2 -translate-x-0 rounded-xl border border-white/10 bg-[#1a1c29]/95 px-3.5 py-2.5 text-xs shadow-[0_16px_40px_-10px_rgba(0,0,0,0.8)] backdrop-blur-md sm:absolute sm:top-2 sm:mb-0 sm:w-52 sm:-translate-x-1/2"
+              className="pointer-events-none relative z-20 mb-2 rounded-lg border border-zinc-700 bg-[#17171b]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md sm:absolute sm:top-2 sm:mb-0 sm:-ml-26 sm:w-52"
             >
-              <div className="flex items-center justify-between border-b border-white/[0.08] pb-1 text-[0.72rem] font-semibold text-white tabular-nums">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-1 text-[0.72rem] font-semibold text-zinc-100 tabular-nums">
                 <span>{formatBucketTime(activeBucket.bucketStart, window)}</span>
-                <span className="font-mono text-[0.68rem] font-normal text-slate-400">
+                <span className="font-mono text-[0.68rem] font-normal text-zinc-400">
                   {activeBucket.p95LatencyMs !== null
                     ? `p95 ${Math.round(activeBucket.p95LatencyMs)}ms`
                     : `${activeBucket.totalRequests} req`}
@@ -296,31 +296,31 @@ export function GatewayTrafficChart({
               </div>
               <div className="mt-1.5 space-y-1 text-[0.72rem] tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-slate-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#60a5fa]" />
+                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
                     Legit Traffic
                   </span>
-                  <span className="font-mono font-semibold text-white">
+                  <span className="font-mono font-semibold text-zinc-100">
                     {activeBucket.legitRequests}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-slate-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#a855f7]" />
+                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#fbbf24]" />
                     Blocked Attacks
                   </span>
-                  <span className="font-mono font-semibold text-purple-300">
+                  <span className="font-mono font-semibold text-amber-400">
                     {activeBucket.attackerBlocked}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-slate-300">
+                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#fb7185]" />
                     Passed Attacks
                   </span>
                   <span
                     className={`font-mono font-semibold ${
-                      activeBucket.attackerPassed > 0 ? 'text-rose-400' : 'text-slate-300'
+                      activeBucket.attackerPassed > 0 ? 'text-rose-400' : 'text-zinc-300'
                     }`}
                   >
                     {activeBucket.attackerPassed}
@@ -328,7 +328,7 @@ export function GatewayTrafficChart({
                 </div>
               </div>
               {activeBucketMarkers.length > 0 && (
-                <div className="mt-1.5 space-y-0.5 border-t border-white/[0.08] pt-1 text-[0.68rem] text-emerald-300">
+                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.68rem] text-emerald-400">
                   {activeBucketMarkers.map((m) => (
                     <div key={m.id} className="truncate">
                       • {m.label} ({m.targetId})
@@ -347,17 +347,17 @@ export function GatewayTrafficChart({
           >
             <defs>
               <linearGradient id="bento-legit-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.01" />
+                <stop offset="0%" stopColor="#34d399" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#34d399" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="bento-blocked-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#a855f7" stopOpacity="0.26" />
-                <stop offset="100%" stopColor="#a855f7" stopOpacity="0.01" />
+                <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="bento-guide-line" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.1" />
-                <stop offset="50%" stopColor="#cbd5e1" stopOpacity="0.55" />
-                <stop offset="100%" stopColor="#94a3b8" stopOpacity="0.1" />
+                <stop offset="0%" stopColor="#71717a" stopOpacity="0.1" />
+                <stop offset="50%" stopColor="#e4e4e7" stopOpacity="0.55" />
+                <stop offset="100%" stopColor="#71717a" stopOpacity="0.1" />
               </linearGradient>
             </defs>
 
@@ -369,7 +369,7 @@ export function GatewayTrafficChart({
                   y1={tick.y}
                   x2={CHART_WIDTH - PAD_RIGHT}
                   y2={tick.y}
-                  stroke="rgba(255,255,255,0.06)"
+                  stroke="#27272a"
                   strokeDasharray={tick.value === 0 ? undefined : '4 4'}
                   strokeWidth={1}
                 />
@@ -377,7 +377,7 @@ export function GatewayTrafficChart({
                   x={PAD_LEFT - 10}
                   y={tick.y + 3.5}
                   textAnchor="end"
-                  className="fill-slate-500 font-mono text-[10px] tabular-nums"
+                  className="fill-zinc-500 font-mono text-[10px] tabular-nums"
                 >
                   {formatCompactNumber(tick.value)}
                 </text>
@@ -392,7 +392,7 @@ export function GatewayTrafficChart({
               <path
                 d={geometry.blockedLinePath}
                 fill="none"
-                stroke="#a855f7"
+                stroke="#fbbf24"
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -407,7 +407,7 @@ export function GatewayTrafficChart({
               <path
                 d={geometry.legitLinePath}
                 fill="none"
-                stroke="#60a5fa"
+                stroke="#34d399"
                 strokeWidth={2.25}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -444,13 +444,13 @@ export function GatewayTrafficChart({
                   cy={PAD_TOP - 4}
                   r={3.5}
                   fill={marker.color}
-                  stroke="#10121b"
+                  stroke="#111114"
                   strokeWidth={1.5}
                 />
               </g>
             ))}
 
-            {/* Active vertical guide line + glowing double-ring active dot */}
+            {/* Active vertical guide line + double-ring active dot */}
             {activePoint && resolvedActiveIndex !== null && (
               <g>
                 <line
@@ -467,8 +467,8 @@ export function GatewayTrafficChart({
                     cx={geometry.blockedPoints[resolvedActiveIndex]!.x}
                     cy={geometry.blockedPoints[resolvedActiveIndex]!.y}
                     r={4}
-                    fill="#a855f7"
-                    stroke="#ffffff"
+                    fill="#fbbf24"
+                    stroke="#f4f4f5"
                     strokeWidth={1.5}
                   />
                 )}
@@ -477,15 +477,15 @@ export function GatewayTrafficChart({
                   cx={activePoint.x}
                   cy={activePoint.y}
                   r={9}
-                  fill="#60a5fa"
-                  fillOpacity={0.22}
+                  fill="#34d399"
+                  fillOpacity={0.2}
                 />
                 <circle
                   cx={activePoint.x}
                   cy={activePoint.y}
                   r={5}
-                  fill="#60a5fa"
-                  stroke="#ffffff"
+                  fill="#34d399"
+                  stroke="#f4f4f5"
                   strokeWidth={2}
                 />
               </g>
@@ -506,7 +506,7 @@ export function GatewayTrafficChart({
                         ? 'end'
                         : 'middle'
                   }
-                  className="fill-slate-500 font-mono text-[10px] tabular-nums"
+                  className="fill-zinc-500 font-mono text-[10px] tabular-nums"
                 >
                   {formatBucketTime(bucket.bucketStart, window)}
                 </text>
@@ -546,20 +546,20 @@ export function GatewayTrafficChart({
 
           {/* Interactive milestone chips */}
           {markers.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
               {markers.slice(0, 6).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onOpenIncident(m.incidentId)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1a1c29]/80 px-2.5 py-1 text-[0.72rem] text-slate-300 transition-colors hover:border-white/20 hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 py-1 text-[0.72rem] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100"
                 >
                   <span
                     className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: markerColor(m.kind) }}
                   />
                   <span className="font-medium">{m.label}</span>
-                  <span className="font-mono text-slate-400">{m.targetId}</span>
+                  <span className="font-mono text-zinc-400">{m.targetId}</span>
                 </button>
               ))}
             </div>

@@ -7,13 +7,11 @@ import {
   type TelemetryDashboardResponse,
 } from '@/shared/api/telemetryApi';
 import {
-  buildMonthGridDays,
   buildPipelineFunnelSummary,
   buildSmoothAreaPath,
   buildSmoothLinePath,
   buildSparklineGeometry,
   extractFirstName,
-  formatCalendarMonthLabel,
   formatCompactNumber,
   formatCountdown,
   formatDurationMs,
@@ -21,7 +19,6 @@ import {
   formatShortDate,
   formatUsd,
   getGreetingForHour,
-  toLocalDateKey,
   toPercentWidth,
 } from './telemetryFormatters';
 
@@ -236,16 +233,6 @@ function makeSampleDashboard(
         updatedAt: '2026-11-25T14:55:00.000Z',
       },
     ],
-    calendarDays: [
-      {
-        date: '2026-11-25',
-        incidentsCount: 2,
-        verifiedFixesCount: 1,
-        shieldsActivatedCount: 1,
-        auditsCount: 1,
-        escalationsCount: 0,
-      },
-    ],
     ...overrides,
   };
 }
@@ -428,7 +415,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
     expect(activeFunnel.stages.find((s) => s.key === 'resolved')?.sharePct).toBe(20);
   });
 
-  it('validates recentOperations and calendarDays contracts including edge constraints', () => {
+  it('validates recentOperations contracts including edge constraints', () => {
     const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
     expect(parsed.recentOperations).toHaveLength(1);
     expect(parsed.recentOperations[0]?.workerSlugs).toEqual([
@@ -436,7 +423,6 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
       'red-team-verifier',
       'patch-engineer',
     ]);
-    expect(parsed.calendarDays[0]?.date).toBe('2026-11-25');
 
     const badProgress = makeSampleDashboard({
       recentOperations: [
@@ -455,20 +441,6 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
       ],
     });
     expect(() => telemetryDashboardResponseSchema.parse(badProgress)).toThrow();
-
-    const badCalendarDate = makeSampleDashboard({
-      calendarDays: [
-        {
-          date: '11/25/2026',
-          incidentsCount: 1,
-          verifiedFixesCount: 0,
-          shieldsActivatedCount: 0,
-          auditsCount: 0,
-          escalationsCount: 0,
-        },
-      ],
-    });
-    expect(() => telemetryDashboardResponseSchema.parse(badCalendarDate)).toThrow();
   });
 
   it('builds smooth cubic-bezier spline and sparkline paths with flat fallback when unmeasured', () => {
@@ -501,7 +473,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
     expect(liveSpark.endPoint?.y).toBeCloseTo(5, 1);
   });
 
-  it('formats greetings, first names, short dates, and Monday-first calendar grids', () => {
+  it('formats greetings, first names, and short dates', () => {
     expect(getGreetingForHour(8)).toBe('Good morning');
     expect(getGreetingForHour(14)).toBe('Good afternoon');
     expect(getGreetingForHour(21)).toBe('Good evening');
@@ -512,21 +484,5 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
 
     expect(formatShortDate('2026-11-25T10:00:00.000Z')).toMatch(/25 Nov/);
     expect(formatShortDate('invalid')).toBe('—');
-    expect(toLocalDateKey(new Date(2026, 10, 25))).toBe('2026-11-25');
-    expect(formatCalendarMonthLabel(2026, 10)).toBe('November 2026');
-
-    const nov2026 = buildMonthGridDays(2026, 10);
-    // Nov 1, 2026 is a Sunday -> Monday-first grid needs 6 leading Oct days + 30 Nov days = 36 -> 42 cells
-    expect(nov2026).toHaveLength(42);
-    expect(nov2026[0]).toEqual({
-      isoDate: '2026-10-26',
-      dayOfMonth: 26,
-      inCurrentMonth: false,
-    });
-    expect(nov2026[6]).toEqual({
-      isoDate: '2026-11-01',
-      dayOfMonth: 1,
-      inCurrentMonth: true,
-    });
   });
 });

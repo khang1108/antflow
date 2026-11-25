@@ -138,7 +138,7 @@ export interface PipelineFunnelStageRow {
   caption: string;
   count: number;
   sharePct: number | null;
-  barTone: 'zinc' | 'sky' | 'amber' | 'emerald' | 'rose';
+  barTone: 'zinc' | 'platinum' | 'amber' | 'emerald' | 'rose';
   targetRoute: AppRoute;
 }
 
@@ -195,7 +195,7 @@ export function buildPipelineFunnelSummary(
       caption: 'Triaging or verifying exploitability in Docker sandbox',
       count: funnel.stages.activeInvestigation,
       sharePct: pctOfTotal(funnel.stages.activeInvestigation),
-      barTone: 'sky',
+      barTone: 'platinum',
       targetRoute: 'incidents',
     },
     {
@@ -340,43 +340,4 @@ export function formatShortDate(iso: string): string {
   const day = d.getDate();
   const month = d.toLocaleString('en-US', { month: 'short' });
   return `${day} ${month}`;
-}
-
-export function toLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function formatCalendarMonthLabel(year: number, monthIndex: number): string {
-  const d = new Date(year, monthIndex, 1);
-  return d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-}
-
-export interface CalendarGridCell {
-  isoDate: string;
-  dayOfMonth: number;
-  inCurrentMonth: boolean;
-}
-
-/** Builds a Monday-first 7-column calendar grid (35 or 42 cells) for the given month. */
-export function buildMonthGridDays(year: number, monthIndex: number): CalendarGridCell[] {
-  const firstOfMonth = new Date(year, monthIndex, 1);
-  // Convert JS Sun=0..Sat=6 to Mon=0..Sun=6
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  const totalCells = startOffset + daysInMonth > 35 ? 42 : 35;
-
-  const cells: CalendarGridCell[] = [];
-  for (let i = 0; i < totalCells; i += 1) {
-    const dayNum = i - startOffset + 1;
-    const cellDate = new Date(year, monthIndex, dayNum);
-    cells.push({
-      isoDate: toLocalDateKey(cellDate),
-      dayOfMonth: cellDate.getDate(),
-      inCurrentMonth: cellDate.getMonth() === monthIndex && cellDate.getFullYear() === year,
-    });
-  }
-  return cells;
 }

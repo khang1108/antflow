@@ -27,17 +27,17 @@ interface PriorityQueueItem {
 }
 
 const DOT_CLASS: Record<QueueTone, string> = {
-  critical: 'bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.7)]',
-  pending: 'bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.7)]',
-  active: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]',
-  review: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]',
+  critical: 'bg-rose-400',
+  pending: 'bg-zinc-300',
+  active: 'bg-emerald-400',
+  review: 'bg-amber-400',
 };
 
 const PILL_CLASS: Record<QueueTone, string> = {
-  critical: 'border-rose-500/25 bg-rose-500/15 text-rose-300',
-  pending: 'border-indigo-500/25 bg-indigo-500/15 text-indigo-300',
-  active: 'border-emerald-500/25 bg-emerald-500/15 text-emerald-300',
-  review: 'border-amber-500/25 bg-amber-500/15 text-amber-300',
+  critical: 'border-zinc-800 bg-[#17171b] text-rose-400',
+  pending: 'border-zinc-800 bg-[#17171b] text-zinc-300',
+  active: 'border-zinc-800 bg-[#17171b] text-emerald-400',
+  review: 'border-zinc-800 bg-[#17171b] text-amber-400',
 };
 
 export function PriorityActionQueue({
@@ -207,30 +207,30 @@ export function PriorityActionQueue({
   }, [dashboard, nowMs, pendingApprovals, pendingFindingApprovals]);
 
   return (
-    <section className="flex flex-col rounded-2xl border border-white/[0.07] bg-gradient-to-b from-[#161826] via-[#131521] to-[#10111a] p-5 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.7)]">
+    <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold tracking-tight text-white">
+        <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
           Priority Action Queue
         </h2>
         <button
           type="button"
           onClick={() => onNavigate('approvals')}
-          className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-white"
+          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
         >
           View all <ArrowRight className="h-3 w-3" />
         </button>
       </div>
 
       {items.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] bg-[#0d0f18]/50 px-5 py-8 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-[#09090b] px-5 py-8 text-center">
           <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-400/80" />
-          <p className="text-xs font-medium text-slate-200">All clear</p>
-          <p className="mt-1 text-[0.72rem] text-slate-400">
+          <p className="text-xs font-medium text-zinc-200">All clear</p>
+          <p className="mt-1 text-[0.72rem] text-zinc-400">
             No pending approvals, expiring shields, or escalated incidents.
           </p>
         </div>
       ) : (
-        <div className="flex-1 divide-y divide-white/[0.06]">
+        <div className="flex-1 divide-y divide-zinc-800/80">
           {items.map((item) => (
             <button
               key={item.id}
@@ -238,22 +238,22 @@ export function PriorityActionQueue({
               onClick={() =>
                 item.incidentId ? onOpenIncident(item.incidentId) : onNavigate(item.targetRoute)
               }
-              className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors first:pt-1 last:pb-1 hover:bg-white/[0.02]"
+              className="group flex w-full items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition-colors first:pt-2 last:pb-2 hover:bg-[#17171b]/70"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   aria-hidden="true"
-                  className="h-4.5 w-4.5 shrink-0 rounded-full border border-white/25 transition-colors group-hover:border-white/50"
+                  className="h-4.5 w-4.5 shrink-0 rounded-full border border-zinc-700 transition-colors group-hover:border-zinc-500"
                 />
                 <span
                   aria-hidden="true"
                   className={`h-2 w-2 shrink-0 rounded-full ${DOT_CLASS[item.tone]}`}
                 />
                 <div className="min-w-0">
-                  <div className="truncate text-xs font-medium text-slate-100 group-hover:text-white">
+                  <div className="truncate text-xs font-medium text-zinc-100 group-hover:text-white">
                     {item.title}
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[0.7rem] text-slate-400">
+                  <div className="mt-0.5 truncate font-mono text-[0.7rem] text-zinc-400">
                     {item.subtitle}
                   </div>
                 </div>

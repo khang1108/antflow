@@ -44,21 +44,39 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
 
   const blockRateTone =
     m2m3?.attackBlockRatePct === null || m2m3?.attackBlockRatePct === undefined
-      ? 'text-white'
+      ? 'text-zinc-100'
       : m2m3.attackBlockRatePct >= 95
-        ? 'text-white'
+        ? 'text-zinc-100'
         : m2m3.attackBlockRatePct >= 80
-          ? 'text-amber-300'
-          : 'text-rose-300';
+          ? 'text-amber-400'
+          : 'text-rose-400';
 
   const trustPassTone =
     m4m5?.passRatePct === null || m4m5?.passRatePct === undefined
-      ? 'text-white'
+      ? 'text-zinc-100'
       : m4m5.passRatePct >= 80
-        ? 'text-white'
+        ? 'text-zinc-100'
         : m4m5.passRatePct >= 50
-          ? 'text-amber-300'
-          : 'text-rose-300';
+          ? 'text-amber-400'
+          : 'text-rose-400';
+
+  const blockSparkColor =
+    m2m3?.attackBlockRatePct !== null &&
+    m2m3?.attackBlockRatePct !== undefined &&
+    m2m3.attackBlockRatePct < 80
+      ? '#fb7185'
+      : m2m3?.attackBlockRatePct !== null &&
+          m2m3?.attackBlockRatePct !== undefined &&
+          m2m3.attackBlockRatePct < 95
+        ? '#fbbf24'
+        : '#34d399';
+
+  const trustSparkColor =
+    m4m5?.passRatePct !== null && m4m5?.passRatePct !== undefined && m4m5.passRatePct < 50
+      ? '#fb7185'
+      : m4m5?.passRatePct !== null && m4m5?.passRatePct !== undefined && m4m5.passRatePct < 80
+        ? '#fbbf24'
+        : '#e4e4e7';
 
   // Derive concise sparkline arrays from real buckets / KPI counts (flat dashed when unmeasured)
   const latencyValues =
@@ -107,7 +125,7 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
       id: 'm1-exposure',
       label: 'Exposure Window · M1',
       value: formatDurationMs(m1?.medianToContainmentMs),
-      valueClass: 'text-white',
+      valueClass: 'text-zinc-100',
       subline: m1
         ? `vs ${m1.industryBenchmarkDays}d DBIR`
         : 'vs 43d DBIR',
@@ -116,8 +134,8 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
         : 'neutral',
       metaLine: m1 ? `${m1.openIncidentsCount} open` : '— open',
       Icon: Clock,
-      iconBoxClass: 'bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-400/20',
-      strokeColor: '#818cf8',
+      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      strokeColor: '#e4e4e7',
       values: latencyValues,
     },
     {
@@ -136,8 +154,8 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
             : 'neutral',
       metaLine: m2m3 ? `${m2m3.activeContainmentCount} shields` : '— shields',
       Icon: ShieldCheck,
-      iconBoxClass: 'bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/20',
-      strokeColor: '#38bdf8',
+      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      strokeColor: blockSparkColor,
       values: shieldValues,
     },
     {
@@ -156,22 +174,22 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
           : 'neutral',
       metaLine: m4m5 ? `R1 bypass ${formatPct(m4m5.round1BypassRatePct)}` : 'R1 bypass —',
       Icon: Sparkles,
-      iconBoxClass: 'bg-violet-500/15 text-violet-400 ring-1 ring-violet-400/20',
-      strokeColor: '#a78bfa',
+      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      strokeColor: trustSparkColor,
       values: trustValues,
     },
     {
       id: 'm7m8-spend',
       label: 'Workforce Spend · M7/M8',
       value: formatUsd(m7m8?.estimatedUsd),
-      valueClass: 'text-white',
+      valueClass: 'text-zinc-100',
       subline: m7m8
         ? `${m7m8.deterministicZeroTokenFixes}/${m7m8.totalVerifiedFixes} 0-token fixes`
         : '0-token fixes —',
       sublineTone: m7m8 && m7m8.deterministicZeroTokenFixes > 0 ? 'emerald' : 'neutral',
       metaLine: m7m8 ? `${m7m8.iamDeniedCount} IAM denied` : 'IAM denied —',
       Icon: DollarSign,
-      iconBoxClass: 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-400/20',
+      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
       strokeColor: '#34d399',
       values: spendValues,
     },
@@ -190,7 +208,7 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
         return (
           <div
             key={card.id}
-            className="group relative flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-gradient-to-br from-[#161826] via-[#131521] to-[#10111a] px-4 py-4 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.65)] transition-colors hover:border-white/[0.13]"
+            className="group relative flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#111114] p-4 transition-colors hover:border-zinc-700"
           >
             {/* Top row: tinted icon badge + full untruncated label */}
             <div className="flex items-center gap-2.5">
@@ -199,7 +217,7 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
               >
                 <Icon className="h-4 w-4" />
               </div>
-              <div className="text-[0.75rem] font-medium text-slate-300">
+              <div className="text-[0.75rem] font-medium text-zinc-300">
                 {card.label}
               </div>
             </div>
@@ -216,8 +234,8 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
                   <span className={`font-medium ${SUBLINE_TONE_CLASS[card.sublineTone]}`}>
                     {card.subline}
                   </span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-400">{card.metaLine}</span>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-zinc-400">{card.metaLine}</span>
                 </div>
               </div>
 
@@ -230,7 +248,7 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
               >
                 <defs>
                   <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={card.strokeColor} stopOpacity="0.28" />
+                    <stop offset="0%" stopColor={card.strokeColor} stopOpacity="0.24" />
                     <stop offset="100%" stopColor={card.strokeColor} stopOpacity="0" />
                   </linearGradient>
                 </defs>
@@ -267,11 +285,11 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
                   <path
                     d={spark.linePath}
                     fill="none"
-                    stroke="#475569"
+                    stroke="#3f3f46"
                     strokeWidth={1.5}
                     strokeDasharray="3 3"
                     strokeLinecap="round"
-                    strokeOpacity={0.65}
+                    strokeOpacity={0.75}
                   />
                 )}
               </svg>
