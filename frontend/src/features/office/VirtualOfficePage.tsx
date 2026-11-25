@@ -243,32 +243,31 @@ export function VirtualOfficePage() {
     }
   }, []);
 
-  const showCampusOverview = activeDepartmentId === 'all' && departments.length > 0;
-  const activeDept = departments.find((d) => d.id === activeDepartmentId) ?? null;
-
-  const workersForDepartment = useCallback(
-    (dept: FleetDepartment | null) => {
-      if (!dept || dept.kind === 'repo_department') return displayWorkers;
-      return displayWorkers.slice(0, 1);
-    },
-    [displayWorkers],
-  );
+  const hasCampus = departments.length > 0;
 
   return (
     <section
       aria-label="3D Virtual Office Workspace"
       className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
-      {showCampusOverview ? (
+      {hasCampus ? (
         <CampusViewport3D
+          ref={viewportRef}
           departments={departments}
           links={crossServiceLinks}
+          workers={displayWorkers}
+          activeDepartmentId={activeDepartmentId}
+          selectedWorkerId={selectedWorkerId}
+          hoveredWorkerId={hoveredWorkerId}
+          reducedMotion={reducedMotion}
           onSelectDepartment={setActiveDepartmentId}
+          onSelectWorker={setSelectedWorkerId}
+          onHoverWorker={setHoveredWorkerId}
         />
       ) : (
         <OfficeViewport3D
           ref={viewportRef}
-          workers={workersForDepartment(activeDept)}
+          workers={displayWorkers}
           selectedWorkerId={selectedWorkerId}
           hoveredWorkerId={hoveredWorkerId}
           reducedMotion={reducedMotion}
@@ -319,7 +318,11 @@ export function VirtualOfficePage() {
       )}
 
       {activeSecuritySessionId && (
-        <div className="pointer-events-auto absolute top-3 right-3 z-20 flex items-center gap-2">
+        <div
+          className={`pointer-events-auto absolute right-3 z-20 flex items-center gap-2 ${
+            hasCampus ? 'top-14' : 'top-3'
+          }`}
+        >
           <span className="rounded-md border border-zinc-800 bg-[#111114]/92 px-2.5 py-1.5 font-mono text-[0.75rem] font-medium text-zinc-200 shadow-lg backdrop-blur">
             Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
           </span>
