@@ -1,0 +1,242 @@
+import type { RequestContext } from '../core/context';
+import type { Clock } from '../core/security/ports';
+import type { TargetManifest } from '../engine/contracts/types';
+import { resolveContainedPath } from '../engine/guardrails/pathContainment';
+import type { SecurityTargetRecord } from '../targets/targets.repository';
+import type { SecurityAdvisoryRecord } from './advisories.repository';
+import type { IntelService } from './intel.service';
+import { readNpmLockfile } from './lockfile';
+import { parseOsvAdvisory } from './osv';
+import type { LockedPackage, OsvClient } from './osvClient';
+
+export const WATCHDOG_INTERVAL_MS = 15 * 60_000;
+
+export interface WatchdogBudget {
+  /** Locked (name, version) pairs sent to OSV per tick, across all targets. */
+  maxPackages: number;
+  /** Full advisory records fetched per tick. */
+  maxAdvisories: number;
+  /** Incidents the watchdog may open per tick. */
+  maxNewIncidents: number;
+}
+
+export const DEFAULT_WATCHDOG_BUDGET: WatchdogBudget = { maxPackages: 5000, maxAdvisories: 50, maxNewIncidents: 10 };
+
+export interface WatchdogDeps {
+  targets: { listAll(): Promise<SecurityTargetRecord[]> };
+  advisories: { listByOrg(orgId: string): Promise<SecurityAdvisoryRecord[]> };
+  /** Only `targetId` + `advisoryId` are read: an incident is "already there" for every identity it covers. */
+  incidents: { list(ctx: RequestContext): Promise<Array<{ targetId: string; advisoryId: string | null }>> };
+  intel: Pick<IntelService, 'importAdvisory'>;
+  osv: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
+  clock: Clock;
+  fixturesRoot: string;
+  budget?: WatchdogBudget;
+  /** Short, secret-free operational lines (budget truncation, per-target failures). */
+  log?: (line: string) => void;
+}
+
+export interface WatchdogTickResult {
+  packagesQueried: number;
+  advisoriesFetched: number;
+  incidentsOpened: number;
+  skippedKnown: number;
+  truncated: boolean;
+}
+
+/** Locked versions the target declares; ecosystems without a reader are skipped (never guessed). */
+export function lockedPackagesOf(manifest: TargetManifest, targetRoot: string): LockedPackage[] {
+  const out = new Map<string, LockedPackage>();
+  for (const entry of manifest.dependencyManifests) {
+    if (entry.ecosystem !== 'npm') continue;
+    for (const [name, versions] of readNpmLockfile(targetRoot, entry.lockfilePath)) {
+      for (const version of versions) out.set(`npm\u0000${name}\u0000${version}`, { ecosystem: 'npm', name, version });
+    }
+  }
+  return [...out.values()];
+}
+
+function systemCtx(orgId: string, nowIso: string): RequestContext {
+  return { orgId, actorId: 'system:osv-watchdog', correlationId: `osv_watchdog_${nowIso}` };
+}
+
+/**
+ * Identities already handled on one target: every incident's advisory id plus that advisory's
+ * aliases, so a GHSA and its CVE (or a later re-publish under another id) never open twice.
+ */
+function knownIdentities(
+  targetId: string,
+  incidents: ReadonlyArray<{ targetId: string; advisoryId: string | null }>,
+  advisories: readonly SecurityAdvisoryRecord[],
+): Set<string> {
+  const aliasesById = new Map(advisories.map((a) => [a.advisoryId, a.aliases]));
+  const known = new Set<string>();
+  for (const incident of incidents) {
+    if (incident.targetId !== targetId || !incident.advisoryId) continue;
+    known.add(incident.advisoryId);
+    for (const alias of aliasesById.get(incident.advisoryId) ?? []) known.add(alias);
+  }
+  return known;
+}
+
+/**
+ * Flow A, automatic: every tick, ask OSV about each target's exact locked versions and route new
+ * advisories through the same `importAdvisory` path as a manual import (which re-checks the
+ * version against the affected ranges deterministically). At most one incident per
+ * (target, advisory incl. aliases), ever.
+ */
+export function createOsvWatchdog(deps: WatchdogDeps) {
+  const budget = deps.budget ?? DEFAULT_WATCHDOG_BUDGET;
+  const log = deps.log ?? (() => undefined);
+
+  async function tick(): Promise<WatchdogTickResult> {
+    const nowIso = deps.clock.now().toISOString();
+    const result: WatchdogTickResult = { packagesQueried: 0, advisoriesFetched: 0, incidentsOpened: 0, skippedKnown: 0, truncated: false };
+
+    // 1. Exact locked versions per target, within the package budget.
+    const queries: LockedPackage[] = [];
+    const owners: SecurityTargetRecord[][] = [];
+    const indexByKey = new Map<string, number>();
+    for (const target of await deps.targets.listAll()) {
+      let packages: LockedPackage[];
+      try {
+        const root = resolveContainedPath(deps.fixturesRoot, target.targetId, { mustExist: true, allowRoot: false });
+        packages = lockedPackagesOf(target.manifest, root);
+      } catch {
+        log(`osv-watchdog: cannot read lockfiles of ${target.targetId}`);
+        continue;
+      }
+      for (const pkg of packages) {
+        const key = `${pkg.ecosystem}\u0000${pkg.name}\u0000${pkg.version}`;
+        let index = indexByKey.get(key);
+        if (index === undefined) {
+          if (queries.length >= budget.maxPackages) {
+            result.truncated = true;
+            continue;
+          }
+          index = queries.push(pkg) - 1;
+          indexByKey.set(key, index);
+          owners.push([]);
+        }
+        if (!owners[index]!.includes(target)) owners[index]!.push(target);
+      }
+    }
+    if (result.truncated) log(`osv-watchdog: package budget ${budget.maxPackages} reached, the rest waits for the next tick`);
+    result.packagesQueried = queries.length;
+    if (queries.length === 0) return result;
+
+    // 2. Which vulnerabilities hit which targets.
+    const hits = await deps.osv.queryBatch(queries);
+    const perOrg = new Map<string, { incidents: Array<{ targetId: string; advisoryId: string | null }>; advisories: SecurityAdvisoryRecord[] }>();
+    const orgState = async (orgId: string) => {
+      let state = perOrg.get(orgId);
+      if (!state) {
+        const ctx = systemCtx(orgId, nowIso);
+        state = { incidents: await deps.incidents.list(ctx), advisories: await deps.advisories.listByOrg(orgId) };
+        perOrg.set(orgId, state);
+      }
+      return state;
+    };
+
+    for (const hit of hits) {
+      if (result.incidentsOpened >= budget.maxNewIncidents) {
+        log(`osv-watchdog: incident budget ${budget.maxNewIncidents} reached`);
+        break;
+      }
+      const targets = [...new Set(hit.packageIndexes.flatMap((i) => owners[i] ?? []))];
+      // Skip the fetch entirely when every hit target already has this id (or an alias of it).
+      const pending: SecurityTargetRecord[] = [];
+      for (const target of targets) {
+        const state = await orgState(target.orgId);
+        if (knownIdentities(target.targetId, state.incidents, state.advisories).has(hit.vulnId)) result.skippedKnown += 1;
+        else pending.push(target);
+      }
+      if (pending.length === 0) continue;
+      if (result.advisoriesFetched >= budget.maxAdvisories) {
+        result.truncated = true;
+        log(`osv-watchdog: advisory budget ${budget.maxAdvisories} reached`);
+        break;
+      }
+
+      let raw: unknown;
+      let identities: string[];
+      try {
+        raw = await deps.osv.getVuln(hit.vulnId);
+        result.advisoriesFetched += 1;
+        const core = parseOsvAdvisory(raw);
+        identities = [core.advisoryId, ...core.aliases];
+      } catch {
+        log(`osv-watchdog: skipped ${hit.vulnId} (unreadable or unsupported record)`);
+        continue;
+      }
+
+      for (const target of pending) {
+        if (result.incidentsOpened >= budget.maxNewIncidents) break;
+        const state = await orgState(target.orgId);
+        const known = knownIdentities(target.targetId, state.incidents, state.advisories);
+        if (identities.some((id) => known.has(id))) {
+          result.skippedKnown += 1;
+          continue;
+        }
+        try {
+          const imported = await deps.intel.importAdvisory(systemCtx(target.orgId, nowIso), raw, { targetIds: [target.targetId] });
+          for (const outcome of imported.results) {
+            if (outcome.outcome === 'incident_opened') {
+              result.incidentsOpened += 1;
+              state.incidents.push({ targetId: outcome.targetId, advisoryId: imported.advisory.advisoryId });
+            }
+          }
+          if (!state.advisories.some((a) => a.advisoryId === imported.advisory.advisoryId)) {
+            state.advisories.push({ ...imported.advisory, rawPayloadJson: '' });
+          }
+        } catch {
+          log(`osv-watchdog: import of ${hit.vulnId} for ${target.targetId} failed`);
+        }
+      }
+    }
+    return result;
+  }
+
+  return { tick };
+}
+
+/** Ticker: off unless ANTFLOW_WATCHDOG=1. One tick at a time, never overlapping. */
+export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_INTERVAL_MS) {
+  const watchdog = createOsvWatchdog(deps);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let running: Promise<WatchdogTickResult> | undefined;
+
+  async function tick(): Promise<WatchdogTickResult | undefined> {
+    if (running) return undefined;
+    running = watchdog.tick();
+    try {
+      const result = await running;
+      deps.log?.(
+        `osv-watchdog: ${result.packagesQueried} package(s), ${result.advisoriesFetched} advisory(ies), ` +
+          `${result.incidentsOpened} incident(s) opened, ${result.skippedKnown} known`,
+      );
+      return result;
+    } catch {
+      deps.log?.('osv-watchdog: tick failed (OSV unreachable or refused); retried next interval');
+      return undefined;
+    } finally {
+      running = undefined;
+    }
+  }
+
+  return {
+    tick,
+    start() {
+      if (timer) return;
+      void tick();
+      timer = setInterval(() => void tick(), intervalMs);
+      timer.unref();
+    },
+    async stop() {
+      if (timer) clearInterval(timer);
+      timer = undefined;
+      await running?.catch(() => undefined);
+    },
+  };
+}
+

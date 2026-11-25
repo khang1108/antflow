@@ -30,6 +30,8 @@ export interface SecurityTargetsRepository {
   create(ctx: RequestContext, input: CreateSecurityTargetInput): Promise<SecurityTargetRecord>;
   getByTargetId(orgId: string, targetId: string): Promise<SecurityTargetRecord | null>;
   listByOrg(orgId: string): Promise<SecurityTargetRecord[]>;
+  /** Every registered target across orgs, for system jobs (watchdog, audit scheduler) only. */
+  listAll(): Promise<SecurityTargetRecord[]>;
   /** Replaces the stored manifest snapshot (and its denormalized columns) of a registered target. */
   updateManifest(orgId: string, targetId: string, manifest: TargetManifest, nowIso: string): Promise<SecurityTargetRecord | null>;
 }
@@ -107,6 +109,14 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         .from(securityTargets)
         .where(eq(securityTargets.orgId, orgId))
         .orderBy(asc(securityTargets.targetId));
+      return rows.map(mapRow);
+    },
+
+    async listAll() {
+      const rows = await client.db
+        .select()
+        .from(securityTargets)
+        .orderBy(asc(securityTargets.orgId), asc(securityTargets.targetId));
       return rows.map(mapRow);
     },
   };

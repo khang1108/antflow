@@ -48,6 +48,8 @@ import {
   type IncidentPipelineStep,
 } from './incidents/pipeline/incidentPipeline';
 import { createJobQueue, type JobQueue } from './core/queue/jobQueue';
+import { createOsvClient } from './intel/osvClient';
+import { createOsvWatchdogJob } from './intel/osvWatchdog.job';
 import {
   createSecurityAdvisoriesRepository,
   type SecurityAdvisoriesRepository,
@@ -117,6 +119,8 @@ export interface ContainerOptions {
   demoEnabled?: boolean;
   /** ANTFLOW_ANOMALY: runs the Flow C anomaly job (heuristics + LLM triage -> runtime incidents). */
   anomalyEnabled?: boolean;
+  /** ANTFLOW_WATCHDOG: polls OSV for every target's locked versions (Flow A automatic). */
+  watchdog?: { enabled: boolean; intervalMs: number };
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
@@ -505,6 +509,17 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     workers: workerService,
     worktreesRoot,
   });
+  const osvWatchdogJob = options.watchdog?.enabled
+    ? createOsvWatchdogJob(
+        {
+          targets: securityTargetsRepo, advisories: securityAdvisoriesRepo, incidents: incidentService,
+          intel: intelService, osv: createOsvClient(), clock, fixturesRoot,
+          log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'osv-watchdog' }),
+        },
+        options.watchdog.intervalMs,
+      )
+    : null;
+  osvWatchdogJob?.start();
 
   const notificationDispatcher = createNotificationDispatcher({
     dbClient, channels: [createInAppChannel()], incidents: incidentService, audits, clock,
@@ -562,7 +577,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob?.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

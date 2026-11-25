@@ -20,6 +20,7 @@ const { app, container } = buildApp({
   gatewayPort: env.gateway.port,
   demoEnabled: env.demoEnabled,
   anomalyEnabled: env.anomalyEnabled,
+  watchdog: env.watchdog,
   logger: true,
   loggerStream: createPrettyLogStream(),
 });
