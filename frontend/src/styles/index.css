@@ -239,130 +239,85 @@
   image-rendering: pixelated;
 }
 
-@keyframes antflow-fade-up {
-  from {
+:root {
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.landing-glass {
+  background-color: rgba(24, 24, 28, 0.68);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.landing-glass-bar {
+  background-color: rgba(14, 14, 17, 0.74);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .landing-glass,
+  .landing-glass-bar {
+    background-color: rgba(24, 24, 28, 0.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.landing-line-mask {
+  display: block;
+  overflow: clip;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-load] {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(14px);
+    transition:
+      opacity 600ms var(--ease-expo),
+      transform 750ms var(--ease-expo);
   }
-  to {
+
+  .landing-line-mask [data-load] {
+    opacity: 0;
+    transform: translateY(105%);
+    transition:
+      opacity 550ms var(--ease-expo),
+      transform 800ms var(--ease-expo);
+  }
+
+  [data-load].is-in,
+  .landing-line-mask [data-load].is-in {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
-}
 
-@keyframes antflow-float-glow {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(20px);
+    transition:
+      opacity 650ms var(--ease-expo),
+      transform 800ms var(--ease-expo);
   }
-  50% {
-    transform: translate3d(0, -14px, 0) scale(1.04);
+
+  [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
   }
-}
-
-@keyframes antflow-progress-fill {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.landing-fade-up {
-  animation: antflow-fade-up 500ms var(--ease-out) both;
-}
-
-.landing-float-glow {
-  animation: antflow-float-glow 9s ease-in-out infinite;
-}
-
-.landing-progress-bar {
-  transform-origin: left center;
-  animation: antflow-progress-fill 4.5s linear forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-fade-up,
-  .landing-float-glow,
-  .landing-progress-bar {
-    animation: none;
-  }
-}
-
-@keyframes antflow-prismatic-shift {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
-
-@keyframes antflow-conic-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes antflow-laser-dash {
-  from {
-    stroke-dashoffset: 48;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.landing-prismatic-text {
-  background-image: linear-gradient(
-    110deg,
-    #fb923c 0%,
-    #ec4899 28%,
-    #22d3ee 56%,
-    #34d399 80%,
-    #fb923c 100%
-  );
-  background-size: 220% 220%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: antflow-prismatic-shift 8s ease-in-out infinite;
-}
-
-.landing-conic-beam {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.landing-conic-beam::before {
-  content: '';
-  position: absolute;
-  inset: -120%;
-  z-index: -1;
-  pointer-events: none;
-  background: conic-gradient(from 0deg, #fb923c, #ec4899, #22d3ee, #34d399, #fb923c);
-  animation: antflow-conic-spin 4.5s linear infinite;
-  will-change: transform;
-}
-
-.landing-laser-flow {
-  stroke-dasharray: 8 8;
-  animation: antflow-laser-dash 1.8s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .landing-prismatic-text,
-  .landing-laser-flow {
-    animation: none;
-  }
-
-  .landing-conic-beam::before {
-    animation: none;
+  [data-load],
+  .landing-line-mask [data-load],
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
   }
 }
