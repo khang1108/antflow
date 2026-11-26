@@ -92,7 +92,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | :--------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                                  | Chạy dev, tự restart khi sửa file. **Lưu ý:** khi restart, backend dọn các container deployment cũ (`cleanupOrphans`). |
 | `npm run typecheck`                                            | `tsc --noEmit`                                                                                                                       |
-| `npm test`                                                     | Vitest (59 file, 409 test)                                                                                                            |
+| `npm test`                                                     | Vitest (60 file, 413 test)                                                                                                            |
 | `npm run build` / `npm start`                                | Build ra `dist/` rồi chạy bằng node                                                                                               |
 | `npm run traffic -- --org <orgId>`                             | Bộ sinh traffic demo qua gateway (xem §5.10). Không phải test.                                                                     |
 | `npx vitest run src/rollouts/rolloutEvaluator.test.ts` | Chạy một file test                                                                                                                   |
@@ -526,7 +526,7 @@ src/
 ├── container.ts           ★ GỐC DI: nối mọi repo/service/job/pipeline. Đọc file này đầu tiên.
 ├── api/
 │   ├── router.ts          /api/v1
-│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo, audits, fleet-graph, fleet-coordination)
+│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel, defense-rollouts, governance, bench-demo, audits, fleet-graph, fleet-coordination, telemetry)
 ├── core/
 │   ├── config/            env.ts (parse env bằng Zod), paths.ts (resolveBackendSrcPath cho cả src/ và dist/)
 │   ├── context.ts         RequestContext (orgId, actorId, correlationId)
@@ -565,7 +565,7 @@ src/
 ├── policies/              Autonomy Policy (ký, thu hồi; /policies/autonomy, alias /policies/remediation)
 ├── containment/           Rule chặn tạm: signature, service (hook onProposed/onActivated), repository, containmentReview (Containment Officer), containment.job (5s)
 ├── rollouts/              Canary: guard, evaluator, controller, probes, rolloutTicker.job (1s) + deployment/ (local_docker)
-├── monitoring/            trafficMonitor, requestExcerpt (che PII lúc flush), Flow C: anomalyHeuristics + anomaly.job (2 phút) + triage + anomalyClusters.repository, hunt
+├── monitoring/            trafficMonitor, requestExcerpt (che PII lúc flush), Flow C: anomalyHeuristics + anomaly.job (2 phút) + triage + anomalyClusters.repository, hunt, telemetry.{service,schemas} (PR #12)
 ├── notifications/         Outbox + dispatcher + outboxDispatcher.job (1s) + channels/ (in-app, Slack)
 └── integrations/
     ├── github/            GitHub App, publisher Draft PR, prStatusPoller.job (60s)
@@ -641,7 +641,7 @@ Mọi route nằm dưới `/api/v1` và cần `Authorization: Bearer <token>`, t
 | `/security` — policy                  | `GET/POST /policies/autonomy`, `POST /policies/autonomy/:id/revoke` (alias `/policies/remediation`)                                                                                                                                                                                                      |
 | `/security` — chặn tạm              | `GET /incidents/:id/containment`, `GET /containment/pending`, `POST /containment/:id/decision`, `POST /containment/:id/renew`, `POST /containment/:id/deployment`, `POST /containment/:id/lift` (`emergency` tùy chọn)                                                                                                                                                                           |
 | `/security` — canary, deployment      | `GET /incidents/:id/rollouts`, `GET /rollouts/:id`, `POST /rollouts/:id/abort`, `POST /rollouts/:id/rollback`, `GET /targets/:id/deployment`, `POST /targets/:id/deployment/start`                                                                                                                 |
-| `/security` — giám sát, bench, demo | `GET /monitoring/traffic`, `GET /monitoring/detections`, `GET /monitoring/anomalies`, `GET /runtime-status`, `POST /watchdog/poll` (`org_admin`), `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest`, `POST /demo/canary-scenarios/:name/run` (chỉ khi `ANTFLOW_DEMO=1`)                                                                                                       |
+| `/security` — giám sát, telemetry, bench, demo | `GET /telemetry/dashboard?window=&targetId=` (**PR #12**, M1–M8, chuỗi traffic, phễu 3 nguồn, chi phí 8 agent, `liveFeed`), `GET /monitoring/traffic`, `GET /monitoring/detections`, `GET /monitoring/anomalies`, `GET /runtime-status`, `POST /watchdog/poll` (`org_admin`), `POST /bench/bad-patches/run`, `GET /bench/bad-patches/latest`, `POST /demo/canary-scenarios/:name/run` (chỉ khi `ANTFLOW_DEMO=1`) |
 | Gateway (cổng 4330)                     | `ANY /t/:orgId/:targetId/*`                                                                                                                                                                                                                                                                                  |
 
 Các route thay đổi trạng thái quan trọng (ký/thu hồi policy, gỡ chặn tạm, chạy demo) yêu cầu role `org_admin`. Các role hiện có: `org_admin`, `approver`, `member`.
@@ -679,6 +679,7 @@ Ghi chú: hai cột `confirm_window_minutes` và `containment_actions_json` củ
 | 2-Tier Graph UI | Chiếu đồ thị L2 qua 4 Security Lenses (`<= 150` nút, `<= 300` cạnh), bố cục Barycenter 5 cột, `GraphInspectorRail` xem `<= 25` dòng code chỉ đọc đã redact có `useMemo`, tích hợp đàm phán đa phòng ban ở L1 | ✅ đã merge (#9, `eb6e097`) |
 | 3D SOC Campus | Khuôn viên SOC 3D đơn cảnh (`CampusViewport3D`), chibi hoạt động đồng thời ở mọi phòng (`roomTopologyKey` + `elevateWorkerForDepartment`), mạch dẫn quang học GLSL comet shader + MSAA HalfFloat & CSS-1x Bloom | ✅ đã merge (#10, `e5e10d7`) |
 | P4         | Ba nguồn tín hiệu (OSV Watchdog + trần mỗi org, code audit theo yêu cầu/lịch, Flow C anomaly + triage), `ExploitSubject` chung, race/response probe, held-out G3 động, excerpt đã che ngoài đường nóng, Hunt 30 ngày, Containment Officer review, Security Gatekeeper review, Slack qua `boundedFetch`, lockfile PyPI/Composer/Maven, `/runtime-status`, UI P4 + 1-way `SOC War Room Group Chat` | ✅ đã merge (#11, `bc4c60b`) |
+| Telemetry Dashboard | Endpoint `GET /security/telemetry/dashboard` tổng hợp `M1–M8`, chuỗi traffic theo khung thời gian + mốc phòng thủ, phễu lọc nhiễu 3 nguồn, chi phí 8 agent (khử trùng lặp Recon + tỷ lệ vá `0-token`), `recentOperations` và `liveFeed` qua `SecretRedactor` | ✅ đã merge (#12, `dd094fa`) |
 
 **Những phần chưa xong hoặc chưa được nối vào hệ thống** (cần biết để không hiểu nhầm):
 

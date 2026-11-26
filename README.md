@@ -5,7 +5,7 @@
 ![Image AntFlow](assets/background.jpg)
 
 > **Start Here (Master Documentation):**
-> - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.3` end-to-end walkthrough, evolution across `P1 → PR #11`, and deep-dive rationale behind every engineering & security technique.
+> - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.3` end-to-end walkthrough, evolution across `P1 → PR #14`, and deep-dive rationale behind every engineering & security technique.
 > - **[`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md)** *(Vietnamese — Canonical PRD / SRS `v6.3`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
 > - **[`backend/README.md`](./backend/README.md)** *(Vietnamese — Backend System Walkthrough)*: Module-by-module algorithms, HTTP/SSE APIs, SQLite schema (`0001..0015`), and invariant test suites (`P-1..P-6`, `I-1..I-9`).
 > - **[`docs/architecture.md`](./docs/architecture.md)** *(English — ADRs 001–007)*: Key architectural decisions from the worker-first control plane to 2-tier graph projection and the single-scene 3D campus.
@@ -34,7 +34,8 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
 
 ## Core Workspace Views
 
-* **SOC Overview:** Open incidents across `cve` / `audit` / `runtime`, active Shield Gateway containments, live staging rollouts, and Bad Patch Bench catch rates.
+* **Spatial 3D Landing Showroom (`PR #13`):** 4-act interactive landing page with neutral grey frosted glass (`.landing-glass`, zero gradients), PBR 3D Ant mascot (`HologramAntMascot3D` with orbital rings, 42 starlight particles, pointer follow-through & click impulse), 16,800-particle GLSL cursor wave (`PrismaticWaveBackground`), interactive 3D studio tour (`LandingOfficeStage`), Red ↔ Blue ↔ Shield arena (`InteractivePipelineDemo`), and multi-repo containment showcase (`FleetAttackSimulator`).
+* **SOC Command & Telemetry Bento Dashboard (`overview/`, `PR #12`):** Backed by org-scoped read-only `GET /api/v1/security/telemetry/dashboard` (`SecretRedactor`-scrubbed) with `15m / 1h / 24h / 7d / 30d` & `targetId` filters across 3 views (`Dashboard`, `Gateway & Canary`, `Workforce & Trust`): 4-row Monochrome Zinc Bento layout featuring `M1–M8` KPI sparklines, SVG Spline Area gateway traffic chart with vertical defense event markers (`containment_activated`, `canary_*`), 3-source intake & noise-reduction funnel, 8-worker cost/token breakdown (Recon deduplication + `0-token` deterministic fix split), `RecentOperationsTable`, Bad Patch Bench stats, and `liveFeed`.
 * **Incident Command:** Signal & hypothesis provenance, Exposure Clock (`M1`), Frozen Impact Oracle evidence, 30-day Historical Hunt (`First seen · Last seen`), smart `Inspect Graph` deep-link, Trust Report (`G1–G7` + Gatekeeper review), Containment & Staging Canary telemetry (`M2/M3/M6`), and per-role LLM/sandbox cost (`M7`).
 * **2-Tier Security Knowledge Graph & Multi-Department Coordination (`PR #6 + PR #8 + PR #9`):**
   * **L1 (`Macro Fleet Topology`):** Cross-service `HTTP`, `Kafka`, `RabbitMQ`, and `gRPC` topology across TypeScript & Python repos, CVE blast-radius `Dispatch Plan`, coordinated multi-team dispatch, and per-incident **Peer Negotiation** threads (`proposal` / `ack` / `counter` / `agreed`).
@@ -49,7 +50,7 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
 
 * **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite` WAL), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify` + `FleetKnowledgeGraph`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
 * **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js (`EffectComposer` HalfFloat MSAA + CSS-1x `UnrealBloomPass`).
-* **Quality & Testing:** Vitest (`59` backend suites / `409` tests; `15` frontend suites / `63` tests), ESLint, `tsc --noEmit`, and `15` geometry-verified `/diagram-design` SVGs.
+* **Quality & Testing:** Vitest (`60` backend suites / `413` tests; `17` frontend suites / `76` tests), ESLint, `tsc --noEmit`, and `15` geometry-verified `/diagram-design` SVGs.
 
 ---
 
@@ -100,10 +101,10 @@ npm run dev
 ### 3. Verification Commands
 
 ```bash
-# Backend (0 type errors · 59/59 test suites · 409/409 tests · clean build)
+# Backend (0 type errors · 60/60 test suites · 413/413 tests · clean build)
 cd backend && npm run typecheck && npm test && npm run build
 
-# Frontend (0 type errors · 15/15 test suites · 63/63 tests · clean Vite build)
+# Frontend (0 type errors · 17/17 test suites · 76/76 tests · clean Vite build)
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 
