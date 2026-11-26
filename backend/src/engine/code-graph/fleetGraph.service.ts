@@ -279,6 +279,28 @@ export class FleetGraphService {
     }
   }
 
+  getCachedTargetStats(
+    orgId: string,
+    targetId: string,
+  ): {
+    files: number;
+    symbols: number;
+    entrypoints: number;
+    sinks: number;
+    attackPaths: number;
+  } | null {
+    const hit = this.targetCache.get(this.targetCacheKey(orgId, targetId));
+    if (!hit) return null;
+    const { stats } = hit.graph.artifact;
+    return {
+      files: stats.files,
+      symbols: stats.symbols,
+      entrypoints: stats.entrypoints,
+      sinks: stats.sinks,
+      attackPaths: stats.attackPaths,
+    };
+  }
+
   private targetCacheKey(orgId: string, targetId: string): string {
     return `${orgId}\u0000${targetId}`;
   }
