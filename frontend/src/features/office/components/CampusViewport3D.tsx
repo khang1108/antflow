@@ -14,9 +14,14 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
-import type { FleetDepartment } from '@/shared/api/fleetCoordinationApi';
 import type { CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { cn } from '@/shared/lib/cn';
+import {
+  computeCampusOverviewCamera,
+  computeCampusPlacements,
+  getDepartmentDisplayLabel,
+  type CampusDepartment,
+} from '../layout/campusGrid';
 import { OFFICE_STATUS_META } from '../model/tokens';
 import type { OfficeWorker } from '../model/types';
 import { OfficeAgentManager } from '../scene/agentManager';
@@ -39,7 +44,7 @@ import type { OfficeViewportHandle } from './OfficeViewport3D';
 
 export interface CampusViewport3DProps {
   ref?: Ref<OfficeViewportHandle>;
-  departments: readonly FleetDepartment[];
+  departments: readonly CampusDepartment[];
   links: readonly CrossServiceLink[];
   workers: readonly OfficeWorker[];
   activeDepartmentId: string;
@@ -66,11 +71,9 @@ interface FocusTween {
 
 const BASE_FRUSTUM_HEIGHT = 46;
 const ISO_OFFSET = new THREE.Vector3(42, 36, 42);
-const OVERVIEW_TARGET = new THREE.Vector3(-12.0, 0, 10.5);
-const OVERVIEW_ZOOM = 0.67;
 const FOCUS_ROOM_ZOOM = 2.02;
 const FOCUS_WORKER_ZOOM = 2.25;
-const MIN_ZOOM = 0.55;
+const MIN_ZOOM = 0.38;
 const MAX_ZOOM = 3.0;
 const LOD_ZOOM_THRESHOLD = 1.35;
 
@@ -147,20 +150,15 @@ export function CampusViewport3D({
     [departments],
   );
 
-  const placements = useMemo<CampusIslandPlacement[]>(() => {
-    const fleetCmd = departments.find((d) => d.kind === 'fleet_command');
-    const repos = departments.filter((d) => d.kind === 'repo_department');
-    const result: CampusIslandPlacement[] = [];
-
-    if (fleetCmd) {
-      result.push({ dept: fleetCmd, x: 0, z: -15 });
-    }
-    repos.forEach((dept, idx) => {
-      const x = (idx - (repos.length - 1) / 2) * 34;
-      result.push({ dept, x, z: 13 });
-    });
-    return result;
-  }, [departments]);
+  const placements = useMemo<CampusIslandPlacement[]>(
+    () => computeCampusPlacements(departments),
+    [departments],
+  );
+  const overviewCamera = useMemo(
+    () => computeCampusOverviewCamera(placements),
+    [placements],
+  );
+  const overviewCameraRef = useRef(overviewCamera);
 
   const conduitStateKey = useMemo(
     () =>
@@ -346,24 +344,23 @@ export function CampusViewport3D({
     const controls = controlsRef.current;
     if (!camera || !controls) return;
 
-    const repoCount = placementsRef.current.filter(
-      (p) => p.dept.kind === 'repo_department',
-    ).length;
-    const overviewZoom =
-      repoCount > 2 ? Math.max(0.62, OVERVIEW_ZOOM - (repoCount - 2) * 0.14) : OVERVIEW_ZOOM;
+    const { targetX, targetZ, zoom } = computeCampusOverviewCamera(
+      placementsRef.current,
+    );
+    const overviewTarget = new THREE.Vector3(targetX, 0, targetZ);
 
     if (instant || reducedMotionRef.current) {
-      controls.target.copy(OVERVIEW_TARGET);
-      camera.position.copy(OVERVIEW_TARGET).add(ISO_OFFSET);
-      camera.zoom = overviewZoom;
+      controls.target.copy(overviewTarget);
+      camera.position.copy(overviewTarget).add(ISO_OFFSET);
+      camera.zoom = zoom;
       camera.updateProjectionMatrix();
       focusTweenRef.current = null;
       return;
     }
 
     focusTweenRef.current = {
-      targetPos: OVERVIEW_TARGET.clone(),
-      targetZoom: overviewZoom,
+      targetPos: overviewTarget,
+      targetZoom: zoom,
     };
   }, []);
 
@@ -416,14 +413,44 @@ export function CampusViewport3D({
   }, [placements]);
 
   useEffect(() => {
+    overviewCameraRef.current = overviewCamera;
+  }, [overviewCamera]);
+
+  useEffect(() => {
     linksRef.current = links;
   }, [links]);
 
-  const prevActiveDeptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      activeDepartmentId !== 'all' &&
+      !departments.some((d) => d.id === activeDepartmentId)
+    ) {
+      onSelectDepartment('all');
+      resetCameraToOverview(false);
+    }
+  }, [departments, activeDepartmentId, onSelectDepartment, resetCameraToOverview]);
+
+  const prevFlyKeyRef = useRef<string | null>(null);
   useEffect(() => {
     activeDeptIdRef.current = activeDepartmentId;
-    const isInitial = prevActiveDeptRef.current === null;
-    prevActiveDeptRef.current = activeDepartmentId;
+    const targetPlacement =
+      activeDepartmentId === 'all'
+        ? undefined
+        : placements.find((p) => p.dept.id === activeDepartmentId);
+    const nextFlyKey =
+      activeDepartmentId === 'all'
+        ? 'all'
+        : targetPlacement
+          ? `${activeDepartmentId}:${targetPlacement.x}:${targetPlacement.z}`
+          : null;
+
+    const isInitial = prevFlyKeyRef.current === null;
+    if (nextFlyKey === prevFlyKeyRef.current) {
+      return;
+    }
+    if (nextFlyKey !== null) {
+      prevFlyKeyRef.current = nextFlyKey;
+    }
 
     if (suppressNextDeptFlyRef.current) {
       suppressNextDeptFlyRef.current = false;
@@ -439,18 +466,15 @@ export function CampusViewport3D({
       return;
     }
 
-    const targetPlacement = placementsRef.current.find(
-      (p) => p.dept.id === activeDepartmentId,
-    );
     if (targetPlacement) {
       applyCameraTarget(
         targetPlacement.x - 1.8,
         targetPlacement.z + 1.2,
         FOCUS_ROOM_ZOOM,
-        isInitial,
+        false,
       );
     }
-  }, [activeDepartmentId, applyCameraTarget, resetCameraToOverview]);
+  }, [activeDepartmentId, placements, applyCameraTarget, resetCameraToOverview]);
 
   useEffect(() => {
     selectedBaseIdRef.current = selectedWorkerId;
@@ -552,6 +576,12 @@ export function CampusViewport3D({
     rimLight.position.set(-28, 22, -28);
     scene.add(hemiLight, keyLight, rimLight);
 
+    const initialOverview = overviewCameraRef.current;
+    const initialTarget = new THREE.Vector3(
+      initialOverview.targetX,
+      0,
+      initialOverview.targetZ,
+    );
     const camera = new THREE.OrthographicCamera(
       (-BASE_FRUSTUM_HEIGHT * aspect) / 2,
       (BASE_FRUSTUM_HEIGHT * aspect) / 2,
@@ -560,9 +590,9 @@ export function CampusViewport3D({
       1,
       260,
     );
-    camera.position.copy(OVERVIEW_TARGET).add(ISO_OFFSET);
-    camera.zoom = OVERVIEW_ZOOM;
-    camera.lookAt(OVERVIEW_TARGET);
+    camera.position.copy(initialTarget).add(ISO_OFFSET);
+    camera.zoom = initialOverview.zoom;
+    camera.lookAt(initialTarget);
     camera.updateProjectionMatrix();
     cameraRef.current = camera;
 
@@ -612,7 +642,7 @@ export function CampusViewport3D({
     composer.addPass(outputPass);
 
     const controls = new MapControls(camera, canvas);
-    controls.target.copy(OVERVIEW_TARGET);
+    controls.target.copy(initialTarget);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.screenSpacePanning = false;
@@ -829,10 +859,20 @@ export function CampusViewport3D({
       controls.update(delta);
 
       // Keep target clamped to campus footprint while preserving camera offset
+      let minBoundX = -58;
+      let maxBoundX = 58;
+      let minBoundZ = -32;
+      let maxBoundZ = 32;
+      for (const p of placementsRef.current) {
+        minBoundX = Math.min(minBoundX, p.x - 24);
+        maxBoundX = Math.max(maxBoundX, p.x + 24);
+        minBoundZ = Math.min(minBoundZ, p.z - 24);
+        maxBoundZ = Math.max(maxBoundZ, p.z + 24);
+      }
       const beforeX = controls.target.x;
       const beforeZ = controls.target.z;
-      const clampedX = THREE.MathUtils.clamp(beforeX, -58, 58);
-      const clampedZ = THREE.MathUtils.clamp(beforeZ, -32, 32);
+      const clampedX = THREE.MathUtils.clamp(beforeX, minBoundX, maxBoundX);
+      const clampedZ = THREE.MathUtils.clamp(beforeZ, minBoundZ, maxBoundZ);
       if (clampedX !== beforeX || clampedZ !== beforeZ || controls.target.y !== 0) {
         camera.position.x += clampedX - beforeX;
         camera.position.z += clampedZ - beforeZ;
@@ -985,6 +1025,7 @@ export function CampusViewport3D({
     const gradientMap = gradientMapRef.current;
     if (!campusRoot || !gradientMap) return;
 
+    const hadRoomsBefore = roomsRef.current.length > 0;
     for (const room of roomsRef.current) {
       room.agentManager.dispose();
       room.officeScene.dispose();
@@ -1033,8 +1074,8 @@ export function CampusViewport3D({
     }
 
     roomsRef.current = nextRooms;
-    if (activeDeptIdRef.current === 'all') {
-      resetCameraToOverview(true);
+    if (activeDeptIdRef.current === 'all' && !focusTweenRef.current) {
+      resetCameraToOverview(!hadRoomsBefore);
     }
   }, [roomTopologyKey, resetCameraToOverview]);
 
@@ -1092,6 +1133,7 @@ export function CampusViewport3D({
             <button
               key={p.dept.id}
               type="button"
+              title={p.dept.name}
               ref={(el) => {
                 if (el) {
                   deptBadgeNodesRef.current.set(p.dept.id, el);
@@ -1111,7 +1153,7 @@ export function CampusViewport3D({
               )}
             >
               <span className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)} />
-              <span>{p.dept.name}</span>
+              <span>{getDepartmentDisplayLabel(p.dept)}</span>
               <span className="text-[10px] text-zinc-400">
                 ({p.dept.workers.length})
               </span>
