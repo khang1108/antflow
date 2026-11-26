@@ -13,6 +13,7 @@ import {
 interface HeroKpiStripProps {
   kpis: TelemetryDashboardResponse['kpis'] | null;
   buckets?: TelemetryTrafficBucket[];
+  kpiSeries?: TelemetryDashboardResponse['kpiSeries'] | null;
 }
 
 interface KpiCardSpec {
@@ -36,7 +37,7 @@ const SUBLINE_TONE_CLASS: Record<KpiCardSpec['sublineTone'], string> = {
   neutral: 'text-zinc-400',
 };
 
-export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
+export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiStripProps) {
   const m1 = kpis?.m1Exposure;
   const m2m3 = kpis?.m2m3Shield;
   const m4m5 = kpis?.m4m5Trust;
@@ -78,18 +79,8 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
         ? '#fbbf24'
         : '#e4e4e7';
 
-  // Derive concise sparkline arrays from real buckets / KPI counts (flat dashed when unmeasured)
-  const latencyValues =
-    m1 && m1.measuredIncidents > 0
-      ? buckets.some((b) => (b.p95LatencyMs ?? 0) > 0)
-        ? buckets.slice(-10).map((b) => b.p95LatencyMs ?? 0)
-        : [
-            m1.medianToVerifiedFixMs ?? m1.medianToContainmentMs ?? 0,
-            m1.medianToContainmentMs ?? 0,
-            Math.max(1, m1.openIncidentsCount),
-            m1.measuredIncidents,
-          ]
-      : [];
+  // Honest chronological / time-bucketed sparkline series from backend (flat dashed when < 2 points)
+  const latencyValues = kpiSeries?.m1ContainmentMs ?? [];
 
   const shieldValues =
     m2m3 && m2m3.totalRequests > 0
@@ -100,25 +91,9 @@ export function HeroKpiStrip({ kpis, buckets = [] }: HeroKpiStripProps) {
         })
       : [];
 
-  const trustValues =
-    m4m5 && m4m5.totalTrustEvaluations > 0
-      ? [
-          Math.max(0, m4m5.rejectedCount),
-          Math.max(0, m4m5.round1FindingsCount),
-          Math.max(0, m4m5.verifiedCount),
-          Math.max(1, m4m5.passRatePct ?? m4m5.verifiedCount),
-        ]
-      : [];
+  const trustValues = kpiSeries?.m4TrustPassRatePct ?? [];
 
-  const spendValues =
-    m7m8 && (m7m8.estimatedUsd > 0 || m7m8.sandboxRuns > 0 || m7m8.totalVerifiedFixes > 0)
-      ? [
-          Math.max(0, m7m8.deterministicZeroTokenFixes),
-          Math.max(0, m7m8.totalVerifiedFixes),
-          Math.max(0, m7m8.sandboxRuns),
-          Math.max(1, Math.round(m7m8.estimatedUsd * 100) + m7m8.sandboxRuns),
-        ]
-      : [];
+  const spendValues = (kpiSeries?.m7SpendUsd ?? []).slice(-10);
 
   const cards: KpiCardSpec[] = [
     {

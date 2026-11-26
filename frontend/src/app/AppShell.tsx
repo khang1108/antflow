@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { PanelLeft, Search } from 'lucide-react';
 import logoUrl from '../assets/Logo.png';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { approvalsApi } from '@/shared/api/policiesApi';
+import { shieldApi } from '@/shared/api/shieldApi';
 import { useShortcut } from '@/shared/shortcuts';
 import { CommandPalette } from '@/shared/ui/CommandPalette';
 import { NotificationBell } from '@/shared/ui/NotificationBell';
@@ -14,6 +16,18 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'antflow-sidebar-width-v2';
 const DEFAULT_SIDEBAR_WIDTH = 260;
 const MIN_SIDEBAR_WIDTH = 220;
 const MAX_SIDEBAR_WIDTH = 360;
+const APPROVALS_POLL_INTERVAL_MS = 30_000;
+
+async function fetchPendingApprovalsCount(): Promise<number> {
+  const [securityApprovals, pendingContainments] = await Promise.all([
+    approvalsApi.list(),
+    shieldApi.listPendingContainment(),
+  ]);
+  return (
+    securityApprovals.filter((a) => a.status === 'pending').length +
+    pendingContainments.length
+  );
+}
 
 function readInitialSidebarWidth(): number {
   try {
@@ -38,8 +52,6 @@ export function AppShell({ children }: AppShellProps) {
   const organization = useWorkforceStore((s) => s.organization);
   const principal = useWorkforceStore((s) => s.principal);
   const workers = useWorkforceStore((s) => s.workers);
-  const approvals = useWorkforceStore((s) => s.approvals);
-  const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const setCommandPaletteOpen = useWorkforceStore((s) => s.setCommandPaletteOpen);
   const signOut = useWorkforceStore((s) => s.signOut);
@@ -50,9 +62,57 @@ export function AppShell({ children }: AppShellProps) {
     void syncBackendWorkers().catch(() => undefined);
   }, [organization.id, syncBackendWorkers]);
 
-  const pendingApprovalsCount =
-    approvals.filter((a) => a.state === 'pending').length +
-    findingApprovals.filter((a) => a.status === 'pending').length;
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const approvalsReqSeqRef = useRef(0);
+  const prevRouteRef = useRef(route);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function pollApprovals() {
+      const reqId = ++approvalsReqSeqRef.current;
+      try {
+        const count = await fetchPendingApprovalsCount();
+        if (!cancelled && reqId === approvalsReqSeqRef.current) {
+          setPendingApprovalsCount(count);
+        }
+      } catch {
+        // Ignore when offline or unauthenticated
+      }
+    }
+
+    void pollApprovals();
+    const timer = window.setInterval(() => {
+      void pollApprovals();
+    }, APPROVALS_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [organization.id]);
+
+  useEffect(() => {
+    const prevRoute = prevRouteRef.current;
+    prevRouteRef.current = route;
+    if (prevRoute === route || (route !== 'approvals' && prevRoute !== 'approvals')) {
+      return;
+    }
+
+    let cancelled = false;
+    const reqId = ++approvalsReqSeqRef.current;
+    void fetchPendingApprovalsCount()
+      .then((count) => {
+        if (!cancelled && reqId === approvalsReqSeqRef.current) {
+          setPendingApprovalsCount(count);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [route]);
   const isOffice = route === 'office';
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches,

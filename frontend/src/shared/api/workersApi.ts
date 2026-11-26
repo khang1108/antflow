@@ -99,6 +99,17 @@ export interface OrgPrincipalDto {
   roles: string[];
 }
 
+export interface WorkerOperationalMetricsDto {
+  runsCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number;
+  sandboxRuns: number;
+  sandboxMs: number;
+  iamDeniedCount: number;
+  lastActiveAt: string | null;
+}
+
 export interface BackendWorkerRecord {
   id: string;
   orgId: string;
@@ -116,6 +127,7 @@ export interface BackendWorkerRecord {
   updatedBy: string;
   createdAt: string;
   updatedAt: string;
+  metrics?: WorkerOperationalMetricsDto;
 }
 
 export interface BackendJdVersionRecord {
@@ -155,6 +167,7 @@ export interface BackendWorkerDetailResponse {
   jdVersions: BackendJdVersionRecord[];
   grants: BackendCapabilityGrantRecord[];
   accountableHuman: OrgPrincipalDto | null;
+  metrics?: WorkerOperationalMetricsDto;
 }
 
 export function createWorkersApi(http: HttpClient) {

@@ -29,30 +29,12 @@ export const API_ENDPOINTS = {
       `/workers/${encodeURIComponent(workerId)}/grants/${encodeURIComponent(grantId)}/revoke`,
   },
   security: {
-    health: '/security/health',
     targets: '/security/targets',
     telemetryDashboard: '/security/telemetry/dashboard',
     audits: '/security/audits',
     auditDetail: (auditRunId: string) => `/security/audits/${encodeURIComponent(auditRunId)}`,
-    sessionDetail: (sessionId: string) =>
-      `/security/sessions/${encodeURIComponent(sessionId)}`,
-    sessionEvents: (sessionId: string, cursor = 0) =>
-      `/security/sessions/${encodeURIComponent(sessionId)}/events?cursor=${Math.max(0, Math.floor(cursor))}`,
-    cancelSession: (sessionId: string) =>
-      `/security/sessions/${encodeURIComponent(sessionId)}/cancel`,
     approvalDecision: (approvalId: string) =>
       `/security/approvals/${encodeURIComponent(approvalId)}/decision`,
-    tt77Report: (
-      sessionId: string,
-      format: 'markdown' | 'json' | 'patch' = 'markdown',
-      findingId?: string,
-    ) => {
-      const params = new URLSearchParams({ format });
-      if (findingId) {
-        params.set('findingId', findingId);
-      }
-      return `/security/sessions/${encodeURIComponent(sessionId)}/report/tt77?${params.toString()}`;
-    },
   },
   integrations: {
     githubStatus: '/integrations/github/status',

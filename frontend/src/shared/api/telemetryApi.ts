@@ -118,6 +118,13 @@ export const telemetryDashboardResponseSchema = z.object({
       iamUnauthorizedSuccessCount: z.literal(0),
     }),
   }),
+  kpiSeries: z
+    .object({
+      m1ContainmentMs: z.array(z.number().nonnegative()),
+      m4TrustPassRatePct: z.array(z.number().min(0).max(100)),
+      m7SpendUsd: z.array(z.number().nonnegative()),
+    })
+    .default({ m1ContainmentMs: [], m4TrustPassRatePct: [], m7SpendUsd: [] }),
   trafficSeries: z.object({
     buckets: z.array(
       z.object({
@@ -202,6 +209,20 @@ export const telemetryDashboardResponseSchema = z.object({
         lastSeenAt: z.string(),
       }),
     ),
+    pendingApprovals: z
+      .array(
+        z.object({
+          id: z.string(),
+          incidentId: z.string().nullable(),
+          findingId: z.string().nullable(),
+          targetId: z.string().nullable(),
+          githubRepo: z.string().nullable(),
+          branchName: z.string().nullable(),
+          expiresAt: z.string(),
+          createdAt: z.string(),
+        }),
+      )
+      .default([]),
   }),
   workforceTelemetry: z.array(
     z.object({
@@ -259,6 +280,8 @@ export type TelemetryRecentOperation = TelemetryDashboardResponse['recentOperati
 export type TelemetryContainmentShield = TelemetryDashboardResponse['activeDefenses']['containmentShields'][number];
 export type TelemetryRolloutItem = TelemetryDashboardResponse['activeDefenses']['recentRollouts'][number];
 export type TelemetryAnomalyCluster = TelemetryDashboardResponse['activeDefenses']['openAnomalyClusters'][number];
+export type TelemetryPendingApproval = TelemetryDashboardResponse['activeDefenses']['pendingApprovals'][number];
+export type TelemetryKpiSeries = TelemetryDashboardResponse['kpiSeries'];
 
 export interface GetTelemetryDashboardParams {
   window?: TelemetryWindow;

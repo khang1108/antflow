@@ -326,4 +326,277 @@ describe('Auth Module — Backend & SQLite Persistence', () => {
 
     await app.close();
   });
+
+  it('persists displayName and initials updates across GET /api/v1/auth/me and database reopen', async () => {
+    const dbPath = createTempDbPath();
+    const { app, deps } = buildApp({ dbPath });
+
+    const signUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-up',
+      payload: {
+        orgName: 'Acme Security',
+        displayName: 'Alice Nguyen',
+        email: 'alice.profile@acme.dev',
+        password: 'SuperSecurePassword123!',
+      },
+    });
+    expect(signUp.statusCode).toBe(201);
+    const token = signUp.json().token as string;
+    const orgId = signUp.json().session.organization.id as string;
+    const principalId = signUp.json().session.principal.id as string;
+
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        displayName: '  Alice Pham  ',
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    const patchedSession = patchRes.json().session as {
+      organization: { name: string; slug: string };
+      principal: { displayName: string; initials: string };
+    };
+    expect(patchedSession.principal.displayName).toBe('Alice Pham');
+    expect(patchedSession.principal.initials).toBe('AP');
+    expect(patchedSession.organization.name).toBe('Acme Security');
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().session.principal.displayName).toBe('Alice Pham');
+    expect(meRes.json().session.principal.initials).toBe('AP');
+
+    const audits = await deps.audits.listByOrg(orgId);
+    const profileAudit = audits.find(
+      (a) => a.action === 'auth.profile.updated' && a.targetId === principalId,
+    );
+    expect(profileAudit).toBeDefined();
+    expect(profileAudit?.targetType).toBe('human_principal');
+    expect(profileAudit?.outcome).toBe('success');
+    expect(profileAudit?.evidence).toEqual({ updatedFields: ['displayName'] });
+
+    await app.close();
+
+    // Verify persistence across database reopen
+    const { app: app2 } = buildApp({ dbPath });
+    const meAfterReopen = await app2.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(meAfterReopen.statusCode).toBe(200);
+    expect(meAfterReopen.json().session.principal.displayName).toBe('Alice Pham');
+    expect(meAfterReopen.json().session.principal.initials).toBe('AP');
+    await app2.close();
+  });
+
+  it('allows org_admin to rename organization, updates slug, and logs auth.profile.updated audit event', async () => {
+    const { app, deps } = buildApp();
+
+    const signUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-up',
+      payload: {
+        orgName: 'Initial Org',
+        displayName: 'Admin One',
+        email: 'admin@initial.dev',
+        password: 'SuperSecurePassword123!',
+      },
+    });
+    expect(signUp.statusCode).toBe(201);
+    const token = signUp.json().token as string;
+    const orgId = signUp.json().session.organization.id as string;
+    const principalId = signUp.json().session.principal.id as string;
+
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        orgName: 'MoMo ShieldOps Studio',
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json().session.organization.name).toBe('MoMo ShieldOps Studio');
+    expect(patchRes.json().session.organization.slug).toBe('momo-shieldops-studio');
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().session.organization.name).toBe('MoMo ShieldOps Studio');
+    expect(meRes.json().session.organization.slug).toBe('momo-shieldops-studio');
+
+    const audits = await deps.audits.listByOrg(orgId);
+    const profileAudit = audits.find(
+      (a) => a.action === 'auth.profile.updated' && a.targetId === principalId,
+    );
+    expect(profileAudit).toBeDefined();
+    expect(profileAudit?.targetType).toBe('human_principal');
+    expect(profileAudit?.outcome).toBe('success');
+    expect(profileAudit?.evidence).toEqual({ updatedFields: ['orgName'] });
+    expect(JSON.stringify(profileAudit?.evidence)).not.toContain('password');
+
+    await app.close();
+  });
+
+  it('denies non-admin orgName rename with 403 while allowing own displayName updates', async () => {
+    const { app, container, deps } = buildApp();
+
+    const adminSignUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-up',
+      payload: {
+        orgName: 'Protected Org',
+        displayName: 'Org Owner',
+        email: 'owner@protected.dev',
+        password: 'SuperSecurePassword123!',
+      },
+    });
+    expect(adminSignUp.statusCode).toBe(201);
+    const orgId = adminSignUp.json().session.organization.id as string;
+
+    const { saltHex, hashHex } = container.security.passwordHasher.hash(
+      'MemberPassword123!',
+    );
+    const nowIso = new Date().toISOString();
+    await deps.authRepo.createPrincipal({
+      id: 'human_member_1',
+      orgId,
+      email: 'member@protected.dev',
+      displayName: 'Regular Member',
+      initials: 'RM',
+      roles: ['approver'],
+      authSource: 'local_session',
+      passwordSalt: saltHex,
+      passwordHash: hashHex,
+      isActive: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const memberSignIn = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-in',
+      payload: {
+        email: 'member@protected.dev',
+        password: 'MemberPassword123!',
+      },
+    });
+    expect(memberSignIn.statusCode).toBe(200);
+    const memberToken = memberSignIn.json().token as string;
+
+    // Attempting to change orgName as non-admin must return 403 Forbidden
+    const deniedRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: {
+        displayName: 'Should Not Apply',
+        orgName: 'Hijacked Org',
+      },
+    });
+    expect(deniedRes.statusCode).toBe(403);
+    expect(deniedRes.json().error.code).toBe('FORBIDDEN');
+
+    // Verify neither orgName nor displayName was mutated after 403
+    const meAfterDenied = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(meAfterDenied.statusCode).toBe(200);
+    expect(meAfterDenied.json().session.organization.name).toBe('Protected Org');
+    expect(meAfterDenied.json().session.principal.displayName).toBe('Regular Member');
+
+    // Non-admin can still update their own displayName
+    const allowedRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: {
+        displayName: 'Linh Vo',
+      },
+    });
+    expect(allowedRes.statusCode).toBe(200);
+    expect(allowedRes.json().session.principal.displayName).toBe('Linh Vo');
+    expect(allowedRes.json().session.principal.initials).toBe('LV');
+    expect(allowedRes.json().session.organization.name).toBe('Protected Org');
+
+    await app.close();
+  });
+
+  it('rejects empty, invalid, and unknown-field PATCH /api/v1/auth/me payloads with 400', async () => {
+    const { app } = buildApp();
+
+    const signUp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/sign-up',
+      payload: {
+        orgName: 'Validation Org',
+        displayName: 'Validator User',
+        email: 'val@org.dev',
+        password: 'SuperSecurePassword123!',
+      },
+    });
+    const token = signUp.json().token as string;
+
+    // Empty object
+    const emptyRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {},
+    });
+    expect(emptyRes.statusCode).toBe(400);
+    expect(emptyRes.json().error.code).toBe('VALIDATION_ERROR');
+
+    // Too-short displayName (after trimming)
+    const shortNameRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { displayName: ' A ' },
+    });
+    expect(shortNameRes.statusCode).toBe(400);
+    expect(shortNameRes.json().error.code).toBe('VALIDATION_ERROR');
+
+    // Too-short orgName
+    const shortOrgRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { orgName: 'X' },
+    });
+    expect(shortOrgRes.statusCode).toBe(400);
+    expect(shortOrgRes.json().error.code).toBe('VALIDATION_ERROR');
+
+    // Unknown property blocked by .strict()
+    const extraFieldRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { displayName: 'Valid Name', roles: ['org_admin'] },
+    });
+    expect(extraFieldRes.statusCode).toBe(400);
+    expect(extraFieldRes.json().error.code).toBe('VALIDATION_ERROR');
+
+    // Unauthenticated request -> 401
+    const unauthRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/auth/me',
+      payload: { displayName: 'Anon User' },
+    });
+    expect(unauthRes.statusCode).toBe(401);
+
+    await app.close();
+  });
 });

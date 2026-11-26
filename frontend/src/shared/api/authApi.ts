@@ -31,6 +31,26 @@ const oauthStartResponseSchema = z.object({
   authorizeUrl: z.string().url(),
 });
 
+const updateProfileInputSchema = z
+  .object({
+    displayName: z
+      .string()
+      .trim()
+      .min(2, 'Display name must be at least 2 characters')
+      .max(80)
+      .optional(),
+    orgName: z
+      .string()
+      .trim()
+      .min(2, 'Organization name must be at least 2 characters')
+      .max(80)
+      .optional(),
+  })
+  .strict()
+  .refine((val) => val.displayName !== undefined || val.orgName !== undefined, {
+    message: 'Provide displayName or orgName to update',
+  });
+
 export type AuthTokenResponse = z.infer<typeof authTokenResponseSchema>;
 
 export function createAuthApi(http: HttpClient) {
@@ -84,6 +104,15 @@ export function createAuthApi(http: HttpClient) {
 
     async getMe(): Promise<AuthSession> {
       const data = await http.get<unknown>(API_ENDPOINTS.auth.me);
+      return authMeResponseSchema.parse(data).session;
+    },
+
+    async updateProfile(rawInput: {
+      displayName?: string;
+      orgName?: string;
+    }): Promise<AuthSession> {
+      const input = updateProfileInputSchema.parse(rawInput);
+      const data = await http.patch<unknown>(API_ENDPOINTS.auth.me, input);
       return authMeResponseSchema.parse(data).session;
     },
 

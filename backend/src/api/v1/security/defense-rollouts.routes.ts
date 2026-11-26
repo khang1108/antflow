@@ -146,13 +146,13 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
     return responseRedactor.redactObject({ clusters });
   });
 
-  app.get('/runtime-status', async () => {
-    if (options.runtimeStatus) return options.runtimeStatus();
+  app.get('/runtime-status', async (request) => {
+    if (options.runtimeStatus) return options.runtimeStatus(toCtx(request).orgId);
     return {
       watchdog: { enabled: false, intervalMs: 900_000, inFlight: false, lastTick: null },
       anomaly: { enabled: false, windowSeconds: 120 },
       auditScheduler: { enabled: false, scheduledHour: 2 },
-      gateway: { port: 4330 },
+      gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
       sandbox: { enabled: false },
       notifications: { inApp: true, slackConfigured: false },
     };

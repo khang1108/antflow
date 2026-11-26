@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import {
   telemetryApi,
   type TelemetryDashboardResponse,
@@ -9,10 +9,6 @@ import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import {
-  formatAuditSummary,
-  summarizeAuditVerifications,
-} from '@/features/watchdog/auditSummary';
 import { HeroWelcomeBanner } from './HeroWelcomeBanner';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
@@ -36,12 +32,9 @@ const POLL_INTERVAL_MS = 5000;
 
 export function OverviewPage() {
   const workers = useWorkforceStore((s) => s.workers);
-  const approvals = useWorkforceStore((s) => s.approvals);
-  const findingApprovals = useWorkforceStore((s) => s.security.findingApprovals);
   const authSession = useWorkforceStore((s) => s.authSession);
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
-  const security = useWorkforceStore((s) => s.security);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
   const isAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
@@ -109,21 +102,6 @@ export function OverviewPage() {
     selectIncident(incidentId);
     setRoute('incident-command');
   };
-
-  const auditCounts = summarizeAuditVerifications(security.verifications);
-  const showAuditResult =
-    security.sessionStatus === 'completed' || security.verifications.length > 0;
-  const auditAlertTone =
-    security.sessionStatus === 'failed'
-      ? 'danger'
-      : auditCounts.confirmed > 0
-        ? 'warning'
-        : showAuditResult
-          ? 'success'
-          : 'info';
-
-  const pendingApprovals = approvals.filter((a) => a.state === 'pending');
-  const pendingFindingApprovals = findingApprovals.filter((a) => a.status === 'pending');
 
   return (
     <div className="space-y-4">
@@ -229,37 +207,11 @@ export function OverviewPage() {
         </InlineAlert>
       )}
 
-      {/* Preserved Active Code Audit Alert */}
-      {(security.activeSessionId || security.sessionStatus) && (
-        <InlineAlert
-          tone={auditAlertTone}
-          title={
-            security.activeSessionId
-              ? `Code Audit · ${security.activeSessionId}`
-              : 'Code Audit'
-          }
-          actions={
-            <Button variant="ghost" size="xs" onClick={() => setRoute('watchdog')}>
-              Inspect audit <ArrowRight className="h-3 w-3" />
-            </Button>
-          }
-        >
-          <span>
-            {security.sessionStatus === 'queued'
-              ? `Queued · Sandbox slot #${security.queuePosition ?? 1}`
-              : security.sessionStatus === 'failed'
-                ? 'Audit failed'
-                : showAuditResult
-                  ? formatAuditSummary(auditCounts)
-                  : `Status: ${security.sessionStatus ?? 'running'}`}
-          </span>
-        </InlineAlert>
-      )}
-
       {/* Row 2: 4 Bento Sparkline KPI Cards */}
       <HeroKpiStrip
         kpis={dashboard?.kpis ?? null}
         buckets={dashboard?.trafficSeries.buckets ?? []}
+        kpiSeries={dashboard?.kpiSeries ?? null}
       />
 
       {/* View Switcher Panels */}
@@ -282,8 +234,6 @@ export function OverviewPage() {
               />
               <PriorityActionQueue
                 dashboard={dashboard}
-                pendingApprovals={pendingApprovals}
-                pendingFindingApprovals={pendingFindingApprovals}
                 onNavigate={setRoute}
                 onOpenIncident={handleOpenIncident}
               />
@@ -327,7 +277,11 @@ export function OverviewPage() {
               onOpenIncident={handleOpenIncident}
               onSelectWorker={selectWorker}
             />
-            <TrustBenchPanel authenticated={Boolean(authSession)} isAdmin={isAdmin} />
+            <TrustBenchPanel
+              authenticated={Boolean(authSession)}
+              isAdmin={isAdmin}
+              targets={dashboard?.targets ?? []}
+            />
             <LiveTelemetryFeed
               items={dashboard?.liveFeed ?? []}
               onOpenIncident={handleOpenIncident}

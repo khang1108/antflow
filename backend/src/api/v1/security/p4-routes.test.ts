@@ -188,7 +188,49 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
         watchdog: { enabled: false, intervalMs: 900_000, inFlight: false },
         anomaly: { enabled: true, windowSeconds: 120 },
         auditScheduler: { enabled: true, scheduledHour: 2 },
+        gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
         notifications: { inApp: true, slackConfigured: true },
+      });
+
+      container.setGatewayListening(true);
+      container.gateway.setUpstreams(admin1.session.principal.orgId, 'svc-a', {
+        stable: new URL('http://127.0.0.1:4101'),
+      });
+      const listeningRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/runtime-status',
+        headers: { authorization: `Bearer ${admin1.token}` },
+      });
+      expect(listeningRes.statusCode).toBe(200);
+      expect(listeningRes.json().gateway).toEqual({
+        port: 4330,
+        listening: true,
+        servingTargetsCount: 1,
+      });
+      // Cross-org isolation: org1's mounted route must not leak into org2's servingTargetsCount.
+      const org2StatusRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/runtime-status',
+        headers: { authorization: `Bearer ${admin2.token}` },
+      });
+      expect(org2StatusRes.statusCode).toBe(200);
+      expect(org2StatusRes.json().gateway).toEqual({
+        port: 4330,
+        listening: true,
+        servingTargetsCount: 0,
+      });
+      container.gateway.removeTarget(admin1.session.principal.orgId, 'svc-a');
+      container.setGatewayListening(false);
+      const stoppedRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/runtime-status',
+        headers: { authorization: `Bearer ${admin1.token}` },
+      });
+      expect(stoppedRes.statusCode).toBe(200);
+      expect(stoppedRes.json().gateway).toEqual({
+        port: 4330,
+        listening: false,
+        servingTargetsCount: 0,
       });
 
       await container.repositories.anomalyClusters.observe(
