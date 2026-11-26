@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import {
   securityApi,
@@ -201,7 +202,7 @@ export function RemoveRepositoryModal({
 }: RemoveRepositoryModalProps) {
   if (!target) return null;
 
-  return (
+  const modal = (
     <Modal
       open={open}
       onClose={onClose}
@@ -218,4 +219,10 @@ export function RemoveRepositoryModal({
       )}
     </Modal>
   );
+
+  if (typeof document === 'undefined') {
+    return modal;
+  }
+
+  return createPortal(modal, document.body);
 }
