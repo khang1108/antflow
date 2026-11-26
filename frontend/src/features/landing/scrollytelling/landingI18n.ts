@@ -1,10 +1,11 @@
 import type { LandingActId, LandingLocale } from './scrollMath';
 
+export type { LandingActId, LandingLocale };
+
 export const LANDING_LOCALE_STORAGE_KEY = 'antflow.landing.locale';
 
 export interface LandingNavAct {
   id: LandingActId;
-  number: string;
   href: `#${LandingActId}`;
   label: string;
   shortLabel: string;
@@ -13,18 +14,15 @@ export interface LandingNavAct {
 export interface LandingStoryBeat {
   id: string;
   indexLabel: string;
-  code: string;
-  title: string;
-  keywords: readonly [string, string, string];
-  artifactLabel: string;
-  metricValue: string;
+  label: string;
 }
 
 export interface LandingChapterCopy {
   eyebrow: string;
   heading: string;
-  keywords: readonly [string, string, string];
-  stepPrefix: string;
+  lead: string;
+  showHeaderInStage: boolean;
+  stepLabels: readonly [string, string, string];
   beats: readonly [LandingStoryBeat, LandingStoryBeat, LandingStoryBeat];
 }
 
@@ -49,6 +47,8 @@ export interface LandingLocaleCopy {
   finale: {
     cta: {
       heading: string;
+      body: string;
+      /** Transitional until LandingPage.tsx switches from keywords to body. */
       keywords: readonly [string, string, string];
       ctaEnter: string;
       ctaOpen: string;
@@ -98,37 +98,32 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       acts: [
         {
           id: 'top',
-          number: '01',
           href: '#top',
           label: 'Overview',
           shortLabel: 'Overview',
         },
         {
           id: 'act-signals',
-          number: '02',
           href: '#act-signals',
-          label: 'Signal to Proof',
-          shortLabel: 'Signals',
+          label: 'Proof',
+          shortLabel: 'Proof',
         },
         {
           id: 'office-stage',
-          number: '03',
           href: '#office-stage',
-          label: 'Live Floor',
+          label: '3D Floor',
           shortLabel: '3D Floor',
         },
         {
           id: 'act-shield-trust',
-          number: '04',
           href: '#act-shield-trust',
-          label: 'Shield & Gates',
-          shortLabel: 'Shield',
+          label: 'Live Shield',
+          shortLabel: 'Live Shield',
         },
         {
           id: 'act-workforce',
-          number: '05',
           href: '#act-workforce',
-          label: 'Workforce',
+          label: 'Team',
           shortLabel: 'Team',
         },
       ],
@@ -143,84 +138,63 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       },
     },
     act1Signals: {
-      eyebrow: 'ACT 01 · SIGNAL TO PROOF',
-      heading: 'Three Feeds. Zero Noise.',
-      keywords: ['CVE + Audit + Traffic', '0-Token AST', 'Offline PoC'],
-      stepPrefix: 'Stage',
+      eyebrow: 'ACT 01',
+      heading: 'Signal to Proof.',
+      lead: 'Real vulnerabilities proved offline before your team is ever paged.',
+      showHeaderInStage: false,
+      stepLabels: ['Noise Cut', 'Path Map', 'Offline Proof'],
       beats: [
         {
           id: 'signals-intake',
           indexLabel: '01',
-          code: 'SIG',
-          title: '3 Threat Feeds',
-          keywords: ['OSV Watchdog', 'Scheduled Audit', 'Gateway :4330'],
-          artifactLabel: '-> ExploitSubject',
-          metricValue: 'Org-Scoped',
+          label: 'Noise Cut',
         },
         {
           id: 'graphify-ast',
           indexLabel: '02',
-          code: 'AST',
-          title: '0-Token Code Graph',
-          keywords: ['TS + Python AST', 'Fleet Topology', 'Decoys Pruned'],
-          artifactLabel: '-> ThreatModel',
-          metricValue: '0 LLM Tokens',
+          label: 'Path Map',
         },
         {
           id: 'docker-oracle',
           indexLabel: '03',
-          code: 'RED',
-          title: 'Offline Sandbox PoC',
-          keywords: ['--network=none', '--cap-drop=ALL', 'SHA-256 Lock'],
-          artifactLabel: '-> FrozenOracle',
-          metricValue: 'HEAD Proven',
+          label: 'Offline Proof',
         },
       ],
     },
     act3Shield: {
-      eyebrow: 'ACT 03 · SHIELD & TRUST GATES',
-      heading: 'Shield Live. Ship Isolated.',
-      keywords: ['Shield :4330', '1 Finding = 1 PR', 'Gates G1-G7'],
-      stepPrefix: 'Gate',
+      eyebrow: 'ACT 03',
+      heading: 'Block in Seconds. Ship One Clean PR.',
+      lead: 'Shield active traffic immediately while an isolated fix clears seven verification gates.',
+      showHeaderInStage: true,
+      stepLabels: ['Live Attack', 'Shield Armed', 'PR Ready'],
       beats: [
         {
           id: 'exploit-surge',
           indexLabel: '01',
-          code: 'SURGE',
-          title: 'Live Exploit Replay',
-          keywords: ['HTTP + Kafka', 'OAuth + gRPC', '40 RPS Legit'],
-          artifactLabel: '-> CWE Proven',
-          metricValue: '100% Pass',
+          label: 'Live Attack',
         },
         {
           id: 'shield-worktree',
           indexLabel: '02',
-          code: 'SHIELD',
-          title: 'Instant Edge Shield',
-          keywords: ['100% -> 0% Leak', '0% False Drop', 'Isolated Worktree'],
-          artifactLabel: '-> antflow/fix-*',
-          metricValue: '0% Collateral',
+          label: 'Shield Armed',
         },
         {
           id: 'trust-gates-pr',
           indexLabel: '03',
-          code: 'G1-G7',
-          title: '7 Gates to Draft PR',
-          keywords: ['Held-Out Suite', '0 Tests Edited', 'SHA-256 Sign-Off'],
-          artifactLabel: '-> Draft PR + TT-77',
-          metricValue: '7 / 7 Gates',
+          label: 'PR Ready',
         },
       ],
     },
     finale: {
       cta: {
-        heading: 'Ready When You Are',
+        heading: 'Ready When You Are.',
+        body: 'See real exploits proven, live attacks blocked, and clean fixes ready for your sign-off.',
         keywords: ['Real Bugs Proven', '0% Legit Drop', '1-Click Draft PR'],
         ctaEnter: 'Enter Studio',
         ctaOpen: 'Open Studio',
       },
       footer: {
-        tagline: 'Zero-Trust AI Security Workforce',
+        tagline: 'Human-Centered Autonomous Security.',
         ctaEnter: 'Enter Studio',
         ctaOpen: 'Open Studio',
       },
@@ -231,37 +205,32 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       acts: [
         {
           id: 'top',
-          number: '01',
           href: '#top',
           label: 'Tổng Quan',
           shortLabel: 'Tổng Quan',
         },
         {
           id: 'act-signals',
-          number: '02',
           href: '#act-signals',
-          label: 'Tín Hiệu -> PoC',
-          shortLabel: 'Tín Hiệu',
+          label: 'Chứng Thực',
+          shortLabel: 'Chứng Thực',
         },
         {
           id: 'office-stage',
-          number: '03',
           href: '#office-stage',
-          label: 'Sàn 3D Trực Tiếp',
+          label: 'Sàn 3D',
           shortLabel: 'Sàn 3D',
         },
         {
           id: 'act-shield-trust',
-          number: '04',
           href: '#act-shield-trust',
-          label: 'Lá Chắn & Cổng',
+          label: 'Lá Chắn',
           shortLabel: 'Lá Chắn',
         },
         {
           id: 'act-workforce',
-          number: '05',
           href: '#act-workforce',
-          label: 'Đội Ngũ Số',
+          label: 'Đội Ngũ',
           shortLabel: 'Đội Ngũ',
         },
       ],
@@ -276,84 +245,63 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       },
     },
     act1Signals: {
-      eyebrow: 'HỒI 01 · TÍN HIỆU ĐẾN BẰNG CHỨNG',
-      heading: 'Ba Nguồn Tín Hiệu. Không Nhiễu.',
-      keywords: ['CVE + Audit + Traffic', 'AST 0 Token', 'PoC Cô Lập'],
-      stepPrefix: 'Bước',
+      eyebrow: 'HỒI 01',
+      heading: 'Từ Tín Hiệu Tới Bằng Chứng.',
+      lead: 'Mọi lỗ hổng đều được kiểm chứng ngoại tuyến trước khi báo động kỹ sư.',
+      showHeaderInStage: false,
+      stepLabels: ['Lọc Nhiễu', 'Bản Đồ', 'Kiểm Chứng'],
       beats: [
         {
           id: 'signals-intake',
           indexLabel: '01',
-          code: 'SIG',
-          title: '3 Nguồn Tín Hiệu',
-          keywords: ['OSV Watchdog', 'Audit Định Kỳ', 'Gateway :4330'],
-          artifactLabel: '-> ExploitSubject',
-          metricValue: 'Cô Lập Org',
+          label: 'Lọc Nhiễu',
         },
         {
           id: 'graphify-ast',
           indexLabel: '02',
-          code: 'AST',
-          title: 'Đồ Thị AST 0 Token',
-          keywords: ['AST TS + Python', 'Đồ Thị Liên Repo', 'Loại Mồi Nhử'],
-          artifactLabel: '-> ThreatModel',
-          metricValue: '0 Token LLM',
+          label: 'Bản Đồ',
         },
         {
           id: 'docker-oracle',
           indexLabel: '03',
-          code: 'RED',
-          title: 'PoC Docker Cô Lập',
-          keywords: ['--network=none', '--cap-drop=ALL', 'Khóa SHA-256'],
-          artifactLabel: '-> FrozenOracle',
-          metricValue: 'Chứng Minh HEAD',
+          label: 'Kiểm Chứng',
         },
       ],
     },
     act3Shield: {
-      eyebrow: 'HỒI 03 · LÁ CHẮN & CỔNG TIN CẬY',
-      heading: 'Chặn Tức Thì. Vá Cô Lập.',
-      keywords: ['Shield :4330', '1 Lỗi = 1 PR', '7 Cổng G1-G7'],
-      stepPrefix: 'Cổng',
+      eyebrow: 'HỒI 03',
+      heading: 'Chặn Trong Tích Tắc. Mở Một PR Sạch.',
+      lead: 'Lá chắn chặn tấn công tức thì trong khi bản vá cô lập vượt qua bảy cổng kiểm chứng.',
+      showHeaderInStage: true,
+      stepLabels: ['Đang Tấn Công', 'Bật Lá Chắn', 'Sẵn Sàng PR'],
       beats: [
         {
           id: 'exploit-surge',
           indexLabel: '01',
-          code: 'SURGE',
-          title: 'Xung Tấn Công Thật',
-          keywords: ['HTTP + Kafka', 'OAuth + gRPC', '40 RPS Sạch'],
-          artifactLabel: '-> CWE Xác Thực',
-          metricValue: '100% Vượt',
+          label: 'Đang Tấn Công',
         },
         {
           id: 'shield-worktree',
           indexLabel: '02',
-          code: 'SHIELD',
-          title: 'Lá Chắn Tức Thì',
-          keywords: ['100% -> 0% Lọt', '0% Chặn Nhầm', 'Worktree Riêng'],
-          artifactLabel: '-> antflow/fix-*',
-          metricValue: '0% Ảnh Hưởng',
+          label: 'Bật Lá Chắn',
         },
         {
           id: 'trust-gates-pr',
           indexLabel: '03',
-          code: 'G1-G7',
-          title: '7 Cổng Tới Draft PR',
-          keywords: ['Bộ Held-Out Ẩn', 'Giữ Nguyên Test', 'Chữ Ký SHA-256'],
-          artifactLabel: '-> Draft PR + TT-77',
-          metricValue: '7 / 7 Cổng',
+          label: 'Sẵn Sàng PR',
         },
       ],
     },
     finale: {
       cta: {
-        heading: 'Sẵn Sàng Triển Khai',
+        heading: 'Sẵn Sàng Bảo Vệ Hệ Thống.',
+        body: 'Theo dõi lỗi thật được chứng minh, tấn công sống bị chặn và bản vá sạch chờ bạn duyệt.',
         keywords: ['Chứng Minh Lỗi Thật', '0% Chặn Nhầm', '1-Click Draft PR'],
         ctaEnter: 'Vào Studio',
         ctaOpen: 'Mở Studio',
       },
       footer: {
-        tagline: 'Đội Ngũ AI An Ninh Zero-Trust',
+        tagline: 'Đội Ngũ An Ninh Tự Chủ Lấy Con Người Làm Trung Tâm.',
         ctaEnter: 'Vào Studio',
         ctaOpen: 'Mở Studio',
       },

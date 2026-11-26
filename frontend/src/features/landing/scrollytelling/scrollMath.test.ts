@@ -159,7 +159,7 @@ describe('landingI18n', () => {
     expect(readInitialLandingLocale()).toBe('en');
   });
 
-  it('provides complete EN and VI copy with zero em-dashes and zero CSS gradient() strings', () => {
+  it('provides complete EN and VI Keynote copy with zero em-dashes and zero CSS gradient() strings', () => {
     const forbiddenGradPattern = new RegExp(['grad', 'ient\\('].join(''));
     const expectedActOrder: LandingActId[] = [
       'top',
@@ -189,25 +189,33 @@ describe('landingI18n', () => {
       expect(copy.nav.openStudio.length).toBeGreaterThan(0);
       expect(copy.nav.localeLabel.length).toBeGreaterThan(0);
 
+      expect(copy.act1Signals.showHeaderInStage).toBe(false);
+      expect(copy.act3Shield.showHeaderInStage).toBe(true);
+
       for (const chapter of [copy.act1Signals, copy.act3Shield]) {
         expect(chapter.eyebrow.length).toBeGreaterThan(0);
         expect(chapter.heading.length).toBeGreaterThan(0);
-        expect(chapter.keywords).toHaveLength(3);
+        expect(chapter.lead.length).toBeGreaterThan(0);
+        expect(typeof chapter.showHeaderInStage).toBe('boolean');
+        expect(chapter.stepLabels).toHaveLength(3);
+        for (const label of chapter.stepLabels) {
+          expect(label.length).toBeGreaterThan(0);
+        }
         expect(chapter.beats).toHaveLength(3);
         for (const beat of chapter.beats) {
-          expect(beat.title.length).toBeGreaterThan(0);
-          expect(beat.keywords).toHaveLength(3);
-          for (const kw of beat.keywords) {
-            expect(kw.length).toBeGreaterThan(0);
-          }
-          expect(beat.artifactLabel.length).toBeGreaterThan(0);
-          expect(beat.metricValue.length).toBeGreaterThan(0);
+          expect(beat.id.length).toBeGreaterThan(0);
+          expect(beat.indexLabel.length).toBeGreaterThan(0);
+          expect(beat.label.length).toBeGreaterThan(0);
         }
       }
 
       expect(copy.finale.cta.heading.length).toBeGreaterThan(0);
-      expect(copy.finale.cta.keywords).toHaveLength(3);
+      expect(copy.finale.cta.body.length).toBeGreaterThan(0);
+      expect(copy.finale.cta.ctaEnter.length).toBeGreaterThan(0);
+      expect(copy.finale.cta.ctaOpen.length).toBeGreaterThan(0);
       expect(copy.finale.footer.tagline.length).toBeGreaterThan(0);
+      expect(copy.finale.footer.ctaEnter.length).toBeGreaterThan(0);
+      expect(copy.finale.footer.ctaOpen.length).toBeGreaterThan(0);
     }
   });
 });
