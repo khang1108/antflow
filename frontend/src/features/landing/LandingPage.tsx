@@ -210,7 +210,7 @@ export function LandingPage({
           <div className="mx-auto max-w-7xl px-5 pb-4 sm:px-8">
             <div
               data-reveal=""
-              className="landing-glass flex flex-col gap-6 rounded-3xl p-8 sm:flex-row sm:items-center sm:justify-between sm:p-12"
+              className="landing-glass mx-auto flex max-w-4xl flex-col items-center gap-6 rounded-3xl p-8 text-center sm:p-12"
             >
               <div>
                 <h2
@@ -219,16 +219,9 @@ export function LandingPage({
                 >
                   {copy.finale.cta.heading}
                 </h2>
-                <ul className="mt-4 flex flex-wrap gap-2">
-                  {copy.finale.cta.keywords.map((keyword) => (
-                    <li
-                      key={keyword}
-                      className="rounded-full border border-white/[0.08] bg-[#111114] px-3.5 py-1.5 font-mono text-xs font-medium text-[#e4e4e7]"
-                    >
-                      {keyword}
-                    </li>
-                  ))}
-                </ul>
+                <p className="mx-auto mt-4 max-w-2xl text-[16px] leading-relaxed text-[#a1a1aa] sm:text-[17px]">
+                  {copy.finale.cta.body}
+                </p>
               </div>
 
               <button

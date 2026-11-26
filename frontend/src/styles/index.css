@@ -259,12 +259,43 @@
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
 }
 
+.keynote-3d-feather {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 11%, black 89%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 11%,
+    black 89%,
+    transparent 100%
+  );
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .landing-glass,
   .landing-glass-bar {
     background-color: rgba(20, 20, 24, 0.96);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+
+  .keynote-3d-feather {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+
+.keynote-stage-swap {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 360ms var(--ease-expo),
+    transform 420ms var(--ease-expo);
+}
+
+@starting-style {
+  .keynote-stage-swap {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
@@ -339,6 +370,18 @@
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .keynote-stage-swap {
+    transform: none;
+    transition: opacity 160ms ease-out;
+  }
+
+  @starting-style {
+    .keynote-stage-swap {
+      opacity: 0;
+      transform: none;
+    }
   }
 
   .landing-float-slow,

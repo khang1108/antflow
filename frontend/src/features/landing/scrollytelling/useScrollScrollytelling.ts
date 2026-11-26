@@ -170,6 +170,10 @@ export function useStickyBeats(stepCount: number): StickyBeatsState {
       if (!targetEl) return;
 
       const rect = targetEl.getBoundingClientRect();
+      if (rect.height === 0 || rect.width === 0 || targetEl.offsetParent === null) {
+        return;
+      }
+
       const targetCenterY = window.innerHeight * 0.45;
       const deltaY = rect.top + rect.height / 2 - targetCenterY;
       const destinationTop = Math.max(0, window.scrollY + deltaY);

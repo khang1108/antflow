@@ -48,8 +48,6 @@ export interface LandingLocaleCopy {
     cta: {
       heading: string;
       body: string;
-      /** Transitional until LandingPage.tsx switches from keywords to body. */
-      keywords: readonly [string, string, string];
       ctaEnter: string;
       ctaOpen: string;
     };
@@ -189,7 +187,6 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       cta: {
         heading: 'Ready When You Are.',
         body: 'See real exploits proven, live attacks blocked, and clean fixes ready for your sign-off.',
-        keywords: ['Real Bugs Proven', '0% Legit Drop', '1-Click Draft PR'],
         ctaEnter: 'Enter Studio',
         ctaOpen: 'Open Studio',
       },
@@ -296,7 +293,6 @@ export const LANDING_COPY: Record<LandingLocale, LandingLocaleCopy> = {
       cta: {
         heading: 'Sẵn Sàng Bảo Vệ Hệ Thống.',
         body: 'Theo dõi lỗi thật được chứng minh, tấn công sống bị chặn và bản vá sạch chờ bạn duyệt.',
-        keywords: ['Chứng Minh Lỗi Thật', '0% Chặn Nhầm', '1-Click Draft PR'],
         ctaEnter: 'Vào Studio',
         ctaOpen: 'Mở Studio',
       },
