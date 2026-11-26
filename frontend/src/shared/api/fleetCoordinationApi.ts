@@ -6,8 +6,10 @@ export type DepartmentStatus = 'idle' | 'active' | 'negotiating';
 export interface FleetDepartment {
   id: string;
   name: string;
+  displayName?: string;
   kind: 'fleet_command' | 'repo_department';
   targetId?: string;
+  language?: 'node_ts' | 'python' | 'other';
   status: DepartmentStatus;
   workers: Array<{ role: string; tier: 'fast' | 'strong' }>;
 }

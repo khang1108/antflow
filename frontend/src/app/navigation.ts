@@ -1,6 +1,7 @@
 import {
   Building2,
   FileCheck2,
+  FolderGit2,
   LayoutDashboard,
   Network,
   Radar,
@@ -20,6 +21,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'fleet-graph', label: 'Fleet Graph', icon: Network },
+  { id: 'repositories', label: 'Repositories', icon: FolderGit2 },
   { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
   { id: 'watchdog', label: 'Signal Sources', icon: Radar },
   { id: 'policies', label: 'Policies', icon: FileCheck2 },
@@ -32,6 +34,7 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   office: '3D Virtual Office',
   overview: 'Overview',
   'fleet-graph': 'Fleet Knowledge Graph',
+  repositories: 'Repositories & Departments',
   incidents: 'Incidents',
   'incident-command': 'Incident Command',
   watchdog: 'Signal Sources',

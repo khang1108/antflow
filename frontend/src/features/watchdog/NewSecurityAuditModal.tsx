@@ -9,6 +9,7 @@ import {
   type RegisteredTargetDto,
   type TargetLanguage,
 } from '@/shared/api/securityApi';
+import { dispatchTargetsUpdated } from '@/features/repositories/repositories.utils';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
 
 interface NewSecurityAuditModalProps {
@@ -148,7 +149,8 @@ export function NewSecurityAuditModal({
 
     setSubmittingTarget(true);
     try {
-      const res = await securityApi.registerTarget({
+      const res = await securityApi.onboardTarget({
+        mode: 'manifest_init',
         targetId: regTargetId.trim(),
         displayName: regDisplayName.trim(),
         repoRef: regRepoRef.trim(),
@@ -169,6 +171,7 @@ export function NewSecurityAuditModal({
         res.target,
       ];
       setSecurityTargets(nextTargets, security.skillPacks);
+      dispatchTargetsUpdated('onboarded', res.target.targetId);
       handleSelectTarget(res.target);
       showToast(`Registered target "${res.target.displayName}"`);
       setTab('audit');
