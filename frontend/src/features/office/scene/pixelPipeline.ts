@@ -15,6 +15,8 @@ export interface PixelPipelineOptions {
   container: HTMLElement;
   scene: THREE.Scene;
   reducedMotion?: boolean;
+  scrollPassthrough?: boolean;
+  horizontalBiasRatio?: number;
 }
 
 export class PixelRenderPipeline {
@@ -31,11 +33,21 @@ export class PixelRenderPipeline {
     targetZoom: number;
   } | null = null;
   private reducedMotion: boolean;
+  private readonly scrollPassthrough: boolean;
+  private readonly horizontalBiasRatio: number;
   private readonly handleUserInterrupt: () => void;
 
   constructor(options: PixelPipelineOptions) {
-    const { container, scene, reducedMotion = false } = options;
+    const {
+      container,
+      scene,
+      reducedMotion = false,
+      scrollPassthrough = false,
+      horizontalBiasRatio = 0,
+    } = options;
     this.reducedMotion = reducedMotion;
+    this.scrollPassthrough = scrollPassthrough;
+    this.horizontalBiasRatio = horizontalBiasRatio;
 
     const width = Math.max(64, container.clientWidth);
     const height = Math.max(64, container.clientHeight);
@@ -60,14 +72,8 @@ export class PixelRenderPipeline {
     canvas.style.display = 'block';
     container.appendChild(canvas);
 
-    this.camera = new THREE.OrthographicCamera(
-      (-BASE_FRUSTUM_HEIGHT * this.aspect) / 2,
-      (BASE_FRUSTUM_HEIGHT * this.aspect) / 2,
-      BASE_FRUSTUM_HEIGHT / 2,
-      -BASE_FRUSTUM_HEIGHT / 2,
-      4,
-      96,
-    );
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 4, 96);
+    this.applyCameraFrustum(width);
     this.camera.position.copy(OVERVIEW_POS);
     this.camera.lookAt(OVERVIEW_TARGET);
 
@@ -83,6 +89,12 @@ export class PixelRenderPipeline {
     this.controls.maxPolarAngle = Math.PI / 2.6;
     this.controls.minAzimuthAngle = -Math.PI / 6;
     this.controls.maxAzimuthAngle = Math.PI / 2 + Math.PI / 6;
+
+    if (this.scrollPassthrough) {
+      // Allow vertical wheel & mobile swipe scrolling to pass through to the host page.
+      this.controls.enableZoom = false;
+      canvas.style.touchAction = 'pan-y';
+    }
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(1);
@@ -101,7 +113,24 @@ export class PixelRenderPipeline {
       this.focusTween = null;
     };
     canvas.addEventListener('pointerdown', this.handleUserInterrupt, { passive: true });
-    canvas.addEventListener('wheel', this.handleUserInterrupt, { passive: true });
+    if (!this.scrollPassthrough) {
+      canvas.addEventListener('wheel', this.handleUserInterrupt, { passive: true });
+    }
+  }
+
+  private applyCameraFrustum(viewportWidth: number): void {
+    const halfH = BASE_FRUSTUM_HEIGHT / 2;
+    const halfW = halfH * this.aspect;
+    const biasOffset =
+      viewportWidth >= 1024 && this.horizontalBiasRatio !== 0
+        ? -halfW * this.horizontalBiasRatio
+        : 0;
+
+    this.camera.left = -halfW + biasOffset;
+    this.camera.right = halfW + biasOffset;
+    this.camera.top = halfH;
+    this.camera.bottom = -halfH;
+    this.camera.updateProjectionMatrix();
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -113,11 +142,7 @@ export class PixelRenderPipeline {
     const safeH = Math.max(64, Math.floor(height));
     this.aspect = safeW / safeH;
 
-    this.camera.left = (-BASE_FRUSTUM_HEIGHT * this.aspect) / 2;
-    this.camera.right = (BASE_FRUSTUM_HEIGHT * this.aspect) / 2;
-    this.camera.top = BASE_FRUSTUM_HEIGHT / 2;
-    this.camera.bottom = -BASE_FRUSTUM_HEIGHT / 2;
-    this.camera.updateProjectionMatrix();
+    this.applyCameraFrustum(safeW);
 
     this.renderer.setSize(safeW, safeH, false);
     this.composer.setSize(safeW, safeH);
@@ -217,7 +242,9 @@ export class PixelRenderPipeline {
   dispose(): void {
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointerdown', this.handleUserInterrupt);
-    canvas.removeEventListener('wheel', this.handleUserInterrupt);
+    if (!this.scrollPassthrough) {
+      canvas.removeEventListener('wheel', this.handleUserInterrupt);
+    }
 
     this.controls.dispose();
     this.pixelPass.dispose();
