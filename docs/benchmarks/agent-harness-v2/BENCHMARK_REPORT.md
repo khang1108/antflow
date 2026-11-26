@@ -1,6 +1,6 @@
 # AntFlow vNext (`Blueprint v2`) — Paired A/B Empirical Benchmark Report
 
-> **Generated at:** `2026-11-26T16:12:39.440Z` · **Git Commit:** `648c72b` · **Raw Machine Results:** [`ab-results.json`](./ab-results.json) · **Summary Chart:** [`v64-ab-benchmark-results.svg`](../../diagrams/v64-ab-benchmark-results.svg)
+> **Generated at:** `2026-11-26T16:27:35.079Z` · **Git Commit:** `ce6e5b2` · **Raw Machine Results:** [`ab-results.json`](./ab-results.json) · **Summary Chart:** [`v64-ab-benchmark-results.svg`](../../diagrams/v64-ab-benchmark-results.svg)
 > **Zero-Fabrication Invariant:** Every count, 95% Wilson score interval, exact two-sided McNemar *p*-value, token figure, and execution outcome below was produced programmatically by running `cd backend && npm run bench:ab` against cached official academic datasets.
 
 ![Paired A/B Benchmark Results — Without Blueprint v2 (v1) vs With Blueprint v2 (v2)](../../diagrams/v64-ab-benchmark-results.svg)

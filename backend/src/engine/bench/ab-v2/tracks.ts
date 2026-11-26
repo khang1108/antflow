@@ -73,7 +73,11 @@ import {
 import { gatekeeperEmitSchema, runV1DiffOnlyGatekeeper, runV1UnconstrainedLoop } from './v1BaselineHarness';
 
 const DEV_DB_PATH = path.join(homedir(), '.local/share/antflow/antflow.db');
-const DEV_ORG_ID = 'org_23b397a5-e147-4921-9eba-3b6f25d4b380';
+
+export interface BenchModelSpec {
+  providerConfigId?: string;
+  modelId: string;
+}
 
 const GIT_COMMIT_FLAGS = [
   ...GIT_SAFE_ARGS,
@@ -140,17 +144,35 @@ const fixedClock = {
 };
 
 function resolveBenchModels(
-  configs: ReadonlyArray<{ providerConfigId: string; modelId: string }>,
+  configs: ReadonlyArray<BenchModelSpec>,
 ): Promise<Array<{ modelId: string; model: LanguageModelV3; callSettings: ModelCallSettings }>> {
   const container = createContainer({ dbPath: DEV_DB_PATH });
   return (async () => {
     await container.jobs.outboxDispatcher.stop();
     const out: Array<{ modelId: string; model: LanguageModelV3; callSettings: ModelCallSettings }> = [];
     try {
+      const orgId =
+        process.env.ANTFLOW_BENCH_ORG_ID ??
+        (
+          container.dbClient.raw
+            .prepare('SELECT org_id FROM llm_provider_configs ORDER BY is_default DESC, created_at ASC LIMIT 1')
+            .get() as { org_id?: string } | undefined
+        )?.org_id;
+      if (!orgId) {
+        throw new Error('No organization LLM provider configuration found in antflow.db (set ANTFLOW_BENCH_ORG_ID or configure an org provider).');
+      }
+      const catalog = await container.services.llmProvider.listAvailableModels(orgId);
+      const sortedProviders = [...catalog.providers].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
       for (const cfg of configs) {
+        const providerConfigId =
+          cfg.providerConfigId ??
+          sortedProviders.find((p) => p.models.includes(cfg.modelId))?.id;
+        if (!providerConfigId) {
+          throw new Error(`No configured provider in org '${orgId}' allows benchmark model '${cfg.modelId}'.`);
+        }
         const resolved = await container.services.llmProvider.resolveWorkerModel(
-          DEV_ORG_ID,
-          encodeRuntimeBindingRef({ model: cfg, skillPacks: [] }),
+          orgId,
+          encodeRuntimeBindingRef({ model: { providerConfigId, modelId: cfg.modelId }, skillPacks: [] }),
         );
         out.push({
           modelId: resolved.modelId,
@@ -358,7 +380,7 @@ export interface LiveTrackRunOptions {
 
 export async function runTrack1SecBench(
   corpora: LoadedBenchmarkCorpora,
-  modelConfigs: ReadonlyArray<{ providerConfigId: string; modelId: string }>,
+  modelConfigs: ReadonlyArray<BenchModelSpec>,
   cacheDir = DEFAULT_BENCH_CACHE_DIR,
   options?: LiveTrackRunOptions,
 ): Promise<Track1Results> {
@@ -896,7 +918,7 @@ export interface Track2Results {
 
 export async function runTrack2GatekeeperReview(
   corpora: LoadedBenchmarkCorpora,
-  modelConfig: { providerConfigId: string; modelId: string },
+  modelConfig: BenchModelSpec,
   cacheDir = DEFAULT_BENCH_CACHE_DIR,
   options?: LiveTrackRunOptions,
 ): Promise<Track2Results> {

@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { REPO_ROOT } from './datasetFetcher';
 import type { FullAbBenchmarkResults } from './tracks';
 
 function pct(rate: number): string {
@@ -157,7 +158,10 @@ export function writeBenchmarkArtifacts(
   mkdirSync(outputDir, { recursive: true });
   const jsonPath = path.join(outputDir, 'ab-results.json');
   const markdownPath = path.join(outputDir, 'BENCHMARK_REPORT.md');
-  writeFileSync(jsonPath, JSON.stringify(results, null, 2), 'utf8');
+  const sanitizedJson = JSON.stringify(results, null, 2)
+    .replaceAll(REPO_ROOT, '<repo>')
+    .replace(/\/home\/[A-Za-z0-9._-]+(\/MyWorkspace\/digital-worker-ide)?/g, '<repo>');
+  writeFileSync(jsonPath, sanitizedJson, 'utf8');
   writeFileSync(markdownPath, formatBenchmarkMarkdownReport(results), 'utf8');
   return { jsonPath, markdownPath };
 }

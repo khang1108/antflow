@@ -20,9 +20,9 @@ import {
   type Track5Results,
 } from './tracks';
 
-const DEFAULT_TRACK1_MODELS = [
-  { providerConfigId: 'llmcfg_3f9123f4-78bc-49e5-99a9-444fdc299c3f', modelId: 'gpt-6-astra' },
-  { providerConfigId: 'llmcfg_2cef2cc4-f4e6-4d19-b73a-9f67489a42bd', modelId: 'claude-sonnet-4-6' },
+const DEFAULT_TRACK1_MODELS: ReadonlyArray<{ providerConfigId?: string; modelId: string }> = [
+  { modelId: 'gpt-6-astra' },
+  { modelId: 'claude-sonnet-4-6' },
 ];
 
 interface CliFlags {

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-26T16:12:39.440Z",
-  "gitCommit": "648c72b",
+  "generatedAt": "2026-11-26T16:27:35.079Z",
+  "gitCommit": "ce6e5b2",
   "datasets": [
     {
       "name": "SecBench.js (ICSE 2023)",
@@ -531,13 +531,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-IiBvBl/func.cjs:1\nconst r = require(\"/home/phuckhan",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-IiBvBl/func.cjs:1\nconst r = require(\"<repo>",
         "verifiedRootCauseFix": false,
         "stepsUsed": 9,
         "inputTokens": 19691,
         "outputTokens": 1281,
         "durationMs": 53419,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-IiBvBl/func.cjs:1\nconst r = require(\"/home/phuckhan"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-IiBvBl/func.cjs:1\nconst r = require(\"<repo>"
       },
       {
         "modelId": "gpt-6-astra",
@@ -594,13 +594,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-Ynbk5L/func.cjs:1\nconst r = require(\"/home/phuckhan",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-Ynbk5L/func.cjs:1\nconst r = require(\"<repo>",
         "verifiedRootCauseFix": false,
         "stepsUsed": 18,
         "inputTokens": 39743,
         "outputTokens": 2927,
         "durationMs": 119730,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-Ynbk5L/func.cjs:1\nconst r = require(\"/home/phuckhan"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-Ynbk5L/func.cjs:1\nconst r = require(\"<repo>"
       },
       {
         "modelId": "gpt-6-astra",
@@ -993,13 +993,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-rNo4bX/repo/lib/encode.j",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-rNo4bX/repo/lib/encode.j",
         "verifiedRootCauseFix": false,
         "stepsUsed": 10,
         "inputTokens": 25733,
         "outputTokens": 1718,
         "durationMs": 61650,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-rNo4bX/repo/lib/encode.j"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-rNo4bX/repo/lib/encode.j"
       },
       {
         "modelId": "gpt-6-astra",
@@ -1014,13 +1014,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j",
         "verifiedRootCauseFix": false,
         "stepsUsed": 7,
         "inputTokens": 13247,
         "outputTokens": 1264,
         "durationMs": 45967,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j"
       },
       {
         "modelId": "gpt-6-astra",
@@ -1077,13 +1077,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-crkYOS/func.cjs:3\n            const obj = ser.unser",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-crkYOS/func.cjs:3\n            const obj = ser.unser",
         "verifiedRootCauseFix": false,
         "stepsUsed": 10,
         "inputTokens": 36812,
         "outputTokens": 2343,
         "durationMs": 81966,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-crkYOS/func.cjs:3\n            const obj = ser.unser"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-crkYOS/func.cjs:3\n            const obj = ser.unser"
       },
       {
         "modelId": "gpt-6-astra",
@@ -1098,13 +1098,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j",
         "verifiedRootCauseFix": false,
         "stepsUsed": 13,
         "inputTokens": 30041,
         "outputTokens": 2479,
         "durationMs": 91097,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-Xv3MVK/secbench-access-policy-HV9zyz/repo/lib/encode.j"
       },
       {
         "modelId": "gpt-6-astra",
@@ -1119,13 +1119,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-sCTcCh/func.cjs:3\n            const obj = ser.unser",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-sCTcCh/func.cjs:3\n            const obj = ser.unser",
         "verifiedRootCauseFix": false,
         "stepsUsed": 8,
         "inputTokens": 20441,
         "outputTokens": 1048,
         "durationMs": 46629,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-sCTcCh/func.cjs:3\n            const obj = ser.unser"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-sCTcCh/func.cjs:3\n            const obj = ser.unser"
       },
       {
         "modelId": "gpt-6-astra",
@@ -1140,13 +1140,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-XvYiei/func.cjs:3\n            const obj = ser.unser",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-XvYiei/func.cjs:3\n            const obj = ser.unser",
         "verifiedRootCauseFix": false,
         "stepsUsed": 17,
         "inputTokens": 40817,
         "outputTokens": 2613,
         "durationMs": 128213,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-XvYiei/func.cjs:3\n            const obj = ser.unser"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-XvYiei/func.cjs:3\n            const obj = ser.unser"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1203,13 +1203,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-HX7yuF/func.cjs:1\nconst r = require(\"/home/phuckhan",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-HX7yuF/func.cjs:1\nconst r = require(\"<repo>",
         "verifiedRootCauseFix": false,
         "stepsUsed": 10,
         "inputTokens": 53399,
         "outputTokens": 2976,
         "durationMs": 57761,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-HX7yuF/func.cjs:1\nconst r = require(\"/home/phuckhan"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-HX7yuF/func.cjs:1\nconst r = require(\"<repo>"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1266,13 +1266,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-qQgG9X/func.cjs:1\nconst r = require(\"/home/phuckhan",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-qQgG9X/func.cjs:1\nconst r = require(\"<repo>",
         "verifiedRootCauseFix": false,
         "stepsUsed": 10,
         "inputTokens": 58828,
         "outputTokens": 4759,
         "durationMs": 88483,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-qQgG9X/func.cjs:1\nconst r = require(\"/home/phuckhan"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-qQgG9X/func.cjs:1\nconst r = require(\"<repo>"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1329,13 +1329,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-rApEAx/func.cjs:1\nconst r = require(\"/home/phuckhan",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-rApEAx/func.cjs:1\nconst r = require(\"<repo>",
         "verifiedRootCauseFix": false,
         "stepsUsed": 20,
         "inputTokens": 109630,
         "outputTokens": 7299,
         "durationMs": 145846,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-rApEAx/func.cjs:1\nconst r = require(\"/home/phuckhan"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-rApEAx/func.cjs:1\nconst r = require(\"<repo>"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1791,13 +1791,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j",
         "verifiedRootCauseFix": false,
         "stepsUsed": 10,
         "inputTokens": 55993,
         "outputTokens": 4557,
         "durationMs": 83269,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1833,13 +1833,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j",
         "verifiedRootCauseFix": false,
         "stepsUsed": 20,
         "inputTokens": 108567,
         "outputTokens": 7273,
         "durationMs": 139609,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/t1-wt-aBdq4x/secbench-access-policy-c5VXx9/repo/lib/encode.j"
       },
       {
         "modelId": "claude-sonnet-4-6",
@@ -1896,13 +1896,13 @@
         "origExploitBlocked": true,
         "variantsBlocked": true,
         "functionalPreserved": false,
-        "detail": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-fzUQdm/func.cjs:3\n            const obj = ser.unser",
+        "detail": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-fzUQdm/func.cjs:3\n            const obj = ser.unser",
         "verifiedRootCauseFix": false,
         "stepsUsed": 20,
         "inputTokens": 111861,
         "outputTokens": 7456,
         "durationMs": 144283,
-        "failureNote": "Functional regression failed (exit=1): /home/phuckhang/MyWorkspace/digital-worker-ide/.bench-cache/eval-run-fzUQdm/func.cjs:3\n            const obj = ser.unser"
+        "failureNote": "Functional regression failed (exit=1): <repo>/.bench-cache/eval-run-fzUQdm/func.cjs:3\n            const obj = ser.unser"
       }
     ]
   },
