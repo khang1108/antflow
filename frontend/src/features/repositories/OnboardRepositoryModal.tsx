@@ -81,7 +81,7 @@ function OnboardRepositoryContent({
   const [gitUrl, setGitUrl] = useState('');
   const [gitTargetId, setGitTargetId] = useState('');
   const [gitDisplayName, setGitDisplayName] = useState('');
-  const [gitBaseBranch, setGitBaseBranch] = useState('main');
+  const [gitBaseBranch, setGitBaseBranch] = useState('');
   const [gitGithubRepo, setGitGithubRepo] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [nameTouched, setNameTouched] = useState(false);
@@ -183,7 +183,7 @@ function OnboardRepositoryContent({
     if (!repo) return;
     const derivedSlug = deriveSlugFromGitUrl(repo.cloneUrl || repo.name);
     setGitUrl(repo.cloneUrl);
-    setGitBaseBranch(repo.defaultBranch || 'main');
+    setGitBaseBranch(repo.defaultBranch || '');
     setGitGithubRepo(repo.fullName);
     setGitTargetId(derivedSlug);
     setGitDisplayName(deriveDisplayNameFromSlug(derivedSlug || repo.name));
@@ -643,12 +643,12 @@ function OnboardRepositoryContent({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 flex items-center gap-1 text-[0.75rem] font-medium text-zinc-400">
-                <GitBranch className="h-3 w-3" /> Base Branch
+                <GitBranch className="h-3 w-3" /> Base Branch (optional)
               </label>
               <input
                 value={gitBaseBranch}
                 onChange={(e) => setGitBaseBranch(e.target.value)}
-                placeholder="main"
+                placeholder="Auto-detect default branch (e.g. main)"
                 className={INPUT_CLASS}
               />
             </div>

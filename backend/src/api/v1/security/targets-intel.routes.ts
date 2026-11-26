@@ -7,7 +7,11 @@ import {
 } from '../../../engine/contracts/types';
 import { describeSkillPacks } from '../../../engine/runtime/skills';
 import { listRegisteredTargets } from '../../../targets/targetRegistry';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+import {
+  isCatalogEntryVisibleToOrg,
+  readManagedTargetMeta,
+  TargetOnboardingService,
+} from '../../../targets/targetOnboarding.service';
 import type { SecurityTargetRecord } from '../../../targets/targets.repository';
 import { responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
@@ -125,6 +129,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
       worktreesRoot: options.worktreesRoot,
       fleetGraphService: options.fleetGraphService,
       fleetCoordinationService: options.fleetCoordinationService,
+      githubIntegration: options.githubIntegration,
     });
 
   // Registered BEFORE /targets/:id so 'catalog' and 'onboard' are never matched as :id.
@@ -142,14 +147,19 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
 
   app.get('/targets', async (request) => {
     const orgId = toCtx(request).orgId;
-    const targets = await onboardingService.listRegisteredTargets(orgId);
+    const { targets, fleetCrossServiceLinksCount } =
+      await onboardingService.listRegisteredTargetsWithMeta(orgId);
     const registeredIds = new Set(targets.map((record) => record.targetId));
     const availableManifests = listRegisteredTargets(fixturesRoot)
+      .filter((manifest) =>
+        isCatalogEntryVisibleToOrg(readManagedTargetMeta(fixturesRoot, manifest.targetId), orgId),
+      )
       .sort((a, b) => a.targetId.localeCompare(b.targetId))
       .map((manifest) => serializeAvailableManifest(manifest, registeredIds));
     return responseRedactor.redactObject({
       targets,
       availableManifests,
+      fleetCrossServiceLinksCount,
       skillPacks: describeSkillPacks(),
     });
   });
@@ -161,7 +171,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     return responseRedactor.redactObject(serializeTargetRecord(target));
   });
 
-  app.post('/targets', async (request, reply) => {
+  app.post('/targets', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
     const ctx = toCtx(request);
     const body = registerTargetBodySchema.parse(request.body);
     const result = await onboardingService.onboard(ctx, {

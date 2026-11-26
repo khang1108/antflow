@@ -68,6 +68,9 @@ export function FleetGraphPage() {
   const graphNavIntent = useWorkforceStore((s) => s.graphNavIntent);
   const clearGraphNavIntent = useWorkforceStore((s) => s.clearGraphNavIntent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
 
   const [level, setLevel] = useState<'fleet' | 'service'>(() =>
     graphNavIntent?.level === 'service' && graphNavIntent.targetId ? 'service' : 'fleet',
@@ -515,6 +518,8 @@ export function FleetGraphPage() {
             </Button>
             <Button
               variant="primary"
+              disabled={!isOrgAdmin}
+              title={isOrgAdmin ? 'Onboard a repository' : 'org_admin required'}
               onClick={openRepoOnboardingModal}
             >
               <Plus className="h-3.5 w-3.5" />

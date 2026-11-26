@@ -300,6 +300,7 @@ export interface AvailableTargetManifestDto {
 export interface ListTargetsResponseDto {
   targets: RegisteredTargetDto[];
   availableManifests?: AvailableTargetManifestDto[];
+  fleetCrossServiceLinksCount?: number;
   skillPacks: SkillPackDto[];
 }
 

@@ -1144,7 +1144,7 @@ export function CampusViewport3D({
               onClick={() => onSelectDepartment(p.dept.id)}
               style={{ display: 'none', left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute z-10 items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-lg backdrop-blur transition-colors select-none',
+                'pointer-events-auto absolute z-10 max-w-[230px] items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-lg backdrop-blur transition-colors select-none',
                 isSelected
                   ? 'border-[#fb923c] bg-[#1c1410]/95 text-white ring-2 ring-[#fb923c]/35'
                   : isCommand
@@ -1153,8 +1153,8 @@ export function CampusViewport3D({
               )}
             >
               <span className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)} />
-              <span>{getDepartmentDisplayLabel(p.dept)}</span>
-              <span className="text-[10px] text-zinc-400">
+              <span className="truncate">{getDepartmentDisplayLabel(p.dept)}</span>
+              <span className="shrink-0 text-[10px] text-zinc-400">
                 ({p.dept.workers.length})
               </span>
             </button>

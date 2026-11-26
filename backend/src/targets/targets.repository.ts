@@ -43,6 +43,7 @@ const IN_FLIGHT_INCIDENT_STATUSES = [
   'exploiting',
   'contained_remediating',
   'rolling_out',
+  'awaiting_approval',
 ] as const;
 
 export interface SecurityTargetRecord {

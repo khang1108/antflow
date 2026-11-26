@@ -27,11 +27,13 @@ import type { RuntimeStatusSnapshot } from '../../../container';
 import type { RequestContext } from '../../../core/context';
 import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
 import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
 import type { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
   containment: ContainmentService;
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
