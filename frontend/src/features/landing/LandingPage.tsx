@@ -219,9 +219,16 @@ export function LandingPage({
                 >
                   {copy.finale.cta.heading}
                 </h2>
-                <p className="mt-3 max-w-xl text-[17px] leading-relaxed text-[#e4e4e7]">
-                  {copy.finale.cta.body}
-                </p>
+                <ul className="mt-4 flex flex-wrap gap-2">
+                  {copy.finale.cta.keywords.map((keyword) => (
+                    <li
+                      key={keyword}
+                      className="rounded-full border border-white/[0.08] bg-[#111114] px-3.5 py-1.5 font-mono text-xs font-medium text-[#e4e4e7]"
+                    >
+                      {keyword}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               <button

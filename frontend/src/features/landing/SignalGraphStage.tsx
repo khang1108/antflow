@@ -31,7 +31,7 @@ interface SignalSourceCard {
   id: string;
   label: string;
   badge: string;
-  detail: string;
+  tag: string;
 }
 
 interface StageLocaleCopy {
@@ -40,18 +40,15 @@ interface StageLocaleCopy {
   stepLabels: readonly string[];
   step0: {
     heading: string;
-    subtitle: string;
     sources: readonly SignalSourceCard[];
     convergeLabel: string;
     subjectTitle: string;
-    subjectMeta: string;
     subjectBadges: readonly string[];
   };
   step1: {
     heading: string;
-    subtitle: string;
     imageAlt: string;
-    imageCaption: string;
+    chips: readonly string[];
     pathLabel: string;
     pathDetail: string;
     decoyLabel: string;
@@ -59,16 +56,13 @@ interface StageLocaleCopy {
   };
   step2: {
     heading: string;
-    subtitle: string;
     imageAlt: string;
-    imageCaption: string;
+    chips: readonly string[];
     traceLabel: string;
     traceDetail: string;
     oracleLabel: string;
     oracleDetail: string;
   };
-  traceTitle: string;
-  eventsSuffix: string;
   stageMetaById: Record<
     string,
     {
@@ -85,152 +79,150 @@ const STAGE_COPY: Record<'en' | 'vi', StageLocaleCopy> = {
     tablistLabel: 'Act 1 signal and verification steps',
     stepLabels: ['Signal Intake', 'Security Graphify', 'Docker PoC (RED)'],
     step0: {
-      heading: '3 Signal Sources Converge into ExploitSubject',
-      subtitle:
-        'Every advisory, scheduled or diff audit, and Gateway traffic anomaly normalizes into one strict org-scoped ExploitSubject.',
+      heading: '3 Feeds -> ExploitSubject',
       sources: [
         {
           id: 'osv',
-          label: 'OSV / CVE Watchdog',
-          badge: 'GHSA-49q2-7m8x',
-          detail: 'Matched dependency digest in finledger-pay (CVSS 8.8)',
+          label: 'OSV / CVE',
+          badge: 'GHSA-49q2',
+          tag: 'CVSS 8.8',
         },
         {
           id: 'audit',
-          label: 'Diff / Scheduled Audit',
-          badge: 'full_service (TT-77)',
-          detail: 'Bound antflow.target.json + synthetic .env.sandbox',
+          label: 'Code Audit',
+          badge: 'TT-77',
+          tag: '.env.sandbox',
         },
         {
           id: 'traffic',
-          label: 'Shield :4330 Cluster',
-          badge: '14 concurrent hits',
-          detail: 'Redacted POST /v1/transfers burst clustered for triage',
+          label: 'Shield :4330',
+          badge: '14x Burst',
+          tag: 'PII Masked',
         },
       ],
-      convergeLabel: 'Normalized Intake Artifact',
+      convergeLabel: 'Unified Subject',
       subjectTitle: 'ExploitSubject (subj-9a2f)',
-      subjectMeta: 'Target: finledger-pay | Scope: org-isolated | Default-deny IAM armed',
-      subjectBadges: ['CWE-362 Saga Race', '0 real secrets exposed', 'WorkSession queued'],
+      subjectBadges: ['CWE-362', '.env.sandbox', 'Default-Deny IAM'],
     },
     step1: {
-      heading: 'Security Graphify & FleetKnowledgeGraph (0 LLM Tokens)',
-      subtitle:
-        'Deterministic TS and Python AST extraction traces cross-repo call paths and prunes guarded decoys before any model runs.',
+      heading: 'FleetKnowledgeGraph · 0 LLM Tokens',
       imageAlt:
         'AntFlow Fleet Knowledge Graph linking finledger-pay and minibank-mobile across HTTP and Kafka channels',
-      imageCaption: 'FleetKnowledgeGraph across HTTP and Kafka channels (0 LLM tokens)',
-      pathLabel: 'Reachable Attack Path',
-      pathDetail: 'ENTRY_HTTP (POST /v1/mini/transfer) -> Kafka (transfer.saga) -> SINK_LEDGER (debitWallet)',
-      decoyLabel: 'False-Positive Decoy Pruned',
-      decoyDetail: 'GUARDED_BY(requireOrgScope) on POST /v1/internal/reconcile eliminated 2 decoys',
+      chips: [
+        'ENTRY_HTTP -> Kafka -> SINK_LEDGER',
+        '2x GUARDED_BY Pruned',
+        '0 LLM Tokens',
+      ],
+      pathLabel: 'Attack Path',
+      pathDetail: 'POST /v1/mini/transfer -> transfer.saga -> debitWallet()',
+      decoyLabel: 'Decoys Pruned',
+      decoyDetail: 'GUARDED_BY(requireOrgScope) · /reconcile',
     },
     step2: {
-      heading: 'Hardened --network=none Docker PoC Proof',
-      subtitle:
-        'Red Team executes the full app inside an offline container and locks the immutable FrozenImpactOracle SHA-256 baseline.',
+      heading: '--network=none Docker PoC',
       imageAlt:
         'AntFlow 3D response floor executing isolated verification across product departments',
-      imageCaption: 'Red Team verified exploit inside hardened --network=none sandbox',
-      traceLabel: 'CONFIRMED_EXPLOITABLE (RED)',
-      traceDetail: '2/2 concurrent saga debit race reproduced on HEAD (--cap-drop=ALL, read-only, uid 65534)',
-      oracleLabel: 'FrozenImpactOracle SHA-256 Lock',
-      oracleDetail: 'sha256:9f4c8b1e...e21b locked before Blue touches any worktree',
+      chips: [
+        'CONFIRMED_EXPLOITABLE',
+        '--network=none · ro',
+        'SHA-256 FrozenOracle',
+      ],
+      traceLabel: 'HEAD Exploit (RED)',
+      traceDetail: '2/2 Saga Double-Debit · uid 65534',
+      oracleLabel: 'FrozenImpactOracle',
+      oracleDetail: 'sha256:9f4c8b1e...e21b',
     },
-    traceTitle: 'Execution Trace',
-    eventsSuffix: 'events',
     stageMetaById: {
       signals: {
-        title: 'Signal Intake & Correlation',
+        title: 'Signal Intake',
         ownerRole: 'Threat Intel & Triage',
-        telemetryLabels: ['Signal Sources', 'Audit Scope', 'Secrets'],
+        telemetryLabels: ['Feeds', 'Scope', 'Secrets'],
       },
       graphify: {
-        title: 'Native Security Graphify',
-        ownerRole: 'Recon & Threat Modeler',
+        title: 'Security Graphify',
+        ownerRole: 'Recon & Modeler',
         telemetryLabels: ['Reachable', 'Engine', 'LLM Cost'],
       },
       'red-exploit': {
-        title: 'Isolated Docker Exploit Proof',
-        ownerRole: 'Red Team Operator',
-        telemetryLabels: ['Isolation', 'Oracle State', 'Container Cap'],
+        title: 'Docker PoC Proof',
+        ownerRole: 'Red Team',
+        telemetryLabels: ['Isolation', 'Oracle', 'Cap'],
       },
     },
   },
   vi: {
     headerBar: 'antflow / hoi-01 / tin-hieu-den-chung-minh-red',
     tablistLabel: 'Các bước tiếp nhận tín hiệu và chứng minh ở Hồi 1',
-    stepLabels: ['Tiếp Nhận Tín Hiệu', 'Security Graphify', 'PoC Docker (RED)'],
+    stepLabels: ['Tín Hiệu', 'Security Graphify', 'PoC Docker (RED)'],
     step0: {
-      heading: '3 Nguồn Tín Hiệu Hội Tụ Thành ExploitSubject',
-      subtitle:
-        'Cảnh báo CVE/OSV, kiểm toán theo lịch hoặc diff PR, và cụm lưu lượng Shield :4330 được chuẩn hóa thành một ExploitSubject cô lập theo org.',
+      heading: '3 Nguồn -> ExploitSubject',
       sources: [
         {
           id: 'osv',
-          label: 'OSV / CVE Watchdog',
-          badge: 'GHSA-49q2-7m8x',
-          detail: 'Khớp gói phụ thuộc trên finledger-pay (CVSS 8.8)',
+          label: 'OSV / CVE',
+          badge: 'GHSA-49q2',
+          tag: 'CVSS 8.8',
         },
         {
           id: 'audit',
-          label: 'Kiểm Toán Diff / Định Kỳ',
-          badge: 'full_service (TT-77)',
-          detail: 'Gắn antflow.target.json + biến giả lập .env.sandbox',
+          label: 'Code Audit',
+          badge: 'TT-77',
+          tag: '.env.sandbox',
         },
         {
           id: 'traffic',
-          label: 'Cụm Lưu Lượng Shield :4330',
-          badge: '14 yêu cầu đồng thời',
-          detail: 'Gom cụm truy vấn bất thường POST /v1/transfers đã che PII',
+          label: 'Shield :4330',
+          badge: '14x Đột Biến',
+          tag: 'Ẩn PII',
         },
       ],
-      convergeLabel: 'Hồ Sơ Đầu Vào Hợp Nhất',
+      convergeLabel: 'Hồ Sơ Thống Nhất',
       subjectTitle: 'ExploitSubject (subj-9a2f)',
-      subjectMeta: 'Mục tiêu: finledger-pay | Phạm vi: cô lập org | IAM mặc định từ chối',
-      subjectBadges: ['CWE-362 Saga Race', 'Không lộ bí mật thật', 'Đã mở WorkSession'],
+      subjectBadges: ['CWE-362', '.env.sandbox', 'IAM Mặc Định Chặn'],
     },
     step1: {
-      heading: 'Security Graphify & FleetKnowledgeGraph (0 Token LLM)',
-      subtitle:
-        'Trích xuất AST TypeScript và Python tất định vẽ đường gọi liên repo và loại bỏ mồi nhử có guard trước khi gọi mô hình.',
+      heading: 'FleetKnowledgeGraph · 0 Token LLM',
       imageAlt:
         'Đồ thị tri thức FleetKnowledgeGraph liên kết finledger-pay và minibank-mobile qua HTTP và Kafka',
-      imageCaption: 'FleetKnowledgeGraph liên kết kênh HTTP và Kafka (0 token LLM)',
-      pathLabel: 'Đường Tấn Công Chạm Tới Sink',
-      pathDetail: 'ENTRY_HTTP (POST /v1/mini/transfer) -> Kafka (transfer.saga) -> SINK_LEDGER (debitWallet)',
-      decoyLabel: 'Mồi Nhử Đã Được Loại Bỏ',
-      decoyDetail: 'GUARDED_BY(requireOrgScope) trên POST /v1/internal/reconcile loại bỏ 2 cảnh báo giả',
+      chips: [
+        'ENTRY_HTTP -> Kafka -> SINK_LEDGER',
+        'Loại 2x GUARDED_BY',
+        '0 Token LLM',
+      ],
+      pathLabel: 'Đường Khai Thác',
+      pathDetail: 'POST /v1/mini/transfer -> transfer.saga -> debitWallet()',
+      decoyLabel: 'Loại Mồi Nhử',
+      decoyDetail: 'GUARDED_BY(requireOrgScope) · /reconcile',
     },
     step2: {
-      heading: 'Chứng Minh PoC Trong Docker --network=none',
-      subtitle:
-        'Red Team chạy toàn bộ ứng dụng trong container ngoại tuyến và khóa dấu vân tay SHA-256 FrozenImpactOracle bất biến.',
+      heading: 'PoC Docker --network=none',
       imageAlt:
         'Sàn vận hành 3D AntFlow đang chạy xác minh cô lập trên các khối sản phẩm',
-      imageCaption: 'Red Team tái hiện thành công lỗ hổng trong sandbox --network=none',
-      traceLabel: 'CONFIRMED_EXPLOITABLE (RED)',
-      traceDetail: 'Tái hiện 2/2 giao dịch saga trừ tiền kép trên HEAD (--cap-drop=ALL, read-only, uid 65534)',
-      oracleLabel: 'Khóa SHA-256 FrozenImpactOracle',
-      oracleDetail: 'sha256:9f4c8b1e...e21b khóa cứng trước khi Blue sửa bất kỳ dòng mã nào',
+      chips: [
+        'CONFIRMED_EXPLOITABLE',
+        '--network=none · ro',
+        'Khóa SHA-256 Oracle',
+      ],
+      traceLabel: 'Khai Thác HEAD (RED)',
+      traceDetail: '2/2 Trừ Tiền Kép · uid 65534',
+      oracleLabel: 'FrozenImpactOracle',
+      oracleDetail: 'sha256:9f4c8b1e...e21b',
     },
-    traceTitle: 'Nhật Ký Thực Thi',
-    eventsSuffix: 'sự kiện',
     stageMetaById: {
       signals: {
-        title: 'Tiếp Nhận & Đối Chiếu Tín Hiệu',
+        title: 'Tiếp Nhận Tín Hiệu',
         ownerRole: 'Threat Intel & Triage',
-        telemetryLabels: ['Nguồn Tín Hiệu', 'Phạm Vi Kiểm Toán', 'Bí Mật'],
+        telemetryLabels: ['Nguồn', 'Phạm Vi', 'Bí Mật'],
       },
       graphify: {
-        title: 'Native Security Graphify',
-        ownerRole: 'Recon & Threat Modeler',
-        telemetryLabels: ['Đường Khả Dụng', 'Bộ Phân Tích', 'Chi Phí LLM'],
+        title: 'Security Graphify',
+        ownerRole: 'Recon & Modeler',
+        telemetryLabels: ['Đường Chạm', 'Bộ Quét', 'Chi Phí LLM'],
       },
       'red-exploit': {
-        title: 'Chứng Minh Khai Thác Docker Cô Lập',
-        ownerRole: 'Red Team Operator',
-        telemetryLabels: ['Cô Lập', 'Trạng Thái Oracle', 'Giới Hạn Container'],
+        title: 'PoC Docker Cô Lập',
+        ownerRole: 'Red Team',
+        telemetryLabels: ['Cô Lập', 'Oracle', 'Giới Hạn'],
       },
     },
   },
@@ -317,19 +309,20 @@ export function SignalGraphStage({
           <div className="space-y-3">
             <div className="rounded-2xl bg-[#111114] p-4">
               <div className="text-sm font-semibold text-[#f4f4f5]">{copy.step0.heading}</div>
-              <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{copy.step0.subtitle}</p>
 
-              <div className="mt-3.5 grid gap-2.5 sm:grid-cols-3">
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
                 {copy.step0.sources.map((src) => (
                   <div key={src.id} className="rounded-xl bg-[#17171b] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#f4f4f5]">{src.label}</span>
                       <Activity className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
                     </div>
-                    <div className="mt-1 font-mono text-[11px] font-medium text-[#fb923c]">
+                    <div className="mt-1.5 font-mono text-xs font-semibold text-[#fb923c]">
                       {src.badge}
                     </div>
-                    <p className="mt-1 text-xs leading-snug text-[#a1a1aa]">{src.detail}</p>
+                    <div className="mt-2 inline-flex rounded-md bg-[#111114] px-2 py-0.5 font-mono text-[11px] text-[#a1a1aa]">
+                      {src.tag}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -341,16 +334,15 @@ export function SignalGraphStage({
                   <ArrowRight className="h-3.5 w-3.5" />
                   <span>{copy.step0.convergeLabel}</span>
                 </div>
-                <div className="mt-1 text-sm font-bold text-[#f4f4f5]">
+                <div className="mt-1 font-mono text-sm font-bold text-[#f4f4f5]">
                   {copy.step0.subjectTitle}
                 </div>
-                <div className="mt-0.5 text-xs text-[#a1a1aa]">{copy.step0.subjectMeta}</div>
               </div>
               <div className="flex flex-wrap gap-1.5 sm:justify-end">
                 {copy.step0.subjectBadges.map((badge) => (
                   <span
                     key={badge}
-                    className="rounded-full bg-[#17171b] px-2.5 py-1 text-[11px] font-medium text-[#e4e4e7]"
+                    className="rounded-full bg-[#17171b] px-2.5 py-1 font-mono text-[11px] font-medium text-[#e4e4e7]"
                   >
                     {badge}
                   </span>
@@ -362,47 +354,49 @@ export function SignalGraphStage({
 
         {safeStep === 1 && (
           <div className="space-y-3">
-            <div className="rounded-2xl bg-[#111114] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#111114] px-4 py-3">
               <div className="text-sm font-semibold text-[#f4f4f5]">{copy.step1.heading}</div>
-              <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{copy.step1.subtitle}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {copy.step1.chips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-full bg-[#17171b] px-2.5 py-1 font-mono text-[11px] text-[#38bdf8]"
+                  >
+                    {chip}
+                  </span>
+                ))}
+              </div>
             </div>
 
-            <div className="grid gap-3 lg:grid-cols-12">
-              <figure className="rounded-2xl bg-[#111114] p-2.5 lg:col-span-6">
-                <img
-                  src={consoleFleetGraphImg}
-                  alt={copy.step1.imageAlt}
-                  width={1440}
-                  height={1325}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-44 w-full rounded-xl bg-[#09090b] object-cover"
-                />
-                <figcaption className="mt-2 px-1 text-xs text-[#a1a1aa]">
-                  {copy.step1.imageCaption}
-                </figcaption>
-              </figure>
+            <div className="rounded-2xl bg-[#111114] p-2.5">
+              <img
+                src={consoleFleetGraphImg}
+                alt={copy.step1.imageAlt}
+                width={1440}
+                height={1325}
+                loading="lazy"
+                decoding="async"
+                className="h-52 w-full rounded-xl bg-[#09090b] object-cover sm:h-60"
+              />
+            </div>
 
-              <div className="flex flex-col justify-between gap-2.5 lg:col-span-6">
-                <div className="rounded-2xl bg-[#111114] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#fb923c]">
-                    <ArrowRight className="h-3.5 w-3.5" />
-                    <span>{copy.step1.pathLabel}</span>
-                  </div>
-                  <p className="mt-1.5 font-mono text-xs leading-relaxed text-[#f4f4f5]">
-                    {copy.step1.pathDetail}
-                  </p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="rounded-2xl bg-[#111114] p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#fb923c]">
+                  <ArrowRight className="h-3.5 w-3.5" />
+                  <span>{copy.step1.pathLabel}</span>
                 </div>
+                <p className="mt-1.5 font-mono text-xs text-[#f4f4f5]">{copy.step1.pathDetail}</p>
+              </div>
 
-                <div className="rounded-2xl bg-[#111114] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#34d399]">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>{copy.step1.decoyLabel}</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#e4e4e7]">
-                    {copy.step1.decoyDetail}
-                  </p>
+              <div className="rounded-2xl bg-[#111114] p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#34d399]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>{copy.step1.decoyLabel}</span>
                 </div>
+                <p className="mt-1.5 font-mono text-xs text-[#e4e4e7]">
+                  {copy.step1.decoyDetail}
+                </p>
               </div>
             </div>
           </div>
@@ -410,67 +404,55 @@ export function SignalGraphStage({
 
         {safeStep === 2 && (
           <div className="space-y-3">
-            <div className="rounded-2xl bg-[#111114] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#111114] px-4 py-3">
               <div className="text-sm font-semibold text-[#f4f4f5]">{copy.step2.heading}</div>
-              <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{copy.step2.subtitle}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {copy.step2.chips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-full bg-[#17171b] px-2.5 py-1 font-mono text-[11px] text-[#fb7185]"
+                  >
+                    {chip}
+                  </span>
+                ))}
+              </div>
             </div>
 
-            <div className="grid gap-3 lg:grid-cols-12">
-              <figure className="rounded-2xl bg-[#111114] p-2.5 lg:col-span-6">
-                <img
-                  src={console3dCampusImg}
-                  alt={copy.step2.imageAlt}
-                  width={1440}
-                  height={900}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-44 w-full rounded-xl bg-[#09090b] object-cover"
-                />
-                <figcaption className="mt-2 px-1 text-xs text-[#a1a1aa]">
-                  {copy.step2.imageCaption}
-                </figcaption>
-              </figure>
+            <div className="rounded-2xl bg-[#111114] p-2.5">
+              <img
+                src={console3dCampusImg}
+                alt={copy.step2.imageAlt}
+                width={1440}
+                height={900}
+                loading="lazy"
+                decoding="async"
+                className="h-52 w-full rounded-xl bg-[#09090b] object-cover sm:h-60"
+              />
+            </div>
 
-              <div className="flex flex-col justify-between gap-2.5 lg:col-span-6">
-                <div className="rounded-2xl bg-[#111114] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#fb7185]">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    <span>{copy.step2.traceLabel}</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#e4e4e7]">
-                    {copy.step2.traceDetail}
-                  </p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="rounded-2xl bg-[#111114] p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#fb7185]">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span>{copy.step2.traceLabel}</span>
                 </div>
+                <p className="mt-1.5 font-mono text-xs text-[#e4e4e7]">
+                  {copy.step2.traceDetail}
+                </p>
+              </div>
 
-                <div className="rounded-2xl bg-[#111114] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#fb923c]">
-                    <Lock className="h-3.5 w-3.5" />
-                    <span>{copy.step2.oracleLabel}</span>
-                  </div>
-                  <p className="mt-1.5 font-mono text-xs leading-relaxed text-[#f4f4f5]">
-                    {copy.step2.oracleDetail}
-                  </p>
+              <div className="rounded-2xl bg-[#111114] p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#fb923c]">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>{copy.step2.oracleLabel}</span>
                 </div>
+                <p className="mt-1.5 font-mono text-xs text-[#f4f4f5]">
+                  {copy.step2.oracleDetail}
+                </p>
               </div>
             </div>
           </div>
         )}
-
-        <div className="rounded-xl bg-[#09090b] p-3.5">
-          <div className="mb-2 flex items-center justify-between text-xs text-[#a1a1aa]">
-            <span>{copy.traceTitle}</span>
-            <span className="tabular-nums">
-              {stage.logs.length} {copy.eventsSuffix}
-            </span>
-          </div>
-          <pre className="overflow-x-auto font-mono text-xs leading-relaxed text-[#e4e4e7]">
-            <code>
-              {stage.logs
-                .map((line) => `${line.time}  [${line.tag}]  ${line.message}`)
-                .join('\n')}
-            </code>
-          </pre>
-        </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {stage.telemetry.map((metric, idx) => {

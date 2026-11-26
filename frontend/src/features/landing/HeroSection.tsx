@@ -14,7 +14,7 @@ interface HeroLocaleContent {
   lineTwo: string;
   typingSrText: string;
   typingSegments: TypingSegment[];
-  lead: string;
+  keywords: readonly [string, string, string];
   ctaEnter: string;
   ctaOpen: string;
   secondaryCue: string;
@@ -32,7 +32,7 @@ const HERO_COPY: Record<'en' | 'vi', HeroLocaleContent> = {
       { text: 'Future', className: 'text-[#fb923c]' },
       { text: ' Workforce' },
     ],
-    lead: 'AI security workers prove real vulnerabilities, block live attacks, and prepare tested fixes for your team to approve.',
+    keywords: ['0-Token AST Graph', 'Offline Docker PoC', 'Shield :4330 + G1-G7'],
     ctaEnter: 'Enter Studio',
     ctaOpen: 'Open Studio',
     secondaryCue: 'Trace a Live Incident',
@@ -48,7 +48,7 @@ const HERO_COPY: Record<'en' | 'vi', HeroLocaleContent> = {
       { text: 'Đội Ngũ Số', className: 'text-[#fb923c]' },
       { text: ' Tương Lai' },
     ],
-    lead: 'Đội ngũ AI an ninh chứng minh lỗ hổng thật trong sandbox, chặn tấn công trực tiếp và chuẩn bị bản vá đã kiểm thử để bạn phê duyệt.',
+    keywords: ['AST 0 Token', 'Docker PoC Cô Lập', 'Shield :4330 + G1-G7'],
     ctaEnter: 'Vào Studio',
     ctaOpen: 'Mở Studio',
     secondaryCue: 'Theo Dấu Sự Cố Thực Tế',
@@ -191,13 +191,20 @@ export function HeroSection({
             <TypingText key={locale} segments={copy.typingSegments} />
           </p>
 
-          <p
+          <ul
             data-load=""
-            className="mt-4 max-w-lg text-[17px] leading-relaxed text-[#e4e4e7]"
+            className="mt-5 flex flex-wrap items-center gap-2"
             style={{ transitionDelay: '260ms' }}
           >
-            {copy.lead}
-          </p>
+            {copy.keywords.map((keyword) => (
+              <li
+                key={keyword}
+                className="rounded-full border border-white/[0.08] bg-[#111114] px-3.5 py-1.5 font-mono text-xs font-medium text-[#e4e4e7]"
+              >
+                {keyword}
+              </li>
+            ))}
+          </ul>
 
           <div
             data-load=""

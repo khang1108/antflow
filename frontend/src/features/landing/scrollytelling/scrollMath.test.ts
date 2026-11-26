@@ -192,19 +192,21 @@ describe('landingI18n', () => {
       for (const chapter of [copy.act1Signals, copy.act3Shield]) {
         expect(chapter.eyebrow.length).toBeGreaterThan(0);
         expect(chapter.heading.length).toBeGreaterThan(0);
-        expect(chapter.lead.length).toBeGreaterThan(0);
+        expect(chapter.keywords).toHaveLength(3);
         expect(chapter.beats).toHaveLength(3);
         for (const beat of chapter.beats) {
           expect(beat.title.length).toBeGreaterThan(0);
-          expect(beat.summary.length).toBeGreaterThan(0);
-          expect(beat.detail.length).toBeGreaterThan(0);
+          expect(beat.keywords).toHaveLength(3);
+          for (const kw of beat.keywords) {
+            expect(kw.length).toBeGreaterThan(0);
+          }
           expect(beat.artifactLabel.length).toBeGreaterThan(0);
           expect(beat.metricValue.length).toBeGreaterThan(0);
         }
       }
 
       expect(copy.finale.cta.heading.length).toBeGreaterThan(0);
-      expect(copy.finale.cta.body.length).toBeGreaterThan(0);
+      expect(copy.finale.cta.keywords).toHaveLength(3);
       expect(copy.finale.footer.tagline.length).toBeGreaterThan(0);
     }
   });

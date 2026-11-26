@@ -35,9 +35,16 @@ export function StickyStoryChapter({
           >
             {copy.heading}
           </h2>
-          <p className="mt-3 text-[16px] leading-relaxed text-[#e4e4e7] sm:text-[17px]">
-            {copy.lead}
-          </p>
+          <ul className="mt-4 flex flex-wrap gap-2">
+            {copy.keywords.map((keyword) => (
+              <li
+                key={keyword}
+                className="rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1 font-mono text-xs font-medium text-[#e4e4e7]"
+              >
+                {keyword}
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div
@@ -80,14 +87,14 @@ export function StickyStoryChapter({
                 <div
                   key={beat.id}
                   ref={setBeatRef(index)}
-                  className="lg:flex lg:min-h-[54svh] lg:items-center"
+                  className="lg:flex lg:min-h-[46svh] lg:items-center"
                 >
                   <button
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => onSelectStep(index)}
                     className={cn(
-                      'landing-glass group w-full cursor-pointer rounded-3xl border p-6 text-left transition-[opacity,transform,border-color] duration-300 ease-[var(--ease-out)] motion-reduce:transition-none sm:p-7',
+                      'landing-glass group w-full cursor-pointer rounded-3xl border p-5 text-left transition-[opacity,transform,border-color] duration-300 ease-[var(--ease-out)] motion-reduce:transition-none sm:p-6',
                       isActive
                         ? 'scale-100 border-[#fb923c]/50 opacity-100'
                         : 'border-white/[0.06] opacity-90 lg:scale-[0.985] lg:opacity-40 [@media(hover:hover)_and_(pointer:fine)]:hover:lg:opacity-75',
@@ -107,26 +114,26 @@ export function StickyStoryChapter({
                       </span>
                     </div>
 
-                    <p className="mt-3 text-[13px] font-medium text-[#a1a1aa]">{beat.eyebrow}</p>
-
                     <h3
-                      className="mt-1.5 text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
+                      className="mt-3 text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
                       style={{ textWrap: 'balance' }}
                     >
                       {beat.title}
                     </h3>
 
-                    <p className="mt-3 text-[15px] leading-relaxed text-[#e4e4e7] sm:text-[16px]">
-                      {beat.summary}
-                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {beat.keywords.map((keyword) => (
+                        <span
+                          key={keyword}
+                          className="rounded-lg border border-white/[0.08] bg-[#111114] px-2.5 py-1 font-mono text-xs text-[#e4e4e7]"
+                        >
+                          {keyword}
+                        </span>
+                      ))}
+                    </div>
 
-                    <p className="mt-3 border-t border-white/[0.07] pt-3 text-[14px] leading-relaxed text-[#a1a1aa]">
-                      {beat.detail}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono">
-                      <span className="text-zinc-400">{beat.metricLabel}</span>
-                      <span className="rounded-md bg-[#111114] px-2.5 py-1 text-[#f4f4f5]">
+                    <div className="mt-4 flex justify-end font-mono text-[12px]">
+                      <span className="rounded-md bg-[#111114] px-2.5 py-1 text-[#fb923c]">
                         {beat.artifactLabel}
                       </span>
                     </div>

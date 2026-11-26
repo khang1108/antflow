@@ -13,26 +13,26 @@ interface WorkerLocalizedFields {
   roleTag: string;
   pod: string;
   iamScope: string;
-  superpower: string;
+  keywords: readonly [string, string, string];
 }
 
 interface TeamGridLocaleCopy {
   heading: string;
-  subtitle: string;
+  headerChips: readonly [string, string, string];
   iamScopeLabel: string;
   focusButton: string;
   rosterAriaLabel: string;
   selectAriaPrefix: string;
   tierLabels: Record<'fast' | 'strong', string>;
+  keywordsBySlug: Record<string, readonly [string, string, string]>;
   workersBySlug: Record<string, WorkerLocalizedFields>;
 }
 
 const TEAM_GRID_COPY: Record<'en' | 'vi', TeamGridLocaleCopy> = {
   en: {
     heading: 'Meet the Eight Specialists',
-    subtitle:
-      'Fixed response roster with persistent identity, bounded IAM grants, and zero cross-role privilege creep.',
-    iamScopeLabel: 'IAM Scope',
+    headerChips: ['8 Fixed Roles', 'Default-Deny IAM', 'Persistent ID'],
+    iamScopeLabel: 'IAM',
     focusButton: 'Focus Desk in 3D ↑',
     rosterAriaLabel: 'Core security response specialists',
     selectAriaPrefix: 'Select',
@@ -40,87 +40,109 @@ const TEAM_GRID_COPY: Record<'en' | 'vi', TeamGridLocaleCopy> = {
       fast: 'Fast',
       strong: 'Strong',
     },
+    keywordsBySlug: {
+      'threat-intel-analyst': ['CVE / GHSA', 'Symbol Digest', 'Read-Only'],
+      'triage-hunt-analyst': ['Gateway :4330', 'Anomaly Hunt', 'PII Masked'],
+      'recon-threat-modeler': ['0-Token AST', 'ENTRY -> SINK', 'Decoys Pruned'],
+      'red-team-verifier': ['--network=none', 'Docker PoC', 'HEAD Exploit'],
+      'patch-engineer': ['Git Worktree', '1 Bug = 1 Branch', 'Regression Test'],
+      'containment-officer': ['Shield :4330', 'TTL Bounded', 'Human Sign-Off'],
+      arbiter: ['Held-Out Set', 'Frozen Oracle', 'Deterministic'],
+      'security-gatekeeper': ['Gates G1-G7', 'SHA-256 Lock', 'Draft PR'],
+    },
     workersBySlug: {},
   },
   vi: {
     heading: 'Gặp Gỡ Tám Chuyên Gia Bảo Mật',
-    subtitle:
-      'Đội hình cố định với danh tính bền vững, quyền IAM giới hạn chặt chẽ và kiểm soát phê duyệt theo từng hành động.',
-    iamScopeLabel: 'Phạm vi IAM',
+    headerChips: ['8 Vai Trò Cố Định', 'IAM Mặc Định Chặn', 'Danh Tính Bền Vững'],
+    iamScopeLabel: 'IAM',
     focusButton: 'Xem Bàn Trong Sàn 3D ↑',
     rosterAriaLabel: 'Danh sách tám chuyên gia ứng phó bảo mật cốt lõi',
     selectAriaPrefix: 'Chọn',
     tierLabels: {
-      fast: 'Nhanh (Fast)',
-      strong: 'Chuyên sâu (Strong)',
+      fast: 'Fast',
+      strong: 'Strong',
+    },
+    keywordsBySlug: {
+      'threat-intel-analyst': ['CVE / GHSA', 'Khớp Symbol', 'Chỉ Đọc'],
+      'triage-hunt-analyst': ['Gateway :4330', 'Săn Bất Thường', 'Ẩn PII'],
+      'recon-threat-modeler': ['AST 0 Token', 'ENTRY -> SINK', 'Loại Mồi Nhử'],
+      'red-team-verifier': ['--network=none', 'Docker PoC', 'Khai Thác HEAD'],
+      'patch-engineer': ['Git Worktree', '1 Lỗi = 1 Nhánh', 'Test Hồi Quy'],
+      'containment-officer': ['Shield :4330', 'Giới Hạn TTL', 'Người Phê Duyệt'],
+      arbiter: ['Bộ Held-Out', 'Frozen Oracle', 'Tất Định'],
+      'security-gatekeeper': ['7 Cổng G1-G7', 'Khóa SHA-256', 'Draft PR'],
     },
     workersBySlug: {
       'threat-intel-analyst': {
         roleTitle: 'Chuyên Viên Tình Báo Mối Đe Dọa',
         roleTag: 'Tiếp Nhận CVE / OSV',
         pod: 'Khối Phát Hiện A',
-        iamScope: 'intel:advisory:read, không quyền sandbox hay ghi mã nguồn',
-        superpower:
-          'Chuẩn hóa cảnh báo CVE và GHSA thành hồ sơ mã nguồn xác thực trước khi phiên kiểm toán khởi chạy.',
+        iamScope: 'intel:advisory:read',
+        keywords: ['CVE / GHSA', 'Khớp Symbol', 'Chỉ Đọc'],
       },
       'triage-hunt-analyst': {
         roleTitle: 'Chuyên Viên Sàng Lọc & Săn Lỗi',
-        roleTag: 'Săn Bất Thường Lưu Lượng',
+        roleTag: 'Săn Lưu Lượng',
         pod: 'Khối Phát Hiện A',
-        iamScope: 'monitoring:traffic:read, dữ liệu PII đã ẩn danh',
-        superpower:
-          'Gom cụm lưu lượng bất thường từ Shield Gateway và đối chiếu với các lỗ hổng đã xác nhận.',
+        iamScope: 'monitoring:traffic:read',
+        keywords: ['Gateway :4330', 'Săn Bất Thường', 'Ẩn PII'],
       },
       'recon-threat-modeler': {
         roleTitle: 'Kỹ Sư Trinh Sát & Mô Hình Hóa',
         roleTag: 'Security Graphify',
         pod: 'Khối Phát Hiện A',
-        iamScope: 'workspace:files:read, phân tích AST 0 token LLM',
-        superpower:
-          'Dựng đường đi từ ENTRY đến SINK trên Security Graphify và loại bỏ các route mồi nhử có guard.',
+        iamScope: 'workspace:files:read',
+        keywords: ['AST 0 Token', 'ENTRY -> SINK', 'Loại Mồi Nhử'],
       },
       'red-team-verifier': {
         roleTitle: 'Chuyên Gia Tấn Công Red Team',
         roleTag: 'Chứng Minh Khai Thác',
         pod: 'Khối Xác Minh B',
-        iamScope: 'sandbox:exec:run, bị chặn ghi vào worktree vá lỗi',
-        superpower:
-          'Khởi chạy toàn bộ ứng dụng trong Docker --network=none để tái hiện lỗi thật trước khi sửa mã.',
+        iamScope: 'sandbox:exec:run',
+        keywords: ['--network=none', 'Docker PoC', 'Khai Thác HEAD'],
       },
       'patch-engineer': {
         roleTitle: 'Kỹ Sư Vá Lỗi Blue Team',
-        roleTag: 'Vá Lỗi Trên Worktree',
+        roleTag: 'Vá Trên Worktree',
         pod: 'Khối Xác Minh B',
-        iamScope: 'worktree:write, cô lập 1 lỗ hổng / 1 nhánh riêng',
-        superpower:
-          'Viết bản vá tối thiểu đúng nguyên nhân gốc cùng kiểm thử hồi quy mới trong git worktree cô lập.',
+        iamScope: 'worktree:write',
+        keywords: ['Git Worktree', '1 Lỗi = 1 Nhánh', 'Test Hồi Quy'],
       },
       'containment-officer': {
         roleTitle: 'Sĩ Quan Cô Lập Shield',
-        roleTag: 'Lá Chắn Gateway :4330',
+        roleTag: 'Gateway :4330',
         pod: 'Khối Xác Minh B',
-        iamScope: 'containment:propose, bắt buộc con người phê duyệt',
-        superpower:
-          'Đề xuất luật chặn tức thời trên Shield Gateway :4330 với TTL giới hạn chặt theo route.',
+        iamScope: 'containment:propose',
+        keywords: ['Shield :4330', 'Giới Hạn TTL', 'Người Phê Duyệt'],
       },
       arbiter: {
         roleTitle: 'Trọng Tài Kiểm Chứng Độc Lập',
-        roleTag: 'Chấm Điểm Held-Out',
+        roleTag: 'Held-Out Judge',
         pod: 'Khối Phát Hiện A',
-        iamScope: 'sandbox:exec:run, đánh giá bộ test ẩn độc lập',
-        superpower:
-          'Chấm điểm khai thác Red và bản vá Blue một cách tất định trên bộ kiểm thử held-out bị đóng băng.',
+        iamScope: 'sandbox:exec:run',
+        keywords: ['Bộ Held-Out', 'Frozen Oracle', 'Tất Định'],
       },
       'security-gatekeeper': {
         roleTitle: 'Người Gác Cổng Bảo Mật',
         roleTag: 'Trust Gate G1-G7',
         pod: 'Khối Phát Hiện A',
-        iamScope: 'approval:request, giới hạn trần phê duyệt bản vá',
-        superpower:
-          'Thực thi đủ 7 cổng Trust Gate đóng kín và gắn chữ ký SHA256 dùng một lần trước khi mở Draft PR.',
+        iamScope: 'approval:request',
+        keywords: ['7 Cổng G1-G7', 'Khóa SHA-256', 'Draft PR'],
       },
     },
   },
+};
+
+const COMPACT_IAM_BY_SLUG: Record<string, string> = {
+  'threat-intel-analyst': 'intel:advisory:read',
+  'triage-hunt-analyst': 'monitoring:traffic:read',
+  'recon-threat-modeler': 'workspace:files:read',
+  'red-team-verifier': 'sandbox:exec:run',
+  'patch-engineer': 'worktree:write',
+  'containment-officer': 'containment:propose',
+  arbiter: 'sandbox:exec:run',
+  'security-gatekeeper': 'approval:request',
 };
 
 const DEFAULT_WORKER: ShowcaseWorker = {
@@ -166,8 +188,12 @@ export function HolographicTeamGrid({
   const activeTitle = activeLocalized?.roleTitle ?? activeWorker.roleTitle;
   const activeTag = activeLocalized?.roleTag ?? activeWorker.roleTag;
   const activePod = activeLocalized?.pod ?? activeWorker.pod;
-  const activeIamScope = activeLocalized?.iamScope ?? activeWorker.iamScope;
-  const activeSuperpower = activeLocalized?.superpower ?? activeWorker.superpower;
+  const activeIamScope =
+    activeLocalized?.iamScope ?? COMPACT_IAM_BY_SLUG[activeWorker.slug] ?? activeWorker.iamScope;
+  const activeKeywords =
+    activeLocalized?.keywords ??
+    copy.keywordsBySlug[activeWorker.slug] ??
+    [activeTag, activePod, copy.tierLabels[activeWorker.tier]];
 
   const activeAvatarSrc = avatarSrcForRole(activeWorker.roleTitle);
   const featuredWorkers = SHOWCASE_WORKERS.filter((worker) => worker.featured).slice(0, 3);
@@ -182,7 +208,16 @@ export function HolographicTeamGrid({
         >
           {copy.heading}
         </h2>
-        <p className="mt-2.5 text-base leading-relaxed text-[#a1a1aa]">{copy.subtitle}</p>
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {copy.headerChips.map((chip) => (
+            <li
+              key={chip}
+              className="rounded-full border border-white/[0.08] bg-[#111114] px-3 py-1 font-mono text-xs font-medium text-[#e4e4e7]"
+            >
+              {chip}
+            </li>
+          ))}
+        </ul>
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-12 lg:items-stretch">
@@ -216,11 +251,18 @@ export function HolographicTeamGrid({
                 {activeTitle}
               </h3>
 
-              <p className="mt-2.5 text-[17px] leading-snug text-[#e4e4e7]">
-                {activeSuperpower}
-              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {activeKeywords.map((keyword) => (
+                  <span
+                    key={keyword}
+                    className="rounded-lg border border-white/[0.08] bg-[#111114] px-2.5 py-1 font-mono text-xs text-[#e4e4e7]"
+                  >
+                    {keyword}
+                  </span>
+                ))}
+              </div>
 
-              <div className="mt-3.5 inline-flex max-w-full items-center gap-2 rounded-xl bg-[#111114] px-3 py-1.5 text-xs text-[#e4e4e7]">
+              <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-xl bg-[#111114] px-3 py-1.5 text-xs text-[#e4e4e7]">
                 <Shield className="h-3.5 w-3.5 shrink-0 text-[#34d399]" aria-hidden="true" />
                 <span className="font-semibold text-[#a1a1aa]">{copy.iamScopeLabel}:</span>
                 <span className="truncate font-mono text-[#f4f4f5]">{activeIamScope}</span>
