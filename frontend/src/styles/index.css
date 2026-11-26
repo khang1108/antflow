@@ -286,8 +286,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
   .landing-float-slow {
     animation: landing-float-slow 5.5s ease-in-out infinite;
+  }
+
+  .landing-stage-transition {
+    transition:
+      opacity 220ms var(--ease-out),
+      transform 220ms var(--ease-out);
   }
 
   [data-load] {
@@ -327,7 +337,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .landing-float-slow,
+  .landing-stage-transition,
   [data-load],
   .landing-line-mask [data-load],
   [data-reveal] {
