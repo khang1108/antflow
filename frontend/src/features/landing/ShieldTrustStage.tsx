@@ -1,20 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  CheckCircle2,
-  FileCheck2,
-  GitBranch,
-  GitPullRequest,
-  Lock,
-  RotateCcw,
-  ShieldAlert,
-  ShieldCheck,
-  Terminal,
-} from 'lucide-react';
-import {
-  PIPELINE_STAGES,
-  TRUST_GATES,
-  type PipelineTelemetryTone,
-} from './landingData';
+import { Check, GitPullRequest, RotateCcw } from 'lucide-react';
+import { TRUST_GATES } from './landingData';
 import {
   FLEET_SIM_SCENARIOS,
   computeSimulationSnapshot,
@@ -30,140 +16,93 @@ export interface ShieldTrustStageProps {
 
 const ATTACK_PHASE_DURATION_MS = 1300;
 
-const TONE_STYLES: Record<PipelineTelemetryTone, string> = {
-  default: 'text-[#f4f4f5]',
-  orange: 'text-[#fb923c]',
-  emerald: 'text-[#34d399]',
-  amber: 'text-[#fbbf24]',
-  cyan: 'text-[#38bdf8]',
-  rose: 'text-[#fb7185]',
-};
-
 interface ShieldTrustCopy {
-  headerBar: string;
-  tablistStepsLabel: string;
   tablistReposLabel: string;
-  stepTabs: readonly { code: string; label: string }[];
   simulateButton: string;
   resetButton: string;
-  phaseAttacking: string;
-  phaseContained: string;
-  attackPassLabel: string;
-  legitDroppedLabel: string;
-  oracleLabel: string;
-  oracleRed: string;
-  oracleGreenShield: string;
-  oracleGreenTrust: string;
-  worktreeLabel: string;
-  decoyPrunedLabel: string;
-  containmentRuleLabel: string;
-  blastPathLabel: string;
-  trustGateHeading: string;
-  trustGateCountPrefix: string;
-  approvalBadgeTitle: string;
-  approvalBadgeHash: string;
-  draftPrTitle: string;
-  draftPrChips: readonly string[];
-  scenarioTitles: Record<FleetSimScenario['id'], string>;
-  gateMeta: Record<string, { name: string; detail: string }>;
-  stageTelemetryLabels: Record<string, readonly string[]>;
+  attackLeakLabel: string;
+  realUsersLabel: string;
+  trackLabel: string;
+  passedWord: string;
+  verifiedWord: string;
+  draftPrReadyBar: string;
+  statusByScenario: Record<FleetSimScenario['id'], readonly [string, string, string]>;
+  gateNames: Record<string, string>;
 }
 
 const STAGE_COPY: Record<'en' | 'vi', ShieldTrustCopy> = {
   en: {
-    headerBar: 'antflow / act-03 / shield-and-7-gate-trust',
-    tablistStepsLabel: 'Act 3 containment and trust gate steps',
-    tablistReposLabel: 'Registered product target scenarios',
-    stepTabs: [
-      { code: 'ATK', label: 'Exploit Surge' },
-      { code: 'SHD', label: 'Shield & Patch' },
-      { code: 'PR', label: '7-Gate & PR' },
-    ],
+    tablistReposLabel: 'Protected product applications',
     simulateButton: 'Simulate Attack',
     resetButton: 'Sync Scroll',
-    phaseAttacking: 'RED · HEAD Exploit',
-    phaseContained: 'Shield :4330 Armed',
-    attackPassLabel: 'Attack pass',
-    legitDroppedLabel: 'Legit dropped',
-    oracleLabel: 'Oracle',
-    oracleRed: 'RED: Proven in Sandbox',
-    oracleGreenShield: 'RED -> GREEN · Worktree',
-    oracleGreenTrust: 'GREEN: 7/7 Gates Passed',
-    worktreeLabel: 'Worktree',
-    decoyPrunedLabel: 'Decoy Pruned (0 Tokens)',
-    containmentRuleLabel: 'Shield :4330 Rule',
-    blastPathLabel: 'Blast Path',
-    trustGateHeading: 'Trust Gates (G1-G7)',
-    trustGateCountPrefix: 'Passed',
-    approvalBadgeTitle: 'Single-Use SHA-256 Approval',
-    approvalBadgeHash: 'SHA256(github_draft_pr:9a2f:V1:d8e1a4c9...)',
-    draftPrTitle: 'Draft PR #148',
-    draftPrChips: ['1 Finding = 1 PR', 'Held-Out 4/4', '0 Tests Edited', 'TT-77 / TT-50'],
-    scenarioTitles: {
-      'saga-race': 'Saga Transfer Race',
-      'miniapp-cmrf': 'MiniApp CMRF Hijack',
-      'webhook-ssrf': 'SSRF + Zip-Slip',
+    attackLeakLabel: 'Attack Leak',
+    realUsersLabel: 'Real Users Disrupted',
+    trackLabel: 'Safety Verification Track',
+    passedWord: 'Passed',
+    verifiedWord: 'Verified',
+    draftPrReadyBar: 'Draft PR #148 Ready for Human Sign-Off · 1 Bug = 1 PR',
+    statusByScenario: {
+      'saga-race': [
+        'finledger-pay · Concurrent transfer exploit proven. Ready to shield live traffic.',
+        'finledger-pay · Traffic shield armed while an isolated fix is verified.',
+        'finledger-pay · Attack stopped completely and cleared all seven verification gates.',
+      ],
+      'miniapp-cmrf': [
+        'superapp-mini-gateway · Callback redirect hijack proven. Ready to shield live traffic.',
+        'superapp-mini-gateway · Traffic shield armed while an isolated fix is verified.',
+        'superapp-mini-gateway · Redirect hijack blocked and cleared all seven verification gates.',
+      ],
+      'webhook-ssrf': [
+        'docflow-vault-py · Archive fetch escape proven. Ready to shield live traffic.',
+        'docflow-vault-py · Traffic shield armed while an isolated fix is verified.',
+        'docflow-vault-py · Unsafe archive fetch blocked and cleared all seven verification gates.',
+      ],
     },
-    gateMeta: {
-      G1: { name: 'Exploit RED', detail: 'Reproduces on HEAD (RED).' },
-      G2: { name: 'Patch GREEN', detail: 'Blocked on worktree (GREEN).' },
-      G3: { name: 'Suite Pass', detail: 'Full testCommand passes.' },
-      G4: { name: 'Held-Out', detail: 'Hidden mutated variants blocked.' },
-      G5: { name: 'Diff Scope', detail: 'Authorized files only.' },
-      G6: { name: 'Test Guard', detail: '0 existing tests edited.' },
-      G7: { name: 'diffSha256', detail: 'Verified diffSha256.' },
-    },
-    stageTelemetryLabels: {
-      'shield-blue': ['Shield :4330', 'Dual Oracle', 'Test Guard'],
-      'trust-pr': ['Trust Gates', 'Isolation', 'Compliance'],
+    gateNames: {
+      G1: 'Exploit Proven',
+      G2: 'Fix Verified',
+      G3: 'Suite Intact',
+      G4: 'Hidden Variants',
+      G5: 'Scoped Diff',
+      G6: 'Tests Untouched',
+      G7: 'Hash Locked',
     },
   },
   vi: {
-    headerBar: 'antflow / hoi-03 / la-chan-va-trust-gate-7-cong',
-    tablistStepsLabel: 'Các bước lá chắn và kiểm duyệt ở Hồi 3',
-    tablistReposLabel: 'Kịch bản 3 repo mục tiêu đã đăng ký',
-    stepTabs: [
-      { code: 'ATK', label: 'Xung Tấn Công' },
-      { code: 'SHD', label: 'Shield & Vá' },
-      { code: 'PR', label: '7 Cổng & PR' },
-    ],
+    tablistReposLabel: 'Các ứng dụng sản phẩm đang được bảo vệ',
     simulateButton: 'Mô Phỏng Tấn Công',
     resetButton: 'Theo Cuộn',
-    phaseAttacking: 'RED · Khai Thác HEAD',
-    phaseContained: 'Đã Bật Shield :4330',
-    attackPassLabel: 'Tỉ lệ lọt',
-    legitDroppedLabel: 'Chặn nhầm',
-    oracleLabel: 'Oracle',
-    oracleRed: 'RED: Tái Hiện Sandbox',
-    oracleGreenShield: 'RED -> GREEN · Worktree',
-    oracleGreenTrust: 'GREEN: Đạt 7/7 Cổng',
-    worktreeLabel: 'Worktree',
-    decoyPrunedLabel: 'Loại Mồi Nhử (0 Token)',
-    containmentRuleLabel: 'Luật Shield :4330',
-    blastPathLabel: 'Chuỗi Ảnh Hưởng',
-    trustGateHeading: 'Trust Gates (G1-G7)',
-    trustGateCountPrefix: 'Đạt',
-    approvalBadgeTitle: 'Ký SHA-256 Dùng Một Lần',
-    approvalBadgeHash: 'SHA256(github_draft_pr:9a2f:V1:d8e1a4c9...)',
-    draftPrTitle: 'Draft PR #148',
-    draftPrChips: ['1 Lỗi = 1 PR', 'Held-Out 4/4', '0 Test Sửa', 'TT-77 / TT-50'],
-    scenarioTitles: {
-      'saga-race': 'Saga Transfer Race',
-      'miniapp-cmrf': 'MiniApp CMRF Hijack',
-      'webhook-ssrf': 'SSRF + Zip-Slip',
+    attackLeakLabel: 'Tấn Công Lọt Qua',
+    realUsersLabel: 'Khách Thật Bị Ảnh Hưởng',
+    trackLabel: 'Chuỗi Xác Minh Bảy Cổng An Toàn',
+    passedWord: 'Đạt',
+    verifiedWord: 'Đã Xác Minh',
+    draftPrReadyBar: 'Draft PR #148 Sẵn Sàng Chờ Ký Duyệt · 1 Lỗi = 1 PR',
+    statusByScenario: {
+      'saga-race': [
+        'finledger-pay · Đã tái hiện lỗi xung đột chuyển tiền, sẵn sàng bật lá chắn bảo vệ.',
+        'finledger-pay · Lá chắn đang chặn lưu lượng tấn công trong lúc kiểm thử bản vá.',
+        'finledger-pay · Tấn công bị chặn hoàn toàn và bản vá vượt qua bảy cổng kiểm chứng.',
+      ],
+      'miniapp-cmrf': [
+        'superapp-mini-gateway · Đã tái hiện lỗi chuyển hướng đăng nhập, sẵn sàng bật lá chắn.',
+        'superapp-mini-gateway · Lá chắn đang chặn chuyển hướng lạ trong lúc kiểm thử bản vá.',
+        'superapp-mini-gateway · Lỗi chuyển hướng bị chặn hoàn toàn và đạt đủ bảy cổng kiểm chứng.',
+      ],
+      'webhook-ssrf': [
+        'docflow-vault-py · Đã tái hiện lỗi tải tệp nén nguy hiểm, sẵn sàng bật lá chắn.',
+        'docflow-vault-py · Lá chắn đang chặn truy vấn nguy hiểm trong lúc kiểm thử bản vá.',
+        'docflow-vault-py · Lỗi tệp nén bị chặn hoàn toàn và bản vá đạt đủ bảy cổng kiểm chứng.',
+      ],
     },
-    gateMeta: {
-      G1: { name: 'Lỗi RED', detail: 'Tái hiện trên HEAD (RED).' },
-      G2: { name: 'Vá GREEN', detail: 'Chặn đứng trên worktree (GREEN).' },
-      G3: { name: 'Full Test', detail: 'Toàn bộ testCommand đạt.' },
-      G4: { name: 'Held-Out', detail: 'Chặn mọi biến thể ẩn.' },
-      G5: { name: 'Phạm Vi', detail: 'Chỉ sửa tệp được phép.' },
-      G6: { name: 'Giữ Test', detail: '0 tệp test sẵn có bị sửa.' },
-      G7: { name: 'SHA-256', detail: 'Khớp chính xác diffSha256.' },
-    },
-    stageTelemetryLabels: {
-      'shield-blue': ['Shield :4330', 'Dual Oracle', 'Bảo Vệ Test'],
-      'trust-pr': ['Trust Gate', 'Cô Lập PR', 'Tuân Thủ'],
+    gateNames: {
+      G1: 'Lỗi Đã Chứng Minh',
+      G2: 'Bản Vá Đạt Chuẩn',
+      G3: 'Toàn Bộ Kiểm Thử',
+      G4: 'Biến Thể Ẩn',
+      G5: 'Đúng Phạm Vi',
+      G6: 'Giữ Nguyên Test',
+      G7: 'Khóa Toàn Vẹn',
     },
   },
 };
@@ -183,11 +122,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function ShieldTrustStage({
-  activeStep,
-  onSelectStep,
-  locale = 'en',
-}: ShieldTrustStageProps) {
+export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStageProps) {
   const safeScrollStep: 0 | 1 | 2 = activeStep >= 2 ? 2 : activeStep <= 0 ? 0 : 1;
   const [selectedId, setSelectedId] = useState<FleetSimScenario['id']>('saga-race');
   const [manualOverride, setManualOverride] = useState<{
@@ -227,11 +162,6 @@ export function ShieldTrustStage({
   const snapshot = computeSimulationSnapshot(scenario.id, effectivePhase);
   const copy = STAGE_COPY[locale];
 
-  const pipelineStage =
-    effectiveStep === 2
-      ? (PIPELINE_STAGES[4] ?? PIPELINE_STAGES[3])
-      : (PIPELINE_STAGES[3] ?? PIPELINE_STAGES[4]);
-
   const handleSimulateAttack = () => {
     clearPendingTimer();
     if (prefersReducedMotion()) {
@@ -262,320 +192,134 @@ export function ShieldTrustStage({
     setManualOverride(null);
   };
 
-  const handleSelectStepTab = (stepIdx: 0 | 1 | 2) => {
-    clearPendingTimer();
-    setManualOverride(null);
-    onSelectStep?.(stepIdx);
-  };
-
   const litGateCount = effectiveStep === 2 ? 7 : effectiveStep === 1 ? 3 : 1;
   const isAttacking = effectivePhase === 'attacking';
-  const stateToneClass = isAttacking ? 'text-[#fb7185]' : 'text-[#34d399]';
-  const indicatorBgClass = isAttacking ? 'bg-[#fb7185]' : 'bg-[#34d399]';
-  const oracleBannerText =
-    effectiveStep === 0
-      ? copy.oracleRed
-      : effectiveStep === 1
-        ? copy.oracleGreenShield
-        : copy.oracleGreenTrust;
-
-  const telemetryLabels = pipelineStage
-    ? (copy.stageTelemetryLabels[pipelineStage.id] ?? [])
-    : [];
+  const attackToneClass = isAttacking ? 'text-[#fb7185]' : 'text-[#34d399]';
+  const statusLine = copy.statusByScenario[scenario.id][effectiveStep];
+  const progressLabel =
+    litGateCount === TRUST_GATES.length
+      ? `${litGateCount}/${TRUST_GATES.length} ${copy.verifiedWord}`
+      : `${litGateCount}/${TRUST_GATES.length} ${copy.passedWord}`;
 
   return (
-    <div data-ui className="landing-glass overflow-hidden rounded-3xl">
-      {/* Top bar with context path + 3 step tabs */}
-      <div className="landing-glass-bar flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-[#e4e4e7]">
-          <Terminal
-            className="h-4 w-4 shrink-0"
-            style={{ color: isAttacking ? '#fb7185' : '#34d399' }}
-          />
-          <span className="truncate font-mono">{copy.headerBar}</span>
-        </div>
-
+    <div data-ui className="landing-glass mx-auto max-w-4xl rounded-3xl p-6 sm:p-10">
+      {/* Top bar: 3-app switcher + Simulate Attack */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
-          aria-label={copy.tablistStepsLabel}
+          aria-label={copy.tablistReposLabel}
           className="flex flex-wrap items-center gap-1.5"
         >
-          {([0, 1, 2] as const).map((stepIdx) => {
-            const tab = copy.stepTabs[stepIdx];
-            const isActive = effectiveStep === stepIdx;
+          {FLEET_SIM_SCENARIOS.map((item) => {
+            const isSelected = item.id === scenario.id;
             return (
               <button
-                key={tab?.code ?? stepIdx}
+                key={item.id}
                 type="button"
                 role="tab"
-                aria-selected={isActive}
-                onClick={() => handleSelectStepTab(stepIdx)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
-                  isActive
+                aria-selected={isSelected}
+                onClick={() => setSelectedId(item.id)}
+                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                  isSelected
                     ? 'bg-[#1f1f24] text-[#fb923c]'
                     : 'bg-[#111114] text-[#a1a1aa] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#17171b] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]'
                 }`}
               >
-                <span className="font-mono text-[11px]">{tab?.code}</span>
-                <span className="hidden sm:inline">{tab?.label}</span>
+                {item.shortLabel}
               </button>
             );
           })}
         </div>
-      </div>
 
-      <div className="space-y-4 p-5 sm:p-6">
-        {/* Scenario repo tabs + Simulate Attack replay */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="tablist"
-            aria-label={copy.tablistReposLabel}
-            className="flex flex-wrap items-center gap-2"
-          >
-            {FLEET_SIM_SCENARIOS.map((item) => {
-              const isSelected = item.id === scenario.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedId(item.id)}
-                  className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none ${
-                    isSelected
-                      ? 'bg-[#1f1f24] text-[#fb923c]'
-                      : 'bg-[#111114] text-[#e4e4e7] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#17171b]'
-                  }`}
-                >
-                  {item.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isManualActive && (
-              <button
-                type="button"
-                onClick={handleResetToScroll}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#17171b] px-3.5 py-2 text-xs font-medium text-[#e4e4e7] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#27272a]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{copy.resetButton}</span>
-              </button>
-            )}
-
+        <div className="flex items-center gap-2">
+          {isManualActive && (
             <button
               type="button"
-              onClick={handleSimulateAttack}
-              disabled={isManualActive && isAttacking}
-              className="inline-flex cursor-pointer items-center justify-center rounded-full bg-[#f97316] px-4 py-2 text-xs font-semibold text-[#0a1020] transition-[background-color,transform,opacity] duration-150 ease-[var(--ease-out)] hover:bg-[#fb923c] active:scale-[0.97] motion-reduce:transition-none disabled:cursor-wait disabled:opacity-75"
+              onClick={handleResetToScroll}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#17171b] px-3.5 py-2 text-xs font-medium text-[#e4e4e7] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#27272a]"
             >
-              {copy.simulateButton}
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{copy.resetButton}</span>
             </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSimulateAttack}
+            disabled={isManualActive && isAttacking}
+            className="inline-flex cursor-pointer items-center justify-center rounded-full bg-[#f97316] px-4 py-2 text-xs font-semibold text-[#0a1020] transition-[background-color,transform,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-wait disabled:opacity-75 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+          >
+            {copy.simulateButton}
+          </button>
+        </div>
+      </div>
+
+      {/* Centerpiece: Two monumental side-by-side numbers */}
+      <div className="mt-8 grid grid-cols-2 gap-6 py-4 text-center sm:gap-10 sm:py-6">
+        <div aria-live="polite">
+          <div
+            className={`text-5xl font-bold leading-none tracking-[-0.04em] tabular-nums transition-colors duration-200 motion-reduce:transition-none sm:text-7xl ${attackToneClass}`}
+          >
+            {snapshot.attackPassPct}%
+          </div>
+          <div className="mt-3 text-xs font-medium text-[#a1a1aa] sm:text-sm">
+            {copy.attackLeakLabel}
           </div>
         </div>
 
-        {/* Live Shield metrics & scenario summary */}
-        <div className="grid gap-3 lg:grid-cols-12">
-          <div className="flex flex-col justify-between gap-4 rounded-2xl bg-[#111114] p-4 lg:col-span-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-2" aria-live="polite">
-                <span
-                  aria-hidden="true"
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${indicatorBgClass}`}
-                />
-                <span className={`text-xs font-semibold ${stateToneClass}`}>
-                  {isAttacking ? copy.phaseAttacking : copy.phaseContained}
-                </span>
-              </div>
-              <span className="text-xs font-medium text-[#fb923c]">{scenario.cwe}</span>
-            </div>
-
-            <div>
-              <div className="text-lg font-bold text-[#f4f4f5]">
-                {copy.scenarioTitles[scenario.id]}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
-                <span className="rounded-md bg-[#17171b] px-2 py-0.5 text-[#fb923c]">
-                  {scenario.protocol}
-                </span>
-                <span className="truncate rounded-md bg-[#17171b] px-2 py-0.5 text-[#e4e4e7]">
-                  {scenario.entryRoute}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-[#17171b] px-3.5 py-2.5">
-              <div>
-                <div className="text-[11px] text-[#a1a1aa]">{copy.attackPassLabel}</div>
-                <div className={`text-2xl font-bold tabular-nums ${stateToneClass}`}>
-                  {snapshot.attackPassPct}%
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[11px] text-[#a1a1aa]">{copy.legitDroppedLabel}</div>
-                <div className="text-2xl font-bold tabular-nums text-[#34d399]">
-                  {snapshot.legitBlocked}%
-                </div>
-              </div>
-            </div>
+        <div>
+          <div className="text-5xl font-bold leading-none tracking-[-0.04em] tabular-nums text-[#34d399] sm:text-7xl">
+            {snapshot.legitBlocked}%
           </div>
-
-          {/* Right column changes cleanly per step 0 / 1 / 2 */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl bg-[#111114] p-4 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#f4f4f5]">
-                {isAttacking ? (
-                  <ShieldAlert className="h-4 w-4 text-[#fb7185]" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4 text-[#34d399]" />
-                )}
-                <span>{copy.oracleLabel}:</span>
-                <span className={stateToneClass}>{oracleBannerText}</span>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#17171b] px-2.5 py-0.5 font-mono text-[11px] text-[#fb923c]">
-                <GitBranch className="h-3 w-3" />
-                {scenario.worktreeBranch}
-              </span>
-            </div>
-
-            {effectiveStep === 0 && (
-              <div className="space-y-2.5">
-                <div className="rounded-xl bg-[#17171b] p-3">
-                  <div className="text-[11px] text-[#a1a1aa]">{copy.blastPathLabel}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-xs text-[#f4f4f5]">
-                    {scenario.blastNodes.map((node, idx) => (
-                      <span key={node} className="inline-flex items-center gap-1.5">
-                        <span className="rounded bg-[#111114] px-2 py-0.5">{node}</span>
-                        {idx < scenario.blastNodes.length - 1 && (
-                          <span className="text-[#fb7185]">-&gt;</span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="mt-2 font-mono text-xs text-[#fb7185]">
-                    {scenario.sinkSymbol}
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-[#17171b] p-3">
-                  <div className="text-[11px] text-[#34d399]">{copy.decoyPrunedLabel}</div>
-                  <div className="mt-1 font-mono text-xs text-[#e4e4e7]">
-                    {scenario.decoyGuard} ({scenario.decoyRoute})
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {effectiveStep === 1 && (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#17171b] px-3.5 py-2.5">
-                  <div>
-                    <div className="text-[11px] text-[#a1a1aa]">{copy.containmentRuleLabel}</div>
-                    <div className="mt-0.5 font-mono text-xs font-semibold text-[#34d399]">
-                      {scenario.containmentRule}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[11px] text-[#a1a1aa]">{copy.worktreeLabel}</div>
-                    <div className="mt-0.5 font-mono text-xs font-semibold text-[#f4f4f5]">
-                      {scenario.worktreeBranch}
-                    </div>
-                  </div>
-                </div>
-
-                <pre className="overflow-x-auto rounded-xl bg-[#09090b] p-3.5 font-mono text-xs leading-relaxed text-[#e4e4e7]">
-                  <code>{scenario.ruleSnippet}</code>
-                </pre>
-              </div>
-            )}
-
-            {effectiveStep === 2 && (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#17171b] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#fb923c]">
-                    <Lock className="h-3.5 w-3.5" />
-                    <span>{copy.approvalBadgeTitle}</span>
-                  </div>
-                  <div className="font-mono text-xs text-[#f4f4f5]">{copy.approvalBadgeHash}</div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#17171b] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#34d399]">
-                    <GitPullRequest className="h-4 w-4" />
-                    <span>{copy.draftPrTitle}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {copy.draftPrChips.map((chip) => (
-                      <span
-                        key={chip}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#111114] px-2 py-1 font-mono text-[11px] font-medium text-[#e4e4e7]"
-                      >
-                        <FileCheck2 className="h-3 w-3 text-[#fbbf24]" />
-                        <span>{chip}</span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Trust Gates G1-G7 */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#e4e4e7]">
-                  {copy.trustGateHeading}
-                </span>
-                <span className="text-xs font-semibold tabular-nums text-[#34d399]">
-                  {copy.trustGateCountPrefix}: {litGateCount} / {TRUST_GATES.length}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
-                {TRUST_GATES.map((gate, idx) => {
-                  const passed = idx < litGateCount;
-                  const meta = copy.gateMeta[gate.code];
-                  return (
-                    <div
-                      key={gate.code}
-                      title={`${gate.code}: ${meta?.name ?? gate.name} - ${meta?.detail ?? gate.detail}`}
-                      className={`rounded-lg px-2 py-1.5 transition-[background-color,color] duration-150 ${
-                        passed
-                          ? 'bg-emerald-500/15 text-[#34d399]'
-                          : 'bg-[#17171b] text-[#71717a]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 font-mono text-xs font-semibold">
-                        <span>{gate.code}</span>
-                        {passed && <CheckCircle2 className="h-3 w-3 shrink-0" />}
-                      </div>
-                      <div className="mt-0.5 truncate text-[10px]">
-                        {meta?.name ?? gate.name}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+          <div className="mt-3 text-xs font-medium text-[#a1a1aa] sm:text-sm">
+            {copy.realUsersLabel}
           </div>
         </div>
+      </div>
 
-        {/* Bottom 3-Column KPI Strip */}
-        {pipelineStage && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {pipelineStage.telemetry.map((metric, idx) => (
-              <div key={metric.label} className="rounded-xl bg-[#111114] px-3.5 py-2.5">
-                <div className="text-xs text-[#a1a1aa]">{telemetryLabels[idx] ?? metric.label}</div>
-                <div
-                  className={`mt-0.5 text-xs font-semibold ${
-                    TONE_STYLES[metric.tone ?? 'default']
-                  }`}
-                >
-                  {metric.value}
-                </div>
+      {/* Crisp human status line */}
+      <p className="mx-auto mt-2 max-w-2xl text-center text-sm leading-relaxed text-[#e4e4e7] sm:text-base">
+        {statusLine}
+      </p>
+
+      {/* Bottom track: Sleek horizontal 7-Lock Verification Track (G1..G7) */}
+      <div className="mt-8 border-t border-white/[0.08] pt-6">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-[#a1a1aa]">{copy.trackLabel}</span>
+          <span className="font-semibold tabular-nums text-[#34d399]">{progressLabel}</span>
+        </div>
+
+        <div className="relative mt-4 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-4 right-4 top-1/2 h-px -translate-y-1/2 bg-white/10"
+          />
+
+          {TRUST_GATES.map((gate, idx) => {
+            const passed = idx < litGateCount;
+            const gateName = copy.gateNames[gate.code] ?? gate.name;
+            return (
+              <div
+                key={gate.code}
+                title={`${gate.code}: ${gateName}`}
+                aria-label={`${gate.code} ${gateName}`}
+                className={`relative z-10 flex h-9 flex-1 items-center justify-center gap-1 rounded-full border text-xs font-semibold tabular-nums transition-[background-color,border-color,color] duration-200 motion-reduce:transition-none sm:h-10 ${
+                  passed
+                    ? 'border-emerald-400/40 bg-[#0d241c] text-[#34d399]'
+                    : 'border-white/[0.08] bg-[#111114] text-[#71717a]'
+                }`}
+              >
+                <span>{gate.code}</span>
+                {passed && <Check className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />}
               </div>
-            ))}
+            );
+          })}
+        </div>
+
+        {effectiveStep === 2 && (
+          <div className="mt-5 flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-4 py-3 text-center text-xs font-semibold text-[#34d399] sm:text-sm">
+            <GitPullRequest className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{copy.draftPrReadyBar}</span>
           </div>
         )}
       </div>

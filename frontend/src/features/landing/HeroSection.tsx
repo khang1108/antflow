@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { ArrowDown } from 'lucide-react';
 import { TypingText, type TypingSegment } from '../auth/TypingText';
 import { HologramAntMascot3D } from './HologramAntMascot3D';
 
@@ -14,11 +13,10 @@ interface HeroLocaleContent {
   lineTwo: string;
   typingSrText: string;
   typingSegments: TypingSegment[];
-  keywords: readonly [string, string, string];
+  leadSentence: string;
   ctaEnter: string;
   ctaOpen: string;
   secondaryCue: string;
-  pillRealBugs: string;
   pillClickAnt: string;
 }
 
@@ -32,11 +30,11 @@ const HERO_COPY: Record<'en' | 'vi', HeroLocaleContent> = {
       { text: 'Future', className: 'text-[#fb923c]' },
       { text: ' Workforce' },
     ],
-    keywords: ['0-Token AST Graph', 'Offline Docker PoC', 'Shield :4330 + G1-G7'],
+    leadSentence:
+      'Autonomous AI specialists prove real bugs, shield live traffic, and prepare one clean fix for your sign-off.',
     ctaEnter: 'Enter Studio',
     ctaOpen: 'Open Studio',
-    secondaryCue: 'Trace a Live Incident',
-    pillRealBugs: 'Real Bugs Only',
+    secondaryCue: 'Explore Story ↓',
     pillClickAnt: 'Click Ant to Interact',
   },
   vi: {
@@ -48,12 +46,12 @@ const HERO_COPY: Record<'en' | 'vi', HeroLocaleContent> = {
       { text: 'Đội Ngũ Số', className: 'text-[#fb923c]' },
       { text: ' Tương Lai' },
     ],
-    keywords: ['AST 0 Token', 'Docker PoC Cô Lập', 'Shield :4330 + G1-G7'],
+    leadSentence:
+      'Các chuyên viên AI chứng minh lỗ hổng thật, chặn tấn công sống và chuẩn bị bản vá sạch chờ bạn phê duyệt.',
     ctaEnter: 'Vào Studio',
     ctaOpen: 'Mở Studio',
-    secondaryCue: 'Theo Dấu Sự Cố Thực Tế',
-    pillRealBugs: 'Chỉ Báo Lỗ Hổng Thật',
-    pillClickAnt: 'Nhấp Vào Ant Để Tương Tác',
+    secondaryCue: 'Khám Phá Luồng Xử Lý ↓',
+    pillClickAnt: 'Chạm Vào Ant Để Tương Tác',
   },
 };
 
@@ -191,20 +189,13 @@ export function HeroSection({
             <TypingText key={locale} segments={copy.typingSegments} />
           </p>
 
-          <ul
+          <p
             data-load=""
-            className="mt-5 flex flex-wrap items-center gap-2"
+            className="mt-4 max-w-xl text-base leading-relaxed text-[#a1a1aa] sm:text-[17px]"
             style={{ transitionDelay: '260ms' }}
           >
-            {copy.keywords.map((keyword) => (
-              <li
-                key={keyword}
-                className="rounded-full border border-white/[0.08] bg-[#111114] px-3.5 py-1.5 font-mono text-xs font-medium text-[#e4e4e7]"
-              >
-                {keyword}
-              </li>
-            ))}
-          </ul>
+            {copy.leadSentence}
+          </p>
 
           <div
             data-load=""
@@ -221,10 +212,9 @@ export function HeroSection({
 
             <a
               href="#act-signals"
-              className="inline-flex items-center gap-2 rounded-full bg-[#17171b] px-6 py-3.5 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#27272a]"
+              className="inline-flex items-center rounded-full bg-[#17171b] px-6 py-3.5 text-[15px] font-medium text-[#f4f4f5] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#27272a]"
             >
-              <span>{copy.secondaryCue}</span>
-              <ArrowDown className="h-4 w-4 text-[#fb923c]" aria-hidden="true" />
+              {copy.secondaryCue}
             </a>
           </div>
         </div>
@@ -239,16 +229,8 @@ export function HeroSection({
 
             <div
               data-ui=""
-              className="landing-glass landing-float-slow pointer-events-none absolute left-0 top-4 flex items-center gap-2.5 rounded-full px-4 py-2 text-[15px] font-medium text-[#f4f4f5] sm:left-2 sm:top-6"
-            >
-              <span className="h-2 w-2 rounded-full bg-[#34d399]" aria-hidden="true" />
-              <span>{copy.pillRealBugs}</span>
-            </div>
-
-            <div
-              data-ui=""
-              className="landing-glass landing-float-slow pointer-events-none absolute bottom-6 right-0 flex items-center gap-2.5 rounded-full px-4 py-2 text-[15px] font-medium text-[#f4f4f5] sm:bottom-8 sm:right-2"
-              style={{ animationDelay: '1.6s' }}
+              className="landing-glass landing-float-slow pointer-events-none absolute bottom-6 right-0 flex items-center gap-2.5 rounded-full px-4 py-2 text-[14px] font-medium text-[#f4f4f5] sm:bottom-8 sm:right-2"
+              style={{ animationDelay: '1.2s' }}
             >
               <span className="h-2 w-2 rounded-full bg-[#fb923c]" aria-hidden="true" />
               <span>{copy.pillClickAnt}</span>
