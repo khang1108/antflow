@@ -41,7 +41,7 @@ export function LandingHeaderBar({
 
         <nav
           aria-label={copy.navAriaLabel}
-          className="hidden items-center gap-1 rounded-full border border-white/[0.08] bg-[#111114]/90 p-1 lg:flex"
+          className="hidden items-center gap-6 text-[14px] lg:flex"
         >
           {copy.acts.map((act) => {
             const isActive = activeAct === act.id;
@@ -51,21 +51,19 @@ export function LandingHeaderBar({
                 href={act.href}
                 aria-current={isActive ? 'location' : undefined}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
+                  'relative py-1 font-medium transition-[color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
                   isActive
-                    ? 'bg-[#17171b] text-[#f4f4f5] ring-1 ring-[#fb923c]/45'
-                    : 'text-[#a1a1aa] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.05] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]',
+                    ? 'text-[#f4f4f5]'
+                    : 'text-[#a1a1aa] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white',
                 )}
               >
-                <span
-                  className={cn(
-                    'font-mono text-[11px] tabular-nums',
-                    isActive ? 'text-[#fb923c]' : 'text-zinc-500',
-                  )}
-                >
-                  {act.number}
-                </span>
                 <span>{act.shortLabel}</span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-[#fb923c]"
+                  />
+                )}
               </a>
             );
           })}
