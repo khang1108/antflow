@@ -458,7 +458,7 @@ export class TargetOnboardingService {
           githubRepo: manifest.githubRepo ?? null,
           baseBranch: manifest.baseBranch,
           language: manifest.runtime.language,
-          defaultSkillPacks: manifest.defaultSkillPacks,
+          defaultSkillPacks: [...manifest.defaultSkillPacks],
           source,
           registered: registeredIds.has(manifest.targetId),
         });
@@ -492,7 +492,7 @@ export class TargetOnboardingService {
       return {
         ...record,
         language: record.manifest.runtime.language,
-        defaultSkillPacks: record.manifest.defaultSkillPacks,
+        defaultSkillPacks: [...record.manifest.defaultSkillPacks],
         source,
         ...(cachedStats
           ? {
@@ -819,7 +819,7 @@ export class TargetOnboardingService {
       target: {
         ...created,
         language: created.manifest.runtime.language,
-        defaultSkillPacks: created.manifest.defaultSkillPacks,
+        defaultSkillPacks: [...created.manifest.defaultSkillPacks],
         source,
       },
       onboarding,
@@ -897,7 +897,7 @@ export class TargetOnboardingService {
       target: {
         ...updated,
         language: updated.manifest.runtime.language,
-        defaultSkillPacks: updated.manifest.defaultSkillPacks,
+        defaultSkillPacks: [...updated.manifest.defaultSkillPacks],
         source,
       },
       onboarding,

@@ -38,7 +38,7 @@ export interface SecurityRoutesOptions {
   trafficMonitor: TrafficMonitor;
   telemetry?: TelemetryService;
   anomalyClusters?: AnomalyClustersRepository;
-  runtimeStatus?: () => RuntimeStatusSnapshot;
+  runtimeStatus?: (orgId?: string) => RuntimeStatusSnapshot;
   triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;

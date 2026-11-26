@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import { NotFoundError } from '../../../core/errors';
-import { targetLanguageSchema, targetManifestSchema } from '../../../engine/contracts/types';
+import {
+  targetLanguageSchema,
+  targetManifestSchema,
+  type TargetManifest,
+} from '../../../engine/contracts/types';
 import { describeSkillPacks } from '../../../engine/runtime/skills';
+import { listRegisteredTargets } from '../../../targets/targetRegistry';
 import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+import type { SecurityTargetRecord } from '../../../targets/targets.repository';
 import { responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const targetIdSlugSchema = z
@@ -11,6 +17,34 @@ const targetIdSlugSchema = z
   .min(1)
   .max(120)
   .regex(/^[a-z0-9-]+$/, 'targetId must be lowercase alphanumeric with hyphens');
+
+function serializeTargetRecord(record: SecurityTargetRecord) {
+  return {
+    ...record,
+    language: record.manifest.runtime.language,
+    defaultSkillPacks: [...record.manifest.defaultSkillPacks],
+  };
+}
+
+function serializeAvailableManifest(
+  manifest: TargetManifest,
+  registeredIds: ReadonlySet<string>,
+) {
+  return {
+    targetId: manifest.targetId,
+    displayName: manifest.displayName,
+    repoRef: manifest.repoRef,
+    ...(manifest.githubRepo ? { githubRepo: manifest.githubRepo } : {}),
+    baseBranch: manifest.baseBranch,
+    language: manifest.runtime.language,
+    startCommand: manifest.runtime.startCommand,
+    ...(manifest.runtime.healthUrl ? { healthUrl: manifest.runtime.healthUrl } : {}),
+    testCommand: manifest.runtime.testCommand,
+    envFile: manifest.runtime.envFile,
+    defaultSkillPacks: [...manifest.defaultSkillPacks],
+    alreadyRegistered: registeredIds.has(manifest.targetId),
+  };
+}
 
 const registerTargetBodySchema = z.object({
   targetId: z.string().trim().min(1).max(120),
@@ -107,15 +141,24 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
   });
 
   app.get('/targets', async (request) => {
-    const targets = await onboardingService.listRegisteredTargets(toCtx(request).orgId);
-    return responseRedactor.redactObject({ targets, skillPacks: describeSkillPacks() });
+    const orgId = toCtx(request).orgId;
+    const targets = await onboardingService.listRegisteredTargets(orgId);
+    const registeredIds = new Set(targets.map((record) => record.targetId));
+    const availableManifests = listRegisteredTargets(fixturesRoot)
+      .sort((a, b) => a.targetId.localeCompare(b.targetId))
+      .map((manifest) => serializeAvailableManifest(manifest, registeredIds));
+    return responseRedactor.redactObject({
+      targets,
+      availableManifests,
+      skillPacks: describeSkillPacks(),
+    });
   });
 
   app.get('/targets/:id', async (request) => {
     const { id } = targetIdParamsSchema.parse(request.params);
     const target = await targetsRepo.getByTargetId(toCtx(request).orgId, id);
     if (!target) throw new NotFoundError(`Target '${id}' not found`);
-    return target;
+    return responseRedactor.redactObject(serializeTargetRecord(target));
   });
 
   app.post('/targets', async (request, reply) => {

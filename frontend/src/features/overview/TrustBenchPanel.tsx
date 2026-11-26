@@ -1,21 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Play } from 'lucide-react';
 import { ApiError } from '@/shared/api/httpClient';
 import { incidentsApi, type LatestBenchResponse } from '@/shared/api/incidentsApi';
+import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 
 const TRUST_GATE_IDS = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const;
-const BENCH_TARGET_IDS: readonly string[] = ['minibank-mobile'];
-const DEFAULT_BENCH_TARGET = BENCH_TARGET_IDS[0] ?? 'minibank-mobile';
+const DEFAULT_BENCH_TARGET = 'minibank-mobile';
+
+interface BenchTargetOption {
+  targetId: string;
+  label: string;
+}
+
+function buildBenchTargetOptions(
+  targets?: TelemetryDashboardResponse['targets'],
+): BenchTargetOption[] {
+  if (!targets || targets.length === 0) {
+    return [{ targetId: DEFAULT_BENCH_TARGET, label: DEFAULT_BENCH_TARGET }];
+  }
+
+  const seen = new Set<string>();
+  const normalized: BenchTargetOption[] = [];
+  for (const target of targets) {
+    if (!target.targetId || seen.has(target.targetId)) continue;
+    seen.add(target.targetId);
+    const label =
+      target.displayName && target.displayName !== target.targetId
+        ? `${target.displayName} (${target.targetId})`
+        : target.targetId;
+    normalized.push({ targetId: target.targetId, label });
+  }
+
+  if (normalized.length === 0) {
+    return [{ targetId: DEFAULT_BENCH_TARGET, label: DEFAULT_BENCH_TARGET }];
+  }
+
+  const defaultIdx = normalized.findIndex((o) => o.targetId === DEFAULT_BENCH_TARGET);
+  if (defaultIdx > 0) {
+    const [defaultOption] = normalized.splice(defaultIdx, 1);
+    normalized.unshift(defaultOption!);
+  }
+
+  return normalized;
+}
 
 interface TrustBenchPanelProps {
   authenticated: boolean;
   isAdmin: boolean;
+  targets?: TelemetryDashboardResponse['targets'];
 }
 
-export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps) {
-  const [benchTargetId, setBenchTargetId] = useState(DEFAULT_BENCH_TARGET);
+export function TrustBenchPanel({ authenticated, isAdmin, targets }: TrustBenchPanelProps) {
+  const targetOptions = useMemo(() => buildBenchTargetOptions(targets), [targets]);
+  const [selectedTargetId, setSelectedTargetId] = useState(DEFAULT_BENCH_TARGET);
+  const benchTargetId = targetOptions.some((opt) => opt.targetId === selectedTargetId)
+    ? selectedTargetId
+    : (targetOptions[0]?.targetId ?? DEFAULT_BENCH_TARGET);
   const [benchState, setBenchState] = useState<LatestBenchResponse | null>(null);
   const [benchError, setBenchError] = useState<string | null>(null);
   const [startingBench, setStartingBench] = useState(false);
@@ -73,7 +115,7 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
   const handleBenchTargetChange = (targetId: string) => {
     setBenchState(null);
     setBenchError(null);
-    setBenchTargetId(targetId);
+    setSelectedTargetId(targetId);
   };
 
   const handleRunBench = async () => {
@@ -128,9 +170,9 @@ export function TrustBenchPanel({ authenticated, isAdmin }: TrustBenchPanelProps
             onChange={(e) => handleBenchTargetChange(e.target.value)}
             className="h-8 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
           >
-            {BENCH_TARGET_IDS.map((tid) => (
-              <option key={tid} value={tid}>
-                {tid}
+            {targetOptions.map((opt) => (
+              <option key={opt.targetId} value={opt.targetId}>
+                {opt.label}
               </option>
             ))}
           </select>

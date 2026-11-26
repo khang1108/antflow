@@ -1,6 +1,9 @@
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors';
 import type { Clock } from '../core/security';
 import type { DatabaseClient } from '../db/client';
+import { auditEvents, auditRuns, costRecords } from '../db/schema';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import type {
   CapabilityGrantRecord,
@@ -31,6 +34,7 @@ import {
   CORE_WORKER_PROFILES,
   decodeRuntimeBindingRef,
   encodeRuntimeBindingRef,
+  type CoreWorkerSlug,
   type WorkerModelSelection,
 } from './workerProfiles';
 import type {
@@ -49,12 +53,113 @@ const CORE_ROLE_TITLES: ReadonlySet<string> = new Set(
   CORE_WORKER_PROFILES.map((profile) => profile.roleTitle),
 );
 
+const PROFILE_BY_ROLE_TITLE = new Map(
+  CORE_WORKER_PROFILES.map((profile) => [profile.roleTitle, profile]),
+);
+
+const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
+  'threat-intel-analyst': 'threat-intel-analyst',
+  intel: 'threat-intel-analyst',
+  'triage-hunt-analyst': 'triage-hunt-analyst',
+  triage: 'triage-hunt-analyst',
+  'recon-threat-modeler': 'recon-threat-modeler',
+  recon: 'recon-threat-modeler',
+  arbiter: 'arbiter',
+  'trust-gate': 'security-gatekeeper',
+  'security-gatekeeper': 'security-gatekeeper',
+  gatekeeper: 'security-gatekeeper',
+  'red-team-verifier': 'red-team-verifier',
+  red: 'red-team-verifier',
+  'patch-engineer': 'patch-engineer',
+  'blue-team-engineer': 'patch-engineer',
+  blue: 'patch-engineer',
+  'containment-officer': 'containment-officer',
+  containment: 'containment-officer',
+};
+
+const stringArraySchema = z.array(z.string());
+
+function parseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = stringArraySchema.safeParse(JSON.parse(raw) as unknown);
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+function round6(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function maxIsoTimestamp(a: string | null, b: string | null | undefined): string | null {
+  if (!b) return a;
+  if (!a) return b;
+  const aMs = Date.parse(a);
+  const bMs = Date.parse(b);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs)) {
+    return bMs >= aMs ? b : a;
+  }
+  return b > a ? b : a;
+}
+
+function workerSlugForRoleTitle(roleTitle: string): string {
+  const match = PROFILE_BY_ROLE_TITLE.get(roleTitle);
+  if (match) return match.slug;
+  return (
+    roleTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'worker'
+  );
+}
+
+function normalizeCostRoleToSlug(role: string): string {
+  const direct = ROLE_TO_SLUG[role];
+  if (direct) return direct;
+  const lower = ROLE_TO_SLUG[role.toLowerCase()];
+  if (lower) return lower;
+  const byTitle = PROFILE_BY_ROLE_TITLE.get(role);
+  if (byTitle) return byTitle.slug;
+  return role;
+}
+
+function createEmptyWorkerMetrics(): WorkerOperationalMetrics {
+  return {
+    runsCount: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    estimatedUsd: 0,
+    sandboxRuns: 0,
+    sandboxMs: 0,
+    iamDeniedCount: 0,
+    lastActiveAt: null,
+  };
+}
+
+export interface WorkerOperationalMetrics {
+  runsCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number;
+  sandboxRuns: number;
+  sandboxMs: number;
+  iamDeniedCount: number;
+  lastActiveAt: string | null;
+}
+
+export interface WorkerWithMetrics extends WorkerRecord {
+  metrics: WorkerOperationalMetrics;
+}
+
 export interface WorkerDetailResult {
   worker: WorkerRecord;
   activeJd: JobDescriptionVersionRecord | null;
   jdVersions: JobDescriptionVersionRecord[];
   grants: CapabilityGrantRecord[];
   accountableHuman: Pick<HumanPrincipalRecord, 'id' | 'displayName' | 'email' | 'roles'> | null;
+  metrics: WorkerOperationalMetrics;
 }
 
 export interface CreateWorkerResult {
@@ -72,7 +177,7 @@ export interface WorkerService {
   listOrgPrincipals(
     ctx: RequestContext,
   ): Promise<Array<Pick<HumanPrincipalRecord, 'id' | 'displayName' | 'email' | 'roles'>>>;
-  listWorkers(ctx: RequestContext): Promise<WorkerRecord[]>;
+  listWorkers(ctx: RequestContext): Promise<WorkerWithMetrics[]>;
   getWorkerDetail(ctx: RequestContext, workerId: string): Promise<WorkerDetailResult>;
   createWorker(ctx: RequestContext, input: CreateWorkerInput): Promise<CreateWorkerResult>;
   updateWorkerProfile(
@@ -200,6 +305,171 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
     );
   }
 
+  async function computeMetricsForWorkers(
+    orgId: string,
+    workers: readonly WorkerRecord[],
+  ): Promise<Map<string, WorkerOperationalMetrics>> {
+    const metricsByWorkerId = new Map<string, WorkerOperationalMetrics>();
+    if (workers.length === 0) return metricsByWorkerId;
+
+    const singleWorkerId = workers.length === 1 ? workers[0]!.id : null;
+
+    const [orgCostRecords, orgAuditRuns, deniedAuditEvents] = await Promise.all([
+      dbClient.db
+        .select({
+          role: costRecords.role,
+          inputTokens: costRecords.inputTokens,
+          outputTokens: costRecords.outputTokens,
+          estimatedUsd: costRecords.estimatedUsd,
+          sandboxRuns: costRecords.sandboxRuns,
+          sandboxMs: costRecords.sandboxMs,
+          recordedAt: costRecords.recordedAt,
+        })
+        .from(costRecords)
+        .where(eq(costRecords.orgId, orgId))
+        .all(),
+      dbClient.db
+        .select({
+          status: auditRuns.status,
+          incidentIdsJson: auditRuns.incidentIdsJson,
+          inputTokens: auditRuns.inputTokens,
+          outputTokens: auditRuns.outputTokens,
+          estimatedUsd: auditRuns.estimatedUsd,
+          startedAt: auditRuns.startedAt,
+          completedAt: auditRuns.completedAt,
+        })
+        .from(auditRuns)
+        .where(eq(auditRuns.orgId, orgId))
+        .all(),
+      dbClient.db
+        .select({
+          workerId: auditEvents.workerId,
+          occurredAt: auditEvents.occurredAt,
+        })
+        .from(auditEvents)
+        .where(
+          singleWorkerId
+            ? and(
+                eq(auditEvents.orgId, orgId),
+                eq(auditEvents.outcome, 'denied'),
+                eq(auditEvents.workerId, singleWorkerId),
+              )
+            : and(eq(auditEvents.orgId, orgId), eq(auditEvents.outcome, 'denied')),
+        )
+        .all(),
+    ]);
+
+    const statsBySlug = new Map<
+      string,
+      {
+        runsCount: number;
+        inputTokens: number;
+        outputTokens: number;
+        estimatedUsd: number;
+        sandboxRuns: number;
+        sandboxMs: number;
+        lastActiveAt: string | null;
+      }
+    >();
+
+    const addSlugUsage = (
+      slug: string,
+      delta: {
+        runsCount: number;
+        inputTokens: number;
+        outputTokens: number;
+        estimatedUsd: number;
+        sandboxRuns: number;
+        sandboxMs: number;
+        activityAt: string | null;
+      },
+    ) => {
+      const current = statsBySlug.get(slug) ?? {
+        runsCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedUsd: 0,
+        sandboxRuns: 0,
+        sandboxMs: 0,
+        lastActiveAt: null,
+      };
+      current.runsCount += delta.runsCount;
+      current.inputTokens += delta.inputTokens;
+      current.outputTokens += delta.outputTokens;
+      current.estimatedUsd += delta.estimatedUsd;
+      current.sandboxRuns += delta.sandboxRuns;
+      current.sandboxMs += delta.sandboxMs;
+      current.lastActiveAt = maxIsoTimestamp(current.lastActiveAt, delta.activityAt);
+      statsBySlug.set(slug, current);
+    };
+
+    for (const row of orgCostRecords) {
+      const slug = normalizeCostRoleToSlug(row.role);
+      addSlugUsage(slug, {
+        runsCount: 1,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        estimatedUsd: row.estimatedUsd,
+        sandboxRuns: row.sandboxRuns,
+        sandboxMs: row.sandboxMs,
+        activityAt: row.recordedAt,
+      });
+    }
+
+    // Only attribute audit_runs with empty incidentIdsJson to Recon; runs with incidents
+    // already wrote incident-scoped cost_records so summing both would double-count.
+    for (const run of orgAuditRuns) {
+      const incidentIds = parseStringArray(run.incidentIdsJson);
+      if (incidentIds.length > 0) continue;
+      if (
+        run.status === 'unsupported_runtime' &&
+        run.inputTokens === 0 &&
+        run.outputTokens === 0
+      ) {
+        continue;
+      }
+      addSlugUsage('recon-threat-modeler', {
+        runsCount: 1,
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+        estimatedUsd: run.estimatedUsd ?? 0,
+        sandboxRuns: 0,
+        sandboxMs: 0,
+        activityAt: run.completedAt ?? run.startedAt,
+      });
+    }
+
+    const deniedByWorkerId = new Map<string, { count: number; lastAt: string | null }>();
+    for (const ev of deniedAuditEvents) {
+      if (!ev.workerId) continue;
+      const current = deniedByWorkerId.get(ev.workerId) ?? { count: 0, lastAt: null };
+      current.count += 1;
+      current.lastAt = maxIsoTimestamp(current.lastAt, ev.occurredAt);
+      deniedByWorkerId.set(ev.workerId, current);
+    }
+
+    for (const worker of workers) {
+      const slug = workerSlugForRoleTitle(worker.roleTitle);
+      const slugStats = statsBySlug.get(slug);
+      const deniedStats = deniedByWorkerId.get(worker.id);
+      metricsByWorkerId.set(worker.id, {
+        runsCount: slugStats?.runsCount ?? 0,
+        inputTokens: slugStats?.inputTokens ?? 0,
+        outputTokens: slugStats?.outputTokens ?? 0,
+        estimatedUsd: round6(slugStats?.estimatedUsd ?? 0),
+        sandboxRuns: slugStats?.sandboxRuns ?? 0,
+        sandboxMs: slugStats?.sandboxMs ?? 0,
+        iamDeniedCount: deniedStats?.count ?? 0,
+        lastActiveAt: maxIsoTimestamp(
+          slugStats?.lastActiveAt ?? null,
+          deniedStats?.lastAt ?? null,
+        ),
+      });
+    }
+
+    return metricsByWorkerId;
+  }
+
   return {
     async getCapabilityCatalog(ctx) {
       return connectorCatalog.listCapabilities(ctx);
@@ -218,15 +488,21 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
     },
 
     async listWorkers(ctx) {
-      return workerRepo.listByOrg(ctx.orgId);
+      const workers = await workerRepo.listByOrg(ctx.orgId);
+      const metricsByWorkerId = await computeMetricsForWorkers(ctx.orgId, workers);
+      return workers.map((worker) => ({
+        ...worker,
+        metrics: metricsByWorkerId.get(worker.id) ?? createEmptyWorkerMetrics(),
+      }));
     },
 
     async getWorkerDetail(ctx, workerId) {
       const worker = await requireWorkerInOrg(ctx.orgId, workerId);
-      const [jdVersions, grants, principal] = await Promise.all([
+      const [jdVersions, grants, principal, metricsByWorkerId] = await Promise.all([
         workerRepo.listJdVersions(ctx.orgId, worker.id),
         grantRepo.listByWorker(ctx.orgId, worker.id),
         orgRepo.getPrincipalById(ctx.orgId, worker.accountableHumanId),
+        computeMetricsForWorkers(ctx.orgId, [worker]),
       ]);
 
       const activeJd =
@@ -247,6 +523,7 @@ export function createWorkerService(deps: WorkerServiceDependencies): WorkerServ
               roles: principal.roles,
             }
           : null,
+        metrics: metricsByWorkerId.get(worker.id) ?? createEmptyWorkerMetrics(),
       };
     },
 

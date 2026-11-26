@@ -360,9 +360,27 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
               </div>
               <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
                 <dt className="text-[0.75rem] text-zinc-500">Shield Gateway</dt>
-                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
-                  <span>127.0.0.1:{runtimeStatus.gateway.port}</span>
-                  <StatusPill status="connected" subtle />
+                <dd className="mt-1 flex items-center justify-between gap-2 font-mono text-zinc-200">
+                  <span className="truncate">
+                    127.0.0.1:{runtimeStatus.gateway.port}
+                    {typeof runtimeStatus.gateway.servingTargetsCount === 'number' && (
+                      <span className="text-zinc-500">
+                        {' '}
+                        · {runtimeStatus.gateway.servingTargetsCount}{' '}
+                        {runtimeStatus.gateway.servingTargetsCount === 1 ? 'target' : 'targets'}
+                      </span>
+                    )}
+                  </span>
+                  <StatusPill
+                    status={
+                      runtimeStatus.gateway.listening
+                        ? runtimeStatus.gateway.servingTargetsCount
+                          ? 'active'
+                          : 'connected'
+                        : 'off'
+                    }
+                    subtle
+                  />
                 </dd>
               </div>
               <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">

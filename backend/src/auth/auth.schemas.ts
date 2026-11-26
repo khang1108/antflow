@@ -24,6 +24,28 @@ export const signInInputSchema = z.object({
 
 export type SignInInput = z.infer<typeof signInInputSchema>;
 
+export const updateProfileInputSchema = z
+  .object({
+    displayName: z
+      .string()
+      .trim()
+      .min(2, 'Display name must be at least 2 characters')
+      .max(80)
+      .optional(),
+    orgName: z
+      .string()
+      .trim()
+      .min(2, 'Organization name must be at least 2 characters')
+      .max(80)
+      .optional(),
+  })
+  .strict()
+  .refine((val) => val.displayName !== undefined || val.orgName !== undefined, {
+    message: 'Provide displayName or orgName to update',
+  });
+
+export type UpdateProfileInput = z.infer<typeof updateProfileInputSchema>;
+
 export const authSessionSchema = z.object({
   sessionId: z.string(),
   organization: z.object({

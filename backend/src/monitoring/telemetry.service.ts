@@ -69,6 +69,8 @@ const EXPIRING_CONTAINMENT_HORIZON_MS = 2 * 60 * 60 * 1000;
 const RPS_LOOKBACK_MS = 60 * 1000;
 const MAX_RECENT_ROLLOUTS = 20;
 const MAX_OPEN_CLUSTERS = 50;
+const MAX_PENDING_APPROVALS = 20;
+const MAX_M1_SERIES_POINTS = 12;
 const MAX_LIVE_FEED = 50;
 const MAX_RECENT_OPERATIONS = 8;
 const MAX_OPERATION_WORKERS = 4;
@@ -204,6 +206,17 @@ function round6(value: number): number {
 function pct(numerator: number, denominator: number): number | null {
   if (denominator <= 0) return null;
   return Math.min(100, Math.max(0, round1((numerator / denominator) * 100)));
+}
+
+function toBucketIndex(
+  iso: string,
+  windowStartMs: number,
+  bucketMs: number,
+  bucketCount: number,
+): number | null {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return null;
+  return Math.min(bucketCount - 1, Math.max(0, Math.floor((ts - windowStartMs) / bucketMs)));
 }
 
 function workerSlugAndTier(roleTitle: string): {
@@ -694,13 +707,21 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         return exp <= nowMs + EXPIRING_CONTAINMENT_HORIZON_MS;
       }).length;
 
-      const pendingApprovalsCount = orgApprovals.filter((a) => {
+      const filteredPendingApprovals = orgApprovals.filter((a) => {
         if (a.status !== 'pending' || a.scope === 'gateway_containment') return false;
         const exp = Date.parse(a.expiresAt);
         if (!Number.isFinite(exp) || exp <= nowMs) return false;
-        if (targetFilter !== null && !sessionToIncident.has(a.sessionId)) return false;
+        if (targetFilter !== null) {
+          const parsedResource = parseJsonWith(a.resource, recordSchema, {});
+          const resourceIncidentId = payloadStr(parsedResource, 'incidentId');
+          const matchedIncident =
+            (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined) ??
+            sessionToIncident.get(a.sessionId);
+          if (!matchedIncident) return false;
+        }
         return true;
-      }).length;
+      });
+      const pendingApprovalsCount = filteredPendingApprovals.length;
 
       const escalatedIncidentsCount = orgIncidents.filter((i) => i.status === 'escalated').length;
       const activeRolloutsCount = orgRollouts.filter((r) =>
@@ -733,6 +754,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       }
 
       const toContainmentLatencies: number[] = [];
+      const m1ContainmentPoints: Array<{ openedAt: string; id: string; ms: number }> = [];
       const toVerifiedFixLatencies: number[] = [];
       const toProtectedLatencies: number[] = [];
 
@@ -749,7 +771,10 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
 
       for (const inc of incidentsInWindow) {
         const cMs = msBetween(inc.openedAt, earliestContainmentByIncident.get(inc.id));
-        if (cMs !== null) toContainmentLatencies.push(cMs);
+        if (cMs !== null) {
+          toContainmentLatencies.push(cMs);
+          m1ContainmentPoints.push({ openedAt: inc.openedAt, id: inc.id, ms: cMs });
+        }
 
         const vMs = msBetween(inc.openedAt, earliestVerifiedTrustByIncident.get(inc.id));
         if (vMs !== null) toVerifiedFixLatencies.push(vMs);
@@ -771,6 +796,21 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         else if (FUNNEL_ESCALATED_OR_FAILED.has(inc.status)) stages.escalatedOrFailed += 1;
       }
 
+      const m1ContainmentMs = m1ContainmentPoints
+        .sort((a, b) =>
+          a.openedAt < b.openedAt
+            ? -1
+            : a.openedAt > b.openedAt
+              ? 1
+              : a.id < b.id
+                ? -1
+                : a.id > b.id
+                  ? 1
+                  : 0,
+        )
+        .slice(-MAX_M1_SERIES_POINTS)
+        .map((point) => point.ms);
+
       // 5. M4/M5 Trust & Engagement
       const trustInWindow = orgTrustReports.filter(
         (r) => inWindow(r.createdAt, windowStartMs, nowMs) && incidentMap.has(r.incidentId),
@@ -788,12 +828,31 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         G6: 0,
         G7: 0,
       };
+      const trustBucketStats = Array.from({ length: spec.bucketCount }, () => ({
+        total: 0,
+        verified: 0,
+      }));
       for (const report of trustInWindow) {
+        const bucketIdx = toBucketIndex(report.createdAt, windowStartMs, bucketMs, spec.bucketCount);
+        if (bucketIdx !== null) {
+          const bucket = trustBucketStats[bucketIdx]!;
+          bucket.total += 1;
+          if (report.verdict === 'verified') {
+            bucket.verified += 1;
+          }
+        }
         const gates = parseJsonWith(report.gatesJson, gatesArraySchema, []);
         for (const gate of gates) {
           if (!gate.passed) {
             gateRejectionsByGate[gate.id] += 1;
           }
+        }
+      }
+      const m4TrustPassRatePct: number[] = [];
+      for (const bucket of trustBucketStats) {
+        if (bucket.total > 0) {
+          const rate = pct(bucket.verified, bucket.total);
+          if (rate !== null) m4TrustPassRatePct.push(rate);
         }
       }
 
@@ -835,6 +894,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       let totalSandboxRuns = 0;
       let totalSandboxMs = 0;
       const costIncidentIds = new Set<string>();
+      const spendBucketsRaw = new Array<number>(spec.bucketCount).fill(0);
 
       const workerStatsBySlug = new Map<
         string,
@@ -879,6 +939,17 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         totalSandboxMs += cost.sandboxMs;
         costIncidentIds.add(cost.incidentId);
 
+        const costBucketIdx = toBucketIndex(
+          cost.recordedAt,
+          windowStartMs,
+          bucketMs,
+          spec.bucketCount,
+        );
+        if (costBucketIdx !== null) {
+          spendBucketsRaw[costBucketIdx] =
+            spendBucketsRaw[costBucketIdx]! + Math.max(0, cost.estimatedUsd);
+        }
+
         const mappedSlug = ROLE_TO_SLUG[cost.role] ?? cost.role;
         addWorkerCost(mappedSlug, {
           inputTokens: cost.inputTokens,
@@ -898,6 +969,12 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         totalInputTokens += run.inputTokens;
         totalOutputTokens += run.outputTokens;
         totalEstimatedUsd += usd;
+
+        const runBucketIdx = toBucketIndex(run.startedAt, windowStartMs, bucketMs, spec.bucketCount);
+        if (runBucketIdx !== null) {
+          spendBucketsRaw[runBucketIdx] = spendBucketsRaw[runBucketIdx]! + Math.max(0, usd);
+        }
+
         addWorkerCost('recon-threat-modeler', {
           inputTokens: run.inputTokens,
           outputTokens: run.outputTokens,
@@ -906,6 +983,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           sandboxMs: 0,
         });
       }
+
+      const m7SpendUsd = spendBucketsRaw.map((usd) => round6(Math.max(0, usd)));
 
       totalEstimatedUsd = round6(totalEstimatedUsd);
       const costIncidentDenom =
@@ -1110,6 +1189,38 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         lastSeenAt: c.lastSeenAt,
       }));
 
+      const pendingApprovals: TelemetryDashboardResponse['activeDefenses']['pendingApprovals'] =
+        [...filteredPendingApprovals]
+          .sort((a, b) =>
+            a.createdAt > b.createdAt
+              ? -1
+              : a.createdAt < b.createdAt
+                ? 1
+                : a.id > b.id
+                  ? -1
+                  : a.id < b.id
+                    ? 1
+                    : 0,
+          )
+          .slice(0, MAX_PENDING_APPROVALS)
+          .map((a) => {
+            const resource = parseJsonWith(a.resource, recordSchema, {});
+            const resourceIncidentId = payloadStr(resource, 'incidentId');
+            const matchedIncident =
+              (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined) ??
+              sessionToIncident.get(a.sessionId);
+            return {
+              id: a.id,
+              incidentId: matchedIncident?.id ?? resourceIncidentId,
+              findingId: payloadStr(resource, 'findingId'),
+              targetId: matchedIncident?.targetId ?? null,
+              githubRepo: payloadStr(resource, 'githubRepo'),
+              branchName: payloadStr(resource, 'branchName'),
+              expiresAt: a.expiresAt,
+              createdAt: a.createdAt,
+            };
+          });
+
       // 12. Recent Operations (newest 8 incidents, independent of query.window)
       const recentIncidents = [...orgIncidents]
         .sort((a, b) =>
@@ -1273,6 +1384,11 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             iamUnauthorizedSuccessCount: 0,
           },
         },
+        kpiSeries: {
+          m1ContainmentMs,
+          m4TrustPassRatePct,
+          m7SpendUsd,
+        },
         trafficSeries: {
           buckets: trafficBuckets,
           markers,
@@ -1285,6 +1401,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           containmentShields,
           recentRollouts,
           openAnomalyClusters,
+          pendingApprovals,
         },
         workforceTelemetry,
         liveFeed: feedItems.slice(0, MAX_LIVE_FEED),

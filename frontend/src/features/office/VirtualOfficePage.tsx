@@ -6,7 +6,6 @@ import {
   getDepartmentDisplayLabel,
   type CampusDepartment,
 } from './layout/campusGrid';
-import { useSecuritySessionEvents } from '@/shared/api/securityApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
@@ -36,19 +35,6 @@ export function VirtualOfficePage() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
   const studioWorkers = useWorkforceStore((s) => s.workers);
   const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
-  const workerLiveStatuses = useWorkforceStore((s) => s.security.workerLiveStatuses);
-  const activeSecuritySessionId = useWorkforceStore((s) => s.security.activeSessionId);
-  const securitySessionStatus = useWorkforceStore((s) => s.security.sessionStatus);
-  const lastEventCursor = useWorkforceStore((s) => s.security.lastEventCursor);
-  const ingestSecurityEvent = useWorkforceStore((s) => s.ingestSecurityEvent);
-  const setSecuritySseStatus = useWorkforceStore((s) => s.setSecuritySseStatus);
-
-  // Keep Code Audit SSE streaming while viewing 3D Office.
-  useSecuritySessionEvents(activeSecuritySessionId, {
-    initialCursor: lastEventCursor,
-    onEvent: ingestSecurityEvent,
-    onStatusChange: setSecuritySseStatus,
-  });
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setRoute = useWorkforceStore((s) => s.setRoute);
@@ -252,29 +238,7 @@ export function VirtualOfficePage() {
   }, []);
 
   const displayWorkers = useMemo(() => {
-    const withAudit =
-      Object.keys(workerLiveStatuses).length === 0
-        ? workers
-        : workers.map((worker) => {
-            const live = workerLiveStatuses[worker.workerId];
-            if (!live) return worker;
-            const normalized = live.toLowerCase();
-            const nextStatus: OfficeWorker['status'] =
-              normalized.includes('run') || normalized.includes('work')
-                ? 'working'
-                : normalized.includes('wait') || normalized.includes('approv')
-                  ? 'waiting'
-                  : normalized.includes('fail') || normalized.includes('err')
-                    ? 'error'
-                    : 'idle';
-            return {
-              ...worker,
-              status: nextStatus,
-              activityLabel: `AntFlow Audit: ${live}`,
-            };
-          });
-
-    return withAudit.map((worker) => {
+    return workers.map((worker) => {
       const key = roleActivityKey(worker.role);
       const activity = activityByRole[key];
       const timeline = recentEventsByRole[key];
@@ -306,7 +270,7 @@ export function VirtualOfficePage() {
         recentEvents: mergedEvents,
       };
     });
-  }, [activityByRole, recentEventsByRole, workerLiveStatuses, workers]);
+  }, [activityByRole, recentEventsByRole, workers]);
 
   const activeDept = useMemo(
     () => departments.find((d) => d.id === activeDepartmentId) ?? null,
@@ -444,18 +408,6 @@ export function VirtualOfficePage() {
               </button>
             );
           })}
-        </div>
-      )}
-
-      {activeSecuritySessionId && (
-        <div
-          className={`pointer-events-auto absolute right-3 z-20 flex items-center gap-2 ${
-            hasCampus ? 'top-16' : 'top-3'
-          }`}
-        >
-          <span className="rounded-md border border-zinc-800 bg-[#111114]/92 px-2.5 py-1.5 font-mono text-[0.75rem] font-medium text-zinc-200 shadow-lg backdrop-blur">
-            Audit {activeSecuritySessionId.slice(0, 12)} · {securitySessionStatus ?? 'running'}
-          </span>
         </div>
       )}
 

@@ -93,6 +93,13 @@ export const authClient = {
     return result.session;
   },
 
+  async updateProfile(input: {
+    displayName?: string;
+    orgName?: string;
+  }): Promise<AuthSession> {
+    return authApi.updateProfile(input);
+  },
+
   async signOut(): Promise<void> {
     const token = getStoredBrowserToken();
     try {

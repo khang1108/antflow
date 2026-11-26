@@ -29,11 +29,13 @@ const { app, container } = buildApp({
 // Shield Gateway: separate Fastify instance, loopback only, closed before the container.
 const gateway = createGatewayServer({ control: container.gateway });
 app.addHook('preClose', async () => {
+  container.setGatewayListening(false);
   await gateway.close();
 });
 
 try {
   await gateway.listen({ host: env.gateway.host, port: env.gateway.port });
+  container.setGatewayListening(true);
   app.log.info(`Shield Gateway listening on http://${env.gateway.host}:${env.gateway.port}`);
   await app.listen({ host: env.host, port: env.port });
 } catch (error) {

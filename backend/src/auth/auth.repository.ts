@@ -114,6 +114,19 @@ export interface AuthRepository {
   }): Promise<void>;
   createPrincipal(principal: Omit<StoredPrincipal, 'lastLoginAt'>): Promise<void>;
   updatePrincipalLastLogin(principalId: string, timestamp: string): Promise<void>;
+  updatePrincipalProfile(input: {
+    orgId: string;
+    principalId: string;
+    displayName: string;
+    initials: string;
+    updatedAt: string;
+  }): Promise<void>;
+  updateOrganizationProfile(input: {
+    orgId: string;
+    name: string;
+    slug: string;
+    updatedAt: string;
+  }): Promise<void>;
   createSession(session: StoredAuthSession): Promise<void>;
   findSessionWithPrincipalByTokenHash(
     tokenHash: string,
@@ -259,6 +272,33 @@ export function createAuthRepository(client: DatabaseClient): AuthRepository {
           updatedAt: timestamp,
         })
         .where(eq(humanPrincipals.id, principalId));
+    },
+
+    async updatePrincipalProfile(input) {
+      await client.db
+        .update(humanPrincipals)
+        .set({
+          displayName: input.displayName,
+          initials: input.initials,
+          updatedAt: input.updatedAt,
+        })
+        .where(
+          and(
+            eq(humanPrincipals.orgId, input.orgId),
+            eq(humanPrincipals.id, input.principalId),
+          ),
+        );
+    },
+
+    async updateOrganizationProfile(input) {
+      await client.db
+        .update(organizations)
+        .set({
+          name: input.name,
+          slug: input.slug,
+          updatedAt: input.updatedAt,
+        })
+        .where(eq(organizations.id, input.orgId));
     },
 
     async createSession(session) {
