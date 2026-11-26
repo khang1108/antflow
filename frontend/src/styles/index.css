@@ -299,6 +299,87 @@
   }
 }
 
+.keynote-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+
+.keynote-stack > .keynote-stack-item,
+.keynote-stack > .keynote-h-stack-item {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.keynote-stack-item {
+  will-change: opacity, transform;
+  transition:
+    opacity 480ms var(--ease-expo),
+    transform 560ms var(--ease-expo),
+    filter 480ms var(--ease-expo);
+}
+
+.keynote-stack-item[data-state='active'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0px);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.keynote-stack-item[data-state='before'] {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0) scale(0.985);
+  filter: blur(6px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.keynote-stack-item[data-state='after'] {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.985);
+  filter: blur(6px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.keynote-h-stack-item {
+  will-change: opacity, transform;
+  transition:
+    opacity 400ms var(--ease-expo),
+    transform 480ms var(--ease-expo),
+    filter 400ms var(--ease-expo);
+}
+
+.keynote-h-stack-item[data-state='active'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0px);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.keynote-h-stack-item[data-state='before'] {
+  opacity: 0;
+  transform: translate3d(-18px, 0, 0) scale(0.99);
+  filter: blur(4px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.keynote-h-stack-item[data-state='after'] {
+  opacity: 0;
+  transform: translate3d(18px, 0, 0) scale(0.99);
+  filter: blur(4px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.keynote-pill-glider {
+  transition: transform 360ms var(--ease-expo);
+  will-change: transform;
+}
+
 .landing-line-mask {
   display: block;
   overflow: clip;
@@ -375,6 +456,21 @@
   .keynote-stage-swap {
     transform: none;
     transition: opacity 160ms ease-out;
+  }
+
+  .keynote-stack-item,
+  .keynote-stack-item[data-state='before'],
+  .keynote-stack-item[data-state='after'],
+  .keynote-h-stack-item,
+  .keynote-h-stack-item[data-state='before'],
+  .keynote-h-stack-item[data-state='after'] {
+    transform: none;
+    filter: none;
+    transition: opacity 150ms ease-out;
+  }
+
+  .keynote-pill-glider {
+    transition: none;
   }
 
   @starting-style {

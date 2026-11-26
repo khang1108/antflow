@@ -190,12 +190,9 @@ export function HolographicTeamGrid({
   );
 
   const copy = TEAM_GRID_COPY[locale];
-  const activeWorker = resolveWorkerBySlug(activeSlug);
-  const activeProfile = copy.workersBySlug[activeWorker.slug];
-  const activeTitle = activeProfile?.roleTitle ?? activeWorker.roleTitle;
-  const activeTag = activeProfile?.roleTag ?? activeWorker.roleTag;
-  const activeSummary = activeProfile?.summary ?? activeWorker.superpower;
-  const activeAvatarSrc = avatarSrcForRole(activeWorker.roleTitle);
+  const resolvedIndex = SHOWCASE_WORKERS.findIndex((worker) => worker.slug === activeSlug);
+  const activeIndex = resolvedIndex >= 0 ? resolvedIndex : 2;
+  const activeWorker = SHOWCASE_WORKERS[activeIndex] ?? resolveWorkerBySlug(activeSlug);
 
   return (
     <div className="mx-auto max-w-5xl px-5 sm:px-8" data-reveal="">
@@ -261,43 +258,63 @@ export function HolographicTeamGrid({
         })}
       </div>
 
-      {/* One spacious Spotlight Card */}
-      <div className="landing-glass mx-auto mt-6 max-w-3xl rounded-3xl p-6 sm:p-8">
-        <div className="flex flex-col items-center gap-6 text-center sm:flex-row sm:items-center sm:text-left">
-          {activeAvatarSrc ? (
-            <img
-              src={activeAvatarSrc}
-              alt={activeTitle}
-              width={112}
-              height={112}
-              className="h-28 w-28 shrink-0 rounded-2xl bg-[#111114] object-cover p-1.5"
-            />
-          ) : (
-            <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl bg-[#111114] text-2xl font-bold text-[#f4f4f5]">
-              {workerInitials(activeWorker.roleTitle)}
-            </div>
-          )}
+      {/* One spacious Spotlight Card (horizontal stacked crossfade across all 8 specialists) */}
+      <div className="landing-glass mx-auto mt-6 max-w-3xl overflow-hidden rounded-3xl p-6 sm:p-8">
+        <div className="keynote-stack">
+          {SHOWCASE_WORKERS.map((worker, idx) => {
+            const state = idx === activeIndex ? 'active' : idx < activeIndex ? 'before' : 'after';
+            const isActive = state === 'active';
+            const profile = copy.workersBySlug[worker.slug];
+            const workerTitle = profile?.roleTitle ?? worker.roleTitle;
+            const workerTag = profile?.roleTag ?? worker.roleTag;
+            const workerSummary = profile?.summary ?? worker.superpower;
+            const workerAvatarSrc = avatarSrcForRole(worker.roleTitle);
 
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#fb923c]">
-              {activeTag}
-            </div>
-            <h3 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#f4f4f5] sm:text-3xl">
-              {activeTitle}
-            </h3>
-            <p className="mt-2.5 text-sm leading-relaxed text-[#a1a1aa] sm:text-base">
-              {activeSummary}
-            </p>
-            <div className="mt-5">
-              <button
-                type="button"
-                onClick={() => onFocusWorkerInOffice?.(activeWorker.slug)}
-                className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-5 py-2.5 text-sm font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+            return (
+              <div
+                key={worker.slug}
+                data-state={state}
+                aria-hidden={!isActive}
+                className="keynote-h-stack-item flex flex-col items-center gap-6 text-center sm:flex-row sm:items-center sm:text-left"
               >
-                {copy.focusButton}
-              </button>
-            </div>
-          </div>
+                {workerAvatarSrc ? (
+                  <img
+                    src={workerAvatarSrc}
+                    alt={workerTitle}
+                    width={112}
+                    height={112}
+                    className="h-28 w-28 shrink-0 rounded-2xl bg-[#111114] object-cover p-1.5"
+                  />
+                ) : (
+                  <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl bg-[#111114] text-2xl font-bold text-[#f4f4f5]">
+                    {workerInitials(worker.roleTitle)}
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#fb923c]">
+                    {workerTag}
+                  </div>
+                  <h3 className="mt-1.5 text-2xl font-bold tracking-[-0.02em] text-[#f4f4f5] sm:text-3xl">
+                    {workerTitle}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-[#a1a1aa] sm:text-base">
+                    {workerSummary}
+                  </p>
+                  <div className="mt-5">
+                    <button
+                      type="button"
+                      tabIndex={isActive ? 0 : -1}
+                      onClick={() => onFocusWorkerInOffice?.(worker.slug)}
+                      className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-5 py-2.5 text-sm font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+                    >
+                      {copy.focusButton}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

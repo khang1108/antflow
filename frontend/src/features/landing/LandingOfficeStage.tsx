@@ -842,51 +842,74 @@ export function LandingOfficeStage({
           <div className="landing-glass pointer-events-auto absolute bottom-5 left-1/2 z-20 w-[min(94vw,760px)] -translate-x-1/2 rounded-3xl px-4 py-3 sm:px-6 sm:py-4">
             {/* Row 1: Story Phase Steps, Active Status & Studio CTA */}
             <div className="flex flex-col gap-2.5">
-              <div
-                role="tablist"
-                aria-label={copy.beatsAriaLabel}
-                className="flex items-center gap-1 overflow-x-auto sm:gap-1.5"
-              >
-                {MISSION_PRESETS.map((preset, idx) => {
-                  const isActive = idx === activePresetIdx;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => handleSelectBeat(idx)}
-                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold sm:px-3 sm:text-[12px] ${
-                        reducedMotion
-                          ? ''
-                          : 'transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]'
-                      } ${
-                        isActive
-                          ? 'bg-[#f4f4f5] text-[#09090b]'
-                          : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.09] hover:text-[#f4f4f5]'
-                      }`}
-                    >
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isActive ? 'text-[#f97316]' : 'text-zinc-500'
+              <div className="max-w-full overflow-x-auto">
+                <div
+                  role="tablist"
+                  aria-label={copy.beatsAriaLabel}
+                  className="relative inline-grid grid-flow-col auto-cols-fr items-center rounded-full bg-white/[0.04] p-0.5"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="keynote-pill-glider pointer-events-none absolute inset-y-0.5 left-0.5 rounded-full bg-[#f4f4f5] shadow-[0_2px_8px_rgba(0,0,0,0.28)]"
+                    style={{
+                      width: `calc((100% - 0.25rem) / ${MISSION_PRESETS.length})`,
+                      transform: `translate3d(${activePresetIdx * 100}%, 0, 0)`,
+                    }}
+                  />
+                  {MISSION_PRESETS.map((preset, idx) => {
+                    const isActive = idx === activePresetIdx;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => handleSelectBeat(idx)}
+                        className={`relative z-10 inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold sm:px-3 sm:text-[12px] ${
+                          reducedMotion
+                            ? ''
+                            : 'transition-[color,transform] duration-200 ease-[var(--ease-out)] active:scale-[0.97]'
+                        } ${
+                          isActive
+                            ? 'text-[#09090b]'
+                            : 'text-zinc-400 hover:text-[#f4f4f5]'
                         }`}
                       >
-                        {preset.stepNumber}
-                      </span>
-                      <span>{preset.label[locale]}</span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className={`font-mono text-[10px] transition-colors duration-200 ${
+                            isActive ? 'text-[#f97316]' : 'text-zinc-500'
+                          }`}
+                        >
+                          {preset.stepNumber}
+                        </span>
+                        <span>{preset.label[locale]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-semibold tracking-[-0.02em] text-[#f4f4f5] sm:text-[15px]">
-                    {activePreset.headline[locale]}
-                  </div>
-                  <p className="truncate text-[12px] text-zinc-400">
-                    {activePreset.phrase[locale]}
-                  </p>
+                <div className="keynote-stack min-w-0 flex-1">
+                  {MISSION_PRESETS.map((preset, idx) => {
+                    const state =
+                      idx === activePresetIdx ? 'active' : idx < activePresetIdx ? 'before' : 'after';
+                    return (
+                      <div
+                        key={preset.id}
+                        data-state={state}
+                        aria-hidden={idx !== activePresetIdx}
+                        className="keynote-h-stack-item min-w-0"
+                      >
+                        <div className="truncate text-[14px] font-semibold tracking-[-0.02em] text-[#f4f4f5] sm:text-[15px]">
+                          {preset.headline[locale]}
+                        </div>
+                        <p className="truncate text-[12px] text-zinc-400">
+                          {preset.phrase[locale]}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">

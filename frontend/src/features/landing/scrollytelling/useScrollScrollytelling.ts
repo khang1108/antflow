@@ -63,16 +63,32 @@ export function usePageScrollProgressAndAct(
     }
 
     let rafId = 0;
+    let smoothedProgress = 0;
+    let targetProgress = 0;
+    let initialized = false;
 
     const measure = () => {
       rafId = 0;
       const scrollHeight = document.documentElement.scrollHeight;
       const innerHeight = window.innerHeight;
       const scrollY = window.scrollY;
-      const progress = computePageScrollProgress(scrollY, scrollHeight, innerHeight);
+      targetProgress = computePageScrollProgress(scrollY, scrollHeight, innerHeight);
+
+      const reduceMotion = readPrefersReducedMotion();
+      if (!initialized || reduceMotion) {
+        smoothedProgress = targetProgress;
+        initialized = true;
+      } else {
+        smoothedProgress += (targetProgress - smoothedProgress) * 0.18;
+      }
+
+      const settled = Math.abs(targetProgress - smoothedProgress) < 0.0008;
+      if (settled) {
+        smoothedProgress = targetProgress;
+      }
 
       if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${progress})`;
+        progressBarRef.current.style.transform = `scaleX(${smoothedProgress})`;
       }
 
       const ids = actIdsKey.length > 0 ? (actIdsKey.split('|') as LandingActId[]) : [];
@@ -84,16 +100,20 @@ export function usePageScrollProgressAndAct(
         }
       }
 
-      if (positions.length === 0) return;
+      if (positions.length > 0) {
+        const atBottom = scrollHeight > innerHeight && scrollY + innerHeight >= scrollHeight - 4;
+        const lastPos = positions[positions.length - 1];
+        const nextAct =
+          atBottom && lastPos
+            ? lastPos.id
+            : computeActiveActFromPositions(positions, innerHeight * 0.35, ids[0] ?? 'top');
 
-      const atBottom = scrollHeight > innerHeight && scrollY + innerHeight >= scrollHeight - 4;
-      const lastPos = positions[positions.length - 1];
-      const nextAct =
-        atBottom && lastPos
-          ? lastPos.id
-          : computeActiveActFromPositions(positions, innerHeight * 0.35, ids[0] ?? 'top');
+        setActiveAct((prev) => (prev === nextAct ? prev : nextAct));
+      }
 
-      setActiveAct((prev) => (prev === nextAct ? prev : nextAct));
+      if (!settled && !reduceMotion && typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(measure);
+      }
     };
 
     const scheduleMeasure = () => {

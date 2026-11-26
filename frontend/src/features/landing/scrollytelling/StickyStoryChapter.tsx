@@ -48,12 +48,20 @@ export function StickyStoryChapter({
 
           <div className="w-full">{stage}</div>
 
-          <div className="mt-8 flex justify-center">
+          <div className="mt-7 flex justify-center">
             <div
               role="tablist"
               aria-label={copy.heading}
-              className="landing-glass inline-flex flex-wrap items-center justify-center gap-1 rounded-full p-1"
+              className="landing-glass relative inline-grid grid-flow-col auto-cols-fr items-center rounded-full p-1"
             >
+              <div
+                aria-hidden="true"
+                className="keynote-pill-glider pointer-events-none absolute inset-y-1 left-1 rounded-full bg-[#f4f4f5] shadow-[0_2px_10px_rgba(0,0,0,0.3)]"
+                style={{
+                  width: `calc((100% - 0.5rem) / ${Math.max(1, copy.stepLabels.length)})`,
+                  transform: `translate3d(${Math.max(0, Math.min(copy.stepLabels.length - 1, activeStep)) * 100}%, 0, 0)`,
+                }}
+              />
               {copy.stepLabels.map((stepLabel, index) => {
                 const isActive = activeStep === index;
                 const beat = copy.beats[index];
@@ -68,15 +76,15 @@ export function StickyStoryChapter({
                     aria-selected={isActive}
                     onClick={() => onSelectStep(index)}
                     className={cn(
-                      'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
+                      'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-[color,transform] duration-200 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100',
                       isActive
-                        ? 'bg-[#f4f4f5] text-[#09090b]'
+                        ? 'text-[#09090b]'
                         : 'text-[#a1a1aa] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#f4f4f5]',
                     )}
                   >
                     <span
                       className={cn(
-                        'font-mono text-[11px] tabular-nums',
+                        'font-mono text-[11px] tabular-nums transition-colors duration-200',
                         isActive ? 'text-[#c2410c]' : 'text-[#fb923c]',
                       )}
                     >

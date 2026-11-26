@@ -199,7 +199,7 @@ export class PixelRenderPipeline {
 
   update(delta: number): void {
     if (this.focusTween) {
-      const alpha = Math.min(1, delta * 7.5);
+      const alpha = 1 - Math.exp(-delta * 5.2);
       const offset = this.camera.position.clone().sub(this.controls.target);
       this.controls.target.lerp(this.focusTween.targetPos, alpha);
       this.camera.position.copy(this.controls.target).add(offset);

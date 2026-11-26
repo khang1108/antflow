@@ -25,6 +25,7 @@ interface ShieldTrustCopy {
   trackLabel: string;
   passedWord: string;
   verifiedWord: string;
+  pendingGatesBar: string;
   draftPrReadyBar: string;
   statusByScenario: Record<FleetSimScenario['id'], readonly [string, string, string]>;
   gateNames: Record<string, string>;
@@ -40,6 +41,7 @@ const STAGE_COPY: Record<'en' | 'vi', ShieldTrustCopy> = {
     trackLabel: 'Safety Verification Track',
     passedWord: 'Passed',
     verifiedWord: 'Verified',
+    pendingGatesBar: 'Waiting for all 7 safety gates before Draft PR sign-off',
     draftPrReadyBar: 'Draft PR #148 Ready for Human Sign-Off · 1 Bug = 1 PR',
     statusByScenario: {
       'saga-race': [
@@ -77,6 +79,7 @@ const STAGE_COPY: Record<'en' | 'vi', ShieldTrustCopy> = {
     trackLabel: 'Chuỗi Xác Minh Bảy Cổng An Toàn',
     passedWord: 'Đạt',
     verifiedWord: 'Đã Xác Minh',
+    pendingGatesBar: 'Đang kiểm chứng đủ 7 cổng an toàn trước khi mở Draft PR',
     draftPrReadyBar: 'Draft PR #148 Sẵn Sàng Chờ Ký Duyệt · 1 Lỗi = 1 PR',
     statusByScenario: {
       'saga-race': [
@@ -122,6 +125,50 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function useAnimatedInt(target: number, durationMs = 480): number {
+  const [animatedState, setAnimatedState] = useState<number>(target);
+  const currentValueRef = useRef<number>(target);
+  const canAnimate =
+    typeof window !== 'undefined' &&
+    typeof window.requestAnimationFrame === 'function' &&
+    !prefersReducedMotion();
+
+  useEffect(() => {
+    if (!canAnimate) {
+      currentValueRef.current = target;
+      return;
+    }
+
+    const startValue = currentValueRef.current;
+    if (startValue === target) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const rawT = Math.min(1, Math.max(0, elapsed / durationMs));
+      const eased = rawT >= 1 ? 1 : 1 - Math.pow(2, -10 * rawT);
+      const nextValue = Math.round(startValue + (target - startValue) * eased);
+      currentValueRef.current = nextValue;
+      setAnimatedState((prev) => (prev === nextValue ? prev : nextValue));
+
+      if (rawT < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [canAnimate, durationMs, target]);
+
+  return canAnimate ? animatedState : target;
+}
+
 export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStageProps) {
   const safeScrollStep: 0 | 1 | 2 = activeStep >= 2 ? 2 : activeStep <= 0 ? 0 : 1;
   const [selectedId, setSelectedId] = useState<FleetSimScenario['id']>('saga-race');
@@ -161,6 +208,8 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
   const scenario = resolveScenario(selectedId);
   const snapshot = computeSimulationSnapshot(scenario.id, effectivePhase);
   const copy = STAGE_COPY[locale];
+  const animatedAttackPct = useAnimatedInt(snapshot.attackPassPct, 480);
+  const animatedLegitBlocked = useAnimatedInt(snapshot.legitBlocked, 420);
 
   const handleSimulateAttack = () => {
     clearPendingTimer();
@@ -195,7 +244,6 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
   const litGateCount = effectiveStep === 2 ? 7 : effectiveStep === 1 ? 3 : 1;
   const isAttacking = effectivePhase === 'attacking';
   const attackToneClass = isAttacking ? 'text-[#fb7185]' : 'text-[#34d399]';
-  const statusLine = copy.statusByScenario[scenario.id][effectiveStep];
   const progressLabel =
     litGateCount === TRUST_GATES.length
       ? `${litGateCount}/${TRUST_GATES.length} ${copy.verifiedWord}`
@@ -258,9 +306,9 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
       <div className="mt-8 grid grid-cols-2 gap-6 py-4 text-center sm:gap-10 sm:py-6">
         <div aria-live="polite">
           <div
-            className={`text-5xl font-bold leading-none tracking-[-0.04em] tabular-nums transition-colors duration-200 motion-reduce:transition-none sm:text-7xl ${attackToneClass}`}
+            className={`text-5xl font-bold leading-none tracking-[-0.04em] tabular-nums transition-colors duration-300 ease-[var(--ease-expo)] motion-reduce:transition-none sm:text-7xl ${attackToneClass}`}
           >
-            {snapshot.attackPassPct}%
+            {animatedAttackPct}%
           </div>
           <div className="mt-3 text-xs font-medium text-[#a1a1aa] sm:text-sm">
             {copy.attackLeakLabel}
@@ -269,7 +317,7 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
 
         <div>
           <div className="text-5xl font-bold leading-none tracking-[-0.04em] tabular-nums text-[#34d399] sm:text-7xl">
-            {snapshot.legitBlocked}%
+            {animatedLegitBlocked}%
           </div>
           <div className="mt-3 text-xs font-medium text-[#a1a1aa] sm:text-sm">
             {copy.realUsersLabel}
@@ -277,10 +325,23 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
         </div>
       </div>
 
-      {/* Crisp human status line */}
-      <p className="mx-auto mt-2 max-w-2xl text-center text-sm leading-relaxed text-[#e4e4e7] sm:text-base">
-        {statusLine}
-      </p>
+      {/* Crisp human status line (stacked crossfade) */}
+      <div className="keynote-stack mx-auto mt-2 max-w-2xl">
+        {copy.statusByScenario[scenario.id].map((line, lineIdx) => {
+          const lineState =
+            lineIdx === effectiveStep ? 'active' : lineIdx < effectiveStep ? 'before' : 'after';
+          return (
+            <p
+              key={`${scenario.id}-${lineIdx}`}
+              data-state={lineState}
+              aria-hidden={lineIdx !== effectiveStep}
+              className="keynote-stack-item text-center text-sm leading-relaxed text-[#e4e4e7] sm:text-base"
+            >
+              {line}
+            </p>
+          );
+        })}
+      </div>
 
       {/* Bottom track: Sleek horizontal 7-Lock Verification Track (G1..G7) */}
       <div className="mt-8 border-t border-white/[0.08] pt-6">
@@ -303,10 +364,11 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
                 key={gate.code}
                 title={`${gate.code}: ${gateName}`}
                 aria-label={`${gate.code} ${gateName}`}
-                className={`relative z-10 flex h-9 flex-1 items-center justify-center gap-1 rounded-full border text-xs font-semibold tabular-nums transition-[background-color,border-color,color] duration-200 motion-reduce:transition-none sm:h-10 ${
+                style={{ transitionDelay: `${idx * 35}ms` }}
+                className={`relative z-10 flex h-9 flex-1 items-center justify-center gap-1 rounded-full border text-xs font-semibold tabular-nums transition-[background-color,border-color,color,transform] duration-300 ease-[var(--ease-expo)] motion-reduce:transition-none sm:h-10 ${
                   passed
-                    ? 'border-emerald-400/40 bg-[#0d241c] text-[#34d399]'
-                    : 'border-white/[0.08] bg-[#111114] text-[#71717a]'
+                    ? 'scale-100 border-emerald-400/40 bg-[#0d241c] text-[#34d399]'
+                    : 'scale-[0.98] border-white/[0.08] bg-[#111114] text-[#71717a]'
                 }`}
               >
                 <span>{gate.code}</span>
@@ -316,12 +378,25 @@ export function ShieldTrustStage({ activeStep, locale = 'en' }: ShieldTrustStage
           })}
         </div>
 
-        {effectiveStep === 2 && (
-          <div className="mt-5 flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-4 py-3 text-center text-xs font-semibold text-[#34d399] sm:text-sm">
+        {/* Constant-height footer slot so card height never jumps across steps */}
+        <div className="keynote-stack mt-5">
+          <div
+            data-state={effectiveStep === 2 ? 'before' : 'active'}
+            aria-hidden={effectiveStep === 2}
+            className="keynote-stack-item flex items-center justify-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-center text-xs font-medium text-[#a1a1aa] sm:text-sm"
+          >
+            <span>{copy.pendingGatesBar}</span>
+          </div>
+
+          <div
+            data-state={effectiveStep === 2 ? 'active' : 'after'}
+            aria-hidden={effectiveStep !== 2}
+            className="keynote-stack-item flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-400/25 bg-emerald-500/12 px-4 py-3 text-center text-xs font-semibold text-[#34d399] sm:text-sm"
+          >
             <GitPullRequest className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{copy.draftPrReadyBar}</span>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

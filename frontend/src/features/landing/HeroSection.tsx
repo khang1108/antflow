@@ -84,22 +84,11 @@ export function HeroSection({
     };
 
     let rafId = 0;
+    let smoothedProgress = 0;
+    let targetProgress = 0;
+    let initialized = false;
 
-    const applyParallax = () => {
-      rafId = 0;
-      if (motionQuery?.matches) {
-        resetParallax();
-        return;
-      }
-
-      const section = sectionRef.current;
-      if (!section) return;
-
-      const rect = section.getBoundingClientRect();
-      const range = Math.max(1, rect.height * 0.85);
-      const raw = -rect.top / range;
-      const progress = Math.min(1, Math.max(0, raw));
-
+    const writeParallaxStyles = (progress: number) => {
       if (textParallaxRef.current) {
         if (progress <= 0.001) {
           textParallaxRef.current.style.transform = '';
@@ -125,16 +114,52 @@ export function HeroSection({
       }
     };
 
-    const scheduleParallax = () => {
-      if (rafId !== 0) return;
-      if (typeof window.requestAnimationFrame === 'function') {
-        rafId = window.requestAnimationFrame(applyParallax);
+    const readTargetProgress = (): number => {
+      const section = sectionRef.current;
+      if (!section) return 0;
+      const rect = section.getBoundingClientRect();
+      const range = Math.max(1, rect.height * 0.85);
+      const raw = -rect.top / range;
+      return Math.min(1, Math.max(0, raw));
+    };
+
+    const stepParallax = () => {
+      rafId = 0;
+      if (motionQuery?.matches) {
+        resetParallax();
+        return;
+      }
+
+      targetProgress = readTargetProgress();
+      if (!initialized) {
+        smoothedProgress = targetProgress;
+        initialized = true;
       } else {
-        applyParallax();
+        smoothedProgress += (targetProgress - smoothedProgress) * 0.16;
+      }
+
+      const settled = Math.abs(targetProgress - smoothedProgress) < 0.0008;
+      if (settled) {
+        smoothedProgress = targetProgress;
+      }
+
+      writeParallaxStyles(smoothedProgress);
+
+      if (!settled && typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(stepParallax);
       }
     };
 
-    applyParallax();
+    const scheduleParallax = () => {
+      if (rafId !== 0) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        rafId = window.requestAnimationFrame(stepParallax);
+      } else {
+        stepParallax();
+      }
+    };
+
+    stepParallax();
     window.addEventListener('scroll', scheduleParallax, { passive: true });
     window.addEventListener('resize', scheduleParallax, { passive: true });
 
