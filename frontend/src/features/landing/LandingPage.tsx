@@ -1,22 +1,35 @@
 import { useEffect, useState } from 'react';
-import console3dCampusImg from '../../assets/landing/console-3d-campus.png';
-import consoleFleetGraphImg from '../../assets/landing/console-fleet-graph.png';
-import logoUrl from '../../assets/Logo.png';
-import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
-import { ScrambleText } from '../auth/ScrambleText';
 import { HeroSection } from './HeroSection';
+import { HolographicTeamGrid } from './HolographicTeamGrid';
 import { LandingOfficeStage } from './LandingOfficeStage';
 import { PrismaticWaveBackground } from './PrismaticWaveBackground';
+import { ShieldTrustStage } from './ShieldTrustStage';
+import { SignalGraphStage } from './SignalGraphStage';
+import { LandingHeaderBar } from './scrollytelling/LandingHeaderBar';
+import {
+  LANDING_COPY,
+  persistLandingLocale,
+  readInitialLandingLocale,
+} from './scrollytelling/landingI18n';
+import type { LandingActId, LandingLocale } from './scrollytelling/scrollMath';
+import { StickyStoryChapter } from './scrollytelling/StickyStoryChapter';
+import {
+  usePageScrollProgressAndAct,
+  useStickyBeats,
+} from './scrollytelling/useScrollScrollytelling';
 
-interface LandingPageProps {
+export interface LandingPageProps {
   onSignIn: () => void;
   isAuthenticated?: boolean;
   onLaunchConsole?: () => void;
 }
 
-const NAV_LINKS: readonly { href: string; label: string }[] = [
-  { href: '#office-stage', label: 'Live Studio' },
-  { href: '#problem-solved', label: 'What We Solve' },
+const LANDING_ACT_IDS: readonly LandingActId[] = [
+  'top',
+  'act-signals',
+  'office-stage',
+  'act-shield-trust',
+  'act-workforce',
 ];
 
 export function LandingPage({
@@ -24,7 +37,14 @@ export function LandingPage({
   isAuthenticated = false,
   onLaunchConsole,
 }: LandingPageProps) {
+  const [locale, setLocale] = useState<LandingLocale>(readInitialLandingLocale);
   const [focusedWorkerSlug, setFocusedWorkerSlug] = useState<string | null>(null);
+  const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
+
+  const { progressBarRef, activeAct, prefersReducedMotion } =
+    usePageScrollProgressAndAct(LANDING_ACT_IDS);
+  const act1Beats = useStickyBeats(3);
+  const act3Beats = useStickyBeats(3);
 
   useEffect(() => {
     const loadEls = Array.from(document.querySelectorAll<HTMLElement>('[data-load]'));
@@ -75,6 +95,11 @@ export function LandingPage({
     };
   }, []);
 
+  const handleChangeLocale = (nextLocale: LandingLocale) => {
+    setLocale(nextLocale);
+    persistLandingLocale(nextLocale);
+  };
+
   const handlePrimaryCta = () => {
     if (isAuthenticated && onLaunchConsole) {
       onLaunchConsole();
@@ -83,9 +108,22 @@ export function LandingPage({
     onSignIn();
   };
 
-  const redTeamAvatar = avatarSrcForRole('Red Team Operator');
-  const blueTeamAvatar = avatarSrcForRole('Blue Team Engineer');
-  const ctaLabel = isAuthenticated ? 'Open Studio' : 'Enter Studio';
+  const handleFocusWorkerInOffice = (slug: string) => {
+    setFocusedWorkerSlug(slug);
+    setFocusRequestNonce((prev) => prev + 1);
+    if (typeof document !== 'undefined') {
+      document.getElementById('office-stage')?.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+  };
+
+  const copy = LANDING_COPY[locale];
+  const finaleCtaLabel = isAuthenticated ? copy.finale.cta.ctaOpen : copy.finale.cta.ctaEnter;
+  const footerCtaLabel = isAuthenticated
+    ? copy.finale.footer.ctaOpen
+    : copy.finale.footer.ctaEnter;
 
   return (
     <div className="relative min-h-[100svh] overflow-x-clip bg-[#09090b] text-[#f4f4f5] selection:bg-zinc-700 selection:text-white">
@@ -100,200 +138,99 @@ export function LandingPage({
         className="pointer-events-none fixed bottom-[-100px] right-[-100px] h-[460px] w-[460px] rounded-full bg-[#f97316]/[0.11] blur-[150px]"
       />
 
-      <header className="landing-glass-bar sticky top-0 z-40">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8">
-          <a href="#top" className="flex shrink-0 items-center gap-2.5">
-            <img src={logoUrl} alt="AntFlow" className="h-8 w-8 object-contain" />
-            <span className="text-[17px] font-bold tracking-tight text-[#f4f4f5]">
-              <ScrambleText text="AntFlow" />
-            </span>
-          </a>
+      <LandingHeaderBar
+        locale={locale}
+        onChangeLocale={handleChangeLocale}
+        activeAct={activeAct}
+        onSignIn={onSignIn}
+        onPrimaryCta={handlePrimaryCta}
+        isAuthenticated={isAuthenticated}
+        progressBarRef={progressBarRef}
+      />
 
-          <nav
-            aria-label="Landing sections"
-            className="hidden items-center gap-7 text-[15px] font-medium text-[#e4e4e7] md:flex"
-          >
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-3">
-            {!isAuthenticated && (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="hidden cursor-pointer rounded-full px-4 py-2 text-[15px] font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex [@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
-              >
-                Sign In
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handlePrimaryCta}
-              className="inline-flex cursor-pointer items-center rounded-full bg-[#f97316] px-4 py-2 text-[15px] font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
-            >
-              {ctaLabel} →
-            </button>
-          </div>
+      <main className="relative z-10">
+        <div id="top" className="scroll-mt-20">
+          <HeroSection
+            isAuthenticated={isAuthenticated}
+            onPrimaryCta={handlePrimaryCta}
+            locale={locale}
+          />
         </div>
-      </header>
 
-      <main id="top" className="relative z-10">
-        <HeroSection isAuthenticated={isAuthenticated} onPrimaryCta={handlePrimaryCta} />
+        <StickyStoryChapter
+          id="act-signals"
+          copy={copy.act1Signals}
+          activeStep={act1Beats.activeStep}
+          onSelectStep={act1Beats.scrollToStep}
+          containerRef={act1Beats.containerRef}
+          setBeatRef={act1Beats.setBeatRef}
+          containerClassName="max-w-[108rem] xl:px-10"
+          stage={
+            <SignalGraphStage
+              activeStep={act1Beats.activeStep}
+              onSelectStep={act1Beats.scrollToStep}
+              locale={locale}
+            />
+          }
+        />
 
-        <section id="office-stage" className="relative scroll-mt-20 py-20 lg:py-24">
+        <section id="office-stage" className="relative w-full">
           <LandingOfficeStage
+            locale={locale}
             focusedWorkerSlug={focusedWorkerSlug}
+            focusRequestNonce={focusRequestNonce}
             onSelectWorkerSlug={setFocusedWorkerSlug}
             onLaunchConsole={handlePrimaryCta}
           />
         </section>
 
-        <section id="problem-solved" className="relative scroll-mt-20 py-20 lg:py-24">
-          <div className="mx-auto max-w-7xl px-5 sm:px-8">
-            <h2
-              data-reveal=""
-              className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
-              style={{ textWrap: 'balance' }}
-            >
-              Three Problems, Solved
-            </h2>
+        <StickyStoryChapter
+          id="act-shield-trust"
+          copy={copy.act3Shield}
+          activeStep={act3Beats.activeStep}
+          onSelectStep={act3Beats.scrollToStep}
+          containerRef={act3Beats.containerRef}
+          setBeatRef={act3Beats.setBeatRef}
+          stage={
+            <ShieldTrustStage
+              activeStep={act3Beats.activeStep}
+              onSelectStep={act3Beats.scrollToStep}
+              locale={locale}
+            />
+          }
+        />
 
-            <div className="mt-10 grid items-center gap-6 lg:grid-cols-12">
-              <div
-                data-reveal=""
-                className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-5"
-              >
-                <h3
-                  className="text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
-                  style={{ textWrap: 'balance' }}
-                >
-                  Cut False-Positive Noise
-                </h3>
-                <p className="mt-3 text-[17px] leading-relaxed text-[#e4e4e7]">
-                  Stop chasing thousands of scanner alerts. AI specialists reproduce real bugs in
-                  isolated sandboxes before waking your team.
-                </p>
-              </div>
-
-              <figure
-                data-reveal=""
-                className="landing-glass rounded-3xl p-3 lg:col-span-7"
-              >
-                <img
-                  src={console3dCampusImg}
-                  alt="AntFlow 3D response floor tracking active security workers"
-                  width={1200}
-                  height={750}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
-                />
-                <figcaption className="px-3 pb-2 pt-3 text-[17px] font-medium text-[#f4f4f5]">
-                  Live AI specialists verify real risks before alerting engineers.
-                </figcaption>
-              </figure>
-            </div>
-
-            <div className="mt-6 grid items-center gap-6 lg:grid-cols-12">
-              <figure
-                data-reveal=""
-                className="landing-glass rounded-3xl p-3 lg:col-span-6"
-              >
-                <img
-                  src={consoleFleetGraphImg}
-                  alt="Connected application map highlighting exposed paths across services"
-                  width={1200}
-                  height={750}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-auto w-full rounded-2xl bg-[#111114] object-cover"
-                />
-                <figcaption className="px-3 pb-2 pt-3 text-[17px] font-medium text-[#f4f4f5]">
-                  Pinpoint exposed paths across your apps and queue safe patches.
-                </figcaption>
-              </figure>
-
-              <div
-                data-reveal=""
-                className="landing-glass rounded-3xl p-6 sm:p-7 lg:col-span-6"
-              >
-                <h3
-                  className="text-2xl font-bold leading-snug tracking-[-0.02em] text-[#f4f4f5]"
-                  style={{ textWrap: 'balance' }}
-                >
-                  Block Threats &amp; Ship Verified Fixes
-                </h3>
-                <p className="mt-3 text-[17px] leading-relaxed text-[#e4e4e7]">
-                  Live attacks are shielded right away while clean code fixes are tested and queued
-                  for one-click human approval.
-                </p>
-
-                <div className="mt-6 flex flex-wrap items-center gap-4">
-                  {redTeamAvatar && (
-                    <div className="rounded-2xl bg-[#111114] p-2">
-                      <img
-                        src={redTeamAvatar}
-                        alt="Red Team Operator verifying real bugs"
-                        width={156}
-                        height={140}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-[140px] w-[156px] rounded-xl object-contain"
-                      />
-                    </div>
-                  )}
-                  {blueTeamAvatar && (
-                    <div className="rounded-2xl bg-[#111114] p-2">
-                      <img
-                        src={blueTeamAvatar}
-                        alt="Blue Team Engineer preparing tested fixes"
-                        width={156}
-                        height={140}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-[140px] w-[156px] rounded-xl object-contain"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+        <section id="act-workforce" className="relative scroll-mt-20 py-20 lg:py-28">
+          <HolographicTeamGrid
+            locale={locale}
+            onFocusWorkerInOffice={handleFocusWorkerInOffice}
+          />
         </section>
 
         <section className="relative py-20 lg:py-24">
           <div className="mx-auto max-w-7xl px-5 pb-4 sm:px-8">
             <div
               data-reveal=""
-              className="landing-glass flex flex-col gap-6 rounded-3xl p-8 sm:flex-row sm:items-center sm:justify-between sm:p-12"
+              className="landing-glass mx-auto flex max-w-4xl flex-col items-center gap-6 rounded-3xl p-8 text-center sm:p-12"
             >
               <div>
                 <h2
                   className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Ready When You Are
+                  {copy.finale.cta.heading}
                 </h2>
-                <p className="mt-3 max-w-xl text-[17px] leading-relaxed text-[#e4e4e7]">
-                  Open the live studio to see real bugs proven, live attacks blocked, and clean
-                  fixes ready for your approval.
+                <p className="mx-auto mt-4 max-w-2xl text-[16px] leading-relaxed text-[#a1a1aa] sm:text-[17px]">
+                  {copy.finale.cta.body}
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={handlePrimaryCta}
-                className="inline-flex shrink-0 cursor-pointer items-center rounded-full bg-[#f97316] px-7 py-3.5 text-[15px] font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
+                className="inline-flex shrink-0 cursor-pointer items-center rounded-full bg-[#f97316] px-7 py-3.5 text-[15px] font-semibold text-[#0a1020] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#fb923c]"
               >
-                {ctaLabel} →
+                {finaleCtaLabel} →
               </button>
             </div>
           </div>
@@ -313,16 +250,13 @@ export function LandingPage({
             data-reveal=""
             className="mt-8 flex flex-col items-start justify-between gap-4 text-[17px] text-[#e4e4e7] sm:flex-row sm:items-center"
           >
-            <p className="text-[17px] text-[#e4e4e7]">
-              AntFlow Digital Workforce Studio. Real bugs proven, live attacks blocked, fixes
-              verified for human approval.
-            </p>
+            <p className="text-[17px] text-[#e4e4e7]">{copy.finale.footer.tagline}</p>
             <button
               type="button"
               onClick={handlePrimaryCta}
-              className="shrink-0 cursor-pointer text-[17px] font-semibold text-[#fb923c] transition-[color,transform] duration-150 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
+              className="shrink-0 cursor-pointer text-[17px] font-semibold text-[#fb923c] transition-[color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:text-white"
             >
-              {ctaLabel} →
+              {footerCtaLabel} →
             </button>
           </div>
         </div>
