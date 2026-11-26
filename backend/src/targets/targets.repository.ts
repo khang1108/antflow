@@ -1,9 +1,49 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client';
-import { securityTargets } from '../db/schema';
+import {
+  auditRuns,
+  containmentActions,
+  remediationPolicies,
+  rollouts,
+  securityFindings,
+  securityIncidents,
+  securityTargets,
+} from '../db/schema';
 import type { RequestContext } from '../core/context';
+import { ConflictError, NotFoundError } from '../core/errors';
 import { targetManifestSchema, type TargetManifest } from '../engine/contracts/types';
+
+export interface TargetDeboardBlockers {
+  activeRollouts: number;
+  activeContainments: number;
+  runningAudits: number;
+  inFlightIncidents: number;
+}
+
+export interface TargetDeboardSafety {
+  targetId: string;
+  removable: boolean;
+  blockers: TargetDeboardBlockers;
+  activePoliciesToRevoke: number;
+  historicalIncidentsPreserved: number;
+}
+
+export interface DeboardTargetResult {
+  deletedTargetId: string;
+  policiesRevoked: number;
+  findingBranchNames: string[];
+}
+
+const ACTIVE_ROLLOUT_STATUSES = ['pending', 'starting', 'canary'] as const;
+const ACTIVE_CONTAINMENT_STATUSES = ['pending_approval', 'active'] as const;
+const IN_FLIGHT_INCIDENT_STATUSES = [
+  'received',
+  'triaging',
+  'exploiting',
+  'contained_remediating',
+  'rolling_out',
+] as const;
 
 export interface SecurityTargetRecord {
   id: string;
@@ -42,6 +82,10 @@ export interface SecurityTargetsRepository {
     schedule: TargetManifest['auditSchedule'],
     nowIso: string,
   ): Promise<SecurityTargetRecord | null>;
+  /** Inspects active blockers and impact before deboarding an org-scoped target. */
+  inspectDeboardSafety(orgId: string, targetId: string): Promise<TargetDeboardSafety | null>;
+  /** Transactionally revokes active policies and deletes the security_targets row, preserving history. */
+  deboardTarget(ctx: RequestContext, targetId: string, nowIso: string): Promise<DeboardTargetResult>;
 }
 
 function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord {
@@ -146,6 +190,175 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         .from(securityTargets)
         .orderBy(asc(securityTargets.orgId), asc(securityTargets.targetId));
       return rows.map(mapRow);
+    },
+
+    async inspectDeboardSafety(orgId, targetId) {
+      const existing = await client.db
+        .select({ id: securityTargets.id })
+        .from(securityTargets)
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)))
+        .get();
+      if (!existing) return null;
+
+      const [
+        rolloutRow,
+        containmentRow,
+        auditRow,
+        inFlightRow,
+        activePolicyRow,
+        totalIncidentRow,
+      ] = await Promise.all([
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(rollouts)
+          .where(
+            and(
+              eq(rollouts.orgId, orgId),
+              eq(rollouts.targetId, targetId),
+              inArray(rollouts.status, [...ACTIVE_ROLLOUT_STATUSES]),
+            ),
+          )
+          .get(),
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(containmentActions)
+          .where(
+            and(
+              eq(containmentActions.orgId, orgId),
+              eq(containmentActions.targetId, targetId),
+              inArray(containmentActions.status, [...ACTIVE_CONTAINMENT_STATUSES]),
+            ),
+          )
+          .get(),
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(auditRuns)
+          .where(
+            and(
+              eq(auditRuns.orgId, orgId),
+              eq(auditRuns.targetId, targetId),
+              eq(auditRuns.status, 'running'),
+            ),
+          )
+          .get(),
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(securityIncidents)
+          .where(
+            and(
+              eq(securityIncidents.orgId, orgId),
+              eq(securityIncidents.targetId, targetId),
+              inArray(securityIncidents.status, [...IN_FLIGHT_INCIDENT_STATUSES]),
+            ),
+          )
+          .get(),
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(remediationPolicies)
+          .where(
+            and(
+              eq(remediationPolicies.orgId, orgId),
+              eq(remediationPolicies.targetId, targetId),
+              eq(remediationPolicies.status, 'active'),
+            ),
+          )
+          .get(),
+        client.db
+          .select({ count: sql<number>`count(*)` })
+          .from(securityIncidents)
+          .where(
+            and(eq(securityIncidents.orgId, orgId), eq(securityIncidents.targetId, targetId)),
+          )
+          .get(),
+      ]);
+
+      const blockers: TargetDeboardBlockers = {
+        activeRollouts: Number(rolloutRow?.count ?? 0),
+        activeContainments: Number(containmentRow?.count ?? 0),
+        runningAudits: Number(auditRow?.count ?? 0),
+        inFlightIncidents: Number(inFlightRow?.count ?? 0),
+      };
+
+      const removable =
+        blockers.activeRollouts === 0 &&
+        blockers.activeContainments === 0 &&
+        blockers.runningAudits === 0 &&
+        blockers.inFlightIncidents === 0;
+
+      return {
+        targetId,
+        removable,
+        blockers,
+        activePoliciesToRevoke: Number(activePolicyRow?.count ?? 0),
+        historicalIncidentsPreserved: Number(totalIncidentRow?.count ?? 0),
+      };
+    },
+
+    async deboardTarget(ctx, targetId, nowIso) {
+      return client.withTransaction(async () => {
+        const safety = await this.inspectDeboardSafety(ctx.orgId, targetId);
+        if (!safety) {
+          throw new NotFoundError(`Target '${targetId}' not found`);
+        }
+        if (!safety.removable) {
+          throw new ConflictError(
+            `Target '${targetId}' cannot be removed while rollouts, containments, audits, or incidents are active`,
+            safety.blockers,
+          );
+        }
+
+        const activePolicies = await client.db
+          .select({ id: remediationPolicies.id })
+          .from(remediationPolicies)
+          .where(
+            and(
+              eq(remediationPolicies.orgId, ctx.orgId),
+              eq(remediationPolicies.targetId, targetId),
+              eq(remediationPolicies.status, 'active'),
+            ),
+          );
+
+        if (activePolicies.length > 0) {
+          await client.db
+            .update(remediationPolicies)
+            .set({
+              status: 'revoked',
+              revokedAt: nowIso,
+              revokedBy: ctx.actorId,
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(remediationPolicies.orgId, ctx.orgId),
+                eq(remediationPolicies.targetId, targetId),
+                eq(remediationPolicies.status, 'active'),
+              ),
+            );
+        }
+
+        const findingBranches = await client.db
+          .select({ branchName: securityFindings.branchName })
+          .from(securityFindings)
+          .innerJoin(securityIncidents, eq(securityFindings.incidentId, securityIncidents.id))
+          .where(
+            and(
+              eq(securityIncidents.orgId, ctx.orgId),
+              eq(securityIncidents.targetId, targetId),
+            ),
+          );
+
+        await client.db
+          .delete(securityTargets)
+          .where(and(eq(securityTargets.orgId, ctx.orgId), eq(securityTargets.targetId, targetId)));
+
+        return {
+          deletedTargetId: targetId,
+          policiesRevoked: activePolicies.length,
+          findingBranchNames: findingBranches
+            .map((r) => r.branchName)
+            .filter((b): b is string => typeof b === 'string' && b.length > 0),
+        };
+      });
     },
   };
 }

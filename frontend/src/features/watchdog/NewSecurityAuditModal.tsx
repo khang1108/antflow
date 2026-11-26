@@ -10,6 +10,7 @@ import {
   type ListTargetsResponseDto,
   type RegisteredTargetDto,
 } from '@/shared/api/securityApi';
+import { dispatchTargetsUpdated } from '@/features/repositories/repositories.utils';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
 
 interface NewSecurityAuditModalProps {
@@ -184,6 +185,7 @@ export function NewSecurityAuditModal({
       setRegGithubRepo('');
       const refreshed = await securityApi.listTargets();
       applyTargetsResponse(refreshed);
+      dispatchTargetsUpdated('onboarded', res.target.targetId);
       handleSelectTarget(res.target);
       showToast(`Registered target "${res.target.displayName}"`);
       setTab('audit');
@@ -497,21 +499,33 @@ export function NewSecurityAuditModal({
 
           {registerError && <InlineAlert tone="danger">{registerError}</InlineAlert>}
 
-          <div className="flex justify-end gap-2 border-t border-zinc-800/80 pt-3">
-            <Button variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={submittingTarget || !trimmedRegTargetId || isTargetAlreadyRegistered}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.dispatchEvent(new CustomEvent('antflow:open-repo-onboarding'));
+              }}
+              className="text-xs text-zinc-400 underline underline-offset-2 transition-colors hover:text-zinc-200"
             >
-              {submittingTarget
-                ? 'Registering…'
-                : isTargetAlreadyRegistered
-                  ? 'Already Registered'
-                  : 'Register Target'}
-            </Button>
+              Clone Git repo or init new manifest…
+            </button>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={submittingTarget || !trimmedRegTargetId || isTargetAlreadyRegistered}
+              >
+                {submittingTarget
+                  ? 'Registering…'
+                  : isTargetAlreadyRegistered
+                    ? 'Already Registered'
+                    : 'Register Target'}
+              </Button>
+            </div>
           </div>
         </form>
       )}

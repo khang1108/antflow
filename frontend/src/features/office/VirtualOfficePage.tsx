@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fleetCoordinationApi, type FleetDepartment } from '@/shared/api/fleetCoordinationApi';
+import { fleetCoordinationApi } from '@/shared/api/fleetCoordinationApi';
 import { fleetGraphApi, type CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { CampusViewport3D } from './components/CampusViewport3D';
+import {
+  getDepartmentDisplayLabel,
+  type CampusDepartment,
+} from './layout/campusGrid';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { createStudioOfficeDataSource } from './state/dataSource';
@@ -24,6 +28,8 @@ import type {
   OfficeWorker,
   OfficeWorkerEvent,
 } from './model/types';
+
+const OFFICE_FOCUS_DEPT_STORAGE_KEY = 'antflow:office-focus-dept';
 
 export function VirtualOfficePage() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
@@ -56,28 +62,82 @@ export function VirtualOfficePage() {
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [selectedWorkerDeptId, setSelectedWorkerDeptId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
-  const [departments, setDepartments] = useState<FleetDepartment[]>([]);
+  const [departments, setDepartments] = useState<CampusDepartment[]>([]);
   const [crossServiceLinks, setCrossServiceLinks] = useState<CrossServiceLink[]>([]);
   const [activeDepartmentId, setActiveDepartmentId] = useState<string>('all');
 
+  const isMountedRef = useRef(true);
+  const topologyRequestIdRef = useRef(0);
+  const activeDepartmentIdRef = useRef(activeDepartmentId);
+
   useEffect(() => {
-    let active = true;
-    void Promise.all([
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeDepartmentIdRef.current = activeDepartmentId;
+  }, [activeDepartmentId]);
+
+  const loadFleetTopology = useCallback((refreshGraph = false) => {
+    const reqId = ++topologyRequestIdRef.current;
+    return Promise.all([
       fleetCoordinationApi.listDepartments(),
-      fleetGraphApi.getFleetGraph(),
+      fleetGraphApi.getFleetGraph(refreshGraph),
     ])
       .then(([deptRes, graphRes]) => {
-        if (!active) return;
-        setDepartments(deptRes.departments);
+        if (!isMountedRef.current || reqId !== topologyRequestIdRef.current) {
+          return;
+        }
+
+        const nextDepts = deptRes.departments as CampusDepartment[];
+        setDepartments(nextDepts);
         setCrossServiceLinks(graphRes.fleet.crossServiceLinks);
+
+        const focusDeptId =
+          typeof window !== 'undefined'
+            ? window.sessionStorage.getItem(OFFICE_FOCUS_DEPT_STORAGE_KEY)
+            : null;
+
+        if (focusDeptId && nextDepts.some((d) => d.id === focusDeptId)) {
+          window.sessionStorage.removeItem(OFFICE_FOCUS_DEPT_STORAGE_KEY);
+          setActiveDepartmentId(focusDeptId);
+          setSelectedWorkerDeptId(focusDeptId);
+          return;
+        }
+
+        if (
+          activeDepartmentIdRef.current !== 'all' &&
+          !nextDepts.some((d) => d.id === activeDepartmentIdRef.current)
+        ) {
+          setActiveDepartmentId('all');
+          setSelectedWorkerDeptId(null);
+        } else {
+          setSelectedWorkerDeptId((prev) =>
+            prev && !nextDepts.some((d) => d.id === prev) ? null : prev,
+          );
+        }
       })
       .catch(() => {
         // Offline / unauthenticated fallback
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    void loadFleetTopology(false);
+  }, [loadFleetTopology]);
+
+  useEffect(() => {
+    const handleTargetsUpdated = () => {
+      void loadFleetTopology(true);
+    };
+    window.addEventListener('antflow:targets-updated', handleTargetsUpdated);
+    return () => {
+      window.removeEventListener('antflow:targets-updated', handleTargetsUpdated);
+    };
+  }, [loadFleetTopology]);
   const [reducedMotion] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -309,7 +369,7 @@ export function VirtualOfficePage() {
       )}
 
       {departments.length > 0 && (
-        <div className="pointer-events-auto absolute right-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/92 p-1.5 shadow-lg backdrop-blur">
+        <div className="pointer-events-auto absolute right-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#111114]/92 p-1.5 shadow-lg backdrop-blur md:max-w-[calc(100%-324px)]">
           <button
             type="button"
             onClick={() => handleSelectDepartment('all')}
@@ -323,6 +383,7 @@ export function VirtualOfficePage() {
           </button>
           {departments.map((dept) => {
             const isSelected = activeDepartmentId === dept.id;
+            const displayLabel = getDepartmentDisplayLabel(dept);
             const dotClass =
               dept.status === 'negotiating'
                 ? 'bg-[#fb923c] animate-pulse'
@@ -333,6 +394,7 @@ export function VirtualOfficePage() {
               <button
                 key={dept.id}
                 type="button"
+                title={dept.name}
                 onClick={() => handleSelectDepartment(dept.id)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   isSelected
@@ -341,7 +403,7 @@ export function VirtualOfficePage() {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                <span>{dept.name}</span>
+                <span>{displayLabel}</span>
                 <span className="text-[10px] text-zinc-500">({dept.workers.length})</span>
               </button>
             );

@@ -65,6 +65,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     fixturesRoot: container.fixturesRoot,
+    worktreesRoot: container.worktreesRoot,
     authenticate: guards.authenticate,
   });
 };

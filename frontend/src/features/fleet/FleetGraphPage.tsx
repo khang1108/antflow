@@ -11,14 +11,21 @@ import {
   AlertTriangle,
   ArrowLeft,
   ChevronRight,
+  FolderGit2,
   Layers,
   MessageSquare,
   Network,
+  Plus,
   RefreshCw,
   Search,
   Send,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  TARGETS_UPDATED_EVENT,
+  openRepoOnboardingModal,
+  type TargetsUpdatedDetail,
+} from '@/features/repositories/repositories.utils';
 import {
   fleetCoordinationApi,
   type FleetIncident,
@@ -147,6 +154,27 @@ export function FleetGraphPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const onTargetsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<TargetsUpdatedDetail>).detail;
+      if (
+        detail?.action === 'deleted' &&
+        selectedTargetId &&
+        detail.targetId === selectedTargetId
+      ) {
+        setLevel('fleet');
+        setSelectedTargetId(null);
+        setL2Graph(null);
+        setSelection(null);
+      }
+      void loadFleet(true);
+    };
+    window.addEventListener(TARGETS_UPDATED_EVENT, onTargetsUpdated);
+    return () => {
+      window.removeEventListener(TARGETS_UPDATED_EVENT, onTargetsUpdated);
+    };
+  }, [selectedTargetId, loadFleet]);
 
   useEffect(() => {
     if (level !== 'service' || !selectedTargetId) return;
@@ -456,7 +484,7 @@ export function FleetGraphPage() {
             : 'Cross-service topology (HTTP, Kafka, MQ, gRPC), CVE reachability, and peer-dispatch planning.'
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {level === 'service' && (
               <Button
                 variant="secondary"
@@ -472,11 +500,25 @@ export function FleetGraphPage() {
             )}
             <Button
               variant="secondary"
+              onClick={() => setRoute('repositories')}
+            >
+              <FolderGit2 className="h-3.5 w-3.5" />
+              Repositories
+            </Button>
+            <Button
+              variant="secondary"
               disabled={refreshing || fleetLoading || l2Loading}
               onClick={() => void handleRefresh()}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               {refreshing ? 'Scanning…' : level === 'service' ? 'Rescan Service' : 'Rescan Fleet'}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={openRepoOnboardingModal}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Repo
             </Button>
           </div>
         }
