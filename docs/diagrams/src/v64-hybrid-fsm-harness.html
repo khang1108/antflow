@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hybrid-FSM runWorkerLoop &amp; 8 Upgraded Digital Workers · AntFlow vNext (Blueprint v2)</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-soft:    #5a6580;
+      --color-rule:    rgba(45, 49, 66, 0.12);
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      padding: 2.5rem 2rem;
+    }
+    .frame { max-width: 1280px; margin: 0 auto; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.94rem;
+      color: var(--color-muted);
+      margin-bottom: 1.5rem;
+      max-width: 78ch;
+      line-height: 1.55;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.85fr;
+      gap: 1rem;
+      margin-top: 0.5rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--color-rule);
+      border-radius: 6px;
+      padding: 1.25rem;
+    }
+    .card-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-soft);
+      margin-bottom: 0.4rem;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(45, 49, 66, 0.08);
+    }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.link { background: var(--color-link); }
+    .card h3 { font-size: 0.9rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; display: grid; gap: 0.35rem; font-size: 0.82rem; color: var(--color-muted); line-height: 1.5; }
+    .card li { padding-left: 0.85rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45, 49, 66, 0.25); }
+    .colophon {
+      margin-top: 1.5rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Blueprint v2 · Slice S1 + S3 · Hybrid-FSM Harness &amp; AST ACI</p>
+    <h1>Hybrid-FSM <code>runWorkerLoop</code> &amp; Đủ 8 Digital Workers Nâng cấp</h1>
+    <p class="subtitle">Toàn bộ 8 nhân viên số (tầng <code>fast</code> và <code>strong</code> trên Bedrock) đều hội tụ về một harness <code>runWorkerLoop</code> thống nhất dùng Vercel AI SDK <code>generateText</code> + <code>prepareStep</code>, giới hạn cửa sổ 5 quan sát, tự chặn vòng lặp lỗi và thao tác trên mã nguồn qua AST-Stratified ACI có tự hoàn tác khi lỗi cú pháp.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="v64-hybrid-fsm-harness-title v64-hybrid-fsm-harness-desc">
+        <title id="v64-hybrid-fsm-harness-title">Hybrid-FSM runWorkerLoop Agent Harness and 8 Digital Workers</title>
+        <desc id="v64-hybrid-fsm-harness-desc">Kiến trúc harness runWorkerLoop hợp nhất cả 8 Digital Workers (Threat Intel, Triage, Recon, Exploit, Blue Patcher, Red Verifier, Gatekeeper, Containment Officer) qua vòng lặp generateText và prepareStep với cổng unlockRequires và submitRunwaySteps, nén lịch sử 5 quan sát cùng OutputOffloader và purifySandboxReport, chống kẹt DoomLoopDetector và SilentModelRefusalError, cùng tầng AST-Stratified ACI gồm astContext, symbol_skeleton và edit_file_block tự hoàn tác dưới rào IAM listEffectiveByWorker.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean editorial paper ground -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- =================================================================
+             1. ZONES (3 flat zones, painted before arrows & nodes)
+             ================================================================= -->
+        <!-- Zone 1: 8 Upgraded Digital Workers -->
+        <rect x="36" y="32" width="352" height="556" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.14)" stroke-width="1"/>
+        <text x="56" y="54" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">1 · 8 UPGRADED DIGITAL WORKERS</text>
+
+        <!-- Zone 2: Hybrid-FSM Harness Core -->
+        <rect x="448" y="32" width="384" height="556" rx="8" fill="rgba(79,93,117,0.04)" stroke="rgba(90,101,128,0.34)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="468" y="54" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">2 · HYBRID-FSM AGENT HARNESS (S1)</text>
+
+        <!-- Zone 3: AST-Stratified ACI & IAM Boundary -->
+        <rect x="892" y="32" width="352" height="556" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.14)" stroke-width="1"/>
+        <text x="912" y="54" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">3 · AST-STRATIFIED ACI &amp; IAM GATE</text>
+
+        <!-- =================================================================
+             2. CONNECTORS (12 orthogonal connectors, drawn before nodes)
+             ================================================================= -->
+        <!-- C1: N1 (Fast Tier) -> N4 (runWorkerLoop) -->
+        <path d="M 368,128 H 392 Q 400,128 400,136 V 264 Q 400,272 408,272 H 484" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="416" y="252" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="261" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAST FSM</text>
+
+        <!-- C2: N2 (Strong Tier) -> N4 (runWorkerLoop) [FOCAL CORAL ARROW] -->
+        <line x1="368" y1="308" x2="484" y2="308" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="388" y="288" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="424" y="297" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STRONG FSM</text>
+
+        <!-- C3: N3 (Advisory Tier) -> N4 (runWorkerLoop) -->
+        <path d="M 368,492 H 392 Q 400,492 400,484 V 356 Q 400,348 408,348 H 484" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="408" y="416" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="425" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ADVISORY FSM</text>
+
+        <!-- C4: N4 (runWorkerLoop) -> N5 (5-Obs Compaction) -->
+        <line x1="592" y1="248" x2="592" y2="180" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="512" y="208" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="548" y="217" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TOOL OUTPUT</text>
+
+        <!-- C5: N5 (5-Obs Compaction) -> N4 (runWorkerLoop) [dashed return] -->
+        <line x1="688" y1="180" x2="688" y2="248" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="696" y="208" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="728" y="217" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">5-OBS CTX</text>
+
+        <!-- C6: N4 (runWorkerLoop) -> N6 (DoomLoop & Refusal) -->
+        <line x1="592" y1="372" x2="592" y2="440" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="516" y="400" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="550" y="409" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STEP TRACE</text>
+
+        <!-- C7: N6 (DoomLoop & Refusal) -> N4 (runWorkerLoop) [dashed control] -->
+        <line x1="688" y1="440" x2="688" y2="372" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="696" y="400" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="730" y="409" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HINT / HALT</text>
+
+        <!-- C8: N4 (runWorkerLoop) -> N7 (AST Retrieval) -->
+        <path d="M 796,272 H 856 Q 864,272 864,264 V 136 Q 864,128 872,128 H 912" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="800" y="196" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="828" y="205" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AST READ</text>
+
+        <!-- C9: N4 (runWorkerLoop) -> N8 (Guarded Worktree Edit) -->
+        <line x1="796" y1="308" x2="912" y2="308" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="816" y="288" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="854" y="297" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EDIT / WRITE</text>
+
+        <!-- C10: N4 (runWorkerLoop) -> N9 (IAM Sandbox & Telemetry) -->
+        <path d="M 796,348 H 856 Q 864,348 864,356 V 484 Q 864,492 872,492 H 912" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="776" y="412" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="816" y="421" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SANDBOX / LOG</text>
+
+        <!-- C11: N7 (AST Retrieval) -> N8 (Worktree Edit) -->
+        <line x1="1068" y1="180" x2="1068" y2="248" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="1076" y="208" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1108" y="217" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AST BLOCK</text>
+
+        <!-- C12: N8 (Worktree Edit) -> N9 (IAM Sandbox & Telemetry) -->
+        <line x1="1068" y1="368" x2="1068" y2="440" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="1076" y="400" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1118" y="409" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VERIFY / TRACE</text>
+
+        <!-- =================================================================
+             3. PRIMARY NODES (9 nodes on 4px grid, painted after arrows)
+             ================================================================= -->
+
+        <!-- N1: Fast Tier Cohort (Threat Intel · Triage · Recon) -->
+        <rect x="56" y="76" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="76" width="312" height="104" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="64" y="84" width="64" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.45)" stroke-width="0.8"/>
+        <text x="96" y="93" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FAST · 3W</text>
+        <text x="212" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Threat Intel · Triage · Recon</text>
+        <text x="212" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">threatIntel(3) · triage(4) · runRecon</text>
+        <text x="212" y="160" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">IRIS rationale · traffic · EXPLORE-&gt;FINAL</text>
+
+        <!-- N2: Strong Tier Cohort (Exploit · Blue Patcher · Red Verifier) -->
+        <rect x="56" y="248" width="312" height="120" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="248" width="312" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="64" y="256" width="76" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="102" y="265" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STRONG · 3W</text>
+        <text x="212" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Exploit · Blue Patcher · Red Verifier</text>
+        <text x="212" y="322" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SURFACE-&gt;PROBE · 4-phase Blue (05-engage)</text>
+        <text x="212" y="340" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Red Verifier: PTT + SemanticAstDiff</text>
+
+        <!-- N3: Advisory & Governance Cohort (Gatekeeper · Containment Officer) -->
+        <rect x="56" y="440" width="312" height="108" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="440" width="312" height="108" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="64" y="448" width="84" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.45)" stroke-width="0.8"/>
+        <text x="106" y="457" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ADVISORY · 2W</text>
+        <text x="212" y="490" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Gatekeeper · Containment Officer</text>
+        <text x="212" y="510" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">INSPECT-&gt;SUBMIT(5) · graph + read_file</text>
+        <text x="212" y="526" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">compileSystemPrompt · costRecorder</text>
+
+        <!-- N5: 5-Obs Compaction, OutputOffloader & purifySandboxReport -->
+        <rect x="484" y="76" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="484" y="76" width="312" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="492" y="84" width="88" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="536" y="93" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CONTEXT BUDGET</text>
+        <text x="640" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">5-Obs Compaction &amp; Purification</text>
+        <text x="640" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">compactMessageHistory(last=5, &gt;800c)</text>
+        <text x="640" y="160" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OutputOffloader(&gt;6k) · purifySandboxReport</text>
+
+        <!-- N4: Hybrid-FSM runWorkerLoop [FOCAL CORAL NODE] -->
+        <rect x="484" y="248" width="312" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="484" y="248" width="312" height="124" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+        <rect x="492" y="256" width="84" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="534" y="265" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">HARNESS CORE</text>
+        <text x="640" y="298" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hybrid-FSM runWorkerLoop</text>
+        <text x="640" y="320" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">generateText + prepareStep (ai@^7.0.179)</text>
+        <text x="640" y="338" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">allowedTools · unlockRequires</text>
+        <text x="640" y="354" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">submitRunwaySteps · onStepUsage</text>
+
+        <!-- N6: DoomLoopDetector & SilentModelRefusalError -->
+        <rect x="484" y="440" width="312" height="108" rx="6" fill="#f5f5f5"/>
+        <rect x="484" y="440" width="312" height="108" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="492" y="448" width="76" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="530" y="457" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LOOP SAFETY</text>
+        <text x="640" y="490" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">DoomLoop &amp; Refusal Guard</text>
+        <text x="640" y="510" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DoomLoopDetector (2x hint -&gt; 3x halt)</text>
+        <text x="640" y="526" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SilentModelRefusalError · SECURITY_FRAMING</text>
+
+        <!-- N7: AST-Stratified Code Retrieval -->
+        <rect x="912" y="76" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="912" y="76" width="312" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="920" y="84" width="68" height="12" rx="2" fill="transparent" stroke="rgba(46,90,168,0.45)" stroke-width="0.8"/>
+        <text x="954" y="93" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ACI · READ</text>
+        <text x="1068" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AST-Stratified Code Retrieval</text>
+        <text x="1068" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">astContext (20-100L) · symbol_skeleton</text>
+        <text x="1068" y="160" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sibling_handlers · read_file_slice</text>
+
+        <!-- N8: Guarded Worktree Edit & Auto-Revert -->
+        <rect x="912" y="248" width="312" height="120" rx="6" fill="#f5f5f5"/>
+        <rect x="912" y="248" width="312" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="920" y="256" width="76" height="12" rx="2" fill="transparent" stroke="rgba(46,90,168,0.45)" stroke-width="0.8"/>
+        <text x="958" y="265" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ACI · WRITE</text>
+        <text x="1068" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Guarded Worktree Edit &amp; Revert</text>
+        <text x="1068" y="322" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">edit_file_block (fuzzy + auto-revert)</text>
+        <text x="1068" y="340" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">write_new_file · ts/py_compile check</text>
+
+        <!-- N9: IAM Sandbox & Telemetry Sink -->
+        <rect x="912" y="440" width="312" height="108" rx="6" fill="#f5f5f5"/>
+        <rect x="912" y="440" width="312" height="108" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="920" y="448" width="76" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
+        <text x="958" y="457" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IAM · STORE</text>
+        <text x="1068" y="490" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">IAM Sandbox &amp; Telemetry Sink</text>
+        <text x="1068" y="510" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">listEffectiveByWorker · probeSandboxHttp</text>
+        <text x="1068" y="526" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">WorkerAttemptTrace · SecretRedactor</text>
+
+        <!-- =================================================================
+             4. LEGEND STRIP (bottom horizontal band, y=628..704)
+             ================================================================= -->
+        <line x1="36" y1="628" x2="1244" y2="628" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="36" y="652" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">LEGEND</text>
+
+        <rect x="36" y="672" width="16" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="60" y="681" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Harness trung tâm (Focal Coral)</text>
+
+        <rect x="248" y="672" width="16" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="272" y="681" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Worker tầng fast / advisory</text>
+
+        <rect x="444" y="672" width="16" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="468" y="681" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Worker strong / AST &amp; Guard</text>
+
+        <line x1="652" y1="677" x2="684" y2="677" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="692" y="681" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Lệnh ACI qua cổng IAM</text>
+
+        <line x1="848" y1="677" x2="880" y2="677" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="888" y="681" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Nén 5-obs / Hint-Halt / Chuyển pha</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="card-eyebrow">AGENTHARNESS.TS · REQ-001..003</p>
+        <div class="card-header">
+          <span class="card-dot coral"></span>
+          <h3>Hybrid-FSM, 5-Obs &amp; DoomLoop</h3>
+        </div>
+        <ul>
+          <li><code>runWorkerLoop</code> chạy trên Vercel AI SDK <code>generateText</code> + <code>prepareStep</code>, khóa <code>allowedTools</code> theo pha, giữ cổng <code>unlockRequires</code> và ép mở <code>terminalTools</code> ở <code>submitRunwaySteps</code>.</li>
+          <li><code>compactMessageHistory</code> giữ nguyên 5 quan sát gần nhất, đẩy phần cũ/quá 6.000 ký tự sang <code>OutputOffloader</code> và làm sạch log qua <code>purifySandboxReport</code>.</li>
+          <li><code>DoomLoopDetector</code> chèn gợi ý ở lần lỗi lặp thứ 2, ngắt ở lần thứ 3; phát hiện <code>SilentModelRefusalError</code> khi không có token/tool call.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">ASTCONTEXT.TS &amp; TOOLS.TS · REQ-004..006</p>
+        <div class="card-header">
+          <span class="card-dot ink"></span>
+          <h3>AST-Stratified ACI &amp; Auto-Revert</h3>
+        </div>
+        <ul>
+          <li><code>astContext</code> rút gọn ngữ cảnh khối 20–100 dòng chứa điểm lỗi cùng chữ ký hàm và điểm thoát <code>return</code>; bổ sung mode <code>symbol_skeleton</code> và <code>sibling_handlers</code>.</li>
+          <li><code>read_file_slice(ast_block)</code> kèm <code>calleeHints</code> 1-hop; <code>load_skill</code> và <code>query_traffic</code> / <code>propose_containment</code> kiểm soát qua IAM.</li>
+          <li><code>edit_file_block</code> khớp fuzzy (&ge; 0.92), kiểm tra cú pháp TS/Python ngay sau ghi và tự hoàn tác (<code>reverted: true</code>) nếu có lỗi biên dịch; khóa test cũ.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">SLICE S3 · REQ-015..017</p>
+        <div class="card-header">
+          <span class="card-dot link"></span>
+          <h3>Đủ 8/8 Digital Workers Nâng cấp</h3>
+        </div>
+        <ul>
+          <li><strong>Fast &amp; Recon:</strong> <code>Threat Intel</code> (max 3, IRIS rationale), <code>Triage</code> (max 4, <code>query_traffic</code>), <code>Recon</code> (<code>EXPLORE-&gt;FINALIZE</code>).</li>
+          <li><strong>Strong Loop:</strong> <code>Exploit</code> (<code>SURFACE-&gt;PROBE</code>), <code>Blue Patcher</code> (FSM 4 pha + <code>unlockRequires</code>), <code>Red Verifier</code> (<code>PTT</code> + <code>SemanticAstDiff</code>).</li>
+          <li><strong>Advisory:</strong> <code>Gatekeeper</code> (chỉ đọc graph/file, <code>maxSteps=5</code>) &amp; <code>Containment Officer</code> (compiled JD+Skills + <code>costRecorder</code>).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow vNext (Blueprint v2) · Hybrid-FSM Agent Harness &amp; 8 Workers</span>
+      <span>doc-wide 1280×720 · đồng bộ REQ-001..006 &amp; REQ-015..017</span>
+    </div>
+  </div>
+</body>
+</html>

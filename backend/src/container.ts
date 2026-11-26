@@ -408,6 +408,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock, worktreesRoot,
       // Late-bound: the resolver is built further down, the review only runs after startup.
       resolveWorkerModel: (orgId, ref) => resolveWorkerModel(orgId, ref),
+      costRecorder,
       accountableHumanOf: async (ctx, incidentId) => (await incidentService.get(ctx, incidentId)).incident.accountableHumanId,
     }),
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
@@ -505,7 +506,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
                 workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock,
-                worktreesRoot, resolveWorkerModel,
+                worktreesRoot, resolveWorkerModel, costRecorder,
                 onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
               }),
             }),
@@ -555,7 +556,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     ? createAnomalyJob({
         dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
         incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
-        capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel, fixturesRoot, worktreesRoot,
+        capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
+        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+        fixturesRoot, worktreesRoot,
         onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
       })
     : null;

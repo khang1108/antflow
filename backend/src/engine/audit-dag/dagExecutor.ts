@@ -12,6 +12,7 @@ import { buildSecurityCodeGraph, type SecurityCodeGraph } from '../code-graph';
 import type { SecretRedactor } from '../guardrails/secretRedactor';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import type { ModelCallSettings, ModelRegistry } from '../../integrations/llm/modelRegistry';
+import { runWorkerLoop } from '../runtime/agentHarness';
 import type { SandboxExecutor } from '../runtime/dockerSandbox';
 import { createFindingWorktree, GIT_SAFE_ARGS, type FindingWorktree } from '../../targets/targetRegistry';
 import { createSecurityTools, isTestFilePath, type SecurityToolsContext } from '../runtime/tools';
@@ -284,6 +285,17 @@ export async function runDualOraclePhase1(input: DualOraclePhase1Input): Promise
   return { pocPassed, testPassed, passed: pocPassed && testPassed, evidenceSummary };
 }
 
+const RECON_SUBMIT_STEPS = 2;
+
+const RECON_EXPLORE_TOOLS = [
+  'query_code_graph',
+  'list_repo_tree',
+  'search_code',
+  'read_file_slice',
+  'load_skill',
+  'emit_threat_model',
+] as const;
+
 async function runReconNode(options: {
   profile: CoreWorkerProfile;
   model: LanguageModelV3;
@@ -303,47 +315,53 @@ async function runReconNode(options: {
     execute: async (input) => input,
   });
 
-  const result = await generateText({
-    ...options.callSettings,
+  const result = await runWorkerLoop({
     model: options.model,
+    callSettings: options.callSettings,
     instructions: options.systemPrompt ?? systemPromptFor(options.profile),
     prompt:
       `Begin reconnaissance for target "${options.targetId}". Use query_code_graph and read_file_slice to ` +
       `build up to 8 attack-path hypotheses, then call emit_threat_model exactly once with your final ` +
       `ThreatModelArtifact (artifactVersion "1.0", targetId "${options.targetId}").`,
     tools: { ...createSecurityTools(options.context), emit_threat_model: emitThreatModel },
-    // The last two steps may only submit: exploration can never use up the whole budget, and an
-    // emit rejected by the schema gets one retry with the validation error in context.
-    prepareStep: ({ stepNumber }) =>
-      stepNumber >= options.maxSteps - RECON_SUBMIT_STEPS
-        ? { activeTools: ['emit_threat_model'], toolChoice: { type: 'tool', toolName: 'emit_threat_model' } }
-        : undefined,
-    stopWhen: [stepCountIs(options.maxSteps), threatModelAccepted],
-    timeout: { totalMs: options.timeoutMs, ...(options.stepTimeoutMs ? { stepMs: options.stepTimeoutMs } : {}) },
-    // Usage is reported per step so tokens spent before a timeout are still accounted for.
-    onStepFinish: async (step) => {
-      await invokeTelemetryHook('dag.onUsage', () => options.onUsage?.({
-        role: 'recon-threat-modeler',
-        inputTokens: step.usage?.inputTokens ?? 0,
-        outputTokens: step.usage?.outputTokens ?? 0,
-      }));
+    fsm: {
+      initialPhase: 'EXPLORE',
+      phases: {
+        EXPLORE: {
+          allowedTools: RECON_EXPLORE_TOOLS,
+          nextPhaseOnSuccess: { emit_threat_model: 'FINALIZE' },
+        },
+        FINALIZE: {
+          allowedTools: ['emit_threat_model'],
+        },
+      },
+      terminalTools: ['emit_threat_model'],
+      submitRunwaySteps: RECON_SUBMIT_STEPS,
     },
+    maxSteps: options.maxSteps,
+    timeoutMs: options.timeoutMs,
+    redactor: options.context.secretRedactor,
+    keepLastObservations: 5,
+    includeAuthorizedSecurityFraming: true,
+    onStepUsage: async ({ inputTokens, outputTokens }) => {
+      await invokeTelemetryHook('dag.onUsage', () =>
+        options.onUsage?.({
+          role: 'recon-threat-modeler',
+          inputTokens,
+          outputTokens,
+        }),
+      );
+    },
+    extractOutput: ({ toolResults, steps }) => ({
+      threatModel: extractToolOutput(toolResults, 'emit_threat_model', threatModelArtifactSchema),
+      steps: steps as readonly { content: readonly unknown[] }[],
+    }),
   });
 
-  const threatModel = extractToolOutput(result.toolResults, 'emit_threat_model', threatModelArtifactSchema);
-  if (!threatModel) options.onDiagnostics?.(reconDiagnostics(result.steps));
-  return threatModel;
-}
-
-const RECON_SUBMIT_STEPS = 2;
-
-/** Stops on an accepted emit only; a schema-rejected emit leaves room for the retry step. */
-function threatModelAccepted({ steps }: { steps: readonly { content: readonly unknown[] }[] }): boolean {
-  const last = steps[steps.length - 1];
-  return (last?.content ?? []).some((part) => {
-    const p = part as { type?: string; toolName?: string };
-    return p.type === 'tool-result' && p.toolName === 'emit_threat_model';
-  });
+  if (!result.output.threatModel) {
+    options.onDiagnostics?.(reconDiagnostics(result.output.steps));
+  }
+  return result.output.threatModel;
 }
 
 export interface ReconDiagnostics {

@@ -19,6 +19,11 @@ import type { DependencyUpgradeAttemptResult } from './remediation/dependencyUpg
 import { loadPublicVariants, mutateExploit } from './variants/index';
 import { hashScenarioRequests } from './variants/mutators/prototypePollution';
 import type { ExploitSubject } from './exploitSubject';
+import {
+  CounterexampleRegistry,
+  sanitizeCounterexampleForBlue,
+  type SanitizedCounterexample,
+} from './counterexampleRegistry';
 import { oracleResponseProbes, scenarioFitsImpactCheck } from './arbiter';
 
 /**
@@ -121,6 +126,8 @@ export interface BlueContext {
    * deterministic dependency upgrade (Blue never submitted a candidate before then).
    */
   trustGateFeedbackFor?: 'previous_patch' | 'dependency_upgrade';
+  /** Sanitized prior failed patch attempts (`REQ-011`, I-6 compliant). */
+  counterexamples?: SanitizedCounterexample[];
   constraints: {
     maxFilesChanged: number;
     maxLinesChanged: number;
@@ -207,6 +214,7 @@ export function buildBlueContext(input: {
   previousPlan?: RemediationPlan | null;
   failedTrustGates?: readonly TrustGateId[];
   failedTrustGatesFor?: 'previous_patch' | 'dependency_upgrade';
+  counterexamples?: readonly SanitizedCounterexample[];
 }): BlueContext {
   const failedGates = [...new Set(input.failedTrustGates ?? [])];
   return {
@@ -228,6 +236,11 @@ export function buildBlueContext(input: {
       ? {
           trustGateFeedback: failedGates.map((gateId) => ({ gateId, reason: TRUST_GATE_FEEDBACK[gateId] })),
           trustGateFeedbackFor: input.failedTrustGatesFor ?? 'previous_patch',
+        }
+      : {}),
+    ...(input.counterexamples && input.counterexamples.length > 0
+      ? {
+          counterexamples: input.counterexamples.map((entry) => sanitizeCounterexampleForBlue(entry)),
         }
       : {}),
   };
@@ -430,6 +443,8 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   let unresolvedHashes = new Set<string>();
   let previousPlan: RemediationPlan | null = null;
   let lastCommitSha: string | null = null;
+  const counterexamples = new CounterexampleRegistry();
+  const forbiddenInCounterexamples = [finding.originalExploit.id, finding.oracle.scriptSha256];
   // Gate ids of the most recent Trust Gate rejection; cleared once Blue has been told.
   let failedTrustGates: TrustGateId[] = [];
   let failedTrustGatesFor: 'previous_patch' | 'dependency_upgrade' = 'previous_patch';
@@ -506,6 +521,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         previousPlan,
         failedTrustGates,
         failedTrustGatesFor,
+        counterexamples: counterexamples.forBlue(forbiddenInCounterexamples),
       });
       failedTrustGates = [];
       failedTrustGatesFor = 'previous_patch';
@@ -522,6 +538,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
       }
 
       let candidate: { commitSha: string; diffSha256: string; declaredChangeKind: ChangeClass | null } | null = null;
+      let candidateChangedFiles: string[] = [];
       let noPatchReason: string | null = blue.kind === 'no_patch' ? blue.reason : null;
       if (blue.kind === 'patched') {
         const commit = await workspace.commitRound(round);
@@ -534,21 +551,36 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
             await workspace.resetTo(lastCommitSha);
             noPatchReason = `Patch modified pre-existing test files: ${touchedTests.join(', ')}`;
           } else {
-            candidate = {
-              commitSha: commit.commitSha,
-              diffSha256: await workspace.diffSha256(),
-              declaredChangeKind: blue.declaredChangeKind,
-            };
-            lastCommitSha = commit.commitSha;
-            previousPlan = blue.plan;
-            await recorder.emit('REMEDIATION_PLAN_READY', {
-              ...ids,
-              round,
-              plan: blue.plan,
-              declaredChangeKind: blue.declaredChangeKind,
-              commitSha: candidate.commitSha,
-              diffSha256: candidate.diffSha256,
-            });
+            const diffSha256 = await workspace.diffSha256();
+            candidateChangedFiles = await workspace.changedFiles();
+            if (counterexamples.hasAttemptedDiff(diffSha256)) {
+              await workspace.resetTo(lastCommitSha);
+              noPatchReason = `Candidate patch repeated an already-attempted diffSha256 (${diffSha256.slice(0, 12)})`;
+              counterexamples.record({
+                round,
+                diffSha256,
+                changedFiles: candidateChangedFiles,
+                strategy: blue.plan.strategy,
+                failureKind: 'duplicate_diff',
+                summary: noPatchReason,
+              });
+            } else {
+              candidate = {
+                commitSha: commit.commitSha,
+                diffSha256,
+                declaredChangeKind: blue.declaredChangeKind,
+              };
+              lastCommitSha = commit.commitSha;
+              previousPlan = blue.plan;
+              await recorder.emit('REMEDIATION_PLAN_READY', {
+                ...ids,
+                round,
+                plan: blue.plan,
+                declaredChangeKind: blue.declaredChangeKind,
+                commitSha: candidate.commitSha,
+                diffSha256: candidate.diffSha256,
+              });
+            }
           }
         }
       } else {
@@ -575,7 +607,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
         const redContext = buildRedContext({
           subject: finding.subject,
           publicVariants,
-          patchedFilesList: await workspace.changedFiles(),
+          patchedFilesList: candidateChangedFiles,
         });
         const redVariants = await deps.red.variants({
           findingKey: finding.findingKey,
@@ -667,6 +699,28 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
           diffSha256: candidate.diffSha256,
         });
         return { outcome: 'candidate_ready', commitSha: candidate.commitSha, diffSha256: candidate.diffSha256 };
+      }
+
+      if (candidate && blue.kind === 'patched') {
+        const failureKind = !originalBlocked
+          ? 'original_not_blocked'
+          : lastRoundGateRejected
+            ? 'trust_gate_rejected'
+            : 'bypassed_by_variant';
+        const summary = !originalBlocked
+          ? 'Candidate patch did not block the original exploit'
+          : lastRoundGateRejected
+            ? `Trust Gate rejected candidate (${failedTrustGates.join(', ')})`
+            : `Candidate patch bypassed by ${winners.length} exploit variant(s)`;
+        counterexamples.record({
+          round,
+          diffSha256: candidate.diffSha256,
+          changedFiles: candidateChangedFiles,
+          strategy: blue.plan.strategy,
+          failureKind,
+          summary,
+          ...(lastRoundGateRejected ? { failedGateIds: [...failedTrustGates] } : {}),
+        });
       }
 
       for (const winner of newWinners) {

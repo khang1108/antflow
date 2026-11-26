@@ -147,10 +147,14 @@ export const MAX_SCENARIO_REQUESTS = 20;
 /** Max parallel copies of one scenario request (race conditions). */
 export const MAX_REQUEST_CONCURRENCY = 8;
 
+const LOWERCASE_HEADER_REGEX = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
+const EXTRACT_VAR_NAME_REGEX = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
 /**
- * Read-only check on a response the scenario already received (status and/or a JSON value).
+ * Read-only check on a response the scenario already received (status, header, latency, and/or JSON value).
  * Before the scenario runs there is no response, so a response probe is always false then.
  * `minMatches` counts parallel copies of a `concurrency` request (e.g. 2 = "both got a 200").
+ * Optional fields carry NO `.default(...)` so pre-existing frozen specs hash identically.
  */
 export const responseProbeSchema = z
   .object({
@@ -160,12 +164,29 @@ export const responseProbeSchema = z
     op: impactCheckOpSchema.optional(),
     value: z.unknown().optional(),
     minMatches: z.number().int().min(1).max(MAX_REQUEST_CONCURRENCY).optional(),
+    header: z
+      .string()
+      .min(1)
+      .max(100)
+      .regex(LOWERCASE_HEADER_REGEX, 'header must be a lowercase HTTP header name')
+      .optional(),
+    maxDurationMs: z.number().int().min(1).max(30_000).optional(),
   })
-  .refine((probe) => probe.status !== undefined || (probe.jsonPath !== undefined && probe.op !== undefined), {
-    message: 'a response probe needs a status or a jsonPath with an op',
+  .refine(
+    (probe) =>
+      probe.status !== undefined ||
+      probe.maxDurationMs !== undefined ||
+      (probe.jsonPath !== undefined && probe.op !== undefined) ||
+      (probe.header !== undefined && probe.op !== undefined),
+    {
+      message: 'a response probe needs a status, maxDurationMs, or a jsonPath/header with an op',
+    },
+  )
+  .refine((probe) => !(probe.jsonPath !== undefined && probe.header !== undefined), {
+    message: 'jsonPath and header cannot both be set on the same response probe',
   })
-  .refine((probe) => (probe.jsonPath === undefined) === (probe.op === undefined), {
-    message: 'jsonPath and op must be given together',
+  .refine((probe) => (probe.jsonPath !== undefined || probe.header !== undefined) === (probe.op !== undefined), {
+    message: 'op must be given together with jsonPath or header',
   });
 export type ResponseProbe = z.infer<typeof responseProbeSchema>;
 
@@ -201,6 +222,20 @@ export const variantRequestSchema = z.object({
   body: z.unknown().optional(),
   /** Fire this many identical copies in parallel (race conditions); omitted = 1. */
   concurrency: z.number().int().min(1).max(MAX_REQUEST_CONCURRENCY).optional(),
+  extract: z
+    .record(
+      z.string().regex(EXTRACT_VAR_NAME_REGEX, 'extract variable name must match ^[A-Za-z_][A-Za-z0-9_]{0,40}$'),
+      z.object({
+        from: z.enum(['body', 'header', 'status']),
+        path: z.string().trim().min(1).max(200).optional(),
+      }),
+    )
+    .refine(
+      (record) => Object.keys(record).length <= 10 && Object.keys(record).every((k) => EXTRACT_VAR_NAME_REGEX.test(k)),
+      'extract may define at most 10 validly named variables',
+    )
+    .optional(),
+  parallelGroup: z.string().trim().min(1).max(60).optional(),
 });
 export type VariantRequest = z.infer<typeof variantRequestSchema>;
 

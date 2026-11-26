@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -5,6 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, ValidationError } from '../../core/errors';
 import type { ImpactCheckSpec, VariantRequest } from '../contracts/incident';
+import { createSecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../runtime/dockerSandbox';
 import { LocalProcessSandboxExecutor } from '../runtime/dockerSandbox';
 import {
@@ -13,7 +15,9 @@ import {
   evaluateWithFrozenOracle,
   freezeImpactOracle,
   hashImpactCheck,
+  probeSandboxHttp,
   reviewImpactCheck,
+  reviewVariantScenario,
   runScenario,
   scenarioFitsImpactCheck,
 } from './arbiter';
@@ -390,3 +394,459 @@ function freePort(): Promise<number> {
     server.on('error', reject);
   });
 }
+
+describe('REQ-007 / REQ-008 / REQ-009 — Contracts v2, scenarioRunner v2, and probeSandboxHttp', () => {
+  const tempDirs: string[] = [];
+  const tempDir = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'antflow-arbiter-v2-'));
+    tempDirs.push(dir);
+    return dir;
+  };
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0, tempDirs.length)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('REQ_007_accepts_extract_and_parallelGroup_on_variantRequest_and_enforces_bounds', () => {
+    const valid = reviewVariantScenario({
+      id: 'v2-extract-race',
+      description: 'Extract auth token and run parallel group',
+      requests: [
+        {
+          method: 'POST',
+          path: '/login',
+          extract: {
+            token: { from: 'body', path: '$.accessToken' },
+            loc: { from: 'header', path: 'location' },
+            code: { from: 'status' },
+          },
+          parallelGroup: 'race-batch-1',
+        },
+      ],
+    });
+    expect(valid.ok).toBe(true);
+
+    const tooManyKeys = Object.fromEntries(
+      Array.from({ length: 11 }, (_, idx) => [`v_${idx}`, { from: 'status' as const }]),
+    );
+    const badScenarios: unknown[] = [
+      {
+        id: 'bad-var-dash',
+        description: 'Invalid extract var name',
+        requests: [{ method: 'GET', path: '/a', extract: { 'bad-var': { from: 'status' } } }],
+      },
+      {
+        id: 'bad-var-digit',
+        description: 'Leading digit extract var name',
+        requests: [{ method: 'GET', path: '/a', extract: { '1bad': { from: 'status' } } }],
+      },
+      {
+        id: 'bad-var-long',
+        description: 'Overlong extract var name',
+        requests: [{ method: 'GET', path: '/a', extract: { ['a'.repeat(42)]: { from: 'status' } } }],
+      },
+      {
+        id: 'too-many-extract',
+        description: 'More than 10 extract keys',
+        requests: [{ method: 'GET', path: '/a', extract: tooManyKeys }],
+      },
+      {
+        id: 'long-parallel-group',
+        description: 'Overlong parallelGroup',
+        requests: [{ method: 'GET', path: '/a', parallelGroup: 'g'.repeat(61) }],
+      },
+    ];
+    for (const bad of badScenarios) {
+      expect(reviewVariantScenario(bad).ok).toBe(false);
+    }
+  });
+
+  it('REQ_007_accepts_header_and_maxDurationMs_on_responseProbe_and_enforces_bounds', () => {
+    const headerOnly = reviewImpactCheck({
+      combinator: 'all',
+      probes: [],
+      responseProbes: [{ requestIndex: 0, header: 'location', op: 'contains', value: 'https://evil.example' }],
+    });
+    expect(headerOnly.ok).toBe(true);
+
+    const durationOnly = reviewImpactCheck({
+      combinator: 'all',
+      probes: [],
+      responseProbes: [{ requestIndex: 0, maxDurationMs: 250 }],
+    });
+    expect(durationOnly.ok).toBe(true);
+
+    const invalidProbes: unknown[] = [
+      { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, header: 'Location', op: 'contains', value: 'x' }] },
+      { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, header: 'h'.repeat(101), op: 'eq', value: 'x' }] },
+      { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, header: 'location' }] },
+      { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, maxDurationMs: 0 }] },
+      { combinator: 'all', probes: [], responseProbes: [{ requestIndex: 0, maxDurationMs: 30_001 }] },
+    ];
+    for (const bad of invalidProbes) {
+      expect(reviewImpactCheck(bad).ok).toBe(false);
+    }
+  });
+
+  it('REQ_007_preserves_bit_identical_canonical_hash_for_existing_specs', () => {
+    const expectedCanonical =
+      '{"combinator":"all","probes":[{"jsonPath":"$.polluted","method":"GET","op":"eq","path":"/debug/state","value":true}]}';
+    const expectedHash = createHash('sha256').update(expectedCanonical, 'utf-8').digest('hex');
+
+    expect(canonicalizeImpactCheck(spec)).toBe(expectedCanonical);
+    expect(hashImpactCheck(spec)).toBe(expectedHash);
+
+    const legacyResponseProbeSpec = {
+      combinator: 'all' as const,
+      probes: [],
+      responseProbes: [{ requestIndex: 0, status: 200, minMatches: 2 }],
+    };
+    expect(canonicalizeImpactCheck(legacyResponseProbeSpec)).not.toContain('header');
+    expect(canonicalizeImpactCheck(legacyResponseProbeSpec)).not.toContain('maxDurationMs');
+  });
+
+  it('REQ_008_extracts_body_header_status_vars_interpolates_requests_and_rechecks_safe_path', async () => {
+    const worktree = tempDir();
+    const port = await freePort();
+    writeFileSync(
+      path.join(worktree, 'server.mjs'),
+      `
+      import http from 'node:http';
+      let forbiddenHits = 0;
+      http.createServer((req, res) => {
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        if (url.pathname === '/health') { res.end('ok'); return; }
+        if (req.method === 'POST' && url.pathname === '/login') {
+          res.statusCode = 200;
+          res.setHeader('content-type', 'application/json');
+          res.setHeader('x-session', 'sess-99');
+          res.end(
+            JSON.stringify({
+              token: 'tok-42',
+              evilPath: '/evil.example/steal',
+              travPath: '../secret',
+              spacePath: 'has space',
+              queryPath: '1?admin=1',
+              fragPath: '1#frag',
+            }),
+          );
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/echo') {
+          let raw = '';
+          req.on('data', (c) => (raw += c));
+          req.on('end', () => {
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify({
+              tok: url.searchParams.get('tok'),
+              envLeak: url.searchParams.get('env'),
+              sess: req.headers['x-sess'] ?? null,
+              body: raw ? JSON.parse(raw) : null,
+              forbiddenHits,
+            }));
+          });
+          return;
+        }
+        if (url.pathname.includes('steal') || url.pathname.includes('secret')) {
+          forbiddenHits += 1;
+        }
+        res.statusCode = 404;
+        res.end('nope');
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+      `,
+    );
+    const sandbox = new LocalProcessSandboxExecutor({ maxConcurrent: 1, timeoutMs: 30_000 });
+    const runtime = { startCommand: 'node server.mjs', healthUrl: `http://127.0.0.1:${port}/health` };
+
+    const interpolated = await runScenario(sandbox, worktree, {
+      requests: [
+        {
+          method: 'POST',
+          path: '/login',
+          extract: {
+            tok: { from: 'body', path: '$.token' },
+            sess: { from: 'header', path: 'x-session' },
+            code: { from: 'status' },
+          },
+        },
+        {
+          method: 'POST',
+          path: '/echo',
+          query: { tok: '{{tok}}', env: '{{PATH}}' },
+          headers: { 'x-sess': '{{sess}}' },
+          body: { statusSeen: '{{code}}' },
+        },
+      ],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [
+          { requestIndex: 1, status: 200, jsonPath: '$.tok', op: 'eq', value: 'tok-42' },
+          { requestIndex: 1, status: 200, jsonPath: '$.sess', op: 'eq', value: 'sess-99' },
+        ],
+      },
+      runtime,
+    });
+
+    expect(interpolated.impactBefore).toBe(false);
+    expect(interpolated.impactAfter).toBe(true);
+    expect(interpolated.healthAliveAfter).toBe(true);
+    expect(interpolated.responses[1]?.bodyPreview).toContain('tok-42');
+    expect(interpolated.responses[1]?.bodyPreview).toContain('sess-99');
+    expect(interpolated.responses[1]?.bodyPreview).toContain('{{PATH}}');
+
+    const pathInjected = await runScenario(sandbox, worktree, {
+      requests: [
+        {
+          method: 'POST',
+          path: '/login',
+          extract: {
+            evil: { from: 'body', path: '$.evilPath' },
+            trav: { from: 'body', path: '$.travPath' },
+            space: { from: 'body', path: '$.spacePath' },
+          },
+        },
+        { method: 'GET', path: '/{{evil}}' },
+        { method: 'GET', path: '/api/{{trav}}' },
+        { method: 'GET', path: '/api/{{space}}' },
+      ],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, status: 200 }],
+      },
+      runtime,
+    });
+
+    expect(pathInjected.responses[1]).toMatchObject({ status: null, error: 'rejected_path' });
+    expect(pathInjected.responses[2]).toMatchObject({ status: null, error: 'rejected_path' });
+    expect(pathInjected.responses[3]).toMatchObject({ status: null, error: 'rejected_path' });
+
+    const queryAndHeaderInjected = await runScenario(sandbox, worktree, {
+      requests: [
+        {
+          method: 'POST',
+          path: '/login',
+          extract: {
+            qmark: { from: 'body', path: '$.queryPath' },
+            frag: { from: 'body', path: '$.fragPath' },
+          },
+        },
+        { method: 'GET', path: '/api/{{qmark}}/pay' },
+        { method: 'GET', path: '/api/{{frag}}/pay' },
+        { method: 'GET', path: '/redirect', headers: { 'x-crlf': 'bad\r\nheader' } },
+      ],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, status: 200 }],
+      },
+      runtime,
+    });
+    expect(queryAndHeaderInjected.responses[1]).toMatchObject({ status: null, error: 'rejected_path' });
+    expect(queryAndHeaderInjected.responses[2]).toMatchObject({ status: null, error: 'rejected_path' });
+    expect(queryAndHeaderInjected.responses[3]).toMatchObject({ status: null, error: 'invalid_header' });
+  });
+
+  it('REQ_008_returns_lowercase_headers_durationMs_and_evaluates_header_and_maxDurationMs_probes', async () => {
+    const worktree = tempDir();
+    const port = await freePort();
+    writeFileSync(
+      path.join(worktree, 'server.mjs'),
+      `
+      import http from 'node:http';
+      http.createServer((req, res) => {
+        if (req.url === '/health') { res.end('ok'); return; }
+        if (req.url === '/redirect') {
+          res.statusCode = 302;
+          res.setHeader('Location', 'https://evil.example/cb');
+          res.setHeader('X-Custom-Tag', 'Redirected');
+          res.end();
+          return;
+        }
+        if (req.url === '/slow') {
+          setTimeout(() => { res.statusCode = 200; res.end('slow'); }, 120);
+          return;
+        }
+        res.statusCode = 404;
+        res.end('nope');
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+      `,
+    );
+    const sandbox = new LocalProcessSandboxExecutor({ maxConcurrent: 1, timeoutMs: 30_000 });
+    const runtime = { startCommand: 'node server.mjs', healthUrl: `http://127.0.0.1:${port}/health` };
+
+    const redirectResult = await runScenario(sandbox, worktree, {
+      requests: [{ method: 'GET', path: '/redirect' }],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, header: 'location', op: 'contains', value: 'evil.example' }],
+      },
+      runtime,
+    });
+
+    expect(redirectResult.impactBefore).toBe(false);
+    expect(redirectResult.impactAfter).toBe(true);
+    expect(redirectResult.responses[0]?.headers?.['location']).toBe('https://evil.example/cb');
+    expect(redirectResult.responses[0]?.headers?.['x-custom-tag']).toBe('Redirected');
+    expect(typeof redirectResult.responses[0]?.durationMs).toBe('number');
+    expect(redirectResult.responses[0]!.durationMs!).toBeGreaterThanOrEqual(0);
+
+    const latencyOk = await runScenario(sandbox, worktree, {
+      requests: [{ method: 'GET', path: '/redirect' }],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, maxDurationMs: 2000 }],
+      },
+      runtime,
+    });
+    expect(latencyOk.impactAfter).toBe(true);
+
+    const latencyExceeded = await runScenario(sandbox, worktree, {
+      requests: [{ method: 'GET', path: '/slow' }],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, maxDurationMs: 50 }],
+      },
+      runtime,
+    });
+    expect(latencyExceeded.impactAfter).toBe(false);
+  });
+
+  it('REQ_008_executes_parallelGroup_requests_concurrently_and_checks_healthAliveAfter', async () => {
+    const worktree = tempDir();
+    const port = await freePort();
+    writeFileSync(
+      path.join(worktree, 'server.mjs'),
+      `
+      import http from 'node:http';
+      const waiters = [];
+      http.createServer((req, res) => {
+        if (req.url === '/health') { res.end('ok'); return; }
+        if (req.url === '/crash') { res.end('bye', () => process.exit(1)); return; }
+        if (req.url === '/barrier-a' || req.url === '/barrier-b') {
+          waiters.push(res);
+          if (waiters.length === 2) {
+            for (const r of waiters.splice(0, 2)) { r.statusCode = 200; r.end('concurrent'); }
+          } else {
+            setTimeout(() => {
+              const idx = waiters.indexOf(res);
+              if (idx >= 0) { waiters.splice(idx, 1); res.statusCode = 504; res.end('sequential-timeout'); }
+            }, 400);
+          }
+          return;
+        }
+        res.statusCode = 404;
+        res.end('nope');
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+      `,
+    );
+    const sandbox = new LocalProcessSandboxExecutor({ maxConcurrent: 1, timeoutMs: 30_000 });
+    const runtime = { startCommand: 'node server.mjs', healthUrl: `http://127.0.0.1:${port}/health` };
+
+    const parallel = await runScenario(sandbox, worktree, {
+      requests: [
+        { method: 'POST', path: '/barrier-a', parallelGroup: 'race-grp-1' },
+        { method: 'POST', path: '/barrier-b', parallelGroup: 'race-grp-1' },
+      ],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [
+          { requestIndex: 0, status: 200 },
+          { requestIndex: 1, status: 200 },
+        ],
+      },
+      runtime,
+    });
+    expect(parallel.impactAfter).toBe(true);
+    expect(parallel.responses.map((r) => [r.index, r.status])).toEqual([
+      [0, 200],
+      [1, 200],
+    ]);
+    expect(parallel.healthAliveAfter).toBe(true);
+
+    const crashed = await runScenario(sandbox, worktree, {
+      requests: [{ method: 'GET', path: '/crash' }],
+      impactCheck: {
+        combinator: 'all',
+        probes: [],
+        responseProbes: [{ requestIndex: 0, status: 200 }],
+      },
+      runtime,
+    });
+    expect(crashed.healthAliveAfter).toBe(false);
+  });
+
+  it('REQ_009_probeSandboxHttp_runs_probe_mode_and_redacts_secrets_without_oracle', async () => {
+    const worktree = tempDir();
+    const port = await freePort();
+    const secret = 'SANDBOX_SECRET_123456';
+    writeFileSync(
+      path.join(worktree, 'server.mjs'),
+      `
+      import http from 'node:http';
+      http.createServer((req, res) => {
+        if (req.url === '/health') { res.end('ok'); return; }
+        if (req.url === '/probe') {
+          res.statusCode = 200;
+          res.setHeader('content-type', 'application/json');
+          res.setHeader('x-secret-echo', '${secret}');
+          res.end(JSON.stringify({ ok: true, leaked: '${secret}' }));
+          return;
+        }
+        res.statusCode = 404;
+        res.end('nope');
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+      `,
+    );
+    const sandbox = new LocalProcessSandboxExecutor({ maxConcurrent: 1, timeoutMs: 30_000 });
+    const redactor = createSecretRedactor([secret]);
+
+    const probe = await probeSandboxHttp(
+      sandbox,
+      worktree,
+      {
+        requests: [{ method: 'GET', path: '/probe' }],
+        runtime: { startCommand: 'node server.mjs', healthUrl: `http://127.0.0.1:${port}/health` },
+      },
+      { redactor },
+    );
+
+    expect(probe.ok).toBe(true);
+    expect(probe.healthAliveAfter).toBe(true);
+    expect(probe.responses).toHaveLength(1);
+    expect(probe.responses[0]?.status).toBe(200);
+    expect(probe.responses[0]?.headers?.['x-secret-echo']).toBe('[REDACTED]');
+    expect(probe.responses[0]?.bodyPreview).toContain('[REDACTED]');
+    expect(probe.responses[0]?.bodyPreview).not.toContain(secret);
+    expect(typeof probe.responses[0]?.durationMs).toBe('number');
+  });
+
+  it('REQ_009_probeSandboxHttp_rejects_off_loopback_healthUrl_and_unsafe_paths', async () => {
+    const worktree = tempDir();
+    const sandbox: SandboxExecutor = {
+      async checkHealth() {
+        return { status: 'ok' };
+      },
+      async run() {
+        throw new Error('must not boot sandbox');
+      },
+    };
+    await expect(
+      probeSandboxHttp(sandbox, worktree, {
+        requests: [{ method: 'GET', path: '/probe' }],
+        runtime: { startCommand: 'node server.mjs', healthUrl: 'http://evil.example/health' },
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    await expect(
+      probeSandboxHttp(sandbox, worktree, {
+        requests: [{ method: 'GET', path: '//evil.example/probe' }],
+        runtime: { startCommand: 'node server.mjs', healthUrl: 'http://127.0.0.1:4010/health' },
+      }),
+    ).rejects.toThrow(ValidationError);
+  });
+});

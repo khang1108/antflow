@@ -1,6 +1,6 @@
-# Danh mục 19 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`)
+# Danh mục 21 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
 
-Toàn bộ **19 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **21 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -43,7 +43,14 @@ Toàn bộ **19 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`containment-states.svg`](containment-states.svg) ([HTML](src/containment-states.html)) | Vòng đời `ContainmentAction` (chặn tạm, gia hạn, xác nhận deploy, gỡ) |
 | [`rollout-states.svg`](rollout-states.svg) ([HTML](src/rollout-states.html)) | Vòng đời `Rollout` (Staging Canary & tự rollback `<5s`) |
 
-## 5. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
+## 5. Kiến trúc AntFlow vNext (`Blueprint v2` — `v6.4`)
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`v64-hybrid-fsm-harness.svg`](v64-hybrid-fsm-harness.svg) ([HTML](src/v64-hybrid-fsm-harness.html)) | Architecture (*3-Zone Harness*) | Hybrid-FSM `runWorkerLoop` (`generateText` + `prepareStep`, `unlockRequires`, `submitRunwaySteps`), nén 5 quan sát + `OutputOffloader` + `purifySandboxReport`, `DoomLoopDetector` + `SilentModelRefusalError`, AST-Stratified ACI (`astContext`, `edit_file_block` tự hoàn tác, `symbol_skeleton`) và đủ 8 Digital Workers nâng cấp |
+| [`v64-adversarial-ptt-loop.svg`](v64-adversarial-ptt-loop.svg) ([HTML](src/v64-adversarial-ptt-loop.html)) | Architecture (*I-6 Isolation Loop*) | Red `SurfaceAttackTree (PTT)` + `fintechMutators` + `scenarioRunner.mjs` v2 qua bức tường cô lập I-6 `IncidentBlackboard` (`projectForRed` vs `projectForBlue` + `CounterexampleRegistry` + `duplicate_diff`) và Blue `unlockRequires` FSM → `FrozenImpactOracle` → `TrustGate G1–G7` (3× `G4` &amp; `G6`) → Single-Use Approval → Draft PR |
+
+## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
 - [`p3-shield.md`](p3-shield.md): Sơ đồ tuần tự Shield Gateway, chặn tạm cần duyệt và Staging Canary.
 - [`p4-completion.md`](p4-completion.md): Sơ đồ hội tụ P4 và Khuôn viên 3D hợp nhất kèm War Room.
@@ -74,6 +81,8 @@ DIAGRAMS=(
   incident-states
   architecture
   soc-war-room-chat
+  v64-hybrid-fsm-harness
+  v64-adversarial-ptt-loop
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"

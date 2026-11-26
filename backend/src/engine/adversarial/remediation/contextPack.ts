@@ -12,6 +12,7 @@ import {
   type BlueContext,
   type RedContext,
 } from '../engagementLoop';
+import { sanitizeCounterexampleForBlue, type SanitizedCounterexample } from '../counterexampleRegistry';
 import { subjectReachablePaths, type ExploitSubject } from '../exploitSubject';
 
 /**
@@ -75,6 +76,7 @@ export interface BlueContextPack {
   constraints: BlueContext['constraints'];
   trustGateFeedback?: BlueContext['trustGateFeedback'];
   trustGateFeedbackFor?: BlueContext['trustGateFeedbackFor'];
+  counterexamples?: BlueContext['counterexamples'];
 }
 
 export interface RedContextPack {
@@ -153,6 +155,7 @@ export type BuildContextPackInput =
       winningExploits?: readonly VariantScenario[];
       previousPlan?: RemediationPlan | null;
       failedTrustGates?: readonly TrustGateId[];
+      counterexamples?: readonly SanitizedCounterexample[];
     }
   | {
       role: 'red';
@@ -176,7 +179,9 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
         winningExploits: input.winningExploits ?? [],
         previousPlan: input.previousPlan ?? null,
         failedTrustGates: input.failedTrustGates,
+        counterexamples: input.counterexamples,
       });
+    const counterexamples = blue.counterexamples ?? input.counterexamples;
     return {
       role: 'blue',
       ...(blue.advisory ? { advisory: blue.advisory } : {}),
@@ -189,6 +194,9 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
       constraints: blue.constraints,
       ...(blue.trustGateFeedback
         ? { trustGateFeedback: blue.trustGateFeedback, trustGateFeedbackFor: blue.trustGateFeedbackFor }
+        : {}),
+      ...(counterexamples && counterexamples.length > 0
+        ? { counterexamples: counterexamples.map((entry) => sanitizeCounterexampleForBlue(entry)) }
         : {}),
     };
   }
