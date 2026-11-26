@@ -11,6 +11,7 @@ export interface StickyStoryChapterProps {
   containerRef: RefObject<HTMLDivElement | null>;
   setBeatRef: (index: number) => (el: HTMLElement | null) => void;
   stage: ReactNode;
+  containerClassName?: string;
 }
 
 export function StickyStoryChapter({
@@ -21,12 +22,13 @@ export function StickyStoryChapter({
   containerRef,
   setBeatRef,
   stage,
+  containerClassName,
 }: StickyStoryChapterProps) {
   return (
     <section id={id} aria-label={copy.heading} className="relative scroll-mt-20">
       <div
         ref={containerRef}
-        className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:min-h-[250svh] lg:py-0"
+        className={cn('mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:min-h-[250svh] lg:py-0', containerClassName)}
       >
         <div className="flex flex-col justify-center lg:sticky lg:top-20 lg:h-[calc(100svh-5rem)]">
           {copy.showHeaderInStage && (
@@ -48,7 +50,7 @@ export function StickyStoryChapter({
 
           <div className="w-full">{stage}</div>
 
-          <div className="mt-7 flex justify-center">
+          <div className="mt-5 flex justify-center lg:mt-6">
             <div
               role="tablist"
               aria-label={copy.heading}

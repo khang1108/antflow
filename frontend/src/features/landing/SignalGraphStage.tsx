@@ -136,7 +136,7 @@ export function SignalGraphStage({ activeStep, locale }: SignalGraphStageProps) 
   const safeStep = Math.max(0, Math.min(steps.length - 1, activeStep));
 
   return (
-    <div className="mx-auto w-full max-w-6xl">
+    <div className="w-full">
       <div className="keynote-stack">
         {steps.map((step, index) => {
           const state = resolveStackState(index, safeStep);
@@ -147,33 +147,33 @@ export function SignalGraphStage({ activeStep, locale }: SignalGraphStageProps) 
               key={`${locale}-${step.stepBadge}`}
               data-state={state}
               aria-hidden={!isActive}
-              className="keynote-stack-item grid w-full items-center gap-7 lg:grid-cols-12 lg:gap-12"
+              className="keynote-stack-item grid w-full items-center gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[320px_minmax(0,1fr)] xl:gap-12"
             >
-              {/* Left Column: Crisp Editorial Stat + Headline */}
-              <div className="text-center lg:col-span-5 lg:text-left">
+              {/* Left Column: Compact Editorial Stat + Headline */}
+              <div className="text-center lg:text-left">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] px-3 py-1 font-mono text-[11px] font-medium tracking-[0.14em] text-[#a1a1aa]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#fb923c]" />
                   <span>{step.stepBadge}</span>
                 </div>
 
-                <div className="mt-5 font-mono text-[clamp(2.5rem,5vw,4.5rem)] font-bold leading-none tracking-[-0.04em] text-[#f4f4f5] tabular-nums">
+                <div className="mt-5 font-mono text-[clamp(2.25rem,4.2vw,3.85rem)] font-bold leading-none tracking-[-0.04em] text-[#f4f4f5] tabular-nums">
                   {step.statNumber}{' '}
                   <span className="text-[#fb923c]">{step.statAccent}</span>
                 </div>
 
-                <h2 className="mt-3.5 text-[clamp(1.75rem,3vw,2.75rem)] font-bold tracking-[-0.03em] leading-[1.08] text-[#f4f4f5]">
+                <h2 className="mt-3.5 text-[clamp(1.6rem,2.4vw,2.35rem)] font-bold tracking-[-0.03em] leading-[1.08] text-[#f4f4f5]">
                   {step.heading}
                 </h2>
 
-                <p className="mx-auto mt-3.5 max-w-md text-[15px] leading-relaxed text-[#a1a1aa] sm:text-base lg:mx-0">
+                <p className="mx-auto mt-3.5 max-w-md text-[14px] leading-relaxed text-[#a1a1aa] sm:text-[15px] lg:mx-0">
                   {step.caption}
                 </p>
               </div>
 
-              {/* Right Column: Large 16:10 Cinema Visual Showcase */}
-              <div className="lg:col-span-7">
-                <div className="landing-glass overflow-hidden rounded-[22px] p-2.5 shadow-[0_32px_90px_rgba(0,0,0,0.65)] sm:p-3.5">
-                  <div className="mb-2.5 flex items-center justify-between px-1.5">
+              {/* Right Column: Maximized 16:10 Cinema Visual Showcase */}
+              <div className="min-w-0">
+                <div className="landing-glass mx-auto w-[min(100%,calc(71svh*1.6))] overflow-hidden rounded-[22px] p-2 shadow-[0_32px_90px_rgba(0,0,0,0.68)] sm:p-2.5">
+                  <div className="mb-2 flex items-center justify-between px-2">
                     <div className="flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-white/20" />
                       <span className="h-2 w-2 rounded-full bg-white/15" />
@@ -192,39 +192,66 @@ export function SignalGraphStage({ activeStep, locale }: SignalGraphStageProps) 
                       <div
                         role="img"
                         aria-label={step.imageAlt}
-                        className="flex h-full w-full flex-col justify-between p-4 sm:p-6"
+                        className="flex h-full w-full flex-col justify-between p-5 sm:p-8 lg:p-10"
                       >
-                        <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
-                          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#a1a1aa]">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+                          <div className="font-mono text-xs uppercase tracking-[0.14em] text-[#a1a1aa]">
                             {locale === 'en' ? 'Deterministic Triage Pipeline' : 'Chuỗi Sàng Lọc Tất Định'}
                           </div>
-                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 font-mono text-xs text-emerald-300">
                             99.9% Noise Eliminated
                           </span>
                         </div>
 
-                        <div className="my-auto flex flex-col gap-3.5 py-2 sm:gap-4">
+                        <div className="grid grid-cols-3 gap-2.5 py-3 sm:gap-4 sm:py-4">
+                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 sm:px-4 sm:py-3">
+                            <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] sm:text-[11px]">
+                              {locale === 'en' ? 'Raw Intake' : 'Đầu Vào Thô'}
+                            </div>
+                            <div className="mt-1 font-mono text-lg font-bold text-[#f4f4f5] tabular-nums sm:text-2xl">
+                              1,000
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-orange-500/20 bg-orange-500/[0.06] px-3 py-2.5 sm:px-4 sm:py-3">
+                            <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-orange-300/80 sm:text-[11px]">
+                              {locale === 'en' ? 'Guarded Cuts' : 'Đã Loại Bỏ'}
+                            </div>
+                            <div className="mt-1 font-mono text-lg font-bold text-[#fb923c] tabular-nums sm:text-2xl">
+                              −999
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2.5 sm:px-4 sm:py-3">
+                            <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300/80 sm:text-[11px]">
+                              {locale === 'en' ? 'Proven Exploit' : 'Lỗi Xác Minh'}
+                            </div>
+                            <div className="mt-1 font-mono text-lg font-bold text-[#34d399] tabular-nums sm:text-2xl">
+                              1
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="my-auto flex flex-col gap-3.5 sm:gap-4">
                           {STREAM_LANES.map((lane) => (
                             <div
                               key={lane.id}
-                              className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5 sm:px-4 sm:py-3"
+                              className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-3.5 sm:px-5 sm:py-4"
                             >
-                              <div className="flex items-center justify-between gap-2 text-xs sm:text-[13px]">
+                              <div className="flex items-center justify-between gap-2 text-sm sm:text-base">
                                 <span className="truncate font-medium text-[#e4e4e7]">
                                   {lane.label[locale]}
                                 </span>
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex shrink-0 items-center gap-2.5">
                                   <span
-                                    className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${lane.tagClass}`}
+                                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${lane.tagClass}`}
                                   >
                                     {lane.tag[locale]}
                                   </span>
-                                  <span className="font-mono text-sm font-bold text-[#f4f4f5] tabular-nums">
+                                  <span className="font-mono text-base font-bold text-[#f4f4f5] tabular-nums sm:text-lg">
                                     {lane.count}
                                   </span>
                                 </div>
                               </div>
-                              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                              <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06] sm:h-3">
                                 <div
                                   className={`h-full rounded-full ${lane.barWidthClass} ${lane.toneClass} transition-[width] duration-500 ease-[var(--ease-expo)]`}
                                 />
@@ -233,7 +260,7 @@ export function SignalGraphStage({ activeStep, locale }: SignalGraphStageProps) 
                           ))}
                         </div>
 
-                        <div className="flex items-center justify-between border-t border-white/[0.07] pt-3 font-mono text-[11px] text-[#71717a]">
+                        <div className="flex items-center justify-between border-t border-white/[0.07] pt-4 font-mono text-xs text-[#71717a]">
                           <span>POST /api/v1/ledger/transfer</span>
                           <span className="text-emerald-300">
                             {locale === 'en' ? '1 Proven Worktree Patch' : '1 Bản Vá Worktree Đã Kiểm Chứng'}

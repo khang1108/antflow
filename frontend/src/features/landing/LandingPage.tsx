@@ -164,6 +164,7 @@ export function LandingPage({
           onSelectStep={act1Beats.scrollToStep}
           containerRef={act1Beats.containerRef}
           setBeatRef={act1Beats.setBeatRef}
+          containerClassName="max-w-[108rem] xl:px-10"
           stage={
             <SignalGraphStage
               activeStep={act1Beats.activeStep}
