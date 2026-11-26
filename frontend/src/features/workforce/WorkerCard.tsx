@@ -1,14 +1,18 @@
 import type { DigitalWorker } from '@domain/index';
+import type { WorkerOperationalMetricsDto } from '@/shared/api/workersApi';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerCardProps {
   worker: DigitalWorker;
+  metrics?: WorkerOperationalMetricsDto;
   onViewProfile: (workerId: string) => void;
 }
 
-export function WorkerCard({ worker, onViewProfile }: WorkerCardProps) {
+export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) {
+  const hasActivity = Boolean(metrics && (metrics.runsCount > 0 || metrics.sandboxRuns > 0));
+
   return (
     <article className="flex min-w-0 flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4 transition-colors hover:border-zinc-700">
       <div className="space-y-3">
@@ -37,12 +41,16 @@ export function WorkerCard({ worker, onViewProfile }: WorkerCardProps) {
 
       <div className="space-y-3 border-t border-zinc-800/80 pt-3">
         <div className="flex items-center justify-between gap-2 text-[0.75rem]">
-          <span className="text-zinc-500">
-            Success{' '}
-            <strong className="font-medium text-zinc-200 tabular-nums">
-              {worker.demoMetrics.successRate}%
-            </strong>
-          </span>
+          {hasActivity && metrics ? (
+            <span className="font-mono text-zinc-300 tabular-nums">
+              <strong className="font-medium text-zinc-100">
+                {metrics.runsCount} {metrics.runsCount === 1 ? 'run' : 'runs'}
+              </strong>{' '}
+              · ${metrics.estimatedUsd.toFixed(3)}
+            </span>
+          ) : (
+            <span className="text-zinc-500 tabular-nums">Standby · 0 runs</span>
+          )}
           <span className="truncate text-zinc-500">
             Owner <strong className="font-medium text-zinc-300">{worker.accountableHumanName}</strong>
           </span>

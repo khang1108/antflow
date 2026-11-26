@@ -139,7 +139,11 @@ export interface RuntimeStatusSnapshot {
   watchdog: { enabled: boolean } & WatchdogStatusSnapshot;
   anomaly: { enabled: boolean; windowSeconds: number };
   auditScheduler: { enabled: boolean; scheduledHour: number };
-  gateway: { port: number };
+  gateway: {
+    port: number;
+    listening: boolean;
+    servingTargetsCount: number;
+  };
   sandbox: { enabled: boolean };
   notifications: { inApp: boolean; slackConfigured: boolean };
 }
@@ -224,7 +228,7 @@ export interface AppContainer {
     metrics: IncidentMetricsService;
     trafficMonitor: TrafficMonitor;
     telemetry: TelemetryService;
-    runtimeStatus: () => RuntimeStatusSnapshot;
+    runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
     triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
@@ -232,6 +236,8 @@ export interface AppContainer {
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
   gateway: GatewayControl;
+  /** Marks whether the loopback Shield Gateway HTTP server is currently listening. */
+  setGatewayListening: (listening: boolean) => void;
   deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
@@ -590,11 +596,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     osvWatchdogJob.start();
   }
 
-  const runtimeStatus = (): RuntimeStatusSnapshot => ({
+  let gatewayListening = false;
+  const setGatewayListening = (listening: boolean): void => {
+    gatewayListening = listening;
+  };
+
+  const runtimeStatus = (orgId?: string): RuntimeStatusSnapshot => ({
     watchdog: { enabled: Boolean(options.watchdog?.enabled), ...osvWatchdogJob.status() },
     anomaly: { enabled: Boolean(options.anomalyEnabled), windowSeconds: 120 },
     auditScheduler: { enabled: true, scheduledHour: 2 },
-    gateway: { port: options.gatewayPort ?? 4330 },
+    gateway: {
+      port: options.gatewayPort ?? 4330,
+      listening: gatewayListening,
+      servingTargetsCount: orgId
+        ? gateway.listRoutes().filter((r) => r.orgId === orgId).length
+        : gateway.listRoutes().length,
+    },
     sandbox: { enabled: Boolean(options.sandbox) },
     notifications: { inApp: true, slackConfigured: slackChannel !== null },
   });
@@ -669,11 +686,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
     guards,
     gateway,
+    setGatewayListening,
     deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
+      gatewayListening = false;
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);

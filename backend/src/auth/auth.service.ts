@@ -17,11 +17,13 @@ import type {
 } from './auth.repository';
 import {
   authSessionSchema,
+  updateProfileInputSchema,
   type AuthSession,
   type AuthSessionSummary,
   type AuthTokenResponse,
   type SignInInput,
   type SignUpInput,
+  type UpdateProfileInput,
 } from './auth.schemas';
 import type {
   OAuthProviderId,
@@ -87,6 +89,7 @@ export interface AuthService extends SessionVerifier {
   signUp(input: SignUpInput, meta: RequestMeta): Promise<AuthTokenResponse>;
   signIn(input: SignInInput, meta: RequestMeta): Promise<AuthTokenResponse>;
   getSession(ctx: AuthenticatedContext): Promise<AuthSession>;
+  updateProfile(ctx: AuthenticatedContext, rawInput: UpdateProfileInput): Promise<AuthSession>;
   signOut(ctx: AuthenticatedContext): Promise<void>;
   listSessions(ctx: AuthenticatedContext): Promise<AuthSessionSummary[]>;
   revokeSession(ctx: AuthenticatedContext, targetSessionId: string): Promise<void>;
@@ -683,6 +686,91 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
 
       await deps.authRepo.touchSession(session.id, deps.clock.now().toISOString());
       return buildAuthSessionDto(session.id, organization, principal);
+    },
+
+    async updateProfile(ctx, rawInput) {
+      const input = updateProfileInputSchema.parse(rawInput);
+
+      const [principal, organization] = await Promise.all([
+        deps.authRepo.findPrincipalById(ctx.actorId),
+        deps.authRepo.findOrganizationById(ctx.orgId),
+      ]);
+
+      if (!principal || principal.orgId !== ctx.orgId) {
+        throw new UnauthorizedError('Active principal not found.');
+      }
+
+      if (!organization) {
+        throw new UnauthorizedError('Organization not found.');
+      }
+
+      const shouldUpdateOrgName =
+        input.orgName !== undefined && input.orgName !== organization.name;
+      if (shouldUpdateOrgName && !ctx.roles.includes('org_admin')) {
+        throw new ForbiddenError(
+          'Only organization admins can rename the organization',
+        );
+      }
+
+      const nextDisplayName = input.displayName;
+      const shouldUpdateDisplayName =
+        nextDisplayName !== undefined &&
+        (nextDisplayName !== principal.displayName ||
+          principal.initials !== toInitials(nextDisplayName));
+
+      const updatedFields: string[] = [];
+      if (shouldUpdateDisplayName) {
+        updatedFields.push('displayName');
+      }
+      if (shouldUpdateOrgName) {
+        updatedFields.push('orgName');
+      }
+
+      const nowIso = deps.clock.now().toISOString();
+
+      if (updatedFields.length > 0) {
+        await deps.dbClient.withTransaction(async () => {
+          if (shouldUpdateDisplayName && nextDisplayName !== undefined) {
+            await deps.authRepo.updatePrincipalProfile({
+              orgId: ctx.orgId,
+              principalId: ctx.actorId,
+              displayName: nextDisplayName,
+              initials: toInitials(nextDisplayName),
+              updatedAt: nowIso,
+            });
+          }
+
+          if (shouldUpdateOrgName && input.orgName !== undefined) {
+            await deps.authRepo.updateOrganizationProfile({
+              orgId: ctx.orgId,
+              name: input.orgName,
+              slug: toSlug(input.orgName),
+              updatedAt: nowIso,
+            });
+          }
+
+          await deps.auditRepo.append(ctx, {
+            action: 'auth.profile.updated',
+            targetType: 'human_principal',
+            targetId: ctx.actorId,
+            outcome: 'success',
+            evidence: {
+              updatedFields,
+            },
+          });
+        });
+      }
+
+      const [updatedPrincipal, updatedOrg] = await Promise.all([
+        deps.authRepo.findPrincipalById(ctx.actorId),
+        deps.authRepo.findOrganizationById(ctx.orgId),
+      ]);
+
+      if (!updatedPrincipal || updatedPrincipal.orgId !== ctx.orgId || !updatedOrg) {
+        throw new UnauthorizedError('Active session not found.');
+      }
+
+      return buildAuthSessionDto(ctx.sessionId, updatedOrg, updatedPrincipal);
     },
 
     async signOut(ctx) {

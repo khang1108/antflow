@@ -1,8 +1,6 @@
-import { useEffect, useRef } from 'react';
 import { z } from 'zod';
-import { apiConfig } from '@/shared/config/apiConfig';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
-import { getStoredBrowserToken, httpClient } from '@/shared/auth/authClient';
+import { httpClient } from '@/shared/auth/authClient';
 import type { HttpClient } from './httpClient';
 
 // ---------------------------------------------------------------------------
@@ -138,6 +136,8 @@ export interface RuntimeStatusDto {
   };
   gateway: {
     port: number;
+    listening?: boolean;
+    servingTargetsCount?: number;
   };
   sandbox: {
     enabled: boolean;
@@ -181,19 +181,31 @@ export interface SkillPackDto {
   description: string;
 }
 
-export interface ListTargetsResponseDto {
-  targets: RegisteredTargetDto[];
-  skillPacks: SkillPackDto[];
-}
-
-export interface RegisterTargetInputDto {
+export interface AvailableTargetManifestDto {
   targetId: string;
   displayName: string;
   repoRef: string;
   githubRepo?: string;
   baseBranch: string;
-  runtime: TargetRuntimeConfigDto;
+  language: TargetLanguage;
+  startCommand: string;
+  healthUrl?: string;
+  testCommand: string;
+  envFile: string;
   defaultSkillPacks: string[];
+  alreadyRegistered: boolean;
+}
+
+export interface ListTargetsResponseDto {
+  targets: RegisteredTargetDto[];
+  availableManifests?: AvailableTargetManifestDto[];
+  skillPacks: SkillPackDto[];
+}
+
+export interface RegisterTargetInputDto {
+  targetId: string;
+  githubRepo?: string;
+  ownerPrincipalId?: string;
 }
 
 export interface CodeGraphDto {
@@ -421,9 +433,6 @@ export interface SecuritySessionDetailDto {
 
 export function createSecurityApi(client: HttpClient) {
   return {
-    getHealth: () =>
-      client.get<SecurityHealthDto>(API_ENDPOINTS.security.health),
-
     listTargets: () =>
       client.get<ListTargetsResponseDto>(API_ENDPOINTS.security.targets),
 
@@ -459,16 +468,6 @@ export function createSecurityApi(client: HttpClient) {
     pollWatchdog: () =>
       client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
 
-    getSessionDetail: (sessionId: string) =>
-      client.get<SecuritySessionDetailDto>(
-        API_ENDPOINTS.security.sessionDetail(sessionId),
-      ),
-
-    cancelSession: (sessionId: string) =>
-      client.post<{ status: 'cancelled' }>(
-        API_ENDPOINTS.security.cancelSession(sessionId),
-      ),
-
     submitApprovalDecision: (
       approvalId: string,
       input: ApprovalDecisionInputDto,
@@ -477,223 +476,7 @@ export function createSecurityApi(client: HttpClient) {
         API_ENDPOINTS.security.approvalDecision(approvalId),
         input,
       ),
-
-    getTt77Report: (
-      sessionId: string,
-      format: 'markdown' | 'json' | 'patch' = 'markdown',
-      findingId?: string,
-    ) =>
-      client.get<string | Record<string, unknown>>(
-        API_ENDPOINTS.security.tt77Report(sessionId, format, findingId),
-        {
-          headers: {
-            Accept:
-              format === 'json' ? 'application/json' : 'text/plain, text/markdown',
-          },
-        },
-      ),
   };
 }
 
 export const securityApi = createSecurityApi(httpClient);
-
-// ---------------------------------------------------------------------------
-// SSE Subscription with Bearer Auth & Cursor-Based Auto-Reconnect
-// ---------------------------------------------------------------------------
-
-export interface SecuritySseSubscribeOptions {
-  initialCursor?: number;
-  baseUrl?: string;
-  reconnectDelayMs?: number;
-  maxReconnectDelayMs?: number;
-  getToken?: () => string | null;
-  fetchImpl?: typeof fetch;
-  onEvent: (event: SecuritySseEventDto) => void;
-  onStatusChange?: (status: SseConnectionStatus) => void;
-}
-
-function parseSseDataFrame(frame: string): string | null {
-  const dataLines: string[] = [];
-  for (const line of frame.split('\n')) {
-    if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart());
-    }
-  }
-  return dataLines.length > 0 ? dataLines.join('\n') : null;
-}
-
-export function subscribeSecuritySessionEvents(
-  sessionId: string,
-  options: SecuritySseSubscribeOptions,
-): () => void {
-  let cursor = Math.max(0, options.initialCursor ?? 0);
-  let closed = false;
-  let activeController: AbortController | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let attempt = 0;
-
-  const baseUrl = (options.baseUrl ?? apiConfig.baseUrl).replace(/\/+$/, '');
-  const baseDelay = options.reconnectDelayMs ?? 1_500;
-  const maxDelay = options.maxReconnectDelayMs ?? 15_000;
-  const getToken = options.getToken ?? getStoredBrowserToken;
-  const fetchFn =
-    options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
-
-  const scheduleReconnect = () => {
-    if (closed) {
-      return;
-    }
-    options.onStatusChange?.('reconnecting');
-    const delay = Math.min(baseDelay * 2 ** attempt, maxDelay);
-    attempt += 1;
-    retryTimer = setTimeout(() => {
-      void connect();
-    }, delay);
-  };
-
-  const handleRawFrame = (frame: string) => {
-    const rawData = parseSseDataFrame(frame);
-    if (!rawData) {
-      return;
-    }
-    try {
-      const raw = JSON.parse(rawData) as unknown;
-      const parsed = securitySseEventSchema.safeParse(raw);
-      if (!parsed.success) {
-        return;
-      }
-      cursor = Math.max(cursor, parsed.data.sequenceNumber);
-      options.onEvent(parsed.data);
-    } catch {
-      // Ignore malformed heartbeat/comment frames
-    }
-  };
-
-  const connect = async () => {
-    if (closed) {
-      return;
-    }
-
-    options.onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
-    const controller = new AbortController();
-    activeController = controller;
-
-    const url = `${baseUrl}${API_ENDPOINTS.security.sessionEvents(sessionId, cursor)}`;
-    const headers: Record<string, string> = {
-      Accept: 'text/event-stream',
-    };
-    const token = getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    try {
-      const response = await fetchFn(url, {
-        method: 'GET',
-        headers,
-        credentials: 'include',
-        signal: controller.signal,
-      });
-
-      if (response.status === 401 || response.status === 403) {
-        closed = true;
-        activeController = null;
-        options.onStatusChange?.('closed');
-        return;
-      }
-
-      if (!response.ok || !response.body) {
-        throw new Error(`SSE request failed with status ${response.status}`);
-      }
-
-      attempt = 0;
-      options.onStatusChange?.('open');
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (!closed) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        buffer = (buffer + decoder.decode(value, { stream: true })).replace(
-          /\r\n/g,
-          '\n',
-        );
-
-        let separatorIdx = buffer.indexOf('\n\n');
-        while (separatorIdx !== -1) {
-          const frame = buffer.slice(0, separatorIdx);
-          buffer = buffer.slice(separatorIdx + 2);
-          handleRawFrame(frame);
-          separatorIdx = buffer.indexOf('\n\n');
-        }
-      }
-
-      buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
-      if (buffer.trim()) {
-        handleRawFrame(buffer);
-      }
-
-      if (!closed) {
-        scheduleReconnect();
-      }
-    } catch {
-      if (closed || controller.signal.aborted) {
-        return;
-      }
-      scheduleReconnect();
-    } finally {
-      if (activeController === controller) {
-        activeController = null;
-      }
-    }
-  };
-
-  void connect();
-
-  return () => {
-    closed = true;
-    if (retryTimer) {
-      clearTimeout(retryTimer);
-      retryTimer = null;
-    }
-    activeController?.abort();
-    activeController = null;
-    options.onStatusChange?.('closed');
-  };
-}
-
-export function useSecuritySessionEvents(
-  sessionId: string | null | undefined,
-  options: {
-    initialCursor?: number;
-    onEvent: (event: SecuritySseEventDto) => void;
-    onStatusChange?: (status: SseConnectionStatus) => void;
-  },
-): void {
-  const onEventRef = useRef(options.onEvent);
-  const onStatusRef = useRef(options.onStatusChange);
-  const initialCursorRef = useRef(options.initialCursor);
-
-  useEffect(() => {
-    onEventRef.current = options.onEvent;
-    onStatusRef.current = options.onStatusChange;
-    initialCursorRef.current = options.initialCursor;
-  });
-
-  useEffect(() => {
-    if (!sessionId) {
-      onStatusRef.current?.('idle');
-      return;
-    }
-
-    return subscribeSecuritySessionEvents(sessionId, {
-      initialCursor: initialCursorRef.current,
-      onEvent: (event) => onEventRef.current(event),
-      onStatusChange: (status) => onStatusRef.current?.(status),
-    });
-  }, [sessionId]);
-}

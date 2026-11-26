@@ -136,6 +136,11 @@ function makeSampleDashboard(
         iamUnauthorizedSuccessCount: 0,
       },
     },
+    kpiSeries: {
+      m1ContainmentMs: [18_000, 12_000, 9_500],
+      m4TrustPassRatePct: [66.7, 100],
+      m7SpendUsd: [0, 0.12, 0.3],
+    },
     trafficSeries: {
       buckets: [
         {
@@ -187,6 +192,18 @@ function makeSampleDashboard(
       ],
       recentRollouts: [],
       openAnomalyClusters: [],
+      pendingApprovals: [
+        {
+          id: 'apr-1',
+          incidentId: 'inc-1',
+          findingId: 'fnd-1',
+          targetId: 'finledger-pay',
+          githubRepo: 'example/finledger-pay',
+          branchName: 'antflow/fix-inc1-fnd1',
+          expiresAt: '2026-11-26T14:30:00.000Z',
+          createdAt: '2026-11-25T14:30:00.000Z',
+        },
+      ],
     },
     workforceTelemetry: [
       {
@@ -441,6 +458,54 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
       ],
     });
     expect(() => telemetryDashboardResponseSchema.parse(badProgress)).toThrow();
+  });
+
+  it('parses activeDefenses.pendingApprovals and kpiSeries with defaults and range validation', () => {
+    const sample = makeSampleDashboard();
+    const parsed = telemetryDashboardResponseSchema.parse(sample);
+    expect(parsed.activeDefenses.pendingApprovals).toHaveLength(1);
+    expect(parsed.activeDefenses.pendingApprovals[0]?.githubRepo).toBe('example/finledger-pay');
+    expect(parsed.kpiSeries).toEqual({
+      m1ContainmentMs: [18_000, 12_000, 9_500],
+      m4TrustPassRatePct: [66.7, 100],
+      m7SpendUsd: [0, 0.12, 0.3],
+    });
+
+    // Resilient defaults when older wire payload omits pendingApprovals & kpiSeries
+    const { kpiSeries: _omitSeries, activeDefenses, ...rest } = sample;
+    void _omitSeries;
+    const { pendingApprovals: _omitApprovals, ...legacyDefenses } = activeDefenses;
+    void _omitApprovals;
+    const legacyParsed = telemetryDashboardResponseSchema.parse({
+      ...rest,
+      activeDefenses: legacyDefenses,
+    });
+    expect(legacyParsed.activeDefenses.pendingApprovals).toEqual([]);
+    expect(legacyParsed.kpiSeries).toEqual({
+      m1ContainmentMs: [],
+      m4TrustPassRatePct: [],
+      m7SpendUsd: [],
+    });
+
+    // Reject invalid ranges in kpiSeries
+    expect(() =>
+      telemetryDashboardResponseSchema.parse({
+        ...sample,
+        kpiSeries: { ...sample.kpiSeries, m1ContainmentMs: [-5] },
+      }),
+    ).toThrow();
+    expect(() =>
+      telemetryDashboardResponseSchema.parse({
+        ...sample,
+        kpiSeries: { ...sample.kpiSeries, m4TrustPassRatePct: [101] },
+      }),
+    ).toThrow();
+    expect(() =>
+      telemetryDashboardResponseSchema.parse({
+        ...sample,
+        kpiSeries: { ...sample.kpiSeries, m7SpendUsd: [-0.01] },
+      }),
+    ).toThrow();
   });
 
   it('builds smooth cubic-bezier spline and sparkline paths with flat fallback when unmeasured', () => {

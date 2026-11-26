@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { GitBranch, PlusCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Modal } from '@/shared/ui/Modal';
 import { Button } from '@/shared/ui/Button';
@@ -6,8 +6,9 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import {
   securityApi,
   type AuditScope,
+  type AvailableTargetManifestDto,
+  type ListTargetsResponseDto,
   type RegisteredTargetDto,
-  type TargetLanguage,
 } from '@/shared/api/securityApi';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
 
@@ -20,7 +21,7 @@ interface NewSecurityAuditModalProps {
 type ModalTab = 'audit' | 'register';
 
 const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-60';
 
 export function NewSecurityAuditModal({
   open,
@@ -38,22 +39,38 @@ export function NewSecurityAuditModal({
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
+  const [availableManifests, setAvailableManifests] = useState<AvailableTargetManifestDto[]>([]);
   const [regTargetId, setRegTargetId] = useState('');
-  const [regDisplayName, setRegDisplayName] = useState('');
-  const [regRepoRef, setRegRepoRef] = useState('');
   const [regGithubRepo, setRegGithubRepo] = useState('');
-  const [regBaseBranch, setRegBaseBranch] = useState('main');
-  const [regLanguage, setRegLanguage] = useState<TargetLanguage>('node_ts');
-  const [regStartCommand, setRegStartCommand] = useState('npm start');
-  const [regHealthUrl, setRegHealthUrl] = useState('http://127.0.0.1:4000/health');
-  const [regTestCommand, setRegTestCommand] = useState('npm test');
-  const [regEnvFile, setRegEnvFile] = useState('.env.sandbox');
-  const [regSkillPacks, setRegSkillPacks] = useState<string[]>([]);
   const [submittingTarget, setSubmittingTarget] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
 
   const targets = security.targets;
-  const skillPacks = security.skillPacks;
+
+  const applyTargetsResponse = useCallback(
+    (res: ListTargetsResponseDto) => {
+      setLoadError(null);
+      setSecurityTargets(res.targets, res.skillPacks);
+      const manifests = res.availableManifests ?? [];
+      setAvailableManifests(manifests);
+      if (res.targets.length > 0) {
+        setSelectedTargetId((prev) => {
+          const existing = res.targets.find((t) => t.targetId === prev);
+          if (existing) return prev;
+          return res.targets[0]!.targetId;
+        });
+      }
+      setRegTargetId((prev) => {
+        const stillUnregistered = manifests.find(
+          (m) => m.targetId === prev && !m.alreadyRegistered,
+        );
+        if (stillUnregistered) return prev;
+        const firstUnregistered = manifests.find((m) => !m.alreadyRegistered);
+        return firstUnregistered ? firstUnregistered.targetId : '';
+      });
+    },
+    [setSecurityTargets],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -63,15 +80,7 @@ export function NewSecurityAuditModal({
       .listTargets()
       .then((res) => {
         if (cancelled) return;
-        setLoadError(null);
-        setSecurityTargets(res.targets, res.skillPacks);
-        if (res.targets.length > 0) {
-          setSelectedTargetId((prev) => {
-            const existing = res.targets.find((t) => t.targetId === prev);
-            if (existing) return prev;
-            return res.targets[0]!.targetId;
-          });
-        }
+        applyTargetsResponse(res);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -83,25 +92,36 @@ export function NewSecurityAuditModal({
     return () => {
       cancelled = true;
     };
-  }, [open, setSecurityTargets, security.targets.length]);
+  }, [open, applyTargetsResponse]);
 
   const activeTarget = targets.find((t) => t.targetId === selectedTargetId);
+  const trimmedRegTargetId = regTargetId.trim();
+  const selectedManifest = availableManifests.find(
+    (m) => m.targetId === trimmedRegTargetId,
+  );
+  const isTargetAlreadyRegistered =
+    Boolean(selectedManifest?.alreadyRegistered) ||
+    targets.some((t) => t.targetId === trimmedRegTargetId);
+  const manifestDeclaresGithubRepo = Boolean(selectedManifest?.githubRepo);
 
   function handleSelectTarget(target: RegisteredTargetDto) {
     setSelectedTargetId(target.targetId);
     setBaseRef(target.baseBranch || 'main');
   }
 
-  function toggleSkillPack(
-    id: string,
-    current: string[],
-    setter: (next: string[]) => void,
-  ) {
-    if (current.includes(id)) {
-      if (current.length === 1) return;
-      setter(current.filter((item) => item !== id));
-    } else {
-      setter([...current, id]);
+  function handleSelectManifest(manifest: AvailableTargetManifestDto) {
+    if (manifest.alreadyRegistered) return;
+    setRegisterError(null);
+    setRegTargetId(manifest.targetId);
+    setRegGithubRepo(manifest.githubRepo ?? '');
+  }
+
+  function handleTargetIdInputChange(nextValue: string) {
+    setRegTargetId(nextValue);
+    setRegisterError(null);
+    const matched = availableManifests.find((m) => m.targetId === nextValue.trim());
+    if (matched) {
+      setRegGithubRepo(matched.githubRepo ?? '');
     }
   }
 
@@ -139,36 +159,31 @@ export function NewSecurityAuditModal({
     e.preventDefault();
     setRegisterError(null);
 
-    if (!/^[a-z0-9-]+$/.test(regTargetId.trim())) {
+    if (!/^[a-z0-9-]+$/.test(trimmedRegTargetId)) {
       setRegisterError(
-        'targetId must use lowercase letters, digits, and hyphens only (e.g. payment-core-svc).',
+        'targetId must use lowercase letters, digits, and hyphens only (e.g. finledger-pay).',
       );
+      return;
+    }
+
+    if (isTargetAlreadyRegistered) {
+      setRegisterError(`Target "${trimmedRegTargetId}" is already registered in this organization.`);
       return;
     }
 
     setSubmittingTarget(true);
     try {
+      const githubRepoOverride = manifestDeclaresGithubRepo
+        ? selectedManifest?.githubRepo
+        : regGithubRepo.trim() || undefined;
       const res = await securityApi.registerTarget({
-        targetId: regTargetId.trim(),
-        displayName: regDisplayName.trim(),
-        repoRef: regRepoRef.trim(),
-        githubRepo: regGithubRepo.trim() || undefined,
-        baseBranch: regBaseBranch.trim() || 'main',
-        runtime: {
-          language: regLanguage,
-          startCommand: regStartCommand.trim(),
-          healthUrl: regHealthUrl.trim() || undefined,
-          testCommand: regTestCommand.trim(),
-          envFile: regEnvFile.trim() || '.env.sandbox',
-        },
-        defaultSkillPacks: regSkillPacks,
+        targetId: trimmedRegTargetId,
+        githubRepo: githubRepoOverride,
       });
 
-      const nextTargets = [
-        ...targets.filter((t) => t.targetId !== res.target.targetId),
-        res.target,
-      ];
-      setSecurityTargets(nextTargets, security.skillPacks);
+      setRegGithubRepo('');
+      const refreshed = await securityApi.listTargets();
+      applyTargetsResponse(refreshed);
       handleSelectTarget(res.target);
       showToast(`Registered target "${res.target.displayName}"`);
       setTab('audit');
@@ -227,38 +242,52 @@ export function NewSecurityAuditModal({
             <label className="mb-2 block text-[0.75rem] font-medium text-zinc-400">
               Product Target (antflow.target.json)
             </label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {targets.map((target) => {
-                const selected = target.targetId === selectedTargetId;
-                return (
-                  <button
-                    key={target.targetId}
-                    type="button"
-                    onClick={() => handleSelectTarget(target)}
-                    className={`rounded-md border p-2.5 text-left transition-colors ${
-                      selected
-                        ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                        : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-xs font-medium">{target.displayName}</span>
-                      <span className="font-mono text-[0.6875rem] uppercase text-zinc-500">
-                        {target.language}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
-                      {target.repoRef}
-                    </p>
-                    {(target.bugCount !== undefined || target.decoyCount !== undefined) && (
-                      <p className="mt-1 text-[0.6875rem] text-zinc-400 tabular-nums">
-                        {target.bugCount ?? 0} vulns · {target.decoyCount ?? 0} decoys
+            {targets.length === 0 ? (
+              <div className="rounded-md border border-dashed border-zinc-800 bg-[#09090b] p-4 text-xs text-zinc-400">
+                No product targets are registered yet. Switch to{' '}
+                <button
+                  type="button"
+                  onClick={() => setTab('register')}
+                  className="font-medium text-zinc-200 underline underline-offset-2 hover:text-white"
+                >
+                  Register Product Target
+                </button>{' '}
+                to onboard a vetted target manifest.
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-3">
+                {targets.map((target) => {
+                  const selected = target.targetId === selectedTargetId;
+                  return (
+                    <button
+                      key={target.targetId}
+                      type="button"
+                      onClick={() => handleSelectTarget(target)}
+                      className={`rounded-md border p-2.5 text-left transition-colors ${
+                        selected
+                          ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                          : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-xs font-medium">{target.displayName}</span>
+                        <span className="font-mono text-[0.6875rem] uppercase text-zinc-500">
+                          {target.language}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
+                        {target.repoRef}
                       </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      {(target.bugCount !== undefined || target.decoyCount !== undefined) && (
+                        <p className="mt-1 text-[0.6875rem] text-zinc-400 tabular-nums">
+                          {target.bugCount ?? 0} vulns · {target.decoyCount ?? 0} decoys
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {activeTarget?.language === 'other' && (
               <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
@@ -327,157 +356,144 @@ export function NewSecurityAuditModal({
           </div>
         </form>
       ) : (
-        <form onSubmit={handleRegisterTarget} className="space-y-3.5">
+        <form onSubmit={handleRegisterTarget} className="space-y-4">
+          <InlineAlert tone="info" title="On-Disk Manifest Trust Boundary">
+            For sandbox security, AntFlow loads runtime commands (<code className="font-mono text-zinc-200">startCommand</code>,{' '}
+            <code className="font-mono text-zinc-200">testCommand</code>,{' '}
+            <code className="font-mono text-zinc-200">.env.sandbox</code>) strictly from the vetted on-disk{' '}
+            <code className="font-mono text-zinc-200">antflow.target.json</code> manifest rather than arbitrary form input.
+          </InlineAlert>
+
+          {availableManifests.length > 0 && (
+            <div>
+              <label className="mb-2 block text-[0.75rem] font-medium text-zinc-400">
+                Available Target Manifests
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {availableManifests.map((manifest) => {
+                  const selected =
+                    !manifest.alreadyRegistered && manifest.targetId === trimmedRegTargetId;
+                  return (
+                    <button
+                      key={manifest.targetId}
+                      type="button"
+                      disabled={manifest.alreadyRegistered}
+                      onClick={() => handleSelectManifest(manifest)}
+                      className={`rounded-md border p-2.5 text-left transition-colors ${
+                        manifest.alreadyRegistered
+                          ? 'cursor-not-allowed border-zinc-800/70 bg-[#09090b]/60 text-zinc-500 opacity-70'
+                          : selected
+                            ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                            : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium">{manifest.displayName}</span>
+                        {manifest.alreadyRegistered ? (
+                          <span className="shrink-0 rounded border border-zinc-700 bg-[#17171b] px-1.5 py-0.5 font-mono text-[0.625rem] uppercase text-zinc-400">
+                            Registered
+                          </span>
+                        ) : (
+                          <span className="shrink-0 font-mono text-[0.6875rem] uppercase text-zinc-500">
+                            {manifest.language}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
+                        {manifest.targetId} · {manifest.baseBranch}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Target ID (slug) *
+                Target ID (on-disk manifest slug) *
               </label>
               <input
                 required
                 value={regTargetId}
-                onChange={(e) => setRegTargetId(e.target.value)}
-                placeholder="wallet-ledger-svc"
-                className={INPUT_CLASS}
+                onChange={(e) => handleTargetIdInputChange(e.target.value)}
+                placeholder="finledger-pay"
+                className={`${INPUT_CLASS} font-mono`}
               />
             </div>
             <div>
               <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Display Name *
+                GitHub Repository (owner/repo, optional override)
               </label>
               <input
-                required
-                value={regDisplayName}
-                onChange={(e) => setRegDisplayName(e.target.value)}
-                placeholder="Wallet Ledger Service"
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Repo Ref (Local path or internal Git HTTPS) *
-              </label>
-              <input
-                required
-                value={regRepoRef}
-                onChange={(e) => setRegRepoRef(e.target.value)}
-                placeholder="https://github.com/org/wallet-ledger-svc"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                GitHub Sandbox Repo (optional)
-              </label>
-              <input
-                value={regGithubRepo}
+                value={selectedManifest?.githubRepo ?? regGithubRepo}
                 onChange={(e) => setRegGithubRepo(e.target.value)}
-                placeholder="owner/antflow-sandbox"
-                className={INPUT_CLASS}
+                disabled={manifestDeclaresGithubRepo}
+                placeholder="owner/repo"
+                className={`${INPUT_CLASS} font-mono`}
               />
+              {manifestDeclaresGithubRepo && (
+                <p className="mt-1 text-[0.6875rem] text-zinc-500">
+                  Declared by <code className="font-mono">antflow.target.json</code>; cannot be overridden.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Runtime Language *
-              </label>
-              <select
-                value={regLanguage}
-                onChange={(e) => setRegLanguage(e.target.value as TargetLanguage)}
-                className={INPUT_CLASS}
-              >
-                <option value="node_ts">Node.js / TypeScript</option>
-                <option value="python">Python</option>
-                <option value="other">Other (Recon Only)</option>
-              </select>
+          {selectedManifest && (
+            <div className="space-y-2.5 rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
+                <span className="font-medium text-zinc-200">
+                  Manifest Preview — {selectedManifest.displayName}
+                </span>
+                <span className="rounded border border-zinc-800 bg-[#17171b] px-1.5 py-0.5 font-mono text-[0.6875rem] uppercase text-zinc-400">
+                  {selectedManifest.language}
+                </span>
+              </div>
+              <dl className="grid gap-2 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-[0.6875rem] text-zinc-500">Repo Ref</dt>
+                  <dd className="truncate font-mono text-[0.75rem] text-zinc-300" title={selectedManifest.repoRef}>
+                    {selectedManifest.repoRef}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[0.6875rem] text-zinc-500">Base Branch</dt>
+                  <dd className="truncate font-mono text-[0.75rem] text-zinc-300">
+                    {selectedManifest.baseBranch}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[0.6875rem] text-zinc-500">Start Command</dt>
+                  <dd className="truncate font-mono text-[0.75rem] text-zinc-300" title={selectedManifest.startCommand}>
+                    {selectedManifest.startCommand}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[0.6875rem] text-zinc-500">Test Command</dt>
+                  <dd className="truncate font-mono text-[0.75rem] text-zinc-300" title={selectedManifest.testCommand}>
+                    {selectedManifest.testCommand}
+                  </dd>
+                </div>
+              </dl>
+              {selectedManifest.defaultSkillPacks.length > 0 && (
+                <div>
+                  <div className="mb-1 text-[0.6875rem] text-zinc-500">Default Skill Packs</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedManifest.defaultSkillPacks.map((pack) => (
+                      <span
+                        key={pack}
+                        className="rounded border border-zinc-800 bg-[#17171b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                      >
+                        {pack}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Base Branch *
-              </label>
-              <input
-                required
-                value={regBaseBranch}
-                onChange={(e) => setRegBaseBranch(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Sandbox Env File
-              </label>
-              <input
-                value={regEnvFile}
-                onChange={(e) => setRegEnvFile(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Start Command *
-              </label>
-              <input
-                required
-                value={regStartCommand}
-                onChange={(e) => setRegStartCommand(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Health URL
-              </label>
-              <input
-                value={regHealthUrl}
-                onChange={(e) => setRegHealthUrl(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
-                Test Command *
-              </label>
-              <input
-                required
-                value={regTestCommand}
-                onChange={(e) => setRegTestCommand(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[0.75rem] font-medium text-zinc-400">
-              Default Skill Packs
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {skillPacks.map((pack) => {
-                const active = regSkillPacks.includes(pack.id);
-                return (
-                  <button
-                    key={pack.id}
-                    type="button"
-                    onClick={() => toggleSkillPack(pack.id, regSkillPacks, setRegSkillPacks)}
-                    className={`rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors ${
-                      active
-                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    {pack.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
           {registerError && <InlineAlert tone="danger">{registerError}</InlineAlert>}
 
@@ -485,8 +501,16 @@ export function NewSecurityAuditModal({
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={submittingTarget}>
-              {submittingTarget ? 'Registering…' : 'Register Target'}
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submittingTarget || !trimmedRegTargetId || isTargetAlreadyRegistered}
+            >
+              {submittingTarget
+                ? 'Registering…'
+                : isTargetAlreadyRegistered
+                  ? 'Already Registered'
+                  : 'Register Target'}
             </Button>
           </div>
         </form>

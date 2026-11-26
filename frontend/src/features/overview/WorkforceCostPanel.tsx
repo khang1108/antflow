@@ -28,13 +28,13 @@ const TRUST_GATE_META: ReadonlyArray<{
   id: keyof TelemetryDashboardResponse['kpis']['m4m5Trust']['gateRejectionsByGate'];
   label: string;
 }> = [
-  { id: 'G1', label: 'Exploit Proof' },
-  { id: 'G2', label: 'Regression' },
-  { id: 'G3', label: 'Held-out' },
-  { id: 'G4', label: 'Diff Scope' },
-  { id: 'G5', label: 'AST Guard' },
-  { id: 'G6', label: 'Integrity' },
-  { id: 'G7', label: 'Isolation' },
+  { id: 'G1', label: 'Original exploit' },
+  { id: 'G2', label: 'Public & Red variants' },
+  { id: 'G3', label: 'Held-out variants' },
+  { id: 'G4', label: 'Target tests' },
+  { id: 'G5', label: 'App health & invariants' },
+  { id: 'G6', label: 'Diff scope' },
+  { id: 'G7', label: 'Diff integrity' },
 ];
 
 function initialsForName(name: string): string {
@@ -290,7 +290,9 @@ export function WorkforceCostPanel({
                     {gateCounts ? count : '—'}
                   </span>
                 </div>
-                <div className="mt-0.5 truncate text-[0.68rem] text-zinc-400">{gate.label}</div>
+                <div className="mt-0.5 truncate text-[0.68rem] text-zinc-400" title={gate.label}>
+                  {gate.label}
+                </div>
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                   <div
                     className={`h-full rounded-full ${count > 0 ? 'bg-amber-400' : 'bg-zinc-700'}`}

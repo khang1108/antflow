@@ -272,6 +272,11 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(parsed.trafficSeries.buckets).toHaveLength(24);
     expect(parsed.trafficSeries.buckets.every((b) => b.totalRequests === 0 && b.p95LatencyMs === null)).toBe(true);
     expect(parsed.trafficSeries.markers).toEqual([]);
+    expect(parsed.kpiSeries.m1ContainmentMs).toEqual([]);
+    expect(parsed.kpiSeries.m4TrustPassRatePct).toEqual([]);
+    expect(parsed.kpiSeries.m7SpendUsd).toHaveLength(24);
+    expect(parsed.kpiSeries.m7SpendUsd.every((v) => v === 0)).toBe(true);
+    expect(parsed.activeDefenses.pendingApprovals).toEqual([]);
     expect(parsed.pipelineFunnel.stages.totalIntake).toBe(0);
     expect(parsed.workforceTelemetry.length).toBe(8);
     expect(parsed.workforceTelemetry.find((w) => w.slug === 'arbiter')?.tier).toBe('deterministic');
@@ -963,6 +968,25 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(d1.activeDefenses.containmentShields).toHaveLength(2);
     expect(d1.activeDefenses.recentRollouts[0]?.currentWeightPct).toBe(50);
     expect(d1.activeDefenses.openAnomalyClusters).toHaveLength(1);
+    expect(d1.activeDefenses.pendingApprovals).toEqual([
+      {
+        id: 'apr_pr_1',
+        incidentId: 'inc_2',
+        findingId: null,
+        targetId: 'finledger-pay',
+        githubRepo: null,
+        branchName: null,
+        expiresAt: '2026-11-26T12:00:00.000Z',
+        createdAt: '2026-11-25T11:25:00.000Z',
+      },
+    ]);
+
+    // KPI sparkline series
+    expect(d1.kpiSeries.m1ContainmentMs).toEqual([5 * 60_000]);
+    expect(d1.kpiSeries.m4TrustPassRatePct).toEqual([100, 50]);
+    expect(d1.kpiSeries.m7SpendUsd).toHaveLength(24);
+    expect(d1.kpiSeries.m7SpendUsd[23]).toBe(0.015);
+    expect(d1.kpiSeries.m7SpendUsd.slice(0, 23).every((v) => v === 0)).toBe(true);
 
     // Workforce telemetry
     const recon = d1.workforceTelemetry.find((w) => w.slug === 'recon-threat-modeler')!;
@@ -1231,5 +1255,380 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     const resExtra = await container.services.telemetry.getDashboard(org1.orgId, { targetId: 'svc-b' });
     expect(resExtra.recentOperations.find((o) => o.id === 'op_11')?.progressPct).toBe(20);
     expect(resExtra.recentOperations.find((o) => o.id === 'op_12')?.progressPct).toBe(50);
+  });
+
+  it('populates pendingApprovals (org-isolated, target-filtered, excludes expired & gateway_containment) and honest kpiSeries', async () => {
+    const nowIso = '2026-11-25T12:00:00.000Z';
+    const { app, container } = await setupApp(nowIso);
+    const org1 = await registerUser(app, 'kpi1@org.local', 'KPI Org 1');
+    const org2 = await registerUser(app, 'kpi2@org.local', 'KPI Org 2');
+
+    const org1Workers = await container.repositories.workers.listByOrg(org1.orgId);
+    const org2Workers = await container.repositories.workers.listByOrg(org2.orgId);
+    const worker1 = org1Workers[0]!;
+    const worker2 = org2Workers[0]!;
+
+    await seedTarget(container, org1.orgId, org1.userId, 'svc-alpha', nowIso);
+    await seedTarget(container, org1.orgId, org1.userId, 'svc-beta', nowIso);
+    await seedTarget(container, org2.orgId, org2.userId, 'svc-alpha', nowIso);
+
+    // Seed 14 incidents on svc-alpha with containment latencies (inserted out of chronological order)
+    // to verify chronological ascending order + cap at last 12 points for m1ContainmentMs.
+    const alphaIncidents: Array<{ id: string; sessionId: string; openedAt: string; latencyMs: number }> = [];
+    for (let i = 0; i < 14; i += 1) {
+      // Insert in reverse order to ensure explicit sort by openedAt ascending
+      const hourOffset = 13 - i;
+      const openedMs = Date.parse('2026-11-24T21:00:00.000Z') + hourOffset * 3_600_000;
+      const latencyMs = (hourOffset + 1) * 1000;
+      const openedAt = new Date(openedMs).toISOString();
+      const activatedAt = new Date(openedMs + latencyMs).toISOString();
+      const id = `inc_m1_${String(hourOffset).padStart(2, '0')}`;
+      const shell = await seedIncidentShell(container, {
+        id,
+        orgId: org1.orgId,
+        actorId: org1.userId,
+        workerId: worker1.id,
+        targetId: 'svc-alpha',
+        source: 'audit',
+        status: 'contained_remediating',
+        title: `Incident ${id}`,
+        openedAt,
+      });
+      await container.dbClient.db.insert(containmentActions).values({
+        id: `cta_m1_${String(hourOffset).padStart(2, '0')}`,
+        orgId: org1.orgId,
+        incidentId: id,
+        targetId: 'svc-alpha',
+        kind: 'block_signature',
+        status: 'active',
+        ruleJson: '{}',
+        activatedAt,
+        expiresAt: '2026-11-26T12:00:00.000Z',
+        createdAt: openedAt,
+        updatedAt: activatedAt,
+      });
+      alphaIncidents.push({ id, sessionId: shell.sessionId, openedAt, latencyMs });
+    }
+
+    const betaShell = await seedIncidentShell(container, {
+      id: 'inc_beta_1',
+      orgId: org1.orgId,
+      actorId: org1.userId,
+      workerId: worker1.id,
+      targetId: 'svc-beta',
+      source: 'cve',
+      status: 'awaiting_approval',
+      title: 'Beta incident',
+      openedAt: '2026-11-25T10:00:00.000Z',
+    });
+    const org2Shell = await seedIncidentShell(container, {
+      id: 'inc_org2_1',
+      orgId: org2.orgId,
+      actorId: org2.userId,
+      workerId: worker2.id,
+      targetId: 'svc-alpha',
+      source: 'audit',
+      status: 'awaiting_approval',
+      title: 'Org2 incident',
+      openedAt: '2026-11-25T10:00:00.000Z',
+    });
+
+    const alpha0 = alphaIncidents.find((x) => x.id === 'inc_m1_00')!;
+    const alpha1 = alphaIncidents.find((x) => x.id === 'inc_m1_01')!;
+
+    // Seed approvals: 2 valid pending PR approvals (alpha & beta), 1 expired, 1 gateway_containment, 1 consumed, 1 in org2
+    await container.dbClient.db.insert(approvalRequests).values([
+      {
+        id: 'apr_alpha_older',
+        orgId: org1.orgId,
+        sessionId: alpha0.sessionId,
+        workerId: worker1.id,
+        actionFingerprint: '1'.repeat(64),
+        subject: 'Open Draft PR (older)',
+        resource: JSON.stringify({
+          incidentId: alpha0.id,
+          findingId: 'fnd_alpha_1',
+          githubRepo: 'example/svc-alpha',
+          branchName: 'antflow/fix-alpha-1',
+        }),
+        scope: 'github_draft_pr',
+        policyVersion: 'B10-v1',
+        status: 'pending',
+        expiresAt: '2026-11-26T10:00:00.000Z',
+        createdAt: '2026-11-25T09:00:00.000Z',
+      },
+      {
+        id: 'apr_beta_newer',
+        orgId: org1.orgId,
+        sessionId: betaShell.sessionId,
+        workerId: worker1.id,
+        actionFingerprint: '2'.repeat(64),
+        subject: 'Open Draft PR (newer)',
+        resource: JSON.stringify({
+          incidentId: 'inc_beta_1',
+          findingId: 'fnd_beta_1',
+          githubRepo: 'example/svc-beta',
+          branchName: 'antflow/fix-beta-ghp_secretTokenValue1234567890',
+        }),
+        scope: 'github_draft_pr',
+        policyVersion: 'B10-v1',
+        status: 'pending',
+        expiresAt: '2026-11-26T11:00:00.000Z',
+        createdAt: '2026-11-25T11:30:00.000Z',
+      },
+      {
+        id: 'apr_expired',
+        orgId: org1.orgId,
+        sessionId: alpha1.sessionId,
+        workerId: worker1.id,
+        actionFingerprint: '3'.repeat(64),
+        subject: 'Expired PR approval',
+        resource: JSON.stringify({ incidentId: alpha1.id, findingId: 'fnd_exp' }),
+        scope: 'github_draft_pr',
+        policyVersion: 'B10-v1',
+        status: 'pending',
+        expiresAt: '2026-11-25T11:59:59.000Z', // already expired
+        createdAt: '2026-11-25T08:00:00.000Z',
+      },
+      {
+        id: 'apr_containment_ignored',
+        orgId: org1.orgId,
+        sessionId: alpha1.sessionId,
+        workerId: worker1.id,
+        actionFingerprint: '4'.repeat(64),
+        subject: 'Gateway containment approval',
+        resource: JSON.stringify({ incidentId: alpha1.id }),
+        scope: 'gateway_containment',
+        policyVersion: 'P3-v1',
+        status: 'pending',
+        expiresAt: '2026-11-26T12:00:00.000Z',
+        createdAt: '2026-11-25T11:45:00.000Z',
+      },
+      {
+        id: 'apr_consumed_ignored',
+        orgId: org1.orgId,
+        sessionId: alpha1.sessionId,
+        workerId: worker1.id,
+        actionFingerprint: '5'.repeat(64),
+        subject: 'Already consumed PR approval',
+        resource: JSON.stringify({ incidentId: alpha1.id }),
+        scope: 'github_draft_pr',
+        policyVersion: 'B10-v1',
+        status: 'consumed',
+        expiresAt: '2026-11-26T12:00:00.000Z',
+        createdAt: '2026-11-25T11:50:00.000Z',
+      },
+      {
+        id: 'apr_org2_isolated',
+        orgId: org2.orgId,
+        sessionId: org2Shell.sessionId,
+        workerId: worker2.id,
+        actionFingerprint: '6'.repeat(64),
+        subject: 'Org2 pending PR approval',
+        resource: JSON.stringify({
+          incidentId: 'inc_org2_1',
+          findingId: 'fnd_org2',
+          githubRepo: 'org2/svc-alpha',
+          branchName: 'antflow/fix-org2',
+        }),
+        scope: 'github_draft_pr',
+        policyVersion: 'B10-v1',
+        status: 'pending',
+        expiresAt: '2026-11-26T12:00:00.000Z',
+        createdAt: '2026-11-25T11:55:00.000Z',
+      },
+    ]);
+
+    // Seed findings + sparse trust reports across 3 non-adjacent hourly buckets (hours 05, 08, 11)
+    const sha = 'e'.repeat(64);
+    await container.dbClient.db.insert(securityFindings).values([
+      {
+        id: 'fnd_tr_a',
+        orgId: org1.orgId,
+        incidentId: alpha0.id,
+        findingKey: 'FA',
+        title: 'Alpha finding',
+        vulnClass: 'sqli',
+        severity: 'HIGH',
+        status: 'verified',
+        diffSha256: sha,
+        createdAt: '2026-11-25T05:00:00.000Z',
+        updatedAt: '2026-11-25T05:00:00.000Z',
+      },
+      {
+        id: 'fnd_tr_b',
+        orgId: org1.orgId,
+        incidentId: 'inc_beta_1',
+        findingKey: 'FB',
+        title: 'Beta finding',
+        vulnClass: 'xss',
+        severity: 'MEDIUM',
+        status: 'verified',
+        diffSha256: sha,
+        createdAt: '2026-11-25T11:00:00.000Z',
+        updatedAt: '2026-11-25T11:00:00.000Z',
+      },
+    ]);
+    await container.dbClient.db.insert(trustReports).values([
+      // Bucket 17 (05:00-06:00): 1 failed -> 0%
+      {
+        id: 'tr_sparse_1',
+        orgId: org1.orgId,
+        incidentId: alpha0.id,
+        findingId: 'fnd_tr_a',
+        diffSha256: sha,
+        verdict: 'failed',
+        gatesJson: '[]',
+        createdAt: '2026-11-25T05:15:00.000Z',
+      },
+      // Bucket 20 (08:00-09:00): 1 verified + 1 failed -> 50%
+      {
+        id: 'tr_sparse_2',
+        orgId: org1.orgId,
+        incidentId: alpha0.id,
+        findingId: 'fnd_tr_a',
+        diffSha256: sha,
+        verdict: 'verified',
+        gatesJson: '[]',
+        createdAt: '2026-11-25T08:10:00.000Z',
+      },
+      {
+        id: 'tr_sparse_3',
+        orgId: org1.orgId,
+        incidentId: alpha0.id,
+        findingId: 'fnd_tr_a',
+        diffSha256: sha,
+        verdict: 'failed',
+        gatesJson: '[]',
+        createdAt: '2026-11-25T08:20:00.000Z',
+      },
+      // Bucket 23 (11:00-12:00): 1 verified on svc-beta -> 100%
+      {
+        id: 'tr_sparse_4',
+        orgId: org1.orgId,
+        incidentId: 'inc_beta_1',
+        findingId: 'fnd_tr_b',
+        diffSha256: sha,
+        verdict: 'verified',
+        gatesJson: '[]',
+        createdAt: '2026-11-25T11:10:00.000Z',
+      },
+    ]);
+
+    // Seed spend across buckets 21 (09:00) and 23 (11:00), including zero-incident audit run & incident-linked audit run
+    await container.dbClient.db.insert(costRecords).values([
+      {
+        id: 'cost_b21',
+        orgId: org1.orgId,
+        incidentId: alpha0.id,
+        role: 'red',
+        modelId: 'm',
+        inputTokens: 100,
+        outputTokens: 50,
+        estimatedUsd: 0.12,
+        sandboxRuns: 0,
+        sandboxMs: 0,
+        recordedAt: '2026-11-25T09:15:00.000Z',
+      },
+      {
+        id: 'cost_b23',
+        orgId: org1.orgId,
+        incidentId: 'inc_beta_1',
+        role: 'blue',
+        modelId: 'm',
+        inputTokens: 200,
+        outputTokens: 80,
+        estimatedUsd: 0.25,
+        sandboxRuns: 0,
+        sandboxMs: 0,
+        recordedAt: '2026-11-25T11:20:00.000Z',
+      },
+    ]);
+    await container.dbClient.db.insert(auditRuns).values([
+      {
+        id: 'audit_b21_clean',
+        orgId: org1.orgId,
+        targetId: 'svc-alpha',
+        auditScope: 'full_service',
+        status: 'completed',
+        incidentIdsJson: '[]',
+        requestedBy: org1.userId,
+        startedAt: '2026-11-25T09:45:00.000Z',
+        completedAt: '2026-11-25T09:46:00.000Z',
+        inputTokens: 100,
+        outputTokens: 20,
+        estimatedUsd: 0.03,
+      },
+      {
+        id: 'audit_b23_linked',
+        orgId: org1.orgId,
+        targetId: 'svc-beta',
+        auditScope: 'full_service',
+        status: 'completed',
+        incidentIdsJson: JSON.stringify(['inc_beta_1']), // must not double count
+        requestedBy: org1.userId,
+        startedAt: '2026-11-25T11:25:00.000Z',
+        completedAt: '2026-11-25T11:26:00.000Z',
+        inputTokens: 100,
+        outputTokens: 20,
+        estimatedUsd: 0.99,
+      },
+    ]);
+
+    // 1. Full org1 dashboard
+    const full = await container.services.telemetry.getDashboard(org1.orgId, { window: '24h' });
+    expect(full.alerts.pendingApprovalsCount).toBe(2);
+    expect(full.activeDefenses.pendingApprovals.map((a) => a.id)).toEqual([
+      'apr_beta_newer',
+      'apr_alpha_older',
+    ]);
+    expect(full.activeDefenses.pendingApprovals[0]?.targetId).toBe('svc-beta');
+    expect(full.activeDefenses.pendingApprovals[0]?.githubRepo).toBe('example/svc-beta');
+    expect(full.activeDefenses.pendingApprovals[0]?.branchName).not.toContain(
+      'ghp_secretTokenValue1234567890',
+    );
+    expect(full.activeDefenses.pendingApprovals[1]).toEqual({
+      id: 'apr_alpha_older',
+      incidentId: alpha0.id,
+      findingId: 'fnd_alpha_1',
+      targetId: 'svc-alpha',
+      githubRepo: 'example/svc-alpha',
+      branchName: 'antflow/fix-alpha-1',
+      expiresAt: '2026-11-26T10:00:00.000Z',
+      createdAt: '2026-11-25T09:00:00.000Z',
+    });
+
+    // m1ContainmentMs: last 12 of 14 incidents, sorted ascending by openedAt -> 3000..14000 ms
+    expect(full.kpiSeries.m1ContainmentMs).toEqual([
+      3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000,
+    ]);
+    // m4TrustPassRatePct: ONLY the 3 non-empty buckets -> [0, 50, 100] (no fake 0% for empty buckets!)
+    expect(full.kpiSeries.m4TrustPassRatePct).toEqual([0, 50, 100]);
+    // m7SpendUsd: 24 buckets, bucket 21 = 0.12 + 0.03 = 0.15, bucket 23 = 0.25 (linked audit excluded)
+    expect(full.kpiSeries.m7SpendUsd).toHaveLength(24);
+    expect(full.kpiSeries.m7SpendUsd[21]).toBe(0.15);
+    expect(full.kpiSeries.m7SpendUsd[23]).toBe(0.25);
+    expect(
+      full.kpiSeries.m7SpendUsd.reduce((sum, v) => sum + v, 0),
+    ).toBeCloseTo(0.4, 6);
+
+    // 2. Target-filtered org1 dashboard (?targetId=svc-alpha)
+    const alphaOnly = await container.services.telemetry.getDashboard(org1.orgId, {
+      window: '24h',
+      targetId: 'svc-alpha',
+    });
+    expect(alphaOnly.alerts.pendingApprovalsCount).toBe(1);
+    expect(alphaOnly.activeDefenses.pendingApprovals.map((a) => a.id)).toEqual(['apr_alpha_older']);
+    expect(alphaOnly.kpiSeries.m4TrustPassRatePct).toEqual([0, 50]);
+    expect(alphaOnly.kpiSeries.m7SpendUsd[21]).toBe(0.15);
+    expect(alphaOnly.kpiSeries.m7SpendUsd[23]).toBe(0);
+
+    // 3. Org2 isolation: only sees its own pending approval and zero org1 KPI series
+    const org2Dash = await container.services.telemetry.getDashboard(org2.orgId, { window: '24h' });
+    expect(org2Dash.alerts.pendingApprovalsCount).toBe(1);
+    expect(org2Dash.activeDefenses.pendingApprovals.map((a) => a.id)).toEqual(['apr_org2_isolated']);
+    expect(org2Dash.kpiSeries.m1ContainmentMs).toEqual([]);
+    expect(org2Dash.kpiSeries.m4TrustPassRatePct).toEqual([]);
+    expect(org2Dash.kpiSeries.m7SpendUsd.every((v) => v === 0)).toBe(true);
   });
 });

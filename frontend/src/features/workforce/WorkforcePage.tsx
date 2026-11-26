@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Search, Users } from 'lucide-react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { workersApi, type WorkerOperationalMetricsDto } from '@/shared/api/workersApi';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { cn } from '@/shared/lib/cn';
@@ -19,6 +21,30 @@ export function WorkforcePage() {
   const setFilter = useWorkforceStore((s) => s.setWorkerFilter);
   const setSearch = useWorkforceStore((s) => s.setWorkerSearch);
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
+
+  const [metricsById, setMetricsById] = useState<Map<string, WorkerOperationalMetricsDto>>(
+    () => new Map(),
+  );
+
+  useEffect(() => {
+    let active = true;
+    void workersApi
+      .listWorkers()
+      .then((res) => {
+        if (!active) return;
+        const next = new Map<string, WorkerOperationalMetricsDto>();
+        for (const bw of res.workers) {
+          if (bw.metrics) {
+            next.set(bw.id, bw.metrics);
+          }
+        }
+        setMetricsById(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = workers.filter((w) => {
     const matchesFilter = filter === 'all' || w.lifecycle === filter;
@@ -71,6 +97,7 @@ export function WorkforcePage() {
             <WorkerCard
               key={worker.id}
               worker={worker}
+              metrics={metricsById.get(worker.id)}
               onViewProfile={selectWorker}
             />
           ))}

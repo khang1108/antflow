@@ -1,15 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
-import type { ApprovalRequest } from '@domain/index';
-import type { FindingApprovalDto } from '@/shared/api/securityApi';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
 import type { AppRoute } from '@/store/useWorkforceStore';
 import { formatCountdown, formatRelativeTime } from './telemetryFormatters';
 
 interface PriorityActionQueueProps {
   dashboard: TelemetryDashboardResponse | null;
-  pendingApprovals: ApprovalRequest[];
-  pendingFindingApprovals: FindingApprovalDto[];
   onNavigate: (route: AppRoute) => void;
   onOpenIncident: (incidentId: string) => void;
 }
@@ -42,8 +38,6 @@ const PILL_CLASS: Record<QueueTone, string> = {
 
 export function PriorityActionQueue({
   dashboard,
-  pendingApprovals,
-  pendingFindingApprovals,
   onNavigate,
   onOpenIncident,
 }: PriorityActionQueueProps) {
@@ -56,12 +50,15 @@ export function PriorityActionQueue({
 
   const items = useMemo<PriorityQueueItem[]>(() => {
     const list: PriorityQueueItem[] = [];
+    const alerts = dashboard?.alerts;
 
-    // 1. Escalated recent operations (Critical)
+    // 1. Escalated / failed recent operations (Critical)
     const escalatedOps = (dashboard?.recentOperations ?? []).filter(
       (op) => op.status === 'escalated' || op.status === 'failed',
     );
+    let hasEscalatedIncident = false;
     for (const op of escalatedOps) {
+      if (op.status === 'escalated') hasEscalatedIncident = true;
       list.push({
         id: `esc-${op.id}`,
         title: op.title,
@@ -72,13 +69,25 @@ export function PriorityActionQueue({
         targetRoute: 'incident-command',
       });
     }
+    if (alerts && alerts.escalatedIncidentsCount > 0 && !hasEscalatedIncident) {
+      list.push({
+        id: 'alert-escalated',
+        title: `${alerts.escalatedIncidentsCount} escalated incident(s)`,
+        subtitle: 'Requires manual security review',
+        tone: 'critical',
+        badgeLabel: 'Critical',
+        targetRoute: 'incidents',
+      });
+    }
 
     // 2. Pending or expiring containment shields
+    let hasPendingContainmentItem = false;
     for (const shield of dashboard?.activeDefenses.containmentShields ?? []) {
       const countdown = formatCountdown(shield.expiresAt, nowMs);
       const isPending = shield.status === 'pending_approval';
       const isExpiring = countdown.expired || countdown.tone === 'amber';
       if (isPending || isExpiring) {
+        if (isPending) hasPendingContainmentItem = true;
         list.push({
           id: `shield-${shield.id}`,
           title: shield.ruleSummary,
@@ -90,34 +99,55 @@ export function PriorityActionQueue({
         });
       }
     }
-
-    // 3. Pending Draft PR finding approvals
-    for (const apr of pendingFindingApprovals) {
+    if (alerts && alerts.pendingContainmentCount > 0 && !hasPendingContainmentItem) {
       list.push({
-        id: `finding-apr-${apr.id}`,
-        title: apr.findingTitle,
-        subtitle: `${apr.findingId} · ${apr.branchName}`,
+        id: 'alert-containment',
+        title: `${alerts.pendingContainmentCount} containment rule(s) pending`,
+        subtitle: 'Shield Gateway arming gate',
+        tone: 'review',
+        badgeLabel: 'Review',
+        targetRoute: 'approvals',
+      });
+    }
+
+    // 3. Real pending Draft PR approvals from telemetry backend
+    const backendPendingApprovals = dashboard?.activeDefenses.pendingApprovals ?? [];
+    for (const apr of backendPendingApprovals) {
+      const countdown = formatCountdown(apr.expiresAt, nowMs);
+      const title = apr.findingId
+        ? `Draft PR approval (${apr.findingId})`
+        : apr.targetId
+          ? `Draft PR approval (${apr.targetId})`
+          : 'Pending Draft PR approval';
+      const subtitle =
+        apr.githubRepo && apr.branchName
+          ? `${apr.githubRepo} · ${apr.branchName}`
+          : `${apr.targetId ?? apr.githubRepo ?? apr.branchName ?? 'PR sign-off'} · ${countdown.label}`;
+      list.push({
+        id: `pending-apr-${apr.id}`,
+        title,
+        subtitle,
+        tone: 'pending',
+        badgeLabel: 'Pending',
+        targetRoute: 'approvals',
+      });
+    }
+    if (alerts && alerts.pendingApprovalsCount > 0 && backendPendingApprovals.length === 0) {
+      list.push({
+        id: 'alert-approvals',
+        title: `${alerts.pendingApprovalsCount} pending PR approval(s)`,
+        subtitle: 'Human sign-off required',
         tone: 'pending',
         badgeLabel: 'Pending',
         targetRoute: 'approvals',
       });
     }
 
-    // 4. Pending worker governance approvals
-    for (const a of pendingApprovals) {
-      list.push({
-        id: `worker-apr-${a.id}`,
-        title: a.title,
-        subtitle: `${a.resourceScope.join(', ') || 'worktree'} · ${formatRelativeTime(a.requestedAt, nowMs)}`,
-        tone: 'pending',
-        badgeLabel: 'Pending',
-        targetRoute: 'approvals',
-      });
-    }
-
-    // 5. Active or rolled-back canary rollouts
+    // 4. Active or rolled-back canary rollouts
+    let hasActiveRolloutItem = false;
     for (const rollout of dashboard?.activeDefenses.recentRollouts ?? []) {
       if (rollout.status === 'starting' || rollout.status === 'canary') {
+        hasActiveRolloutItem = true;
         list.push({
           id: `rollout-${rollout.id}`,
           title: `Canary rollout ${rollout.findingId}`,
@@ -141,8 +171,18 @@ export function PriorityActionQueue({
         });
       }
     }
+    if (alerts && alerts.activeRolloutsCount > 0 && !hasActiveRolloutItem) {
+      list.push({
+        id: 'alert-rollouts',
+        title: `${alerts.activeRolloutsCount} active canary rollout(s)`,
+        subtitle: 'Staging traffic split',
+        tone: 'active',
+        badgeLabel: 'Active',
+        targetRoute: 'incidents',
+      });
+    }
 
-    // 6. Active healthy containment shields (if room remains)
+    // 5. Active healthy containment shields (if room remains)
     for (const shield of dashboard?.activeDefenses.containmentShields ?? []) {
       const countdown = formatCountdown(shield.expiresAt, nowMs);
       if (shield.status === 'active' && !countdown.expired && countdown.tone === 'emerald') {
@@ -158,53 +198,8 @@ export function PriorityActionQueue({
       }
     }
 
-    // 7. Backend alert fallback summary if counts > 0 and list is empty
-    const alerts = dashboard?.alerts;
-    if (alerts && list.length === 0) {
-      if (alerts.escalatedIncidentsCount > 0) {
-        list.push({
-          id: 'alert-escalated',
-          title: `${alerts.escalatedIncidentsCount} escalated incident(s)`,
-          subtitle: 'Requires manual security review',
-          tone: 'critical',
-          badgeLabel: 'Critical',
-          targetRoute: 'incidents',
-        });
-      }
-      if (alerts.pendingApprovalsCount > 0) {
-        list.push({
-          id: 'alert-approvals',
-          title: `${alerts.pendingApprovalsCount} pending PR approval(s)`,
-          subtitle: 'Human sign-off required',
-          tone: 'pending',
-          badgeLabel: 'Pending',
-          targetRoute: 'approvals',
-        });
-      }
-      if (alerts.pendingContainmentCount > 0) {
-        list.push({
-          id: 'alert-containment',
-          title: `${alerts.pendingContainmentCount} containment rule(s) pending`,
-          subtitle: 'Shield Gateway arming gate',
-          tone: 'review',
-          badgeLabel: 'Review',
-          targetRoute: 'approvals',
-        });
-      }
-      if (alerts.activeRolloutsCount > 0) {
-        list.push({
-          id: 'alert-rollouts',
-          title: `${alerts.activeRolloutsCount} active canary rollout(s)`,
-          subtitle: 'Staging traffic split',
-          tone: 'active',
-          badgeLabel: 'Active',
-          targetRoute: 'incidents',
-        });
-      }
-    }
-
     return list.slice(0, 6);
-  }, [dashboard, nowMs, pendingApprovals, pendingFindingApprovals]);
+  }, [dashboard, nowMs]);
 
   return (
     <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">

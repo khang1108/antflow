@@ -6,6 +6,7 @@ import {
   revokeSessionParamsSchema,
   signInInputSchema,
   signUpInputSchema,
+  updateProfileInputSchema,
 } from '../../auth/auth.schemas';
 import type { AuthService } from '../../auth/auth.service';
 
@@ -114,6 +115,12 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
 
   app.get('/me', { preHandler: [authenticate] }, async (request) => {
     const session = await authService.getSession(request.authContext!);
+    return { session };
+  });
+
+  app.patch('/me', { preHandler: [authenticate] }, async (request) => {
+    const input = updateProfileInputSchema.parse(request.body);
+    const session = await authService.updateProfile(request.authContext!, input);
     return { session };
   });
 
