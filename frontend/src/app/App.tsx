@@ -9,6 +9,9 @@ import { LandingPage } from '@/features/landing/LandingPage';
 import { RemediationPoliciesPage } from '@/features/policies/RemediationPoliciesPage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { VirtualOfficePage } from '@/features/office/VirtualOfficePage';
+import { OnboardRepositoryModal } from '@/features/repositories/OnboardRepositoryModal';
+import { RepositoriesPage } from '@/features/repositories/RepositoriesPage';
+import { OPEN_REPO_ONBOARDING_EVENT } from '@/features/repositories/repositories.utils';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { WorkerProfilePage } from '@/features/worker-profile/WorkerProfilePage';
@@ -34,6 +37,7 @@ export function App() {
   const initAuth = useWorkforceStore((s) => s.initAuth);
 
   const [pathname, setPathname] = useState(getCurrentPathname);
+  const [repoOnboardingOpen, setRepoOnboardingOpen] = useState(false);
   const isAdminRoute = isAdminPath(pathname);
   const isLandingRoute = pathname === '/landing';
   const isLoginRoute = pathname === '/login';
@@ -43,6 +47,15 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    if (!authSession || isAdminRoute || isLandingRoute) return;
+    const onOpenRepoOnboarding = () => setRepoOnboardingOpen(true);
+    window.addEventListener(OPEN_REPO_ONBOARDING_EVENT, onOpenRepoOnboarding);
+    return () => {
+      window.removeEventListener(OPEN_REPO_ONBOARDING_EVENT, onOpenRepoOnboarding);
+    };
+  }, [authSession, isAdminRoute, isLandingRoute]);
 
   useEffect(() => {
     void initAuth();
@@ -94,19 +107,26 @@ export function App() {
       ) : isAdminRoute ? (
         <AdminPage onExitAdmin={exitAdminRoute} />
       ) : (
-        <AppShell>
-          {route === 'office' && <VirtualOfficePage />}
-          {route === 'overview' && <OverviewPage />}
-          {route === 'fleet-graph' && <FleetGraphPage />}
-          {route === 'incidents' && <IncidentsListPage />}
-          {route === 'watchdog' && <AdvisoryImportPage />}
-          {route === 'incident-command' && <IncidentCommandPage />}
-          {route === 'response-team' && <WorkforcePage />}
-          {route === 'profile' && <WorkerProfilePage />}
-          {route === 'approvals' && <ApprovalsPage />}
-          {route === 'policies' && <RemediationPoliciesPage />}
-          {route === 'settings' && <SettingsPage />}
-        </AppShell>
+        <>
+          <AppShell>
+            {route === 'office' && <VirtualOfficePage />}
+            {route === 'overview' && <OverviewPage />}
+            {route === 'fleet-graph' && <FleetGraphPage />}
+            {route === 'repositories' && <RepositoriesPage />}
+            {route === 'incidents' && <IncidentsListPage />}
+            {route === 'watchdog' && <AdvisoryImportPage />}
+            {route === 'incident-command' && <IncidentCommandPage />}
+            {route === 'response-team' && <WorkforcePage />}
+            {route === 'profile' && <WorkerProfilePage />}
+            {route === 'approvals' && <ApprovalsPage />}
+            {route === 'policies' && <RemediationPoliciesPage />}
+            {route === 'settings' && <SettingsPage />}
+          </AppShell>
+          <OnboardRepositoryModal
+            open={repoOnboardingOpen}
+            onClose={() => setRepoOnboardingOpen(false)}
+          />
+        </>
       )}
     </ShortcutProvider>
   );

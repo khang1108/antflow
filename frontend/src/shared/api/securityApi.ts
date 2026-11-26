@@ -109,6 +109,7 @@ export interface SecurityHealthDto {
 }
 
 export type TargetLanguage = 'node_ts' | 'python' | 'other';
+export type TargetSource = 'fixture' | 'git_clone' | 'custom_manifest';
 export type AuditScope = 'full_service' | 'diff_scoped';
 export type AuditScheduleMode = 'off' | 'nightly_diff' | 'weekly_full';
 
@@ -163,6 +164,15 @@ export interface TargetRuntimeConfigDto {
   envFile?: string;
 }
 
+export interface TargetGraphStatsDto {
+  files: number;
+  symbols: number;
+  entrypoints: number;
+  sinks: number;
+  attackPaths: number;
+  crossServiceLinksCount: number;
+}
+
 export interface RegisteredTargetDto {
   targetId: string;
   displayName: string;
@@ -173,6 +183,97 @@ export interface RegisteredTargetDto {
   defaultSkillPacks: string[];
   bugCount?: number;
   decoyCount?: number;
+  source?: TargetSource;
+  graphStats?: TargetGraphStatsDto;
+}
+
+export interface TargetCatalogEntryDto {
+  targetId: string;
+  displayName: string;
+  repoRef: string;
+  githubRepo?: string | null;
+  baseBranch: string;
+  language: TargetLanguage;
+  defaultSkillPacks: string[];
+  source: TargetSource;
+  registered: boolean;
+}
+
+export interface TargetOnboardingSummaryDto {
+  targetId: string;
+  departmentId: string;
+  departmentName: string;
+  workerCount: number;
+  graphStats: {
+    files: number;
+    symbols: number;
+    entrypoints: number;
+    sinks: number;
+    attackPaths: number;
+  };
+  crossServiceLinksCount: number;
+  connectedServices: string[];
+}
+
+export type OnboardTargetInputDto =
+  | {
+      mode: 'catalog';
+      targetId: string;
+      githubRepo?: string;
+      ownerPrincipalId?: string;
+    }
+  | {
+      mode: 'git_clone';
+      repoUrl: string;
+      targetId?: string;
+      displayName?: string;
+      baseBranch?: string;
+      githubRepo?: string;
+      runtime?: Partial<TargetRuntimeConfigDto>;
+      defaultSkillPacks?: string[];
+    }
+  | {
+      mode: 'manifest_init';
+      targetId: string;
+      displayName: string;
+      repoRef: string;
+      baseBranch?: string;
+      githubRepo?: string;
+      runtime: TargetRuntimeConfigDto;
+      defaultSkillPacks?: string[];
+    };
+
+export interface OnboardTargetResponseDto {
+  target: RegisteredTargetDto;
+  onboarding: TargetOnboardingSummaryDto;
+}
+
+export interface ResyncTargetResponseDto {
+  target: RegisteredTargetDto;
+  onboarding?: TargetOnboardingSummaryDto;
+}
+
+export interface TargetDeboardCheckDto {
+  targetId: string;
+  removable: boolean;
+  source: TargetSource;
+  blockers: {
+    activeRollouts: number;
+    activeContainments: number;
+    runningAudits: number;
+    inFlightIncidents: number;
+  };
+  impact: {
+    activePoliciesToRevoke: number;
+    historicalIncidentsPreserved: number;
+    willDeleteManagedWorkspace: boolean;
+  };
+}
+
+export interface DeleteTargetResponseDto {
+  deletedTargetId: string;
+  policiesRevoked: number;
+  workspaceRemoved: boolean;
 }
 
 export interface SkillPackDto {
@@ -426,6 +527,28 @@ export function createSecurityApi(client: HttpClient) {
 
     listTargets: () =>
       client.get<ListTargetsResponseDto>(API_ENDPOINTS.security.targets),
+
+    listTargetCatalog: () =>
+      client.get<{ catalog: TargetCatalogEntryDto[] }>('/security/targets/catalog'),
+
+    onboardTarget: (input: OnboardTargetInputDto) =>
+      client.post<OnboardTargetResponseDto>('/security/targets/onboard', input),
+
+    resyncTarget: (targetId: string, input?: { pullRemote?: boolean }) =>
+      client.post<ResyncTargetResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/resync`,
+        input ?? {},
+      ),
+
+    checkTargetDeboard: (targetId: string) =>
+      client.get<TargetDeboardCheckDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/deboard-check`,
+      ),
+
+    deleteTarget: (targetId: string) =>
+      client.delete<DeleteTargetResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}`,
+      ),
 
     registerTarget: (input: RegisterTargetInputDto) =>
       client.post<{ target: RegisteredTargetDto }>(
