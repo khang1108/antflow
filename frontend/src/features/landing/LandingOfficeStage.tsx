@@ -13,6 +13,7 @@ export type LandingOfficeLocale = 'en' | 'vi';
 export interface LandingOfficeStageProps {
   locale?: LandingOfficeLocale;
   focusedWorkerSlug?: string | null;
+  focusRequestNonce?: number;
   onSelectWorkerSlug?: (slug: string | null) => void;
   onLaunchConsole?: () => void;
 }
@@ -428,6 +429,7 @@ function getClockMs(): number {
 export function LandingOfficeStage({
   locale = 'en',
   focusedWorkerSlug = null,
+  focusRequestNonce = 0,
   onSelectWorkerSlug,
   onLaunchConsole,
 }: LandingOfficeStageProps) {
@@ -486,13 +488,35 @@ export function LandingOfficeStage({
     [onSelectWorkerSlug],
   );
 
+  const computeClosestBeatIndex = useCallback((): number => {
+    if (typeof window === 'undefined') return lastScrollBeatRef.current;
+    const targetY = window.innerHeight * 0.45;
+    let closestIdx = lastScrollBeatRef.current;
+    let minDist = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < MISSION_PRESETS.length; i += 1) {
+      const el = beatRefs.current[i];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      const centerY = rect.top + rect.height / 2;
+      const dist = Math.abs(centerY - targetY);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = i;
+      }
+    }
+
+    return closestIdx;
+  }, []);
+
   // Sync external focus requests cleanly without calling setState inside useEffect.
-  const [lastPropSlug, setLastPropSlug] = useState<string | null>(
-    focusedWorkerSlug,
+  const focusRequestKey = `${focusedWorkerSlug ?? ''}:${focusRequestNonce}`;
+  const [lastFocusRequestKey, setLastFocusRequestKey] = useState<string>(
+    focusRequestKey,
   );
-  if (focusedWorkerSlug !== lastPropSlug) {
-    setLastPropSlug(focusedWorkerSlug);
-    if (focusedWorkerSlug && focusedWorkerSlug !== localSelectedSlug) {
+  if (focusRequestKey !== lastFocusRequestKey) {
+    setLastFocusRequestKey(focusRequestKey);
+    if (focusedWorkerSlug) {
       setLocalSelectedSlug(focusedWorkerSlug);
       const matchedPreset = findPresetIndexForSlug(focusedWorkerSlug);
       if (matchedPreset >= 0) {
@@ -502,13 +526,16 @@ export function LandingOfficeStage({
   }
 
   useEffect(() => {
-    if (focusedWorkerSlug && focusedWorkerSlug !== emittedSlugRef.current) {
-      emittedSlugRef.current = focusedWorkerSlug;
-      manualOverrideRef.current = true;
-      programmaticTargetRef.current = null;
-      externalFocusLockUntilRef.current = getClockMs() + 1100;
+    if (!focusedWorkerSlug) return;
+    if (focusRequestNonce === 0 && focusedWorkerSlug === emittedSlugRef.current) {
+      return;
     }
-  }, [focusedWorkerSlug]);
+    emittedSlugRef.current = focusedWorkerSlug;
+    manualOverrideRef.current = true;
+    programmaticTargetRef.current = null;
+    lastScrollBeatRef.current = computeClosestBeatIndex();
+    externalFocusLockUntilRef.current = getClockMs() + 3500;
+  }, [focusedWorkerSlug, focusRequestNonce, computeClosestBeatIndex]);
 
   // WebGL context guard: mount OfficeViewport3D only near or inside viewport.
   useEffect(() => {
@@ -537,23 +564,8 @@ export function LandingOfficeStage({
 
     const evaluateClosestBeat = () => {
       rafId = 0;
-      const targetY = window.innerHeight * 0.45;
-      let closestIdx = lastScrollBeatRef.current;
-      let minDist = Number.POSITIVE_INFINITY;
-
-      for (let i = 0; i < MISSION_PRESETS.length; i += 1) {
-        const el = beatRefs.current[i];
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const centerY = rect.top + rect.height / 2;
-        const dist = Math.abs(centerY - targetY);
-        if (dist < minDist) {
-          minDist = dist;
-          closestIdx = i;
-        }
-      }
-
-      const now = performance.now();
+      const closestIdx = computeClosestBeatIndex();
+      const now = getClockMs();
 
       // Hold external Act 4 focus lock while parent smoothly scrolls up to #office-stage.
       if (now < externalFocusLockUntilRef.current) {
@@ -594,12 +606,20 @@ export function LandingOfficeStage({
       rafId = window.requestAnimationFrame(evaluateClosestBeat);
     };
 
+    const handleScrollEnd = () => {
+      if (externalFocusLockUntilRef.current > 0) {
+        externalFocusLockUntilRef.current = 0;
+        lastScrollBeatRef.current = computeClosestBeatIndex();
+      }
+    };
+
     const cancelProgrammaticOnUserScroll = () => {
       programmaticTargetRef.current = null;
       externalFocusLockUntilRef.current = 0;
     };
 
     window.addEventListener('scroll', scheduleEval, { passive: true });
+    window.addEventListener('scrollend', handleScrollEnd, { passive: true });
     window.addEventListener('resize', scheduleEval, { passive: true });
     window.addEventListener('wheel', cancelProgrammaticOnUserScroll, {
       passive: true,
@@ -613,11 +633,12 @@ export function LandingOfficeStage({
         window.cancelAnimationFrame(rafId);
       }
       window.removeEventListener('scroll', scheduleEval);
+      window.removeEventListener('scrollend', handleScrollEnd);
       window.removeEventListener('resize', scheduleEval);
       window.removeEventListener('wheel', cancelProgrammaticOnUserScroll);
       window.removeEventListener('touchstart', cancelProgrammaticOnUserScroll);
     };
-  }, [emitSelectSlug]);
+  }, [emitSelectSlug, computeClosestBeatIndex]);
 
   const activePreset = MISSION_PRESETS[activePresetIdx] ?? MISSION_PRESETS[0];
   const effectiveSelectedSlug = localSelectedSlug;

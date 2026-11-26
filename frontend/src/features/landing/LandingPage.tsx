@@ -39,6 +39,7 @@ export function LandingPage({
 }: LandingPageProps) {
   const [locale, setLocale] = useState<LandingLocale>(readInitialLandingLocale);
   const [focusedWorkerSlug, setFocusedWorkerSlug] = useState<string | null>(null);
+  const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
 
   const { progressBarRef, activeAct, prefersReducedMotion } =
     usePageScrollProgressAndAct(LANDING_ACT_IDS);
@@ -109,6 +110,7 @@ export function LandingPage({
 
   const handleFocusWorkerInOffice = (slug: string) => {
     setFocusedWorkerSlug(slug);
+    setFocusRequestNonce((prev) => prev + 1);
     if (typeof document !== 'undefined') {
       document.getElementById('office-stage')?.scrollIntoView({
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
@@ -175,6 +177,7 @@ export function LandingPage({
           <LandingOfficeStage
             locale={locale}
             focusedWorkerSlug={focusedWorkerSlug}
+            focusRequestNonce={focusRequestNonce}
             onSelectWorkerSlug={setFocusedWorkerSlug}
             onLaunchConsole={handlePrimaryCta}
           />
