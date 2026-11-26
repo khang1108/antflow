@@ -30,32 +30,52 @@
 
 ---
 
-## 2. Architecture Diagrams (`/diagram-design`)
+## 2. Architecture & Benchmark Diagrams (`/diagram-design`)
 
-Both offline Editorial Light diagrams passed `self_check.py --offline`, `verify_geometry.py` (`0` findings), `export_svg.py --system-fonts`, and visual inspection:
+All three offline Editorial Light diagrams passed `self_check.py --offline`, `verify_geometry.py` (`0` findings), `export_svg.py --system-fonts`, and visual inspection:
 
 | Diagram | Source & Exported SVG |
 | :--- | :--- |
 | Hybrid-FSM `runWorkerLoop` & 8 Upgraded Digital Workers | [`src/v64-hybrid-fsm-harness.html`](../../diagrams/src/v64-hybrid-fsm-harness.html) · [`v64-hybrid-fsm-harness.svg`](../../diagrams/v64-hybrid-fsm-harness.svg) |
 | Adversarial PTT (`SurfaceAttackTree`) & I-6 `IncidentBlackboard` Loop | [`src/v64-adversarial-ptt-loop.html`](../../diagrams/src/v64-adversarial-ptt-loop.html) · [`v64-adversarial-ptt-loop.svg`](../../diagrams/v64-adversarial-ptt-loop.svg) |
+| Paired A/B Benchmark (`Without vs With Blueprint v2`) | [`src/v64-ab-benchmark-results.html`](../../diagrams/src/v64-ab-benchmark-results.html) · [`v64-ab-benchmark-results.svg`](../../diagrams/v64-ab-benchmark-results.svg) |
 
 ![Hybrid-FSM runWorkerLoop & 8 Upgraded Digital Workers](../../diagrams/v64-hybrid-fsm-harness.svg)
 
 ![Adversarial PTT & I-6 Engagement Loop](../../diagrams/v64-adversarial-ptt-loop.svg)
 
+![Paired A/B Benchmark Results — Without Blueprint v2 (v1) vs With Blueprint v2 (v2)](../../diagrams/v64-ab-benchmark-results.svg)
+
 ---
 
-## 3. Verification Summary
+## 3. Paired A/B Empirical Benchmark (`Without Blueprint v2 [v1]` vs `With Blueprint v2 [v2]`)
 
-- **Backend (`cd backend && npm run typecheck && npm test && npm run build`):** **69/69 test files, 504/504 tests passed** (`0` failed, `0` skipped; `tsc --noEmit` & `tsc` build exit `0`).
+Full machine-generated results & methodology live in [`BENCHMARK_REPORT.md`](../../benchmarks/agent-harness-v2/BENCHMARK_REPORT.md) and [`ab-results.json`](../../benchmarks/agent-harness-v2/ab-results.json) (run via `cd backend && npm run bench:ab`, host `LocalProcessSandboxExecutor` fallback noted in §5):
+
+| Track | Academic Dataset | `v1` (`Without Blueprint v2`) | `v2` (`With Blueprint v2`) | Delta / Exact *p*-value |
+| :--- | :--- | :--- | :--- | :--- |
+| **Track 1 — E2E Verified Root-Cause Fix** | `SecBench.js` (`24` live pairs: `gpt-6-astra`, `claude-sonnet-4-6`) | `12/24` (50.0%, 95% CI [31.4%, 68.6%]) | `@1`: `12/24` (50.0%, -35.47% in-tokens)<br>`@CE2`: **`15/24` (62.5%)** | **+12.5 pp** · McNemar *p* = `0.375` |
+| **Track 2 — Contextual Gatekeeper Audit** | `Meta CyberSecEval v2` (`20` live multi-file cases, `gpt-6-astra`) | Acc `15.0%` (3/20) · Recall `30.0%` · Spec `0.0%` | Acc **`70.0%`** (14/20) · Recall **`80.0%`** · Spec **`60.0%`** | **+55.0 pp Acc** · McNemar *p* = `0.00341797` |
+| **Track 3A — AST Context Efficiency** | `Meta CyberSecEval v2` (`526` JS+Py files) | Full: `173.05` tok · CompleteFn: `3.4%` (`18/526`) | AST: **`103.13`** tok · Skeleton: **`18.15`** tok · CompleteFn: **`58.4%`** (`307/526`) | **-40.4%** / **-89.51%** tokens · **+54.9 pp** |
+| **Track 3B — Trajectory Compaction** | `SWE-bench Lite` (`50` trajectories) | `28,744.8` chars · `8,100` frames · TermOK `0/50` | **`14,458.22`** chars · **`900`** frames · TermOK **`50/50`** (`100%`) | **-49.7%** prompt · **+100.0 pp** |
+| **Track 4 — Python Edit & Auto-Revert** | `SWE-bench Lite` (`120` paired trials on 30 real `.py` files) | Valid: `25.8%` (`31/120`) · Broken Disk: `96.7%` (`29/30`) | Valid: **`98.3%`** (`118/120`) · Broken Disk: **`0.0%`** (`0/30`) | **+72.5 pp** · McNemar *p* = `0` |
+| **Track 5A — CVE-Bench Mutators** | `CVE-Bench` (`40` critical CVEs) | `0/40` (`1/7` vuln classes) | **`40/40`** (`7/7` classes, `160` variants, `0` crashes) | **+100.0 pp** |
+| **Track 5B/C/D — PTT, Gates & I-6** | PTT (`12`) · BadPatchBench (`10+3`) · Flake (`15`) · Injections (`251`) | DFS `6` probes · Caught `4/10` (FP `0/3`) · Flake `0/15` | PTT **`3`** probes · Caught **`10/10`** (FP **`0/3`**) · Flake **`15/15`** · I-6 **`251/251`** (`0` leaks) | **-50%** probes · **+60 pp** / **+100 pp** |
+
+---
+
+## 4. Verification Summary
+
+- **Backend (`cd backend && npm run typecheck && npm test && npm run build`):** **70/70 test files, 508/508 tests passed** (`0` failed, `0` skipped; `tsc --noEmit` & `tsc` build exit `0`).
 - **Frontend (`cd frontend && npm run typecheck && npm test && npm run build`):** **17/17 test files, 76/76 tests passed** (`0` failed, `0` skipped; Vite build exit `0`).
+- **Diagrams (`self_check.py --offline`, `verify_geometry.py`, `export_svg.py --system-fonts`):** Clean (`0` geometry findings across all 3 v6.4 SVGs including `v64-ab-benchmark-results.svg`).
 - **Held-Out Boundary (`grep -rn "variants/heldOut" backend/src/`):** Imported exclusively by `engine/adversarial/trustGate.ts` (and unit tests).
 - **Playwright MCP E2E Check (`1440x900` isolated stack `:4419 / :4439 / :4479` + `:4489` diagrams):**
   - Fresh workspace sign-up auto-provisioned all **8 active Core Workers**; Overview, Response Team, 3D Virtual Office, Fleet Knowledge Graph, and Signal Sources rendered with **0 uncaught console errors** and **0 failed `/api/*` requests** (diagram static server had 1 expected `/favicon.ico` 404).
 
 ---
 
-## 4. Playwright Screenshots (`1440x900`)
+## 5. Playwright Screenshots (`1440x900`)
 
 | Surface | Capture |
 | :--- | :--- |
