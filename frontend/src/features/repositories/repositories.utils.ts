@@ -16,6 +16,11 @@ export interface TargetsUpdatedDetail {
 export const TARGETS_UPDATED_EVENT = 'antflow:targets-updated';
 export const OPEN_REPO_ONBOARDING_EVENT = 'antflow:open-repo-onboarding';
 export const OFFICE_FOCUS_DEPT_STORAGE_KEY = 'antflow:office-focus-dept';
+export const OFFICE_FOCUS_DEPT_EVENT = 'antflow:office-focus-dept';
+
+export interface OfficeFocusDeptDetail {
+  departmentId: string;
+}
 
 const VALID_SLUG_RE = /^[a-z0-9-]+$/;
 
@@ -40,14 +45,22 @@ export function flyToOfficeDepartment(
   targetId: string,
   setRoute: (route: AppRoute) => void,
 ): void {
+  const departmentId = `dept:${targetId}`;
   try {
     if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(OFFICE_FOCUS_DEPT_STORAGE_KEY, `dept:${targetId}`);
+      sessionStorage.setItem(OFFICE_FOCUS_DEPT_STORAGE_KEY, departmentId);
     }
   } catch {
     // Ignore storage quota / restricted environment errors
   }
   setRoute('office');
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<OfficeFocusDeptDetail>(OFFICE_FOCUS_DEPT_EVENT, {
+        detail: { departmentId },
+      }),
+    );
+  }
 }
 
 export function isValidTargetSlug(slug: string): boolean {

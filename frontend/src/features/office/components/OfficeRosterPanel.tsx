@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { Avatar } from '@/shared/ui/Avatar';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
 import { OFFICE_STATUS_META, ZONE_LABELS } from '../model/tokens';
 import type { OfficeWorker, WorkerStatus } from '../model/types';
@@ -28,6 +29,9 @@ export function OfficeRosterPanel({
   selectedWorkerId,
   onSelectWorker,
 }: OfficeRosterPanelProps) {
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | WorkerStatus>('all');
@@ -74,11 +78,12 @@ export function OfficeRosterPanel({
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
+            disabled={!isOrgAdmin}
             onClick={() =>
               window.dispatchEvent(new CustomEvent('antflow:open-repo-onboarding'))
             }
-            title="Onboard a repository department"
-            className="inline-flex h-6 items-center rounded-md border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 hover:text-white"
+            title={isOrgAdmin ? 'Onboard a repository department' : 'org_admin required'}
+            className="inline-flex h-6 items-center rounded-md border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
           >
             + Add Repo
           </button>

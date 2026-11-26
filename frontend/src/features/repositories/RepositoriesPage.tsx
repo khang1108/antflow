@@ -44,6 +44,7 @@ export function RepositoriesPage() {
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [targets, setTargets] = useState<RegisteredTargetDto[]>([]);
+  const [fleetCrossLinksCount, setFleetCrossLinksCount] = useState<number | null>(null);
   const [departments, setDepartments] = useState<FleetDepartment[]>([]);
   const [schedules, setSchedules] = useState<Record<string, AuditScheduleMode>>({});
   const [loading, setLoading] = useState(true);
@@ -76,6 +77,7 @@ export function RepositoriesPage() {
 
     return {
       targets: targetsRes.targets,
+      fleetCrossServiceLinksCount: targetsRes.fleetCrossServiceLinksCount ?? null,
       skillPacks: targetsRes.skillPacks,
       departments: deptRes.departments,
       schedules: Object.fromEntries(scheduleEntries) as Record<string, AuditScheduleMode>,
@@ -88,6 +90,7 @@ export function RepositoriesPage() {
     try {
       const snapshot = await fetchRepositorySnapshot();
       setTargets(snapshot.targets);
+      setFleetCrossLinksCount(snapshot.fleetCrossServiceLinksCount);
       setSecurityTargets(snapshot.targets, snapshot.skillPacks);
       setDepartments(snapshot.departments);
       setSchedules(snapshot.schedules);
@@ -106,6 +109,7 @@ export function RepositoriesPage() {
       .then((snapshot) => {
         if (cancelled) return;
         setTargets(snapshot.targets);
+        setFleetCrossLinksCount(snapshot.fleetCrossServiceLinksCount);
         setSecurityTargets(snapshot.targets, snapshot.skillPacks);
         setDepartments(snapshot.departments);
         setSchedules(snapshot.schedules);
@@ -169,12 +173,16 @@ export function RepositoriesPage() {
 
     let entrypoints = 0;
     let sinks = 0;
-    let crossLinks = 0;
+    let perTargetCrossSum = 0;
     for (const t of targets) {
       entrypoints += t.graphStats?.entrypoints ?? 0;
       sinks += t.graphStats?.sinks ?? 0;
-      crossLinks += t.graphStats?.crossServiceLinksCount ?? 0;
+      perTargetCrossSum += t.graphStats?.crossServiceLinksCount ?? 0;
     }
+    const crossLinks =
+      fleetCrossLinksCount !== null
+        ? fleetCrossLinksCount
+        : Math.floor(perTargetCrossSum / 2);
 
     return {
       repoCount: targets.length,
@@ -184,7 +192,7 @@ export function RepositoriesPage() {
       sinks,
       crossLinks,
     };
-  }, [departments, targets]);
+  }, [departments, targets, fleetCrossLinksCount]);
 
   async function handleResync(target: RegisteredTargetDto) {
     setResyncingId(target.targetId);
@@ -244,7 +252,12 @@ export function RepositoriesPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               Refresh
             </Button>
-            <Button variant="primary" onClick={openRepoOnboardingModal}>
+            <Button
+              variant="primary"
+              disabled={!isOrgAdmin}
+              title={isOrgAdmin ? 'Onboard a repository' : 'org_admin required'}
+              onClick={openRepoOnboardingModal}
+            >
               <Plus className="h-3.5 w-3.5" />
               Add Repository
             </Button>
@@ -317,7 +330,12 @@ export function RepositoriesPage() {
           title="No repositories onboarded yet"
           description="Onboard a catalog fixture, clone a Git HTTPS repository, or initialize a custom manifest to stitch the Knowledge Graph and provision a 3D department."
           action={
-            <Button variant="primary" onClick={openRepoOnboardingModal}>
+            <Button
+              variant="primary"
+              disabled={!isOrgAdmin}
+              title={isOrgAdmin ? 'Onboard a repository' : 'org_admin required'}
+              onClick={openRepoOnboardingModal}
+            >
               <Plus className="h-3.5 w-3.5" />
               Add Repository
             </Button>

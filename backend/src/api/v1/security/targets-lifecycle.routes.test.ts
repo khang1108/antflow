@@ -156,7 +156,15 @@ describe('Security Targets Lifecycle Routes (/api/v1/security/targets/*)', () =>
         workerCount: 8,
       });
 
-      // Legacy POST /targets remains backwards-compatible and returns onboarding
+      // Legacy POST /targets also requires org_admin and remains backwards-compatible
+      const legacyForbidden = await app.inject({
+        method: 'POST',
+        url: '/api/v1/security/targets',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: { targetId: 'ledger-py' },
+      });
+      expect(legacyForbidden.statusCode).toBe(403);
+
       const legacyOnboard = await app.inject({
         method: 'POST',
         url: '/api/v1/security/targets',
@@ -193,13 +201,43 @@ describe('Security Targets Lifecycle Routes (/api/v1/security/targets/*)', () =>
         source: 'custom_manifest',
       });
 
-      // 6. GET /targets flattens source, language, defaultSkillPacks, graphStats
+      // 5b. Org 2 must NOT see Org 1's custom_manifest in /targets/catalog or /targets availableManifests, nor onboard it
+      const org2Catalog = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/targets/catalog',
+        headers: { authorization: `Bearer ${admin2.token}` },
+      });
+      expect(org2Catalog.statusCode).toBe(200);
+      expect(
+        (org2Catalog.json().catalog as Array<{ targetId: string }>).map((c) => c.targetId),
+      ).toEqual(['gateway-ts', 'ledger-py']);
+
+      const org2List = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/targets',
+        headers: { authorization: `Bearer ${admin2.token}` },
+      });
+      expect(org2List.statusCode).toBe(200);
+      expect(
+        (org2List.json().availableManifests as Array<{ targetId: string }>).map((m) => m.targetId),
+      ).toEqual(['gateway-ts', 'ledger-py']);
+
+      const org2Hijack = await app.inject({
+        method: 'POST',
+        url: '/api/v1/security/targets/onboard',
+        headers: { authorization: `Bearer ${admin2.token}` },
+        payload: { mode: 'catalog', targetId: 'risk-engine' },
+      });
+      expect(org2Hijack.statusCode).toBe(404);
+
+      // 6. GET /targets flattens source, language, defaultSkillPacks, graphStats & unique fleetCrossServiceLinksCount
       const listRes = await app.inject({
         method: 'GET',
         url: '/api/v1/security/targets',
         headers: { authorization: `Bearer ${admin1.token}` },
       });
       expect(listRes.statusCode).toBe(200);
+      expect(listRes.json().fleetCrossServiceLinksCount).toBe(1);
       const targets = listRes.json().targets as Array<Record<string, unknown>>;
       expect(targets).toHaveLength(3);
       const gw = targets.find((t) => t.targetId === 'gateway-ts');

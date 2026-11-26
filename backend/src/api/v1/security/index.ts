@@ -41,6 +41,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       worktreesRoot: options.worktreesRoot,
       fleetGraphService,
       fleetCoordinationService,
+      githubIntegration: options.githubIntegration,
     });
   const resolvedOptions: SecurityRoutesOptions = {
     ...options,

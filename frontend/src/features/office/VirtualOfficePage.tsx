@@ -3,6 +3,12 @@ import { fleetCoordinationApi } from '@/shared/api/fleetCoordinationApi';
 import { fleetGraphApi, type CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { CampusViewport3D } from './components/CampusViewport3D';
 import {
+  OFFICE_FOCUS_DEPT_EVENT,
+  OFFICE_FOCUS_DEPT_STORAGE_KEY,
+  TARGETS_UPDATED_EVENT,
+  type OfficeFocusDeptDetail,
+} from '@/features/repositories/repositories.utils';
+import {
   getDepartmentDisplayLabel,
   type CampusDepartment,
 } from './layout/campusGrid';
@@ -28,8 +34,6 @@ import type {
   OfficeWorker,
   OfficeWorkerEvent,
 } from './model/types';
-
-const OFFICE_FOCUS_DEPT_STORAGE_KEY = 'antflow:office-focus-dept';
 
 export function VirtualOfficePage() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
@@ -69,6 +73,7 @@ export function VirtualOfficePage() {
   const isMountedRef = useRef(true);
   const topologyRequestIdRef = useRef(0);
   const activeDepartmentIdRef = useRef(activeDepartmentId);
+  const departmentsRef = useRef(departments);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -80,6 +85,10 @@ export function VirtualOfficePage() {
   useEffect(() => {
     activeDepartmentIdRef.current = activeDepartmentId;
   }, [activeDepartmentId]);
+
+  useEffect(() => {
+    departmentsRef.current = departments;
+  }, [departments]);
 
   const loadFleetTopology = useCallback((refreshGraph = false) => {
     const reqId = ++topologyRequestIdRef.current;
@@ -133,9 +142,26 @@ export function VirtualOfficePage() {
     const handleTargetsUpdated = () => {
       void loadFleetTopology(true);
     };
-    window.addEventListener('antflow:targets-updated', handleTargetsUpdated);
+    const handleFocusDepartment = (event: Event) => {
+      const deptId = (event as CustomEvent<OfficeFocusDeptDetail>).detail?.departmentId;
+      if (!deptId) return;
+      if (departmentsRef.current.some((d) => d.id === deptId)) {
+        try {
+          window.sessionStorage.removeItem(OFFICE_FOCUS_DEPT_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        setActiveDepartmentId(deptId);
+        setSelectedWorkerDeptId(deptId);
+        return;
+      }
+      void loadFleetTopology(true);
+    };
+    window.addEventListener(TARGETS_UPDATED_EVENT, handleTargetsUpdated);
+    window.addEventListener(OFFICE_FOCUS_DEPT_EVENT, handleFocusDepartment);
     return () => {
-      window.removeEventListener('antflow:targets-updated', handleTargetsUpdated);
+      window.removeEventListener(TARGETS_UPDATED_EVENT, handleTargetsUpdated);
+      window.removeEventListener(OFFICE_FOCUS_DEPT_EVENT, handleFocusDepartment);
     };
   }, [loadFleetTopology]);
   const [reducedMotion] = useState(() =>

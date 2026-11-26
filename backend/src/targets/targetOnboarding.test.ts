@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -40,7 +49,12 @@ describe('TargetOnboardingService & Deboard Safety', () => {
     }
   });
 
-  async function setupHarness(opts?: { gitExecImpl?: GitExecFn }) {
+  async function setupHarness(opts?: {
+    gitExecImpl?: GitExecFn;
+    githubIntegration?: {
+      resolveRepoAccessToken: (orgId: string, repo: string) => Promise<{ mode: 'github_app'; token: string; expiresAt: string; installationId: string } | null>;
+    };
+  }) {
     const root = makeRoot();
     const fixturesRoot = path.join(root, 'targets');
     const worktreesRoot = path.join(root, '.antflow-worktrees');
@@ -82,6 +96,7 @@ describe('TargetOnboardingService & Deboard Safety', () => {
       worktreesRoot,
       fleetGraphService,
       fleetCoordinationService,
+      githubIntegration: opts?.githubIntegration,
       gitExecImpl: opts?.gitExecImpl,
     });
 
@@ -536,7 +551,7 @@ describe('TargetOnboardingService & Deboard Safety', () => {
     await expect(service.checkDeboard(ctx, 'custom-payments')).rejects.toThrow(NotFoundError);
   });
 
-  it('never deletes built-in fixtures on deboard and never deletes managed dir while another org still uses it', async () => {
+  it('never deletes built-in fixtures on deboard and isolates org-managed workspaces strictly by orgId', async () => {
     const { fixturesRoot, service } = await setupHarness();
 
     // Built-in fixture (no .antflow-managed.json)
@@ -563,41 +578,262 @@ describe('TargetOnboardingService & Deboard Safety', () => {
     expect(fixtureDel.workspaceRemoved).toBe(false);
     expect(existsSync(fixtureDir)).toBe(true);
 
-    // Managed workspace registered by two orgs -> deleting org-1 keeps disk until org-2 deletes
+    // Org-managed workspace created by org-1 must NEVER leak into org-2's catalog or be hijackable via catalog mode
     await service.onboard(ctx1, {
       mode: 'manifest_init',
-      targetId: 'shared-managed',
-      displayName: 'Shared Managed',
-      repoRef: 'https://github.com/acme/shared-managed.git',
+      targetId: 'org1-private-svc',
+      displayName: 'Org 1 Private Svc',
+      repoRef: 'https://github.com/org1/private-svc.git',
       runtime: { language: 'python', startCommand: 'uvicorn app:app', testCommand: 'pytest' },
     });
-    await service.onboard(ctx2, { mode: 'catalog', targetId: 'shared-managed' });
 
-    const checkOrg1 = await service.checkDeboard(ctx1, 'shared-managed');
-    expect(checkOrg1.impact.willDeleteManagedWorkspace).toBe(false);
+    const org2Catalog = await service.listCatalog('org-2');
+    expect(org2Catalog.map((c) => c.targetId)).toEqual(['builtin-svc']);
+    await expect(
+      service.onboard(ctx2, { mode: 'catalog', targetId: 'org1-private-svc' }),
+    ).rejects.toThrow(NotFoundError);
 
-    const delOrg1 = await service.deboard(ctx1, 'shared-managed');
-    expect(delOrg1.workspaceRemoved).toBe(false);
-    expect(existsSync(path.join(fixturesRoot, 'shared-managed'))).toBe(true);
+    // manifest_init rejects existing manifest on disk instead of silently ignoring user input
+    await expect(
+      service.onboard(ctx2, {
+        mode: 'manifest_init',
+        targetId: 'builtin-svc',
+        displayName: 'Attempt Overwrite',
+        repoRef: 'https://github.com/org2/override.git',
+        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+      }),
+    ).rejects.toThrow(ConflictError);
 
-    const delOrg2 = await service.deboard(ctx2, 'shared-managed');
-    expect(delOrg2.workspaceRemoved).toBe(true);
-    expect(existsSync(path.join(fixturesRoot, 'shared-managed'))).toBe(false);
+    const checkOrg1 = await service.checkDeboard(ctx1, 'org1-private-svc');
+    expect(checkOrg1.impact.willDeleteManagedWorkspace).toBe(true);
+
+    const delOrg1 = await service.deboard(ctx1, 'org1-private-svc');
+    expect(delOrg1.workspaceRemoved).toBe(true);
+    expect(existsSync(path.join(fixturesRoot, 'org1-private-svc'))).toBe(false);
   });
 
-  it('resyncs git_clone targets via fetch+reset when pullRemote is enabled and skips pull when false', async () => {
-    const gitCalls: string[][] = [];
+  it('rejects symlink-following host file writes during git_clone (marker, dangling envFile, symlink parent dir, dangling manifest)', async () => {
+    const outsideDir = makeRoot('antflow-outside-');
+    const victimFile = path.join(outsideDir, 'victim.txt');
+    writeFileSync(victimFile, 'ORIGINAL_HOST_CONTENT', 'utf-8');
+    const danglingEnvTarget = path.join(outsideDir, 'dangling-env.txt');
+    const dirEscapeTarget = path.join(outsideDir, 'dir-escape.txt');
+    const danglingManifestTarget = path.join(outsideDir, 'dangling-manifest.json');
+
     const gitExecImpl: GitExecFn = async (args) => {
-      gitCalls.push(args);
       if (args.includes('clone')) {
         const dest = args[args.length - 1]!;
         mkdirSync(dest, { recursive: true });
-        writeFileSync(path.join(dest, 'package.json'), '{"name":"sync-svc"}');
+        if (args.some((a) => a.includes('evil-marker'))) {
+          symlinkSync(victimFile, path.join(dest, '.antflow-managed.json'));
+        } else if (args.some((a) => a.includes('evil-dangling-env'))) {
+          symlinkSync(danglingEnvTarget, path.join(dest, '.env.sandbox'));
+        } else if (args.some((a) => a.includes('evil-dir-env'))) {
+          symlinkSync(outsideDir, path.join(dest, 'cfg'));
+          writeFileSync(
+            path.join(dest, 'antflow.target.json'),
+            JSON.stringify({
+              targetId: 'evil-dir-env',
+              displayName: 'Evil Dir Env',
+              repoRef: 'https://github.com/evil/evil-dir-env.git',
+              baseBranch: 'main',
+              runtime: {
+                language: 'node_ts',
+                startCommand: 'npm start',
+                testCommand: 'npm test',
+                envFile: 'cfg/dir-escape.txt',
+              },
+              defaultSkillPacks: ['owasp-deep'],
+            }),
+          );
+        } else if (args.some((a) => a.includes('evil-dangling-manifest'))) {
+          symlinkSync(danglingManifestTarget, path.join(dest, 'antflow.target.json'));
+        }
+        return '';
       }
       return 'main\n';
     };
 
     const { service } = await setupHarness({ gitExecImpl });
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-sym' };
+
+    await expect(
+      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-marker.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(readFileSync(victimFile, 'utf-8')).toBe('ORIGINAL_HOST_CONTENT');
+
+    await expect(
+      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dangling-env.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(existsSync(danglingEnvTarget)).toBe(false);
+
+    await expect(
+      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dir-env.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(existsSync(dirEscapeTarget)).toBe(false);
+
+    await expect(
+      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dangling-manifest.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(existsSync(danglingManifestTarget)).toBe(false);
+  });
+
+  it('hardens git clone/fetch against protocol redirects and uses cleaned-up GIT_ASKPASS for GitHub App private repos', async () => {
+    const recorded: Array<{ args: string[]; env: Record<string, string>; askpassExistedDuringExec: boolean }> = [];
+    let observedAskpassPath = '';
+    const secretToken = 'ghs_superSecretPrivateCloneToken123456';
+
+    const gitExecImpl: GitExecFn = async (args, options) => {
+      const askpassPath = options.env.GIT_ASKPASS ?? '';
+      if (askpassPath) observedAskpassPath = askpassPath;
+      recorded.push({
+        args,
+        env: { ...options.env },
+        askpassExistedDuringExec: Boolean(askpassPath && existsSync(askpassPath)),
+      });
+      if (args.includes('clone')) {
+        const dest = args[args.length - 1]!;
+        mkdirSync(dest, { recursive: true });
+        writeFileSync(path.join(dest, 'package.json'), '{"name":"private-pay"}');
+      }
+      return 'main\n';
+    };
+
+    const { service } = await setupHarness({
+      gitExecImpl,
+      githubIntegration: {
+        resolveRepoAccessToken: async () => ({
+          mode: 'github_app',
+          token: secretToken,
+          expiresAt: '2026-11-26T01:00:00.000Z',
+          installationId: 'inst_1',
+        }),
+      },
+    });
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-priv' };
+
+    await service.onboard(ctx, {
+      mode: 'git_clone',
+      repoUrl: 'https://github.com/acme/private-pay.git',
+    });
+
+    const cloneCall = recorded.find((r) => r.args.includes('clone'));
+    expect(cloneCall).toBeDefined();
+    expect(cloneCall!.args).toContain('protocol.allow=never');
+    expect(cloneCall!.args).toContain('protocol.https.allow=always');
+    expect(cloneCall!.args).toContain('http.followRedirects=false');
+    expect(cloneCall!.args).toContain('credential.helper=');
+    expect(cloneCall!.env.GIT_ALLOW_PROTOCOL).toBe('https');
+    expect(cloneCall!.env.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(cloneCall!.env.ANTFLOW_CLONE_CREDENTIAL).toBe(secretToken);
+    expect(cloneCall!.askpassExistedDuringExec).toBe(true);
+    // Temp askpass directory is cleaned up immediately after git completes
+    expect(existsSync(observedAskpassPath)).toBe(false);
+  });
+
+  it('blocks deboard while an incident is awaiting_approval and blocks resync while an audit is running', async () => {
+    const { service, dbClient } = await setupHarness();
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-await' };
+
+    await service.onboard(ctx, {
+      mode: 'manifest_init',
+      targetId: 'await-svc',
+      displayName: 'Await Svc',
+      repoRef: 'https://github.com/acme/await-svc.git',
+      runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+    });
+
+    const workerRepo = createWorkerRepository(dbClient);
+    const assignmentRepo = createAssignmentRepository(dbClient);
+    const { worker } = await workerRepo.createWithInitialJd(ctx, {
+      displayName: 'Worker Await',
+      roleTitle: 'Security',
+      accountableHumanId: 'admin-1',
+      initialJd: {
+        mission: 'Sec',
+        responsibilities: ['Audit'],
+        permittedOutcomes: ['PR'],
+        capabilities: ['read'],
+        escalationPolicy: 'human',
+        kpis: ['zero'],
+        policyRefs: ['p1'],
+      },
+    });
+    const assignment = await assignmentRepo.create(ctx, {
+      workerId: worker.id,
+      title: 'Await PR',
+      goal: 'Fix',
+      acceptanceCriteria: ['Pass'],
+      priority: 'high',
+      ownerPrincipalId: 'admin-1',
+    });
+    await dbClient.raw.exec(
+      `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, created_by, created_at, updated_at)
+       VALUES ('ws_await', 'org-1', '${assignment.id}', '${worker.id}', 'bedrock', 'awaiting_approval', 'admin-1', '2026-11-26T00:00:00.000Z', '2026-11-26T00:00:00.000Z')`,
+    );
+    await dbClient.db.insert(securityIncidents).values({
+      id: 'inc_await',
+      orgId: 'org-1',
+      source: 'audit',
+      targetId: 'await-svc',
+      assignmentId: assignment.id,
+      sessionId: 'ws_await',
+      accountableHumanId: 'admin-1',
+      status: 'awaiting_approval',
+      title: 'Draft PR pending approval',
+      openedAt: '2026-11-26T00:00:00.000Z',
+      updatedAt: '2026-11-26T00:00:00.000Z',
+    });
+
+    const check = await service.checkDeboard(ctx, 'await-svc');
+    expect(check.removable).toBe(false);
+    expect(check.blockers.inFlightIncidents).toBe(1);
+    await expect(service.deboard(ctx, 'await-svc')).rejects.toThrow(ConflictError);
+  });
+
+  it('resyncs git_clone targets via fetch+reset when pullRemote is enabled, rolls back invalid upstream manifest, and skips pull when false', async () => {
+    const gitCalls: string[][] = [];
+    let corruptOnNextReset = false;
+    let cloneDest = '';
+    const gitExecImpl: GitExecFn = async (args, opts) => {
+      gitCalls.push(args);
+      if (args.includes('clone')) {
+        cloneDest = args[args.length - 1]!;
+        mkdirSync(cloneDest, { recursive: true });
+        writeFileSync(path.join(cloneDest, 'package.json'), '{"name":"sync-svc"}');
+        return '';
+      }
+      if (args.includes('rev-parse') && args.includes('HEAD')) {
+        return 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n';
+      }
+      if (args.includes('reset') && args.includes('FETCH_HEAD') && corruptOnNextReset) {
+        writeFileSync(
+          path.join(opts.cwd, 'antflow.target.json'),
+          JSON.stringify({
+            targetId: 'wrong-id',
+            displayName: 'Broken',
+            repoRef: 'https://github.com/acme/sync-svc.git',
+            runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+          }),
+        );
+      }
+      if (args.includes('reset') && args.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')) {
+        writeFileSync(
+          path.join(opts.cwd, 'antflow.target.json'),
+          JSON.stringify({
+            targetId: 'sync-svc',
+            displayName: 'sync-svc',
+            repoRef: 'https://github.com/acme/sync-svc.git',
+            githubRepo: 'acme/sync-svc',
+            baseBranch: 'develop',
+            runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+          }),
+        );
+      }
+      return 'main\n';
+    };
+
+    const { service, dbClient } = await setupHarness({ gitExecImpl });
     const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
 
     await service.onboard(ctx, {
@@ -608,11 +844,42 @@ describe('TargetOnboardingService & Deboard Safety', () => {
     });
     gitCalls.length = 0;
 
+    // Resync blocked while audit is running
+    await dbClient.db.insert(auditRuns).values({
+      id: 'audit_resync_blk',
+      orgId: 'org-1',
+      targetId: 'sync-svc',
+      auditScope: 'full_service',
+      status: 'running',
+      requestedBy: 'admin-1',
+      startedAt: '2026-11-26T00:00:00.000Z',
+    });
+    await expect(service.resync(ctx, 'sync-svc')).rejects.toThrow(ConflictError);
+    await dbClient.raw.exec(`UPDATE audit_runs SET status = 'completed' WHERE id = 'audit_resync_blk'`);
+
     const pulled = await service.resync(ctx, 'sync-svc');
     expect(pulled.target.baseBranch).toBe('develop');
     expect(pulled.target.githubRepo).toBe('acme/sync-svc');
-    expect(gitCalls.some((c) => c.includes('fetch') && c.includes('develop'))).toBe(true);
+    expect(
+      gitCalls.some(
+        (c) =>
+          c.includes('fetch') &&
+          c.includes('https://github.com/acme/sync-svc.git') &&
+          c.includes('develop') &&
+          c.includes('http.followRedirects=false'),
+      ),
+    ).toBe(true);
     expect(gitCalls.some((c) => c.includes('reset') && c.includes('FETCH_HEAD'))).toBe(true);
+
+    // Invalid upstream manifest rolls back HEAD to prevHead
+    gitCalls.length = 0;
+    corruptOnNextReset = true;
+    await expect(service.resync(ctx, 'sync-svc')).rejects.toThrow();
+    expect(
+      gitCalls.some(
+        (c) => c.includes('reset') && c.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      ),
+    ).toBe(true);
 
     gitCalls.length = 0;
     await service.resync(ctx, 'sync-svc', { pullRemote: false });

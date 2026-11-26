@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSecurityApi } from '@/shared/api/securityApi';
 import type { HttpClient } from '@/shared/api/httpClient';
 import {
+  OFFICE_FOCUS_DEPT_EVENT,
   OFFICE_FOCUS_DEPT_STORAGE_KEY,
   buildOnboardPayload,
   deriveDisplayNameFromSlug,
@@ -10,6 +11,7 @@ import {
   flyToOfficeDepartment,
   formatDeboardBlockers,
   isValidTargetSlug,
+  type OfficeFocusDeptDetail,
 } from './repositories.utils';
 
 describe('repositories.utils', () => {
@@ -156,11 +158,33 @@ describe('repositories.utils', () => {
     expect(client.delete).toHaveBeenCalledWith('/security/targets/wallet%20svc');
   });
 
-  it('stores dept:<targetId> and switches route when flying to 3D department', () => {
+  it('omits baseBranch in git_clone payload when blank so backend auto-detects HEAD', () => {
+    const res = buildOnboardPayload({
+      mode: 'git_clone',
+      repoUrl: 'https://github.com/acme/legacy-master-repo.git',
+      baseBranch: '   ',
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok && res.payload.mode === 'git_clone') {
+      expect('baseBranch' in res.payload).toBe(false);
+    }
+  });
+
+  it('stores dept:<targetId>, switches route, and dispatches live focus event when flying to 3D department', () => {
     const storageMap = new Map<string, string>();
+    const dispatched: Array<{ type: string; detail?: OfficeFocusDeptDetail }> = [];
     vi.stubGlobal('sessionStorage', {
       setItem: (k: string, v: string) => storageMap.set(k, v),
       getItem: (k: string) => storageMap.get(k) ?? null,
+    });
+    vi.stubGlobal('window', {
+      dispatchEvent: (event: Event) => {
+        dispatched.push({
+          type: event.type,
+          detail: (event as CustomEvent<OfficeFocusDeptDetail>).detail,
+        });
+        return true;
+      },
     });
     const setRoute = vi.fn();
 
@@ -168,6 +192,12 @@ describe('repositories.utils', () => {
 
     expect(storageMap.get(OFFICE_FOCUS_DEPT_STORAGE_KEY)).toBe('dept:finledger-pay');
     expect(setRoute).toHaveBeenCalledWith('office');
+    expect(dispatched).toEqual([
+      {
+        type: OFFICE_FOCUS_DEPT_EVENT,
+        detail: { departmentId: 'dept:finledger-pay' },
+      },
+    ]);
     vi.unstubAllGlobals();
   });
 });

@@ -4,6 +4,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -11,6 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -24,6 +26,7 @@ import { targetManifestSchema, type TargetLanguage, type TargetManifest } from '
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { FleetCoordinationService } from '../fleet/fleetCoordination.service';
+import type { GitHubIntegrationService } from '../integrations/github/githubIntegration.service';
 import {
   assertRepoRefIsNotInternal,
   GIT_SAFE_ARGS,
@@ -42,15 +45,31 @@ const MANIFEST_FILENAME = 'antflow.target.json';
 const GIT_CLONE_TIMEOUT_MS = 30_000;
 const SAFE_BRANCH_REGEX = /^[A-Za-z0-9._/-]{1,120}$/;
 const GITHUB_OWNER_REPO_REGEX = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const GIT_NETWORK_HARDEN_ARGS = [
+  '-c',
+  'protocol.allow=never',
+  '-c',
+  'protocol.https.allow=always',
+  '-c',
+  'http.followRedirects=false',
+  '-c',
+  'credential.helper=',
+] as const;
 
 export type TargetSourceKind = 'fixture' | 'git_clone' | 'custom_manifest';
 
 const managedMarkerSchema = z.object({
   source: z.enum(['git_clone', 'custom_manifest']),
+  ownerOrgId: z.string().min(1).optional(),
   repoUrl: z.string().optional(),
   baseBranch: z.string().optional(),
   createdAt: z.string().optional(),
 });
+
+export interface ManagedTargetMeta {
+  source: TargetSourceKind;
+  ownerOrgId: string | null;
+}
 
 export const catalogTargetEntrySchema = z.object({
   targetId: z.string(),
@@ -171,6 +190,7 @@ export interface TargetOnboardingServiceDeps {
   worktreesRoot?: string;
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
+  githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
   gitExecImpl?: GitExecFn;
   redactor?: SecretRedactor;
 }
@@ -266,44 +286,81 @@ function detectLanguageInDir(repoDir: string): TargetLanguage {
   return 'other';
 }
 
-function assertSafeRelativeEnvPath(rootReal: string, envFile: string): string {
-  const trimmed = envFile.trim();
+function lstatIfPresent(targetPath: string): ReturnType<typeof lstatSync> | null {
+  try {
+    return lstatSync(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Validates that a relative path stays inside `rootReal` and that NO existing
+ * path segment (including intermediate directories and dangling symlinks) is a symlink.
+ */
+function assertSafeRelativeWorkspacePath(
+  rootReal: string,
+  relativePath: string,
+  label: string,
+): string {
+  const trimmed = relativePath.trim();
   if (!trimmed || path.isAbsolute(trimmed) || trimmed.includes('\\') || trimmed.includes('\0')) {
-    throw new ValidationError(`Invalid envFile '${envFile}'`);
+    throw new ValidationError(`Invalid ${label} '${relativePath}'`);
   }
   const normalized = path.posix.normalize(trimmed);
-  if (normalized === '..' || normalized.startsWith('../')) {
-    throw new ForbiddenError(`envFile '${envFile}' escapes target workspace`);
+  if (normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
+    throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
   }
   const candidate = path.resolve(rootReal, normalized);
   const prefix = rootReal.endsWith(path.sep) ? rootReal : `${rootReal}${path.sep}`;
   if (!candidate.startsWith(prefix)) {
-    throw new ForbiddenError(`envFile '${envFile}' escapes target workspace`);
+    throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
   }
-  if (existsSync(candidate)) {
-    if (lstatSync(candidate).isSymbolicLink()) {
-      throw new ForbiddenError(`envFile '${envFile}' must not be a symlink`);
+
+  // Walk every path segment with lstatSync so both symlinked parent dirs and
+  // dangling symlinks (for which existsSync returns false) are rejected.
+  const segments = normalized.split('/').filter(Boolean);
+  let cursor = rootReal;
+  for (const segment of segments) {
+    cursor = path.join(cursor, segment);
+    const stat = lstatIfPresent(cursor);
+    if (!stat) break;
+    if (stat.isSymbolicLink()) {
+      throw new ForbiddenError(`${label} '${relativePath}' must not traverse or target a symlink`);
     }
-    const resolved = realpathSync(candidate);
-    if (!resolved.startsWith(prefix)) {
-      throw new ForbiddenError(`envFile '${envFile}' escapes target workspace`);
+    const resolved = realpathSync(cursor);
+    if (resolved !== rootReal && !resolved.startsWith(prefix)) {
+      throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
     }
   }
+
   return candidate;
 }
 
 function ensureSyntheticEnvFile(workspaceDir: string, envFile: string): void {
   const rootReal = realpathSync(workspaceDir);
-  const envPath = assertSafeRelativeEnvPath(rootReal, envFile);
-  if (!existsSync(envPath)) {
-    mkdirSync(path.dirname(envPath), { recursive: true });
-    writeFileSync(envPath, '', 'utf-8');
+  const envPath = assertSafeRelativeWorkspacePath(rootReal, envFile, 'envFile');
+  const existing = lstatIfPresent(envPath);
+  if (existing) {
+    if (existing.isSymbolicLink()) {
+      throw new ForbiddenError(`envFile '${envFile}' must not be a symlink`);
+    }
+    if (existing.isDirectory()) {
+      throw new ValidationError(`envFile '${envFile}' must be a file, not a directory`);
+    }
+    return;
   }
+  mkdirSync(path.dirname(envPath), { recursive: true });
+  writeFileSync(envPath, '', 'utf-8');
 }
 
 function readRawManifestBaseBranchPresent(targetDirReal: string): boolean {
   const manifestPath = path.join(targetDirReal, MANIFEST_FILENAME);
-  if (!existsSync(manifestPath)) return false;
+  const stat = lstatIfPresent(manifestPath);
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return false;
   try {
     const parsed = JSON.parse(readFileSync(manifestPath, 'utf-8')) as Record<string, unknown>;
     return typeof parsed.baseBranch === 'string' && parsed.baseBranch.trim().length > 0;
@@ -312,8 +369,8 @@ function readRawManifestBaseBranchPresent(targetDirReal: string): boolean {
   }
 }
 
-export function readManagedSource(fixturesRoot: string, targetId: string): TargetSourceKind {
-  if (!existsSync(fixturesRoot)) return 'fixture';
+export function readManagedTargetMeta(fixturesRoot: string, targetId: string): ManagedTargetMeta {
+  if (!existsSync(fixturesRoot)) return { source: 'fixture', ownerOrgId: null };
   let targetDirReal: string;
   try {
     targetDirReal = resolveContainedPath(fixturesRoot, targetId, {
@@ -321,31 +378,51 @@ export function readManagedSource(fixturesRoot: string, targetId: string): Targe
       allowRoot: false,
     });
   } catch {
-    return 'fixture';
+    return { source: 'fixture', ownerOrgId: null };
   }
   const markerPath = path.join(targetDirReal, MANAGED_MARKER_FILENAME);
-  if (!existsSync(markerPath)) return 'fixture';
+  const stat = lstatIfPresent(markerPath);
+  if (!stat) return { source: 'fixture', ownerOrgId: null };
   try {
-    if (lstatSync(markerPath).isSymbolicLink()) return 'fixture';
+    if (stat.isSymbolicLink()) return { source: 'fixture', ownerOrgId: null };
     const markerReal = realpathSync(markerPath);
     const prefix = targetDirReal.endsWith(path.sep) ? targetDirReal : `${targetDirReal}${path.sep}`;
-    if (!markerReal.startsWith(prefix)) return 'fixture';
+    if (!markerReal.startsWith(prefix)) return { source: 'fixture', ownerOrgId: null };
     const parsed = managedMarkerSchema.safeParse(JSON.parse(readFileSync(markerReal, 'utf-8')));
-    return parsed.success ? parsed.data.source : 'fixture';
+    if (!parsed.success) return { source: 'fixture', ownerOrgId: null };
+    return {
+      source: parsed.data.source,
+      ownerOrgId: parsed.data.ownerOrgId ?? null,
+    };
   } catch {
-    return 'fixture';
+    return { source: 'fixture', ownerOrgId: null };
   }
+}
+
+export function readManagedSource(fixturesRoot: string, targetId: string): TargetSourceKind {
+  return readManagedTargetMeta(fixturesRoot, targetId).source;
+}
+
+/**
+ * Built-in fixtures are shared catalog templates visible to every organization.
+ * Org-managed workspaces (`git_clone`, `custom_manifest`) are strictly isolated
+ * to their creating `ownerOrgId`.
+ */
+export function isCatalogEntryVisibleToOrg(meta: ManagedTargetMeta, orgId: string): boolean {
+  if (meta.source === 'fixture') return true;
+  return meta.ownerOrgId === orgId;
 }
 
 function writeManagedMarker(
   targetDirReal: string,
   marker: z.infer<typeof managedMarkerSchema>,
 ): void {
-  writeFileSync(
-    path.join(targetDirReal, MANAGED_MARKER_FILENAME),
-    `${JSON.stringify(marker, null, 2)}\n`,
-    'utf-8',
+  const markerPath = assertSafeRelativeWorkspacePath(
+    targetDirReal,
+    MANAGED_MARKER_FILENAME,
+    MANAGED_MARKER_FILENAME,
   );
+  writeFileSync(markerPath, `${JSON.stringify(marker, null, 2)}\n`, 'utf-8');
 }
 
 export class TargetOnboardingService {
@@ -357,10 +434,64 @@ export class TargetOnboardingService {
     this.redactor = deps.redactor ?? createSecretRedactor();
   }
 
-  private async runHardenedGit(subArgs: string[], cwd: string): Promise<string> {
-    const env = buildSafeChildEnv(process.env, { GIT_TERMINAL_PROMPT: '0' });
+  private async resolveGitHubCloneToken(
+    orgId: string,
+    repoUrl: string,
+  ): Promise<string | undefined> {
+    if (!this.deps.githubIntegration) return undefined;
+    let parsed: URL;
     try {
-      return await this.gitExec([...GIT_SAFE_ARGS, ...subArgs], {
+      parsed = new URL(repoUrl);
+    } catch {
+      return undefined;
+    }
+    const derived = deriveGitHubRepoFromUrl(parsed);
+    if (!derived) return undefined;
+    const repoName = derived.split('/')[1];
+    if (!repoName) return undefined;
+    try {
+      const creds = await this.deps.githubIntegration.resolveRepoAccessToken(orgId, repoName);
+      return creds?.token;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async runHardenedGit(
+    subArgs: string[],
+    cwd: string,
+    opts?: { network?: boolean; authToken?: string },
+  ): Promise<string> {
+    const extraEnv: Record<string, string> = {
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_ALLOW_PROTOCOL: 'https',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+    };
+    const args = [
+      ...GIT_SAFE_ARGS,
+      ...(opts?.network ? GIT_NETWORK_HARDEN_ARGS : []),
+      ...subArgs,
+    ];
+
+    let askpassDir: string | null = null;
+    try {
+      if (opts?.authToken) {
+        askpassDir = mkdtempSync(path.join(os.tmpdir(), 'antflow-clone-askpass-'));
+        const askpassPath = path.join(askpassDir, 'askpass');
+        writeFileSync(
+          askpassPath,
+          '#!/bin/sh\ncase "$1" in *Username*) printf "%s\\n" "x-access-token" ;; *) printf "%s\\n" "$ANTFLOW_CLONE_CREDENTIAL" ;; esac\n',
+          { mode: 0o700 },
+        );
+        extraEnv.GIT_ASKPASS = askpassPath;
+      }
+
+      const env: Record<string, string> = {
+        ...buildSafeChildEnv(process.env, extraEnv),
+        ...(opts?.authToken ? { ANTFLOW_CLONE_CREDENTIAL: opts.authToken } : {}),
+      };
+      return await this.gitExec(args, {
         cwd,
         env,
         timeoutMs: GIT_CLONE_TIMEOUT_MS,
@@ -370,7 +501,12 @@ export class TargetOnboardingService {
         throw error;
       }
       const raw = error instanceof Error ? error.message : String(error);
-      throw new ValidationError(`git ${subArgs[0] ?? 'exec'} failed: ${this.redactor.redact(raw)}`);
+      const tokenScrubbed = opts?.authToken ? raw.split(opts.authToken).join('[REDACTED]') : raw;
+      throw new ValidationError(`git ${subArgs[0] ?? 'exec'} failed: ${this.redactor.redact(tokenScrubbed)}`);
+    } finally {
+      if (askpassDir) {
+        rmSync(askpassDir, { recursive: true, force: true });
+      }
     }
   }
 
@@ -449,8 +585,9 @@ export class TargetOnboardingService {
       if (entry.name.startsWith('.staging-') || entry.name.startsWith('.')) continue;
 
       try {
+        const meta = readManagedTargetMeta(fixturesRoot, entry.name);
+        if (!isCatalogEntryVisibleToOrg(meta, orgId)) continue;
         const manifest = loadTargetManifest({ fixturesRoot, targetId: entry.name });
-        const source = readManagedSource(fixturesRoot, manifest.targetId);
         catalog.push({
           targetId: manifest.targetId,
           displayName: manifest.displayName,
@@ -459,7 +596,7 @@ export class TargetOnboardingService {
           baseBranch: manifest.baseBranch,
           language: manifest.runtime.language,
           defaultSkillPacks: [...manifest.defaultSkillPacks],
-          source,
+          source: meta.source,
           registered: registeredIds.has(manifest.targetId),
         });
       } catch {
@@ -471,16 +608,21 @@ export class TargetOnboardingService {
     return catalog;
   }
 
-  async listRegisteredTargets(orgId: string): Promise<RegisteredTargetDto[]> {
+  async listRegisteredTargetsWithMeta(orgId: string): Promise<{
+    targets: RegisteredTargetDto[];
+    fleetCrossServiceLinksCount: number;
+  }> {
     const { targetsRepo, fixturesRoot, fleetGraphService } = this.deps;
     const records = await targetsRepo.listByOrg(orgId);
-    if (records.length === 0) return [];
+    if (records.length === 0) {
+      return { targets: [], fleetCrossServiceLinksCount: 0 };
+    }
 
     const fleetResult = fleetGraphService
       ? await fleetGraphService.getFleetGraph(orgId).catch(() => null)
       : null;
 
-    return records.map((record) => {
+    const targets = records.map((record) => {
       const source = readManagedSource(fixturesRoot, record.targetId);
       const cachedStats = fleetGraphService?.getCachedTargetStats(orgId, record.targetId) ?? null;
       const crossServiceLinksCount = fleetResult
@@ -504,6 +646,16 @@ export class TargetOnboardingService {
           : {}),
       };
     });
+
+    return {
+      targets,
+      fleetCrossServiceLinksCount: fleetResult?.fleet.crossServiceLinks.length ?? 0,
+    };
+  }
+
+  async listRegisteredTargets(orgId: string): Promise<RegisteredTargetDto[]> {
+    const { targets } = await this.listRegisteredTargetsWithMeta(orgId);
+    return targets;
   }
 
   async onboard(
@@ -518,6 +670,11 @@ export class TargetOnboardingService {
     let source: TargetSourceKind;
 
     if (input.mode === 'catalog') {
+      const meta = readManagedTargetMeta(this.deps.fixturesRoot, input.targetId);
+      if (!isCatalogEntryVisibleToOrg(meta, ctx.orgId)) {
+        throw new NotFoundError(`Target '${input.targetId}' not found`);
+      }
+
       const manifest = loadTargetManifest({
         fixturesRoot: this.deps.fixturesRoot,
         targetId: input.targetId,
@@ -541,7 +698,7 @@ export class TargetOnboardingService {
         ownerPrincipalId,
         nowIso,
       });
-      source = readManagedSource(this.deps.fixturesRoot, created.targetId);
+      source = meta.source;
     } else if (input.mode === 'git_clone') {
       const parsedUrl = validateGitHttpsUrl(input.repoUrl);
       const targetId = input.targetId
@@ -559,8 +716,8 @@ export class TargetOnboardingService {
         mustExist: false,
         allowRoot: false,
       });
-      if (existsSync(finalTargetDir)) {
-        throw new ConflictError(`Target workspace '${targetId}' already exists on disk`);
+      if (lstatIfPresent(finalTargetDir)) {
+        throw new ConflictError(`Target workspace '${targetId}' is unavailable; specify a different targetId`);
       }
 
       const stagingDir = resolveContainedPath(
@@ -571,6 +728,7 @@ export class TargetOnboardingService {
 
       let movedToFinal = false;
       try {
+        const authToken = await this.resolveGitHubCloneToken(ctx.orgId, input.repoUrl);
         const cloneArgs = [
           'clone',
           '--depth',
@@ -580,7 +738,10 @@ export class TargetOnboardingService {
           input.repoUrl,
           stagingDir,
         ];
-        await this.runHardenedGit(cloneArgs, this.deps.fixturesRoot);
+        await this.runHardenedGit(cloneArgs, this.deps.fixturesRoot, {
+          network: true,
+          authToken,
+        });
         if (!existsSync(stagingDir)) {
           mkdirSync(stagingDir, { recursive: true });
         }
@@ -601,12 +762,20 @@ export class TargetOnboardingService {
           }
         }
 
-        const existingManifestPath = path.join(stagingReal, MANIFEST_FILENAME);
+        const existingManifestPath = assertSafeRelativeWorkspacePath(
+          stagingReal,
+          MANIFEST_FILENAME,
+          MANIFEST_FILENAME,
+        );
+        const manifestStat = lstatIfPresent(existingManifestPath);
         let manifest: TargetManifest;
 
-        if (existsSync(existingManifestPath)) {
-          if (lstatSync(existingManifestPath).isSymbolicLink()) {
+        if (manifestStat) {
+          if (manifestStat.isSymbolicLink()) {
             throw new ForbiddenError('Cloned target manifest must not be a symlink');
+          }
+          if (!manifestStat.isFile()) {
+            throw new ValidationError(`Cloned '${MANIFEST_FILENAME}' must be a regular file`);
           }
           let rawJson: unknown;
           try {
@@ -677,6 +846,7 @@ export class TargetOnboardingService {
         ensureSyntheticEnvFile(stagingReal, manifest.runtime.envFile);
         writeManagedMarker(stagingReal, {
           source: 'git_clone',
+          ownerOrgId: ctx.orgId,
           repoUrl: input.repoUrl,
           baseBranch: manifest.baseBranch,
           createdAt: nowIso,
@@ -723,67 +893,67 @@ export class TargetOnboardingService {
         allowRoot: false,
       });
       const manifestPath = path.join(targetDir, MANIFEST_FILENAME);
+      if (lstatIfPresent(manifestPath)) {
+        throw new ConflictError(
+          `Target manifest for '${targetId}' already exists on disk; use catalog mode or choose another targetId`,
+        );
+      }
+
       let createdDirOnDisk = false;
       let manifest: TargetManifest;
 
       try {
-        if (!existsSync(manifestPath)) {
-          createdDirOnDisk = !existsSync(targetDir);
-          mkdirSync(targetDir, { recursive: true });
-          const targetDirReal = realpathSync(targetDir);
+        createdDirOnDisk = !existsSync(targetDir);
+        mkdirSync(targetDir, { recursive: true });
+        const targetDirReal = realpathSync(targetDir);
+        const safeManifestPath = assertSafeRelativeWorkspacePath(
+          targetDirReal,
+          MANIFEST_FILENAME,
+          MANIFEST_FILENAME,
+        );
 
-          manifest = targetManifestSchema.parse({
-            targetId,
-            displayName: input.displayName,
-            repoRef: input.repoRef,
-            ...(input.githubRepo ? { githubRepo: input.githubRepo } : {}),
-            baseBranch,
-            runtime: {
-              language: input.runtime.language,
-              startCommand: input.runtime.startCommand,
-              ...(input.runtime.healthUrl ? { healthUrl: input.runtime.healthUrl } : {}),
-              testCommand: input.runtime.testCommand,
-              envFile: input.runtime.envFile ?? '.env.sandbox',
-            },
-            defaultSkillPacks: input.defaultSkillPacks ?? ['owasp-deep'],
-          });
+        manifest = targetManifestSchema.parse({
+          targetId,
+          displayName: input.displayName,
+          repoRef: input.repoRef,
+          ...(input.githubRepo ? { githubRepo: input.githubRepo } : {}),
+          baseBranch,
+          runtime: {
+            language: input.runtime.language,
+            startCommand: input.runtime.startCommand,
+            ...(input.runtime.healthUrl ? { healthUrl: input.runtime.healthUrl } : {}),
+            testCommand: input.runtime.testCommand,
+            envFile: input.runtime.envFile ?? '.env.sandbox',
+          },
+          defaultSkillPacks: input.defaultSkillPacks ?? ['owasp-deep'],
+        });
 
-          writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
-          ensureSyntheticEnvFile(targetDirReal, manifest.runtime.envFile);
-          writeManagedMarker(targetDirReal, {
-            source: 'custom_manifest',
-            baseBranch: manifest.baseBranch,
-            createdAt: nowIso,
-          });
+        writeFileSync(safeManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
+        ensureSyntheticEnvFile(targetDirReal, manifest.runtime.envFile);
+        writeManagedMarker(targetDirReal, {
+          source: 'custom_manifest',
+          ownerOrgId: ctx.orgId,
+          baseBranch: manifest.baseBranch,
+          createdAt: nowIso,
+        });
 
-          if (!existsSync(path.join(targetDirReal, '.git'))) {
-            await this.runHardenedGit(['init', '-b', manifest.baseBranch], targetDirReal);
-            await this.runHardenedGit(['add', '.'], targetDirReal);
-            await this.runHardenedGit(
-              [
-                '-c',
-                'user.name=AntFlow',
-                '-c',
-                'user.email=sandbox@antflow.local',
-                'commit',
-                '-m',
-                'chore: initialize antflow target manifest',
-              ],
-              targetDirReal,
-            );
-          }
-          source = 'custom_manifest';
-        } else {
-          const onDisk = loadTargetManifest({ fixturesRoot: this.deps.fixturesRoot, targetId });
-          if (input.githubRepo && onDisk.githubRepo && input.githubRepo !== onDisk.githubRepo) {
-            throw new ValidationError(
-              'githubRepo conflicts with the githubRepo declared in the target manifest',
-            );
-          }
-          const githubRepo = onDisk.githubRepo ?? input.githubRepo;
-          manifest = githubRepo ? { ...onDisk, githubRepo } : onDisk;
-          source = readManagedSource(this.deps.fixturesRoot, targetId);
+        if (!existsSync(path.join(targetDirReal, '.git'))) {
+          await this.runHardenedGit(['init', '-b', manifest.baseBranch], targetDirReal);
+          await this.runHardenedGit(['add', '.'], targetDirReal);
+          await this.runHardenedGit(
+            [
+              '-c',
+              'user.name=AntFlow',
+              '-c',
+              'user.email=sandbox@antflow.local',
+              'commit',
+              '-m',
+              'chore: initialize antflow target manifest',
+            ],
+            targetDirReal,
+          );
         }
+        source = 'custom_manifest';
 
         created = await this.deps.targetsRepo.create(ctx, {
           manifest,
@@ -840,20 +1010,63 @@ export class TargetOnboardingService {
       mustExist: true,
       allowRoot: false,
     });
-    const source = readManagedSource(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const source = meta.source;
+    const willPullRemote = source === 'git_clone' && opts.pullRemote !== false;
 
-    if (source === 'git_clone' && opts.pullRemote !== false) {
-      assertRepoRefIsNotInternal(existing.repoRef);
+    let prevHead: string | null = null;
+    if (willPullRemote) {
+      const safety = await this.deps.targetsRepo.inspectDeboardSafety(ctx.orgId, targetId);
+      if (safety && (safety.blockers.activeRollouts > 0 || safety.blockers.runningAudits > 0)) {
+        throw new ConflictError(
+          `Target '${targetId}' cannot be resynced while rollouts or security audits are running`,
+          safety.blockers,
+        );
+      }
+
+      validateGitHttpsUrl(existing.repoRef);
       const branch = validateBranchName(existing.baseBranch);
-      await this.runHardenedGit(['fetch', '--depth', '1', 'origin', branch], targetDirReal);
+      try {
+        const rev = (await this.runHardenedGit(['rev-parse', 'HEAD'], targetDirReal)).trim();
+        if (/^[a-f0-9]{40,64}$/i.test(rev)) {
+          prevHead = rev;
+        }
+      } catch {
+        prevHead = null;
+      }
+
+      const authToken = await this.resolveGitHubCloneToken(ctx.orgId, existing.repoRef);
+      await this.runHardenedGit(
+        ['fetch', '--depth', '1', '--', existing.repoRef, branch],
+        targetDirReal,
+        { network: true, authToken },
+      );
       await this.runHardenedGit(['reset', '--hard', 'FETCH_HEAD'], targetDirReal);
     }
 
-    const manifest = loadTargetManifest({ fixturesRoot: this.deps.fixturesRoot, targetId });
-    if (manifest.targetId !== targetId) {
-      throw new ValidationError('manifest.targetId must equal targetId');
+    let manifest: TargetManifest;
+    try {
+      const manifestPath = assertSafeRelativeWorkspacePath(
+        targetDirReal,
+        MANIFEST_FILENAME,
+        MANIFEST_FILENAME,
+      );
+      const manifestStat = lstatIfPresent(manifestPath);
+      if (manifestStat?.isSymbolicLink()) {
+        throw new ForbiddenError('Target manifest must not be a symlink');
+      }
+      manifest = loadTargetManifest({ fixturesRoot: this.deps.fixturesRoot, targetId });
+      if (manifest.targetId !== targetId) {
+        throw new ValidationError('manifest.targetId must equal targetId');
+      }
+      assertRepoRefIsNotInternal(manifest.repoRef);
+      assertSafeRelativeWorkspacePath(targetDirReal, manifest.runtime.envFile, 'envFile');
+    } catch (error) {
+      if (willPullRemote && prevHead) {
+        await this.runHardenedGit(['reset', '--hard', prevHead], targetDirReal).catch(() => undefined);
+      }
+      throw error;
     }
-    assertRepoRefIsNotInternal(manifest.repoRef);
 
     const githubRepo = manifest.githubRepo ?? existing.githubRepo ?? undefined;
     const hasExplicitBranch = readRawManifestBaseBranchPresent(targetDirReal);
@@ -879,7 +1092,7 @@ export class TargetOnboardingService {
       outcome: 'success',
       evidence: this.redactor.redactObject({
         source,
-        pulledRemote: source === 'git_clone' && opts.pullRemote !== false,
+        pulledRemote: willPullRemote,
         before: {
           repoRef: existing.repoRef,
           githubRepo: existing.githubRepo,
@@ -910,21 +1123,17 @@ export class TargetOnboardingService {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
-    const source = readManagedSource(this.deps.fixturesRoot, targetId);
-    const allTargets = await this.deps.targetsRepo.listAll();
-    const sharedByAnotherOrg = allTargets.some(
-      (t) => t.targetId === targetId && t.orgId !== ctx.orgId,
-    );
+    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
 
     return {
       targetId,
       removable: safety.removable,
-      source,
+      source: meta.source,
       blockers: safety.blockers,
       impact: {
         activePoliciesToRevoke: safety.activePoliciesToRevoke,
         historicalIncidentsPreserved: safety.historicalIncidentsPreserved,
-        willDeleteManagedWorkspace: source !== 'fixture' && !sharedByAnotherOrg,
+        willDeleteManagedWorkspace: meta.source !== 'fixture' && meta.ownerOrgId === ctx.orgId,
       },
     };
   }
@@ -996,7 +1205,8 @@ export class TargetOnboardingService {
       );
     }
 
-    const source = readManagedSource(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const source = meta.source;
     let targetDirReal: string | null = null;
     try {
       targetDirReal = resolveContainedPath(this.deps.fixturesRoot, targetId, {
@@ -1012,7 +1222,8 @@ export class TargetOnboardingService {
 
     const remainingAll = await this.deps.targetsRepo.listAll();
     const noOrgReferencesTarget = remainingAll.every((t) => t.targetId !== targetId);
-    const shouldRemoveWorkspace = source !== 'fixture' && noOrgReferencesTarget;
+    const ownedByOrgOrLegacy = meta.ownerOrgId === null || meta.ownerOrgId === ctx.orgId;
+    const shouldRemoveWorkspace = source !== 'fixture' && ownedByOrgOrLegacy && noOrgReferencesTarget;
 
     this.pruneTargetWorktrees(
       targetDirReal,
