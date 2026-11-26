@@ -9,7 +9,7 @@ Tài liệu liên quan:
 - [`docs/SYSTEM_GUIDE.md`](../docs/SYSTEM_GUIDE.md): cẩm nang tổng hợp toàn diện (`v6.3`) — kiến trúc, tiến trình các PR, walkthrough đầu-cuối và bảng giải mã kỹ thuật (*Techniques & Why*).
 - [`AGENTS.md`](../AGENTS.md): quy tắc kỹ thuật, bảo mật, checkpoint tiến độ và số liệu kiểm thử mới nhất.
 - [`docs/architecture.md`](../docs/architecture.md): các quyết định kiến trúc **ADRs 001–007** (ADR 004 = canary chỉ trên staging & chặn tạm do người duyệt; ADR 005 = 3 nguồn tín hiệu P4; ADR 006 = War Room một chiều & đa phòng ban; ADR 007 = chiếu đồ thị 2 tầng & Khuôn viên 3D đơn cảnh).
-- [`docs/diagrams/README.md`](../docs/diagrams/README.md): danh mục 15 sơ đồ SVG độc lập (`v63-end-to-end-workflow.svg`, `p4-signal-convergence.svg`, `p4-worker-swimlane.svg`, ...) kèm 2 tài liệu Mermaid [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) và [`docs/diagrams/p4-completion.md`](../docs/diagrams/p4-completion.md) *(plan triển khai P4 đã hoàn thành và lưu trong lịch sử git tại `5ea4b54`)*.
+- [`docs/diagrams/README.md`](../docs/diagrams/README.md): danh mục 19 sơ đồ SVG độc lập (`v63-paved-road.svg`, `v63-defense-layers.svg`, `v63-competitive-quadrant.svg`, `v63-human-ai-blueprint.svg`, `v63-end-to-end-workflow.svg`, `p4-signal-convergence.svg`, ...) kèm 2 tài liệu Mermaid [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) và [`docs/diagrams/p4-completion.md`](../docs/diagrams/p4-completion.md) *(plan triển khai P4 đã hoàn thành và lưu trong lịch sử git tại `5ea4b54`)*.
 - [`docs/momo_shieldops_spec.md`](../docs/momo_shieldops_spec.md): đặc tả PRD / SRS chính tắc (`v6.3`).
 
 ---

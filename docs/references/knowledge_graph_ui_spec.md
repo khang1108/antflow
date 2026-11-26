@@ -3,7 +3,7 @@
 **Tên phân hệ:** AntFlow Security Knowledge Graph UI *(nâng cấp màn hình `FleetGraphPage.tsx` từ bản đồ dịch vụ phẳng lên không gian quan sát đồ thị an ninh 2 tầng + 4 Security Lenses)*
 **Phiên bản:** `v1.0` *(đồng bộ với `docs/momo_shieldops_spec.md` `v6.3` — **[Đã build & merge ở PR #9, `eb6e097`]**)*
 **Ngày lập:** 2026-11-25
-**Tài liệu liên quan:** [`docs/SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](momo_shieldops_spec.md) (`v6.3`), [`docs/architecture.md`](architecture.md) (ADR 007), [`AGENTS.md`](../AGENTS.md), [`docs/diagrams/README.md`](diagrams/README.md)
+**Tài liệu liên quan:** [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md) (`v6.3`), [`docs/architecture.md`](../architecture.md) (ADR 007), [`AGENTS.md`](../../AGENTS.md), [`docs/diagrams/README.md`](../diagrams/README.md)
 
 > **Ký hiệu trong tài liệu:**
 >
@@ -40,7 +40,7 @@ Tuy nhiên, `frontend/src/features/fleet/FleetGraphPage.tsx` hiện chỉ hiển
 
 ## 2. Kiến trúc Điều hướng Hai Tầng (`L1 Fleet` ↔ `L2 Service`) & Đồng bộ Trạng thái
 
-![Kiến trúc điều hướng hai tầng và Inspector Rail của Knowledge Graph UI](diagrams/kg-ui-drilldown.svg)
+![Kiến trúc điều hướng hai tầng và Inspector Rail của Knowledge Graph UI](../diagrams/kg-ui-drilldown.svg)
 
 ### 2.1 Hai tầng quan sát rõ ràng
 
@@ -209,7 +209,7 @@ Không cài thêm thư viện layout đồ thị nặng ngoài (`dagre` / `elkjs
 
 ## 7. Hợp đồng API Backend & Zod Schemas [Đã chốt]
 
-![Luồng dữ liệu và bảo vệ biên API cho Knowledge Graph UI](diagrams/kg-ui-lenses-dataflow.svg)
+![Luồng dữ liệu và bảo vệ biên API cho Knowledge Graph UI](../diagrams/kg-ui-lenses-dataflow.svg)
 
 ### 7.1 Nguyên tắc & Cache ở Backend (`FleetGraphService` + `fleet-graph.routes.ts` / `targets-intel.routes.ts`)
 
