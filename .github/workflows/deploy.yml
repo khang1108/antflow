@@ -33,7 +33,7 @@ env:
   AZURE_RESOURCE_GROUP: "rg-antflow-prod"
   AZURE_VM_NAME: "vm-antflow-prod"
   VITE_API_BASE_URL: "/api/v1"
-  VITE_API_TIMEOUT_MS: "10000"
+  VITE_API_TIMEOUT_MS: "30000"
   VITE_BACKEND_ORIGIN: "http://127.0.0.1:4310"
   PORT: "4173"
 
@@ -213,7 +213,7 @@ jobs:
             cd "$APP_DIR/frontend"
             npm ci --prefer-offline --no-audit
             VITE_API_BASE_URL="/api/v1" \
-            VITE_API_TIMEOUT_MS="10000" \
+            VITE_API_TIMEOUT_MS="30000" \
             VITE_BACKEND_ORIGIN="http://127.0.0.1:4310" \
             PORT="4173" \
             npm run build

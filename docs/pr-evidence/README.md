@@ -1,0 +1,13 @@
+# Bằng chứng Kiểm thử Giao diện & E2E (`pr-evidence/`)
+
+Thư mục này lưu giữ các ảnh chụp màn hình trình duyệt thật (**Playwright E2E**) xác minh các tính năng chính đã hợp nhất trên nhánh `develop` (`v6.3`):
+
+| Thư mục | Phạm vi kiểm chứng | Số ảnh / Ghi chú |
+| :--- | :--- | :--- |
+| [`p4-completion/`](p4-completion/) | Luồng A (OSV Watchdog), Luồng B (Code Audit), Luồng C (Runtime Anomaly), Containment Officer (`0/175` FP), Historical Hunt 30 ngày, Trust Gate + Gatekeeper, 3D Campus & Telegram War Room | `8` PNG |
+| [`campus-3d-redesign/`](campus-3d-redesign/) | Khuôn viên SOC 3D Đơn cảnh (`All Departments`, phòng tập trung, mạch dẫn quang học GLSL khi có sự cố) | `3` PNG |
+| [`multi-department/`](multi-department/) | Văn phòng đa phòng ban & điều phối / thương lượng ngang hàng giữa các đội | `2` PNG |
+| [`telemetry-dashboard/`](telemetry-dashboard/) | Overview Bento Dashboard (`M1–M8`), Gateway & Canary, Workforce & Trust, trạng thái rỗng trung thực & mobile `390px` | `5` PNG + [`PR.md`](telemetry-dashboard/PR.md) |
+| [`landing-superpower-3d/`](landing-superpower-3d/) | Trang Landing 3D Showroom 4 hồi, linh vật kiến 3D, phòng tương tác & mobile `390px` | `5` PNG + [`PR.md`](landing-superpower-3d/PR.md) |
+
+> **Ghi chú:** Bằng chứng ảnh chụp của các giai đoạn nền tảng trước đó (`p2`, `p3`, `shield-lifecycle`) đã được dọn ở các đợt trước để giảm dung lượng repo và vẫn còn lưu nguyên vẹn trong lịch sử git.

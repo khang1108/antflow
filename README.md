@@ -50,7 +50,7 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
 
 * **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite` WAL), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify` + `FleetKnowledgeGraph`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
 * **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js (`EffectComposer` HalfFloat MSAA + CSS-1x `UnrealBloomPass`).
-* **Quality & Testing:** Vitest (`60` backend suites / `413` tests; `17` frontend suites / `76` tests), ESLint, `tsc --noEmit`, and `15` geometry-verified `/diagram-design` SVGs.
+* **Quality & Testing:** Vitest (`60` backend suites / `413` tests; `17` frontend suites / `76` tests), ESLint, `tsc --noEmit`, and `19` geometry-verified `/diagram-design` SVGs.
 
 ---
 
@@ -62,13 +62,13 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
 ├── configs/                         # Shared ESLint and Vitest configurations
 ├── docker/                          # Hardened network-disabled PoC/verification sandbox image
 ├── docs/
-│   ├── SYSTEM_GUIDE.md              # ★ Master Vietnamese guide: architecture, E2E flow & technical "Why"
+│   ├── README.md                    # Documentation index & navigation map
+│   ├── SYSTEM_GUIDE.md              # ★ Master Vietnamese guide: architecture, examples & 4 core highlights
 │   ├── momo_shieldops_spec.md       # Canonical PRD / SRS (v6.3) with embedded SVG diagrams
 │   ├── architecture.md              # Architecture Decision Records (ADRs 001–007)
-│   ├── knowledge_graph_ui_spec.md   # 2-Tier L1/L2 + 4 Security Lenses + Code Peek specification (PR #9)
-│   ├── open-source-analysis.md      # Deep-dive comparison of 7 open-source autonomous security systems
-│   ├── diagrams/                    # 15 verified standalone SVGs (src/*.html) + Mermaid companions
-│   └── pr-evidence/                 # Real browser & E2E verification captures across phases
+│   ├── references/                  # Deep-dive sub-specs & OSS research (KG UI spec, 7-OSS analysis)
+│   ├── diagrams/                    # 19 verified standalone SVGs (19 src/*.html) + 2 Mermaid companions
+│   └── pr-evidence/                 # Real browser & E2E verification captures across recent PRs
 ├── backend/                         # Control-plane API (:4310), Shield Gateway (:4330) & security engine
 │   └── README.md                    # Deep-dive backend walkthrough, routes, state machines & invariants
 └── frontend/                        # Thin-client React 19 web workspace (:4173)
