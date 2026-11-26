@@ -20,6 +20,7 @@ const isRedTeam = (role: string): boolean => RED_TEAM_ROLES.has(role);
 export interface OfficeViewportHandle {
   focusWorker: (workerId: string) => void;
   resetOverview: () => void;
+  zoomBy?: (factor: number) => void;
 }
 
 interface OfficeViewport3DProps {
@@ -28,6 +29,9 @@ interface OfficeViewport3DProps {
   selectedWorkerId: string | null;
   hoveredWorkerId: string | null;
   reducedMotion: boolean;
+  scrollPassthrough?: boolean;
+  horizontalBiasRatio?: number;
+  hideDefaultHud?: boolean;
   onSelectWorker: (workerId: string | null) => void;
   onHoverWorker: (workerId: string | null) => void;
 }
@@ -38,6 +42,9 @@ export function OfficeViewport3D({
   selectedWorkerId,
   hoveredWorkerId,
   reducedMotion,
+  scrollPassthrough = false,
+  horizontalBiasRatio = 0,
+  hideDefaultHud = false,
   onSelectWorker,
   onHoverWorker,
 }: OfficeViewport3DProps) {
@@ -90,6 +97,9 @@ export function OfficeViewport3D({
       resetOverview: () => {
         pipelineRef.current?.resetOverview(false);
       },
+      zoomBy: (factor: number) => {
+        pipelineRef.current?.zoomBy(factor);
+      },
     }),
     [],
   );
@@ -106,6 +116,8 @@ export function OfficeViewport3D({
       container,
       scene,
       reducedMotion: reducedMotionRef.current,
+      scrollPassthrough,
+      horizontalBiasRatio,
     });
     const agentManager = new OfficeAgentManager(scene, gradientMap);
     agentManager.syncWorkers(workers, !reducedMotionRef.current);
@@ -304,36 +316,38 @@ export function OfficeViewport3D({
       </div>
 
       {/* Bottom-left crisp camera HUD controls */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[#26344c] bg-[#0e1729]/92 p-1 text-[#edf3ff] shadow-xl backdrop-blur">
-        <button
-          type="button"
-          onClick={() => pipelineRef.current?.zoomBy(1.18)}
-          title="Zoom in"
-          aria-label="Zoom in"
-          className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => pipelineRef.current?.zoomBy(0.85)}
-          title="Zoom out"
-          aria-label="Zoom out"
-          className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-        <span className="h-4 w-px bg-[#26344c]" />
-        <button
-          type="button"
-          onClick={() => pipelineRef.current?.resetOverview(false)}
-          title="Reset isometric overview (R)"
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#60a5fa] hover:bg-[#1a2942]"
-        >
-          <RotateCcw className="h-3 w-3" />
-          <span className="hidden sm:inline">Overview</span>
-        </button>
-      </div>
+      {!hideDefaultHud && (
+        <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[#26344c] bg-[#0e1729]/92 p-1 text-[#edf3ff] shadow-xl backdrop-blur">
+          <button
+            type="button"
+            onClick={() => pipelineRef.current?.zoomBy(1.18)}
+            title="Zoom in"
+            aria-label="Zoom in"
+            className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => pipelineRef.current?.zoomBy(0.85)}
+            title="Zoom out"
+            aria-label="Zoom out"
+            className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <span className="h-4 w-px bg-[#26344c]" />
+          <button
+            type="button"
+            onClick={() => pipelineRef.current?.resetOverview(false)}
+            title="Reset isometric overview (R)"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#60a5fa] hover:bg-[#1a2942]"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span className="hidden sm:inline">Overview</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

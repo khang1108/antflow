@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Pause, Play, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   OfficeViewport3D,
   type OfficeViewportHandle,
@@ -8,242 +8,507 @@ import type { OfficeWorker, WorkerStatus } from '@/features/office/model/types';
 import { DESK_BY_SLUG } from '@/features/office/state/placements';
 import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
 
+export type LandingOfficeLocale = 'en' | 'vi';
+
+export interface LandingOfficeStageProps {
+  locale?: LandingOfficeLocale;
+  focusedWorkerSlug?: string | null;
+  onSelectWorkerSlug?: (slug: string | null) => void;
+  onLaunchConsole?: () => void;
+}
+
+type LocalizedText = Record<LandingOfficeLocale, string>;
+
 interface CoreWorkerSpec {
   slug: string;
-  displayName: string;
+  displayName: LocalizedText;
   role: string;
+  roleLabel: LocalizedText;
   initials: string;
   tier: 'fast' | 'strong';
-  department: string;
+  department: LocalizedText;
   characterId: string;
-  defaultActivity: string;
+  defaultActivity: LocalizedText;
 }
 
 interface MissionPreset {
   id: string;
-  label: string;
+  stepNumber: string;
+  label: LocalizedText;
   focusSlug: string;
-  shortStatus: string;
-  headline: string;
-  overrides: Partial<Record<string, { status: WorkerStatus; activity: string }>>;
+  shortStatus: LocalizedText;
+  headline: LocalizedText;
+  description: LocalizedText;
+  overrides: Partial<
+    Record<string, { status: WorkerStatus; activity: LocalizedText }>
+  >;
 }
+
+const STAGE_COPY: Record<
+  LandingOfficeLocale,
+  {
+    eyebrow: string;
+    heading: string;
+    lead: string;
+    beatsAriaLabel: string;
+    standbyTitle: string;
+    standbyBody: string;
+    zoomIn: string;
+    zoomOut: string;
+    overview: string;
+    overviewTooltip: string;
+    openStudio: string;
+    dockAriaLabel: string;
+    focusActionPrefix: string;
+    focusedOnLabel: string;
+    manualModeTag: string;
+    scrollSyncTag: string;
+    bedRockStrong: string;
+    bedRockFast: string;
+    accountableLead: string;
+  }
+> = {
+  en: {
+    eyebrow: 'ACT 02 · LIVE 3D WORKSPACE',
+    heading: 'Watch Your AI Team Work',
+    lead: 'Scroll each mission beat to follow your 8 specialists on the floor, or click any desk directly.',
+    beatsAriaLabel: '3D studio mission story beats',
+    standbyTitle: '3D Studio Standby',
+    standbyBody:
+      'The isometric floor renders automatically when scrolled into view.',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    overview: 'Overview',
+    overviewTooltip: 'Reset isometric overview',
+    openStudio: 'Open in Studio',
+    dockAriaLabel: 'Select 3D security specialist',
+    focusActionPrefix: 'Focus',
+    focusedOnLabel: 'Specialist',
+    manualModeTag: 'Manual Focus',
+    scrollSyncTag: 'Scroll Sync',
+    bedRockStrong: 'Bedrock | Strong',
+    bedRockFast: 'Bedrock | Fast',
+    accountableLead: 'SecOps Lead',
+  },
+  vi: {
+    eyebrow: 'HỒI 02 · SÀN 3D TRỰC TIẾP',
+    heading: 'Theo Dõi Đội Ngũ AI Làm Việc',
+    lead: 'Cuộn qua từng nhịp nhiệm vụ để theo dõi 8 chuyên gia trên sàn, hoặc bấm trực tiếp vào từng bàn.',
+    beatsAriaLabel: 'Các nhịp nhiệm vụ trong sàn 3D',
+    standbyTitle: 'Sàn 3D Đang Chờ',
+    standbyBody:
+      'Sàn làm việc 3D sẽ tự động khởi tạo khi cuộn tới khu vực này.',
+    zoomIn: 'Phóng to',
+    zoomOut: 'Thu nhỏ',
+    overview: 'Toàn cảnh',
+    overviewTooltip: 'Đưa góc nhìn về toàn cảnh',
+    openStudio: 'Mở Studio',
+    dockAriaLabel: 'Chọn chuyên gia bảo mật 3D',
+    focusActionPrefix: 'Xem',
+    focusedOnLabel: 'Chuyên gia',
+    manualModeTag: 'Chọn Thủ Công',
+    scrollSyncTag: 'Theo Nhịp Cuộn',
+    bedRockStrong: 'Bedrock | Mạnh',
+    bedRockFast: 'Bedrock | Nhanh',
+    accountableLead: 'Trưởng Nhóm SecOps',
+  },
+};
 
 const CORE_WORKER_SPECS: readonly CoreWorkerSpec[] = [
   {
     slug: 'threat-intel-analyst',
-    displayName: 'Signal Watcher',
+    displayName: { en: 'Signal Watcher', vi: 'Theo Dõi Tín Hiệu' },
     role: 'Threat Intel Analyst',
+    roleLabel: { en: 'Threat Intel Analyst', vi: 'Phân Tích Tín Hiệu' },
     initials: 'SW',
     tier: 'fast',
-    department: 'Early Detection',
+    department: { en: 'Early Detection', vi: 'Phát Hiện Sớm' },
     characterId: 'office-char-06',
-    defaultActivity: 'Watching incoming security reports and live traffic spikes',
+    defaultActivity: {
+      en: 'Watching incoming security reports and live traffic spikes',
+      vi: 'Theo dõi báo cáo lỗ hổng mới và biến động lưu lượng thực tế',
+    },
   },
   {
     slug: 'triage-hunt-analyst',
-    displayName: 'Noise Filter',
+    displayName: { en: 'Noise Filter', vi: 'Bộ Lọc Nhiễu' },
     role: 'Triage & Hunt Analyst',
+    roleLabel: { en: 'Triage & Hunt Analyst', vi: 'Phân Loại & Lọc Nhiễu' },
     initials: 'NF',
     tier: 'fast',
-    department: 'Noise Filtering',
+    department: { en: 'Noise Filtering', vi: 'Lọc Báo Động Giả' },
     characterId: 'office-char-08',
-    defaultActivity: 'Grouping duplicate alerts and discarding harmless false alarms',
+    defaultActivity: {
+      en: 'Grouping duplicate alerts and discarding harmless false alarms',
+      vi: 'Gom nhóm cảnh báo trùng lặp và loại bỏ báo động giả vô hại',
+    },
   },
   {
     slug: 'recon-threat-modeler',
-    displayName: 'Path Mapper',
+    displayName: { en: 'Path Mapper', vi: 'Định Tuyến Mã' },
     role: 'Recon & Threat Modeler',
+    roleLabel: { en: 'Recon & Threat Modeler', vi: 'Lập Bản Đồ Bề Mặt' },
     initials: 'PM',
     tier: 'fast',
-    department: 'Code Mapping',
+    department: { en: 'Code Mapping', vi: 'Đồ Thị Mã Nguồn' },
     characterId: 'office-char-02',
-    defaultActivity: 'Mapping which parts of your app are actually exposed to risk',
+    defaultActivity: {
+      en: 'Mapping which parts of your app are actually exposed to risk',
+      vi: 'Xác định nhánh mã thực sự lộ ra ngoài và có thể bị khai thác',
+    },
   },
   {
     slug: 'arbiter',
-    displayName: 'Policy Guard',
+    displayName: { en: 'Policy Guard', vi: 'Bảo Vệ Chính Sách' },
     role: 'Arbiter',
+    roleLabel: { en: 'Arbiter', vi: 'Trọng Tài Chính Sách' },
     initials: 'PG',
     tier: 'fast',
-    department: 'Change Guard',
+    department: { en: 'Change Guard', vi: 'Kiểm Soát Giới Hạn' },
     characterId: 'office-char-09',
-    defaultActivity: 'Confirming every proposed action stays inside team safety rules',
+    defaultActivity: {
+      en: 'Confirming every proposed action stays inside team safety rules',
+      vi: 'Đảm bảo mọi hành động đề xuất luôn nằm trong quy tắc an toàn',
+    },
   },
   {
     slug: 'security-gatekeeper',
-    displayName: 'Release Gate',
+    displayName: { en: 'Release Gate', vi: 'Cổng Phát Hành' },
     role: 'Security Gatekeeper',
+    roleLabel: { en: 'Security Gatekeeper', vi: 'Kiểm Duyệt Phát Hành' },
     initials: 'RG',
     tier: 'fast',
-    department: 'Release Check',
+    department: { en: 'Release Check', vi: 'Kiểm Tra Trước Gộp' },
     characterId: 'office-char-05',
-    defaultActivity: 'Bundling clean, verified patches for one-click human approval',
+    defaultActivity: {
+      en: 'Bundling clean, verified patches for one-click human approval',
+      vi: 'Đóng gói bản vá sạch đã kiểm chứng chờ con người phê duyệt',
+    },
   },
   {
     slug: 'red-team-verifier',
-    displayName: 'Attack Prover',
+    displayName: { en: 'Attack Prover', vi: 'Kiểm Định Tấn Công' },
     role: 'Red Team Operator',
+    roleLabel: { en: 'Red Team Operator', vi: 'Chuyên Gia Tấn Công' },
     initials: 'AP',
     tier: 'strong',
-    department: 'Bug Proof',
+    department: { en: 'Bug Proof', vi: 'Chứng Minh Lỗ Hổng' },
     characterId: 'office-char-03',
-    defaultActivity: 'Reproducing suspected flaws safely to prove what is truly exploitable',
+    defaultActivity: {
+      en: 'Reproducing suspected flaws safely to prove what is truly exploitable',
+      vi: 'Tái hiện lỗ hổng trong sandbox cô lập để chứng minh khả năng khai thác',
+    },
   },
   {
     slug: 'patch-engineer',
-    displayName: 'Fix Builder',
+    displayName: { en: 'Fix Builder', vi: 'Kỹ Sư Vá Lỗi' },
     role: 'Blue Team Engineer',
+    roleLabel: { en: 'Blue Team Engineer', vi: 'Kỹ Sư Phòng Thủ' },
     initials: 'FB',
     tier: 'strong',
-    department: 'Fix & Test',
+    department: { en: 'Fix & Test', vi: 'Vá Mã & Chạy Test' },
     characterId: 'office-char-04',
-    defaultActivity: 'Writing clean code fixes and checking that existing tests stay green',
+    defaultActivity: {
+      en: 'Writing clean code fixes and checking that existing tests stay green',
+      vi: 'Viết bản vá trong worktree riêng và giữ toàn bộ test luôn xanh',
+    },
   },
   {
     slug: 'containment-officer',
-    displayName: 'Live Shield',
+    displayName: { en: 'Live Shield', vi: 'Lá Chắn Trực Tiếp' },
     role: 'Containment Officer',
+    roleLabel: { en: 'Containment Officer', vi: 'Điều Phối Lá Chắn' },
     initials: 'LS',
     tier: 'fast',
-    department: 'Attack Blocking',
+    department: { en: 'Attack Blocking', vi: 'Chặn Khai Thác' },
     characterId: 'office-char-07',
-    defaultActivity: 'Blocking malicious requests immediately while fixes are reviewed',
+    defaultActivity: {
+      en: 'Blocking malicious requests immediately while fixes are reviewed',
+      vi: 'Chặn luồng khai thác độc hại ngay lập tức trong khi chờ duyệt vá',
+    },
   },
 ];
 
 const MISSION_PRESETS: readonly MissionPreset[] = [
   {
     id: 'filter-noise',
-    label: 'Filter False Alarms',
+    stepNumber: '01',
+    label: { en: 'Filter False Alarms', vi: 'Lọc Báo Động Giả' },
     focusSlug: 'triage-hunt-analyst',
-    shortStatus: 'Only real risks reach your team',
-    headline: 'False Alarms Filtered Out',
+    shortStatus: {
+      en: 'Only real risks reach your team',
+      vi: 'Chỉ rủi ro thật mới đến tay đội ngũ',
+    },
+    headline: {
+      en: 'False Alarms Filtered Out',
+      vi: 'Loại Bỏ Cảnh Báo Nhiễu',
+    },
+    description: {
+      en: 'Signal Watcher ingests live alerts while Noise Filter deduplicates scanner spam and Path Mapper prunes guarded routes before waking engineers.',
+      vi: 'Theo Dõi Tín Hiệu thu nhận cảnh báo, Bộ Lọc Nhiễu gom mẫu trùng lặp và Định Tuyến Mã loại bỏ các nhánh đã có middleware bảo vệ.',
+    },
     overrides: {
       'threat-intel-analyst': {
         status: 'working',
-        activity: 'Collecting new vulnerability reports and suspicious request patterns',
+        activity: {
+          en: 'Collecting new vulnerability reports and suspicious request patterns',
+          vi: 'Thu thập báo cáo CVE và các mẫu truy cập bất thường mới nhất',
+        },
       },
       'triage-hunt-analyst': {
         status: 'collaborating',
-        activity: 'Filtering out noisy scanner alerts so engineers focus on real bugs',
+        activity: {
+          en: 'Filtering out noisy scanner alerts so engineers focus on real bugs',
+          vi: 'Lọc bỏ cảnh báo nhiễu từ scanner để kỹ sư chỉ xử lý lỗ hổng thật',
+        },
       },
       'recon-threat-modeler': {
         status: 'working',
-        activity: 'Checking whether flagged code paths are actually reachable',
+        activity: {
+          en: 'Checking whether flagged code paths are actually reachable',
+          vi: 'Kiểm tra xem nhánh mã bị gắn cờ có thực sự chạm tới được không',
+        },
       },
     },
   },
   {
     id: 'block-attacks',
-    label: 'Block Live Attacks',
+    stepNumber: '02',
+    label: { en: 'Block Live Attacks', vi: 'Chặn Tấn Công Thực Tế' },
     focusSlug: 'containment-officer',
-    shortStatus: 'Exploit attempts stopped right away',
-    headline: 'Live Attacks Shielded',
+    shortStatus: {
+      en: 'Exploit attempts stopped right away',
+      vi: 'Ngăn chặn luồng khai thác tức thì',
+    },
+    headline: {
+      en: 'Live Attacks Shielded',
+      vi: 'Lá Chắn Thời Gian Thực',
+    },
+    description: {
+      en: 'Live Shield arms reversible Shield :4330 containment rules under human approval while Policy Guard keeps every rule strictly bounded.',
+      vi: 'Lá Chắn Trực Tiếp kích hoạt quy tắc Shield :4330 có thể hoàn tác sau khi duyệt, trong khi Bảo Vệ Chính Sách giữ giới hạn an toàn.',
+    },
     overrides: {
       'containment-officer': {
         status: 'working',
-        activity: 'Stopping harmful exploit traffic in real time with team approval',
+        activity: {
+          en: 'Stopping harmful exploit traffic in real time with team approval',
+          vi: 'Chặn luồng khai thác độc hại theo thời gian thực khi được duyệt',
+        },
       },
       arbiter: {
         status: 'collaborating',
-        activity: 'Keeping emergency shield rules bounded and reversible',
+        activity: {
+          en: 'Keeping emergency shield rules bounded and reversible',
+          vi: 'Đảm bảo quy tắc lá chắn khẩn cấp có thời hạn và thu hồi được',
+        },
       },
     },
   },
   {
     id: 'verify-fixes',
-    label: 'Verify Code Fixes',
+    stepNumber: '03',
+    label: { en: 'Verify Code Fixes', vi: 'Kiểm Chứng Bản Vá' },
     focusSlug: 'patch-engineer',
-    shortStatus: 'Every fix tested before review',
-    headline: 'Fixes Proven Safe Before Merge',
+    shortStatus: {
+      en: 'Every fix tested before review',
+      vi: 'Mọi bản vá đều chạy thử trước khi duyệt',
+    },
+    headline: {
+      en: 'Fixes Proven Safe Before Merge',
+      vi: 'Chứng Minh An Toàn Trước Khi Gộp',
+    },
+    description: {
+      en: 'Fix Builder patches each confirmed finding in an isolated git worktree while Attack Prover verifies the PoC fails and full tests pass.',
+      vi: 'Kỹ Sư Vá Lỗi xử lý từng lỗi trong worktree tách biệt, còn Kiểm Định Tấn Công chứng minh PoC cũ thất bại và toàn bộ test vẫn xanh.',
+    },
     overrides: {
       'red-team-verifier': {
         status: 'collaborating',
-        activity: 'Confirming the original attack no longer succeeds after the patch',
+        activity: {
+          en: 'Confirming the original attack no longer succeeds after the patch',
+          vi: 'Xác nhận kịch bản tấn công ban đầu không còn chạy được sau bản vá',
+        },
       },
       'patch-engineer': {
         status: 'collaborating',
-        activity: 'Testing the isolated code fix against the full product test suite',
+        activity: {
+          en: 'Testing the isolated code fix against the full product test suite',
+          vi: 'Chạy toàn bộ bộ kiểm thử sản phẩm trên bản vá trong worktree riêng',
+        },
       },
     },
   },
   {
     id: 'ready-approval',
-    label: 'Ready for Approval',
+    stepNumber: '04',
+    label: { en: 'Ready for Approval', vi: 'Sẵn Sàng Phê Duyệt' },
     focusSlug: 'security-gatekeeper',
-    shortStatus: 'Clean fixes queued for sign-off',
-    headline: 'Ready for Human Sign-Off',
+    shortStatus: {
+      en: 'Clean fixes queued for sign-off',
+      vi: 'Bản vá sạch chờ con người ký duyệt',
+    },
+    headline: {
+      en: 'Ready for Human Sign-Off',
+      vi: 'Chờ Phê Duyệt Từ Con Người',
+    },
+    description: {
+      en: 'Release Gate enforces 7 deterministic trust checks and single-use SHA-256 approval before opening 1 GitHub Draft PR per finding.',
+      vi: 'Cổng Phát Hành kiểm đủ 7 cổng tin cậy và khóa SHA-256 dùng một lần trước khi mở đúng 1 GitHub Draft PR cho mỗi lỗ hổng.',
+    },
     overrides: {
       'security-gatekeeper': {
         status: 'completed',
-        activity: 'All safety checks passed and queued for your team to approve',
+        activity: {
+          en: 'All safety checks passed and queued for your team to approve',
+          vi: 'Mọi kiểm tra an toàn đã đạt và sẵn sàng chờ đội ngũ phê duyệt',
+        },
       },
       'patch-engineer': {
         status: 'completed',
-        activity: 'Clean pull request ready for final developer review',
+        activity: {
+          en: 'Clean pull request ready for final developer review',
+          vi: 'Pull request sạch đã sẵn sàng để lập trình viên rà soát cuối',
+        },
       },
     },
   },
 ];
 
-const STATUS_META: Record<WorkerStatus, { label: string; color: string }> = {
-  working: { label: 'Working', color: '#fb923c' },
-  collaborating: { label: 'Collaborating', color: '#38bdf8' },
-  completed: { label: 'Verified', color: '#34d399' },
-  waiting: { label: 'Awaiting Gate', color: '#fbbf24' },
-  idle: { label: 'Standby', color: '#a1a1aa' },
-  meeting: { label: 'Syncing', color: '#93c5fd' },
-  error: { label: 'Alert', color: '#fb7185' },
-  offline: { label: 'Offline', color: '#71717a' },
-  unknown: { label: 'Ready', color: '#a1a1aa' },
+const STATUS_META: Record<
+  WorkerStatus,
+  { label: LocalizedText; color: string }
+> = {
+  working: {
+    label: { en: 'Working', vi: 'Đang xử lý' },
+    color: '#fb923c',
+  },
+  collaborating: {
+    label: { en: 'Collaborating', vi: 'Đang phối hợp' },
+    color: '#38bdf8',
+  },
+  completed: {
+    label: { en: 'Verified', vi: 'Đã kiểm chứng' },
+    color: '#34d399',
+  },
+  waiting: {
+    label: { en: 'Awaiting Gate', vi: 'Chờ phê duyệt' },
+    color: '#fbbf24',
+  },
+  idle: {
+    label: { en: 'Standby', vi: 'Sẵn sàng' },
+    color: '#a1a1aa',
+  },
+  meeting: {
+    label: { en: 'Syncing', vi: 'Đang đồng bộ' },
+    color: '#93c5fd',
+  },
+  error: {
+    label: { en: 'Alert', vi: 'Cảnh báo' },
+    color: '#fb7185',
+  },
+  offline: {
+    label: { en: 'Offline', vi: 'Ngoại tuyến' },
+    color: '#71717a',
+  },
+  unknown: {
+    label: { en: 'Ready', vi: 'Sẵn sàng' },
+    color: '#a1a1aa',
+  },
 };
 
 function findPresetIndexForSlug(slug: string): number {
   return MISSION_PRESETS.findIndex((preset) => preset.focusSlug === slug);
 }
 
+function getClockMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 export function LandingOfficeStage({
+  locale = 'en',
   focusedWorkerSlug = null,
   onSelectWorkerSlug,
   onLaunchConsole,
-}: {
-  focusedWorkerSlug?: string | null;
-  onSelectWorkerSlug?: (slug: string | null) => void;
-  onLaunchConsole?: () => void;
-}) {
+}: LandingOfficeStageProps) {
+  const copy = STAGE_COPY[locale];
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
+  const beatRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const [reducedMotion] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+  const lastScrollBeatRef = useRef<number>(0);
+  const manualOverrideRef = useRef<boolean>(false);
+  const programmaticTargetRef = useRef<{ idx: number; expiresAt: number } | null>(
+    null,
+  );
+  const externalFocusLockUntilRef = useRef<number>(0);
+  const emittedSlugRef = useRef<string | null>(null);
+
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
       return false;
     }
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = (event: MediaQueryListEvent) => {
+      setReducedMotion(event.matches);
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   const [isNearViewport, setIsNearViewport] = useState(
     () => typeof window !== 'undefined' && !('IntersectionObserver' in window),
   );
   const [activePresetIdx, setActivePresetIdx] = useState(0);
   const [localSelectedSlug, setLocalSelectedSlug] = useState<string | null>(
-    MISSION_PRESETS[0]?.focusSlug ?? 'threat-intel-analyst',
+    MISSION_PRESETS[0]?.focusSlug ?? 'triage-hunt-analyst',
   );
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
-  const [isAutoTour, setIsAutoTour] = useState(() => !reducedMotion);
+
+  const emitSelectSlug = useCallback(
+    (slug: string | null) => {
+      emittedSlugRef.current = slug;
+      onSelectWorkerSlug?.(slug);
+    },
+    [onSelectWorkerSlug],
+  );
 
   // Sync external focus requests cleanly without calling setState inside useEffect.
-  const [lastPropSlug, setLastPropSlug] = useState<string | null>(focusedWorkerSlug);
+  const [lastPropSlug, setLastPropSlug] = useState<string | null>(
+    focusedWorkerSlug,
+  );
   if (focusedWorkerSlug !== lastPropSlug) {
     setLastPropSlug(focusedWorkerSlug);
-    if (focusedWorkerSlug) {
+    if (focusedWorkerSlug && focusedWorkerSlug !== localSelectedSlug) {
       setLocalSelectedSlug(focusedWorkerSlug);
-      setIsAutoTour(false);
       const matchedPreset = findPresetIndexForSlug(focusedWorkerSlug);
       if (matchedPreset >= 0) {
         setActivePresetIdx(matchedPreset);
       }
     }
   }
+
+  useEffect(() => {
+    if (focusedWorkerSlug && focusedWorkerSlug !== emittedSlugRef.current) {
+      emittedSlugRef.current = focusedWorkerSlug;
+      manualOverrideRef.current = true;
+      programmaticTargetRef.current = null;
+      externalFocusLockUntilRef.current = getClockMs() + 1100;
+    }
+  }, [focusedWorkerSlug]);
 
   // WebGL context guard: mount OfficeViewport3D only near or inside viewport.
   useEffect(() => {
@@ -257,28 +522,102 @@ export function LandingOfficeStage({
           setIsNearViewport(entry.isIntersecting);
         }
       },
-      { rootMargin: '300px' },
+      { rootMargin: '350px' },
     );
 
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  // Auto-tour across the 4 studio mode presets.
+  // Scroll-driven beat selection throttled with rAF (only updates state on discrete beat changes).
   useEffect(() => {
-    if (!isAutoTour || !isNearViewport) return;
-    const timer = window.setInterval(() => {
-      setActivePresetIdx((prev) => {
-        const nextIdx = (prev + 1) % MISSION_PRESETS.length;
-        const nextPreset = MISSION_PRESETS[nextIdx];
-        if (nextPreset) {
-          setLocalSelectedSlug(nextPreset.focusSlug);
+    if (typeof window === 'undefined') return;
+
+    let rafId = 0;
+
+    const evaluateClosestBeat = () => {
+      rafId = 0;
+      const targetY = window.innerHeight * 0.45;
+      let closestIdx = lastScrollBeatRef.current;
+      let minDist = Number.POSITIVE_INFINITY;
+
+      for (let i = 0; i < MISSION_PRESETS.length; i += 1) {
+        const el = beatRefs.current[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const centerY = rect.top + rect.height / 2;
+        const dist = Math.abs(centerY - targetY);
+        if (dist < minDist) {
+          minDist = dist;
+          closestIdx = i;
         }
-        return nextIdx;
-      });
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, [isAutoTour, isNearViewport]);
+      }
+
+      const now = performance.now();
+
+      // Hold external Act 4 focus lock while parent smoothly scrolls up to #office-stage.
+      if (now < externalFocusLockUntilRef.current) {
+        lastScrollBeatRef.current = closestIdx;
+        return;
+      }
+
+      // Guard programmatic smooth-scroll triggered by clicking a story beat card.
+      const progTarget = programmaticTargetRef.current;
+      if (progTarget) {
+        if (closestIdx === progTarget.idx || now >= progTarget.expiresAt) {
+          programmaticTargetRef.current = null;
+          lastScrollBeatRef.current = closestIdx;
+        } else {
+          return;
+        }
+      }
+
+      if (closestIdx === lastScrollBeatRef.current) {
+        return;
+      }
+
+      lastScrollBeatRef.current = closestIdx;
+      manualOverrideRef.current = false;
+
+      const nextPreset = MISSION_PRESETS[closestIdx];
+      if (!nextPreset) return;
+
+      setActivePresetIdx((prev) => (prev === closestIdx ? prev : closestIdx));
+      setLocalSelectedSlug((prev) =>
+        prev === nextPreset.focusSlug ? prev : nextPreset.focusSlug,
+      );
+      emitSelectSlug(nextPreset.focusSlug);
+    };
+
+    const scheduleEval = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(evaluateClosestBeat);
+    };
+
+    const cancelProgrammaticOnUserScroll = () => {
+      programmaticTargetRef.current = null;
+      externalFocusLockUntilRef.current = 0;
+    };
+
+    window.addEventListener('scroll', scheduleEval, { passive: true });
+    window.addEventListener('resize', scheduleEval, { passive: true });
+    window.addEventListener('wheel', cancelProgrammaticOnUserScroll, {
+      passive: true,
+    });
+    window.addEventListener('touchstart', cancelProgrammaticOnUserScroll, {
+      passive: true,
+    });
+
+    return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('scroll', scheduleEval);
+      window.removeEventListener('resize', scheduleEval);
+      window.removeEventListener('wheel', cancelProgrammaticOnUserScroll);
+      window.removeEventListener('touchstart', cancelProgrammaticOnUserScroll);
+    };
+  }, [emitSelectSlug]);
 
   const activePreset = MISSION_PRESETS[activePresetIdx] ?? MISSION_PRESETS[0];
   const effectiveSelectedSlug = localSelectedSlug;
@@ -293,6 +632,14 @@ export function LandingOfficeStage({
     }
   }, [effectiveSelectedSlug, isNearViewport]);
 
+  const specBySlug = useMemo(() => {
+    const map = new Map<string, CoreWorkerSpec>();
+    for (const spec of CORE_WORKER_SPECS) {
+      map.set(spec.slug, spec);
+    }
+    return map;
+  }, []);
+
   const workers: OfficeWorker[] = useMemo(() => {
     const timestamp = '2026-11-25T15:00:00.000Z';
     return CORE_WORKER_SPECS.map((spec, index) => {
@@ -300,24 +647,29 @@ export function LandingOfficeStage({
       const seatAnchorId = deskAnchorId.replace('desk-', 'seat-');
       const override = activePreset?.overrides[spec.slug];
       const status: WorkerStatus = override?.status ?? 'idle';
-      const activityLabel = override?.activity ?? spec.defaultActivity;
+      const activityLabel = override
+        ? override.activity[locale]
+        : spec.defaultActivity[locale];
       const avatarUrl = avatarSrcForRole(spec.role);
+      const displayName = spec.displayName[locale];
 
       return {
         workerId: spec.slug,
-        displayName: spec.displayName,
+        displayName,
+        // Keep canonical English role for OfficeViewport3D red-team nameplate detection.
         role: spec.role,
-        modelLabel: `Bedrock | ${spec.tier === 'strong' ? 'Strong' : 'Fast'}`,
-        department: spec.department,
+        modelLabel:
+          spec.tier === 'strong' ? copy.bedRockStrong : copy.bedRockFast,
+        department: spec.department[locale],
         characterId: spec.characterId,
         deskAnchorId,
         seatAnchorId,
         status,
         avatarUrl,
         initials: spec.initials,
-        accountableHumanName: 'SecOps Lead',
+        accountableHumanName: copy.accountableLead,
         activeTaskId: `mission-${activePreset?.id ?? 'filter-noise'}`,
-        activeTaskTitle: activePreset?.headline ?? 'Autonomous Response',
+        activeTaskTitle: activePreset?.headline[locale] ?? copy.heading,
         activeSessionId: 'session-9a2f',
         activityLabel,
         lastUpdatedAt: timestamp,
@@ -326,7 +678,7 @@ export function LandingOfficeStage({
             id: `ev-${spec.slug}-${activePreset?.id ?? 'filter-noise'}`,
             timestamp,
             workerId: spec.slug,
-            workerName: spec.displayName,
+            workerName: displayName,
             status,
             summary: activityLabel,
             source: 'studio',
@@ -334,12 +686,90 @@ export function LandingOfficeStage({
         ],
       };
     });
-  }, [activePreset]);
+  }, [
+    activePreset,
+    copy.accountableLead,
+    copy.bedRockFast,
+    copy.bedRockStrong,
+    copy.heading,
+    locale,
+  ]);
 
   const telemetrySlug =
-    effectiveSelectedSlug ?? activePreset?.focusSlug ?? 'threat-intel-analyst';
+    effectiveSelectedSlug ?? activePreset?.focusSlug ?? 'triage-hunt-analyst';
   const activeWorker =
     workers.find((w) => w.workerId === telemetrySlug) ?? workers[0];
+  const activeSpec = specBySlug.get(activeWorker?.workerId ?? '');
+
+  const handleSelectBeat = useCallback(
+    (index: number) => {
+      const preset = MISSION_PRESETS[index];
+      if (!preset) return;
+      externalFocusLockUntilRef.current = 0;
+      manualOverrideRef.current = true;
+      lastScrollBeatRef.current = index;
+      programmaticTargetRef.current = {
+        idx: index,
+        expiresAt: getClockMs() + 900,
+      };
+      setActivePresetIdx(index);
+      setLocalSelectedSlug(preset.focusSlug);
+      viewportRef.current?.focusWorker(preset.focusSlug);
+      emitSelectSlug(preset.focusSlug);
+
+      const beatEl = beatRefs.current[index];
+      if (beatEl && typeof beatEl.scrollIntoView === 'function') {
+        beatEl.scrollIntoView({
+          behavior: reducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+      }
+    },
+    [emitSelectSlug, reducedMotion],
+  );
+
+  const handleSelectWorkerChip = useCallback(
+    (slug: string) => {
+      programmaticTargetRef.current = null;
+      externalFocusLockUntilRef.current = 0;
+      manualOverrideRef.current = true;
+      setLocalSelectedSlug(slug);
+      const matchedPreset = findPresetIndexForSlug(slug);
+      if (matchedPreset >= 0) {
+        setActivePresetIdx(matchedPreset);
+      }
+      viewportRef.current?.focusWorker(slug);
+      emitSelectSlug(slug);
+    },
+    [emitSelectSlug],
+  );
+
+  const handleViewportSelectWorker = useCallback(
+    (workerId: string | null) => {
+      programmaticTargetRef.current = null;
+      externalFocusLockUntilRef.current = 0;
+      manualOverrideRef.current = true;
+      setLocalSelectedSlug(workerId);
+      if (workerId) {
+        const matchedPreset = findPresetIndexForSlug(workerId);
+        if (matchedPreset >= 0) {
+          setActivePresetIdx(matchedPreset);
+        }
+        viewportRef.current?.focusWorker(workerId);
+      }
+      emitSelectSlug(workerId);
+    },
+    [emitSelectSlug],
+  );
+
+  const handleResetOverview = useCallback(() => {
+    programmaticTargetRef.current = null;
+    externalFocusLockUntilRef.current = 0;
+    manualOverrideRef.current = true;
+    setLocalSelectedSlug(null);
+    emitSelectSlug(null);
+    viewportRef.current?.resetOverview();
+  }, [emitSelectSlug]);
 
   if (!activePreset || !activeWorker) return null;
 
@@ -347,266 +777,335 @@ export function LandingOfficeStage({
   const liveDotColor =
     activeWorker.status === 'completed' ? '#34d399' : '#fb923c';
 
-  const handleSelectPreset = (index: number) => {
-    const preset = MISSION_PRESETS[index];
-    if (!preset) return;
-    setIsAutoTour(false);
-    setActivePresetIdx(index);
-    setLocalSelectedSlug(preset.focusSlug);
-    viewportRef.current?.focusWorker(preset.focusSlug);
-    onSelectWorkerSlug?.(preset.focusSlug);
-  };
-
-  const handleSelectWorkerChip = (slug: string) => {
-    setIsAutoTour(false);
-    setLocalSelectedSlug(slug);
-    const matchedPreset = findPresetIndexForSlug(slug);
-    if (matchedPreset >= 0) {
-      setActivePresetIdx(matchedPreset);
-    }
-    viewportRef.current?.focusWorker(slug);
-    onSelectWorkerSlug?.(slug);
-  };
-
-  const handleViewportSelectWorker = (workerId: string | null) => {
-    setIsAutoTour(false);
-    setLocalSelectedSlug(workerId);
-    if (workerId) {
-      const matchedPreset = findPresetIndexForSlug(workerId);
-      if (matchedPreset >= 0) {
-        setActivePresetIdx(matchedPreset);
-      }
-    }
-    onSelectWorkerSlug?.(workerId);
-  };
-
-  const handleResetOverview = () => {
-    setIsAutoTour(false);
-    setLocalSelectedSlug(null);
-    onSelectWorkerSlug?.(null);
-    viewportRef.current?.resetOverview();
-  };
-
   return (
-    <div>
-      {/* Top Bar (outside [data-ui]) */}
-      <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2
-            data-reveal
-            className="text-4xl font-bold tracking-[-0.03em] text-[#f4f4f5]"
-            style={{ textWrap: 'balance' }}
-          >
-            Watch Your AI Team Work
-          </h2>
-
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="tablist"
-            aria-label="3D studio mission scenes"
-          >
-            {MISSION_PRESETS.map((preset, idx) => {
-              const isActive = idx === activePresetIdx;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => handleSelectPreset(idx)}
-                  className={`rounded-full px-4 py-2 text-[15px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
-                    isActive
-                      ? 'bg-[#f97316] text-[#0a1020] font-semibold'
-                      : 'bg-[#17171b] text-[#e4e4e7] font-medium hover:bg-[#27272a]'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Full-Width Playable 3D Isometric Stage */}
-      <div className="mx-auto max-w-7xl px-5 sm:px-8 mt-7">
-        <div
-          ref={stageContainerRef}
-          data-reveal
-          className="landing-glass rounded-3xl p-2 sm:p-3"
-        >
-          <div
-            data-ui
-            className="relative h-[500px] sm:h-[560px] lg:h-[620px] w-full overflow-hidden rounded-2xl bg-[#09090b]"
-          >
-            {isNearViewport ? (
-              <OfficeViewport3D
-                ref={viewportRef}
-                workers={workers}
-                selectedWorkerId={effectiveSelectedSlug}
-                hoveredWorkerId={hoveredSlug}
-                reducedMotion={reducedMotion}
-                onSelectWorker={handleViewportSelectWorker}
-                onHoverWorker={setHoveredSlug}
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#09090b] p-6 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#17171b] text-zinc-200">
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div className="text-sm font-semibold text-[#f4f4f5]">
-                  3D Studio Standby
-                </div>
-                <p className="max-w-sm text-[13px] text-zinc-400">
-                  The isometric floor renders automatically when scrolled into view.
-                </p>
+    <div ref={stageContainerRef} className="relative w-full lg:min-h-[340svh]">
+      {/* Sticky Full-Bleed 3D Stage */}
+      <div className="sticky top-0 z-10 h-[62svh] w-full overflow-hidden bg-[#09090b] lg:h-[100svh]">
+        <div data-ui className="relative h-full w-full">
+          {isNearViewport ? (
+            <OfficeViewport3D
+              ref={viewportRef}
+              workers={workers}
+              selectedWorkerId={effectiveSelectedSlug}
+              hoveredWorkerId={hoveredSlug}
+              reducedMotion={reducedMotion}
+              scrollPassthrough
+              horizontalBiasRatio={0.18}
+              hideDefaultHud
+              onSelectWorker={handleViewportSelectWorker}
+              onHoverWorker={setHoveredSlug}
+            />
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#09090b] p-6 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#17171b] text-zinc-200">
+                <Eye className="h-5 w-5" aria-hidden="true" />
               </div>
-            )}
+              <div className="text-sm font-semibold text-[#f4f4f5]">
+                {copy.standbyTitle}
+              </div>
+              <p className="max-w-sm text-[13px] text-zinc-400">
+                {copy.standbyBody}
+              </p>
+            </div>
+          )}
 
-            {/* Top-Left Floating HUD Bar */}
-            <div className="landing-glass pointer-events-auto absolute top-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl px-3 py-2 sm:max-w-[calc(100%-20.5rem)]">
-              <div className="flex min-w-0 items-center gap-2 pr-1">
+          {/* Mobile Compact Camera Zoom Strip (< sm) */}
+          <div className="landing-glass pointer-events-auto absolute top-[76px] right-4 z-20 flex items-center gap-1 rounded-xl p-1 sm:hidden">
+            <button
+              type="button"
+              onClick={() => viewportRef.current?.zoomBy?.(1.18)}
+              title={copy.zoomIn}
+              aria-label={copy.zoomIn}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[#f4f4f5] hover:bg-[#27272a]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => viewportRef.current?.zoomBy?.(0.85)}
+              title={copy.zoomOut}
+              aria-label={copy.zoomOut}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[#f4f4f5] hover:bg-[#27272a]"
+            >
+              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <span className="h-4 w-px bg-white/10" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={handleResetOverview}
+              title={copy.overviewTooltip}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#fb923c] hover:bg-[#27272a]"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>{copy.overview}</span>
+            </button>
+          </div>
+
+          {/* Top-Right Specialist Telemetry & Camera Controls HUD (clears sticky header) */}
+          <aside className="landing-glass pointer-events-auto absolute top-[76px] right-4 z-20 hidden w-[300px] rounded-2xl p-4 sm:right-8 sm:block">
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: liveDotColor }}
                   aria-hidden="true"
                 />
-                <span className="truncate text-[13px] font-semibold text-[#f4f4f5]">
-                  {activePreset.label}
-                </span>
-                <span className="hidden truncate text-[13px] text-zinc-300 md:inline">
-                  {activePreset.shortStatus}
+                <span className="truncate text-[12px] font-semibold text-[#f4f4f5]">
+                  {activePreset.label[locale]}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={handleResetOverview}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#17171b] px-2.5 py-1.5 text-[13px] font-medium text-[#e4e4e7] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[#27272a] active:scale-[0.97]"
+                  onClick={() => viewportRef.current?.zoomBy?.(1.18)}
+                  title={copy.zoomIn}
+                  aria-label={copy.zoomIn}
+                  className={`grid h-7 w-7 place-items-center rounded-lg bg-[#17171b] text-[#e4e4e7] hover:bg-[#27272a] ${
+                    reducedMotion
+                      ? ''
+                      : 'transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-95'
+                  }`}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Overview</span>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsAutoTour((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
-                    isAutoTour
-                      ? 'bg-[#27272a] text-[#f4f4f5] hover:bg-[#3f3f46]'
-                      : 'bg-[#17171b] text-[#e4e4e7] hover:bg-[#27272a]'
+                  onClick={() => viewportRef.current?.zoomBy?.(0.85)}
+                  title={copy.zoomOut}
+                  aria-label={copy.zoomOut}
+                  className={`grid h-7 w-7 place-items-center rounded-lg bg-[#17171b] text-[#e4e4e7] hover:bg-[#27272a] ${
+                    reducedMotion
+                      ? ''
+                      : 'transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-95'
                   }`}
-                  aria-label={isAutoTour ? 'Pause 3D studio tour' : 'Start 3D studio tour'}
                 >
-                  {isAutoTour ? (
-                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>{isAutoTour ? 'Pause' : 'Tour'}</span>
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetOverview}
+                  title={copy.overviewTooltip}
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg bg-[#17171b] px-2 text-[11px] font-semibold text-[#fb923c] hover:bg-[#27272a] ${
+                    reducedMotion
+                      ? ''
+                      : 'transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-95'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  <span>{copy.overview}</span>
                 </button>
               </div>
             </div>
 
-            {/* Top-Right Floating Specialist Card */}
-            <aside className="landing-glass pointer-events-auto absolute top-3 right-3 z-20 hidden w-72 rounded-2xl p-4 sm:block">
-              <div className="flex items-center gap-3">
-                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#09090b]">
-                  {activeWorker.avatarUrl ? (
-                    <img
-                      src={activeWorker.avatarUrl}
-                      alt={activeWorker.displayName}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-[#f4f4f5]">
-                      {activeWorker.initials}
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold text-[#f4f4f5]">
-                    {activeWorker.displayName}
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#09090b]">
+                {activeWorker.avatarUrl ? (
+                  <img
+                    src={activeWorker.avatarUrl}
+                    alt={activeWorker.displayName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-sm font-bold text-[#f4f4f5]">
+                    {activeWorker.initials}
                   </div>
-                  <div className="truncate text-[13px] font-medium text-[#fb923c]">
-                    {activeWorker.role}
-                  </div>
-                </div>
+                )}
               </div>
 
-              <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
-                <span className="text-zinc-400">
-                  {activeWorker.department}
-                </span>
-                <span
-                  className="font-medium"
-                  style={{ color: statusMeta.color }}
-                >
-                  {statusMeta.label}
-                </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold text-[#f4f4f5]">
+                  {activeWorker.displayName}
+                </div>
+                <div className="truncate text-[13px] font-medium text-[#fb923c]">
+                  {activeSpec ? activeSpec.roleLabel[locale] : activeWorker.role}
+                </div>
               </div>
+            </div>
 
-              <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-zinc-300">
-                {activeWorker.activityLabel}
-              </p>
-
-              <button
-                type="button"
-                onClick={() => onLaunchConsole?.()}
-                className="mt-3.5 inline-flex w-full items-center justify-center rounded-xl bg-[#f4f4f5] px-3.5 py-2 text-[13px] font-semibold text-[#09090b] transition-[background-color,transform] duration-150 ease-out hover:bg-white active:scale-[0.98]"
+            <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
+              <span className="truncate text-zinc-400">
+                {activeWorker.department}
+              </span>
+              <span
+                className="shrink-0 font-medium"
+                style={{ color: statusMeta.color }}
               >
-                Open in Studio →
-              </button>
-            </aside>
+                {statusMeta.label[locale]}
+              </span>
+            </div>
 
-            {/* Bottom-Center Floating 8-Agent Chibi Dock */}
-            <nav
-              aria-label="Select 3D security specialist"
-              className="landing-glass pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl px-2 py-1.5 sm:gap-2 sm:px-2.5 sm:py-2"
+            <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-zinc-300">
+              {activeWorker.activityLabel}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => onLaunchConsole?.()}
+              className={`mt-3.5 inline-flex w-full cursor-pointer items-center justify-center rounded-xl bg-[#f97316] px-3.5 py-2 text-[13px] font-semibold text-[#0a1020] hover:bg-[#fb923c] ${
+                reducedMotion
+                  ? ''
+                  : 'transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98]'
+              }`}
             >
-              {CORE_WORKER_SPECS.map((spec) => {
-                const isSelected = effectiveSelectedSlug === spec.slug;
-                const avatar = avatarSrcForRole(spec.role);
+              {copy.openStudio} →
+            </button>
+          </aside>
 
-                return (
-                  <button
-                    key={spec.slug}
-                    type="button"
-                    onClick={() => handleSelectWorkerChip(spec.slug)}
-                    title={`${spec.displayName} (${spec.role})`}
-                    aria-label={`Focus ${spec.displayName}`}
-                    aria-pressed={isSelected}
-                    className="group relative flex shrink-0 flex-col items-center rounded-xl p-0.5 transition-transform duration-150 ease-out hover:-translate-y-1 hover:scale-105 active:scale-95"
-                  >
-                    {avatar ? (
-                      <img
-                        src={avatar}
-                        alt={spec.displayName}
-                        className={`h-8 w-8 rounded-xl object-cover sm:h-11 sm:w-11 ${
-                          isSelected
-                            ? 'bg-[#27272a]'
-                            : 'bg-[#09090b] opacity-80 group-hover:opacity-100'
-                        }`}
-                      />
-                    ) : (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#17171b] text-[13px] font-bold text-[#f4f4f5] sm:h-11 sm:w-11">
-                        {spec.initials}
-                      </span>
-                    )}
-                    <span
-                      aria-hidden="true"
-                      className={`mt-1 h-1 rounded-full transition-[width,background-color] duration-150 ease-out ${
+          {/* Bottom-Center Floating 8-Agent Chibi Dock */}
+          <nav
+            aria-label={copy.dockAriaLabel}
+            className="landing-glass pointer-events-auto absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl px-2 py-1.5 sm:gap-2 sm:px-2.5 sm:py-2"
+          >
+            {CORE_WORKER_SPECS.map((spec) => {
+              const isSelected = effectiveSelectedSlug === spec.slug;
+              const avatar = avatarSrcForRole(spec.role);
+              const localizedName = spec.displayName[locale];
+              const localizedRole = spec.roleLabel[locale];
+
+              return (
+                <button
+                  key={spec.slug}
+                  type="button"
+                  onClick={() => handleSelectWorkerChip(spec.slug)}
+                  title={`${localizedName} (${localizedRole})`}
+                  aria-label={`${copy.focusActionPrefix} ${localizedName}`}
+                  aria-pressed={isSelected}
+                  className={`group relative flex shrink-0 cursor-pointer flex-col items-center rounded-xl p-0.5 ${
+                    reducedMotion
+                      ? ''
+                      : 'transition-transform duration-150 ease-[var(--ease-out)] hover:-translate-y-1 hover:scale-105 active:scale-95'
+                  }`}
+                >
+                  {avatar ? (
+                    <img
+                      src={avatar}
+                      alt={localizedName}
+                      className={`h-8 w-8 rounded-xl object-cover sm:h-11 sm:w-11 ${
                         isSelected
-                          ? 'w-5 bg-[#f97316]'
-                          : 'w-1.5 bg-zinc-600 group-hover:w-3 group-hover:bg-zinc-400'
+                          ? 'bg-[#27272a]'
+                          : 'bg-[#09090b] opacity-80 group-hover:opacity-100'
                       }`}
                     />
-                  </button>
-                );
-              })}
-            </nav>
+                  ) : (
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#17171b] text-[13px] font-bold text-[#f4f4f5] sm:h-11 sm:w-11">
+                      {spec.initials}
+                    </span>
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className={`mt-1 h-1 w-5 origin-center rounded-full ${
+                      reducedMotion
+                        ? ''
+                        : 'transition-[transform,background-color] duration-150 ease-[var(--ease-out)]'
+                    } ${
+                      isSelected
+                        ? 'scale-x-100 bg-[#f97316]'
+                        : 'scale-x-[0.3] bg-zinc-600 group-hover:scale-x-[0.65] group-hover:bg-zinc-400'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+
+      {/* Left-Lane Floating Story Beats Overlay */}
+      <div className="pointer-events-none relative z-20 mx-auto max-w-7xl px-5 py-10 sm:px-8 lg:-mt-[100svh] lg:py-[18svh]">
+        <div className="max-w-[400px]">
+          <div className="landing-glass pointer-events-auto rounded-2xl p-5 sm:p-6">
+            <div className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#fb923c] uppercase">
+              {copy.eyebrow}
+            </div>
+            <h2
+              data-reveal=""
+              className="mt-2 text-3xl font-bold tracking-[-0.03em] text-[#f4f4f5] sm:text-4xl"
+              style={{ textWrap: 'balance' }}
+            >
+              {copy.heading}
+            </h2>
+            <p className="mt-2.5 text-[14px] leading-relaxed text-zinc-300">
+              {copy.lead}
+            </p>
           </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label={copy.beatsAriaLabel}
+          className="mt-6 space-y-4 lg:mt-[14svh] lg:space-y-[38svh]"
+        >
+          {MISSION_PRESETS.map((preset, idx) => {
+            const isActive = idx === activePresetIdx;
+            const focusSpec = specBySlug.get(preset.focusSlug);
+            const focusName = focusSpec
+              ? focusSpec.displayName[locale]
+              : preset.focusSlug;
+
+            return (
+              <button
+                key={preset.id}
+                ref={(el) => {
+                  beatRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectBeat(idx)}
+                className={`landing-glass pointer-events-auto block w-full max-w-[400px] cursor-pointer rounded-2xl border p-5 text-left ${
+                  reducedMotion
+                    ? ''
+                    : 'transition-[transform,opacity,background-color,border-color] duration-200 ease-[var(--ease-out)] active:scale-[0.99]'
+                } ${
+                  isActive
+                    ? 'border-[#f97316]/70 bg-[#17171b]/90 opacity-100'
+                    : 'border-white/10 opacity-75 hover:border-white/20 hover:opacity-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono text-[11px] font-bold ${
+                        isActive
+                          ? 'bg-[#f97316] text-[#09090b]'
+                          : 'bg-[#17171b] text-zinc-300'
+                      }`}
+                    >
+                      {preset.stepNumber}
+                    </span>
+                    <span className="text-[13px] font-semibold text-[#fb923c]">
+                      {preset.label[locale]}
+                    </span>
+                  </div>
+                  <span className="rounded-md bg-[#111114] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                    {focusName}
+                  </span>
+                </div>
+
+                <h3
+                  className="mt-3 text-xl font-bold tracking-[-0.02em] text-[#f4f4f5]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {preset.headline[locale]}
+                </h3>
+
+                <p className="mt-2 text-[14px] leading-relaxed text-zinc-300">
+                  {preset.description[locale]}
+                </p>
+
+                <div className="mt-3.5 flex items-center gap-2 text-[12px] font-medium text-zinc-200">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 rounded-full ${
+                      isActive ? 'bg-[#f97316]' : 'bg-zinc-500'
+                    }`}
+                  />
+                  <span>{preset.shortStatus[locale]}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
