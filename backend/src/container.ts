@@ -58,6 +58,11 @@ import {
   type WatchdogStatusSnapshot,
   type WatchdogTickResult,
 } from './intel/osvWatchdog.job';
+import { createWatchdogRepository } from './intel/watchdogConfig.repository';
+import {
+  createThreatWatchdogService,
+  type ThreatWatchdogService,
+} from './intel/threatWatchdog.service';
 import {
   createSecurityAdvisoriesRepository,
   type SecurityAdvisoriesRepository,
@@ -230,6 +235,7 @@ export interface AppContainer {
     telemetry: TelemetryService;
     runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
     triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
+    threatWatchdog: ThreatWatchdogService;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
   };
@@ -631,6 +637,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     return tick;
   };
 
+  const watchdogRepo = createWatchdogRepository(dbClient);
+  const threatWatchdog = createThreatWatchdogService({
+    repo: watchdogRepo,
+    targets: securityTargetsRepo,
+    incidents: incidentService,
+    pipeline: incidentPipeline,
+    workers: workerService,
+    audits,
+    clock,
+    fixturesRoot,
+    worktreesRoot,
+    triggerOsvPoll: triggerWatchdogPoll,
+    log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'auto-watchdog' }),
+  });
+  threatWatchdog.start();
+
   const notificationDispatcher = createNotificationDispatcher({
     dbClient, channels: slackChannel ? [createInAppChannel(), slackChannel] : [createInAppChannel()], incidents: incidentService, audits, clock,
   });
@@ -682,6 +704,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       telemetry,
       runtimeStatus,
       triggerWatchdogPoll,
+      threatWatchdog,
       canaryScenarios,
     },
     guards,
@@ -693,7 +716,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
       gatewayListening = false;
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop(), threatWatchdog.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

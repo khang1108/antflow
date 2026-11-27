@@ -53,6 +53,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     anomalyClusters: container.repositories.anomalyClusters,
     runtimeStatus: services.runtimeStatus,
     triggerWatchdogPoll: services.triggerWatchdogPoll,
+    threatWatchdog: services.threatWatchdog,
     canaryScenarios: services.canaryScenarios,
     bench: services.bench,
     costRecorder: services.costRecorder,

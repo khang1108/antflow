@@ -42,6 +42,7 @@ export interface SecurityRoutesOptions {
   anomalyClusters?: AnomalyClustersRepository;
   runtimeStatus?: (orgId?: string) => RuntimeStatusSnapshot;
   triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
+  threatWatchdog?: import('../../../intel/threatWatchdog.service').ThreatWatchdogService;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;

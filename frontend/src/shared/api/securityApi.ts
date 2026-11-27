@@ -120,6 +120,83 @@ export interface WatchdogTickDto {
   completedAt?: string;
 }
 
+export interface WatchdogConfigDto {
+  orgId: string;
+  enabled: boolean;
+  paused: boolean;
+  osvEnabled: boolean;
+  threatIntelEnabled: boolean;
+  gitSyncEnabled: boolean;
+  intervalMinutes: number;
+  minSeverity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  maxCampaignsPerTick: number;
+  lastTickAt: string | null;
+  nextTickAt: string | null;
+  updatedAt: string;
+  updatedBy: string;
+  inFlight?: boolean;
+}
+
+export interface CuratedThreatPresetDto {
+  presetKey: string;
+  bulletinKey: string;
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string;
+  summary: string;
+}
+
+export interface ThreatHuntRunDto {
+  id: string;
+  orgId: string;
+  bulletinId: string;
+  targetId: string;
+  headCommit: string;
+  trigger: 'auto' | 'manual';
+  prefilterMatched: boolean;
+  prefilterReason: string;
+  outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'already_open' | 'failed';
+  incidentId: string | null;
+  matchedFiles: string[];
+  createdAt: string;
+}
+
+export interface ThreatBulletinDto {
+  id: string;
+  orgId: string;
+  bulletinKey: string;
+  sourceKind: 'cve_advisory' | 'security_research' | 'curated_feed' | 'manual_bulletin';
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string | null;
+  rawSummary: string;
+  patternCard: {
+    patternSummary: string;
+    mechanism: string;
+    graphSignals: string[];
+    codeIndicators: string[];
+    guardIndicators: string[];
+    attackVector: string;
+  };
+  status: 'new' | 'distilled' | 'hunted' | 'dismissed';
+  createdAt: string;
+  updatedAt: string;
+  huntRuns?: ThreatHuntRunDto[];
+}
+
+export interface SubmitThreatBulletinInputDto {
+  presetKey?: string;
+  bulletinKey?: string;
+  title?: string;
+  severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId?: string;
+  sourceUrl?: string;
+  summary?: string;
+  targetIds?: string[];
+}
+
 export interface RuntimeStatusDto {
   watchdog: {
     enabled: boolean;
@@ -591,6 +668,31 @@ export function createSecurityApi(client: HttpClient) {
 
     pollWatchdog: () =>
       client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
+
+    getWatchdogConfig: () =>
+      client.get<{ config: WatchdogConfigDto }>('/security/watchdog/config'),
+
+    updateWatchdogConfig: (patch: Partial<WatchdogConfigDto>) =>
+      client.put<{ config: WatchdogConfigDto }>('/security/watchdog/config', patch),
+
+    runWatchdogNow: () =>
+      client.post<{
+        osvTick: WatchdogTickDto | null;
+        bulletinsProcessed: number;
+        incidentsOpened: number;
+      }>('/security/watchdog/run-now', {}),
+
+    listWatchdogBulletins: () =>
+      client.get<{
+        bulletins: ThreatBulletinDto[];
+        curatedPresets: CuratedThreatPresetDto[];
+      }>('/security/watchdog/bulletins'),
+
+    submitWatchdogBulletin: (input: SubmitThreatBulletinInputDto) =>
+      client.post<{
+        bulletin: ThreatBulletinDto;
+        huntRuns: ThreatHuntRunDto[];
+      }>('/security/watchdog/bulletins', input),
 
     submitApprovalDecision: (
       approvalId: string,

@@ -750,3 +750,58 @@ export const anomalyClusters = sqliteTable('anomaly_clusters', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const watchdogConfigs = sqliteTable('watchdog_configs', {
+  orgId: text('org_id')
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  enabled: integer('enabled').notNull().default(0),
+  paused: integer('paused').notNull().default(0),
+  osvEnabled: integer('osv_enabled').notNull().default(1),
+  threatIntelEnabled: integer('threat_intel_enabled').notNull().default(1),
+  gitSyncEnabled: integer('git_sync_enabled').notNull().default(0),
+  intervalMinutes: integer('interval_minutes').notNull().default(15),
+  minSeverity: text('min_severity').notNull().default('HIGH'),
+  maxCampaignsPerTick: integer('max_campaigns_per_tick').notNull().default(3),
+  lastTickAt: text('last_tick_at'),
+  nextTickAt: text('next_tick_at'),
+  updatedAt: text('updated_at').notNull(),
+  updatedBy: text('updated_by').notNull(),
+});
+
+export const threatBulletins = sqliteTable('threat_bulletins', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  bulletinKey: text('bulletin_key').notNull(),
+  sourceKind: text('source_kind').notNull(),
+  title: text('title').notNull(),
+  severity: text('severity').notNull(),
+  cweId: text('cwe_id').notNull().default('CWE-284'),
+  sourceUrl: text('source_url'),
+  rawSummary: text('raw_summary').notNull(),
+  patternCardJson: text('pattern_card_json').notNull(),
+  status: text('status').notNull().default('new'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const threatHuntRuns = sqliteTable('threat_hunt_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  bulletinId: text('bulletin_id')
+    .notNull()
+    .references(() => threatBulletins.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  headCommit: text('head_commit').notNull().default('HEAD'),
+  trigger: text('trigger').notNull().default('auto'),
+  prefilterMatched: integer('prefilter_matched').notNull().default(0),
+  prefilterReason: text('prefilter_reason').notNull(),
+  outcome: text('outcome').notNull(),
+  incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  matchedFilesJson: text('matched_files_json').notNull().default('[]'),
+  createdAt: text('created_at').notNull(),
+});
