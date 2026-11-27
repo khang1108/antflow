@@ -1,0 +1,12 @@
+{
+  "name": "paymesh-edge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PayMesh 2026 Microservices Security Benchmark — Edge API Gateway & AI Checkout BFF (Case 1 CVE-2025-29927, Case 2 CVE-2026-25223, Decoy D1-EDGE). Sandbox fixture only.",
+  "scripts": {
+    "start": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  }
+}

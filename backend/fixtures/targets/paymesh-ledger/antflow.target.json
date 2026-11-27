@@ -1,0 +1,41 @@
+{
+  "targetId": "paymesh-ledger",
+  "displayName": "PayMesh Ledger — Core Wallet & Saga State Engine",
+  "repoRef": "https://github.com/antflow-demo/paymesh-ledger.git",
+  "baseBranch": "main",
+  "runtime": {
+    "language": "node_ts",
+    "startCommand": "npm run start",
+    "healthUrl": "http://127.0.0.1:4112/health",
+    "testCommand": "npm test",
+    "envFile": ".env.sandbox"
+  },
+  "sourceRoots": ["src"],
+  "defaultSkillPacks": ["owasp-deep", "fintech-superapp-tt77"],
+  "dependencyManifests": [
+    {
+      "ecosystem": "npm",
+      "lockfilePath": "package-lock.json"
+    }
+  ],
+  "statePaths": ["src/store/ledgerStore.ts"],
+  "deployment": {
+    "adapter": "local_docker",
+    "startCommand": "npm run start",
+    "port": 4112,
+    "healthPath": "/health",
+    "businessRoutes": [
+      "POST /v1/orders/:orderId/capture",
+      "POST /internal/v1/wallets/:id/debit"
+    ]
+  },
+  "invariantProbes": [
+    {
+      "method": "GET",
+      "path": "/v1/ledger/invariants",
+      "jsonPath": "$.conservationViolated",
+      "op": "eq",
+      "value": false
+    }
+  ]
+}

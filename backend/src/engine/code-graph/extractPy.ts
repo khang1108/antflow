@@ -231,7 +231,8 @@ def analyze_file(rel_path):
                                     if isinstance(v, ast.Constant) and isinstance(v.value, str):
                                         out_s += v.value
                                     elif isinstance(v, ast.FormattedValue):
-                                        out_s += f"{chr(36)}{{{dotted_name(v.value)}}}"
+                                        nested = str_or_env(v.value)
+                                        out_s += nested if nested else f"{chr(36)}{{{dotted_name(v.value)}}}"
                                 return out_s
                             return None
 

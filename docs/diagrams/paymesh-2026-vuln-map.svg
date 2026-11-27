@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 644" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paymesh-2026-vuln-map-title paymesh-2026-vuln-map-desc" id="paymesh-2026-vuln-map-root">
+        <title id="paymesh-2026-vuln-map-title">PayMesh 2026 4-Case Attack and Remediation Map</title>
+        <desc id="paymesh-2026-vuln-map-desc">Bản đồ 3 cột trình bày 4 lỗ hổng 2025–2026 (Case 1 CVE-2025-29927, Case 2 CVE-2026-25223, Case 3 OWASP MCP03 / CVE-2025-54135, Case 4 First-Sequence Sync / Smashing the State Machine) cùng điểm mù của AI đọc từng file, lớp phát hiện và chứng minh của AntFlow (FleetKnowledgeGraph, Red-Blue Docker PoC, Shield Gateway :4330), và cổng kiểm chứng Trust Gate G1–G7, Canary tới 1 Finding = 1 GitHub Draft PR.</desc>
+        <defs>
+      <style>#paymesh-2026-vuln-map-root { --color-paper:   #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-soft:    #5a6580;
+      --color-rule:    rgba(45, 49, 66, 0.12);
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #paymesh-2026-vuln-map-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #paymesh-2026-vuln-map-root .subtitle { font-family: var(--font-sans);
+      font-size: 0.92rem;
+      color: var(--color-muted);
+      margin-bottom: 1.5rem;
+      max-width: 78ch;
+      line-height: 1.5; }
+      #paymesh-2026-vuln-map-root .diagram-container { width: 100%; overflow-x: auto; margin-bottom: 1.5rem; }
+      #paymesh-2026-vuln-map-root .card-header { display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0.35rem 0 0.6rem; }
+      #paymesh-2026-vuln-map-root .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+      #paymesh-2026-vuln-map-root .card-dot.coral { background: var(--color-accent); }
+      #paymesh-2026-vuln-map-root .card-dot.ink { background: var(--color-ink); }
+      #paymesh-2026-vuln-map-root .card-dot.link { background: var(--color-link); }
+      #paymesh-2026-vuln-map-root .colophon { margin-top: 1.25rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-muted); }
+      @media print {
+#paymesh-2026-vuln-map-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="paymesh-2026-vuln-map-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="paymesh-2026-vuln-map-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="paymesh-2026-vuln-map-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper ground -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="32" width="392" height="516" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.025" stroke-opacity="0.12"/>
+        <text x="56" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">01 · 4 VULNS &amp; SINGLE-FILE AI BLIND SPOTS</text>
+
+        <rect x="464" y="32" width="368" height="516" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="480" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">02 · FLEETGRAPH · RED-BLUE · SHIELD :4330</text>
+
+        <rect x="864" y="32" width="376" height="516" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.025" stroke-opacity="0.12"/>
+        <text x="880" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">03 · TRUST GATE G1–G7 · CANARY · DRAFT PR</text>
+
+        <!-- ================= ARROWS (11 orthogonal connectors, 0 crossings, drawn before nodes) ================= -->
+
+        <!-- A1: Case 1 -> Shield Gateway (Live WAF block) -->
+        <line x1="412" y1="108" x2="492" y2="108" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#paymesh-2026-vuln-map-arrow-link)"/>
+        <rect x="418" y="86" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="452" y="95" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WAF BLOCK</text>
+
+        <!-- A2: Case 1 -> Red<->Blue -->
+        <path d="M 412,148 H 436 Q 444,148 444,156 V 220 Q 444,228 452,228 H 492" fill="none" stroke="#bf4520" stroke-width="1.3" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+
+        <!-- A3: Case 2 -> Red<->Blue -->
+        <line x1="412" y1="264" x2="492" y2="264" stroke="#bf4520" stroke-width="1.3" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+        <rect x="418" y="242" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="452" y="251" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP DIFF</text>
+
+        <!-- A4: Case 3 -> Red<->Blue -->
+        <path d="M 412,340 H 436 Q 444,340 444,332 V 328 Q 444,320 452,320 H 492" fill="none" stroke="#bf4520" stroke-width="1.3" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+
+        <!-- A5: Case 3 -> FleetKnowledgeGraph -->
+        <path d="M 412,384 H 436 Q 444,384 444,392 V 416 Q 444,424 452,424 H 492" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#paymesh-2026-vuln-map-arrow)"/>
+
+        <!-- A6: Case 4 -> FleetKnowledgeGraph -->
+        <line x1="412" y1="484" x2="492" y2="484" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#paymesh-2026-vuln-map-arrow)"/>
+        <rect x="418" y="462" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="452" y="471" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LOCK AST</text>
+
+        <!-- A7: FleetKnowledgeGraph -> Red<->Blue -->
+        <line x1="648" y1="392" x2="648" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#paymesh-2026-vuln-map-arrow)"/>
+        <rect x="656" y="362" width="84" height="12" rx="2" fill="#ececec"/>
+        <text x="698" y="371" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENTRY-&gt;SINK</text>
+
+        <!-- A8: Red<->Blue -> Shield Gateway (Propose Rule) -->
+        <line x1="648" y1="216" x2="648" y2="176" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#paymesh-2026-vuln-map-arrow-link)"/>
+        <rect x="656" y="190" width="76" height="12" rx="2" fill="#ececec"/>
+        <text x="694" y="199" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ARM RULE</text>
+
+        <!-- A9: Shield Gateway -> Trust Gate & Canary -->
+        <path d="M 804,124 H 840 Q 848,124 848,132 V 140 Q 848,148 856,148 H 892" fill="none" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#paymesh-2026-vuln-map-arrow-link)"/>
+        <rect x="808" y="102" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="846" y="111" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CANARY :4330</text>
+
+        <!-- A10: Red<->Blue -> Trust Gate & Canary -->
+        <path d="M 804,264 H 840 Q 848,264 848,256 V 240 Q 848,232 856,232 H 892" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+        <rect x="808" y="274" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="846" y="283" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ORACLE PATCH</text>
+
+        <!-- A11: Trust Gate & Canary -> 1 Finding = 1 Draft PR -->
+        <line x1="1054" y1="272" x2="1054" y2="344" stroke="#bf4520" stroke-width="1.5" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+        <rect x="1064" y="302" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1108" y="311" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TOCTOU + GATE</text>
+
+        <!-- ================= NODES (9 nodes, 4px grid) ================= -->
+
+        <!-- N1: Case 1 -->
+        <rect x="60" y="72" width="352" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="72" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <rect x="68" y="80" width="124" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="130" y="89" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 1 · EDGE :4111</text>
+        <text x="236" y="114" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CVE-2025-29927 · Subrequest Bypass</text>
+        <text x="236" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">x-internal-subrequest skips Step-Up OTP</text>
+        <text x="236" y="156" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: sees requireStepUpAuth guard</text>
+
+        <!-- N2: Case 2 -->
+        <rect x="60" y="192" width="352" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="192" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <rect x="68" y="200" width="124" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="130" y="209" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 2 · EDGE :4111</text>
+        <text x="236" y="234" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CVE-2026-25223 · Tab Parser Diff</text>
+        <text x="236" y="256" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">application/json\ta skips schema rules</text>
+        <text x="236" y="276" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: validator check looks strict</text>
+
+        <!-- N3: Case 3 -->
+        <rect x="60" y="312" width="352" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="312" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <rect x="68" y="320" width="136" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="136" y="329" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 3 · HUB -&gt; LEDGER</text>
+        <text x="236" y="354" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OWASP MCP03 / CVE-2025-54135</text>
+        <text x="236" y="376" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Tool poisoning triggers unguarded rebate</text>
+        <text x="236" y="396" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: 2-repo sink outside single file</text>
+
+        <!-- N4: Case 4 -->
+        <rect x="60" y="432" width="352" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="432" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <rect x="68" y="440" width="132" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="134" y="449" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 4 · LEDGER :4112</text>
+        <text x="236" y="474" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">First-Seq Sync · Split-Lock Saga</text>
+        <text x="236" y="496" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">orderMutex != walletMutex + flush await</text>
+        <text x="236" y="516" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: sees AsyncKeyMutex on both</text>
+
+        <!-- N5: Shield Gateway (:4330) -->
+        <rect x="492" y="72" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="492" y="72" width="312" height="104" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+        <rect x="500" y="80" width="96" height="12" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="548" y="89" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SHIELD :4330</text>
+        <text x="648" y="118" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Shield Gateway &amp; 500-Legit FP</text>
+        <text x="648" y="140" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Human-armed rules block C1–C3 live</text>
+        <text x="648" y="158" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0% false positives on normal traffic</text>
+
+        <!-- N6: Red PoC <-> Blue Patch — FOCAL #1 -->
+        <rect x="492" y="216" width="312" height="128" rx="6" fill="#f5f5f5"/>
+        <rect x="492" y="216" width="312" height="128" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <rect x="500" y="224" width="112" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="556" y="233" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FOCAL · RED &lt;-&gt; BLUE</text>
+        <text x="648" y="264" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Docker PoC &amp; Worktree Patch</text>
+        <text x="648" y="288" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">--network=none proves C1–C4 exploits</text>
+        <text x="648" y="308" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">6-burst concurrency proves Saga race</text>
+        <text x="648" y="328" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1 finding = 1 isolated branch patch</text>
+
+        <!-- N7: FleetKnowledgeGraph (0 Tokens) -->
+        <rect x="492" y="392" width="312" height="128" rx="6" fill="#f5f5f5"/>
+        <rect x="492" y="392" width="312" height="128" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <rect x="500" y="400" width="108" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="554" y="409" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">0-TOKEN AST GRAPH</text>
+        <text x="648" y="440" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">FleetKnowledgeGraph Stitcher</text>
+        <text x="648" y="464" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Links Hub -&gt; unguarded Ledger sink</text>
+        <text x="648" y="484" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Detects sharedStateContention locks</text>
+        <text x="648" y="504" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Filters D1-EDGE / D1-LEDGER / D1-HUB</text>
+
+        <!-- N8: Trust Gate G1–G7 & Canary — FOCAL #2 -->
+        <rect x="892" y="104" width="324" height="168" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="104" width="324" height="168" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <rect x="900" y="112" width="120" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="960" y="121" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FOCAL · ZERO-TRUST</text>
+        <text x="1054" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Trust Gate G1–G7 &amp; Canary</text>
+        <text x="1054" y="184" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FrozenOracle SHA-256 · G3 held-out</text>
+        <text x="1054" y="206" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Diff guard forbids editing old tests</text>
+        <text x="1054" y="228" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Staging Canary :4330 (&lt;5s rollback)</text>
+        <text x="1054" y="250" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 LLM tokens in verification plane</text>
+
+        <!-- N9: 1 Finding = 1 GitHub Draft PR -->
+        <rect x="892" y="344" width="324" height="168" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="344" width="324" height="168" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+        <rect x="900" y="352" width="116" height="12" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="958" y="361" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">HUMAN GATE · OUTPUT</text>
+        <text x="1054" y="396" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">1 Finding = 1 GitHub Draft PR</text>
+        <text x="1054" y="424" fill="#2e5aa8" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Single-use SHA-256 actionFingerprint</text>
+        <text x="1054" y="446" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TOCTOU re-hash diffSha256 before push</text>
+        <text x="1054" y="468" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">4 isolated branches &amp; Draft PRs</text>
+        <text x="1054" y="490" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 auto-merge · TT-77 + Trust Report</text>
+
+        <!-- ================= LEGEND STRIP (bottom) ================= -->
+        <line x1="40" y1="576" x2="1240" y2="576" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="40" y="604" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="112" y="594" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <text x="136" y="604" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">FOCAL: RED-BLUE POC &amp; TRUST GATE G1–G7</text>
+
+        <line x1="428" y1="600" x2="460" y2="600" stroke="#bf4520" stroke-width="1.4" marker-end="url(#paymesh-2026-vuln-map-arrow-accent)"/>
+        <text x="468" y="604" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">EXPLOIT -&gt; VERIFIED PATCH</text>
+
+        <line x1="680" y1="600" x2="712" y2="600" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#paymesh-2026-vuln-map-arrow-link)"/>
+        <text x="720" y="604" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">SHIELD :4330 / CANARY</text>
+
+        <line x1="900" y1="600" x2="932" y2="600" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#paymesh-2026-vuln-map-arrow)"/>
+        <text x="940" y="604" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">0-TOKEN AST GRAPH</text>
+      </svg>

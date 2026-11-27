@@ -332,7 +332,7 @@ export function buildFleetKnowledgeGraph(
   // Stitch producers -> consumers and compute handler-scoped cross-service attack paths
   const crossServiceLinks: CrossServiceLink[] = [];
   const crossServiceAttackPaths: CrossServiceAttackPath[] = [];
-  const seenLinks = new Set<string>();
+  const linkIndexByKey = new Map<string, number>();
   const seenPaths = new Set<string>();
 
   for (const pub of producers) {
@@ -348,21 +348,32 @@ export function buildFleetKnowledgeGraph(
           : pub.displayChannel;
 
       const linkKey = `${pub.serviceId}->${sub.serviceId}:${pub.protocol}:${pub.matchKey}`;
-      if (!seenLinks.has(linkKey)) {
-        seenLinks.add(linkKey);
+      const resolvedSource: 'declared' | 'static_ast' =
+        pub.source === 'declared' || sub.source === 'declared' ? 'declared' : 'static_ast';
+      const existingIdx = linkIndexByKey.get(linkKey);
+      if (existingIdx === undefined) {
+        linkIndexByKey.set(linkKey, crossServiceLinks.length);
         crossServiceLinks.push({
           producerServiceId: pub.serviceId,
           consumerServiceId: sub.serviceId,
           protocol: pub.protocol,
           channelName,
-          source:
-            pub.source === 'declared' || sub.source === 'declared'
-              ? 'declared'
-              : 'static_ast',
+          source: resolvedSource,
           confidence: pub.confidence,
           ...(pub.location ? { producerLocation: pub.location } : {}),
           ...(sub.location ? { consumerLocation: sub.location } : {}),
         });
+      } else if (resolvedSource === 'static_ast') {
+        const existing = crossServiceLinks[existingIdx]!;
+        if (existing.source === 'declared') {
+          crossServiceLinks[existingIdx] = {
+            ...existing,
+            source: 'static_ast',
+            confidence: pub.confidence,
+            ...(pub.location ? { producerLocation: pub.location } : {}),
+            ...(sub.location ? { consumerLocation: sub.location } : {}),
+          };
+        }
       }
 
       const prodGraph = graphByService.get(pub.serviceId);

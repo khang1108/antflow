@@ -113,6 +113,16 @@ export function resolveEnvPlaceholders(
   }
 
   const substituted = trimmed
+    .replace(
+      /\$\{process\.env\.([A-Za-z_][A-Za-z0-9_]*)(?:\s*(?:\?\?|\|\|)\s*['"]([^'"]*)['"])?\}/g,
+      (match, name: string, fallback?: string) =>
+        name in envMap ? (envMap[name] ?? match) : (fallback ?? match),
+    )
+    .replace(
+      /\$\{(?:os\.environ\.get|os\.getenv)\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*(?:,\s*['"]([^'"]*)['"]\s*)?\)\}/g,
+      (match, name: string, fallback?: string) =>
+        name in envMap ? (envMap[name] ?? match) : (fallback ?? match),
+    )
     .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string) =>
       name in envMap ? (envMap[name] ?? match) : match,
     )
