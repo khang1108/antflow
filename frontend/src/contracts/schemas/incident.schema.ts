@@ -66,12 +66,17 @@ export const findingStatusSchema = z.enum([
 ]);
 export type FindingStatus = z.infer<typeof findingStatusSchema>;
 
+/** Mirrors the backend: 3 rounds per run, each human re-run grants 3 more, up to 12 per finding. */
+export const MAX_ENGAGEMENT_ROUNDS_PER_FINDING = 12;
+
 export const engagementRoundStatusSchema = z.enum([
   'blue_patching',
   'oracle_check',
   'red_reattack',
   'bypassed',
   'held',
+  // Closed without a verdict: the engagement timed out or aborted mid-round.
+  'abandoned',
 ]);
 export type EngagementRoundStatus = z.infer<typeof engagementRoundStatusSchema>;
 
@@ -168,8 +173,8 @@ export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 /** A scenario that demonstrably flipped the frozen impact check; replayed against Blue's patches. */
 export const winningExploitSchema = z.object({
   findingId: z.string().trim().min(1),
-  /** 0 = Red's first exploit; 1-3 = a winning variant from that Red/Blue round. */
-  round: z.number().int().min(0).max(3),
+  /** 0 = Red's first exploit; 1+ = a winning variant from that Red/Blue round. */
+  round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   exploit: variantScenarioSchema,
 });
 export type WinningExploit = z.infer<typeof winningExploitSchema>;
@@ -199,6 +204,28 @@ export const reachablePathSchema = z.object({
 });
 export type ReachablePath = z.infer<typeof reachablePathSchema>;
 
+export const auditHypothesisSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  origin: z.enum(['recon', 'triage']).default('recon'),
+  title: z.string().trim().min(1).max(240),
+  cweId: z.string().trim().min(1).max(40),
+  severity: advisorySeveritySchema,
+  attackVector: z.string().trim().min(1).max(2000),
+  affectedFiles: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+  entrypoints: z
+    .array(
+      z.object({
+        kind: z.enum(['http_route', 'bridge_handler', 'cli_job', 'ai_tool']),
+        methodOrAction: z.string().trim().min(1).max(200),
+        location: z.string().trim().min(1).max(500),
+      }),
+    )
+    .max(20)
+    .default([]),
+  tt77ControlRef: z.string().trim().min(1).max(120).optional(),
+});
+export type AuditHypothesis = z.infer<typeof auditHypothesisSchema>;
+
 export const exposureReportSchema = z.object({
   incidentId: z.string().trim().min(1),
   targetId: z.string().trim().min(1),
@@ -227,7 +254,7 @@ export type FrozenImpactOracle = z.infer<typeof frozenImpactOracleSchema>;
 
 export const remediationPlanSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   strategy: z.enum(['dependency_upgrade', 'code_mitigation', 'both']),
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
@@ -237,7 +264,7 @@ export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 
 export const engagementRoundSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   patchDiffSha256: z
     .string()
@@ -304,6 +331,23 @@ export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
 export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
+export const advisoryReviewArtifactSchema = z.object({
+  workerId: z.string().trim().min(1),
+  workerDisplayName: z.string().trim().min(1),
+  focusPolicyRef: z.string().trim().min(1),
+  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
+  findings: z.array(
+    z.object({
+      ruleRef: z.string().trim().min(1),
+      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
+      rationale: z.string().trim().min(1),
+      recommendedAction: z.string().trim().min(1),
+    }),
+  ),
+  summaryMarkdown: z.string(),
+});
+export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
+
 /**
  * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
  * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
@@ -320,6 +364,8 @@ export const trustReportSchema = z.object({
   autonomyReason: z.string().nullable().default(null),
   /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
   warnings: z.array(z.string()).default([]),
+  /** Security Gatekeeper's advisory review of a verified patch; it can only lower autonomy. */
+  advisoryReview: advisoryReviewArtifactSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
 export type TrustReport = z.infer<typeof trustReportSchema>;
@@ -362,6 +408,7 @@ export const incidentDetailSchema = z.object({
   }),
   impactBlock: z.object({
     exposure: exposureReportSchema.nullable(),
+    hypothesis: auditHypothesisSchema.nullable().default(null),
     huntSummary: z.object({
       status: z.enum(['not_run', 'clean', 'hits_found']),
       matchCount: z.number().int().nonnegative(),
@@ -661,6 +708,17 @@ export const containmentHistoryEntrySchema = z.object({
   actorId: z.string().min(1),
   note: z.string().max(1500),
 });
+/** Containment Officer's advisory review: never changes the rule or the action's status. */
+export const containmentReviewSchema = z.object({
+  falsePositiveRate: z.number().min(0).max(1),
+  sampledLegitRequests: z.number().int().nonnegative(),
+  matchedLegitRequests: z.number().int().nonnegative(),
+  rationale: z.string().max(1200).nullable(),
+  reviewedBy: z.string().min(1).nullable(),
+  reviewedAt: isoDatetime(),
+});
+export type ContainmentReview = z.infer<typeof containmentReviewSchema>;
+
 export const containmentActionSchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
@@ -678,6 +736,7 @@ export const containmentActionSchema = z.object({
   liftReason: z.string().max(500).nullable(),
   deployment: containmentDeploymentSchema.nullable().default(null),
   history: z.array(containmentHistoryEntrySchema).default([]),
+  review: containmentReviewSchema.nullable().default(null),
   createdAt: isoDatetime(),
 });
 export type ContainmentAction = z.infer<typeof containmentActionSchema>;

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kg-drill-title kg-drill-desc" id="kg-ui-drilldown-root">
+        <title id="kg-drill-title">Điều hướng Hai Tầng L1 Fleet và L2 Service cho Security Knowledge Graph</title>
+        <desc id="kg-drill-desc">Mô hình giao diện hai tầng: L1 hiển thị bản đồ dịch vụ đa repo và bộ lọc CVE Dispatch; nhấp đúp mở L2 hiển thị đồ thị nội vi qua 4 Security Lenses chống rối mắt cùng lớp phủ Incident/Shield và thanh Slide-Over Inspector Rail bên phải.</desc>
+        <defs>
+      <style>#kg-ui-drilldown-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #kg-ui-drilldown-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #kg-ui-drilldown-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#kg-ui-drilldown-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="kg-ui-drilldown-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="kg-ui-drilldown-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="kg-ui-drilldown-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ================= ZONES ================= -->
+        <rect x="40" y="28" width="360" height="504" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">TẦNG L1 · BẢN ĐỒ ĐỘI HÌNH (FLEET VIEW)</text>
+
+        <rect x="440" y="28" width="400" height="504" rx="8" fill="#4f5d75" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.06" stroke-opacity="0.32"/>
+        <text x="456" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">TẦNG L2 · ĐỒ THỊ NỘI VI DỊCH VỤ (4 LENSES)</text>
+
+        <rect x="880" y="28" width="360" height="504" rx="8" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <text x="896" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">INSPECTOR RAIL &amp; LIÊN KẾT TÁC CHIẾN</text>
+
+        <!-- ================= ARROWS (drawn before nodes) ================= -->
+        <!-- A1: ServiceFleetNode -> Cross-Service Channel Edges -->
+        <line x1="220" y1="164" x2="220" y2="224" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-drilldown-arrow)"/>
+        <rect x="232" y="188" width="96" height="14" rx="2" fill="#ececec"/>
+        <text x="280" y="198" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STITCH LINKS</text>
+
+        <!-- A2: Cross-Service Channel Edges -> CVE Dispatch Filter -->
+        <line x1="220" y1="308" x2="220" y2="368" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-drilldown-arrow)"/>
+        <rect x="232" y="332" width="84" height="14" rx="2" fill="#ececec"/>
+        <text x="274" y="342" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HIGHLIGHT</text>
+
+        <!-- A3: ServiceFleetNode -> 4 Security Lenses (drill down) -->
+        <line x1="376" y1="120" x2="468" y2="120" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-drilldown-arrow-accent)"/>
+        <rect x="382" y="96" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="106" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DRILL TO L2</text>
+
+        <!-- A4: CVE Dispatch Filter -> Live Incident & Shield Overlay -->
+        <line x1="376" y1="412" x2="468" y2="412" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#kg-ui-drilldown-arrow-link)"/>
+        <rect x="382" y="388" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="422" y="398" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CVE FILTER</text>
+
+        <!-- A5: 4 Security Lenses -> Layered DAG Canvas -->
+        <line x1="640" y1="164" x2="640" y2="224" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-drilldown-arrow-accent)"/>
+        <rect x="652" y="188" width="124" height="14" rx="2" fill="#edf0f2"/>
+        <text x="714" y="198" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CAP &lt;=150 NODES</text>
+
+        <!-- A6: Live Incident & Shield Overlay -> Layered DAG Canvas -->
+        <line x1="640" y1="368" x2="640" y2="308" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#kg-ui-drilldown-arrow)"/>
+        <rect x="652" y="332" width="112" height="14" rx="2" fill="#edf0f2"/>
+        <text x="708" y="342" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SHIELD + DIFF</text>
+
+        <!-- A7: Layered DAG Canvas -> Slide-Over Inspector -->
+        <path d="M 812 252 H 848 A 8 8 0 0 0 856 244 V 200 A 8 8 0 0 1 864 192 H 904" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#kg-ui-drilldown-arrow-accent)"/>
+        <rect x="864" y="248" width="88" height="14" rx="2" fill="#ececec"/>
+        <text x="908" y="258" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SELECT NODE</text>
+
+        <!-- A8: Slide-Over Inspector -> Incident Command & Peer Jump -->
+        <line x1="1060" y1="236" x2="1060" y2="328" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#kg-ui-drilldown-arrow)"/>
+        <rect x="1072" y="276" width="84" height="14" rx="2" fill="#ececec"/>
+        <text x="1114" y="286" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DEEP LINK</text>
+
+        <!-- A9: Live Incident & Shield Overlay -> Incident Command & Peer Jump -->
+        <line x1="812" y1="404" x2="904" y2="404" stroke="#2e5aa8" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#kg-ui-drilldown-arrow-link)"/>
+        <rect x="818" y="416" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="426" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SYNC SCOPE</text>
+
+        <!-- ================= NODES ================= -->
+        <!-- N1 -->
+        <rect x="64" y="80" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">ServiceFleetNode Cards</text>
+        <text x="220" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MINIBANK · FINLEDGER · DOCFLOW</text>
+
+        <!-- N2 -->
+        <rect x="64" y="224" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="258" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Cross-Service Channel Edges</text>
+        <text x="220" y="280" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HTTP · KAFKA · MQ · GRPC · REDIS</text>
+
+        <!-- N3 -->
+        <rect x="64" y="368" width="312" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="220" y="402" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">CVE Dispatch &amp; Blast Filter</text>
+        <text x="220" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PACKAGE + SYMBOL -&gt; AFFECTED SET</text>
+
+        <!-- N4 (Focal Coral #1) -->
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="468" y="80" width="344" height="84" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="640" y="114" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">4 Security Lenses (Anti-Hairball)</text>
+        <text x="640" y="136" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ATTACK SURFACE · CVE · RACE · BLAST</text>
+
+        <!-- N5 -->
+        <rect x="468" y="224" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="640" y="258" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Layered DAG Canvas (@xyflow/react)</text>
+        <text x="640" y="280" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ENTRY -&gt; GUARD -&gt; HANDLER -&gt; SINK</text>
+
+        <!-- N6 -->
+        <rect x="468" y="368" width="344" height="84" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="640" y="402" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Live Incident &amp; Shield Overlay</text>
+        <text x="640" y="424" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ACTIVE CONTAINMENT · PATCHED FILES</text>
+
+        <!-- N7 (Focal Coral #2) -->
+        <rect x="904" y="148" width="312" height="88" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+        <rect x="904" y="148" width="312" height="88" rx="6" fill="#bf4520" fill-opacity="0.08"/>
+        <text x="1060" y="184" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Slide-Over Node/Edge Inspector</text>
+        <text x="1060" y="206" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CONFIDENCE · GUARDS · REDACTED PEEK</text>
+
+        <!-- N8 -->
+        <rect x="904" y="328" width="312" height="96" rx="6" fill="#ffffff" stroke="#bfc0c0" stroke-width="1"/>
+        <text x="1060" y="368" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Incident Command &amp; Peer Jump</text>
+        <text x="1060" y="390" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OPEN INCIDENT · JUMP TO CONSUMER L2</text>
+
+        <!-- ================= LEGEND STRIP ================= -->
+        <line x1="40" y1="556" x2="1240" y2="556" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+        <rect x="40" y="572" width="12" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.5" fill-opacity="0.08"/>
+        <text x="60" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">LỌC ĐỒ THỊ THEO 4 SECURITY LENSES &amp; THANH SOI CHI TIẾT</text>
+
+        <line x1="452" y1="578" x2="484" y2="578" stroke="#2e5aa8" stroke-width="1.4"/>
+        <text x="492" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">ĐỒNG BỘ BỘ LỌC CVE &amp; NGỮ CẢNH INCIDENT</text>
+
+        <line x1="788" y1="578" x2="820" y2="578" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="828" y="582" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">LỚP PHỦ SHIELD / DIFF TRẠNG THÁI TÁC CHIẾN</text>
+      </svg>

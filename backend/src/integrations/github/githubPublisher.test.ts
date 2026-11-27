@@ -54,7 +54,7 @@ async function setup() {
     await c.services.incidents.recordRound(ctx, incident.id, finding.id, { roundNumber: 1, status, phase1Passed: true, variantsTried: 2, winningVariantIds: [], oracleRetries: 0 });
   }
   const verified = await c.services.incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', { diffSha256: diff, finalVerification: { findingId: finding.id, diffSha256: diff, hiddenVariantsTried: 3, hiddenVariantsWon: 0, testCommandPassed: true, existingTestsUnmodified: true } });
-  const trustReport = await c.repositories.incidents.createTrustReport(ctx, { incidentId: incident.id, findingId: finding.id, diffSha256: diff, verdict: 'verified', gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })), changeClass: null, changeClassReasons: [], autonomyLevel: null, autonomyReason: null, warnings: [], createdAt: now.toISOString() });
+  const trustReport = await c.repositories.incidents.createTrustReport(ctx, { incidentId: incident.id, findingId: finding.id, diffSha256: diff, verdict: 'verified', gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })), changeClass: null, changeClassReasons: [], autonomyLevel: null, autonomyReason: null, warnings: [], advisoryReview: null, createdAt: now.toISOString() });
   const input = { incidentId: incident.id, findingId: finding.id };
   const sign = () => c.services.policies.signPolicy(ctx, { targetId: 'test', githubRepo: 'example/test', expiresAt: '2026-02-01T00:00:00.000Z' });
   return { ...built, c, ctx, fake, input, incident, verified, diff, sign, now, root, git, trustReport, token: signed.token };

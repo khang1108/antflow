@@ -4,10 +4,16 @@ import { exposureReportSchema } from '../../engine/contracts/incident';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/dependencyReachability';
 import { buildSecurityCodeGraph } from '../../engine/code-graph/index';
+import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 
 export interface ReachabilityStepDeps {
   fixturesRoot: string;
+  /** Used to read the target's declared runtime; without it only the ecosystem is checked. */
+  targets?: Pick<SecurityTargetsRepository, 'getByTargetId'>;
 }
+
+/** Ecosystems whose code we cannot graph: matching is real, reachability is not provable. */
+const UNGRAPHABLE_ECOSYSTEMS = new Set(['maven', 'packagist']);
 
 /**
  * Pipeline step "reachability": builds the target's code graph and looks for entrypoint
@@ -20,9 +26,29 @@ export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipe
     name: 'reachability',
     appliesTo: ['triaging'],
     async run({ ctx, incident, incidents }) {
+      // Hypothesis incidents carry their own entry points (recorded at intake).
+      if (incident.source !== 'cve') return { kind: 'continue' };
       const { digest, exposure } = incident.detail;
       if (!digest) throw new ValidationError('Reachability requires an advisory digest');
       if (!exposure) throw new ValidationError('Reachability requires an exposure report');
+
+      // Stop honestly: an exact version match on a runtime the code graph cannot read is reported
+      // as such, never as "not reachable" (which would claim we looked).
+      if (UNGRAPHABLE_ECOSYSTEMS.has(digest.ecosystem)) {
+        return {
+          kind: 'terminal',
+          status: 'unsupported_runtime',
+          reason: `${digest.package}@${exposure.resolvedVersion} is affected, but ${digest.ecosystem} code reachability is not supported yet`,
+        };
+      }
+      const target = await deps.targets?.getByTargetId(ctx.orgId, incident.targetId);
+      if (target?.manifest.runtime.language === 'other') {
+        return {
+          kind: 'terminal',
+          status: 'unsupported_runtime',
+          reason: `${digest.package}@${exposure.resolvedVersion} is affected, but the target runtime is not supported for reachability`,
+        };
+      }
 
       const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, {
         mustExist: true,

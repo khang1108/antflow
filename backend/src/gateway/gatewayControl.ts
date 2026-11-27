@@ -10,6 +10,8 @@ import type {
   GatewayRule,
   VariantMetrics,
 } from '../engine/contracts/incident';
+import { createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
+import { buildRequestExcerpt, sliceRequest, type RawRequestSlice } from '../monitoring/requestExcerpt';
 import { createMetricsWindow, type MetricsWindow } from './metricsWindow';
 import { maskPii } from './piiMasker';
 import { compileRules, matchRules, normalizePath, type CompiledRule, type GatewayRequestView } from './ruleEngine';
@@ -54,6 +56,16 @@ export interface RequestOutcome {
   blockedByRuleId: string | null;
   demoActor: DemoActor | null;
   probe: boolean;
+  /** Request content for the excerpt; sliced to a bounded copy synchronously, redacted at flush. */
+  request?: RequestContent;
+}
+
+export interface RequestContent {
+  query: string;
+  contentType: string | string[] | undefined;
+  authorization: string | string[] | undefined;
+  clientIp: string;
+  body: Buffer;
 }
 
 /** In-process control surface of the Shield Gateway. Every call is scoped by (orgId, targetId). */
@@ -67,6 +79,8 @@ export interface GatewayControl {
   issueProbeToken(rolloutId: string): string;
   status(orgId: string, targetId: string): GatewayRouteStatus | null;
   activeRuleIds(orgId: string, targetId: string): string[];
+  /** Every (org, target) the gateway currently routes. */
+  listRoutes(): { orgId: string; targetId: string }[];
   removeTarget(orgId: string, targetId: string): void;
   /** Gateway server hooks. */
   decide(orgId: string, targetId: string, req: GatewayRequestView, clientIp: string): RouteDecision;
@@ -95,12 +109,16 @@ export interface GatewayControlOptions {
   onRuleHit?: (input: { orgId: string; targetId: string; ruleId: string; atIso: string }) => void;
   flushIntervalMs?: number;
   retentionMs?: number;
+  /** Applied to request excerpts at flush time (after PII masking). */
+  redactor?: SecretRedactor;
 }
 
 const PROBE_HEADER = 'x-antflow-probe';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const DEFAULT_RETENTION_MS = 24 * 60 * 60_000;
 const MAX_QUEUE = 50_000;
+
+type QueuedEvent = typeof trafficEvents.$inferInsert & { raw: RawRequestSlice | null };
 
 function routeKey(orgId: string, targetId: string): string {
   return `${orgId}\u0000${targetId}`;
@@ -122,10 +140,23 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
   const rulesByRoute = new Map<string, CompiledRule[]>();
   const probes = createProbeTokenSigner();
   const retentionMs = options.retentionMs ?? DEFAULT_RETENTION_MS;
-  let queue: (typeof trafficEvents.$inferInsert)[] = [];
+  const redactor = options.redactor ?? createSecretRedactor();
+  /** Salts excerpt principal hashes; per process, so pseudonyms do not survive a restart. */
+  const principalSalt = randomBytes(16).toString('hex');
+  let queue: QueuedEvent[] = [];
   let flushTimer: ReturnType<typeof setInterval> | undefined;
   let purgeTimer: ReturnType<typeof setInterval> | undefined;
   let flushing: Promise<void> | undefined;
+
+  /** Redaction happens here, in the async batch flush, never in the request handler. */
+  function toRow({ raw, ...row }: QueuedEvent): typeof trafficEvents.$inferInsert {
+    if (!raw) return row;
+    try {
+      return { ...row, requestExcerpt: buildRequestExcerpt(raw, redactor) };
+    } catch {
+      return row;
+    }
+  }
 
   function requireRoute(orgId: string, targetId: string): RouteState {
     const route = routes.get(routeKey(orgId, targetId));
@@ -135,7 +166,7 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
 
   async function flush() {
     if (queue.length === 0) return;
-    const batch = queue;
+    const batch = queue.map(toRow);
     queue = [];
     try {
       for (let i = 0; i < batch.length; i += 500) {
@@ -230,6 +261,9 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
       // Rules stay armed: removing an upstream must never lift containment.
       routes.delete(routeKey(orgId, targetId));
     },
+    listRoutes() {
+      return [...routes.values()].map((route) => ({ orgId: route.orgId, targetId: route.targetId }));
+    },
     decide(orgId, targetId, req, clientIp) {
       const route = routes.get(routeKey(orgId, targetId));
       if (!route) return { kind: 'unknown_target' };
@@ -270,7 +304,9 @@ export function createGatewayControl(options: GatewayControlOptions): GatewayCon
         });
       }
       if (queue.length >= MAX_QUEUE) return;
+      const raw = outcome.request ? sliceRequest({ ...outcome.request, salt: principalSalt }) : null;
       queue.push({
+        raw,
         id: options.tokenGenerator.generateId('tev'),
         orgId: outcome.orgId,
         targetId: outcome.targetId,

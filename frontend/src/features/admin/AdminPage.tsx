@@ -22,6 +22,7 @@ import {
   type PublicLlmProviderDto,
   type TestLlmConnectionResponseDto,
 } from '@/shared/api/integrationsApi';
+import { securityApi, type RuntimeStatusDto } from '@/shared/api/securityApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -68,6 +69,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const [githubRepos, setGithubRepos] = useState<GitHubAuthorizedRepoDto[] | null>(null);
   const [githubBusy, setGithubBusy] = useState(false);
   const [githubError, setGithubError] = useState<string | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusDto | null>(null);
 
   useEffect(() => {
     if (!isOrgAdmin) return;
@@ -91,6 +93,17 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
       .then((status) => {
         if (!cancelled) {
           setGithubStatus(status);
+        }
+      })
+      .catch(() => {
+        // Offline or insufficient permission
+      });
+
+    void securityApi
+      .getRuntimeStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setRuntimeStatus(status);
         }
       })
       .catch(() => {
@@ -310,6 +323,87 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
           title="Organization Administration"
           subtitle={`Manage encrypted AI model providers and GitHub repository authorization (${authSession?.principal.email ?? 'admin'}).`}
         />
+
+        {/* Secret-blind Runtime Subsystems & Notification Channels */}
+        <section
+          data-testid="admin-runtime-status"
+          className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-5"
+        >
+          <div className="border-b border-zinc-800/80 pb-3">
+            <h2 className="text-sm font-semibold text-zinc-100">Runtime Subsystems &amp; Notification Channels</h2>
+            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+              Live control-plane readiness across P4 signal sources, Shield Gateway, Docker sandbox, and outbox channels.
+            </p>
+          </div>
+          {runtimeStatus ? (
+            <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">OSV Watchdog (Flow A)</dt>
+                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
+                  <span>Every {Math.round(runtimeStatus.watchdog.intervalMs / 60_000)}m</span>
+                  <StatusPill status={runtimeStatus.watchdog.enabled ? 'active' : 'off'} subtle />
+                </dd>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">Flow C Anomaly Monitor</dt>
+                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
+                  <span>{runtimeStatus.anomaly.windowSeconds}s window</span>
+                  <StatusPill status={runtimeStatus.anomaly.enabled ? 'active' : 'off'} subtle />
+                </dd>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">Audit Scheduler (Flow B)</dt>
+                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
+                  <span>0{runtimeStatus.auditScheduler.scheduledHour}:00 server time</span>
+                  <StatusPill status={runtimeStatus.auditScheduler.enabled ? 'active' : 'off'} subtle />
+                </dd>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">Shield Gateway</dt>
+                <dd className="mt-1 flex items-center justify-between gap-2 font-mono text-zinc-200">
+                  <span className="truncate">
+                    127.0.0.1:{runtimeStatus.gateway.port}
+                    {typeof runtimeStatus.gateway.servingTargetsCount === 'number' && (
+                      <span className="text-zinc-500">
+                        {' '}
+                        · {runtimeStatus.gateway.servingTargetsCount}{' '}
+                        {runtimeStatus.gateway.servingTargetsCount === 1 ? 'target' : 'targets'}
+                      </span>
+                    )}
+                  </span>
+                  <StatusPill
+                    status={
+                      runtimeStatus.gateway.listening
+                        ? runtimeStatus.gateway.servingTargetsCount
+                          ? 'active'
+                          : 'connected'
+                        : 'off'
+                    }
+                    subtle
+                  />
+                </dd>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">Docker Sandbox</dt>
+                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
+                  <span>--network=none</span>
+                  <StatusPill status={runtimeStatus.sandbox.enabled ? 'active' : 'off'} subtle />
+                </dd>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                <dt className="text-[0.75rem] text-zinc-500">Notification Channels</dt>
+                <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
+                  <span>In-App active</span>
+                  <span className={runtimeStatus.notifications.slackConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
+                    {runtimeStatus.notifications.slackConfigured ? 'Slack configured' : 'Slack not configured'}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-xs text-zinc-500">Loading runtime subsystem status…</p>
+          )}
+        </section>
 
         {/* Organization AI Model Providers */}
         <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-5">

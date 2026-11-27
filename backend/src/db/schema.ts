@@ -255,25 +255,6 @@ export const workArtifacts = sqliteTable('work_artifacts', {
   updatedAt: text('updated_at').notNull(),
 });
 
-export const evaluations = sqliteTable('evaluations', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  assignmentId: text('assignment_id')
-    .notNull()
-    .references(() => assignments.id, { onDelete: 'cascade' }),
-  criterion: text('criterion').notNull(),
-  outcome: text('outcome').notNull(),
-  evidenceJson: text('evidence_json').notNull(),
-  reviewerPrincipalId: text('reviewer_principal_id').notNull(),
-  measurementVersion: text('measurement_version').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
 export const auditEvents = sqliteTable('audit_events', {
   id: text('id').primaryKey(),
   orgId: text('org_id')
@@ -365,6 +346,7 @@ export const securityTargets = sqliteTable('security_targets', {
     .notNull()
     .references(() => humanPrincipals.id),
   manifestJson: text('manifest_json').notNull(),
+  auditSchedule: text('audit_schedule').notNull().default('off'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -466,25 +448,6 @@ export const engagementRounds = sqliteTable('engagement_rounds', {
   updatedAt: text('updated_at').notNull(),
 });
 
-export const variantResults = sqliteTable('variant_results', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  incidentId: text('incident_id')
-    .notNull()
-    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
-  findingId: text('finding_id')
-    .notNull()
-    .references(() => securityFindings.id, { onDelete: 'cascade' }),
-  roundId: text('round_id').references(() => engagementRounds.id, { onDelete: 'cascade' }),
-  variantId: text('variant_id').notNull(),
-  pool: text('pool').notNull(),
-  won: integer('won', { mode: 'boolean' }).notNull().default(false),
-  evidenceSummary: text('evidence_summary').notNull().default(''),
-  executedAt: text('executed_at').notNull(),
-});
-
 export const remediationPolicies = sqliteTable('remediation_policies', {
   id: text('id').primaryKey(),
   orgId: text('org_id')
@@ -508,8 +471,6 @@ export const remediationPolicies = sqliteTable('remediation_policies', {
   level2Enabled: integer('level2_enabled', { mode: 'boolean' }).notNull().default(false),
   protectedPathsJson: text('protected_paths_json').notNull().default('[]'),
   canaryJson: text('canary_json'),
-  // confirm_window_minutes / containment_actions_json (0011) are unused since the staging-canary
-  // pivot: there is no provisional production fix, and containment always needs a human approval.
 });
 
 export const notificationOutbox = sqliteTable('notification_outbox', {
@@ -556,6 +517,7 @@ export const trustReports = sqliteTable('trust_reports', {
   autonomyLevel: integer('autonomy_level'),
   autonomyReason: text('autonomy_reason'),
   warningsJson: text('warnings_json').notNull().default('[]'),
+  advisoryReviewJson: text('advisory_review_json'),
   createdAt: text('created_at').notNull(),
 });
 
@@ -698,6 +660,53 @@ export const trafficEvents = sqliteTable('traffic_events', {
   blockedByRuleId: text('blocked_by_rule_id'),
   demoActor: text('demo_actor'),
   attackSucceeded: integer('attack_succeeded', { mode: 'boolean' }),
+  requestExcerpt: text('request_excerpt'),
   occurredAt: text('occurred_at').notNull(),
   expiresAt: text('expires_at').notNull(),
+});
+
+export const auditRuns = sqliteTable('audit_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  auditScope: text('audit_scope').notNull(),
+  trigger: text('trigger').notNull().default('manual'),
+  baseRef: text('base_ref'),
+  headCommit: text('head_commit'),
+  status: text('status').notNull().default('running'),
+  hypothesesJson: text('hypotheses_json').notNull().default('[]'),
+  incidentIdsJson: text('incident_ids_json').notNull().default('[]'),
+  error: text('error'),
+  requestedBy: text('requested_by').notNull(),
+  startedAt: text('started_at').notNull(),
+  completedAt: text('completed_at'),
+  modelId: text('model_id'),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  estimatedUsd: real('estimated_usd'),
+});
+
+// UNIQUE(org_id, cluster_key) is declared in 0013_p4_sources.sql.
+export const anomalyClusters = sqliteTable('anomaly_clusters', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  clusterKey: text('cluster_key').notNull(),
+  kind: text('kind').notNull(),
+  path: text('path').notNull(),
+  status: text('status').notNull().default('open'),
+  eventCount: integer('event_count').notNull().default(0),
+  evidenceJson: text('evidence_json').notNull().default('{}'),
+  triageLabel: text('triage_label'),
+  triageJson: text('triage_json'),
+  lastTriagedAt: text('last_triaged_at'),
+  incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  firstSeenAt: text('first_seen_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 });

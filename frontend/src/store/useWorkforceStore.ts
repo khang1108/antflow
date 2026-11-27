@@ -38,10 +38,13 @@ import {
   type WorkspaceDataset,
 } from './seed';
 
+import type { SecurityGraphLens } from '@/shared/api/fleetGraphApi';
+
 export type AppRoute =
   | 'office'
   | 'overview'
   | 'fleet-graph'
+  | 'repositories'
   | 'incidents'
   | 'incident-command'
   | 'watchdog'
@@ -50,6 +53,15 @@ export type AppRoute =
   | 'approvals'
   | 'policies'
   | 'settings';
+
+export interface KnowledgeGraphNavIntent {
+  level: 'fleet' | 'service';
+  targetId: string | null;
+  lens?: SecurityGraphLens;
+  incidentId?: string | null;
+  cvePackage?: string;
+  cveSymbol?: string;
+}
 
 const STORAGE_KEY = 'antflow-workspace-v1';
 
@@ -100,6 +112,7 @@ function persistDataset(workspace: StoredWorkspace): void {
 
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
+  graphNavIntent: KnowledgeGraphNavIntent | null;
   selectedWorkerId: string;
   workerFilter: string;
   workerSearch: string;
@@ -116,6 +129,8 @@ interface WorkforceState extends StoredWorkspace {
   signOut: () => Promise<void>;
 
   setRoute: (route: AppRoute) => void;
+  openKnowledgeGraph: (intent: KnowledgeGraphNavIntent) => void;
+  clearGraphNavIntent: () => void;
   selectWorker: (workerId: string) => void;
   setWorkerFilter: (filter: string) => void;
   setWorkerSearch: (search: string) => void;
@@ -125,7 +140,7 @@ interface WorkforceState extends StoredWorkspace {
   updateWorkspaceProfile: (input: {
     orgName: string;
     principalName: string;
-  }) => void;
+  }) => Promise<void>;
 
   /** Pulls the org's workers from the backend (source of truth) into the local roster. */
   syncBackendWorkers: () => Promise<void>;
@@ -233,6 +248,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   ...initial,
   route: 'office',
+  graphNavIntent: null,
   selectedWorkerId: initial.workers[1]?.id ?? initial.workers[0]?.id ?? '',
   workerFilter: 'all',
   workerSearch: '',
@@ -332,6 +348,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   },
 
   setRoute: (route) => set({ route }),
+  openKnowledgeGraph: (intent) => set({ graphNavIntent: intent, route: 'fleet-graph' }),
+  clearGraphNavIntent: () => set({ graphNavIntent: null }),
   selectWorker: (workerId) => set({ selectedWorkerId: workerId, route: 'profile' }),
   setWorkerFilter: (workerFilter) => set({ workerFilter }),
   setWorkerSearch: (workerSearch) => set({ workerSearch }),
@@ -343,34 +361,34 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     toastTimer = setTimeout(() => set({ toastMessage: null }), 3600);
   },
 
-  updateWorkspaceProfile: ({ orgName, principalName }) => {
-    set((state) => {
-      const trimmedOrg = orgName.trim() || state.organization.name;
-      const trimmedName = principalName.trim() || state.principal.displayName;
-      const words = trimmedName.split(/\s+/).filter(Boolean);
-      const initials =
-        words.length >= 2
-          ? `${words[0]?.[0] ?? ''}${words[words.length - 1]?.[0] ?? ''}`.toUpperCase()
-          : trimmedName.slice(0, 2).toUpperCase();
+  updateWorkspaceProfile: async ({ orgName, principalName }) => {
+    const state = get();
+    const roles = state.authSession?.principal.roles ?? [];
+    const isOrgAdmin = roles.includes('org_admin');
+    const trimmedDisplayName = principalName.trim();
+    const trimmedOrgName = orgName.trim();
 
-      const organization: Organization = {
-        ...state.organization,
-        name: trimmedOrg,
-        slug: trimmedOrg.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workspace',
-      };
-      const principal: HumanPrincipal = {
-        ...state.principal,
-        displayName: trimmedName,
-        initials,
-      };
+    const payload: { displayName?: string; orgName?: string } = {
+      displayName: trimmedDisplayName,
+    };
+    if (isOrgAdmin && trimmedOrgName !== state.organization.name) {
+      payload.orgName = trimmedOrgName;
+    }
+
+    const session = await authClient.updateProfile(payload);
+    set((current) => {
       persistDataset({
-        organization,
-        principal,
-        workers: state.workers,
-        jobDescriptions: state.jobDescriptions,
-        approvals: state.approvals,
+        organization: session.organization,
+        principal: session.principal,
+        workers: current.workers,
+        jobDescriptions: current.jobDescriptions,
+        approvals: current.approvals,
       });
-      return { organization, principal };
+      return {
+        authSession: session,
+        organization: session.organization,
+        principal: session.principal,
+      };
     });
     get().showToast('Workspace profile saved.');
   },

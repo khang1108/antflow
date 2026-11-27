@@ -4,13 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
   approvalGateArtifactSchema,
   codeGraphArtifactSchema,
-  compiledDagSnapshotSchema,
-  nodeExecutionOutputSchema,
-  patchArtifactSchema,
   runtimeEventEnvelopeSchema,
   targetManifestSchema,
   threatModelArtifactSchema,
-  verificationArtifactSchema,
 } from './types';
 
 const VALID_SHA256 = 'a'.repeat(64);
@@ -82,7 +78,7 @@ describe('security-engine Zod contracts', () => {
     expect(parsed.diffBlastRadiusFiles).toEqual([]);
   });
 
-  it('caps ThreatModelArtifact hypotheses at 8 and enforces VerificationArtifact mode', () => {
+  it('caps ThreatModelArtifact hypotheses at 8', () => {
     const makeHypothesis = (i: number) => ({
       id: `H${i}`,
       title: `Hypothesis ${i}`,
@@ -114,62 +110,9 @@ describe('security-engine Zod contracts', () => {
         hypotheses: Array.from({ length: 9 }, (_, idx) => makeHypothesis(idx + 1)),
       }),
     ).toThrow();
-
-    expect(() =>
-      verificationArtifactSchema.parse({
-        hypothesisId: 'H1',
-        verdict: 'CONFIRMED_EXPLOITABLE',
-        executionMode: 'unit_harness',
-        pocLanguage: 'node',
-        oracleRedTrace: 'red',
-        stateDiffSummary: 'diff',
-        durationMs: 120,
-      }),
-    ).toThrow();
   });
 
-  it('validates PatchArtifact, NodeExecutionOutput, CompiledDagSnapshot, and ApprovalGateArtifact', () => {
-    const patch = patchArtifactSchema.parse({
-      findingId: 'V1-FL',
-      hypothesisId: 'H1',
-      branchName: 'antflow/fix-sess1-v1-fl',
-      baseCommitSha: 'abcdef1',
-      filesChanged: ['src/routes/settlement.ts'],
-      unifiedDiff: '--- a/src/routes/settlement.ts\n+++ b/src/routes/settlement.ts\n',
-      diffSha256: VALID_SHA256,
-      regressionTestPath: 'tests/v1.test.ts',
-      rootCauseSummary: 'Added per-wallet mutex around refund.',
-    });
-
-    expect(() =>
-      patchArtifactSchema.parse({ ...patch, diffSha256: 'not-a-sha256' }),
-    ).toThrow();
-
-    const nodeOut = nodeExecutionOutputSchema.parse({
-      nodeId: 'node-patcher',
-      workerId: 'worker-patcher',
-      status: 'COMPLETED',
-      summary: 'Patched V1-FL',
-      patches: [patch],
-    });
-    expect(nodeOut.patches).toHaveLength(1);
-
-    const snapshot = compiledDagSnapshotSchema.parse({
-      snapshotVersion: '1.0',
-      graphVersion: 2,
-      isCoreBlueprint: true,
-      executionOrder: ['trigger-1', 'recon-1', 'oracle-1', 'gate-1', 'pr-1'],
-      nodes: [
-        { id: 'trigger-1', kind: 'trigger', title: 'Audit Start' },
-        { id: 'recon-1', kind: 'agent', title: 'Recon', workerId: 'w1', jdVersionId: 'jd1' },
-        { id: 'oracle-1', kind: 'tool', title: 'Dual Oracle', toolKind: 'dual_oracle' },
-        { id: 'gate-1', kind: 'condition', title: 'Approval Gate', predicateKey: 'human_approval_gate' },
-        { id: 'pr-1', kind: 'tool', title: 'Draft PR', toolKind: 'github_draft_pr' },
-      ],
-      edges: [{ source: 'trigger-1', target: 'recon-1' }],
-    });
-    expect(snapshot.executionOrder).toHaveLength(5);
-
+  it('validates ApprovalGateArtifact', () => {
     const gate = approvalGateArtifactSchema.parse({
       approvalRequestId: 'appr_1',
       sessionId: 'sess_1',

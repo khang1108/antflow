@@ -668,9 +668,10 @@ export function createIncidentService(
                   findingId,
                   input.roundNumber - 1,
                 );
-                if (!previous || previous.status !== "bypassed") {
+                // 'abandoned': a human re-run continues after a round the previous run left open.
+                if (!previous || (previous.status !== "bypassed" && previous.status !== "abandoned")) {
                   throw new ConflictError(
-                    `Round ${input.roundNumber} requires round ${input.roundNumber - 1} to be 'bypassed'`,
+                    `Round ${input.roundNumber} requires round ${input.roundNumber - 1} to be 'bypassed' or 'abandoned'`,
                   );
                 }
               }
@@ -923,6 +924,9 @@ export function createIncidentService(
           });
         }
 
+        if (partial.hypothesis) {
+          nextDetail.hypothesis = partial.hypothesis;
+        }
         if (partial.tt77SeverityRef !== undefined) {
           nextDetail.tt77SeverityRef = partial.tt77SeverityRef;
         }
@@ -933,7 +937,7 @@ export function createIncidentService(
         await incidentsRepo.updateIncidentDetail(ctx, {
           incidentId,
           title: partial.title,
-          severity: partial.severity ?? partial.digest?.severity,
+          severity: partial.severity ?? partial.digest?.severity ?? partial.hypothesis?.severity,
           containmentMode: partial.containmentMode,
           containmentNote: partial.containmentNote,
           detail: nextDetail,

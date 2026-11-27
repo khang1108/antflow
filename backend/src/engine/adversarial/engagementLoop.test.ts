@@ -28,6 +28,7 @@ import {
   type RedContext,
 } from './engagementLoop';
 import { buildContextPack } from './remediation/contextPack';
+import type { SanitizedCounterexample } from './counterexampleRegistry';
 import type { SecurityCodeGraph } from '../code-graph';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,8 +108,7 @@ const FINDING: EngagementFinding = {
   findingId: 'fnd_1',
   findingKey: 'prototype_pollution-1',
   vulnClass: 'prototype_pollution',
-  digest: DIGEST,
-  exposure: EXPOSURE,
+  subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
   oracle: ORACLE,
   originalExploit: ORIGINAL,
 };
@@ -352,15 +352,14 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
   });
 
   it('the context builders only carry what the brief allows', () => {
-    const blue = buildBlueContext({ digest: DIGEST, exposure: EXPOSURE, winningExploits: [RED_LLM_VARIANT] });
+    const blue = buildBlueContext({ subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE }, winningExploits: [RED_LLM_VARIANT] });
     expect(Object.keys(blue).sort()).toEqual(['advisory', 'constraints', 'exposure', 'previousPlan', 'winningExploits']);
     expect(JSON.stringify(blue)).not.toContain('RED_REASONING_MARKER');
     expect(blue.winningExploits[0]?.requests).toEqual(RED_LLM_VARIANT.requests);
     expect(blue.winningExploits[0]?.id).toBe('winner-1');
 
     const red = buildRedContext({
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       publicVariants: [ORIGINAL],
       patchedFilesList: ['src/routes/preferences.ts'],
     });
@@ -394,8 +393,7 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     };
     const bluePack = buildContextPack({
       role: 'blue',
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       graph: sampleGraph,
       // Persisted round records carry Red-authored / round-0 exploit ids; Blue must never see them.
       rounds: [
@@ -423,8 +421,7 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
 
     const redPack = buildContextPack({
       role: 'red',
-      digest: DIGEST,
-      exposure: EXPOSURE,
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
       graph: sampleGraph,
       rounds: [{ round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: ['winner-1'] }],
       publicVariants: [ORIGINAL],
@@ -592,3 +589,105 @@ describe('I-7: round verdicts', () => {
     ]);
   });
 });
+
+describe('REQ-011 — CounterexampleRegistry integration & duplicate diffSha256 rejection', () => {
+  it('REQ_011_engagementLoop_rejects_duplicate_diffSha256_and_forwards_clean_counterexamples_to_Blue', async () => {
+    const dupSha = '1'.repeat(64);
+    const freshSha = '2'.repeat(64);
+    let commitCount = 0;
+
+    const h = harness({
+      exploitedAt: (commit, scenario) => commit === 1 && scenario.id === RED_LLM_VARIANT.id,
+    });
+    const baseWorkspace = h.deps.workspace;
+    h.deps.workspace = {
+      ...baseWorkspace,
+      async commitRound(round) {
+        commitCount += 1;
+        return baseWorkspace.commitRound(round);
+      },
+      async diffSha256() {
+        // Round 1 and Round 2 produce identical diffSha256; Round 3 produces a fresh diffSha256.
+        return commitCount <= 2 ? dupSha : freshSha;
+      },
+    };
+
+    const outcome = await runEngagement(FINDING, h.deps);
+
+    expect(outcome).toEqual({
+      outcome: 'candidate_ready',
+      commitSha: '3'.repeat(40),
+      diffSha256: freshSha,
+    });
+    // Round 2 duplicate diff must be rejected without running Red re-attack variants.
+    expect(h.redContexts).toHaveLength(2);
+    expect(h.evaluated.filter((entry) => entry.commit === 2)).toEqual([]);
+    expect(h.rounds.filter((round) => round.status === 'bypassed').map((r) => r.roundNumber)).toEqual([1, 2]);
+    expect(h.rounds.filter((round) => round.status === 'held').map((r) => r.roundNumber)).toEqual([3]);
+
+    // Round 2 Blue gets Round 1 counterexample; Round 3 Blue gets Round 1 + Round 2 duplicate_diff counterexamples.
+    expect(h.blueContexts[0]?.counterexamples ?? []).toEqual([]);
+    expect(h.blueContexts[1]?.counterexamples).toHaveLength(1);
+    expect(h.blueContexts[1]?.counterexamples?.[0]).toMatchObject({
+      round: 1,
+      diffSha256: dupSha,
+      failureKind: 'bypassed_by_variant',
+    });
+    expect(h.blueContexts[2]?.counterexamples).toHaveLength(2);
+    expect(h.blueContexts[2]?.counterexamples?.[1]).toMatchObject({
+      round: 2,
+      diffSha256: dupSha,
+      failureKind: 'duplicate_diff',
+    });
+
+    const blueJson = JSON.stringify(h.blueContexts);
+    const counterexamplesJson = JSON.stringify(h.blueContexts.map((c) => c.counterexamples ?? []));
+    expect(blueJson).not.toContain(RED_REASONING_MARKER_NEEDLE);
+    expect(blueJson).not.toContain(RED_LLM_VARIANT.id);
+    expect(blueJson).not.toContain(ORIGINAL.id);
+    expect(blueJson).not.toContain(ORACLE.scriptSha256);
+    expect(counterexamplesJson).not.toContain('"strategy"');
+  });
+
+  it('REQ_011_buildBlueContext_and_buildContextPack_project_sanitized_counterexamples_with_I6_isolation', () => {
+    const counterexamples: SanitizedCounterexample[] = [
+      {
+        round: 1,
+        diffSha256: '1'.repeat(64),
+        changedFiles: ['src/routes/preferences.ts'],
+        failureKind: 'bypassed_by_variant',
+        summary: 'Patch failed to block nested payload variant',
+      },
+    ];
+
+    const blue = buildBlueContext({
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
+      winningExploits: [RED_LLM_VARIANT],
+      counterexamples,
+    });
+    expect(blue.counterexamples).toEqual(counterexamples);
+
+    const bluePack = buildContextPack({
+      role: 'blue',
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
+      rounds: [{ round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: [RED_LLM_VARIANT.id] }],
+      winningExploits: [RED_LLM_VARIANT],
+      counterexamples,
+    });
+    if (bluePack.role !== 'blue') throw new Error('Expected blue context pack');
+    expect(bluePack.counterexamples).toEqual(counterexamples);
+    expect(JSON.stringify(bluePack)).not.toContain('RED_REASONING_MARKER');
+    expect(JSON.stringify(bluePack)).not.toContain(RED_LLM_VARIANT.id);
+
+    const redPack = buildContextPack({
+      role: 'red',
+      subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
+      rounds: [{ round: 1, status: 'bypassed', phase1Passed: true, variantsTried: 2, winningVariantIds: ['winner-1'] }],
+      publicVariants: [ORIGINAL],
+      patchedFilesList: ['src/routes/preferences.ts'],
+    });
+    expect('counterexamples' in redPack).toBe(false);
+  });
+});
+
+const RED_REASONING_MARKER_NEEDLE = 'RED_REASONING_MARKER';

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   advisoryDigestSchema,
+  auditHypothesisSchema,
   advisorySeveritySchema,
   containmentModeSchema,
   engagementRoundStatusSchema,
@@ -8,6 +9,7 @@ import {
   finalVerificationSchema,
   findingStatusSchema,
   frozenImpactOracleSchema,
+  MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
   incidentSourceSchema,
   incidentStatusSchema,
   publishModeSchema,
@@ -72,7 +74,7 @@ export const transitionFindingInputSchema = z.object({
 export type TransitionFindingInput = z.infer<typeof transitionFindingInputSchema>;
 
 export const recordRoundInputSchema = z.object({
-  roundNumber: z.number().int().min(1).max(3),
+  roundNumber: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   remediationPlan: remediationPlanSchema.optional(),
   patchDiffSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -89,6 +91,7 @@ export const patchIncidentDetailInputSchema = z.object({
   containmentMode: containmentModeSchema.optional(),
   containmentNote: z.string().trim().max(500).nullable().optional(),
   digest: advisoryDigestSchema.optional(),
+  hypothesis: auditHypothesisSchema.optional(),
   exposure: exposureReportSchema.optional(),
   reachability: z.array(reachablePathSchema).optional(),
   oracle: frozenImpactOracleSchema.optional(),

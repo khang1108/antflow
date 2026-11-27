@@ -18,17 +18,20 @@ export function createContainStep(deps: { containment: ContainmentService }): In
       const existing = await deps.containment.getForIncident(ctx, incident.id);
       if (existing.actions.length > 0) return { kind: 'continue' };
 
-      const digest = incident.detail.digest;
+      // The vulnClass comes from the confirmed finding, so advisory and hypothesis incidents both qualify.
       const winning = (incident.detail.winningExploits ?? []).find((w) => w.round === 0);
-      if (!digest || !winning) {
+      const finding = winning
+        ? (await incidents.get(ctx, incident.id)).findings.find((f) => f.findingKey === winning.findingId)
+        : undefined;
+      if (!winning || !finding) {
         await incidents.patchDetail(ctx, incident.id, { containmentNote: 'No confirmed exploit to derive a containment rule from' });
         return { kind: 'continue' };
       }
       try {
         const rule = deriveSignatureRule({
           exploit: winning.exploit,
-          publicVariants: loadPublicVariants(digest.vulnClass),
-          vulnClass: digest.vulnClass,
+          publicVariants: loadPublicVariants(finding.vulnClass),
+          vulnClass: finding.vulnClass,
         });
         await deps.containment.activate(ctx, { incidentId: incident.id, rule });
       } catch (error) {

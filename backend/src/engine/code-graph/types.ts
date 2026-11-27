@@ -34,6 +34,7 @@ export interface GraphNodeMetadata {
   enclosingFunctionId?: string;
   channelProtocol?: ChannelProtocol;
   channelName?: string;
+  signatureSummary?: string;
 }
 
 export interface RawCodeGraphNode {
@@ -121,7 +122,9 @@ export type CodeGraphQueryMode =
   | 'shared_state'
   | 'god_nodes'
   | 'blast_radius'
-  | 'search_symbol';
+  | 'search_symbol'
+  | 'symbol_skeleton'
+  | 'sibling_handlers';
 
 export interface DependencyReachabilityFilter {
   package: string;

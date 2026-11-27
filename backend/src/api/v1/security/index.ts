@@ -1,12 +1,17 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { registerAuditsRoutes } from './audits.routes';
 import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
+import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';
 import { registerFleetGraphRoutes } from './fleet-graph.routes';
 import { registerGovernanceRoutes } from './governance.routes';
 import { registerIncidentsRoutes } from './incidents.routes';
 import { type SecurityRoutesOptions } from './shared';
 import { registerTargetsIntelRoutes } from './targets-intel.routes';
+import { registerTelemetryRoutes } from './telemetry.routes';
 
 export type { SecurityRoutesOptions } from './shared';
 
@@ -22,12 +27,38 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       fixturesRoot: options.fixturesRoot,
       targetsRepo: options.targetsRepo,
     });
-  const resolvedOptions: SecurityRoutesOptions = { ...options, fleetGraphService };
+  const fleetCoordinationService =
+    options.fleetCoordinationService ??
+    new FleetCoordinationService(fleetGraphService, options.targetsRepo);
+  const targetOnboardingService =
+    options.targetOnboardingService ??
+    new TargetOnboardingService({
+      targetsRepo: options.targetsRepo,
+      orgRepo: options.orgRepo,
+      audits: options.audits,
+      clock: options.clock,
+      fixturesRoot: options.fixturesRoot,
+      worktreesRoot: options.worktreesRoot,
+      fleetGraphService,
+      fleetCoordinationService,
+      githubIntegration: options.githubIntegration,
+    });
+  const resolvedOptions: SecurityRoutesOptions = {
+    ...options,
+    fleetGraphService,
+    fleetCoordinationService,
+    targetOnboardingService,
+  };
 
   registerGovernanceRoutes(app, resolvedOptions);
   registerDefenseRolloutRoutes(app, resolvedOptions);
   registerBenchDemoRoutes(app, resolvedOptions);
   registerTargetsIntelRoutes(app, resolvedOptions);
   registerIncidentsRoutes(app, resolvedOptions);
+  registerAuditsRoutes(app, resolvedOptions);
   registerFleetGraphRoutes(app, resolvedOptions);
+  registerFleetCoordinationRoutes(app, resolvedOptions);
+  if (resolvedOptions.telemetry) {
+    registerTelemetryRoutes(app, resolvedOptions);
+  }
 };

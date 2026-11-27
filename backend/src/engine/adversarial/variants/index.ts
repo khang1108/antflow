@@ -1,6 +1,8 @@
 import type { VariantScenario, VulnClass } from '../../contracts/incident';
 import { variantScenarioSchema } from '../../contracts/incident';
+import { mutateFintechExploit } from './mutators/fintechMutators';
 import { mutatePrototypePollution } from './mutators/prototypePollution';
+export { mutateFintechExploit } from './mutators/fintechMutators';
 import ppPublicCtorBasic from './prototype_pollution/public/pp-public-ctor-basic.json' with { type: 'json' };
 import ppPublicCtorNested from './prototype_pollution/public/pp-public-ctor-nested.json' with { type: 'json' };
 import ppPublicCtorSiblings from './prototype_pollution/public/pp-public-ctor-siblings.json' with { type: 'json' };
@@ -20,12 +22,10 @@ export function loadPublicVariants(vulnClass: VulnClass): VariantScenario[] {
   return parseAll(PUBLIC_RAW[vulnClass]);
 }
 
-/** Deterministic, LLM-free mutations of a winning exploit; empty for classes with no mutator yet. */
+/** Deterministic, LLM-free mutations of a winning exploit across all supported vuln classes. */
 export function mutateExploit(exploit: VariantScenario, vulnClass: VulnClass): VariantScenario[] {
-  switch (vulnClass) {
-    case 'prototype_pollution':
-      return mutatePrototypePollution(exploit);
-    default:
-      return [];
+  if (vulnClass === 'prototype_pollution') {
+    return mutatePrototypePollution(exploit);
   }
+  return mutateFintechExploit(exploit, vulnClass);
 }

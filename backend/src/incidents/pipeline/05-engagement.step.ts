@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { generateText, hasToolCall, stepCountIs, tool } from 'ai';
+import { tool } from 'ai';
+import * as ts from 'typescript';
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
@@ -21,7 +22,9 @@ import {
   remediationPlanSchema,
   trustGateIdSchema,
   variantScenarioSchema,
-  type AdvisoryDigest,
+  ENGAGEMENT_ROUNDS_PER_RUN,
+  MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
+  type FindingStatus,
   type ExposureReport,
   type VariantScenario,
 } from '../../engine/contracts/incident';
@@ -32,11 +35,13 @@ import { bestEffortCostTelemetry, wrapSandboxWithCostRecorder, type BestEffortCo
 import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import type { AutonomyPolicyReader } from '../../engine/adversarial/remediation/changeClassifier';
 import { buildContextPack, type ContextPack, type ContextPackRoundInput } from '../../engine/adversarial/remediation/contextPack';
+import { resolveExploitSubject, subjectNpmPackage, type ExploitSubject } from '../../engine/adversarial/exploitSubject';
 import { attemptDependencyUpgrade, syncPackageToLockfile } from '../../engine/adversarial/remediation/dependencyUpgrade';
+import { runWorkerLoop, type FsmRuntimeSnapshot } from '../../engine/runtime/agentHarness';
 import type { SandboxExecutor } from '../../engine/runtime/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
 import { createSecurityTools, isTestFilePath } from '../../engine/runtime/tools';
-import { evaluateWithFrozenOracle, type ScenarioRuntime } from '../../engine/adversarial/arbiter';
+import { evaluateWithFrozenOracle, probeSandboxHttp, type ScenarioRuntime } from '../../engine/adversarial/arbiter';
 import { ensureCoreWorker, requireCoreProfile } from '../../workers/coreWorkers';
 import { DAG_LIMITS } from '../../engine/audit-dag/dagCompiler';
 import {
@@ -49,7 +54,20 @@ import {
   type RedAgent,
   type ScenarioEvaluator,
 } from '../../engine/adversarial/engagementLoop';
+import {
+  applyLeafOnlyUpdate,
+  createSurfaceAttackTree,
+  renderPttPromptView,
+  selectNextBreadthTask,
+} from '../../engine/adversarial/pttAttackTree';
+import {
+  extractSemanticAstDiff,
+  projectForRed,
+  type IncidentBlackboard,
+  type SemanticAstDiff,
+} from './incidentBlackboard';
 import { gitToplevel } from './03-exploit.step';
+import { applyGatekeeperReview, type GatekeeperReviewer } from '../../engine/adversarial/gatekeeperReview';
 import { createGitTrustGateRepo, runTrustGate } from '../../engine/adversarial/trustGate';
 import { compileSystemPrompt, encodeRuntimeBindingRef, type CoreWorkerSlug } from '../../workers/workerProfiles';
 
@@ -76,6 +94,8 @@ export interface EngagementStepDeps {
   autonomyPolicies: AutonomyPolicyReader;
   /** Optional LLM & sandbox telemetry recorder (T9); best-effort, never fails the step. */
   costRecorder?: CostTelemetry;
+  /** Security Gatekeeper advisory review of verified patches; it can only lower autonomy (D4). */
+  gatekeeper?: GatekeeperReviewer;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,6 +218,45 @@ function isBudgetError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
+const MAX_PARALLEL_FINDINGS = 2;
+const LOCAL_VERIFY_DEADLOCK_CAP = 2;
+
+const BLUE_READ_TOOLS = [
+  'get_context_pack',
+  'query_code_graph',
+  'list_repo_tree',
+  'search_code',
+  'read_file_slice',
+  'load_skill',
+] as const;
+
+const BLUE_PATCH_AND_VERIFY_TOOLS = [
+  ...BLUE_READ_TOOLS,
+  'edit_file_block',
+  'write_new_file',
+  'apply_worktree_patch',
+  'run_in_sandbox',
+  'sandbox_http_probe',
+  'report_unpatchable',
+  'submit_remediation_plan',
+] as const;
+
+const RED_ANALYZE_TOOLS = [
+  'get_context_pack',
+  'query_code_graph',
+  'list_repo_tree',
+  'search_code',
+  'read_file_slice',
+  'load_skill',
+  'sandbox_http_probe',
+  'submit_variants',
+] as const;
+
+const RED_PROBE_AND_SUBMIT_TOOLS = [
+  ...RED_ANALYZE_TOOLS,
+  'run_in_sandbox',
+] as const;
+
 const blueSubmissionSchema = z.object({
   strategy: remediationPlanSchema.shape.strategy,
   targetVersion: z.string().trim().min(1).max(100).optional(),
@@ -208,6 +267,8 @@ const blueSubmissionSchema = z.object({
 });
 const unpatchableSchema = z.object({ reason: z.string().trim().min(1).max(1000) });
 const applyPatchInputSchema = z.object({ findingId: z.string(), unifiedDiff: z.string() });
+const editFileBlockInputSchema = z.object({ findingId: z.string(), relativePath: z.string() });
+const writeNewFileInputSchema = z.object({ findingId: z.string(), relativePath: z.string() });
 const submitVariantsCallSchema = z.object({
   findingId: z.string(),
   round: z.number(),
@@ -215,23 +276,81 @@ const submitVariantsCallSchema = z.object({
 });
 const submitVariantsResultSchema = z.object({ accepted: z.array(z.string()) });
 
+function isEditBlockApplied(_input: unknown, output: unknown): boolean {
+  return typeof output === 'object' && output !== null && (output as { applied?: unknown }).applied === true;
+}
+
+function isNewFileCreated(_input: unknown, output: unknown): boolean {
+  return typeof output === 'object' && output !== null && (output as { created?: unknown }).created === true;
+}
+
+function isSandboxPassed(output: unknown): boolean {
+  if (typeof output !== 'object' || output === null) return false;
+  const r = output as { exitCode?: unknown; timedOut?: unknown };
+  return r.exitCode === 0 && r.timedOut !== true;
+}
+
+function isHttpProbeOk(output: unknown): boolean {
+  if (typeof output !== 'object' || output === null) return false;
+  return (output as { ok?: unknown }).ok === true;
+}
+
+function isEditToolOutcome(r: { toolName: string; input: unknown; output: unknown; isError: boolean }): boolean {
+  if (r.isError) return false;
+  return (
+    r.toolName === 'apply_worktree_patch' ||
+    (r.toolName === 'edit_file_block' && isEditBlockApplied(r.input, r.output)) ||
+    (r.toolName === 'write_new_file' && isNewFileCreated(r.input, r.output))
+  );
+}
+
+function blueUnlockRequires(snapshot: FsmRuntimeSnapshot): string[] {
+  let lastEditIdx = -1;
+  for (let i = snapshot.lastToolResults.length - 1; i >= 0; i -= 1) {
+    if (isEditToolOutcome(snapshot.lastToolResults[i]!)) {
+      lastEditIdx = i;
+      break;
+    }
+  }
+  if (lastEditIdx === -1) return ['submit_remediation_plan'];
+
+  const postEditResults = snapshot.lastToolResults.slice(lastEditIdx + 1);
+  const verifyPassed = postEditResults.some(
+    (r) =>
+      !r.isError &&
+      ((r.toolName === 'run_in_sandbox' && isSandboxPassed(r.output)) ||
+        (r.toolName === 'sandbox_http_probe' && isHttpProbeOk(r.output))),
+  );
+  const verifyAttempts = postEditResults.filter(
+    (r) => r.toolName === 'run_in_sandbox' || r.toolName === 'sandbox_http_probe',
+  ).length;
+
+  if (verifyPassed || verifyAttempts >= LOCAL_VERIFY_DEADLOCK_CAP) {
+    return [];
+  }
+  return ['submit_remediation_plan'];
+}
+
 interface AgentRuntime {
   ctx: RequestContext;
   incidentId: string;
   sessionId: string;
   targetId: string;
   appRoot: string;
+  baseBranch: string;
   findingId: string;
   findingKey: string;
-  digest: AdvisoryDigest;
-  exposure: ExposureReport;
+  subject: ExploitSubject;
   codeGraph: SecurityCodeGraph;
+  scenarioRuntime: ScenarioRuntime;
+  blackboard: IncidentBlackboard;
   getRounds: () => readonly ContextPackRoundInput[];
   /** Sandbox for the agent's own tool runs, cost-recorded under the agent's role. */
   sandboxFor: (role: 'patch-engineer' | 'red-team-verifier') => SandboxExecutor;
   costRecorder?: BestEffortCostTelemetry;
   envFilePath?: string;
   redactor: SecretRedactor;
+  abortSignal?: AbortSignal;
 }
 
 async function buildAgentTools(
@@ -241,6 +360,7 @@ async function buildAgentTools(
   role: 'patch-engineer' | 'red-team-verifier',
   contextPack?: ContextPack,
 ) {
+  const sandbox = runtime.sandboxFor(role);
   return createSecurityTools({
     orgId: runtime.ctx.orgId,
     workerId,
@@ -250,12 +370,114 @@ async function buildAgentTools(
     capabilityGrantRepository: deps.capabilityGrantRepository,
     auditRepository: deps.auditRepository,
     clock: deps.clock,
-    sandboxExecutor: runtime.sandboxFor(role),
+    sandboxExecutor: sandbox,
     secretRedactor: runtime.redactor,
     sandboxEnvFilePath: runtime.envFilePath,
     findingWorktrees: new Map([[runtime.findingKey, runtime.appRoot]]),
     contextPack,
+    httpProber: ({ requests }) =>
+      probeSandboxHttp(
+        sandbox,
+        runtime.appRoot,
+        { requests, runtime: runtime.scenarioRuntime },
+        { redactor: runtime.redactor },
+      ),
   });
+}
+
+async function detectHunkModifiedFunctions(
+  appRoot: string,
+  baseBranch: string,
+  patchedFiles: readonly string[],
+): Promise<Array<{ name: string; file: string; change: 'modified' }>> {
+  if (patchedFiles.length === 0) return [];
+  let diffText = '';
+  try {
+    diffText = await git(appRoot, ['diff', '--unified=0', '--relative', `refs/heads/${baseBranch}`, 'HEAD']);
+  } catch {
+    return [];
+  }
+
+  const changedRanges = new Map<string, Array<{ start: number; end: number }>>();
+  let currentFile: string | null = null;
+  for (const line of diffText.split(/\r?\n/)) {
+    if (line.startsWith('+++ b/')) {
+      currentFile = line.slice('+++ b/'.length).trim();
+    } else if (line.startsWith('@@ ') && currentFile) {
+      const m = /\+(\d+)(?:,(\d+))?/.exec(line);
+      if (m) {
+        const start = Number(m[1]);
+        const count = m[2] !== undefined ? Number(m[2]) : 1;
+        const end = start + Math.max(1, count) - 1;
+        const list = changedRanges.get(currentFile) ?? [];
+        list.push({ start, end });
+        changedRanges.set(currentFile, list);
+      }
+    }
+  }
+
+  const out: Array<{ name: string; file: string; change: 'modified' }> = [];
+  for (const relFile of patchedFiles) {
+    const ext = path.extname(relFile).toLowerCase();
+    if (!['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'].includes(ext)) continue;
+    const ranges = changedRanges.get(relFile);
+    if (!ranges || ranges.length === 0) continue;
+    const absPath = path.join(appRoot, relFile);
+    if (!existsSync(absPath)) continue;
+
+    const sourceText = readFileSync(absPath, 'utf-8');
+    const sourceFile = ts.createSourceFile(relFile, sourceText, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      let fnName: string | null = null;
+      if (ts.isFunctionDeclaration(node) && node.name) {
+        fnName = node.name.text;
+      } else if (ts.isMethodDeclaration(node) && ts.isIdentifier(node.name)) {
+        fnName = node.name.text;
+      } else if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer &&
+        (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+      ) {
+        fnName = node.name.text;
+      }
+      if (fnName) {
+        const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+        if (ranges.some((r) => r.start <= endLine && r.end >= startLine)) {
+          out.push({ name: fnName, file: relFile, change: 'modified' });
+        }
+      }
+      node.forEachChild(visit);
+    };
+    visit(sourceFile);
+  }
+  return out;
+}
+
+async function computeRoundSemanticAstDiff(
+  runtime: AgentRuntime,
+  patchedFiles: readonly string[],
+): Promise<SemanticAstDiff> {
+  const afterGraph = buildSecurityCodeGraph({
+    workspaceRoot: runtime.appRoot,
+    targetId: runtime.targetId,
+    auditScope: 'full_service',
+  });
+  const baseDiff = extractSemanticAstDiff({
+    beforeGraph: runtime.codeGraph,
+    afterGraph,
+    changedFiles: patchedFiles,
+  });
+  const hunkFns = await detectHunkModifiedFunctions(runtime.appRoot, runtime.baseBranch, patchedFiles);
+  const existing = new Set(baseDiff.changedFunctions.map((f) => `${f.file}::${f.name}`));
+  for (const fn of hunkFns) {
+    if (!existing.has(`${fn.file}::${fn.name}`)) {
+      baseDiff.changedFunctions.push(fn);
+      existing.add(`${fn.file}::${fn.name}`);
+    }
+  }
+  return baseDiff;
 }
 
 async function systemPromptFor(
@@ -284,8 +506,7 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'patch-engineer', accountableHumanId);
       const blueContextPack = buildContextPack({
         role: 'blue',
-        digest: runtime.digest,
-        exposure: runtime.exposure,
+        subject: runtime.subject,
         graph: runtime.codeGraph,
         rounds: runtime.getRounds(),
         blueContext: context,
@@ -294,7 +515,7 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
         ...(await buildAgentTools(deps, runtime, worker.id, 'patch-engineer', blueContextPack)),
         submit_remediation_plan: tool({
           description:
-            'After apply_worktree_patch succeeded, submit your RemediationPlan and your own changeKind guess (stateless/stateful). Call exactly once.',
+            'After editing the code and running local verification, submit your RemediationPlan and your own changeKind guess (stateless/stateful). Call exactly once.',
           inputSchema: blueSubmissionSchema,
           execute: async (input) => input,
         }),
@@ -318,10 +539,9 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
                 '(see trustGateFeedback); fix the root cause more generally, keep the app healthy and the diff in scope.'
             : ''),
         encodeUntrustedData('blue_context', context),
-        `Use get_context_pack, read_file_slice, or search_code to inspect context and code, then call apply_worktree_patch with findingId "${findingKey}" ` +
-          `and a minimal unified diff (paths relative to the app root; at most ${context.constraints.maxFilesChanged} files and ` +
-          `${context.constraints.maxLinesChanged} changed lines). Add a NEW regression test file; never edit an existing test. ` +
-          'Then call submit_remediation_plan once. If you cannot patch safely, call report_unpatchable.',
+        `Use get_context_pack, read_file_slice, or search_code to inspect context and code, then edit with edit_file_block / write_new_file / apply_worktree_patch ` +
+          `for findingId "${findingKey}" (at most ${context.constraints.maxFilesChanged} files and ${context.constraints.maxLinesChanged} changed lines; never edit an existing test). ` +
+          'Next verify locally using sandbox_http_probe or run_in_sandbox, and finally call submit_remediation_plan once. If you cannot patch safely, call report_unpatchable.',
       ].join('\n\n');
 
       let steps: readonly StepLike[];
@@ -338,17 +558,64 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
         findingKey,
       });
       try {
-        const result = await generateText({
-          ...resolved.callSettings,
+        const loopResult = await runWorkerLoop({
           model: resolved.model,
+          callSettings: resolved.callSettings,
           instructions: systemPrompt,
           prompt,
           tools,
-          stopWhen: [stepCountIs(MAX_STEPS), hasToolCall('submit_remediation_plan'), hasToolCall('report_unpatchable')],
-          timeout: { totalMs: timeoutMs },
+          fsm: {
+            initialPhase: 'COMPREHEND_AND_LOCALIZE',
+            phases: {
+              COMPREHEND_AND_LOCALIZE: {
+                allowedTools: BLUE_READ_TOOLS,
+                nextPhaseOnSuccess: {
+                  get_context_pack: 'PATCH_AND_LINT',
+                  query_code_graph: 'PATCH_AND_LINT',
+                  list_repo_tree: 'PATCH_AND_LINT',
+                  search_code: 'PATCH_AND_LINT',
+                  read_file_slice: 'PATCH_AND_LINT',
+                  load_skill: 'PATCH_AND_LINT',
+                },
+              },
+              PATCH_AND_LINT: {
+                allowedTools: BLUE_PATCH_AND_VERIFY_TOOLS,
+                unlockRequires: blueUnlockRequires,
+                nextPhaseOnSuccess: {
+                  edit_file_block: { target: 'LOCAL_VERIFY', when: isEditBlockApplied },
+                  write_new_file: { target: 'LOCAL_VERIFY', when: isNewFileCreated },
+                  apply_worktree_patch: 'LOCAL_VERIFY',
+                },
+              },
+              LOCAL_VERIFY: {
+                allowedTools: BLUE_PATCH_AND_VERIFY_TOOLS,
+                unlockRequires: blueUnlockRequires,
+                nextPhaseOnSuccess: {
+                  sandbox_http_probe: { target: 'SUBMIT_PLAN', when: (_in, out) => isHttpProbeOk(out) },
+                  run_in_sandbox: { target: 'SUBMIT_PLAN', when: (_in, out) => isSandboxPassed(out) },
+                },
+              },
+              SUBMIT_PLAN: {
+                allowedTools: BLUE_PATCH_AND_VERIFY_TOOLS,
+                unlockRequires: blueUnlockRequires,
+              },
+            },
+            terminalTools: ['submit_remediation_plan', 'report_unpatchable'],
+            submitRunwaySteps: 2,
+          },
+          maxSteps: MAX_STEPS,
+          timeoutMs,
+          ...(runtime.abortSignal ? { abortSignal: runtime.abortSignal } : {}),
+          redactor: runtime.redactor,
+          keepLastObservations: 5,
+          includeAuthorizedSecurityFraming: true,
+          onStepUsage: ({ inputTokens: stepIn, outputTokens: stepOut }) => {
+            inputTokens += stepIn;
+            outputTokens += stepOut;
+          },
+          extractOutput: ({ steps: rawSteps }) => rawSteps as readonly StepLike[],
         });
-        inputTokens = result.totalUsage?.inputTokens ?? 0;
-        outputTokens = result.totalUsage?.outputTokens ?? 0;
+
         await runtime.costRecorder?.recordLlmUsage(runtime.ctx, {
           incidentId: runtime.incidentId,
           role: 'patch-engineer',
@@ -356,7 +623,7 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
           inputTokens,
           outputTokens,
         });
-        steps = result.steps as readonly StepLike[];
+        steps = loopResult.output;
       } catch (error) {
         if (isBudgetError(error)) return { kind: 'no_patch', reason: 'Blue ran out of time' };
         throw error;
@@ -381,15 +648,25 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
       // Free text from the model: redact before it reaches events, audit or incident state.
       if (unpatchable?.success) return { kind: 'unpatchable', reason: runtime.redactor.redact(unpatchable.data.reason) };
 
-      const applied = successfulCalls(steps, 'apply_worktree_patch').some((call) => {
+      const appliedPatch = successfulCalls(steps, 'apply_worktree_patch').some((call) => {
         const parsed = applyPatchInputSchema.safeParse(call.input);
         return parsed.success && parsed.data.findingId === findingKey;
       });
+      const appliedBlock = successfulCalls(steps, 'edit_file_block').some((call) => {
+        const parsed = editFileBlockInputSchema.safeParse(call.input);
+        return parsed.success && parsed.data.findingId === findingKey && isEditBlockApplied(call.input, call.output);
+      });
+      const createdFile = successfulCalls(steps, 'write_new_file').some((call) => {
+        const parsed = writeNewFileInputSchema.safeParse(call.input);
+        return parsed.success && parsed.data.findingId === findingKey && isNewFileCreated(call.input, call.output);
+      });
+      const applied = appliedPatch || appliedBlock || createdFile;
+
       const submissions = successfulCalls(steps, 'submit_remediation_plan')
         .map((call) => blueSubmissionSchema.safeParse(call.output))
         .flatMap((parsed) => (parsed.success ? [parsed.data] : []));
       const submission = submissions[submissions.length - 1];
-      if (!applied) return { kind: 'no_patch', reason: 'No successful apply_worktree_patch call this round' };
+      if (!applied) return { kind: 'no_patch', reason: 'No successful worktree edit call this round' };
       if (!submission) return { kind: 'no_patch', reason: 'No RemediationPlan was submitted this round' };
 
       const { changeKind, ...planFields } = submission;
@@ -406,10 +683,15 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
   return {
     async variants({ findingKey, round, context, timeoutMs }) {
       const { worker, resolved, systemPrompt } = await systemPromptFor(deps, runtime, 'red-team-verifier', accountableHumanId);
+      const semanticAstDiff = await computeRoundSemanticAstDiff(runtime, context.patchedFilesList);
+      runtime.blackboard.changedFiles = [...context.patchedFilesList];
+      runtime.blackboard.semanticAstDiff = semanticAstDiff;
+      const redProjection = projectForRed(runtime.blackboard);
+      const nextTask = redProjection.redPtt ? selectNextBreadthTask(redProjection.redPtt) : null;
+
       const redContextPack = buildContextPack({
         role: 'red',
-        digest: runtime.digest,
-        exposure: runtime.exposure,
+        subject: runtime.subject,
         graph: runtime.codeGraph,
         rounds: runtime.getRounds(),
         redContext: context,
@@ -420,8 +702,15 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
         `Engagement round ${round} for finding "${findingKey}". Blue has patched the files listed in patchedFilesList. ` +
           'The public variants below are replayed automatically, as are deterministic mutations of earlier exploits; ' +
           'propose NEW delivery variants that might bypass the patch.',
+        ...(redProjection.redPtt
+          ? [`Pentesting Task Tree:\n${renderPttPromptView(redProjection.redPtt)}`]
+          : []),
+        ...(nextTask
+          ? [`Priority attack lane: ${nextTask.label}${nextTask.endpoint ? ` [${nextTask.endpoint}]` : ''}`]
+          : []),
+        encodeUntrustedData('semantic_ast_diff', redProjection.semanticAstDiff),
         encodeUntrustedData('red_context', context),
-        `Inspect context with get_context_pack and read the patched code with read_file_slice, then call submit_variants ONCE with findingId "${findingKey}", ` +
+        `Inspect context with get_context_pack, read the patched code with read_file_slice, optionally probe with sandbox_http_probe, then call submit_variants ONCE with findingId "${findingKey}", ` +
           `round ${round}, up to 8 variants and NO impactCheck (it is frozen).`,
       ].join('\n\n');
 
@@ -439,17 +728,46 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
         findingKey,
       });
       try {
-        const result = await generateText({
-          ...resolved.callSettings,
+        const loopResult = await runWorkerLoop({
           model: resolved.model,
+          callSettings: resolved.callSettings,
           instructions: systemPrompt,
           prompt,
           tools,
-          stopWhen: [stepCountIs(MAX_STEPS), hasToolCall('submit_variants')],
-          timeout: { totalMs: timeoutMs },
+          fsm: {
+            initialPhase: 'ANALYZE_DIFF',
+            phases: {
+              ANALYZE_DIFF: {
+                allowedTools: RED_ANALYZE_TOOLS,
+                nextPhaseOnSuccess: {
+                  get_context_pack: 'PROBE_AND_SUBMIT',
+                  query_code_graph: 'PROBE_AND_SUBMIT',
+                  list_repo_tree: 'PROBE_AND_SUBMIT',
+                  search_code: 'PROBE_AND_SUBMIT',
+                  read_file_slice: 'PROBE_AND_SUBMIT',
+                  load_skill: 'PROBE_AND_SUBMIT',
+                },
+              },
+              PROBE_AND_SUBMIT: {
+                allowedTools: RED_PROBE_AND_SUBMIT_TOOLS,
+              },
+            },
+            terminalTools: ['submit_variants'],
+            submitRunwaySteps: 2,
+          },
+          maxSteps: MAX_STEPS,
+          timeoutMs,
+          ...(runtime.abortSignal ? { abortSignal: runtime.abortSignal } : {}),
+          redactor: runtime.redactor,
+          keepLastObservations: 5,
+          includeAuthorizedSecurityFraming: true,
+          onStepUsage: ({ inputTokens: stepIn, outputTokens: stepOut }) => {
+            inputTokens += stepIn;
+            outputTokens += stepOut;
+          },
+          extractOutput: ({ steps: rawSteps }) => rawSteps as readonly StepLike[],
         });
-        inputTokens = result.totalUsage?.inputTokens ?? 0;
-        outputTokens = result.totalUsage?.outputTokens ?? 0;
+
         await runtime.costRecorder?.recordLlmUsage(runtime.ctx, {
           incidentId: runtime.incidentId,
           role: 'red-team-verifier',
@@ -457,7 +775,7 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
           inputTokens,
           outputTokens,
         });
-        steps = result.steps as readonly StepLike[];
+        steps = loopResult.output;
       } catch (error) {
         // Red's LLM tier is optional: the deterministic tier still runs.
         if (isBudgetError(error)) return [];
@@ -486,6 +804,17 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
         for (const raw of input.data.variants) {
           const parsed = variantScenarioSchema.safeParse(raw);
           if (parsed.success && output.data.accepted.includes(parsed.data.id)) variants.push(parsed.data);
+        }
+      }
+      if (runtime.blackboard.redPtt && nextTask && variants.length === 0) {
+        const node = runtime.blackboard.redPtt.nodes[nextTask.nodeId];
+        if (node && node.id !== runtime.blackboard.redPtt.rootId && node.children.length === 0 && node.status !== 'confirmed') {
+          runtime.blackboard.redPtt = applyLeafOnlyUpdate(runtime.blackboard.redPtt, {
+            op: 'update_leaf',
+            nodeId: nextTask.nodeId,
+            status: 'failed',
+            evidence: `Round ${round}: no bypass variants proposed`,
+          });
         }
       }
       return variants;
@@ -554,6 +883,28 @@ function resolveCurrentPackageVersion(
   return null;
 }
 
+const OPEN_ROUND_STATUSES: ReadonlySet<string> = new Set(['blue_patching', 'oracle_check', 'red_reattack']);
+
+const roundNumberOf = (round: ContextPackRoundInput): number => round.roundNumber ?? round.round ?? 0;
+
+/**
+ * First round number of the next engagement run, or null when another run of
+ * ENGAGEMENT_ROUNDS_PER_RUN would pass MAX_ENGAGEMENT_ROUNDS_PER_FINDING.
+ */
+export function nextRunFirstRound(rounds: readonly ContextPackRoundInput[]): number | null {
+  const roundsSoFar = Math.max(0, ...rounds.map(roundNumberOf));
+  return roundsSoFar + ENGAGEMENT_ROUNDS_PER_RUN > MAX_ENGAGEMENT_ROUNDS_PER_FINDING ? null : roundsSoFar + 1;
+}
+
+/** Closes every round a previous (or the current, interrupted) run left open as `abandoned`. */
+async function abandonOpenRounds(tracked: ReturnType<typeof createTrackedRecorder>): Promise<void> {
+  for (const round of tracked.getRounds()) {
+    if (OPEN_ROUND_STATUSES.has(round.status)) {
+      await tracked.recorder.recordRound({ roundNumber: roundNumberOf(round), status: 'abandoned' });
+    }
+  }
+}
+
 function createTrackedRecorder(
   incidents: IncidentService,
   ctx: RequestContext,
@@ -587,6 +938,16 @@ function createTrackedRecorder(
 }
 
 /**
+ * Findings the engagement loop picks up: fresh `confirmed` ones, plus `escalated` ones. An incident
+ * only re-enters `contained_remediating` from `escalated` through a human re-run, and that re-run
+ * must actually give Blue another try; otherwise the incident sits in `contained_remediating` with
+ * nothing to do. Verified, published, merged and rejected findings are never re-engaged.
+ */
+export function findingsToEngage<T extends { status: FindingStatus }>(findings: readonly T[]): T[] {
+  return findings.filter((finding) => finding.status === 'confirmed' || finding.status === 'escalated');
+}
+
+/**
  * Pipeline step "engagement" (B9 + Trust Gate), between exploit and publish: runs the Red <-> Blue
  * loop for every confirmed finding. A held round is graded by the Trust Gate G1-G7 (report stored,
  * TRUST_GATE_RESULT emitted); only a `verified` report moves the finding to `verified`, a rejection
@@ -599,11 +960,14 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
     appliesTo: ['contained_remediating'],
     async run({ ctx, incident, incidents }) {
       const detail = await incidents.get(ctx, incident.id);
-      const { digest, exposure, winningExploits } = detail.incident.detail;
-      const pending = detail.findings.filter((finding) => finding.status === 'confirmed');
+      const { winningExploits } = detail.incident.detail;
+      const pending = findingsToEngage(detail.findings);
       if (pending.length === 0) return { kind: 'continue' };
-      if (!digest) throw new ValidationError('Engagement requires an advisory digest');
-      if (!exposure) throw new ValidationError('Engagement requires an exposure report');
+      const subject = resolveExploitSubject(detail.incident);
+      // Lockfile sync, the deterministic upgrade and the ChangeClassifier's package all need an npm
+      // advisory; a hypothesis finding (no package) skips them.
+      const advisory = subject.kind === 'advisory' ? subject : null;
+      const npmPackage = subjectNpmPackage(subject);
 
       const target = await deps.targets.getByTargetId(ctx.orgId, incident.targetId);
       if (!target) throw new NotFoundError(`Target '${incident.targetId}' is not registered`);
@@ -628,8 +992,45 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         manifest.dependencyManifests.find((m) => m.ecosystem === 'npm')?.lockfilePath ?? 'package-lock.json';
       const baseModulesDir = path.join(targetRoot, 'node_modules');
 
-      const escalations: string[] = [];
-      for (const finding of pending) {
+      // Pre-ensure core engagement workers before launching concurrent finding loops.
+      await ensureCoreWorker(deps.workers, ctx, 'patch-engineer', incident.accountableHumanId, {
+        workspaceRoot: deps.worktreesRoot,
+      });
+      await ensureCoreWorker(deps.workers, ctx, 'red-team-verifier', incident.accountableHumanId, {
+        workspaceRoot: deps.worktreesRoot,
+      });
+
+      // Serialize shared incident DB mutations across concurrent findings while keeping LLM/git/sandbox work parallel.
+      let incidentWriteQueue: Promise<void> = Promise.resolve();
+      const serializeIncidentOp = <T>(op: () => Promise<T>): Promise<T> => {
+        const next = incidentWriteQueue.then(op, op);
+        incidentWriteQueue = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      };
+      const serializedIncidents: IncidentService = {
+        ...incidents,
+        transitionFinding: (c, incId, fId, to, opts) =>
+          serializeIncidentOp(() => incidents.transitionFinding(c, incId, fId, to, opts)),
+        recordRound: (c, incId, fId, input) =>
+          serializeIncidentOp(() => incidents.recordRound(c, incId, fId, input)),
+        patchDetail: (c, incId, partial) =>
+          serializeIncidentOp(() => incidents.patchDetail(c, incId, partial)),
+        emitEvent: (c, incId, eventType, payload) =>
+          serializeIncidentOp(() => incidents.emitEvent(c, incId, eventType, payload)),
+        recordTrustReport: (c, report) =>
+          serializeIncidentOp(() => incidents.recordTrustReport(c, report)),
+      };
+
+      const poolAbort = new AbortController();
+      const processOneFinding = async (finding: (typeof pending)[number]): Promise<string | null> => {
+        const firstRound = nextRunFirstRound(finding.rounds);
+        if (firstRound === null) {
+          // Re-runs are exhausted: the finding stays escalated with the human, nothing is spent.
+          return `${finding.findingKey}: Red/Blue round ceiling of ${MAX_ENGAGEMENT_ROUNDS_PER_FINDING} reached; a human must take over`;
+        }
         const original = (winningExploits ?? []).find(
           (win) => win.findingId === finding.findingKey && win.round === 0,
         );
@@ -642,10 +1043,10 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         // node_modules is gitignored: after any reset, and before any grading, the advisory package
         // installed in the worktree must be exactly what the committed lockfile pins (fail closed).
         const syncAdvisoryPackage = (): void => {
-          if (digest.ecosystem !== 'npm') return;
+          if (!npmPackage) return;
           syncPackageToLockfile({
             appRoot,
-            packageName: digest.package,
+            packageName: npmPackage,
             lockfileRelPath,
             baseModulesDir,
             offlinePackageCache: manifest.offlinePackageCache,
@@ -659,10 +1060,10 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           afterReset: syncAdvisoryPackage,
         });
 
-        await incidents.transitionFinding(ctx, incident.id, finding.id, 'engaging', {
+        await serializedIncidents.transitionFinding(ctx, incident.id, finding.id, 'engaging', {
           reason: 'Red/Blue engagement started',
         });
-        await incidents.emitEvent(ctx, incident.id, 'NODE_STARTED', { step: 'engagement', findingId: finding.id });
+        await serializedIncidents.emitEvent(ctx, incident.id, 'NODE_STARTED', { step: 'engagement', findingId: finding.id });
 
         const codeGraph = buildSecurityCodeGraph({
           workspaceRoot: appRoot,
@@ -670,28 +1071,39 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           auditScope: 'full_service',
         });
         const trackedRecorder = createTrackedRecorder(
-          incidents,
+          serializedIncidents,
           ctx,
           incident.id,
           finding,
           finding.rounds,
         );
+        const blackboard: IncidentBlackboard = {
+          incidentId: incident.id,
+          findingId: finding.id,
+          findingKey: finding.findingKey,
+          subject,
+          beforeGraph: codeGraph,
+          redPtt: createSurfaceAttackTree({ subject, codeGraph }),
+        };
         const agentRuntime: AgentRuntime = {
           ctx,
           incidentId: incident.id,
           sessionId: incident.sessionId,
           targetId: incident.targetId,
           appRoot,
+          baseBranch: manifest.baseBranch,
           findingId: finding.id,
           findingKey: finding.findingKey,
-          digest,
-          exposure,
+          subject,
           codeGraph,
+          scenarioRuntime: runtime,
+          blackboard,
           getRounds: trackedRecorder.getRounds,
           sandboxFor,
           costRecorder: telemetry,
           envFilePath,
           redactor,
+          abortSignal: poolAbort.signal,
         };
         const evaluate: ScenarioEvaluator = async (scenario) => {
           try {
@@ -758,14 +1170,31 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               redScenarios,
               evaluateKnown,
               classification: {
-                advisoryPackage: digest.ecosystem === 'npm' ? digest.package : null,
+                advisoryPackage: npmPackage,
                 declaredChangeKind: declaredChangeKind ?? null,
                 policy,
               },
             });
+            // Gatekeeper reviews only verified patches, before the report is persisted. Its verdict
+            // can move level 2 to level 3, never the reverse, and never touches the gate verdict.
+            let report = gateRun.report;
+            if (gateRun.verdict === 'verified' && deps.gatekeeper) {
+              const diff = await git(appRoot, ['diff', '--relative', `refs/heads/${manifest.baseBranch}...${commitSha}`]).catch(() => '');
+              const review = await deps.gatekeeper.review(ctx, {
+                incidentId: incident.id,
+                findingId: finding.id,
+                findingTitle: finding.title,
+                vulnClass: finding.vulnClass,
+                worktreePath,
+                accountableHumanId: incident.accountableHumanId,
+                diff,
+                report,
+              });
+              report = applyGatekeeperReview(report, review);
+            }
             // Stores the report (incl. change class + autonomy level) and emits TRUST_GATE_RESULT and
             // CHANGE_CLASSIFIED. P2 keeps the level-3 path (publisher) whatever the level says.
-            await incidents.recordTrustReport(ctx, gateRun.report);
+            await serializedIncidents.recordTrustReport(ctx, report);
             verifiedRun =
               gateRun.verdict === 'verified' ? { diffSha256: gateRun.report.diffSha256, heldOutTried: gateRun.heldOutTried } : null;
             return {
@@ -779,18 +1208,18 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           findingId: finding.id,
           findingKey: finding.findingKey,
           vulnClass: finding.vulnClass,
-          digest,
-          exposure,
+          subject,
           oracle,
           originalExploit: original.exploit,
         };
-        const currentDepVersion = resolveCurrentPackageVersion(appRoot, digest.package, exposure);
+        const currentDepVersion =
+          advisory && npmPackage ? resolveCurrentPackageVersion(appRoot, npmPackage, advisory.exposure) : null;
         const attemptUpgrade =
-          digest.ecosystem === 'npm' && manifest.offlinePackageCache && currentDepVersion
+          advisory && npmPackage && manifest.offlinePackageCache && currentDepVersion
             ? () =>
                 attemptDependencyUpgrade({
                   appRoot,
-                  advisory: digest,
+                  advisory: advisory.digest,
                   manifest,
                   currentVersion: currentDepVersion,
                   workspace,
@@ -798,6 +1227,9 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                   redactor,
                 })
             : undefined;
+
+        // A human re-run of an escalated finding continues after the rounds already on record.
+        await abandonOpenRounds(trackedRecorder);
 
         let outcome: Awaited<ReturnType<typeof runEngagement>>;
         try {
@@ -811,13 +1243,19 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             clock: deps.clock,
             attemptUpgrade,
             limits: deps.findingTimeoutMs !== undefined ? { timeoutMs: deps.findingTimeoutMs } : undefined,
+            firstRound,
           });
         } catch (error) {
           // Never leave the finding stuck in `engaging`: escalate it (redacted reason), then rethrow
           // so the pipeline applies its usual error handling to the incident (-> `failed`, spec §2.4 #10).
           const message = error instanceof Error ? error.message : 'Unknown engagement error';
           try {
-            await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', {
+            await abandonOpenRounds(trackedRecorder);
+          } catch {
+            // Best effort; escalating the finding below matters more.
+          }
+          try {
+            await serializedIncidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', {
               reason: redactor.redact(`Engagement aborted: ${message}`).slice(0, 1000),
             });
           } catch {
@@ -829,7 +1267,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         const verified = verifiedRun as { diffSha256: string; heldOutTried: number } | null;
         if (outcome.outcome === 'candidate_ready' && verified && verified.diffSha256 === outcome.diffSha256) {
           // Only a `verified` Trust Report moves the finding on; the publisher re-checks it per diff.
-          await incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', {
+          await serializedIncidents.transitionFinding(ctx, incident.id, finding.id, 'verified', {
             reason: 'Trust Gate G1-G7 verified the candidate',
             diffSha256: outcome.diffSha256,
             finalVerification: {
@@ -841,15 +1279,37 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               existingTestsUnmodified: true,
             },
           });
-        } else {
-          const reason = redactor
-            .redact(outcome.outcome === 'escalated' ? outcome.reason : 'Candidate has no verified Trust Report for its diff')
-            .slice(0, 1000);
-          await incidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason });
-          escalations.push(`${finding.findingKey}: ${reason}`);
+          return null;
         }
-      }
+        const reason = redactor
+          .redact(outcome.outcome === 'escalated' ? outcome.reason : 'Candidate has no verified Trust Report for its diff')
+          .slice(0, 1000);
+        await abandonOpenRounds(trackedRecorder);
+        await serializedIncidents.transitionFinding(ctx, incident.id, finding.id, 'escalated', { reason });
+        return `${finding.findingKey}: ${reason}`;
+      };
 
+      const poolSize = Math.min(MAX_PARALLEL_FINDINGS, pending.length);
+      const outcomesByIndex = new Array<string | null>(pending.length).fill(null);
+      let nextIndex = 0;
+      const runWorker = async () => {
+        try {
+          while (!poolAbort.signal.aborted) {
+            const idx = nextIndex;
+            if (idx >= pending.length) return;
+            nextIndex += 1;
+            outcomesByIndex[idx] = await processOneFinding(pending[idx]!);
+          }
+        } catch (error) {
+          poolAbort.abort();
+          throw error;
+        }
+      };
+      const settled = await Promise.allSettled(Array.from({ length: poolSize }, () => runWorker()));
+      const rejected = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected');
+      if (rejected) throw rejected.reason;
+
+      const escalations = outcomesByIndex.filter((item): item is string => item !== null);
       if (escalations.length > 0) {
         return { kind: 'terminal', status: 'escalated', reason: escalations.join('; ').slice(0, 1000) };
       }

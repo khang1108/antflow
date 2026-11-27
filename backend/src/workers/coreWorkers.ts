@@ -13,22 +13,23 @@ import {
 // Core profiles are policy templates (action + effect). A concrete DigitalWorker needs a
 // resourceScope, and the IAM validator rejects any scope ending in ':*', so each domain gets the
 // narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`,
-// incident ids `inc_*`, workspaces are paths under the findings' worktree root).
-function resourceScopeFor(actionScope: string, workspaceRoot: string): string {
+// incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
+// covers anomaly clusters (`anom_*`): Flow C triage reads a cluster's telemetry before any incident exists.
+function resourceScopesFor(actionScope: string, workspaceRoot: string): string[] {
   const [domain] = actionScope.split(':');
   switch (domain) {
     case 'workspace':
-      return `workspace:${workspaceRoot.replace(/\/+$/, '')}/*`;
+      return [`workspace:${workspaceRoot.replace(/\/+$/, '')}/*`];
     case 'sandbox':
-      return 'sandbox:session:sess_*';
+      return ['sandbox:session:sess_*'];
     case 'governance':
-      return 'governance:session:sess_*';
+      return ['governance:session:sess_*'];
     case 'intel':
-      return 'intel:advisory:osv';
+      return ['intel:advisory:osv'];
     case 'monitoring':
-      return 'monitoring:target:inc_*';
+      return ['monitoring:target:inc_*', 'monitoring:cluster:anom_*'];
     case 'containment':
-      return 'containment:target:inc_*';
+      return ['containment:target:inc_*'];
     default:
       throw new ConflictError(`No resource scope mapping for core capability '${actionScope}'`);
   }
@@ -64,10 +65,10 @@ function assertGrantsWithinProfile(
     const template = profile.capabilities.find(
       (capability) => capability.actionScope === grant.actionScope && capability.effect !== 'deny',
     );
-    const expectedScope = template ? resourceScopeFor(template.actionScope, workspaceRoot) : null;
+    const expectedScopes = template ? resourceScopesFor(template.actionScope, workspaceRoot) : [];
     if (
       !template ||
-      grant.resourceScope !== expectedScope ||
+      !expectedScopes.includes(grant.resourceScope) ||
       EFFECT_STRICTNESS[grant.effect] < EFFECT_STRICTNESS[template.effect]
     ) {
       throw new ConflictError(
@@ -76,6 +77,17 @@ function assertGrantsWithinProfile(
       );
     }
   }
+}
+
+function profileGrants(profile: CoreWorkerProfile, workspaceRoot: string) {
+  return profile.capabilities.flatMap((capability) =>
+    resourceScopesFor(capability.actionScope, workspaceRoot).map((resourceScope) => ({
+      effect: capability.effect,
+      actionScope: capability.actionScope,
+      resourceScope,
+      conditions: {},
+    })),
+  );
 }
 
 /** Serialises ensureCoreWorker per (org, role) so concurrent pipelines cannot seed duplicates. */
@@ -126,6 +138,13 @@ async function ensureCoreWorkerUnlocked(
     }
     const detail = await workers.getWorkerDetail(ctx, existing.id);
     assertGrantsWithinProfile(profile, detail.grants, scopes.workspaceRoot);
+    // A worker seeded before its profile gained a scope (e.g. `monitoring:cluster:anom_*`) is
+    // topped up to the current profile. Only (action, scope) pairs the worker has NEVER held are
+    // added: a grant a human revoked, or tightened to deny, is never re-issued.
+    const missing = profileGrants(profile, scopes.workspaceRoot).filter(
+      (grant) => !detail.grants.some((held) => held.actionScope === grant.actionScope && held.resourceScope === grant.resourceScope),
+    );
+    if (missing.length > 0) await workers.grantCapabilities(ctx, existing.id, { grants: missing });
     record = existing;
   } else {
     const created = await workers.createWorker(ctx, {
@@ -137,12 +156,7 @@ async function ensureCoreWorkerUnlocked(
       accountableHumanId,
       runtimeBindingRef: encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
       initialJd: profile.jd,
-      initialGrants: profile.capabilities.map((capability) => ({
-        effect: capability.effect,
-        actionScope: capability.actionScope,
-        resourceScope: resourceScopeFor(capability.actionScope, scopes.workspaceRoot),
-        conditions: {},
-      })),
+      initialGrants: profileGrants(profile, scopes.workspaceRoot),
     });
     record = created.worker;
   }
@@ -220,19 +234,4 @@ export async function ensureResponseTeam(
   );
   if (CORE_WORKER_PROFILES.every((profile) => present.has(profile.roleTitle))) return null;
   return provisionResponseTeam(workers, ctx, accountableHumanId, scopes);
-}
-
-/** Ensures every v5.0 core role exists and is active. */
-export async function ensureCoreWorkers(
-  workers: WorkerService,
-  ctx: RequestContext,
-  accountableHumanId: string,
-  scopes: CoreWorkerScopes,
-  slugs: readonly CoreWorkerSlug[] = CORE_WORKER_PROFILES.map((profile) => profile.slug),
-): Promise<Map<CoreWorkerSlug, WorkerRecord>> {
-  const result = new Map<CoreWorkerSlug, WorkerRecord>();
-  for (const slug of slugs) {
-    result.set(slug, await ensureCoreWorker(workers, ctx, slug, accountableHumanId, scopes));
-  }
-  return result;
 }

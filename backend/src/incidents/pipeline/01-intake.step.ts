@@ -19,6 +19,8 @@ import {
   type ThreatIntelFields,
 } from '../../intel/threatIntel';
 
+import { resolveExploitSubject, subjectLabel, subjectReachablePaths } from '../../engine/adversarial/exploitSubject';
+
 export interface IntakeStepDeps {
   advisories: SecurityAdvisoriesRepository;
   workers: WorkerService;
@@ -44,6 +46,19 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
     name: 'intake',
     appliesTo: ['received', 'triaging'],
     async run({ ctx, incident, incidents }) {
+      if (incident.source !== 'cve') {
+        // Audit / runtime incidents bring a hypothesis instead of an advisory: no OSV digest and no
+        // package reachability. Validate it (paths stay inside the target), record its entry points
+        // as the reachable paths, and hand over to the exploit step.
+        const subject = resolveExploitSubject(incident);
+        if (incident.status === 'received') {
+          await incidents.patchDetail(ctx, incident.id, { reachability: subjectReachablePaths(subject) });
+          await incidents.transition(ctx, incident.id, 'triaging', {
+            reason: `Triaging ${incident.source} hypothesis ${subjectLabel(subject)}`.slice(0, 1000),
+          });
+        }
+        return { kind: 'continue' };
+      }
       if (!incident.advisoryId) {
         return { kind: 'terminal', status: 'failed', reason: 'CVE incident has no advisoryId' };
       }
@@ -110,7 +125,10 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
           fields = await runThreatIntel(resolved.model, core, {
             callSettings: resolved.callSettings,
             onUsage: async (u) => {
-              usage = u;
+              usage = {
+                inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens,
+                outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens,
+              };
               await telemetry?.recordLlmUsage(ctx, {
                 incidentId: incident.id,
                 role: 'threat-intel-analyst',

@@ -16,10 +16,6 @@ const optionalTrimmedString = z
 const emptyToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
-const MODEL_PROVIDERS = ['bedrock'] as const;
-
-const optionalProvider = z.preprocess(emptyToUndefined, z.enum(MODEL_PROVIDERS).optional());
-
 const optionalBooleanFlag = z.preprocess(
   emptyToUndefined,
   z
@@ -43,6 +39,13 @@ const backendEnvSchema = z.object({
   ANTFLOW_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).default(4330),
   /** Enables demo-only routes (canary scenarios). "1" or "true". */
   ANTFLOW_DEMO: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
+  /** Flow C: heuristic anomaly clusters over gateway traffic + LLM triage. */
+  ANTFLOW_ANOMALY: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
+  /** Slack incoming webhook (https://hooks.slack.com/services/...). A secret: never logged. */
+  ANTFLOW_SLACK_WEBHOOK_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  /** Flow A automatic: poll OSV (api.osv.dev) for every target's locked versions. */
+  ANTFLOW_WATCHDOG: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
+  ANTFLOW_WATCHDOG_INTERVAL_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(60_000).max(24 * 60 * 60_000).default(15 * 60_000)),
   ANTFLOW_PUBLIC_URL: optionalTrimmedString,
   ANTFLOW_WEB_APP_URL: optionalTrimmedString,
   OAUTH_GOOGLE_CLIENT_ID: optionalTrimmedString,
@@ -55,10 +58,6 @@ const backendEnvSchema = z.object({
   OAUTH_FPT_DEFAULT_ORG_NAME: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_ID: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_SECRET: optionalTrimmedString,
-  ANTFLOW_FAST_PROVIDER: optionalProvider,
-  ANTFLOW_FAST_MODEL: optionalTrimmedString,
-  ANTFLOW_STRONG_PROVIDER: optionalProvider,
-  ANTFLOW_STRONG_MODEL: optionalTrimmedString,
   ANTFLOW_AWS_REGION: optionalTrimmedString,
   ANTFLOW_AWS_BEARER_TOKEN: optionalTrimmedString,
   ANTFLOW_AWS_ACCESS_KEY_ID: optionalTrimmedString,
@@ -126,16 +125,7 @@ const backendEnvSchema = z.object({
   }
 });
 
-export interface ModelTierConfig {
-  provider: (typeof MODEL_PROVIDERS)[number];
-  model: string;
-}
-
 export interface SecurityEngineConfig {
-  models: {
-    fast?: ModelTierConfig;
-    strong?: ModelTierConfig;
-  };
   aws: {
     region?: string;
     bearerToken?: string;
@@ -190,12 +180,11 @@ export interface BackendEnv {
   sessionTtlMs: number;
   gateway: { host: '127.0.0.1'; port: number };
   demoEnabled: boolean;
+  anomalyEnabled: boolean;
+  watchdog: { enabled: boolean; intervalMs: number };
+  slackWebhookUrl?: string;
   oauth: OAuthBackendConfig;
   security: SecurityEngineConfig;
-}
-
-function buildTier(provider?: ModelTierConfig['provider'], model?: string): ModelTierConfig | undefined {
-  return provider && model ? { provider, model } : undefined;
 }
 
 function expandHomePath(rawPath: string): string {
@@ -280,6 +269,9 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
     sessionTtlMs: parsed.ANTFLOW_SESSION_TTL_MS,
     gateway: { host: '127.0.0.1', port: parsed.ANTFLOW_GATEWAY_PORT },
     demoEnabled: parsed.ANTFLOW_DEMO,
+    anomalyEnabled: parsed.ANTFLOW_ANOMALY,
+    watchdog: { enabled: parsed.ANTFLOW_WATCHDOG, intervalMs: parsed.ANTFLOW_WATCHDOG_INTERVAL_MS },
+    slackWebhookUrl: parsed.ANTFLOW_SLACK_WEBHOOK_URL,
     oauth: {
       publicUrl,
       webAppUrl: parsed.ANTFLOW_WEB_APP_URL?.replace(/\/+$/, ''),
@@ -312,10 +304,6 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
           : undefined,
     },
     security: {
-      models: {
-        fast: buildTier(parsed.ANTFLOW_FAST_PROVIDER, parsed.ANTFLOW_FAST_MODEL),
-        strong: buildTier(parsed.ANTFLOW_STRONG_PROVIDER, parsed.ANTFLOW_STRONG_MODEL),
-      },
       aws: {
         region: parsed.ANTFLOW_AWS_REGION,
         bearerToken: parsed.ANTFLOW_AWS_BEARER_TOKEN,

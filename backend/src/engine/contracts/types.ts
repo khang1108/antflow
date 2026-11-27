@@ -32,20 +32,6 @@ export const prModeSchema = z.enum([
 ]);
 export type PrMode = z.infer<typeof prModeSchema>;
 
-export const honestSessionStatusSchema = z.enum([
-  'queued',
-  'running',
-  'awaiting_approval',
-  'completed',
-  'not_connected',
-  'read_only_target',
-  'UNSUPPORTED_RUNTIME',
-  'DISPROVED_FALSE_POSITIVE',
-  'failed',
-  'cancelled',
-]);
-export type HonestSessionStatus = z.infer<typeof honestSessionStatusSchema>;
-
 export const targetManifestSchema = z.object({
   targetId: z
     .string()
@@ -130,6 +116,11 @@ export const targetManifestSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * Flow B on a schedule (spec §3.2 B): `nightly_diff` audits what changed since the last audited
+   * commit at 02:00 server-local time; `weekly_full` audits the whole service on Sundays at 02:00.
+   */
+  auditSchedule: z.enum(['off', 'nightly_diff', 'weekly_full']).default('off'),
   sourceRoots: z.array(z.string().trim().min(1)).optional(),
   topology: z
     .object({
@@ -281,105 +272,9 @@ export const threatModelArtifactSchema = z.object({
 });
 export type ThreatModelArtifact = z.infer<typeof threatModelArtifactSchema>;
 
-export const verificationArtifactSchema = z.object({
-  hypothesisId: z.string().trim().min(1),
-  verdict: z.enum([
-    'CONFIRMED_EXPLOITABLE',
-    'DISPROVED_FALSE_POSITIVE',
-    'UNSUPPORTED_RUNTIME',
-    'INCONCLUSIVE',
-  ]),
-  executionMode: z.enum(['full_boot', 'none']),
-  pocLanguage: z.enum(['node', 'python', 'none']),
-  pocScript: z.string().optional(),
-  oracleRedTrace: z.string(),
-  stateDiffSummary: z.string(),
-  durationMs: z.number().int().nonnegative(),
-});
-export type VerificationArtifact = z.infer<typeof verificationArtifactSchema>;
-
-export const patchArtifactSchema = z.object({
-  findingId: z.string().trim().min(1),
-  hypothesisId: z.string().trim().min(1),
-  branchName: z.string().trim().min(1),
-  baseCommitSha: z.string().trim().min(1),
-  filesChanged: z.array(z.string().trim().min(1)).min(1),
-  unifiedDiff: z.string().min(1),
-  diffSha256: z.string().regex(/^[a-f0-9]{64}$/, 'diffSha256 must be a 64-char hex SHA-256'),
-  regressionTestPath: z.string().trim().min(1),
-  rootCauseSummary: z.string().trim().min(1),
-});
-export type PatchArtifact = z.infer<typeof patchArtifactSchema>;
-
-export const advisoryReviewArtifactSchema = z.object({
-  workerId: z.string().trim().min(1),
-  workerDisplayName: z.string().trim().min(1),
-  focusPolicyRef: z.string().trim().min(1),
-  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
-  findings: z.array(
-    z.object({
-      ruleRef: z.string().trim().min(1),
-      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
-      rationale: z.string().trim().min(1),
-      recommendedAction: z.string().trim().min(1),
-    }),
-  ),
-  summaryMarkdown: z.string(),
-});
-export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
-
-export const nodeExecutionOutputSchema = z.object({
-  nodeId: z.string().trim().min(1),
-  workerId: z.string().trim().min(1),
-  status: z.enum(['COMPLETED', 'SKIPPED', 'BLOCKED']),
-  summary: z.string(),
-  threatModel: threatModelArtifactSchema.optional(),
-  verifications: z.array(verificationArtifactSchema).optional(),
-  patches: z.array(patchArtifactSchema).optional(),
-  advisoryReview: advisoryReviewArtifactSchema.optional(),
-});
-export type NodeExecutionOutput = z.infer<typeof nodeExecutionOutputSchema>;
-
-export const dagNodeKindSchema = z.enum(['trigger', 'agent', 'tool', 'condition', 'note']);
-export type DagNodeKind = z.infer<typeof dagNodeKindSchema>;
-
-export const dagToolKindSchema = z.enum(['dual_oracle', 'github_draft_pr', 'tt77_report']);
-export type DagToolKind = z.infer<typeof dagToolKindSchema>;
-
-export const dagPredicateKeySchema = z.enum([
-  'has_confirmed_vulns',
-  'has_high_or_critical',
-  'dual_oracle_passed',
-  'human_approval_gate',
-  'remediation_policy_gate',
-]);
-export type DagPredicateKey = z.infer<typeof dagPredicateKeySchema>;
-
-export const compiledDagSnapshotSchema = z.object({
-  snapshotVersion: z.literal('1.0'),
-  graphVersion: z.number().int().positive(),
-  isCoreBlueprint: z.boolean(),
-  executionOrder: z.array(z.string().trim().min(1)),
-  nodes: z.array(
-    z.object({
-      id: z.string().trim().min(1),
-      kind: dagNodeKindSchema,
-      title: z.string().trim().min(1),
-      workerId: z.string().trim().min(1).optional(),
-      jdVersionId: z.string().trim().min(1).optional(),
-      toolKind: dagToolKindSchema.optional(),
-      predicateKey: dagPredicateKeySchema.optional(),
-    }),
-  ),
-  edges: z.array(
-    z.object({
-      source: z.string().trim().min(1),
-      target: z.string().trim().min(1),
-      label: z.string().optional(),
-    }),
-  ),
-});
-export type CompiledDagSnapshot = z.infer<typeof compiledDagSnapshotSchema>;
+// Lives in ./incident (TrustReport carries it); re-exported for the Gatekeeper review.
+export { advisoryReviewArtifactSchema, type AdvisoryReviewArtifact } from './incident';
+import { advisoryReviewArtifactSchema } from './incident';
 
 export const approvalGateArtifactSchema = z.object({
   approvalRequestId: z.string().trim().min(1),

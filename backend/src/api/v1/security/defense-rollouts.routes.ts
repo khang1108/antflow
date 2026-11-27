@@ -8,7 +8,7 @@ import {
   rolloutSchema,
   trafficEventSchema,
 } from '../../../engine/contracts/incident';
-import { incidentIdParamsSchema, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
+import { incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, options) => {
   // Level-1 containment (P3 R3). Lifting is org_admin only at the route; the service re-checks.
@@ -130,5 +130,41 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
     return z.object({ detections: z.array(trafficEventSchema) }).parse({
       detections: await options.trafficMonitor.detections(toCtx(request).orgId, query.targetId, query.limit),
     });
+  });
+
+  app.get('/monitoring/anomalies', async (request) => {
+    const query = z
+      .object({
+        targetId: z.string().trim().min(1).max(120).optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+      })
+      .strict()
+      .parse(request.query);
+    const clusters = options.anomalyClusters
+      ? await options.anomalyClusters.listByOrg(toCtx(request).orgId, query)
+      : [];
+    return responseRedactor.redactObject({ clusters });
+  });
+
+  app.get('/runtime-status', async (request) => {
+    if (options.runtimeStatus) return options.runtimeStatus(toCtx(request).orgId);
+    return {
+      watchdog: { enabled: false, intervalMs: 900_000, inFlight: false, lastTick: null },
+      anomaly: { enabled: false, windowSeconds: 120 },
+      auditScheduler: { enabled: false, scheduledHour: 2 },
+      gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
+      sandbox: { enabled: false },
+      notifications: { inApp: true, slackConfigured: false },
+    };
+  });
+
+  app.post('/watchdog/poll', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    if (!options.triggerWatchdogPoll) {
+      return {
+        tick: { packagesQueried: 0, advisoriesFetched: 0, incidentsOpened: 0, skippedKnown: 0, truncated: false },
+      };
+    }
+    const tick = await options.triggerWatchdogPoll(toCtx(request));
+    return { tick };
   });
 };

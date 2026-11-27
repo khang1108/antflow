@@ -79,11 +79,13 @@ export const ENGAGEMENT_ROUND_TRANSITIONS: Record<
   EngagementRoundStatus,
   readonly EngagementRoundStatus[]
 > = {
-  blue_patching: ['oracle_check'],
-  oracle_check: ['red_reattack', 'blue_patching'],
-  red_reattack: ['bypassed', 'held'],
+  blue_patching: ['oracle_check', 'abandoned'],
+  oracle_check: ['red_reattack', 'blue_patching', 'abandoned'],
+  red_reattack: ['bypassed', 'held', 'abandoned'],
   bypassed: [],
   held: [],
+  // A round the engagement left open (time budget, abort). Never a verdict; a re-run starts after it.
+  abandoned: [],
 };
 
 export const TERMINAL_ROUND_STATUSES = new Set<EngagementRoundStatus>(

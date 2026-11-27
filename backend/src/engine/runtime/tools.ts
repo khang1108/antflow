@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tool } from 'ai';
+import * as ts from 'typescript';
 import { z } from 'zod';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
@@ -14,19 +15,73 @@ import { enforceWorkerGate } from '../guardrails/iamGate';
 import { isBlockedSensitivePath, resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from './dockerSandbox';
+import { loadSkillPacks } from './skills';
 import {
+  extractAstCompoundContext,
   queryFleetKnowledgeGraph,
   querySecurityCodeGraph,
   type FleetKnowledgeGraph,
   type SecurityCodeGraph,
 } from '../code-graph';
 import { approvalGateArtifactSchema, type ApprovalGateArtifact } from '../contracts/types';
-import { impactCheckSpecSchema, variantScenarioSchema } from '../contracts/incident';
+import {
+  impactCheckSpecSchema,
+  MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
+  MAX_SCENARIO_REQUESTS,
+  type VariantRequest,
+  variantRequestSchema,
+  variantScenarioSchema,
+} from '../contracts/incident';
 import {
   hashImpactCheck,
   reviewImpactCheck,
   reviewVariantScenario,
 } from '../adversarial/arbiter';
+
+export interface SandboxHttpProbeResponse {
+  index: number;
+  copy?: number;
+  status: number | null;
+  headers?: Record<string, string>;
+  durationMs?: number;
+  bodyPreview: string;
+  error?: string;
+}
+
+export interface SandboxHttpProbeResult {
+  ok: boolean;
+  responses: SandboxHttpProbeResponse[];
+  healthAliveAfter: boolean;
+  error?: string;
+}
+
+export type SandboxHttpProber = (input: {
+  findingId?: string;
+  requests: VariantRequest[];
+}) => Promise<SandboxHttpProbeResult> | SandboxHttpProbeResult;
+
+export interface TrafficReaderInput {
+  incidentId?: string;
+  route?: string;
+  ruleId?: string;
+  timeRange: { from: string; to: string };
+  limit?: number;
+}
+
+export type TrafficReader = (
+  input: TrafficReaderInput,
+) => Promise<Record<string, unknown>> | Record<string, unknown>;
+
+export interface ContainmentProposalInput {
+  incidentId: string;
+  playbookEntryId: string;
+  routeScope: string[];
+  ttlMinutes: number;
+}
+
+export type ContainmentProposer = (
+  input: ContainmentProposalInput,
+) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
 export interface SecurityToolsContext {
   orgId: string;
@@ -51,6 +106,9 @@ export interface SecurityToolsContext {
   contextPack?: unknown;
   /** Optional org-scoped multi-repo FleetKnowledgeGraph provider for cross-service exploration. */
   fleetGraphProvider?: () => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
+  httpProber?: SandboxHttpProber;
+  trafficReader?: TrafficReader;
+  containmentProposer?: ContainmentProposer;
   execFileSyncFn?: typeof execFileSync;
 }
 
@@ -152,7 +210,308 @@ function walkRepoTree(dirReal: string, relPrefix: string, out: string[]): void {
   }
 }
 
-const MAX_SEARCH_MATCHES = 200;
+const MAX_SEARCH_MATCHES = 50;
+const MAX_HTTP_PROBES_PER_CONTEXT = 6;
+const FUZZY_MATCH_THRESHOLD = 0.92;
+const FUZZY_AMBIGUITY_MARGIN = 0.02;
+const TS_JS_SYNTAX_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+
+  let prev = new Array<number>(n + 1);
+  let curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) {
+    prev[j] = j;
+  }
+
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    const chA = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j += 1) {
+      const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
+      const del = (prev[j] ?? 0) + 1;
+      const ins = (curr[j - 1] ?? 0) + 1;
+      const sub = (prev[j - 1] ?? 0) + cost;
+      curr[j] = Math.min(del, ins, sub);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n] ?? m;
+}
+
+function normalizeWhitespaceLine(line: string): string {
+  return line.trim().replace(/\s+/g, ' ');
+}
+
+interface BlockReplacementResult {
+  updatedContent: string;
+  startLine: number;
+  endLine: number;
+  matchedMode: 'exact' | 'fuzzy';
+  originalSnippet: string;
+  previewWithEdit: string;
+}
+
+function sliceLinesRange(text: string, startLine: number, endLine: number): string {
+  const lines = text.split(/\r?\n/);
+  const from = Math.max(0, startLine - 1);
+  const to = Math.min(lines.length, endLine);
+  return lines.slice(from, to).join('\n');
+}
+
+function applyBlockReplacement(
+  originalText: string,
+  relativePath: string,
+  target: string,
+  replacement: string,
+): BlockReplacementResult {
+  const usesCrlf = /\r\n/.test(originalText) && !/(?<!\r)\n/.test(originalText);
+  const normText = originalText.replace(/\r\n/g, '\n');
+  const normTarget = target.replace(/\r\n/g, '\n');
+  const normReplacement = replacement.replace(/\r\n/g, '\n');
+
+  const exactIndices: number[] = [];
+  let cursor = 0;
+  while (cursor <= normText.length) {
+    const idx = normText.indexOf(normTarget, cursor);
+    if (idx < 0) break;
+    exactIndices.push(idx);
+    cursor = idx + Math.max(1, normTarget.length);
+  }
+
+  let updatedNorm: string;
+  let startLine: number;
+  let endLine: number;
+  let matchedMode: 'exact' | 'fuzzy';
+  let targetLineCount: number;
+
+  if (exactIndices.length > 1) {
+    throw new ValidationError(
+      `Target block in '${relativePath}' is ambiguous (${exactIndices.length} exact matches found); add surrounding context lines to make it unique.`,
+    );
+  }
+
+  if (exactIndices.length === 1) {
+    const idx = exactIndices[0]!;
+    const before = normText.slice(0, idx);
+    startLine = before.split('\n').length;
+    targetLineCount = normTarget.split('\n').length;
+    endLine = startLine + normReplacement.split('\n').length - 1;
+    updatedNorm = before + normReplacement + normText.slice(idx + normTarget.length);
+    matchedMode = 'exact';
+  } else {
+    const fileLines = normText.split('\n');
+    const targetLines = normTarget.split('\n');
+    targetLineCount = targetLines.length;
+    if (targetLines.length > fileLines.length) {
+      throw new ValidationError(
+        `Target block not found in '${relativePath}'; re-read the file with read_file_slice and retry.`,
+      );
+    }
+
+    const normTargetBlock = targetLines.map(normalizeWhitespaceLine).join('\n');
+    const candidates: Array<{ lineIdx: number; similarity: number }> = [];
+
+    for (let i = 0; i <= fileLines.length - targetLines.length; i += 1) {
+      const windowBlock = fileLines
+        .slice(i, i + targetLines.length)
+        .map(normalizeWhitespaceLine)
+        .join('\n');
+      let similarity: number;
+      if (windowBlock === normTargetBlock) {
+        similarity = 1;
+      } else {
+        const maxLen = Math.max(windowBlock.length, normTargetBlock.length, 1);
+        if (Math.abs(windowBlock.length - normTargetBlock.length) / maxLen > 0.08) {
+          similarity = 0;
+        } else {
+          similarity = 1 - levenshteinDistance(windowBlock, normTargetBlock) / maxLen;
+        }
+      }
+      if (similarity >= FUZZY_MATCH_THRESHOLD) {
+        candidates.push({ lineIdx: i, similarity });
+      }
+    }
+
+    if (candidates.length === 0) {
+      throw new ValidationError(
+        `Target block not found in '${relativePath}' (no exact or fuzzy >= ${FUZZY_MATCH_THRESHOLD} match). Re-read with read_file_slice.`,
+      );
+    }
+
+    candidates.sort((a, b) => b.similarity - a.similarity);
+    const best = candidates[0]!;
+    const runnerUp = candidates[1];
+    if (
+      runnerUp &&
+      ((best.similarity === 1 && runnerUp.similarity === 1) ||
+        best.similarity - runnerUp.similarity < FUZZY_AMBIGUITY_MARGIN)
+    ) {
+      throw new ValidationError(
+        `Target block in '${relativePath}' is ambiguous (${candidates.length} fuzzy matches); provide more unique context.`,
+      );
+    }
+
+    const replacementLines = normReplacement.split('\n');
+    const nextLines = [
+      ...fileLines.slice(0, best.lineIdx),
+      ...replacementLines,
+      ...fileLines.slice(best.lineIdx + targetLines.length),
+    ];
+    updatedNorm = nextLines.join('\n');
+    startLine = best.lineIdx + 1;
+    endLine = best.lineIdx + replacementLines.length;
+    matchedMode = 'fuzzy';
+  }
+
+  const updatedContent = usesCrlf ? updatedNorm.replace(/\n/g, '\r\n') : updatedNorm;
+  const originalSnippet = sliceLinesRange(normText, startLine - 2, startLine + targetLineCount + 1);
+  const previewWithEdit = sliceLinesRange(updatedNorm, startLine - 2, endLine + 2);
+
+  return {
+    updatedContent,
+    startLine,
+    endLine,
+    matchedMode,
+    originalSnippet,
+    previewWithEdit,
+  };
+}
+
+function checkFileSyntax(
+  resolvedPath: string,
+  relativePath: string,
+  content: string,
+  worktreePath: string,
+): string[] {
+  const ext = path.extname(relativePath).toLowerCase();
+  if (TS_JS_SYNTAX_EXTENSIONS.has(ext)) {
+    const transpiled = ts.transpileModule(content, {
+      fileName: relativePath,
+      reportDiagnostics: true,
+      compilerOptions: {
+        allowJs: true,
+        jsx: ts.JsxEmit.ReactJSX,
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.ESNext,
+      },
+    });
+    const diagnostics = transpiled.diagnostics ?? [];
+    return diagnostics
+      .filter((d) => d.category === ts.DiagnosticCategory.Error)
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+  }
+
+  if (ext === '.json') {
+    try {
+      JSON.parse(content);
+      return [];
+    } catch (error) {
+      return [error instanceof Error ? error.message : String(error)];
+    }
+  }
+
+  if (ext === '.py') {
+    try {
+      execFileSync('python3', ['-B', '-m', 'py_compile', resolvedPath], {
+        cwd: worktreePath,
+        env: buildSafeChildEnv(process.env, { PYTHONDONTWRITEBYTECODE: '1' }),
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 5_000,
+      });
+      return [];
+    } catch (error) {
+      const stderr =
+        error && typeof error === 'object' && 'stderr' in error && error.stderr
+          ? String(error.stderr).trim()
+          : '';
+      return [stderr || (error instanceof Error ? error.message : String(error))];
+    }
+  }
+
+  return [];
+}
+
+function findCalleeHints(
+  codeGraph: SecurityCodeGraph,
+  relativePath: string,
+  startLine: number,
+  endLine: number,
+  blockText: string,
+  functionSignature: string | null,
+): Array<{ id: string; label: string; kind: string; sourceFile: string; line: number }> {
+  const nodeMap = new Map(codeGraph.nodes.map((n) => [n.id, n]));
+  const hints = new Map<string, { id: string; label: string; kind: string; sourceFile: string; line: number }>();
+
+  const enclosingNodes = codeGraph.nodes.filter(
+    (n) =>
+      n.sourceFile === relativePath &&
+      (n.kind === 'function' || n.kind === 'class') &&
+      n.line >= startLine &&
+      n.line <= endLine,
+  );
+  const enclosingIds = new Set(enclosingNodes.map((n) => n.id));
+
+  for (const edge of codeGraph.edges) {
+    if (edge.relation === 'calls' && enclosingIds.has(edge.source)) {
+      const target = nodeMap.get(edge.target);
+      if (target && !enclosingIds.has(target.id) && !hints.has(target.id)) {
+        hints.set(target.id, {
+          id: target.id,
+          label: target.label,
+          kind: target.kind,
+          sourceFile: target.sourceFile,
+          line: target.line,
+        });
+      }
+    }
+  }
+
+  const enclosingFnName = functionSignature
+    ? /(?:function|def)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(functionSignature)?.[1]
+    : undefined;
+  const calledNames = new Set<string>();
+  const callRegex = /\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = callRegex.exec(blockText)) !== null) {
+    const name = match[1];
+    if (name && name !== enclosingFnName) {
+      calledNames.add(name);
+    }
+  }
+
+  const symbolNodes = codeGraph.nodes.filter(
+    (n) => (n.kind === 'function' || n.kind === 'class') && !enclosingIds.has(n.id),
+  );
+  // Prefer same-file symbols first
+  const sortedSymbols = [
+    ...symbolNodes.filter((n) => n.sourceFile === relativePath),
+    ...symbolNodes.filter((n) => n.sourceFile !== relativePath),
+  ];
+
+  for (const node of sortedSymbols) {
+    if (hints.size >= 5) break;
+    const bare = node.label.replace(/^\./, '').replace(/\(\)$/, '');
+    if (calledNames.has(bare) && !hints.has(node.id)) {
+      hints.set(node.id, {
+        id: node.id,
+        label: node.label,
+        kind: node.kind,
+        sourceFile: node.sourceFile,
+        line: node.line,
+      });
+    }
+  }
+
+  return Array.from(hints.values()).slice(0, 5);
+}
 
 function runRipgrepJson(
   context: SecurityToolsContext,
@@ -198,27 +557,86 @@ function runRipgrepJson(
 
 const MAX_FILE_SLICE_CHARS = 200_000;
 
+/**
+ * Turns git's stderr into a message Blue can act on. Server paths (worktree, temp patch file) are
+ * replaced so the model never sees host layout; unknown errors keep git's wording, truncated.
+ */
+export function describeGitApplyError(error: unknown, worktreePath: string, patchFile: string): string {
+  const stderr =
+    error && typeof error === 'object' && 'stderr' in error && error.stderr ? String(error.stderr) : '';
+  const raw = (stderr || (error instanceof Error ? error.message : String(error)))
+    .split(patchFile).join('<your diff>')
+    .split(worktreePath).join('.');
+  const corrupt = /corrupt patch at <your diff>:(\d+)/.exec(raw);
+  if (corrupt) {
+    return (
+      `Malformed unified diff at line ${corrupt[1]} of your diff: every line inside a hunk must start with ' ' ` +
+      `(context), '+' or '-'. Copy context lines exactly as read_file_slice returned them and never elide code with '...'.`
+    );
+  }
+  const mismatch = /patch failed: ([^\s:]+):(\d+)/.exec(raw);
+  if (mismatch) {
+    return (
+      `The context lines do not match the current content of ${mismatch[1]} near line ${mismatch[2]}. ` +
+      `Re-read the file with read_file_slice and regenerate the hunk from its exact lines.`
+    );
+  }
+  if (/No valid patches in input/.test(raw)) {
+    return (
+      `No hunks found. Start each file with '--- a/<path>' and '+++ b/<path>', followed by '@@ -l,n +l,n @@' hunks; ` +
+      `send only the diff, without prose or code fences.`
+    );
+  }
+  return `git apply failed: ${raw.trim().slice(0, 500)}`;
+}
+
 // Authoritative path extraction: `git apply --numstat` uses git's own diff parser
 // (handles renames, missing a/b prefixes, etc.) instead of a hand-rolled regex over
 // `---`/`+++` lines, which a crafted diff could format to dodge.
+function parseExtendedDiffHeaderPaths(patchFile: string): string[] {
+  const paths: string[] = [];
+  const raw = readFileSync(patchFile, 'utf-8');
+  for (const line of raw.split(/\r?\n/)) {
+    const match = /^(?:rename from|rename to|copy from|copy to)\s+(.+)$/.exec(line);
+    if (match?.[1]) {
+      paths.push(match[1].trim().replace(/^"(.*)"$/, '$1'));
+    }
+  }
+  return paths;
+}
+
 function listPatchFilePaths(worktreePath: string, patchFile: string): string[] {
   let output: string;
   try {
-    output = execFileSync('git', [...GIT_SAFE_ARGS, 'apply', '--numstat', patchFile], {
+    output = execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, '--numstat', '-z', patchFile], {
       cwd: worktreePath,
       env: buildSafeChildEnv(),
       encoding: 'utf-8',
       timeout: 10_000,
     }) as string;
   } catch (error) {
-    throw new ValidationError(
-      `git apply --numstat failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new ValidationError(describeGitApplyError(error, worktreePath, patchFile));
   }
-  return output
-    .split(/\r?\n/)
-    .map((line) => line.split('\t').pop()?.trim())
-    .filter((p): p is string => Boolean(p) && p !== '/dev/null');
+  const paths = new Set<string>(parseExtendedDiffHeaderPaths(patchFile));
+  const tokens = output.split('\0');
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (!token) continue;
+    const parts = token.split('\t');
+    if (parts.length < 3) continue;
+    const pathPart = parts.slice(2).join('\t').trim();
+    if (pathPart === '') {
+      // Rename/copy in `--numstat -z`: `adds\tdels\t\0oldPath\0newPath\0`
+      const oldPath = tokens[i + 1]?.trim();
+      const newPath = tokens[i + 2]?.trim();
+      if (oldPath && oldPath !== '/dev/null') paths.add(oldPath);
+      if (newPath && newPath !== '/dev/null') paths.add(newPath);
+      i += 2;
+    } else if (pathPart !== '/dev/null') {
+      paths.add(pathPart);
+    }
+  }
+  return Array.from(paths);
 }
 
 // Dual Oracle Phase 1 anti-reward-hacking guard: a patch must never touch a
@@ -232,8 +650,9 @@ export function isTestFilePath(relativePosixPath: string): boolean {
 }
 
 function existsInGitHead(worktreePath: string, relPath: string): boolean {
+  const cleanRel = relPath.replace(/^\.\//, '');
   try {
-    execFileSync('git', [...GIT_SAFE_ARGS, 'cat-file', '-e', `HEAD:${relPath}`], {
+    execFileSync('git', [...GIT_SAFE_ARGS, 'cat-file', '-e', `HEAD:./${cleanRel}`], {
       cwd: worktreePath,
       env: buildSafeChildEnv(),
       stdio: 'ignore',
@@ -257,9 +676,15 @@ function assertPatchDoesNotEditExistingTests(worktreePath: string, relPaths: str
   }
 }
 
+// Models routinely miscount hunk header line numbers (`@@ -1,5 +1,6 @@`) and drop the final
+// newline; git rejects both as "corrupt patch" although the hunk bodies are fine. `--recount`
+// makes git count the body instead. The SAME flags go to --numstat, --check and apply, so the
+// paths vetted below are exactly the paths that get written.
+const GIT_APPLY_TOLERANT_ARGS = ['apply', '--recount'] as const;
+
 function applyUnifiedDiff(worktreePath: string, unifiedDiff: string): void {
   const patchFile = path.join(worktreePath, `.antflow-patch-${randomUUID()}.diff`);
-  writeFileSync(patchFile, unifiedDiff, 'utf-8');
+  writeFileSync(patchFile, unifiedDiff.endsWith('\n') ? unifiedDiff : `${unifiedDiff}\n`, 'utf-8');
   try {
     const relPaths = listPatchFilePaths(worktreePath, patchFile);
     for (const relPath of relPaths) {
@@ -268,18 +693,18 @@ function applyUnifiedDiff(worktreePath: string, unifiedDiff: string): void {
     assertPatchDoesNotEditExistingTests(worktreePath, relPaths);
 
     try {
-      execFileSync('git', [...GIT_SAFE_ARGS, 'apply', '--check', patchFile], {
+      execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, '--check', patchFile], {
         cwd: worktreePath,
         env: buildSafeChildEnv(),
         timeout: 10_000,
       });
-      execFileSync('git', [...GIT_SAFE_ARGS, 'apply', patchFile], {
+      execFileSync('git', [...GIT_SAFE_ARGS, ...GIT_APPLY_TOLERANT_ARGS, patchFile], {
         cwd: worktreePath,
         env: buildSafeChildEnv(),
         timeout: 10_000,
       });
     } catch (error) {
-      throw new ValidationError(`git apply failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ValidationError(describeGitApplyError(error, worktreePath, patchFile));
     }
   } finally {
     rmSync(patchFile, { force: true });
@@ -294,6 +719,8 @@ const codeGraphQueryModeSchema = z.enum([
   'god_nodes',
   'blast_radius',
   'search_symbol',
+  'symbol_skeleton',
+  'sibling_handlers',
   'dependency_reachability',
   'fleet_overview',
   'fleet_related_services',
@@ -340,6 +767,30 @@ const readFileSliceInputSchema = z.object({
   relativePath: z.string().trim().min(1).max(500),
   startLine: z.number().int().min(1).optional(),
   endLine: z.number().int().min(1).optional(),
+  mode: z.enum(['lines', 'ast_block']).optional(),
+  targetLine: z.number().int().min(1).optional(),
+});
+
+const loadSkillInputSchema = z.object({
+  skillIds: z.array(z.string().trim().min(1)).min(1).max(4),
+});
+
+const editFileBlockInputSchema = z.object({
+  findingId: z.string().trim().min(1).max(64),
+  relativePath: z.string().trim().min(1).max(500),
+  target: z.string().min(1),
+  replacement: z.string(),
+});
+
+const writeNewFileInputSchema = z.object({
+  findingId: z.string().trim().min(1).max(64),
+  relativePath: z.string().trim().min(1).max(500),
+  content: z.string(),
+});
+
+const sandboxHttpProbeInputSchema = z.object({
+  findingId: z.string().trim().min(1).max(64).optional(),
+  requests: z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS),
 });
 
 const runInSandboxInputSchema = z.object({
@@ -354,8 +805,8 @@ const applyWorktreePatchInputSchema = z.object({
 const submitVariantsInputSchema = z
   .object({
     findingId: z.string().trim().min(1).max(64),
-    /** 0 = the first exploit (carries the impact check to be frozen); 1-3 = Red/Blue rounds. */
-    round: z.number().int().min(0).max(3),
+    /** 0 = the first exploit (carries the impact check to be frozen); 1+ = Red/Blue rounds. */
+    round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
     variants: z.array(variantScenarioSchema).min(1).max(8),
     impactCheck: impactCheckSpecSchema.optional(),
   })
@@ -398,6 +849,8 @@ const NOT_AVAILABLE_IN_PHASE = 'not_available_in_phase' as const;
 const getContextPackInputSchema = z.object({});
 
 export function createSecurityTools(context: SecurityToolsContext) {
+  let httpProbeCount = 0;
+
   return {
     get_context_pack: tool({
       description:
@@ -518,19 +971,31 @@ export function createSecurityTools(context: SecurityToolsContext) {
       description: 'Search the workspace for a pattern via ripgrep (rg --json), skipping sensitive paths.',
       inputSchema: searchCodeInputSchema,
       execute: async (input) =>
-        runGated(context, gateParams(context, 'workspace:files:read', input.query), () =>
+        runGated(context, gateParams(context, 'workspace:files:read', input.query), () => {
+          const effectiveLimit = Math.min(input.limit ?? MAX_SEARCH_MATCHES, MAX_SEARCH_MATCHES);
+          const matches = runRipgrepJson(context, input.query, input.globs, effectiveLimit).slice(
+            0,
+            effectiveLimit,
+          );
+          const groupedByFile: Record<string, number> = {};
+          for (const match of matches) {
+            const data = match.data as { path?: { text?: string } } | undefined;
+            const filePath = data?.path?.text ?? 'unknown';
+            groupedByFile[filePath] = (groupedByFile[filePath] ?? 0) + 1;
+          }
           // Matches can contain hardcoded secrets/tokens from the target's own source —
           // this is the LLM-facing boundary, so it must never leak those verbatim.
-          context.secretRedactor.redactObject({
+          return context.secretRedactor.redactObject({
             query: input.query,
-            matches: runRipgrepJson(context, input.query, input.globs, input.limit ?? 50),
-          }),
-        ),
+            matches,
+            groupedByFile,
+          });
+        }),
     }),
 
     read_file_slice: tool({
       description:
-        'Read a line-range slice of one file inside the workspace. Blocked for .env, .git, and private-key paths regardless of IAM grant.',
+        'Read a line-range slice or AST-stratified compound block of one file inside the workspace. Blocked for .env, .git, and private-key paths regardless of IAM grant.',
       inputSchema: readFileSliceInputSchema,
       execute: async (input) =>
         runGated(context, gateParams(context, 'workspace:files:read', input.relativePath), () => {
@@ -540,6 +1005,50 @@ export function createSecurityTools(context: SecurityToolsContext) {
           });
           const raw = readFileSync(resolved, 'utf-8');
           const lines = raw.split(/\r?\n/);
+
+          if (input.mode === 'ast_block') {
+            const targetLine = input.targetLine ?? input.startLine ?? 1;
+            const astCtx = extractAstCompoundContext({
+              filePath: input.relativePath,
+              sourceText: raw,
+              targetLine,
+            });
+            const truncatedBlock =
+              astCtx.blockText.length > MAX_FILE_SLICE_CHARS
+                ? `${astCtx.blockText.slice(0, MAX_FILE_SLICE_CHARS)}\n[TRUNCATED]`
+                : astCtx.blockText;
+            const redactedBlock = context.secretRedactor.redact(truncatedBlock);
+            const redactedSignature = astCtx.functionSignature
+              ? context.secretRedactor.redact(astCtx.functionSignature)
+              : null;
+            const redactedReturns = astCtx.returnStatements.map((r) => ({
+              line: r.line,
+              text: context.secretRedactor.redact(r.text),
+            }));
+            const calleeHints = findCalleeHints(
+              context.codeGraph,
+              input.relativePath,
+              astCtx.startLine,
+              astCtx.endLine,
+              astCtx.blockText,
+              astCtx.functionSignature,
+            );
+            return {
+              relativePath: input.relativePath,
+              startLine: astCtx.startLine,
+              endLine: astCtx.endLine,
+              content: redactedBlock,
+              compoundBlock: {
+                startLine: astCtx.startLine,
+                endLine: astCtx.endLine,
+                blockText: redactedBlock,
+              },
+              functionSignature: redactedSignature,
+              returnStatements: redactedReturns,
+              calleeHints: context.secretRedactor.redactObject(calleeHints),
+            };
+          }
+
           const startLine = input.startLine ?? 1;
           const endLine = input.endLine ?? lines.length;
           const slice = lines.slice(startLine - 1, endLine).join('\n');
@@ -631,22 +1140,30 @@ export function createSecurityTools(context: SecurityToolsContext) {
 
     query_traffic: tool({
       description:
-        'Read PII-redacted runtime traffic events. Not available in this phase: runtime monitoring ships later.',
+        'Read PII-redacted runtime traffic events when a runtime trafficReader port is wired.',
       inputSchema: queryTrafficInputSchema,
       execute: async (input) =>
-        runGated(context, gateParams(context, 'monitoring:traffic:read', input.incidentId ?? 'any'), () => ({
-          status: NOT_AVAILABLE_IN_PHASE,
-        })),
+        runGated(context, gateParams(context, 'monitoring:traffic:read', input.incidentId ?? 'any'), async () => {
+          if (!context.trafficReader) {
+            return { status: NOT_AVAILABLE_IN_PHASE };
+          }
+          const result = await context.trafficReader(input);
+          return context.secretRedactor.redactObject(result);
+        }),
     }),
 
     propose_containment: tool({
       description:
-        'Propose a playbook containment action for an incident (the control plane decides whether to apply it). Not available in this phase: containment ships later.',
+        'Propose a playbook containment action for an incident (the control plane decides whether to apply it).',
       inputSchema: proposeContainmentInputSchema,
       execute: async (input) =>
-        runGated(context, gateParams(context, 'containment:action:propose', input.incidentId), () => ({
-          status: NOT_AVAILABLE_IN_PHASE,
-        })),
+        runGated(context, gateParams(context, 'containment:action:propose', input.incidentId), async () => {
+          if (!context.containmentProposer) {
+            return { status: NOT_AVAILABLE_IN_PHASE };
+          }
+          const result = await context.containmentProposer(input);
+          return context.secretRedactor.redactObject(result);
+        }),
     }),
 
     submit_approval_gate: tool({
@@ -662,6 +1179,170 @@ export function createSecurityTools(context: SecurityToolsContext) {
           await context.onSubmitApprovalGate(input);
           return { approvalRequestId: input.approvalRequestId, status: 'accepted' as const };
         }),
+    }),
+
+    load_skill: tool({
+      description: 'Load 1 to 4 domain security skill playbooks by ID (redacted before returning).',
+      inputSchema: loadSkillInputSchema,
+      execute: async (input): Promise<{ skills: Array<{ id: string; content: string }> }> =>
+        runGated(context, gateParams(context, 'workspace:files:read', input.skillIds.join(',')), () => {
+          const packs = loadSkillPacks(input.skillIds);
+          return {
+            skills: input.skillIds.map((id, idx) => ({
+              id,
+              content: context.secretRedactor.redact(packs[idx] ?? ''),
+            })),
+          };
+        }),
+    }),
+
+    edit_file_block: tool({
+      description:
+        'Edit a target code block inside a finding worktree with exact or fuzzy anchor matching and post-edit syntax validation.',
+      inputSchema: editFileBlockInputSchema,
+      execute: async (
+        input,
+      ): Promise<
+        | {
+            applied: true;
+            findingId: string;
+            relativePath: string;
+            startLine: number;
+            endLine: number;
+            matchedMode: 'exact' | 'fuzzy';
+          }
+        | {
+            applied: false;
+            reverted: true;
+            syntaxErrors: string[];
+            previewWithEdit: string;
+            originalSnippet: string;
+          }
+      > =>
+        runGated(context, gateParams(context, 'workspace:worktree:write', input.findingId), () => {
+          const worktreePath = context.findingWorktrees.get(input.findingId);
+          if (!worktreePath) {
+            throw new NotFoundError(`No worktree registered for finding '${input.findingId}'`);
+          }
+          const resolvedPath = resolveContainedPath(worktreePath, input.relativePath, {
+            mustExist: true,
+            allowRoot: false,
+          });
+          assertPatchDoesNotEditExistingTests(worktreePath, [input.relativePath]);
+
+          const originalText = readFileSync(resolvedPath, 'utf-8');
+          const replacement = applyBlockReplacement(
+            originalText,
+            input.relativePath,
+            input.target,
+            input.replacement,
+          );
+
+          writeFileSync(resolvedPath, replacement.updatedContent, 'utf-8');
+          const syntaxErrors = checkFileSyntax(
+            resolvedPath,
+            input.relativePath,
+            replacement.updatedContent,
+            worktreePath,
+          );
+          if (syntaxErrors.length > 0) {
+            writeFileSync(resolvedPath, originalText, 'utf-8');
+            return {
+              applied: false,
+              reverted: true,
+              syntaxErrors: syntaxErrors.map((e) => context.secretRedactor.redact(e)),
+              previewWithEdit: context.secretRedactor.redact(replacement.previewWithEdit),
+              originalSnippet: context.secretRedactor.redact(replacement.originalSnippet),
+            };
+          }
+
+          return {
+            applied: true,
+            findingId: input.findingId,
+            relativePath: input.relativePath,
+            startLine: replacement.startLine,
+            endLine: replacement.endLine,
+            matchedMode: replacement.matchedMode,
+          };
+        }),
+    }),
+
+    write_new_file: tool({
+      description: 'Write a brand-new file inside a finding worktree with containment and post-write syntax checks.',
+      inputSchema: writeNewFileInputSchema,
+      execute: async (
+        input,
+      ): Promise<
+        | { created: true; findingId: string; relativePath: string }
+        | { created: false; reverted: true; syntaxErrors: string[] }
+      > =>
+        runGated(context, gateParams(context, 'workspace:worktree:write', input.findingId), () => {
+          const worktreePath = context.findingWorktrees.get(input.findingId);
+          if (!worktreePath) {
+            throw new NotFoundError(`No worktree registered for finding '${input.findingId}'`);
+          }
+          const resolvedPath = resolveContainedPath(worktreePath, input.relativePath, {
+            mustExist: false,
+            allowRoot: false,
+          });
+          const normalizedRel = path.posix.normalize(input.relativePath);
+          if (existsSync(resolvedPath) || existsInGitHead(worktreePath, normalizedRel)) {
+            throw new ValidationError(
+              `File '${input.relativePath}' already exists; use edit_file_block to modify existing files`,
+            );
+          }
+
+          mkdirSync(path.dirname(resolvedPath), { recursive: true });
+          writeFileSync(resolvedPath, input.content, 'utf-8');
+          const syntaxErrors = checkFileSyntax(
+            resolvedPath,
+            input.relativePath,
+            input.content,
+            worktreePath,
+          );
+          if (syntaxErrors.length > 0) {
+            rmSync(resolvedPath, { force: true });
+            return {
+              created: false,
+              reverted: true,
+              syntaxErrors: syntaxErrors.map((e) => context.secretRedactor.redact(e)),
+            };
+          }
+
+          return {
+            created: true,
+            findingId: input.findingId,
+            relativePath: input.relativePath,
+          };
+        }),
+    }),
+
+    sandbox_http_probe: tool({
+      description: 'Probe the sandboxed application over HTTP via the configured httpProber port.',
+      inputSchema: sandboxHttpProbeInputSchema,
+      execute: async (
+        input,
+      ): Promise<SandboxHttpProbeResult | { status: 'not_available_in_phase' }> =>
+        runGated(
+          context,
+          gateParams(context, 'sandbox:exec:run', input.findingId ?? context.sessionId),
+          async () => {
+            if (!context.httpProber) {
+              return { status: NOT_AVAILABLE_IN_PHASE };
+            }
+            if (httpProbeCount >= MAX_HTTP_PROBES_PER_CONTEXT) {
+              throw new ValidationError(
+                `sandbox_http_probe quota exceeded (limit ${MAX_HTTP_PROBES_PER_CONTEXT} probes per context)`,
+              );
+            }
+            httpProbeCount += 1;
+            const result = await context.httpProber({
+              findingId: input.findingId,
+              requests: input.requests,
+            });
+            return context.secretRedactor.redactObject(result);
+          },
+        ),
     }),
   };
 }

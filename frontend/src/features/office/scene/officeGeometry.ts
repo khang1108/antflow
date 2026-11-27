@@ -240,11 +240,23 @@ export function createPixelWhiteboardTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export interface BuildOfficeSceneOptions {
+  includeLights?: boolean;
+  setSceneBackground?: boolean;
+  accentColor?: string;
+}
+
 export function buildModernTechOfficeScene(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   gradientMap: THREE.DataTexture,
+  options?: BuildOfficeSceneOptions,
 ): { dispose: () => void } {
-  scene.background = new THREE.Color(OFFICE_TOKENS.background);
+  const includeLights = options?.includeLights ?? true;
+  const setSceneBackground = options?.setSceneBackground ?? true;
+
+  if (setSceneBackground !== false && 'background' in scene) {
+    (scene as THREE.Scene).background = new THREE.Color(OFFICE_TOKENS.background);
+  }
 
   const root = new THREE.Group();
   root.name = 'LateNightTechOfficeRoot';
@@ -268,31 +280,33 @@ export function buildModernTechOfficeScene(
   };
 
   // Late-night moonlight fill + warm cozy studio task lighting
-  const hemiLight = new THREE.HemisphereLight(0x8bb8f0, 0x152138, 1.05);
-  const keyLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
-  keyLight.position.set(18, 28, 14);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.left = -18;
-  keyLight.shadow.camera.right = 18;
-  keyLight.shadow.camera.top = 14;
-  keyLight.shadow.camera.bottom = -14;
-  keyLight.shadow.camera.near = 5;
-  keyLight.shadow.camera.far = 65;
-  keyLight.shadow.bias = -0.001;
-  keyLight.shadow.normalBias = 0.04;
-  keyLight.shadow.intensity = 0.42;
+  if (includeLights !== false) {
+    const hemiLight = new THREE.HemisphereLight(0x8bb8f0, 0x152138, 1.05);
+    const keyLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
+    keyLight.position.set(18, 28, 14);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -18;
+    keyLight.shadow.camera.right = 18;
+    keyLight.shadow.camera.top = 14;
+    keyLight.shadow.camera.bottom = -14;
+    keyLight.shadow.camera.near = 5;
+    keyLight.shadow.camera.far = 65;
+    keyLight.shadow.bias = -0.001;
+    keyLight.shadow.normalBias = 0.04;
+    keyLight.shadow.intensity = 0.42;
 
-  const warmWorkLight = new THREE.PointLight(0xf6c478, 36, 26, 1.6);
-  warmWorkLight.position.set(-3, 5.5, 1.5);
+    const warmWorkLight = new THREE.PointLight(0xf6c478, 36, 26, 1.6);
+    warmWorkLight.position.set(-3, 5.5, 1.5);
 
-  const coolMeetingLight = new THREE.PointLight(0x60a5fa, 24, 22, 1.6);
-  coolMeetingLight.position.set(7.5, 5.0, -3.5);
+    const coolMeetingLight = new THREE.PointLight(0x60a5fa, 24, 22, 1.6);
+    coolMeetingLight.position.set(7.5, 5.0, -3.5);
 
-  const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.35);
-  rimLight.position.set(-14, 12, -14);
+    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.35);
+    rimLight.position.set(-14, 12, -14);
 
-  root.add(hemiLight, keyLight, warmWorkLight, coolMeetingLight, rimLight);
+    root.add(hemiLight, keyLight, warmWorkLight, coolMeetingLight, rimLight);
+  }
 
   // Materials
   const floorTex = trackTex(createPixelFloorTexture());
@@ -339,7 +353,7 @@ export function buildModernTechOfficeScene(
     new THREE.MeshToonMaterial({ color: '#237A57', gradientMap }),
   );
   const matNeonAccent = trackMat(
-    new THREE.MeshBasicMaterial({ color: OFFICE_TOKENS.primary }),
+    new THREE.MeshBasicMaterial({ color: options?.accentColor ?? OFFICE_TOKENS.primary }),
   );
   const matSuccessBar = trackMat(
     new THREE.MeshBasicMaterial({ color: OFFICE_TOKENS.success }),

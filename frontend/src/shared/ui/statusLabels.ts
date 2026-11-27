@@ -52,6 +52,7 @@ const LABEL_MAP: Record<string, string> = {
   // Engagement round statuses
   held: 'Held',
   bypassed: 'Bypassed',
+  abandoned: 'Abandoned',
 };
 
 export function formatStatusLabel(status: string): string {

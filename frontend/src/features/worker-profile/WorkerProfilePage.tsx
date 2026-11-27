@@ -23,6 +23,18 @@ import { WorkerGovernancePanel } from './WorkerGovernancePanel';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
 import { describeModelSelection } from '@/features/workforce/workerModelSelection';
 
+function formatSandboxDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0 ms';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function formatTelemetryTimestamp(iso: string): string {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  return new Date(parsed).toLocaleString();
+}
+
 export function WorkerProfilePage() {
   const workers = useWorkforceStore((s) => s.workers);
   const selectedWorkerId = useWorkforceStore((s) => s.selectedWorkerId);
@@ -88,6 +100,29 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
   const jd = jobDescriptions.find(
     (j) => j.workerId === worker.id && j.version === worker.activeJobDescriptionVersion,
   );
+  const activeJd = backendDetail?.activeJd ?? null;
+  const useFallbackJd = !activeJd && (!backendDetail || backendMissing);
+
+  const jdVersionNumber = activeJd?.versionNumber ?? worker.activeJobDescriptionVersion;
+  const jdMission =
+    activeJd?.mission ?? (useFallbackJd ? (jd?.mission ?? worker.summary) : worker.summary);
+  const jdResponsibilities =
+    activeJd?.responsibilities ?? (useFallbackJd ? (jd?.responsibilities ?? []) : []);
+  const jdDelegatedAuthority =
+    activeJd?.escalationPolicy ??
+    (useFallbackJd
+      ? (jd?.delegatedAuthoritySummary ?? 'Approvals required for all external actions.')
+      : 'Approvals required for all external actions.');
+  const jdCapabilities =
+    activeJd?.capabilities ?? (useFallbackJd ? (jd?.capabilityRequirements ?? []) : []);
+  const jdKpis = activeJd?.kpis ?? (useFallbackJd ? (jd?.kpiTargets ?? []) : []);
+  const jdPolicyRefs = activeJd?.policyRefs ?? (useFallbackJd ? (jd?.policyRefs ?? []) : []);
+
+  const accountableHumanName =
+    backendDetail?.accountableHuman?.displayName ?? worker.accountableHumanName;
+  const metrics = backendDetail?.metrics ?? null;
+  const totalTokens = metrics ? metrics.inputTokens + metrics.outputTokens : 0;
+
   const liveBindingRef = backendDetail?.worker.runtimeBindingRef ?? worker.runtimeBindingRef;
   const currentSelection = parseRuntimeBindingModel(liveBindingRef);
   const modelSummary = describeModelSelection(currentSelection, modelCatalog);
@@ -146,11 +181,11 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
             <span className="text-sm font-medium text-zinc-200">{worker.role}</span>
-            <StatusPill status={worker.lifecycle} />
+            <StatusPill status={backendDetail?.worker.lifecycleState ?? worker.lifecycle} />
           </div>
           <p className="text-xs text-zinc-400">
-            Accountable human: <span className="text-zinc-200">{worker.accountableHumanName}</span> ·
-            JD v{worker.activeJobDescriptionVersion}
+            Accountable human: <span className="text-zinc-200">{accountableHumanName}</span> · JD v
+            {jdVersionNumber}
           </p>
         </div>
       </div>
@@ -160,21 +195,19 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
             <div className="border-b border-zinc-800/80 pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">
-                Job Description · v{worker.activeJobDescriptionVersion}
+                Job Description · v{jdVersionNumber}
               </h2>
             </div>
 
-            <p className="text-xs leading-relaxed text-zinc-300">
-              {jd?.mission ?? worker.summary}
-            </p>
+            <p className="text-xs leading-relaxed text-zinc-300">{jdMission}</p>
 
-            {(jd?.responsibilities ?? []).length > 0 && (
+            {jdResponsibilities.length > 0 && (
               <div>
                 <h3 className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
                   Key responsibilities
                 </h3>
                 <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-zinc-300">
-                  {(jd?.responsibilities ?? []).map((item) => (
+                  {jdResponsibilities.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
                 </ul>
@@ -183,16 +216,14 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
 
             <div>
               <h3 className="mb-1 text-[0.75rem] font-medium text-zinc-400">Delegated authority</h3>
-              <p className="text-xs leading-relaxed text-zinc-300">
-                {jd?.delegatedAuthoritySummary ?? 'Approvals required for all external actions.'}
-              </p>
+              <p className="text-xs leading-relaxed text-zinc-300">{jdDelegatedAuthority}</p>
             </div>
 
-            {(jd?.capabilityRequirements ?? []).length > 0 && (
+            {jdCapabilities.length > 0 && (
               <div>
                 <h3 className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">Capabilities</h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {(jd?.capabilityRequirements ?? []).map((cap) => (
+                  {jdCapabilities.map((cap) => (
                     <span
                       key={cap}
                       className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
@@ -203,30 +234,112 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                 </div>
               </div>
             )}
+
+            {jdPolicyRefs.length > 0 && (
+              <div>
+                <h3 className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
+                  Policy references
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {jdPolicyRefs.map((ref) => (
+                    <span
+                      key={ref}
+                      className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                    >
+                      {ref}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
             <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">Performance Contract</h2>
-              <span className="font-mono text-xs font-medium text-zinc-100 tabular-nums">
-                {worker.demoMetrics.successRate}% success
+              <span className="font-mono text-xs font-medium text-zinc-200 tabular-nums">
+                {metrics
+                  ? metrics.runsCount > 0
+                    ? `${metrics.runsCount} ${metrics.runsCount === 1 ? 'run' : 'runs'}`
+                    : 'No runs yet'
+                  : backendMissing
+                    ? 'No backend telemetry'
+                    : 'Loading telemetry…'}
               </span>
             </div>
 
-            <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
-              <div
-                className="h-full rounded-full bg-zinc-200"
-                style={{
-                  width: `${Math.max(0, Math.min(100, worker.demoMetrics.successRate))}%`,
-                }}
-              />
-            </div>
+            {metrics ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                    <div className="text-[0.6875rem] text-zinc-500">Execution runs</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                      {metrics.runsCount > 0 ? metrics.runsCount.toLocaleString() : 'No runs yet'}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                    <div className="text-[0.6875rem] text-zinc-500">Total tokens</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                      {totalTokens.toLocaleString()}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                      {metrics.inputTokens.toLocaleString()} in ·{' '}
+                      {metrics.outputTokens.toLocaleString()} out
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                    <div className="text-[0.6875rem] text-zinc-500">Estimated USD</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                      ${metrics.estimatedUsd.toFixed(4)}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
+                    <div className="text-[0.6875rem] text-zinc-500">Sandbox runs</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                      {metrics.sandboxRuns.toLocaleString()}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                      {formatSandboxDuration(metrics.sandboxMs)}
+                    </div>
+                  </div>
+                </div>
 
-            {(jd?.kpiTargets ?? []).length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs">
+                  <span className="text-zinc-400">
+                    IAM denials enforced:{' '}
+                    <strong
+                      className={
+                        metrics.iamDeniedCount > 0
+                          ? 'font-mono font-semibold text-rose-400 tabular-nums'
+                          : 'font-mono font-medium text-zinc-200 tabular-nums'
+                      }
+                    >
+                      {metrics.iamDeniedCount}
+                    </strong>
+                  </span>
+                  {metrics.lastActiveAt && (
+                    <span className="text-zinc-400">
+                      Last active:{' '}
+                      <span className="font-mono text-zinc-200 tabular-nums">
+                        {formatTelemetryTimestamp(metrics.lastActiveAt)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2.5 text-xs text-zinc-500">
+                {backendMissing
+                  ? 'Local preview worker — operational telemetry is only recorded for backend-managed workers.'
+                  : 'Loading verified execution telemetry from backend…'}
+              </p>
+            )}
+
+            {jdKpis.length > 0 && (
               <div>
                 <h3 className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">Role KPIs</h3>
                 <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-zinc-300">
-                  {(jd?.kpiTargets ?? []).map((kpi) => (
+                  {jdKpis.map((kpi) => (
                     <li key={kpi}>{kpi}</li>
                   ))}
                 </ul>
@@ -249,9 +362,9 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                 ['Worker ID', worker.id],
                 ['Organization', worker.orgId],
                 ['Department', worker.department],
-                ['Accountable human', worker.accountableHumanName],
-                ['Runtime binding', worker.runtimeBindingRef],
-                ['Lifecycle state', worker.lifecycle],
+                ['Accountable human', accountableHumanName],
+                ['Runtime binding', liveBindingRef],
+                ['Lifecycle state', backendDetail?.worker.lifecycleState ?? worker.lifecycle],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3 py-2.5">
                   <dt className="text-zinc-500">{label}</dt>

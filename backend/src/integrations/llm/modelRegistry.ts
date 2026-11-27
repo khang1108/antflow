@@ -5,7 +5,6 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV3, LanguageModelV4 } from '@ai-sdk/provider';
 import { ValidationError } from '../../core/errors';
-import type { BackendEnv } from '../../core/config/env';
 
 export const LLM_PROVIDER_TYPES = [
   'bedrock',
@@ -169,65 +168,5 @@ export function resolveModelTokenPrice(modelId: string): ModelTokenPrice | null 
   return null;
 }
 
-/** Legacy v4.2 audit pipeline (dagExecutor) tiers, still read from env; v5.0 workers use the DB catalog. */
+/** Coarse model size label on a core worker profile, shown in telemetry; the model itself comes from the DB catalog. */
 export type ModelTierName = 'fast' | 'strong';
-
-const MODEL_TIER_NAMES: readonly ModelTierName[] = ['fast', 'strong'];
-
-export type ModelAuthMode = 'bearer_token' | 'iam_credentials' | 'not_configured';
-
-export interface ModelRegistryHealth {
-  provider: 'bedrock';
-  region?: string;
-  authMode: ModelAuthMode;
-  configuredTiers: ModelTierName[];
-  missingTiers: ModelTierName[];
-}
-
-export interface ModelRegistry {
-  getModel(tier: ModelTierName): LanguageModelV3;
-  /** Never includes apiKey/accessKeyId/secretAccessKey — safe to serve from a health endpoint. */
-  describeHealth(): ModelRegistryHealth;
-}
-
-export function createModelRegistry(security: BackendEnv['security']): ModelRegistry {
-  const { aws, models } = security;
-
-  const authMode: ModelAuthMode = aws.bearerToken
-    ? 'bearer_token'
-    : aws.credentials
-      ? 'iam_credentials'
-      : 'not_configured';
-
-  const getModel = (tier: ModelTierName): LanguageModelV3 => {
-    const tierConfig = models[tier];
-    if (!tierConfig) {
-      throw new ValidationError(
-        `Model tier '${tier}' is not configured (set ANTFLOW_${tier.toUpperCase()}_PROVIDER / ANTFLOW_${tier.toUpperCase()}_MODEL)`,
-      );
-    }
-
-    switch (tierConfig.provider) {
-      case 'bedrock':
-        return createDynamicLanguageModel({
-          provider: 'bedrock',
-          modelId: tierConfig.model,
-          apiKey: aws.bearerToken,
-          awsRegion: aws.region,
-          awsCredentials: aws.credentials,
-        }) as LanguageModelV3;
-      default:
-        throw new ValidationError(`Unsupported model provider '${tierConfig.provider}'`);
-    }
-  };
-
-  const describeHealth = (): ModelRegistryHealth => ({
-    provider: 'bedrock',
-    region: aws.region,
-    authMode,
-    configuredTiers: MODEL_TIER_NAMES.filter((tier) => models[tier] !== undefined),
-    missingTiers: MODEL_TIER_NAMES.filter((tier) => models[tier] === undefined),
-  });
-
-  return { getModel, describeHealth };
-}

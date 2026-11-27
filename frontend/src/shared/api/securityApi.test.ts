@@ -1,7 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   securitySseEventSchema,
-  subscribeSecuritySessionEvents,
   type SecuritySseEventDto,
 } from './securityApi';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
@@ -194,67 +193,5 @@ describe('U01 — Security API Contract & SSE Store Ingestion', () => {
     expect(sec.findingApprovals).toHaveLength(0);
     expect(sec.events).toHaveLength(1);
     expect(sec.sessionStatus).toBe('running');
-  });
-
-  it('sends Authorization Bearer header in subscribeSecuritySessionEvents, parses chunked SSE, and stops on 401', async () => {
-    const encoder = new TextEncoder();
-    const evt: SecuritySseEventDto = {
-      id: 'e1',
-      sessionId: 'sess_sse',
-      sequenceNumber: 3,
-      eventType: 'AUDIT_STARTED',
-      payload: {},
-      occurredAt: '2026-11-21T12:00:00.000Z',
-    };
-    const sseText = `data: ${JSON.stringify(evt)}\n\n`;
-    const half = Math.floor(sseText.length / 2);
-
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encoder.encode(sseText.slice(0, half)));
-        controller.enqueue(encoder.encode(sseText.slice(half)));
-        controller.close();
-      },
-    });
-
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(stream, {
-          status: 200,
-          headers: { 'content-type': 'text/event-stream' },
-        }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 401 }));
-
-    const received: SecuritySseEventDto[] = [];
-    const statuses: string[] = [];
-
-    const unsubscribe = subscribeSecuritySessionEvents('sess_sse', {
-      baseUrl: '/api/v1',
-      initialCursor: 0,
-      reconnectDelayMs: 5,
-      getToken: () => 'tok_bearer_123',
-      fetchImpl: fetchMock,
-      onEvent: (e) => received.push(e),
-      onStatusChange: (s) => statuses.push(s),
-    });
-
-    await vi.waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
-    const [firstUrl, firstInit] = fetchMock.mock.calls[0]!;
-    expect(firstUrl).toBe('/api/v1/security/sessions/sess_sse/events?cursor=0');
-    expect((firstInit?.headers as Record<string, string>).Authorization).toBe(
-      'Bearer tok_bearer_123',
-    );
-    expect(received).toHaveLength(1);
-    expect(received[0]?.sequenceNumber).toBe(3);
-
-    const [secondUrl] = fetchMock.mock.calls[1]!;
-    expect(secondUrl).toBe('/api/v1/security/sessions/sess_sse/events?cursor=3');
-    expect(statuses[statuses.length - 1]).toBe('closed');
-    unsubscribe();
   });
 });

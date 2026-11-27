@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -207,6 +207,63 @@ async def handle_order(consumer):
     expect(dispatchRes.json().affectedServices).toEqual(
       expect.arrayContaining(['worker-py', 'orders-ts']),
     );
+
+    // 6. L2 /targets/:id/code-graph enforces orgId isolation (org-2 -> 404; org-1 -> 200)
+    const org2L2 = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-graph?lens=attack_surface',
+      headers: { authorization: 'Bearer token-org-2' },
+    });
+    expect(org2L2.statusCode).toBe(404);
+
+    const org1L2 = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-graph?lens=cve_reachability&package=lodash&symbols=defaultsDeep',
+      headers: { authorization: 'Bearer token-org-1' },
+    });
+    expect(org1L2.statusCode).toBe(200);
+    expect(org1L2.json().targetId).toBe('orders-ts');
+    expect(org1L2.json().lens).toBe('cve_reachability');
+    expect(org1L2.json().nodes.some((n: { metadata?: { sinkCategory?: string } }) => n.metadata?.sinkCategory === 'SINK_VULN_DEP_CALL')).toBe(true);
+
+    // 7. L2 /targets/:id/code-snippet enforces PathContainment (403 on .env.sandbox / symlink / ..), orgId (404), & SecretRedactor
+    const outsideFile = path.join(fixturesRoot, 'outside-secret.txt');
+    writeFileSync(outsideFile, 'HOST_SECRET=leak\n', 'utf-8');
+    symlinkSync(outsideFile, path.join(fixturesRoot, 'orders-ts', 'src', 'escape.ts'));
+    writeFileSync(
+      path.join(fixturesRoot, 'orders-ts', 'src', 'leak.ts'),
+      'export const tok = "ghp_1234567890abcdef1234567890abcdef1234";\n',
+      'utf-8',
+    );
+
+    const org2Snippet = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-snippet?relativePath=src/app.ts&line=1',
+      headers: { authorization: 'Bearer token-org-2' },
+    });
+    expect(org2Snippet.statusCode).toBe(404);
+
+    const envSnippet = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-snippet?relativePath=.env.sandbox&line=1',
+      headers: { authorization: 'Bearer token-org-1' },
+    });
+    expect(envSnippet.statusCode).toBe(403);
+
+    const symlinkSnippet = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-snippet?relativePath=src/escape.ts&line=1',
+      headers: { authorization: 'Bearer token-org-1' },
+    });
+    expect(symlinkSnippet.statusCode).toBe(403);
+
+    const safeSnippet = await app.inject({
+      method: 'GET',
+      url: '/api/v1/security/targets/orders-ts/code-snippet?relativePath=src/leak.ts&line=1',
+      headers: { authorization: 'Bearer token-org-1' },
+    });
+    expect(safeSnippet.statusCode).toBe(200);
+    expect(safeSnippet.json().lines[0].text).not.toContain('ghp_1234567890abcdef');
 
     dbClient.close();
   });

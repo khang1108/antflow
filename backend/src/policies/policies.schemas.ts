@@ -21,7 +21,6 @@ export const createRemediationPolicySchema = z.object({
   protectedPaths: z.array(z.string().trim().min(1).max(300)).max(100).default([]),
   canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
 });
-export const createAutonomyPolicySchema = createRemediationPolicySchema;
 export const revokeRemediationPolicySchema = z.object({ reason: z.string().trim().max(1000).optional() });
 export const listPoliciesQuerySchema = z.object({
   targetId: z.string().trim().min(1).max(120).optional(),

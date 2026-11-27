@@ -18,21 +18,37 @@ import type { ContainmentService } from '../../../containment/containment.servic
 import type { RolloutController } from '../../../rollouts/rolloutController';
 import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
+import type { TelemetryService } from '../../../monitoring/telemetry.service';
+import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
+import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import type { RuntimeStatusSnapshot } from '../../../container';
+import type { RequestContext } from '../../../core/context';
+import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
+import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
+import type { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
   containment: ContainmentService;
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
   trafficMonitor: TrafficMonitor;
+  telemetry?: TelemetryService;
+  anomalyClusters?: AnomalyClustersRepository;
+  runtimeStatus?: (orgId?: string) => RuntimeStatusSnapshot;
+  triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   fleetGraphService?: FleetGraphService;
+  fleetCoordinationService?: FleetCoordinationService;
+  targetOnboardingService?: TargetOnboardingService;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
@@ -41,9 +57,12 @@ export interface SecurityRoutesOptions {
   orgRepo: OrganizationRepository;
   audits: AuditRepository;
   intel: IntelService;
+  /** Flow B: on-demand code audits (Recon -> one incident per hypothesis). */
+  auditRuns: AuditService;
   pipeline: IncidentPipeline;
   clock: Clock;
   fixturesRoot: string;
+  worktreesRoot?: string;
   authenticate: preHandlerHookHandler;
 }
 

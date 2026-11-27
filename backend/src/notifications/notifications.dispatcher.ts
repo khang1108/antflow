@@ -38,10 +38,16 @@ export function createNotificationDispatcher(deps: {
       for (const row of due) {
         // Phase 2: deliver with no transaction held (external adapters may be slow).
         const msg = notificationSchema.parse(row);
-        const channel = channels.find(c => c.id === msg.channelId && c.kind === msg.channelKind);
+        // Exact (id, kind) first, then the kind's default adapter, so `slack` and `slack:alerts` both deliver.
+        const namedForKind = new RegExp(`^${msg.channelKind}(?:$|[:_\\-/.])`, 'i').test(msg.channelId);
+        const channel = channels.find(c => c.id === msg.channelId && c.kind === msg.channelKind)
+          ?? (namedForKind ? channels.find(c => c.id === msg.channelKind && c.kind === msg.channelKind) : undefined);
         let lastError: string | null = null;
         try {
-          if (!channel) throw new Error(`No notification adapter registered for channel '${msg.channelId}' (P1 supports in_app only)`);
+          if (!channel) {
+            const registered = [...new Set(channels.map(c => c.kind))].join(', ');
+            throw new Error(`No notification adapter configured for channel '${msg.channelId}' (configured: ${registered})`);
+          }
           await channel.send(msg);
         } catch (error) {
           lastError = redactor.redact(error instanceof Error ? error.message : 'Notification delivery failed').slice(0, 1000);

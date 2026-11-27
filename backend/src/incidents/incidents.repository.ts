@@ -13,6 +13,7 @@ import {
 import { ConflictError, NotFoundError, type RequestContext } from '../core/context';
 import type {
   AdvisoryDigest,
+  AuditHypothesis,
   AdvisorySeverity,
   ContainmentMode,
   EngagementRoundStatus,
@@ -34,6 +35,8 @@ import type { SecurityEventType } from '../engine/contracts/types';
 
 export interface IncidentDetailMetadata {
   digest?: AdvisoryDigest | null;
+  /** Audit / runtime incidents: the hypothesis that replaces the advisory digest. */
+  hypothesis?: AuditHypothesis | null;
   exposure?: ExposureReport | null;
   reachability?: ReachablePath[];
   oracles?: FrozenImpactOracle[];
@@ -398,6 +401,7 @@ function mapTrustReportRow(row: typeof trustReports.$inferSelect): TrustReport &
       autonomyLevel: row.autonomyLevel,
       autonomyReason: row.autonomyReason,
       warnings: JSON.parse(row.warningsJson || '[]') as unknown,
+      advisoryReview: row.advisoryReviewJson ? (JSON.parse(row.advisoryReviewJson) as unknown) : null,
       createdAt: row.createdAt,
     }),
   };
@@ -997,6 +1001,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         autonomyLevel: report.autonomyLevel,
         autonomyReason: report.autonomyReason,
         warningsJson: JSON.stringify(report.warnings),
+        advisoryReviewJson: report.advisoryReview ? JSON.stringify(report.advisoryReview) : null,
         createdAt: report.createdAt,
       });
       return { id, ...report };

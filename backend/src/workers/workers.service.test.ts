@@ -2,6 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { createContainer, type AppContainer } from '../container';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
+import {
+  assignments,
+  auditEvents,
+  auditRuns,
+  costRecords,
+  securityIncidents,
+  workSessions,
+} from '../db/schema';
 import { decodeRuntimeBindingRef } from './workerProfiles';
 import { evaluateWorkerGrantDecision } from './workers.capabilities';
 
@@ -569,5 +577,371 @@ describe('Workers Module (Service, Capabilities, Lifecycle & Routes)', () => {
       roleTitle: 'Another Custom Role',
     });
     expect(renamed.roleTitle).toBe('Another Custom Role');
+  });
+
+  it('returns honest zero-initialized operational metrics in listWorkers when no runs have occurred', async () => {
+    const container = setupContainer();
+    const { principal, org } = await seedOrgUser(container, {
+      orgName: 'Org Zero',
+      email: 'zero@alpha.dev',
+      displayName: 'Zero Owner',
+    });
+    const ctx = { orgId: org.id, actorId: principal.id, correlationId: 'corr-metrics-zero' };
+
+    const workers = await container.services.workers.listWorkers(ctx);
+    expect(workers.length).toBeGreaterThanOrEqual(8);
+
+    for (const worker of workers) {
+      expect(worker.metrics).toEqual({
+        runsCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedUsd: 0,
+        sandboxRuns: 0,
+        sandboxMs: 0,
+        iamDeniedCount: 0,
+        lastActiveAt: null,
+      });
+    }
+  });
+
+  it('returns real activeJd and org-isolated operational metrics in getWorkerDetail and listWorkers', async () => {
+    const container = setupContainer();
+    const orgA = await seedOrgUser(container, {
+      orgName: 'Org Alpha Metrics',
+      email: 'alpha-metrics@alpha.dev',
+      displayName: 'Alpha Owner',
+    });
+    const orgB = await seedOrgUser(container, {
+      orgName: 'Org Beta Metrics',
+      email: 'beta-metrics@beta.dev',
+      displayName: 'Beta Owner',
+    });
+
+    const ctxA = { orgId: orgA.org.id, actorId: orgA.principal.id, correlationId: 'corr-metrics-a' };
+    const ctxB = { orgId: orgB.org.id, actorId: orgB.principal.id, correlationId: 'corr-metrics-b' };
+
+    const teamA = await container.services.workers.listWorkers(ctxA);
+    const teamB = await container.services.workers.listWorkers(ctxB);
+
+    const redA = teamA.find((w) => w.roleTitle === 'Red Team Operator')!;
+    const reconA = teamA.find((w) => w.roleTitle === 'Recon & Threat Modeler')!;
+    const blueA = teamA.find((w) => w.roleTitle === 'Blue Team Engineer')!;
+    const redB = teamB.find((w) => w.roleTitle === 'Red Team Operator')!;
+    const reconB = teamB.find((w) => w.roleTitle === 'Recon & Threat Modeler')!;
+
+    expect(redA).toBeDefined();
+    expect(reconA).toBeDefined();
+    expect(blueA).toBeDefined();
+    expect(redB).toBeDefined();
+    expect(reconB).toBeDefined();
+
+    async function seedIncidentForOrg(params: {
+      id: string;
+      orgId: string;
+      actorId: string;
+      workerId: string;
+      openedAt: string;
+    }) {
+      const assignmentId = `asg_${params.id}`;
+      const sessionId = `sess_${params.id}`;
+      await container.dbClient.db.insert(assignments).values({
+        id: assignmentId,
+        orgId: params.orgId,
+        workerId: params.workerId,
+        requesterPrincipalId: params.actorId,
+        title: `Incident ${params.id}`,
+        goal: 'Verify exploit and patch',
+        acceptanceCriteriaJson: '[]',
+        priority: 'high',
+        status: 'running',
+        ownerPrincipalId: params.actorId,
+        version: 1,
+        createdBy: params.actorId,
+        updatedBy: params.actorId,
+        createdAt: params.openedAt,
+        updatedAt: params.openedAt,
+      });
+      await container.dbClient.db.insert(workSessions).values({
+        id: sessionId,
+        orgId: params.orgId,
+        assignmentId,
+        workerId: params.workerId,
+        providerAdapter: 'bedrock',
+        status: 'running',
+        eventCursor: 0,
+        createdBy: params.actorId,
+        createdAt: params.openedAt,
+        updatedAt: params.openedAt,
+      });
+      await container.dbClient.db.insert(securityIncidents).values({
+        id: params.id,
+        orgId: params.orgId,
+        source: 'audit',
+        targetId: 'finledger-pay',
+        assignmentId,
+        sessionId,
+        accountableHumanId: params.actorId,
+        status: 'exploiting',
+        severity: 'HIGH',
+        title: `Incident ${params.id}`,
+        containmentMode: 'none',
+        detailJson: '{}',
+        version: 1,
+        openedAt: params.openedAt,
+        updatedAt: params.openedAt,
+      });
+    }
+
+    await seedIncidentForOrg({
+      id: 'inc_alpha_1',
+      orgId: orgA.org.id,
+      actorId: orgA.principal.id,
+      workerId: redA.id,
+      openedAt: '2026-11-26T01:00:00.000Z',
+    });
+    await seedIncidentForOrg({
+      id: 'inc_beta_1',
+      orgId: orgB.org.id,
+      actorId: orgB.principal.id,
+      workerId: redB.id,
+      openedAt: '2026-11-26T01:00:00.000Z',
+    });
+
+    // Seed cost_records for Org A (using role aliases 'red' + 'red-team-verifier', 'blue')
+    // and for Org B (must stay isolated from Org A).
+    await container.dbClient.db.insert(costRecords).values([
+      {
+        id: 'cost_a_red_1',
+        orgId: orgA.org.id,
+        incidentId: 'inc_alpha_1',
+        role: 'red',
+        modelId: 'anthropic.claude-sonnet',
+        inputTokens: 1200,
+        outputTokens: 350,
+        estimatedUsd: 0.0125,
+        sandboxRuns: 2,
+        sandboxMs: 1400,
+        recordedAt: '2026-11-26T01:05:00.000Z',
+      },
+      {
+        id: 'cost_a_red_2',
+        orgId: orgA.org.id,
+        incidentId: 'inc_alpha_1',
+        role: 'red-team-verifier',
+        modelId: 'sandbox',
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedUsd: 0,
+        sandboxRuns: 1,
+        sandboxMs: 650,
+        recordedAt: '2026-11-26T01:08:00.000Z',
+      },
+      {
+        id: 'cost_a_blue_1',
+        orgId: orgA.org.id,
+        incidentId: 'inc_alpha_1',
+        role: 'blue',
+        modelId: 'anthropic.claude-sonnet',
+        inputTokens: 900,
+        outputTokens: 250,
+        estimatedUsd: 0.009,
+        sandboxRuns: 1,
+        sandboxMs: 500,
+        recordedAt: '2026-11-26T01:12:00.000Z',
+      },
+      {
+        id: 'cost_b_red_1',
+        orgId: orgB.org.id,
+        incidentId: 'inc_beta_1',
+        role: 'red',
+        modelId: 'anthropic.claude-sonnet',
+        inputTokens: 99999,
+        outputTokens: 88888,
+        estimatedUsd: 9.99,
+        sandboxRuns: 50,
+        sandboxMs: 50000,
+        recordedAt: '2026-11-26T02:00:00.000Z',
+      },
+    ]);
+
+    // Seed audit_runs: empty incidentIdsJson attributes to Recon; non-empty must NOT double-count;
+    // Org B audit run must remain isolated.
+    await container.dbClient.db.insert(auditRuns).values([
+      {
+        id: 'audit_a_empty',
+        orgId: orgA.org.id,
+        targetId: 'finledger-pay',
+        auditScope: 'full_service',
+        status: 'completed',
+        incidentIdsJson: '[]',
+        requestedBy: orgA.principal.id,
+        startedAt: '2026-11-26T01:15:00.000Z',
+        completedAt: '2026-11-26T01:16:30.000Z',
+        modelId: 'anthropic.claude-haiku',
+        inputTokens: 600,
+        outputTokens: 150,
+        estimatedUsd: 0.0015,
+      },
+      {
+        id: 'audit_a_with_incident',
+        orgId: orgA.org.id,
+        targetId: 'finledger-pay',
+        auditScope: 'full_service',
+        status: 'completed',
+        incidentIdsJson: JSON.stringify(['inc_alpha_1']),
+        requestedBy: orgA.principal.id,
+        startedAt: '2026-11-26T01:00:00.000Z',
+        completedAt: '2026-11-26T01:01:00.000Z',
+        modelId: 'anthropic.claude-haiku',
+        inputTokens: 5000,
+        outputTokens: 1000,
+        estimatedUsd: 0.5,
+      },
+      {
+        id: 'audit_b_empty',
+        orgId: orgB.org.id,
+        targetId: 'finledger-pay',
+        auditScope: 'full_service',
+        status: 'completed',
+        incidentIdsJson: '[]',
+        requestedBy: orgB.principal.id,
+        startedAt: '2026-11-26T02:10:00.000Z',
+        completedAt: '2026-11-26T02:11:00.000Z',
+        modelId: 'anthropic.claude-haiku',
+        inputTokens: 7777,
+        outputTokens: 3333,
+        estimatedUsd: 1.23,
+      },
+    ]);
+
+    // Seed audit_events: denied events for redA (2), allowed event for redA (ignored),
+    // denied event for redB in Org B (isolated).
+    await container.dbClient.db.insert(auditEvents).values([
+      {
+        id: 'aud_a_denied_1',
+        orgId: orgA.org.id,
+        actorPrincipalId: orgA.principal.id,
+        workerId: redA.id,
+        action: 'tool.apply_worktree_patch',
+        targetType: 'workspace',
+        targetId: 'finledger-pay',
+        outcome: 'denied',
+        correlationId: 'corr-1',
+        evidenceJson: '{}',
+        occurredAt: '2026-11-26T01:07:00.000Z',
+      },
+      {
+        id: 'aud_a_denied_2',
+        orgId: orgA.org.id,
+        actorPrincipalId: orgA.principal.id,
+        workerId: redA.id,
+        action: 'tool.governance_patch_apply',
+        targetType: 'governance',
+        targetId: 'sess_inc_alpha_1',
+        outcome: 'denied',
+        correlationId: 'corr-2',
+        evidenceJson: '{}',
+        occurredAt: '2026-11-26T01:10:00.000Z',
+      },
+      {
+        id: 'aud_a_allowed_1',
+        orgId: orgA.org.id,
+        actorPrincipalId: orgA.principal.id,
+        workerId: redA.id,
+        action: 'tool.run_in_sandbox',
+        targetType: 'sandbox',
+        targetId: 'sess_inc_alpha_1',
+        outcome: 'success',
+        correlationId: 'corr-3',
+        evidenceJson: '{}',
+        occurredAt: '2026-11-26T01:11:00.000Z',
+      },
+      {
+        id: 'aud_b_denied_1',
+        orgId: orgB.org.id,
+        actorPrincipalId: orgB.principal.id,
+        workerId: redB.id,
+        action: 'tool.apply_worktree_patch',
+        targetType: 'workspace',
+        targetId: 'finledger-pay',
+        outcome: 'denied',
+        correlationId: 'corr-b1',
+        evidenceJson: '{}',
+        occurredAt: '2026-11-26T02:05:00.000Z',
+      },
+    ]);
+
+    const redDetailA = await container.services.workers.getWorkerDetail(ctxA, redA.id);
+    expect(redDetailA.activeJd).not.toBeNull();
+    expect(redDetailA.activeJd?.versionNumber).toBe(1);
+    expect(redDetailA.activeJd?.mission).toContain('Prove or disprove');
+    expect(redDetailA.activeJd?.responsibilities.length).toBeGreaterThan(0);
+    expect(redDetailA.activeJd?.capabilities).toContain('sandbox:exec:run');
+    expect(redDetailA.activeJd?.kpis.length).toBeGreaterThan(0);
+    expect(redDetailA.activeJd?.escalationPolicy).toContain('Escalate to the accountable human');
+    expect(redDetailA.metrics).toEqual({
+      runsCount: 2,
+      inputTokens: 1200,
+      outputTokens: 350,
+      estimatedUsd: 0.0125,
+      sandboxRuns: 3,
+      sandboxMs: 2050,
+      iamDeniedCount: 2,
+      lastActiveAt: '2026-11-26T01:10:00.000Z',
+    });
+
+    const reconDetailA = await container.services.workers.getWorkerDetail(ctxA, reconA.id);
+    expect(reconDetailA.metrics).toEqual({
+      runsCount: 1,
+      inputTokens: 600,
+      outputTokens: 150,
+      estimatedUsd: 0.0015,
+      sandboxRuns: 0,
+      sandboxMs: 0,
+      iamDeniedCount: 0,
+      lastActiveAt: '2026-11-26T01:16:30.000Z',
+    });
+
+    const listedA = await container.services.workers.listWorkers(ctxA);
+    const listedRedA = listedA.find((w) => w.id === redA.id)!;
+    const listedBlueA = listedA.find((w) => w.id === blueA.id)!;
+    const listedReconA = listedA.find((w) => w.id === reconA.id)!;
+    expect(listedRedA.metrics).toEqual(redDetailA.metrics);
+    expect(listedReconA.metrics).toEqual(reconDetailA.metrics);
+    expect(listedBlueA.metrics).toEqual({
+      runsCount: 1,
+      inputTokens: 900,
+      outputTokens: 250,
+      estimatedUsd: 0.009,
+      sandboxRuns: 1,
+      sandboxMs: 500,
+      iamDeniedCount: 0,
+      lastActiveAt: '2026-11-26T01:12:00.000Z',
+    });
+
+    // Verify Org B sees only Org B metrics (no cross-org leakage in either direction).
+    const redDetailB = await container.services.workers.getWorkerDetail(ctxB, redB.id);
+    expect(redDetailB.metrics).toEqual({
+      runsCount: 1,
+      inputTokens: 99999,
+      outputTokens: 88888,
+      estimatedUsd: 9.99,
+      sandboxRuns: 50,
+      sandboxMs: 50000,
+      iamDeniedCount: 1,
+      lastActiveAt: '2026-11-26T02:05:00.000Z',
+    });
+    const reconDetailB = await container.services.workers.getWorkerDetail(ctxB, reconB.id);
+    expect(reconDetailB.metrics).toEqual({
+      runsCount: 1,
+      inputTokens: 7777,
+      outputTokens: 3333,
+      estimatedUsd: 1.23,
+      sandboxRuns: 0,
+      sandboxMs: 0,
+      iamDeniedCount: 0,
+      lastActiveAt: '2026-11-26T02:11:00.000Z',
+    });
   });
 });

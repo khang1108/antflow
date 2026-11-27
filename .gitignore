@@ -41,6 +41,7 @@ Thumbs.db
 
 # Per-finding git worktrees created by the exploit step
 .antflow-worktrees/
+.bench-cache/
 .playwright-mcp
 .superpowers
 # Local agent tooling (not part of the product)

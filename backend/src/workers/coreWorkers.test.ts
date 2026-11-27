@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { createContainer, type AppContainer } from '../container';
 import { ConflictError } from '../core/errors';
-import { provisionResponseTeam, RESPONSE_TEAM_SLUGS } from './coreWorkers';
+import { ensureCoreWorker, provisionResponseTeam, RESPONSE_TEAM_SLUGS } from './coreWorkers';
 import { CORE_WORKER_PROFILES } from './workerProfiles';
 
 // The container derives its worktrees root from the fixtures root's parent directory.
@@ -67,6 +67,24 @@ describe('Response team provisioning (spec v6.0 §4.1)', () => {
       );
       expect(risky).toEqual([]);
     }
+  });
+
+  it('tops a worker seeded under an older profile up to the current one, but never re-issues a revoked grant', async () => {
+    const { container, ctx, ownerId } = await signUpOrg();
+    const workers = container.services.workers;
+    const triage = (await workers.listWorkers(ctx)).find((w) => w.roleTitle === CORE_WORKER_PROFILES.find((p) => p.slug === 'triage-hunt-analyst')!.roleTitle)!;
+    const grants = (await workers.getWorkerDetail(ctx, triage.id)).grants.filter((g) => g.actionScope === 'monitoring:traffic:read');
+    const clusterGrant = grants.find((g) => g.resourceScope === 'monitoring:cluster:anom_*')!;
+    const incidentGrant = grants.find((g) => g.resourceScope === 'monitoring:target:inc_*')!;
+    // A worker from before Flow C never held the cluster scope; a human revoked the incident scope.
+    container.dbClient.raw.prepare('DELETE FROM worker_capability_grants WHERE id = ?').run(clusterGrant.id);
+    await workers.revokeCapability(ctx, triage.id, incidentGrant.id);
+
+    await ensureCoreWorker(workers, ctx, 'triage-hunt-analyst', ownerId, { workspaceRoot: WORKTREES_ROOT });
+
+    const after = (await workers.getWorkerDetail(ctx, triage.id)).grants.filter((g) => g.actionScope === 'monitoring:traffic:read');
+    expect(after.filter((g) => g.resourceScope === 'monitoring:cluster:anom_*' && !g.revokedAt)).toHaveLength(1);
+    expect(after.filter((g) => g.resourceScope === 'monitoring:target:inc_*' && !g.revokedAt)).toHaveLength(0);
   });
 
   describe('self-healing provisioning', () => {

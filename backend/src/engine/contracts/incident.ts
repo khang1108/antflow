@@ -66,12 +66,22 @@ export const findingStatusSchema = z.enum([
 ]);
 export type FindingStatus = z.infer<typeof findingStatusSchema>;
 
+/** Red <-> Blue rounds per engagement run (spec: <= 3, then `escalated`). */
+export const ENGAGEMENT_ROUNDS_PER_RUN = 3;
+/**
+ * Each human re-run of an escalated finding grants one more run of ENGAGEMENT_ROUNDS_PER_RUN.
+ * Ceiling across the first run and up to 3 re-runs; past it the finding stays with the human.
+ */
+export const MAX_ENGAGEMENT_ROUNDS_PER_FINDING = ENGAGEMENT_ROUNDS_PER_RUN * 4;
+
 export const engagementRoundStatusSchema = z.enum([
   'blue_patching',
   'oracle_check',
   'red_reattack',
   'bypassed',
   'held',
+  // Closed without a verdict: the engagement timed out or aborted mid-round.
+  'abandoned',
 ]);
 export type EngagementRoundStatus = z.infer<typeof engagementRoundStatusSchema>;
 
@@ -132,10 +142,65 @@ export const impactCheckProbeSchema = z.object({
 });
 export type ImpactCheckProbe = z.infer<typeof impactCheckProbeSchema>;
 
-export const impactCheckSpecSchema = z.object({
-  probes: z.array(impactCheckProbeSchema).min(1).max(20),
-  combinator: z.enum(['all', 'any']).default('all'),
-});
+/** Max scenario requests; a response probe can only point inside this range. */
+export const MAX_SCENARIO_REQUESTS = 20;
+/** Max parallel copies of one scenario request (race conditions). */
+export const MAX_REQUEST_CONCURRENCY = 8;
+
+const LOWERCASE_HEADER_REGEX = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
+const EXTRACT_VAR_NAME_REGEX = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
+/**
+ * Read-only check on a response the scenario already received (status, header, latency, and/or JSON value).
+ * Before the scenario runs there is no response, so a response probe is always false then.
+ * `minMatches` counts parallel copies of a `concurrency` request (e.g. 2 = "both got a 200").
+ * Optional fields carry NO `.default(...)` so pre-existing frozen specs hash identically.
+ */
+export const responseProbeSchema = z
+  .object({
+    requestIndex: z.number().int().min(0).max(MAX_SCENARIO_REQUESTS - 1),
+    status: z.number().int().min(100).max(599).optional(),
+    jsonPath: z.string().trim().min(1).max(200).optional(),
+    op: impactCheckOpSchema.optional(),
+    value: z.unknown().optional(),
+    minMatches: z.number().int().min(1).max(MAX_REQUEST_CONCURRENCY).optional(),
+    header: z
+      .string()
+      .min(1)
+      .max(100)
+      .regex(LOWERCASE_HEADER_REGEX, 'header must be a lowercase HTTP header name')
+      .optional(),
+    maxDurationMs: z.number().int().min(1).max(30_000).optional(),
+  })
+  .refine(
+    (probe) =>
+      probe.status !== undefined ||
+      probe.maxDurationMs !== undefined ||
+      (probe.jsonPath !== undefined && probe.op !== undefined) ||
+      (probe.header !== undefined && probe.op !== undefined),
+    {
+      message: 'a response probe needs a status, maxDurationMs, or a jsonPath/header with an op',
+    },
+  )
+  .refine((probe) => !(probe.jsonPath !== undefined && probe.header !== undefined), {
+    message: 'jsonPath and header cannot both be set on the same response probe',
+  })
+  .refine((probe) => (probe.jsonPath !== undefined || probe.header !== undefined) === (probe.op !== undefined), {
+    message: 'op must be given together with jsonPath or header',
+  });
+export type ResponseProbe = z.infer<typeof responseProbeSchema>;
+
+// Optional fields carry no default: a spec frozen before they existed must canonicalize (and hash)
+// exactly as it did then.
+export const impactCheckSpecSchema = z
+  .object({
+    probes: z.array(impactCheckProbeSchema).max(20),
+    responseProbes: z.array(responseProbeSchema).min(1).max(10).optional(),
+    combinator: z.enum(['all', 'any']).default('all'),
+  })
+  .refine((spec) => spec.probes.length > 0 || (spec.responseProbes?.length ?? 0) > 0, {
+    message: 'an impact check needs at least one GET probe or response probe',
+  });
 export type ImpactCheckSpec = z.infer<typeof impactCheckSpecSchema>;
 
 export const variantHttpMethodSchema = z.enum([
@@ -155,21 +220,37 @@ export const variantRequestSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   query: z.record(z.string(), z.string()).optional(),
   body: z.unknown().optional(),
+  /** Fire this many identical copies in parallel (race conditions); omitted = 1. */
+  concurrency: z.number().int().min(1).max(MAX_REQUEST_CONCURRENCY).optional(),
+  extract: z
+    .record(
+      z.string().regex(EXTRACT_VAR_NAME_REGEX, 'extract variable name must match ^[A-Za-z_][A-Za-z0-9_]{0,40}$'),
+      z.object({
+        from: z.enum(['body', 'header', 'status']),
+        path: z.string().trim().min(1).max(200).optional(),
+      }),
+    )
+    .refine(
+      (record) => Object.keys(record).length <= 10 && Object.keys(record).every((k) => EXTRACT_VAR_NAME_REGEX.test(k)),
+      'extract may define at most 10 validly named variables',
+    )
+    .optional(),
+  parallelGroup: z.string().trim().min(1).max(60).optional(),
 });
 export type VariantRequest = z.infer<typeof variantRequestSchema>;
 
 export const variantScenarioSchema = z.object({
   id: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(500),
-  requests: z.array(variantRequestSchema).min(1).max(20),
+  requests: z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS),
 });
 export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 
 /** A scenario that demonstrably flipped the frozen impact check; replayed against Blue's patches. */
 export const winningExploitSchema = z.object({
   findingId: z.string().trim().min(1),
-  /** 0 = Red's first exploit; 1-3 = a winning variant from that Red/Blue round. */
-  round: z.number().int().min(0).max(3),
+  /** 0 = Red's first exploit; 1+ = a winning variant from that Red/Blue round. */
+  round: z.number().int().min(0).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   exploit: variantScenarioSchema,
 });
 export type WinningExploit = z.infer<typeof winningExploitSchema>;
@@ -199,6 +280,32 @@ export const reachablePathSchema = z.object({
 });
 export type ReachablePath = z.infer<typeof reachablePathSchema>;
 
+/**
+ * A code-level finding hypothesis (Recon for Flow B, Triage for Flow C) that enters the exploit
+ * step in place of an advisory digest. It names no package: none was involved.
+ */
+export const auditHypothesisSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  origin: z.enum(['recon', 'triage']),
+  title: z.string().trim().min(1).max(240),
+  cweId: z.string().trim().min(1).max(40),
+  severity: advisorySeveritySchema,
+  attackVector: z.string().trim().min(1).max(2000),
+  affectedFiles: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+  entrypoints: z
+    .array(
+      z.object({
+        kind: z.enum(['http_route', 'bridge_handler', 'cli_job', 'ai_tool']),
+        methodOrAction: z.string().trim().min(1).max(200),
+        location: z.string().trim().min(1).max(500),
+      }),
+    )
+    .max(20)
+    .default([]),
+  tt77ControlRef: z.string().trim().min(1).max(120).optional(),
+});
+export type AuditHypothesis = z.infer<typeof auditHypothesisSchema>;
+
 export const exposureReportSchema = z.object({
   incidentId: z.string().trim().min(1),
   targetId: z.string().trim().min(1),
@@ -227,7 +334,7 @@ export type FrozenImpactOracle = z.infer<typeof frozenImpactOracleSchema>;
 
 export const remediationPlanSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   strategy: z.enum(['dependency_upgrade', 'code_mitigation', 'both']),
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
@@ -237,7 +344,7 @@ export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 
 export const engagementRoundSchema = z.object({
   findingId: z.string().trim().min(1),
-  round: z.number().int().min(1).max(3),
+  round: z.number().int().min(1).max(MAX_ENGAGEMENT_ROUNDS_PER_FINDING),
   status: engagementRoundStatusSchema,
   patchDiffSha256: z
     .string()
@@ -304,6 +411,23 @@ export type AutonomyLevel = z.infer<typeof autonomyLevelSchema>;
 export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
+export const advisoryReviewArtifactSchema = z.object({
+  workerId: z.string().trim().min(1),
+  workerDisplayName: z.string().trim().min(1),
+  focusPolicyRef: z.string().trim().min(1),
+  verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
+  findings: z.array(
+    z.object({
+      ruleRef: z.string().trim().min(1),
+      severity: z.enum(['INFO', 'MEDIUM', 'HIGH', 'CRITICAL']),
+      rationale: z.string().trim().min(1),
+      recommendedAction: z.string().trim().min(1),
+    }),
+  ),
+  summaryMarkdown: z.string(),
+});
+export type AdvisoryReviewArtifact = z.infer<typeof advisoryReviewArtifactSchema>;
+
 /**
  * Gates always report; the change class and autonomy fields are null until the ChangeClassifier
  * runs. A failed report is still classified (for the UI) but its autonomy level is always 3.
@@ -320,6 +444,8 @@ export const trustReportSchema = z.object({
   autonomyReason: z.string().nullable().default(null),
   /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
   warnings: z.array(z.string()).default([]),
+  /** Security Gatekeeper's advisory review of a verified patch; it can only lower autonomy. */
+  advisoryReview: advisoryReviewArtifactSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
 export type TrustReport = z.infer<typeof trustReportSchema>;
@@ -362,6 +488,8 @@ export const incidentDetailSchema = z.object({
   }),
   impactBlock: z.object({
     exposure: exposureReportSchema.nullable(),
+    /** Present for `audit` / `runtime` incidents instead of an advisory digest. */
+    hypothesis: auditHypothesisSchema.nullable().default(null),
     huntSummary: z.object({
       status: z.enum(['not_run', 'clean', 'hits_found']),
       matchCount: z.number().int().nonnegative(),
@@ -451,7 +579,6 @@ export const remediationPolicySchema = z.object({
   canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
 });
 export type RemediationPolicy = z.infer<typeof remediationPolicySchema>;
-export const autonomyPolicySchema = remediationPolicySchema;
 export type AutonomyPolicy = RemediationPolicy;
 
 export const notificationSchema = z.object({
@@ -661,6 +788,22 @@ export const containmentHistoryEntrySchema = z.object({
   actorId: z.string().min(1),
   note: z.string().max(1500),
 });
+/**
+ * Containment Officer's advisory review of a proposed rule (spec D5). Attached beside the action;
+ * it can never change the rule or the action's status — the human still decides.
+ */
+export const containmentReviewSchema = z.object({
+  /** Share of recent legitimate requests the rule would have blocked (deterministic replay). */
+  falsePositiveRate: z.number().min(0).max(1),
+  sampledLegitRequests: z.number().int().nonnegative(),
+  matchedLegitRequests: z.number().int().nonnegative(),
+  /** Short LLM explanation of business impact; null when the model was unavailable. */
+  rationale: z.string().max(1200).nullable(),
+  reviewedBy: z.string().min(1).nullable(),
+  reviewedAt: isoDatetime(),
+});
+export type ContainmentReview = z.infer<typeof containmentReviewSchema>;
+
 export const containmentActionSchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
@@ -678,6 +821,7 @@ export const containmentActionSchema = z.object({
   liftReason: z.string().max(500).nullable(),
   deployment: containmentDeploymentSchema.nullable().default(null),
   history: z.array(containmentHistoryEntrySchema).default([]),
+  review: containmentReviewSchema.nullable().default(null),
   createdAt: isoDatetime(),
 });
 export type ContainmentAction = z.infer<typeof containmentActionSchema>;
