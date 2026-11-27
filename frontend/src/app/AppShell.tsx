@@ -1,7 +1,9 @@
-import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import {
   Menu,
   PanelLeft,
+  Pin,
+  PinOff,
   Search,
   Settings as SettingsIcon,
   ShieldAlert,
@@ -21,12 +23,13 @@ import { UserMenu } from '@/shared/ui/UserMenu';
 import { cn } from '@/shared/lib/cn';
 import { NAV_ITEMS, ROUTE_TITLES } from './navigation';
 
-const DOCK_EXPANDED_STORAGE_KEY = 'antflow-dock-expanded-v1';
+const DOCK_PINNED_STORAGE_KEY = 'antflow-dock-pinned-v2';
+const DOCK_HOVER_LEAVE_DELAY_MS = 100;
 const APPROVALS_POLL_INTERVAL_MS = 30_000;
 
-function readInitialDockExpanded(): boolean {
+function readInitialDockPinned(): boolean {
   try {
-    return localStorage.getItem(DOCK_EXPANDED_STORAGE_KEY) === 'true';
+    return localStorage.getItem(DOCK_PINNED_STORAGE_KEY) === 'true';
   } catch {
     return false;
   }
@@ -123,26 +126,73 @@ export function AppShell({ children }: AppShellProps) {
   }, [route]);
 
   const isOffice = route === 'office';
-  const [dockExpanded, setDockExpanded] = useState<boolean>(readInitialDockExpanded);
+  const [dockPinned, setDockPinned] = useState<boolean>(readInitialDockPinned);
+  const [dockHovered, setDockHovered] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const dockLeaveTimerRef = useRef<number | null>(null);
+  const dockPointerInsideRef = useRef(false);
+  const isDockExpanded = dockPinned || dockHovered;
+
+  const clearDockLeaveTimer = () => {
+    if (dockLeaveTimerRef.current !== null) {
+      window.clearTimeout(dockLeaveTimerRef.current);
+      dockLeaveTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearDockLeaveTimer, []);
 
   useEffect(() => {
     try {
-      localStorage.setItem(DOCK_EXPANDED_STORAGE_KEY, String(dockExpanded));
+      localStorage.setItem(DOCK_PINNED_STORAGE_KEY, String(dockPinned));
     } catch {
       // Ignore storage errors
     }
-  }, [dockExpanded]);
+  }, [dockPinned]);
 
   useShortcut({
     id: 'sidebar.toggle',
     keys: 'Mod+B',
     label: 'Toggle Navigation Dock',
-    description: 'Expand or collapse labels on the floating navigation dock',
+    description: 'Pin or unpin the floating navigation dock',
     category: 'Navigation',
     scope: 'global',
-    handler: () => setDockExpanded((prev) => !prev),
+    handler: () => setDockPinned((prev) => !prev),
   });
+
+  const scheduleDockCollapse = () => {
+    clearDockLeaveTimer();
+    dockLeaveTimerRef.current = window.setTimeout(() => {
+      if (!dockPointerInsideRef.current) {
+        setDockHovered(false);
+      }
+      dockLeaveTimerRef.current = null;
+    }, DOCK_HOVER_LEAVE_DELAY_MS);
+  };
+
+  const handleDockPointerEnter = () => {
+    dockPointerInsideRef.current = true;
+    clearDockLeaveTimer();
+    setDockHovered(true);
+  };
+
+  const handleDockPointerLeave = () => {
+    dockPointerInsideRef.current = false;
+    scheduleDockCollapse();
+  };
+
+  const handleDockFocusCapture = () => {
+    clearDockLeaveTimer();
+    setDockHovered(true);
+  };
+
+  const handleDockBlurCapture = (event: FocusEvent<HTMLElement>) => {
+    const nextFocused = event.relatedTarget as Node | null;
+    if (event.currentTarget.contains(nextFocused)) return;
+    if (!dockPointerInsideRef.current) {
+      scheduleDockCollapse();
+    }
+  };
 
   const handleNavigate = (nextRoute: AppRoute) => {
     setRoute(nextRoute);
@@ -156,19 +206,32 @@ export function AppShell({ children }: AppShellProps) {
         isOffice ? 'h-dvh overflow-hidden' : 'min-h-dvh',
       )}
     >
+      {/* Desktop spacer reserves only the pinned dock footprint so hover overlays never reflow <main> / WebGL */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'my-3 ml-3 hidden shrink-0 transition-[width] duration-200 ease-[var(--ease-drawer)] md:block',
+          dockPinned ? 'w-[236px]' : 'w-[68px]',
+        )}
+      />
+
       {/* Desktop Floating Capsule Rail Dock */}
       <aside
         aria-label="Primary navigation"
+        onPointerEnter={handleDockPointerEnter}
+        onPointerLeave={handleDockPointerLeave}
+        onFocusCapture={handleDockFocusCapture}
+        onBlurCapture={handleDockBlurCapture}
         className={cn(
-          'sticky top-3 z-30 my-3 ml-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col justify-between rounded-[28px] border border-[#26262e] bg-[#111116]/95 py-3.5 shadow-[0_18px_42px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-xl transition-[width,padding] duration-200 ease-[var(--ease-drawer)] md:flex',
-          dockExpanded ? 'w-[236px] px-3' : 'w-[68px] items-center px-2',
+          'fixed top-3 bottom-3 left-3 z-40 hidden flex-col justify-between rounded-[28px] border border-[#26262e] bg-[#111116]/95 py-3.5 shadow-[0_18px_42px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-xl transition-[width,padding] duration-200 ease-[var(--ease-drawer)] after:absolute after:inset-y-0 after:-right-4 after:w-4 after:content-[\'\'] md:flex',
+          isDockExpanded ? 'w-[236px] px-3' : 'w-[68px] items-center px-2',
         )}
       >
         {/* Top Brand Emblem */}
         <div
           className={cn(
-            'flex shrink-0 items-center',
-            dockExpanded ? 'justify-between gap-2 px-1' : 'justify-center',
+            'flex shrink-0 items-center overflow-hidden',
+            isDockExpanded ? 'justify-between gap-2 px-1' : 'justify-center',
           )}
         >
           <button
@@ -181,7 +244,7 @@ export function AppShell({ children }: AppShellProps) {
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#2b2b34] bg-[#191921] shadow-inner">
               <img src={logoUrl} alt="AntFlow" className="h-6 w-6 object-contain" />
             </span>
-            {dockExpanded && (
+            {isDockExpanded && (
               <span className="min-w-0">
                 <strong className="block truncate text-[0.875rem] font-semibold tracking-tight text-zinc-100">
                   AntFlow
@@ -193,15 +256,29 @@ export function AppShell({ children }: AppShellProps) {
             )}
           </button>
 
-          {dockExpanded && (
+          {isDockExpanded && (
             <button
               type="button"
-              onClick={() => setDockExpanded(false)}
-              title="Compact icon dock (Ctrl/⌘ B)"
-              aria-label="Compact icon dock"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+              onClick={() => setDockPinned((prev) => !prev)}
+              aria-pressed={dockPinned}
+              title={
+                dockPinned
+                  ? 'Unpin dock (auto-collapse on hover leave)'
+                  : 'Pin dock open (Ctrl/⌘ B)'
+              }
+              aria-label={dockPinned ? 'Unpin navigation dock' : 'Pin navigation dock open'}
+              className={cn(
+                'grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
+                dockPinned
+                  ? 'border-zinc-500/70 bg-[#23232c] text-zinc-100 hover:border-zinc-400'
+                  : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:text-zinc-100',
+              )}
             >
-              <PanelLeft className="h-3.5 w-3.5" />
+              {dockPinned ? (
+                <PinOff className="h-3.5 w-3.5" />
+              ) : (
+                <Pin className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
         </div>
@@ -210,7 +287,7 @@ export function AppShell({ children }: AppShellProps) {
         <nav
           className={cn(
             'my-2 flex flex-1 flex-col justify-center gap-1.5',
-            dockExpanded ? 'w-full overflow-y-auto' : 'items-center',
+            isDockExpanded ? 'w-full overflow-x-hidden overflow-y-auto' : 'items-center',
           )}
         >
           {NAV_ITEMS.map((item) => {
@@ -232,10 +309,10 @@ export function AppShell({ children }: AppShellProps) {
                 onClick={() => handleNavigate(item.id)}
                 aria-label={item.label}
                 aria-current={active ? 'page' : undefined}
-                title={dockExpanded ? undefined : item.label}
+                title={isDockExpanded ? undefined : item.label}
                 className={cn(
                   'group relative flex shrink-0 items-center transition-[background-color,color,box-shadow,transform] duration-[150ms] ease-[var(--ease-out)] active:scale-[0.96]',
-                  dockExpanded
+                  isDockExpanded
                     ? 'h-9.5 w-full gap-2.5 rounded-full px-3 text-left text-xs font-medium'
                     : 'h-10 w-10 justify-center rounded-full',
                   active
@@ -244,10 +321,10 @@ export function AppShell({ children }: AppShellProps) {
                 )}
               >
                 <item.icon className="h-4 w-4 shrink-0" />
-                {dockExpanded && <span className="flex-1 truncate">{item.label}</span>}
+                {isDockExpanded && <span className="flex-1 truncate">{item.label}</span>}
 
                 {badge !== null &&
-                  (dockExpanded ? (
+                  (isDockExpanded ? (
                     <span
                       className={cn(
                         'min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-[0.6875rem] font-semibold tabular-nums',
@@ -269,7 +346,7 @@ export function AppShell({ children }: AppShellProps) {
                     )
                   ))}
 
-                {!dockExpanded && (
+                {!isDockExpanded && (
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute left-[calc(100%+12px)] z-50 rounded-full border border-[#2c2c36] bg-[#16161d] px-3 py-1 text-[0.72rem] font-medium whitespace-nowrap text-zinc-100 opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
@@ -287,13 +364,13 @@ export function AppShell({ children }: AppShellProps) {
         <div
           className={cn(
             'flex shrink-0 flex-col gap-2 border-t border-dashed border-[#26262f] pt-3',
-            dockExpanded ? 'w-full' : 'items-center',
+            isDockExpanded ? 'w-full' : 'items-center',
           )}
         >
-          <div className={cn('flex items-center gap-2', dockExpanded ? 'justify-between px-0.5' : 'flex-col')}>
+          <div className={cn('flex items-center gap-2', isDockExpanded ? 'justify-between px-0.5' : 'flex-col')}>
             <NotificationBell
-              variant={dockExpanded ? 'topbar' : 'rail'}
-              placement={dockExpanded ? 'top-left' : 'right-end'}
+              variant={isDockExpanded ? 'topbar' : 'rail'}
+              placement={isDockExpanded ? 'top-left' : 'right-end'}
             />
 
             <button
@@ -301,17 +378,17 @@ export function AppShell({ children }: AppShellProps) {
               onClick={() => handleNavigate('settings')}
               aria-label="Settings"
               aria-current={route === 'settings' ? 'page' : undefined}
-              title="Settings"
+              title={isDockExpanded ? undefined : 'Settings'}
               className={cn(
-                'grid shrink-0 place-items-center rounded-full border transition-colors',
-                dockExpanded ? 'h-9 flex-1 grid-flow-col gap-2 px-3 text-xs font-medium' : 'h-10 w-10',
+                'grid shrink-0 place-items-center overflow-hidden rounded-full border transition-colors',
+                isDockExpanded ? 'h-9 flex-1 grid-flow-col gap-2 px-3 text-xs font-medium' : 'h-10 w-10',
                 route === 'settings'
                   ? 'border-zinc-200 bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.2)]'
                   : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100',
               )}
             >
-              <SettingsIcon className="h-4 w-4" />
-              {dockExpanded && <span>Settings</span>}
+              <SettingsIcon className="h-4 w-4 shrink-0" />
+              {isDockExpanded && <span className="truncate">Settings</span>}
             </button>
           </div>
 
@@ -320,8 +397,8 @@ export function AppShell({ children }: AppShellProps) {
             email={principal.email}
             initials={principal.initials}
             orgName={organization.name}
-            placement={dockExpanded ? 'top-left' : 'right-end'}
-            variant={dockExpanded ? 'sidebar-card' : 'rail'}
+            placement={isDockExpanded ? 'top-left' : 'right-end'}
+            variant={isDockExpanded ? 'sidebar-card' : 'rail'}
             onOpenSettings={() => handleNavigate('settings')}
             onSignOut={() => void signOut()}
           />
@@ -456,12 +533,12 @@ export function AppShell({ children }: AppShellProps) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {!dockExpanded && (
+            {!dockPinned && (
               <button
                 type="button"
-                onClick={() => setDockExpanded(true)}
-                title="Expand dock labels (Ctrl/⌘ B)"
-                aria-label="Expand dock labels"
+                onClick={() => setDockPinned(true)}
+                title="Pin navigation dock open (Ctrl/⌘ B)"
+                aria-label="Pin navigation dock open"
                 className="hidden h-9 w-9 place-items-center rounded-full border border-[#26262e] bg-[#121217]/92 text-zinc-400 shadow-lg backdrop-blur-md transition-colors hover:border-zinc-600 hover:text-zinc-100 md:grid"
               >
                 <PanelLeft className="h-3.5 w-3.5" />

@@ -110,8 +110,12 @@ export function OfficeViewport3D({
     if (!container) return;
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0d0d12');
     const gradientMap = createToonGradientMap();
-    const officeScene = buildModernTechOfficeScene(scene, gradientMap);
+    const officeScene = buildModernTechOfficeScene(scene, gradientMap, {
+      includeLights: true,
+      setSceneBackground: false,
+    });
     const pipeline = new PixelRenderPipeline({
       container,
       scene,
@@ -253,7 +257,12 @@ export function OfficeViewport3D({
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
+    <div
+      className={cn(
+        'relative h-full w-full overflow-hidden',
+        scrollPassthrough ? 'bg-[#09090b]' : 'bg-[#0d0d12]',
+      )}
+    >
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Native-resolution projected crisp HTML nameplates */}

@@ -4,14 +4,14 @@ export const OFFICE_PIXEL_SIZE = 2;
 
 export const OFFICE_TOKENS = {
   background: '#09090b',
-  surface: '#141419',
-  deskSurface: '#22222a',
+  surface: '#2a2b36',
+  deskSurface: '#56586a',
   primary: '#f4f4f5',
   accent: '#e4e4e7',
   warmLamp: '#fbbf24',
   deepBlue: '#111115',
-  midBlue: '#1c1c24',
-  border: '#27272e',
+  midBlue: '#383a48',
+  border: '#525466',
   text: '#f4f4f5',
   muted: '#a1a1aa',
   success: '#34d399',

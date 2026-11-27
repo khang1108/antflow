@@ -65,8 +65,9 @@ const COLOR_EMERALD = '#34d399';
 const COLOR_ROSE = '#fb7185';
 const COLOR_SKY = '#38bdf8';
 const COLOR_PLATINUM = '#e4e4e7';
-const COLOR_GUNMETAL = '#27272e';
-const COLOR_SUBFLOOR_RESTING = '#3f3f46';
+const COLOR_GUNMETAL = '#525466';
+const COLOR_PYLON_RESTING = '#3f4152';
+const COLOR_SUBFLOOR_RESTING = '#4a4c5e';
 
 const COMET_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -175,19 +176,19 @@ function createTechGridTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Obsidian carbon canvas base
-    ctx.fillStyle = '#09090b';
+    // Titanium-Zinc studio floor canvas base
+    ctx.fillStyle = '#121218';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle graphite primary & sub-grid lines
-    ctx.fillStyle = '#18181f';
+    // Crisp architectural primary & sub-grid lines
+    ctx.fillStyle = '#22232e';
     ctx.fillRect(0, 0, size, 2);
     ctx.fillRect(0, 0, 2, size);
     ctx.fillRect(0, size / 2, size, 1);
     ctx.fillRect(size / 2, 0, 1, size);
 
     // Micro-crosshairs at tile origin and center
-    ctx.fillStyle = '#24242e';
+    ctx.fillStyle = '#343646';
     const drawCrosshair = (cx: number, cy: number) => {
       ctx.fillRect((cx - 3 + size) % size, cy, 7, 1);
       ctx.fillRect(cx, (cy - 3 + size) % size, 1, 7);
@@ -498,20 +499,23 @@ export function buildCampusConduitsAndFloor(
   const pylonStripGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.96, 0.45));
   const pylonSocketGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.16, 0.48));
 
-  const matPedestal = trackMat(
-    new THREE.MeshToonMaterial({ color: '#1c1c23', gradientMap }),
+  const matPedestalTop = trackMat(
+    new THREE.MeshToonMaterial({ color: '#272834', gradientMap }),
+  );
+  const matPedestalSide = trackMat(
+    new THREE.MeshToonMaterial({ color: '#1c1d26', gradientMap }),
   );
   const matSubStep = trackMat(
-    new THREE.MeshToonMaterial({ color: '#121217', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#1c1d26', gradientMap }),
   );
   const matDarkHardware = trackMat(
-    new THREE.MeshToonMaterial({ color: '#181820', gradientMap }),
+    new THREE.MeshToonMaterial({ color: COLOR_PYLON_RESTING, gradientMap }),
   );
   const matHardwareTrim = trackMat(
     new THREE.MeshToonMaterial({ color: COLOR_GUNMETAL, gradientMap }),
   );
   const matTrench = trackMat(
-    new THREE.MeshToonMaterial({ color: '#0c0c10', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#0e0f15', gradientMap }),
   );
 
   const placementByKey = new Map<string, CampusIslandPlacement>();
@@ -577,7 +581,10 @@ export function buildCampusConduitsAndFloor(
       summary,
     );
 
-    const pedestal = new THREE.Mesh(pedestalGeo, matPedestal);
+    const pedestal = new THREE.Mesh(pedestalGeo, [
+      matPedestalTop,
+      matPedestalSide,
+    ]);
     pedestal.position.set(p.x, PEDESTAL_Y, p.z);
     pedestal.castShadow = true;
     pedestal.receiveShadow = true;
@@ -641,12 +648,12 @@ export function buildCampusConduitsAndFloor(
       root.add(bollard);
     }
 
-    // Edge Gateway Pylons (quiet gunmetal when resting, semantic tone when active)
+    // Edge Gateway Pylons (quiet titanium-zinc when resting, semantic tone when active)
     if (p.dept.kind === 'fleet_command') {
       buildPylon(
         p.x,
         p.z + PYLON_OFFSET_Z,
-        active ? statusColor : COLOR_GUNMETAL,
+        active ? statusColor : COLOR_PYLON_RESTING,
         active ? 3.0 : 1.0,
         active,
       );
@@ -654,14 +661,14 @@ export function buildCampusConduitsAndFloor(
       buildPylon(
         p.x + COMMAND_PORT_OFFSET_X,
         p.z - PYLON_OFFSET_Z,
-        active ? statusColor : COLOR_GUNMETAL,
+        active ? statusColor : COLOR_PYLON_RESTING,
         active ? 2.8 : 1.0,
         active,
       );
       buildPylon(
         p.x + SERVICE_PORT_OFFSET_X,
         p.z - PYLON_OFFSET_Z,
-        active ? statusColor : COLOR_GUNMETAL,
+        active ? statusColor : COLOR_PYLON_RESTING,
         active ? 2.6 : 1.0,
         active,
       );

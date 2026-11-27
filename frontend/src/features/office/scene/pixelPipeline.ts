@@ -4,7 +4,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OFFICE_TOKENS } from '../model/tokens';
 
 const OVERVIEW_POS = new THREE.Vector3(28, 23, 28);
 const OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0);
@@ -64,9 +63,9 @@ export class PixelRenderPipeline {
     });
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
-    this.renderer.setClearColor(OFFICE_TOKENS.background, 1);
+    this.renderer.setClearColor('#0d0d12', 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -117,7 +116,7 @@ export class PixelRenderPipeline {
     this.renderPass = new RenderPass(scene, this.camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.16,
+      0.18,
       0.35,
       0.9,
     );

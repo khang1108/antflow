@@ -659,7 +659,7 @@ export function CampusViewport3D({
     const aspect = width / height;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#09090b');
+    scene.background = new THREE.Color('#0d0d12');
     sceneRef.current = scene;
 
     const campusRoot = new THREE.Group();
@@ -670,9 +670,9 @@ export function CampusViewport3D({
     const gradientMap = createToonGradientMap();
     gradientMapRef.current = gradientMap;
 
-    // Neutral Obsidian Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xd4d4d8, 0x141418, 1.05);
-    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.25);
+    // Bright Multi-Angle Titanium-Zinc Studio Lighting
+    const hemiLight = new THREE.HemisphereLight(0xf4f4f5, 0x52525e, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.75);
     keyLight.position.set(36, 52, 28);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
@@ -684,11 +684,14 @@ export function CampusViewport3D({
     keyLight.shadow.camera.far = 150;
     keyLight.shadow.bias = -0.001;
     keyLight.shadow.normalBias = 0.04;
-    keyLight.shadow.intensity = 0.42;
+    keyLight.shadow.intensity = 0.26;
 
-    const rimLight = new THREE.DirectionalLight(0xa1a1aa, 0.35);
-    rimLight.position.set(-28, 22, -28);
-    scene.add(hemiLight, keyLight, rimLight);
+    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.8);
+    rimLight.position.set(-28, 26, -28);
+
+    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.55);
+    frontFillLight.position.set(-20, 30, 34);
+    scene.add(hemiLight, keyLight, rimLight, frontFillLight);
 
     const initialOverview = overviewCameraRef.current;
     const initialTarget = new THREE.Vector3(
@@ -718,9 +721,9 @@ export function CampusViewport3D({
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
-    renderer.setClearColor('#09090b', 1);
+    renderer.setClearColor('#0d0d12', 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -747,7 +750,7 @@ export function CampusViewport3D({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.16,
+      0.18,
       0.35,
       0.9,
     );
@@ -1213,12 +1216,7 @@ export function CampusViewport3D({
         agentManager.setHoveredWorker(hoveredScopedIdRef.current);
       }
 
-      const warmLight = new THREE.PointLight(
-        isCommand ? 0xfff1d6 : 0xe4e4e7,
-        isCommand ? 22 : 18,
-        24,
-        1.6,
-      );
+      const warmLight = new THREE.PointLight(0xfff7ed, 42, 34, 1.3);
       warmLight.position.set(p.x - 2, 5.5, p.z + 1);
 
       campusRoot.add(roomGroup, warmLight);
@@ -1271,7 +1269,7 @@ export function CampusViewport3D({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
+    <div className="relative h-full w-full overflow-hidden bg-[#0d0d12]">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Projected HUD layer: department roof badges, protocol micro-pills & smart-LOD chibi nameplates */}
