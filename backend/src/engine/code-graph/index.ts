@@ -9,6 +9,7 @@ import {
 } from './analyze';
 import { findDependencyReachability } from './dependencyReachability';
 import { detectRepositoryFiles } from './detect';
+import { createSecretRedactor } from '../guardrails/secretRedactor';
 import { loadSandboxEnv } from './envResolver';
 import { extractPythonFiles } from './extractPy';
 import { extractTypeScriptFile } from './extractTs';
@@ -37,7 +38,16 @@ export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): Security
     sourceRoots: options.sourceRoots,
   });
 
-  const envMap = loadSandboxEnv(detected.workspaceRootReal, options.envFile);
+  const diskEnvMap = loadSandboxEnv(detected.workspaceRootReal, options.envFile);
+  const envMap: Record<string, string> = { ...diskEnvMap };
+  if (options.envOverrides) {
+    const redactor = createSecretRedactor();
+    for (const [key, value] of Object.entries(options.envOverrides)) {
+      if (key && typeof value === 'string') {
+        envMap[key] = redactor.redact(value);
+      }
+    }
+  }
   const extractions: FileExtraction[] = [];
   const pyFiles = [];
 

@@ -113,7 +113,7 @@ export function resolveEnvPlaceholders(
   }
 
   const substituted = trimmed
-    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string) =>
+    .replace(/\$\{(?:process\.env\.)?([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name: string) =>
       name in envMap ? (envMap[name] ?? match) : match,
     )
     .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (match, name: string) =>

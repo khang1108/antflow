@@ -52,6 +52,12 @@ export const targetManifestSchema = z.object({
     testCommand: z.string().trim().min(1).max(300),
     envFile: z.string().trim().min(1).max(200).default('.env.sandbox'),
   }),
+  sandboxBuild: z
+    .object({
+      installCommand: z.string().trim().min(1).max(300).optional(),
+      buildCommand: z.string().trim().min(1).max(300).optional(),
+    })
+    .optional(),
   defaultSkillPacks: z.array(z.string().trim().min(1).max(80)).default(['owasp-deep']),
   dependencyManifests: z
     .array(

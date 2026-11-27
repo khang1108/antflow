@@ -1,6 +1,6 @@
-# Danh mục 22 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
+# Danh mục 24 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
 
-Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **24 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) và [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -50,6 +50,8 @@ Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`v64-hybrid-fsm-harness.svg`](v64-hybrid-fsm-harness.svg) ([HTML](src/v64-hybrid-fsm-harness.html)) | Architecture (*3-Zone Harness*) | Hybrid-FSM `runWorkerLoop` (`generateText` + `prepareStep`, `unlockRequires`, `submitRunwaySteps`), nén 5 quan sát + `OutputOffloader` + `purifySandboxReport`, `DoomLoopDetector` + `SilentModelRefusalError`, AST-Stratified ACI (`astContext`, `edit_file_block` tự hoàn tác, `symbol_skeleton`) và đủ 8 Digital Workers nâng cấp |
 | [`v64-adversarial-ptt-loop.svg`](v64-adversarial-ptt-loop.svg) ([HTML](src/v64-adversarial-ptt-loop.html)) | Architecture (*I-6 Isolation Loop*) | Red `SurfaceAttackTree (PTT)` + `fintechMutators` + `scenarioRunner.mjs` v2 qua bức tường cô lập I-6 `IncidentBlackboard` (`projectForRed` vs `projectForBlue` + `CounterexampleRegistry` + `duplicate_diff`) và Blue `unlockRequires` FSM → `FrozenImpactOracle` → `TrustGate G1–G7` (3× `G4` &amp; `G6`) → Single-Use Approval → Draft PR |
 | [`v64-ab-benchmark-results.svg`](v64-ab-benchmark-results.svg) ([HTML](src/v64-ab-benchmark-results.html)) | Dumbbell Chart (*Empirical A/B*) | So sánh định lượng cặp `Without Blueprint v2 (v1)` vs `With Blueprint v2 (v2)` qua 8 chỉ số chuẩn hóa `0%→100%` trên 4 dataset học thuật (`SecBench.js`, `CyberSecEval v2`, `SWE-bench Lite`, `CVE-Bench`) |
+| [`v64-cicd-onboarding-highlevel.svg`](v64-cicd-onboarding-highlevel.svg) ([HTML](src/v64-cicd-onboarding-highlevel.html)) | High-Level (*Parametric 5×3*) | Luồng tổng quan 5 pha ngang (`CI/CD Inputs` → `Onboard & Graph` → `Image Build` → `Isolated PoC` → `Gateway & PR`) kết hợp 3 dải dọc (`Orchestration`, `Security`, `Observability`) cho CI/CD Target Onboarding &amp; Git-Native Sandbox |
+| [`v64-cicd-sandbox-architecture.svg`](v64-cicd-sandbox-architecture.svg) ([HTML](src/v64-cicd-sandbox-architecture.html)) | Architecture (*Secure Paved Road*) | Kiến trúc 3 vùng tin cậy cho `pipeline.yaml`, kho `.env` mã hóa `AES-256-GCM` (`Secret-Blind`), Docker Runner hai pha (`/opt/antflow-deps` → `--network=none`), đồng bộ Shield Gateway và 2 ranh giới chặn cứng (`BLOCK SSRF`, `HARD DENY`) |
 
 ## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
@@ -85,6 +87,8 @@ DIAGRAMS=(
   v64-hybrid-fsm-harness
   v64-adversarial-ptt-loop
   v64-ab-benchmark-results
+  v64-cicd-onboarding-highlevel
+  v64-cicd-sandbox-architecture
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"

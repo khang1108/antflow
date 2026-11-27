@@ -4,6 +4,7 @@ Thư mục này lưu giữ các ảnh chụp màn hình trình duyệt thật (*
 
 | Thư mục | Phạm vi kiểm chứng | Số ảnh / Ghi chú |
 | :--- | :--- | :--- |
+| [`cicd-target-onboarding/`](cicd-target-onboarding/) | CI/CD Target Onboarding (`Git HTTPS` + `pipeline.yaml` + `AES-256-GCM` Vaulted `.env`), Two-Phase Lockfile Sandbox Image Builder (`/opt/antflow-deps`), dọn legacy `antflow.target.json`/catalog, đồng bộ Shield Gateway & 2 sơ đồ `/diagram-design` (`High-Level` + `Architecture`) | `6` PNG + [`PR.md`](cicd-target-onboarding/PR.md) |
 | [`agent-harness-v2/`](agent-harness-v2/) | AntFlow vNext Harness v2 (`runWorkerLoop` Hybrid-FSM, AST ACI, PTT Red Tree, `CounterexampleRegistry`, I-6 `IncidentBlackboard`, nâng cấp đủ 8 workers + 3 sơ đồ `/diagram-design` v6.4 + A/B Benchmark 4 datasets) | `7` PNG + [`PR.md`](agent-harness-v2/PR.md) + [`BENCHMARK_REPORT.md`](../benchmarks/agent-harness-v2/BENCHMARK_REPORT.md) |
 | [`p4-completion/`](p4-completion/) | Luồng A (OSV Watchdog), Luồng B (Code Audit), Luồng C (Runtime Anomaly), Containment Officer (`0/175` FP), Historical Hunt 30 ngày, Trust Gate + Gatekeeper, 3D Campus & Telegram War Room | `8` PNG |
 | [`campus-3d-redesign/`](campus-3d-redesign/) | Khuôn viên SOC 3D Đơn cảnh (`All Departments`, phòng tập trung, mạch dẫn quang học GLSL khi có sự cố) | `3` PNG |

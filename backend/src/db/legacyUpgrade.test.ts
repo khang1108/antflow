@@ -63,6 +63,11 @@ function describeSchema(path: string): Record<string, unknown> {
 function rewindToLegacy(path: string, level: 12 | 15, ids: readonly string[]): void {
   const db = new DatabaseSync(path);
   try {
+    db.exec(`
+      ALTER TABLE security_targets DROP COLUMN pipeline_yaml;
+      ALTER TABLE security_targets DROP COLUMN encrypted_env_text;
+      ALTER TABLE security_targets DROP COLUMN env_keys_json;
+    `);
     if (level === 12) {
       db.exec(`
         DROP TABLE audit_runs;
@@ -108,7 +113,10 @@ describe('legacy migration upgrade to the schema baseline', () => {
     createDatabaseClient(legacy).close();
 
     expect(describeSchema(legacy)).toEqual(describeSchema(fresh));
-    expect(appliedMigrations(legacy)).toEqual([BASELINE_MIGRATION_ID]);
+    expect(appliedMigrations(legacy)).toEqual([
+      BASELINE_MIGRATION_ID,
+      '0002_target_cicd_config.sql',
+    ]);
   });
 
   it('upgrades a fully migrated (0015) database by dropping the unused tables only', () => {
@@ -123,7 +131,10 @@ describe('legacy migration upgrade to the schema baseline', () => {
     createDatabaseClient(legacy).close(); // idempotent on restart
 
     expect(describeSchema(legacy)).toEqual(describeSchema(fresh));
-    expect(appliedMigrations(legacy)).toEqual([BASELINE_MIGRATION_ID]);
+    expect(appliedMigrations(legacy)).toEqual([
+      BASELINE_MIGRATION_ID,
+      '0002_target_cicd_config.sql',
+    ]);
   });
 
   it('refuses databases older than 0012 and leaves them untouched', () => {
