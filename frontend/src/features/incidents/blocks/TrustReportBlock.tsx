@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Lock, XCircle } from 'lucide-react';
 import type { TrustGateId, TrustReport } from '@contracts/index';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 // Mirrors the backend gate definitions (trustGate.ts). G3 is a count only: held-out content never reaches the UI.
@@ -21,13 +22,17 @@ interface TrustReportBlockProps {
 
 export function TrustReportBlock({ report }: TrustReportBlockProps) {
   const verified = report.verdict === 'verified';
+  const passedCount = GATE_IDS.filter(
+    (id) => report.gates.find((g) => g.id === id)?.passed,
+  ).length;
+  const passPct = Math.round((passedCount / GATE_IDS.length) * 100);
 
   return (
-    <div className="space-y-3 rounded-md border border-zinc-800 bg-[#111114] p-3">
+    <div className="space-y-3.5 rounded-2xl border border-[#26262f] bg-[#121217] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-[0.75rem] font-semibold text-zinc-200">Trust Gate G1–G7</span>
-          <StatusPill status={verified ? 'verified' : 'failed'} subtle />
+          <StatusPill status={verified ? 'verified' : 'failed'} />
           {report.changeClass && (
             <span className="text-[0.75rem] text-zinc-400">
               Class: <span className="font-mono text-zinc-200">{report.changeClass}</span>
@@ -41,10 +46,19 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
             </span>
           )}
         </div>
-        <span className="font-mono text-[0.6875rem] text-zinc-500" title={report.diffSha256}>
+        <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400" title={report.diffSha256}>
           diff:{report.diffSha256.slice(0, 12)}
         </span>
       </div>
+
+      <SegmentedMeter
+        value={passPct}
+        segments={21}
+        tone={verified ? 'emerald' : 'amber'}
+        compact
+        label="Gate Pass Coverage"
+        valueLabel={`${passedCount}/${GATE_IDS.length} passed`}
+      />
 
       {(report.changeClassReasons.length > 0 || report.autonomyReason) && (
         <div className="space-y-0.5 text-[0.75rem] text-zinc-400">
@@ -73,7 +87,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
           return (
             <div
               key={gate.id}
-              className="flex items-start gap-2 rounded border border-zinc-800/80 bg-[#09090b] px-2.5 py-1.5 text-[0.75rem]"
+              className="flex items-start gap-2 rounded-2xl border border-[#26262f] bg-[#17171e] px-3 py-2 text-[0.75rem]"
             >
               {gate.passed ? (
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -99,7 +113,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
       {report.advisoryReview && (
         <div
           data-testid="gatekeeper-advisory-review"
-          className="space-y-2 rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2.5 text-[0.75rem]"
+          className="space-y-2 rounded-2xl border border-[#26262f] bg-[#17171e] px-3.5 py-3 text-[0.75rem]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -107,10 +121,10 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
               <span
                 className={
                   report.advisoryReview.verdict === 'PASS_ADVISORY'
-                    ? 'rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-emerald-400'
+                    ? 'rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-emerald-300'
                     : report.advisoryReview.verdict === 'WARN_NEEDS_ATTENTION'
-                      ? 'rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-amber-300'
-                      : 'rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-rose-400'
+                      ? 'rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-amber-300'
+                      : 'rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-rose-300'
                 }
               >
                 {report.advisoryReview.verdict}
@@ -124,7 +138,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
             <p className="break-words text-zinc-300">{report.advisoryReview.summaryMarkdown}</p>
           )}
           {report.advisoryReview.findings.length > 0 && (
-            <ul className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+            <ul className="space-y-1.5 border-t border-dashed border-[#26262f] pt-2">
               {report.advisoryReview.findings.map((item, idx) => (
                 <li key={`${item.ruleRef}-${idx}`} className="space-y-0.5 text-[0.75rem]">
                   <div className="flex items-center gap-2 font-mono text-[0.6875rem]">
@@ -141,7 +155,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
       )}
 
       {report.warnings.length > 0 && (
-        <div className="flex items-start gap-2 rounded border border-zinc-800 border-l-2 border-l-amber-400 bg-[#09090b] px-2.5 py-1.5 text-[0.75rem] text-amber-300/90">
+        <div className="flex items-start gap-2 rounded-2xl border border-[#27272f] border-l-2 border-l-amber-400 bg-[#17171e] px-3 py-2 text-[0.75rem] text-amber-300/90">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
           <div className="space-y-0.5">
             {report.warnings.map((w, idx) => (

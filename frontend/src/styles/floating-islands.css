@@ -1,0 +1,167 @@
+/* AntFlow Interior "Floating Capsule Islands" Design System (Dark Monochrome Zinc) */
+
+.af-spatial-canvas {
+  background-color: #09090b;
+  background-image:
+    radial-gradient(ellipse 64% 46% at 14% 4%, rgba(244, 244, 245, 0.042), transparent 62%),
+    radial-gradient(ellipse 52% 42% at 88% 10%, rgba(161, 161, 170, 0.032), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.026) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 20px 20px;
+}
+
+.af-island {
+  border-radius: 24px;
+  background-color: rgba(17, 17, 21, 0.92);
+  border: 1px solid rgba(63, 63, 70, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 18px 42px -14px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.af-island-hover {
+  transition:
+    border-color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.af-island-hover:hover {
+  border-color: rgba(113, 113, 122, 0.65);
+}
+
+.af-subcard {
+  border-radius: 18px;
+  background-color: #16161c;
+  border: 1px solid #25252d;
+}
+
+.af-insight-card {
+  border-radius: 18px;
+  background-color: #14141a;
+  border: 1px solid rgba(63, 63, 70, 0.58);
+}
+
+.af-insight-emerald {
+  border-color: rgba(52, 211, 153, 0.28);
+  background-color: rgba(52, 211, 153, 0.045);
+}
+
+.af-insight-amber {
+  border-color: rgba(251, 191, 36, 0.28);
+  background-color: rgba(251, 191, 36, 0.045);
+}
+
+.af-insight-rose {
+  border-color: rgba(251, 113, 133, 0.3);
+  background-color: rgba(251, 113, 133, 0.05);
+}
+
+.af-capsule-input,
+.af-capsule-select {
+  height: 2.25rem;
+  border-radius: 9999px;
+  border: 1px solid #282830;
+  background-color: #17171d;
+  padding-inline: 0.875rem;
+  font-size: 0.75rem;
+  color: #f4f4f5;
+  outline: none;
+  transition:
+    border-color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
+}
+
+.af-capsule-input::placeholder {
+  color: #71717a;
+}
+
+.af-capsule-input:hover,
+.af-capsule-select:hover {
+  border-color: #3f3f46;
+}
+
+.af-capsule-input:focus,
+.af-capsule-select:focus {
+  border-color: #a1a1aa;
+}
+
+.af-capsule-input:disabled,
+.af-capsule-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.af-capsule-select {
+  cursor: pointer;
+}
+
+.af-pill-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid #26262e;
+  background-color: #15151a;
+  padding: 0.25rem;
+}
+
+.af-dashed-divider {
+  border-top: 1px dashed #26262f;
+}
+
+.af-row-capsule {
+  border-radius: 16px;
+  border: 1px solid transparent;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out);
+}
+
+.af-row-capsule:hover {
+  background-color: #191920;
+  border-color: rgba(63, 63, 70, 0.55);
+}
+
+.af-row-capsule[data-selected='true'] {
+  border-color: rgba(52, 211, 153, 0.42);
+  background-color: rgba(52, 211, 153, 0.045);
+}
+
+/* ReactFlow Controls aligned to floating capsule aesthetic */
+.react-flow__controls {
+  border-radius: 9999px !important;
+  overflow: hidden;
+  border: 1px solid rgba(63, 63, 70, 0.65) !important;
+  background-color: rgba(17, 17, 21, 0.92) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.react-flow__controls-button {
+  background-color: transparent !important;
+  border-bottom: 1px solid rgba(39, 39, 42, 0.75) !important;
+  color: #a1a1aa !important;
+  fill: #a1a1aa !important;
+}
+
+.react-flow__controls-button:hover {
+  background-color: #1e1e26 !important;
+  color: #f4f4f5 !important;
+  fill: #f4f4f5 !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .af-island,
+  .react-flow__controls {
+    background-color: #111115 !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

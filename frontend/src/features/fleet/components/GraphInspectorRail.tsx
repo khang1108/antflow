@@ -88,9 +88,9 @@ export function GraphInspectorRail({
   return (
     <aside
       data-testid="graph-inspector-rail"
-      className="flex h-full w-full shrink-0 flex-col border-t border-zinc-800 bg-[#111114] lg:w-[360px] lg:border-t-0 lg:border-l"
+      className="flex h-full w-full shrink-0 flex-col border-t border-dashed border-[#26262f] bg-[#121217]/95 lg:w-[360px] lg:border-t-0 lg:border-l"
     >
-      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-dashed border-[#26262f] px-4 py-3.5">
         <div className="min-w-0">
           <div className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
             {selection.kind === 'fleet_service'
@@ -111,7 +111,7 @@ export function GraphInspectorRail({
           type="button"
           onClick={onClose}
           aria-label="Close inspector"
-          className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          className="grid h-8 w-8 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -120,7 +120,7 @@ export function GraphInspectorRail({
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {selection.kind === 'fleet_service' && (
           <>
-            <dl className="grid grid-cols-2 gap-2 rounded border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px]">
+            <dl className="af-subcard grid grid-cols-2 gap-3 p-3.5 font-mono text-[11px]">
               <div>
                 <dt className="text-zinc-500">Files</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.files}</dd>
@@ -161,7 +161,7 @@ export function GraphInspectorRail({
                   {selection.relatedLinks.map((l, idx) => (
                     <li
                       key={`${l.producerServiceId}-${l.consumerServiceId}-${idx}`}
-                      className="rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1.5 text-zinc-300"
+                      className="af-subcard px-3 py-2 text-zinc-300"
                     >
                       <div>
                         {l.producerServiceId} → {l.consumerServiceId}
@@ -179,7 +179,7 @@ export function GraphInspectorRail({
 
         {selection.kind === 'l2_node' && (
           <>
-            <dl className="space-y-2 rounded border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px]">
+            <dl className="af-subcard space-y-2 p-3.5 font-mono text-[11px]">
               <div className="flex justify-between gap-2">
                 <dt className="text-zinc-500">Location</dt>
                 <dd className="truncate text-zinc-200">
@@ -228,7 +228,7 @@ export function GraphInspectorRail({
         )}
 
         {selection.kind === 'l2_edge' && (
-          <dl className="space-y-2 rounded border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px]">
+          <dl className="af-subcard space-y-2 p-3.5 font-mono text-[11px]">
             <div className="flex justify-between gap-2">
               <dt className="text-zinc-500">Relation</dt>
               <dd className="text-zinc-100">{selection.edge.relation}</dd>
@@ -266,15 +266,15 @@ export function GraphInspectorRail({
             </div>
 
             {loadingSnippet ? (
-              <div className="rounded border border-zinc-800 bg-[#09090b] p-3 font-mono text-[11px] text-zinc-500">
+              <div className="af-subcard p-3 font-mono text-[11px] text-zinc-500">
                 Loading contained source slice…
               </div>
             ) : activeSnippetError ? (
-              <div className="rounded border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] text-rose-300">
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] text-rose-300">
                 {activeSnippetError}
               </div>
             ) : activeSnippet ? (
-              <div className="overflow-x-auto rounded border border-zinc-800 bg-[#09090b] py-2 font-mono text-[11px]">
+              <div className="af-subcard overflow-x-auto py-2 font-mono text-[11px]">
                 {activeSnippet.lines.map((ln) => {
                   const isFocus = ln.lineNumber === activeSnippet.focusLine;
                   return (

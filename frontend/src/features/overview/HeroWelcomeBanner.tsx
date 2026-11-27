@@ -80,7 +80,7 @@ export function HeroWelcomeBanner({
   return (
     <section
       aria-label="Workspace overview banner"
-      className="relative overflow-hidden rounded-xl border border-zinc-800 bg-gradient-to-br from-[#16161a] via-[#111114] to-[#0c0c0e] px-6 py-6 sm:px-8 sm:py-7"
+      className="af-island relative overflow-hidden px-6 py-6 sm:px-8 sm:py-7"
     >
       {/* Subtle neutral architectural glows */}
       <div
@@ -265,7 +265,7 @@ export function HeroWelcomeBanner({
             {pills.map(({ id, label, value, dotClass, Icon }) => (
               <div
                 key={id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#17171b]/90 px-2.5 py-1 text-[0.72rem] text-zinc-300"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#2a2a33] bg-[#181820]/90 px-3 py-1 text-[0.72rem] text-zinc-300 shadow-sm"
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
                 <Icon className="h-3 w-3 text-zinc-300" />

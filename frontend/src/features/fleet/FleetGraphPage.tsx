@@ -531,15 +531,17 @@ export function FleetGraphPage() {
 
       {/* Breadcrumb + Incident Overlay Banner */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <nav aria-label="Knowledge graph hierarchy" className="flex items-center gap-1.5 font-mono text-zinc-400">
+        <nav aria-label="Knowledge graph hierarchy" className="af-pill-tabs font-mono text-zinc-400">
           <button
             type="button"
             onClick={() => {
               setLevel('fleet');
               setSelection(null);
             }}
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-zinc-800 ${
-              level === 'fleet' ? 'font-semibold text-zinc-100' : 'text-zinc-400'
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-colors ${
+              level === 'fleet'
+                ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-100'
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
@@ -548,7 +550,7 @@ export function FleetGraphPage() {
           {level === 'service' && selectedTargetId && (
             <>
               <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
-              <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-semibold text-zinc-100">
+              <span className="rounded-full bg-[#22222c] px-3 py-1 font-semibold text-zinc-100">
                 L2 · {selectedTargetId}
               </span>
             </>
@@ -558,7 +560,7 @@ export function FleetGraphPage() {
         {incidentOverlayId && (
           <div
             data-testid="incident-overlay-bar"
-            className="flex items-center gap-2 rounded-md border border-[#fb923c]/40 bg-[#1c1410] px-2.5 py-1 font-mono text-[11px] text-[#fb923c]"
+            className="flex items-center gap-2.5 rounded-full border border-[#fb923c]/40 bg-[#1c1410] px-3.5 py-1.5 font-mono text-[11px] text-[#fb923c]"
           >
             <span>Incident Overlay: {incidentOverlayId}</span>
             <button
@@ -585,9 +587,9 @@ export function FleetGraphPage() {
         <>
           <form
             onSubmit={(e) => void handleDispatchLookup(e)}
-            className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+            className="af-island flex flex-wrap items-end gap-3 p-4 sm:p-5"
           >
-            <label className="min-w-[180px] flex-1 space-y-1">
+            <label className="min-w-[180px] flex-1 space-y-1.5">
               <span className="block text-[11px] font-medium text-zinc-400">
                 CVE Package Lookup (TS &amp; Python)
               </span>
@@ -595,16 +597,16 @@ export function FleetGraphPage() {
                 value={pkgQuery}
                 onChange={(e) => setPkgQuery(e.target.value)}
                 placeholder="e.g. lodash or yaml"
-                className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                className="af-capsule-input w-full font-mono"
               />
             </label>
-            <label className="min-w-[160px] flex-1 space-y-1">
+            <label className="min-w-[160px] flex-1 space-y-1.5">
               <span className="block text-[11px] font-medium text-zinc-400">Symbol (optional)</span>
               <input
                 value={symbolQuery}
                 onChange={(e) => setSymbolQuery(e.target.value)}
                 placeholder="e.g. defaultsDeep or load"
-                className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                className="af-capsule-input w-full font-mono"
               />
             </label>
             <Button type="submit" variant="primary" disabled={queryBusy}>
@@ -628,7 +630,7 @@ export function FleetGraphPage() {
           </form>
 
           {dispatchPlan && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f97316]/30 bg-[#111114] p-4 text-xs">
+            <div className="af-island flex flex-wrap items-center justify-between gap-3 border-[#f97316]/35 p-4 text-xs sm:p-5">
               <div>
                 <div className="font-semibold text-[#fb923c]">
                   Dispatch Plan: {dispatchPlan.affectedServices.length} affected service(s) ·{' '}
@@ -640,7 +642,7 @@ export function FleetGraphPage() {
                       key={svc}
                       type="button"
                       onClick={() => drillIntoService(svc, 'cve_reachability')}
-                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-200 hover:border-[#fb923c]"
+                      className="rounded-full border border-[#2c2c35] bg-[#18181f] px-3 py-1 font-mono text-zinc-200 transition-colors hover:border-[#fb923c]"
                     >
                       {svc} →
                     </button>
@@ -661,7 +663,7 @@ export function FleetGraphPage() {
           )}
 
           {fleetLoading ? (
-            <div className="flex h-[420px] items-center justify-center rounded-lg border border-zinc-800 bg-[#111114] text-xs text-zinc-500">
+            <div className="af-island flex h-[420px] items-center justify-center text-xs text-zinc-500">
               Scanning org-registered repositories deterministically (0 LLM tokens)…
             </div>
           ) : !fleet || fleet.services.length === 0 ? (
@@ -672,7 +674,7 @@ export function FleetGraphPage() {
             />
           ) : (
             <>
-              <div className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] lg:h-[460px] lg:flex-row">
+              <div className="af-island flex flex-col overflow-hidden bg-[#0b0b0f]/95 lg:h-[460px] lg:flex-row">
                 <div className="h-[400px] flex-1 lg:h-full">
                   <ReactFlow
                     nodes={l1Nodes}
@@ -702,7 +704,7 @@ export function FleetGraphPage() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+                <section className="af-island p-5">
                   <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
                     <Network className="h-3.5 w-3.5 text-zinc-400" />
                     Cross-Service Links ({fleet.crossServiceLinks.length})
@@ -714,12 +716,12 @@ export function FleetGraphPage() {
                       {fleet.crossServiceLinks.map((link, idx) => (
                         <li
                           key={`${link.producerServiceId}-${link.consumerServiceId}-${idx}`}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
+                          className="af-subcard flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-zinc-300"
                         >
                           <span>
                             {link.producerServiceId} → {link.consumerServiceId}
                           </span>
-                          <span className="text-[#fb923c]">
+                          <span className="rounded-full border border-[#fb923c]/25 bg-[#fb923c]/10 px-2.5 py-0.5 text-[0.7rem] text-[#fb923c]">
                             {link.protocol}:{link.channelName}
                           </span>
                         </li>
@@ -728,7 +730,7 @@ export function FleetGraphPage() {
                   )}
                 </section>
 
-                <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+                <section className="af-island p-5">
                   <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
                     <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
                     Cross-Service Attack Paths ({fleet.crossServiceAttackPaths.length})
@@ -740,7 +742,7 @@ export function FleetGraphPage() {
                       {fleet.crossServiceAttackPaths.map((p, idx) => (
                         <li
                           key={`${p.producerServiceId}-${p.consumerServiceId}-${idx}`}
-                          className="rounded border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-zinc-300"
+                          className="af-subcard px-3.5 py-2.5 text-zinc-300"
                         >
                           <div>
                             [{p.producerServiceId}] {p.producerEntry} → [{p.consumerServiceId}]{' '}
@@ -762,7 +764,7 @@ export function FleetGraphPage() {
               {incidents.length > 0 && (
                 <section
                   data-testid="fleet-incidents-negotiation-panel"
-                  className="rounded-lg border border-zinc-800 bg-[#111114] p-4"
+                  className="af-island p-5"
                 >
                   <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
                     <MessageSquare className="h-3.5 w-3.5 text-[#fb923c]" />
@@ -776,19 +778,19 @@ export function FleetGraphPage() {
                         <div
                           key={inc.id}
                           data-testid={`fleet-incident-${inc.id}`}
-                          className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3.5 text-xs"
+                          className="af-subcard space-y-3 p-4 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <span className="font-semibold text-zinc-100">{inc.title}</span>
                               <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
                             </div>
-                            <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-[#fb923c]">
+                            <span className="rounded-full border border-[#fb923c]/30 bg-[#fb923c]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#fb923c]">
                               {inc.status}
                             </span>
                           </div>
 
-                          <div className="max-h-72 space-y-1.5 overflow-y-auto border-l border-zinc-800 pl-3 pr-1">
+                          <div className="max-h-72 space-y-1.5 overflow-y-auto border-l border-dashed border-[#2c2c35] pl-3 pr-1">
                             {inc.negotiationThread.map((msg) => (
                               <div key={msg.id} className="text-zinc-300">
                                 <span className="font-mono text-[11px] text-[#fb923c]">
@@ -816,7 +818,7 @@ export function FleetGraphPage() {
                                   }),
                                 )
                               }
-                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                              className="af-capsule-select h-8 font-mono"
                             >
                               {departmentOptions.map((deptId) => (
                                 <option key={deptId} value={deptId}>
@@ -834,7 +836,7 @@ export function FleetGraphPage() {
                                   }),
                                 )
                               }
-                              className="h-8 rounded-md border border-zinc-800 bg-[#111114] px-2 font-mono text-xs text-zinc-200 outline-none"
+                              className="af-capsule-select h-8 font-mono"
                             >
                               <option value="proposal">proposal</option>
                               <option value="ack">ack</option>
@@ -851,7 +853,7 @@ export function FleetGraphPage() {
                                 )
                               }
                               placeholder="Peer negotiation message…"
-                              className="h-8 min-w-[200px] flex-1 rounded-md border border-zinc-800 bg-[#111114] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                              className="af-capsule-input h-8 min-w-[200px] flex-1"
                             />
                             <Button
                               type="submit"
@@ -908,13 +910,13 @@ export function FleetGraphPage() {
             </InlineAlert>
           )}
           {l2Graph?.reachabilitySummary && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-zinc-800 bg-[#111114] px-3 py-2 font-mono text-xs text-zinc-300">
+            <div className="af-island flex flex-wrap items-center gap-2 px-4 py-2.5 font-mono text-xs text-zinc-300">
               <span>
                 Package <strong className="text-zinc-100">{l2Graph.reachabilitySummary.package}</strong>:{' '}
                 {l2Graph.reachabilitySummary.pathCount} reachable entrypoint path(s)
               </span>
               {l2Graph.reachabilitySummary.conservativeFallbackUsed && (
-                <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
                   Conservative Fallback · Ambiguous/Dynamic call handed off to Red Team AI
                 </span>
@@ -923,7 +925,7 @@ export function FleetGraphPage() {
           )}
 
           {l2Loading && !l2Graph ? (
-            <div className="flex h-[500px] items-center justify-center rounded-lg border border-zinc-800 bg-[#111114] text-xs text-zinc-500">
+            <div className="af-island flex h-[500px] items-center justify-center text-xs text-zinc-500">
               Projecting {selectedTargetId} security graph ({lens})…
             </div>
           ) : l2Graph && l2Graph.nodes.length === 0 ? (
@@ -937,7 +939,7 @@ export function FleetGraphPage() {
               }
             />
           ) : (
-            <div className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] lg:h-[560px] lg:flex-row">
+            <div className="af-island flex flex-col overflow-hidden bg-[#0b0b0f]/95 lg:h-[560px] lg:flex-row">
               <div className="h-[460px] flex-1 lg:h-full">
                 <ReactFlow
                   nodes={l2Nodes}

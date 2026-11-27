@@ -237,161 +237,70 @@ export function AdvisoryImportPage() {
         onAuditCreated={setAuditRunId}
       />
 
-      <AuditRunPanel
-        auditRunId={auditRunId}
-        onOpenIncident={openIncident}
-        onViewAuditIncidents={viewAuditIncidents}
-      />
-
-      <section
-        data-testid="signal-automation-panel"
-        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
-      >
-        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
-            <div className="flex items-center gap-2">
-              <Radar className="h-3.5 w-3.5 text-sky-400" />
-              <h2 className="text-xs font-semibold text-zinc-100">OSV Watchdog (Flow A)</h2>
-              <StatusPill
-                status={runtimeStatus?.watchdog.enabled ? 'active' : 'off'}
-                subtle
-              />
-            </div>
-            <Button
-              variant="secondary"
-              size="xs"
-              disabled={!isOrgAdmin || pollingWatchdog}
-              onClick={() => void handlePollWatchdog()}
-              title={isOrgAdmin ? 'Query api.osv.dev for locked target packages' : 'org_admin required'}
-            >
-              <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
-              {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Now'}
-            </Button>
-          </div>
-          <p className="text-[0.75rem] text-zinc-400">
-            Polls <code className="font-mono text-zinc-300">api.osv.dev</code> every{' '}
-            {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact locked dependency matches across registered targets.
-          </p>
-          {lastTick ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-300 tabular-nums">
-              <span>{lastTick.packagesQueried} pkg(s)</span>
-              <span>{lastTick.advisoriesFetched} fetched</span>
-              <span>{lastTick.incidentsOpened} opened</span>
-              <span>{lastTick.skippedKnown} known</span>
-            </div>
-          ) : (
-            <p className="text-[0.75rem] text-zinc-500">No poll recorded in this process yet.</p>
-          )}
-          {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
-        </div>
-
-        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
-            <div className="flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-zinc-400" />
-              <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
-            </div>
-            <span className="font-mono text-[0.6875rem] text-zinc-500">
-              Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
-            </span>
-          </div>
-          {targets.length === 0 ? (
-            <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
-          ) : (
-            <div className="divide-y divide-zinc-800/70">
-              {targets.map((target) => {
-                const mode = schedules[target.targetId] ?? 'off';
-                return (
-                  <div
-                    key={target.targetId}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
-                    <select
-                      aria-label={`Audit schedule for ${target.targetId}`}
-                      value={mode}
-                      disabled={!isOrgAdmin || savingScheduleFor === target.targetId}
-                      onChange={(e) =>
-                        void handleScheduleChange(
-                          target.targetId,
-                          e.target.value as AuditScheduleMode,
-                        )
-                      }
-                      className="h-7 rounded-md border border-zinc-800 bg-[#09090b] px-2 font-mono text-[0.75rem] text-zinc-200 outline-none focus:border-zinc-600 disabled:opacity-60"
-                    >
-                      <option value="off">off</option>
-                      <option value="nightly_diff">nightly_diff</option>
-                      <option value="weekly_full">weekly_full</option>
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
-        </div>
-      </section>
-
-      <GatewayMonitorPanel onOpenIncident={openIncident} />
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4"
-        >
-          <div className="border-b border-zinc-800/80 pb-3">
-            <h2 className="text-xs font-semibold text-zinc-100">OSV Advisory Import</h2>
-            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-              Assess lockfile exposure across registered targets and open incidents for affected services.
-            </p>
-          </div>
-
-          <label className="block space-y-1.5">
-            <span className="text-[0.75rem] font-medium text-zinc-400">OSV Advisory JSON</span>
-            <textarea
-              rows={10}
-              value={rawJson}
-              onChange={(e) => setRawJson(e.target.value)}
-              placeholder='{"id":"GHSA-...","affected":[...]}'
-              className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-[0.75rem] font-medium text-zinc-400">
-              Target IDs (optional, comma-separated)
-            </span>
-            <input
-              type="text"
-              value={targetIdsText}
-              onChange={(e) => setTargetIdsText(e.target.value)}
-              placeholder="minibank-mobile"
-              className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
-            />
-          </label>
-
-          {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" disabled={submitting || !rawJson.trim()}>
-              {submitting ? 'Assessing Exposure…' : 'Import & Assess'}
-            </Button>
-          </div>
-        </form>
-
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.35fr_1fr]">
         <div className="space-y-5">
+          <AuditRunPanel
+            auditRunId={auditRunId}
+            onOpenIncident={openIncident}
+            onViewAuditIncidents={viewAuditIncidents}
+          />
+
+          <form
+            onSubmit={(e) => void handleSubmit(e)}
+            className="af-island space-y-4 p-5"
+          >
+            <div className="border-b border-dashed border-[#26262f] pb-3">
+              <h2 className="text-xs font-semibold text-zinc-100">OSV Advisory Import</h2>
+              <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+                Assess lockfile exposure across registered targets and open incidents for affected services.
+              </p>
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="text-[0.75rem] font-medium text-zinc-400">OSV Advisory JSON</span>
+              <textarea
+                rows={10}
+                value={rawJson}
+                onChange={(e) => setRawJson(e.target.value)}
+                placeholder='{"id":"GHSA-...","affected":[...]}'
+                className="w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-[0.75rem] font-medium text-zinc-400">
+                Target IDs (optional, comma-separated)
+              </span>
+              <input
+                type="text"
+                value={targetIdsText}
+                onChange={(e) => setTargetIdsText(e.target.value)}
+                placeholder="minibank-mobile"
+                className="af-capsule-input w-full"
+              />
+            </label>
+
+            {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" disabled={submitting || !rawJson.trim()}>
+                {submitting ? 'Assessing Exposure…' : 'Import & Assess'}
+              </Button>
+            </div>
+          </form>
+
           {result && (
-            <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-              <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+            <section className="af-island space-y-3 p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
                 <h2 className="truncate text-xs font-semibold text-zinc-100">
                   {result.advisory.advisoryId} · {result.advisory.packageName}
                 </h2>
-                <span className="font-mono text-[0.75rem] font-medium text-rose-400">
+                <span className="rounded-full border border-rose-400/25 bg-rose-400/10 px-2.5 py-0.5 font-mono text-[0.72rem] font-medium text-rose-300">
                   {result.advisory.severity}
                 </span>
               </div>
 
-              <div className="divide-y divide-zinc-800/70">
+              <div className="divide-y divide-dashed divide-[#26262f]">
                 {result.results.map((item) => (
                   <div
                     key={item.targetId}
@@ -427,14 +336,14 @@ export function AdvisoryImportPage() {
             </section>
           )}
 
-          <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <h2 className="border-b border-zinc-800/80 pb-3 text-xs font-semibold text-zinc-100">
+          <section className="af-island p-5">
+            <h2 className="border-b border-dashed border-[#26262f] pb-3 text-xs font-semibold text-zinc-100">
               Received Advisories ({advisories.length})
             </h2>
             {advisories.length === 0 ? (
               <p className="pt-4 text-xs text-zinc-500">No advisories imported yet.</p>
             ) : (
-              <div className="divide-y divide-zinc-800/70 text-xs">
+              <div className="divide-y divide-dashed divide-[#26262f] text-xs">
                 {advisories.map((adv) => (
                   <div key={adv.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="min-w-0">
@@ -445,7 +354,7 @@ export function AdvisoryImportPage() {
                         {adv.ecosystem}/{adv.packageName}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[0.75rem] text-zinc-400">
+                    <span className="shrink-0 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] text-zinc-300">
                       {adv.severity}
                     </span>
                   </div>
@@ -453,6 +362,99 @@ export function AdvisoryImportPage() {
               </div>
             )}
           </section>
+        </div>
+
+        <div className="space-y-5">
+          <section
+            data-testid="signal-automation-panel"
+            className="space-y-5"
+          >
+            <div className="af-island space-y-3 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+                <div className="flex items-center gap-2">
+                  <Radar className="h-3.5 w-3.5 text-sky-400" />
+                  <h2 className="text-xs font-semibold text-zinc-100">OSV Watchdog (Flow A)</h2>
+                  <StatusPill
+                    status={runtimeStatus?.watchdog.enabled ? 'active' : 'off'}
+                    subtle
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  disabled={!isOrgAdmin || pollingWatchdog}
+                  onClick={() => void handlePollWatchdog()}
+                  title={isOrgAdmin ? 'Query api.osv.dev for locked target packages' : 'org_admin required'}
+                >
+                  <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
+                  {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Now'}
+                </Button>
+              </div>
+              <p className="text-[0.75rem] text-zinc-400">
+                Polls <code className="font-mono text-zinc-300">api.osv.dev</code> every{' '}
+                {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact locked dependency matches across registered targets.
+              </p>
+              {lastTick ? (
+                <div className="af-subcard grid grid-cols-2 gap-2 p-3 font-mono text-[0.75rem] text-zinc-300 tabular-nums sm:grid-cols-4">
+                  <span>{lastTick.packagesQueried} pkg(s)</span>
+                  <span>{lastTick.advisoriesFetched} fetched</span>
+                  <span>{lastTick.incidentsOpened} opened</span>
+                  <span>{lastTick.skippedKnown} known</span>
+                </div>
+              ) : (
+                <p className="text-[0.75rem] text-zinc-500">No poll recorded in this process yet.</p>
+              )}
+              {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
+            </div>
+
+            <div className="af-island space-y-3 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                  <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
+                </div>
+                <span className="font-mono text-[0.6875rem] text-zinc-500">
+                  Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
+                </span>
+              </div>
+              {targets.length === 0 ? (
+                <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
+              ) : (
+                <div className="divide-y divide-dashed divide-[#26262f]">
+                  {targets.map((target) => {
+                    const mode = schedules[target.targetId] ?? 'off';
+                    return (
+                      <div
+                        key={target.targetId}
+                        className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                      >
+                        <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
+                        <select
+                          aria-label={`Audit schedule for ${target.targetId}`}
+                          value={mode}
+                          disabled={!isOrgAdmin || savingScheduleFor === target.targetId}
+                          onChange={(e) =>
+                            void handleScheduleChange(
+                              target.targetId,
+                              e.target.value as AuditScheduleMode,
+                            )
+                          }
+                          className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
+                        >
+                          <option value="off">off</option>
+                          <option value="nightly_diff">nightly_diff</option>
+                          <option value="weekly_full">weekly_full</option>
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
+            </div>
+          </section>
+
+          <GatewayMonitorPanel onOpenIncident={openIncident} />
         </div>
       </div>
     </div>

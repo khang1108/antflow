@@ -12,12 +12,12 @@ export function ShieldLifecycleControls({ action, merged, now, onChanged }: { ac
   const [error, setError] = useState<string | null>(null);
   const [emergency, setEmergency] = useState(false);
   const active = action.status === 'active' && Date.parse(action.expiresAt) > now;
-  const inputClass = 'h-8 w-full min-w-0 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
-  const textareaClass = 'min-h-20 w-full min-w-0 resize-y rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+  const inputClass = 'af-capsule-input w-full min-w-0';
+  const textareaClass = 'min-h-20 w-full min-w-0 resize-y rounded-2xl border border-[#282830] bg-[#17171d] px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400';
 
   return <div className="min-w-0 space-y-3 text-xs">
     <p className="text-zinc-400">PR: {merged ? 'Merged — does not prove deployment' : 'Not confirmed merged'} · Deployment: {action.deployment ? 'Manually confirmed' : 'Not confirmed'}</p>
-    {action.deployment && <div className="space-y-3 rounded-md border border-zinc-800/80 bg-[#111114] p-3">
+    {action.deployment && <div className="space-y-3 rounded-2xl border border-[#26262f] bg-[#121217] p-3.5">
       <h3 className="text-xs font-semibold text-zinc-100">Deployment confirmation</h3>
       <InlineAlert tone="info">Human attestation only — not automatically verified by AntFlow.</InlineAlert>
       <dl className="grid grid-cols-1 gap-3 text-[0.75rem] sm:grid-cols-2">
@@ -35,7 +35,7 @@ export function ShieldLifecycleControls({ action, merged, now, onChanged }: { ac
       <Button variant="danger" disabled={busy} onClick={() => { setMode('lift'); setEmergency(false); setError(null); }}>Remove Shield</Button>
     </div>}
     {active && !admin && <p className="text-zinc-500">An organization admin must approve renewal or removal.</p>}
-    {active && mode && <form key={`${action.id}:${mode}:${action.expiresAt}`} className="disclosure-enter space-y-3.5 rounded-md border border-zinc-800/80 bg-[#111114] p-3" onSubmit={event => {
+    {active && mode && <form key={`${action.id}:${mode}:${action.expiresAt}`} className="disclosure-enter space-y-3.5 rounded-2xl border border-[#26262f] bg-[#121217] p-4" onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
       const value = (name: string) => String(fields.get(name) ?? '').trim();
@@ -50,7 +50,7 @@ export function ShieldLifecycleControls({ action, merged, now, onChanged }: { ac
         finally { setBusy(false); }
       })();
     }}>
-      <h3 className="border-b border-zinc-800/80 pb-3 text-xs font-semibold text-zinc-100">
+      <h3 className="border-b border-dashed border-[#26262f] pb-3 text-xs font-semibold text-zinc-100">
         {mode === 'renew' ? 'Renew Shield' : mode === 'deployment' ? 'Confirm deployment' : 'Remove Shield'}
       </h3>
       {mode === 'renew' ? <>
@@ -69,13 +69,13 @@ export function ShieldLifecycleControls({ action, merged, now, onChanged }: { ac
         <label className="flex items-start gap-2 text-xs text-zinc-200"><input className="mt-0.5 shrink-0 accent-zinc-200" type="checkbox" checked={emergency} onChange={e => setEmergency(e.target.checked)} /> Emergency removal (override deployment confirmation)</label>
         <label className="block space-y-1"><span className="block text-[0.75rem] font-medium text-zinc-400">Removal reason</span><textarea className={textareaClass} name="reason" required maxLength={500} /></label>
       </>}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/80 pt-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
         <Button type="button" variant="ghost" disabled={busy} onClick={() => setMode(null)}>Cancel</Button>
         <Button type="submit" variant={mode === 'lift' ? 'danger-solid' : 'primary'} disabled={busy || (mode === 'lift' && !action.deployment && !emergency)}>{busy ? 'Saving…' : mode === 'renew' ? 'Approve renewal' : mode === 'deployment' ? 'Record manual confirmation' : 'Confirm removal'}</Button>
       </div>
     </form>}
     {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-    <details className="border-t border-zinc-800/80 pt-3 text-[0.75rem] text-zinc-400">
+    <details className="border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-400">
       <summary className="cursor-pointer font-medium text-zinc-400 hover:text-zinc-200">Shield history</summary>
       <ol className="mt-3 space-y-3">
         <li>Proposed · {new Date(action.createdAt).toLocaleString()}</li>

@@ -35,12 +35,12 @@ export function LensToolbar({
   graphStats,
 }: LensToolbarProps) {
   return (
-    <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-3">
+    <div className="af-island space-y-3 p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
           aria-label="Security Graph Lenses"
-          className="flex flex-wrap items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-1"
+          className="af-pill-tabs"
         >
           {LENS_OPTIONS.map((opt) => {
             const active = lens === opt.id;
@@ -53,10 +53,10 @@ export function LensToolbar({
                 data-testid={`lens-tab-${opt.id}`}
                 onClick={() => onChangeLens(opt.id)}
                 title={opt.hint}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-100'
                 }`}
               >
                 {opt.label}
@@ -78,7 +78,7 @@ export function LensToolbar({
             </Button>
           )}
           {graphStats && (
-            <span className="rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 font-mono text-[11px] text-zinc-400 tabular-nums">
               Showing {graphStats.shownNodes}/{graphStats.totalNodesInRepo} nodes · {graphStats.shownEdges} edges
             </span>
           )}
@@ -91,7 +91,7 @@ export function LensToolbar({
             e.preventDefault();
             onApplyCveFilter();
           }}
-          className="flex flex-wrap items-end gap-2 border-t border-zinc-800/80 pt-2.5"
+          className="flex flex-wrap items-end gap-2.5 border-t border-dashed border-[#26262f] pt-3"
         >
           <label className="min-w-[160px] flex-1 space-y-1">
             <span className="block text-[11px] text-zinc-400">Package in CVE Lens</span>
@@ -100,7 +100,7 @@ export function LensToolbar({
               value={pkgFilter}
               onChange={(e) => onPkgFilterChange(e.target.value)}
               placeholder="e.g. lodash or yaml"
-              className="h-7 w-full rounded border border-zinc-800 bg-[#09090b] px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+              className="af-capsule-input h-8 w-full font-mono"
             />
           </label>
           <label className="min-w-[160px] flex-1 space-y-1">
@@ -110,7 +110,7 @@ export function LensToolbar({
               value={symbolFilter}
               onChange={(e) => onSymbolFilterChange(e.target.value)}
               placeholder="e.g. defaultsDeep"
-              className="h-7 w-full rounded border border-zinc-800 bg-[#09090b] px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+              className="af-capsule-input h-8 w-full font-mono"
             />
           </label>
           <Button type="submit" size="xs" variant="primary" data-testid="l2-cve-apply-btn">

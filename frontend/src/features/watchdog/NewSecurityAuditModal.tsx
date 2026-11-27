@@ -21,8 +21,7 @@ interface NewSecurityAuditModalProps {
 
 type ModalTab = 'audit' | 'register';
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-60';
+const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function NewSecurityAuditModal({
   open,
@@ -205,14 +204,14 @@ export function NewSecurityAuditModal({
       title="New Security Audit"
       maxWidthClassName="max-w-[46rem]"
     >
-      <div className="mb-4 flex gap-1 border-b border-zinc-800/80 pb-3">
+      <div className="af-pill-tabs mb-4">
         <button
           type="button"
           onClick={() => setTab('audit')}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
             tab === 'audit'
-              ? 'bg-zinc-800 text-zinc-100'
-              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+              ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+              : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
           }`}
         >
           <ShieldCheck className="h-3.5 w-3.5" />
@@ -221,10 +220,10 @@ export function NewSecurityAuditModal({
         <button
           type="button"
           onClick={() => setTab('register')}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
             tab === 'register'
-              ? 'bg-zinc-800 text-zinc-100'
-              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+              ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+              : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
           }`}
         >
           <PlusCircle className="h-3.5 w-3.5" />
@@ -265,10 +264,10 @@ export function NewSecurityAuditModal({
                       key={target.targetId}
                       type="button"
                       onClick={() => handleSelectTarget(target)}
-                      className={`rounded-md border p-2.5 text-left transition-colors ${
+                      className={`rounded-2xl border p-3 text-left transition-colors ${
                         selected
-                          ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                          : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
+                          ? 'border-emerald-400/50 bg-emerald-400/[0.045] text-zinc-100'
+                          : 'border-[#26262f] bg-[#16161c] text-zinc-300 hover:border-zinc-600'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -308,10 +307,10 @@ export function NewSecurityAuditModal({
                 <button
                   type="button"
                   onClick={() => setAuditScope('full_service')}
-                  className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                  className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                     auditScope === 'full_service'
-                      ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                      : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                      ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
+                      : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   Full Service (TT-77)
@@ -319,10 +318,10 @@ export function NewSecurityAuditModal({
                 <button
                   type="button"
                   onClick={() => setAuditScope('diff_scoped')}
-                  className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                  className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                     auditScope === 'diff_scoped'
-                      ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                      : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                      ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
+                      : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   PR / Diff Scope
@@ -444,12 +443,12 @@ export function NewSecurityAuditModal({
           </div>
 
           {selectedManifest && (
-            <div className="space-y-2.5 rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
+            <div className="af-subcard space-y-2.5 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-2">
                 <span className="font-medium text-zinc-200">
                   Manifest Preview — {selectedManifest.displayName}
                 </span>
-                <span className="rounded border border-zinc-800 bg-[#17171b] px-1.5 py-0.5 font-mono text-[0.6875rem] uppercase text-zinc-400">
+                <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 font-mono text-[0.6875rem] uppercase text-zinc-400">
                   {selectedManifest.language}
                 </span>
               </div>

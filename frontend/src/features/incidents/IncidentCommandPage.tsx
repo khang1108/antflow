@@ -332,26 +332,26 @@ export function IncidentCommandPage() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="space-y-3 border-b border-zinc-800/80 pb-5">
+    <div className="space-y-4">
+      {/* Header Island */}
+      <div className="af-island space-y-3 p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 space-y-2">
             <button
               type="button"
               onClick={() => setRoute('incidents')}
-              className="inline-flex items-center gap-1 text-[0.75rem] font-medium text-zinc-500 transition-colors hover:text-zinc-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.72rem] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
             >
               <ArrowLeft className="h-3 w-3" />
               Incidents
             </button>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[1.45rem] font-semibold tracking-tight text-zinc-100">
+              <h1 className="text-[1.35rem] font-semibold tracking-tight text-zinc-100">
                 {detail?.incident.title ?? 'Incident Command'}
               </h1>
               {status && <StatusPill status={status} />}
               {detail?.incident.severity && (
-                <span className="font-mono text-[0.75rem] font-semibold uppercase text-rose-400">
+                <span className="rounded-full border border-rose-400/25 bg-rose-400/10 px-2.5 py-0.5 font-mono text-[0.7rem] font-semibold uppercase text-rose-300">
                   {detail.incident.severity}
                 </span>
               )}
@@ -383,7 +383,7 @@ export function IncidentCommandPage() {
         </div>
 
         {/* Single quiet metadata rail */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-500 tabular-nums">
           <span className="font-mono text-zinc-400">{selectedIncidentId}</span>
           {detail && (
             <>
@@ -435,14 +435,14 @@ export function IncidentCommandPage() {
       {closing && !isTerminal && (
         <form
           onSubmit={(e) => void handleClose(e)}
-          className="disclosure-enter flex flex-wrap items-center gap-2 rounded-lg border border-rose-500/30 bg-[#111114] p-3"
+          className="disclosure-enter af-island flex flex-wrap items-center gap-2 border-rose-500/35 p-3.5"
         >
           <input
             type="text"
             value={closeReason}
             onChange={(e) => setCloseReason(e.target.value)}
             placeholder="Reason for closing incident (required)"
-            className="h-8 min-w-60 flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600"
+            className="af-capsule-input min-w-60 flex-1"
           />
           <Button type="button" variant="ghost" onClick={() => setClosing(false)}>
             Cancel
@@ -453,8 +453,8 @@ export function IncidentCommandPage() {
         </form>
       )}
 
-      {/* Segmented tabs to separate summary from deep evidence & live telemetry */}
-      <div className="flex items-center gap-1 border-b border-zinc-800/80">
+      {/* Capsule segmented tabs to separate summary from deep evidence & live telemetry */}
+      <div className="af-pill-tabs">
         {(
           [
             { id: 'summary', label: 'Summary & Remediation', count: null },
@@ -470,18 +470,22 @@ export function IncidentCommandPage() {
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                'relative flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors',
-                active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
+                'relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
+                active
+                  ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                  : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200',
               )}
             >
               <span>{tab.label}</span>
               {tab.count !== null && tab.count > 0 && (
-                <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[0.6875rem] text-zinc-400 tabular-nums">
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums',
+                    active ? 'bg-zinc-900/15 text-zinc-900' : 'bg-[#23232c] text-zinc-400',
+                  )}
+                >
                   {tab.count}
                 </span>
-              )}
-              {active && (
-                <span className="absolute inset-x-0 -bottom-px h-px bg-zinc-100" />
               )}
             </button>
           );
@@ -489,11 +493,11 @@ export function IncidentCommandPage() {
       </div>
 
       {!detail ? (
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-8 text-center text-xs text-zinc-500">
+        <div className="af-island p-8 text-center text-xs text-zinc-500">
           {loadingDetail ? 'Loading incident command…' : 'Incident detail unavailable.'}
         </div>
       ) : activeTab === 'summary' ? (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <CveBlock detail={detail} />
             <ImpactBlock detail={detail} />
@@ -512,11 +516,14 @@ export function IncidentCommandPage() {
       ) : (
         <div className="space-y-4">
           {visibleCost && visibleCost.byRole.length > 0 && (
-            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+            <section className="af-island p-5">
               <h2 className="mb-2.5 text-xs font-semibold text-zinc-200">Cost by role</h2>
-              <div className="flex flex-wrap gap-x-5 gap-y-1.5 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
+              <div className="flex flex-wrap gap-2 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
                 {visibleCost.byRole.map((bucket) => (
-                  <span key={bucket.role}>
+                  <span
+                    key={bucket.role}
+                    className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1"
+                  >
                     <span className="text-zinc-500">{bucket.role}:</span>{' '}
                     <span className="text-zinc-200">${bucket.estimatedUsd.toFixed(4)}</span>
                   </span>
@@ -528,11 +535,11 @@ export function IncidentCommandPage() {
           <AgentTraceBlock traces={agentTraces} />
 
           {liveEvents.length > 0 ? (
-            <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
+            <section className="af-island p-5">
               <div className="mb-2.5 text-xs font-semibold text-zinc-200">
                 Live SSE Events ({liveEvents.length})
               </div>
-              <div className="flex max-h-56 flex-col gap-1 overflow-auto font-mono text-[0.75rem] text-zinc-400 tabular-nums">
+              <div className="af-subcard flex max-h-56 flex-col gap-1 overflow-auto p-3.5 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
                 {liveEvents.map((ev) => (
                   <div key={ev.sequenceNumber}>
                     <span className="text-zinc-600">#{ev.sequenceNumber}</span> · {ev.eventType}
@@ -542,7 +549,7 @@ export function IncidentCommandPage() {
             </section>
           ) : (
             agentTraces.length === 0 && (
-              <div className="rounded-lg border border-zinc-800 bg-[#111114] p-8 text-center text-xs text-zinc-500">
+              <div className="af-island p-8 text-center text-xs text-zinc-500">
                 No agent traces or live stream events recorded yet.
               </div>
             )

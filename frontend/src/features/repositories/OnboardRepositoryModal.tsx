@@ -45,8 +45,7 @@ interface OnboardRepositoryModalProps {
   onOnboarded?: (response: OnboardTargetResponseDto) => void;
 }
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+const INPUT_CLASS = 'af-capsule-input w-full';
 
 interface OnboardRepositoryContentProps {
   initialTab: OnboardTab;
@@ -310,17 +309,17 @@ function OnboardRepositoryContent({
   if (completed) {
     return (
       <div className="space-y-4" data-testid="onboard-complete-summary">
-        <div className="flex items-start gap-3 rounded-lg border border-emerald-500/30 bg-[#09090b] p-4">
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.045] p-4">
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-zinc-100">
                 {completed.target.displayName}
               </h3>
-              <span className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                 {completed.onboarding.targetId}
               </span>
-              <span className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                 {formatLanguageLabel(completed.target.language)}
               </span>
             </div>
@@ -332,25 +331,25 @@ function OnboardRepositoryContent({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="af-subcard space-y-2.5 p-4">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
               <Network className="h-3.5 w-3.5 text-zinc-400" />
               Security Graphify (0 LLM Tokens)
             </div>
             <div className="grid grid-cols-3 gap-2 font-mono text-xs tabular-nums">
-              <div className="rounded border border-zinc-800/80 bg-[#111114] px-2.5 py-2">
+              <div className="rounded-xl border border-[#26262f] bg-[#121217] px-2.5 py-2">
                 <div className="text-[0.6875rem] text-zinc-500">Files</div>
                 <div className="mt-0.5 text-sm font-semibold text-zinc-100">
                   {completed.onboarding.graphStats.files}
                 </div>
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111114] px-2.5 py-2">
+              <div className="rounded-xl border border-[#26262f] bg-[#121217] px-2.5 py-2">
                 <div className="text-[0.6875rem] text-zinc-500">Entrypoints</div>
                 <div className="mt-0.5 text-sm font-semibold text-zinc-100">
                   {completed.onboarding.graphStats.entrypoints}
                 </div>
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111114] px-2.5 py-2">
+              <div className="rounded-xl border border-[#26262f] bg-[#121217] px-2.5 py-2">
                 <div className="text-[0.6875rem] text-zinc-500">Sinks</div>
                 <div className="mt-0.5 text-sm font-semibold text-zinc-100">
                   {completed.onboarding.graphStats.sinks}
@@ -376,7 +375,7 @@ function OnboardRepositoryContent({
                   {completed.onboarding.connectedServices.map((svc) => (
                     <span
                       key={svc}
-                      className="rounded border border-zinc-700 bg-[#111114] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-200"
+                      className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-200"
                     >
                       {svc}
                     </span>
@@ -386,20 +385,20 @@ function OnboardRepositoryContent({
             </div>
           </div>
 
-          <div className="flex flex-col justify-between space-y-3 rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="af-subcard flex flex-col justify-between space-y-3 p-4">
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
                 <Building2 className="h-3.5 w-3.5 text-zinc-400" />
                 3D Department Provisioned
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111114] p-3">
+              <div className="rounded-xl border border-[#26262f] bg-[#121217] p-3">
                 <div className="font-mono text-xs font-medium text-zinc-100">
                   {completed.onboarding.departmentId}
                 </div>
                 <div className="mt-0.5 text-[0.75rem] text-zinc-400">
                   {completed.onboarding.departmentName}
                 </div>
-                <div className="mt-2 inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300 tabular-nums">
+                <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300 tabular-nums">
                   {completed.onboarding.workerCount} Digital Workers
                 </div>
               </div>
@@ -411,7 +410,7 @@ function OnboardRepositoryContent({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/80 pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
           <Button variant="ghost" onClick={onClose}>
             Done
           </Button>
@@ -445,17 +444,17 @@ function OnboardRepositoryContent({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1 border-b border-zinc-800/80 pb-3">
+      <div className="af-pill-tabs">
         <button
           type="button"
           onClick={() => {
             setTab('catalog');
             setSubmitError(null);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
             tab === 'catalog'
-              ? 'bg-zinc-800 text-zinc-100'
-              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+              ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+              : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
           }`}
         >
           <Layers className="h-3.5 w-3.5" />
@@ -467,10 +466,10 @@ function OnboardRepositoryContent({
             setTab('git_clone');
             setSubmitError(null);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
             tab === 'git_clone'
-              ? 'bg-zinc-800 text-zinc-100'
-              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+              ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+              : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
           }`}
         >
           <FolderGit2 className="h-3.5 w-3.5" />
@@ -482,10 +481,10 @@ function OnboardRepositoryContent({
             setTab('manifest_init');
             setSubmitError(null);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
             tab === 'manifest_init'
-              ? 'bg-zinc-800 text-zinc-100'
-              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+              ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+              : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
           }`}
         >
           <FileCode2 className="h-3.5 w-3.5" />
@@ -505,37 +504,37 @@ function OnboardRepositoryContent({
           {catalogError && <InlineAlert tone="danger">{catalogError}</InlineAlert>}
 
           {catalogLoading ? (
-            <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="af-subcard px-4 py-8 text-center text-xs text-zinc-500">
               Loading available target catalog…
             </div>
           ) : catalog.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 bg-[#09090b] px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="af-subcard border-dashed px-4 py-8 text-center text-xs text-zinc-500">
               No catalog target fixtures found on disk. Use Git Repository or Custom Manifest to
               onboard a service.
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {catalog.map((entry) => (
                 <div
                   key={entry.targetId}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-[#09090b] p-3.5"
+                  className="af-subcard flex flex-wrap items-center justify-between gap-3 p-4"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-zinc-100">
                         {entry.displayName}
                       </span>
-                      <span className="rounded border border-zinc-800 bg-[#111114] px-1.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                      <span className="rounded-full border border-[#282830] bg-[#121217] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                         {entry.targetId}
                       </span>
-                      <span className="rounded border border-zinc-800 bg-[#111114] px-1.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                      <span className="rounded-full border border-[#282830] bg-[#121217] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                         {formatLanguageLabel(entry.language)}
                       </span>
-                      <span className="rounded border border-zinc-800 bg-[#111114] px-1.5 py-0.5 font-mono text-[0.6875rem] text-zinc-500">
+                      <span className="rounded-full border border-[#282830] bg-[#121217] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-500">
                         {formatTargetSourceLabel(entry.source)}
                       </span>
                       {entry.registered && (
-                        <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[0.6875rem] font-medium text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[0.6875rem] font-medium text-emerald-300">
                           <PackageCheck className="h-3 w-3" />
                           Already registered
                         </span>
@@ -564,7 +563,7 @@ function OnboardRepositoryContent({
             </div>
           )}
 
-          <div className="flex justify-end border-t border-zinc-800/80 pt-3">
+          <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3">
             <Button variant="secondary" onClick={onClose}>
               Close
             </Button>
@@ -575,7 +574,7 @@ function OnboardRepositoryContent({
       {tab === 'git_clone' && (
         <form onSubmit={(e) => void handleGitSubmit(e)} className="space-y-3.5">
           {githubConnected && githubRepos.length > 0 && (
-            <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3">
+            <div className="af-subcard p-3.5">
               <label className="mb-1.5 block text-[0.75rem] font-medium text-zinc-300">
                 GitHub App Quick-Pick ({githubRepos.length} authorized)
               </label>
@@ -668,7 +667,7 @@ function OnboardRepositoryContent({
             </div>
           </div>
 
-          <div className="rounded-lg border border-zinc-800/80 bg-[#09090b] p-3">
+          <div className="af-subcard p-3.5">
             <button
               type="button"
               onClick={() => setShowRuntimeOverrides((prev) => !prev)}
@@ -683,7 +682,7 @@ function OnboardRepositoryContent({
             </button>
 
             {showRuntimeOverrides && (
-              <div className="mt-3 space-y-3 border-t border-zinc-800/80 pt-3">
+              <div className="mt-3 space-y-3 border-t border-dashed border-[#26262f] pt-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[0.75rem] font-medium text-zinc-400">
@@ -762,10 +761,10 @@ function OnboardRepositoryContent({
                             key={pack.id}
                             type="button"
                             onClick={() => togglePack(pack.id, gitSkillPacks, setGitSkillPacks)}
-                            className={`rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors ${
+                            className={`rounded-full border px-3 py-1 text-[0.75rem] font-medium transition-colors ${
                               active
-                                ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                                : 'border-zinc-800 bg-[#111114] text-zinc-400 hover:text-zinc-200'
+                                ? 'border-zinc-400 bg-zinc-100 text-zinc-950'
+                                : 'border-[#282830] bg-[#121217] text-zinc-400 hover:text-zinc-200'
                             }`}
                           >
                             {pack.label}
@@ -931,10 +930,10 @@ function OnboardRepositoryContent({
                       key={pack.id}
                       type="button"
                       onClick={() => togglePack(pack.id, manSkillPacks, setManSkillPacks)}
-                      className={`rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors ${
+                      className={`rounded-full border px-3 py-1 text-[0.75rem] font-medium transition-colors ${
                         active
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                          ? 'border-zinc-400 bg-zinc-100 text-zinc-950'
+                          : 'border-[#282830] bg-[#121217] text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       {pack.label}

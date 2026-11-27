@@ -28,7 +28,7 @@ export function SecurityEntityNode({ data }: NodeProps) {
   return (
     <div
       data-testid={`kg-node-${entity.kind}`}
-      className={`w-[244px] rounded-lg border px-3 py-2 text-left transition-all ${containerStyle} ${
+      className={`w-[244px] rounded-2xl border px-3.5 py-2.5 text-left shadow-md transition-all ${containerStyle} ${
         isSelected ? 'ring-2 ring-zinc-200' : ''
       } ${dimmed ? 'opacity-55' : 'opacity-100'}`}
     >
@@ -60,7 +60,7 @@ export function SecurityEntityNode({ data }: NodeProps) {
           {entity.badges.slice(0, 2).map((badge) => (
             <span
               key={badge}
-              className="rounded border border-zinc-700/80 bg-[#09090b]/80 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-zinc-300"
+              className="rounded-full border border-zinc-700/80 bg-[#09090b]/80 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wide text-zinc-300"
             >
               {badge}
             </span>

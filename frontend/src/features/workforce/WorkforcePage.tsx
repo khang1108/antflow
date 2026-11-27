@@ -59,18 +59,18 @@ export function WorkforcePage() {
         subtitle="Fixed 24/7 security response roster. Manage AI models, accountability, IAM restrictions, and suspension."
       />
 
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="inline-flex rounded-md border border-zinc-800 bg-[#111114] p-0.5">
+      <div className="af-island flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center">
+        <div className="af-pill-tabs">
           {FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
               onClick={() => setFilter(f.id)}
               className={cn(
-                'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                'rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
                 filter === f.id
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200',
+                  ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                  : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200',
               )}
             >
               {f.label}
@@ -79,14 +79,14 @@ export function WorkforcePage() {
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
           <input
             type="search"
             aria-label="Search workers"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search workers or roles…"
-            className="h-8 w-full rounded-md border border-zinc-800 bg-[#111114] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-zinc-600 sm:w-64"
+            className="af-capsule-input w-full pl-9 sm:w-68"
           />
         </div>
       </div>

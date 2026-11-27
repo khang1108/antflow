@@ -1,7 +1,9 @@
 import { cn } from '@/shared/lib/cn';
 import { formatStatusLabel } from './statusLabels';
 
-function getDotClass(status: string): string {
+type StatusTone = 'emerald' | 'amber' | 'rose' | 'sky' | 'zinc';
+
+function getStatusTone(status: string): StatusTone {
   switch (status) {
     case 'active':
     case 'blocking':
@@ -16,7 +18,7 @@ function getDotClass(status: string): string {
     case 'held':
     case 'confirmed':
     case 'passed':
-      return 'bg-emerald-400';
+      return 'emerald';
     case 'awaiting_approval':
     case 'pending':
     case 'review':
@@ -26,7 +28,7 @@ function getDotClass(status: string): string {
     case 'contained_remediating':
     case 'pending_approval':
     case 'expiring_soon':
-      return 'bg-amber-400';
+      return 'amber';
     case 'expired_unprotected':
     case 'rolled_back':
     case 'reverted':
@@ -39,18 +41,34 @@ function getDotClass(status: string): string {
     case 'revoked':
     case 'bypassed':
     case 'likely_attack':
-      return 'bg-rose-400';
+      return 'rose';
     case 'running':
     case 'rolling_out':
     case 'canary':
     case 'starting':
     case 'triaging':
     case 'received':
-      return 'bg-sky-400';
+      return 'sky';
     default:
-      return 'bg-zinc-500';
+      return 'zinc';
   }
 }
+
+const DOT_CLASS: Record<StatusTone, string> = {
+  emerald: 'bg-emerald-400',
+  amber: 'bg-amber-400',
+  rose: 'bg-rose-400',
+  sky: 'bg-sky-400',
+  zinc: 'bg-zinc-500',
+};
+
+const CAPSULE_CLASS: Record<StatusTone, string> = {
+  emerald: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300',
+  amber: 'border-amber-400/25 bg-amber-400/10 text-amber-300',
+  rose: 'border-rose-400/25 bg-rose-400/10 text-rose-300',
+  sky: 'border-sky-400/25 bg-sky-400/10 text-sky-300',
+  zinc: 'border-zinc-700/70 bg-zinc-800/70 text-zinc-300',
+};
 
 interface StatusPillProps {
   status: string;
@@ -59,17 +77,19 @@ interface StatusPillProps {
 }
 
 export function StatusPill({ status, subtle = false, className }: StatusPillProps) {
+  const tone = getStatusTone(status);
+
   return (
     <span
       className={cn(
         'inline-flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-medium',
         subtle
           ? 'text-zinc-300'
-          : 'rounded-md border border-zinc-800 bg-[#17171b] px-2 py-0.5 text-zinc-300',
+          : cn('rounded-full border px-2.5 py-0.5', CAPSULE_CLASS[tone]),
         className,
       )}
     >
-      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', getDotClass(status))} />
+      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', DOT_CLASS[tone])} />
       {formatStatusLabel(status)}
     </span>
   );

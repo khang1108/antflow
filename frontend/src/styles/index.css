@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
+@import "./floating-islands.css";
 
 @theme {
   --text-xs: 0.8125rem;

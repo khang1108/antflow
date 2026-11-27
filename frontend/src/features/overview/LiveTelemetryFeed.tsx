@@ -46,8 +46,8 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
   }, [filter, items]);
 
   return (
-    <section className="rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-4">
+    <section className="af-island af-island-hover">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] px-5 py-4">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
             <Radio className="h-4 w-4 text-emerald-400" />
@@ -58,7 +58,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter telemetry feed">
+        <div className="af-pill-tabs" role="group" aria-label="Filter telemetry feed">
           {FILTER_CHIPS.map((chip) => {
             const active = filter === chip.id;
             return (
@@ -67,10 +67,10 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 type="button"
                 aria-pressed={active}
                 onClick={() => setFilter(chip.id)}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-[#17171b] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
                 }`}
               >
                 {chip.label}
@@ -85,11 +85,11 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
           No telemetry events match this filter in the current window.
         </div>
       ) : (
-        <div className="max-h-96 divide-y divide-zinc-800/80 overflow-y-auto">
+        <div className="max-h-96 divide-y divide-dashed divide-[#26262f] overflow-y-auto">
           {filtered.map((item) => (
             <div
               key={item.id}
-              className="flex items-start justify-between gap-3 px-5 py-3.5"
+              className="flex items-start justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-[#191922]/70"
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <span
@@ -99,7 +99,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-medium text-zinc-200">{item.actorLabel}</span>
-                    <span className="rounded-md border border-zinc-800 bg-[#17171b] px-1.5 py-0.25 text-[0.68rem] text-zinc-300">
+                    <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.25 text-[0.68rem] text-zinc-300">
                       {CATEGORY_LABEL[item.category]}
                     </span>
                     {item.targetId && (

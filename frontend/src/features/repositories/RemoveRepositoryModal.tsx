@@ -104,7 +104,7 @@ function RemoveRepositoryContent({
   return (
     <form onSubmit={(e) => void handleConfirmDelete(e)} className="space-y-4">
       {loadingCheck ? (
-        <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-6 text-center text-xs text-zinc-500">
+        <div className="af-subcard px-4 py-6 text-center text-xs text-zinc-500">
           Checking active rollouts, containment rules, audits, and incidents…
         </div>
       ) : checkError ? (
@@ -115,7 +115,7 @@ function RemoveRepositoryContent({
             Resolve active workflows below before deboarding{' '}
             <code className="font-mono text-zinc-200">{target.targetId}</code>.
           </InlineAlert>
-          <div className="space-y-1.5 rounded-lg border border-rose-500/25 bg-[#09090b] p-3">
+          <div className="space-y-1.5 rounded-2xl border border-rose-500/25 bg-rose-500/[0.045] p-3.5">
             {blockers.map((blocker) => (
               <div
                 key={blocker.key}
@@ -137,7 +137,7 @@ function RemoveRepositoryContent({
             its 3D department and removes it from future security scans.
           </InlineAlert>
 
-          <div className="space-y-2 rounded-lg border border-zinc-800 bg-[#09090b] p-3.5 text-xs">
+          <div className="af-subcard space-y-2 p-4 text-xs">
             <div className="flex items-center justify-between text-zinc-400">
               <span>Target Source</span>
               <span className="font-mono text-zinc-200">
@@ -156,7 +156,7 @@ function RemoveRepositoryContent({
                 {check.impact.historicalIncidentsPreserved}
               </span>
             </div>
-            <div className="border-t border-zinc-800/80 pt-2 text-[0.75rem] text-zinc-400">
+            <div className="border-t border-dashed border-[#26262f] pt-2 text-[0.75rem] text-zinc-400">
               {check.impact.willDeleteManagedWorkspace
                 ? 'Managed cloned workspace directory will be deleted from disk.'
                 : 'Fixture / external target files on disk will be preserved.'}
@@ -173,7 +173,7 @@ function RemoveRepositoryContent({
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder={target.targetId}
               autoComplete="off"
-              className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+              className="af-capsule-input w-full font-mono"
             />
           </div>
         </div>
@@ -181,7 +181,7 @@ function RemoveRepositoryContent({
 
       {deleteError && <InlineAlert tone="danger">{deleteError}</InlineAlert>}
 
-      <div className="flex justify-end gap-2 border-t border-zinc-800/80 pt-3">
+      <div className="flex justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
