@@ -278,6 +278,14 @@ jobs:
             WantedBy=multi-user.target
             UNITEOF
 
+            # Snapshot the DB before the new build applies migrations on startup.
+            if [ -f "$DB_PATH" ]; then
+              BACKUP_PATH="${DB_DIR}/antflow.db.bak-$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$TARGET_SHA")"
+              sqlite3 "$DB_PATH" ".backup '${BACKUP_PATH}'"
+              chown www-data:www-data "$BACKUP_PATH"
+              chmod 640 "$BACKUP_PATH"
+            fi
+
             systemctl daemon-reload
             systemctl enable antflow-backend
             systemctl restart antflow-backend
