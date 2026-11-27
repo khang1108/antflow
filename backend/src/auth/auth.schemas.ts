@@ -68,11 +68,6 @@ export const authSessionSchema = z.object({
 
 export type AuthSession = z.infer<typeof authSessionSchema>;
 
-export interface AuthStateResponse {
-  session: AuthSession | null;
-  hasAccounts: boolean;
-}
-
 export const authTokenResponseSchema = z.object({
   token: z.string(),
   expiresAt: z.string(),

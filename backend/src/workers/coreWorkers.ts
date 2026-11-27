@@ -235,18 +235,3 @@ export async function ensureResponseTeam(
   if (CORE_WORKER_PROFILES.every((profile) => present.has(profile.roleTitle))) return null;
   return provisionResponseTeam(workers, ctx, accountableHumanId, scopes);
 }
-
-/** Ensures every v5.0 core role exists and is active. */
-export async function ensureCoreWorkers(
-  workers: WorkerService,
-  ctx: RequestContext,
-  accountableHumanId: string,
-  scopes: CoreWorkerScopes,
-  slugs: readonly CoreWorkerSlug[] = CORE_WORKER_PROFILES.map((profile) => profile.slug),
-): Promise<Map<CoreWorkerSlug, WorkerRecord>> {
-  const result = new Map<CoreWorkerSlug, WorkerRecord>();
-  for (const slug of slugs) {
-    result.set(slug, await ensureCoreWorker(workers, ctx, slug, accountableHumanId, scopes));
-  }
-  return result;
-}

@@ -437,15 +437,6 @@ export interface AutonomyPolicyReader {
   findActiveForTarget(orgId: string, targetId: string, nowIso: string): Promise<AutonomyPolicyView | null>;
 }
 
-/** P2: no autonomy policy exists yet, so every patch ends at level 3. P3 replaces this. */
-export function createNullAutonomyPolicyReader(): AutonomyPolicyReader {
-  return {
-    async findActiveForTarget() {
-      return null;
-    },
-  };
-}
-
 /** Effective protectedPaths and where they came from (recorded on the Trust Report). */
 export function resolveProtectedPaths(policy: AutonomyPolicyView | null): { paths: string[]; source: string } {
   if (!policy || policy.protectedPaths.length === 0) {

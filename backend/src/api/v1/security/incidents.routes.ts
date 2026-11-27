@@ -44,17 +44,6 @@ export const registerIncidentsRoutes: SecurityRouteRegistrar = (app, options) =>
     });
   });
 
-  // Trust Gate G1-G7 reports for the incident's findings, newest first (spec §3.6). Org-scoped.
-  app.get('/incidents/:id/trust-report', async (request) => {
-    const { id } = incidentIdParamsSchema.parse(request.params);
-    const reports = await incidents.listTrustReports(toCtx(request), id);
-    const latestByFinding = new Map<string, (typeof reports)[number]>();
-    for (const report of reports) {
-      if (!latestByFinding.has(report.findingId)) latestByFinding.set(report.findingId, report);
-    }
-    return responseRedactor.redactObject({ incidentId: id, latest: [...latestByFinding.values()], reports });
-  });
-
   // Aggregated LLM & sandbox cost telemetry for one incident (T9). Org-scoped.
   app.get('/incidents/:id/cost', async (request) => {
     const { id } = incidentIdParamsSchema.parse(request.params);

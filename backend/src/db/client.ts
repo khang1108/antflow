@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { drizzle, type SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import { resolveBackendSrcPath } from '../core/config/paths';
+import { upgradeLegacyDatabase } from './legacyUpgrade';
 import * as schema from './schema';
 
 export type AppDatabase = SqliteRemoteDatabase<typeof schema>;
@@ -24,6 +25,8 @@ function runMigrations(sqlite: DatabaseSync, migrationsDir: string): void {
       applied_at TEXT NOT NULL
     );
   `);
+
+  upgradeLegacyDatabase(sqlite);
 
   const files = readdirSync(migrationsDir)
     .filter((file) => file.endsWith('.sql'))

@@ -81,7 +81,7 @@ This module intentionally does **not** inherit those:
 ## Testing
 
 ```bash
-cd backend && npx vitest run src/modules/security-engine/code-graph/codeGraph.test.ts
+cd backend && npx vitest run src/engine/code-graph/codeGraph.test.ts
 ```
 
 One test file covers both languages end-to-end against synthetic fixtures

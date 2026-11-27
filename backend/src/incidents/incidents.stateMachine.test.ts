@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -255,8 +255,8 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
   });
 });
 
-describe('B2 — Migration 0008 & IncidentService SQLite Persistence', () => {
-  it('applies migration 0008 cleanly on an empty DB and upgrades an existing pre-0008 DB idempotently', () => {
+describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
+  it('creates the security-incident tables on an empty DB', () => {
     const emptyDir = createTempDir('antflow-mig-empty-');
     const emptyClient = createDatabaseClient(path.join(emptyDir, 'empty.db'));
     const emptyTables = emptyClient.raw
@@ -270,43 +270,12 @@ describe('B2 — Migration 0008 & IncidentService SQLite Persistence', () => {
       'security_incidents',
       'security_findings',
       'engagement_rounds',
-      'variant_results',
       'remediation_policies',
       'notification_outbox',
     ]) {
       expect(tableNames.has(expectedTable)).toBe(true);
     }
     emptyClient.close();
-
-    // Simulate an existing DB that had 0001..0007 applied before 0008 existed
-    const upgradeDir = createTempDir('antflow-mig-upgrade-');
-    const pre0008Dir = path.join(upgradeDir, 'pre-migrations');
-    mkdirSync(pre0008Dir, { recursive: true });
-    const fullMigrationsDir = path.resolve(process.cwd(), 'src/db/migrations');
-    for (const file of readdirSync(fullMigrationsDir)) {
-      if (file.endsWith('.sql') && file < '0008_') {
-        copyFileSync(path.join(fullMigrationsDir, file), path.join(pre0008Dir, file));
-      }
-    }
-
-    const upgradeDbPath = path.join(upgradeDir, 'existing.db');
-    const preClient = createDatabaseClient(upgradeDbPath, pre0008Dir);
-    preClient.raw
-      .prepare('INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-      .run('org_legacy', 'Legacy Org', 'legacy-org', '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z');
-    preClient.close();
-
-    const upgradedClient = createDatabaseClient(upgradeDbPath);
-    const orgRow = upgradedClient.raw
-      .prepare('SELECT name FROM organizations WHERE id = ?')
-      .get('org_legacy') as { name: string } | undefined;
-    expect(orgRow?.name).toBe('Legacy Org');
-
-    const applied0008 = upgradedClient.raw
-      .prepare('SELECT id FROM _migrations WHERE id = ?')
-      .get('0008_security_incidents.sql') as { id: string } | undefined;
-    expect(applied0008?.id).toBe('0008_security_incidents.sql');
-    upgradedClient.close();
   });
 
   it('opens an incident with Assignment + WorkSession + audit + runtime event, rejects invalid transitions atomically, and persists artifacts/findings/rounds', async () => {

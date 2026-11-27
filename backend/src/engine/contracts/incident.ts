@@ -579,7 +579,6 @@ export const remediationPolicySchema = z.object({
   canary: canaryConfigSchema.default(DEFAULT_CANARY_CONFIG),
 });
 export type RemediationPolicy = z.infer<typeof remediationPolicySchema>;
-export const autonomyPolicySchema = remediationPolicySchema;
 export type AutonomyPolicy = RemediationPolicy;
 
 export const notificationSchema = z.object({
