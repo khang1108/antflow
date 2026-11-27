@@ -7,6 +7,7 @@ import {
 import * as THREE from 'three';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
+import { isUiMotionActive } from '@/shared/lib/uiMotionGate';
 import { OfficeAgentManager } from '../scene/agentManager';
 import { buildModernTechOfficeScene, createToonGradientMap } from '../scene/officeGeometry';
 import { PixelRenderPipeline } from '../scene/pixelPipeline';
@@ -135,6 +136,12 @@ export function OfficeViewport3D({
     const canvas = pipeline.renderer.domElement;
     canvas.style.cursor = 'grab';
     let downPos: { x: number; y: number } | null = null;
+    let viewW = Math.max(64, container.clientWidth);
+    let viewH = Math.max(64, container.clientHeight);
+    const labelProjectionCache = new Map<
+      HTMLElement,
+      { shown: boolean; x: number; y: number }
+    >();
 
     const computeNdc = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
@@ -198,6 +205,8 @@ export function OfficeViewport3D({
       const entry = entries[0];
       const w = entry ? entry.contentRect.width : container.clientWidth;
       const h = entry ? entry.contentRect.height : container.clientHeight;
+      viewW = Math.max(64, Math.floor(w));
+      viewH = Math.max(64, Math.floor(h));
       pipeline.resize(w, h);
     });
     resizeObserver.observe(container);
@@ -205,6 +214,9 @@ export function OfficeViewport3D({
     const animate = () => {
       if (document.hidden) return;
       timer.update();
+      if (isUiMotionActive() && downPos === null) {
+        return;
+      }
       const delta = timer.getDelta();
 
       agentManager.update(delta, {
@@ -216,18 +228,34 @@ export function OfficeViewport3D({
       pipeline.update(delta);
       pipeline.render();
 
-      const viewW = container.clientWidth;
-      const viewH = container.clientHeight;
       const labels = agentManager.projectLabels(pipeline.camera, viewW, viewH);
       for (const label of labels) {
         const el = labelNodesRef.current.get(label.workerId);
         if (!el) continue;
 
         if (!label.visible) {
+          const prev = labelProjectionCache.get(el);
+          if (prev && !prev.shown && el.style.display === 'none') continue;
+          labelProjectionCache.set(el, { shown: false, x: 0, y: 0 });
           el.style.display = 'none';
         } else {
-          el.style.display = 'flex';
-          el.style.transform = `translate3d(${Math.round(label.x)}px, ${Math.round(label.y)}px, 0) translate(-50%, -100%)`;
+          const rx = Math.round(label.x);
+          const ry = Math.round(label.y);
+          const prev = labelProjectionCache.get(el);
+          if (
+            prev &&
+            prev.shown &&
+            prev.x === rx &&
+            prev.y === ry &&
+            el.style.display === 'flex'
+          ) {
+            continue;
+          }
+          labelProjectionCache.set(el, { shown: true, x: rx, y: ry });
+          if (el.style.display !== 'flex') {
+            el.style.display = 'flex';
+          }
+          el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
         }
       }
     };
@@ -251,6 +279,7 @@ export function OfficeViewport3D({
 
       pipelineRef.current = null;
       agentManagerRef.current = null;
+      labelProjectionCache.clear();
     };
     // Initial scene mount once; reactive updates go via dedicated effects above
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -277,6 +306,10 @@ export function OfficeViewport3D({
               type="button"
               ref={(el) => {
                 if (el) {
+                  if (!el.dataset.projectedReady) {
+                    el.dataset.projectedReady = '1';
+                    el.style.display = 'none';
+                  }
                   labelNodesRef.current.set(w.workerId, el);
                 } else {
                   labelNodesRef.current.delete(w.workerId);
@@ -289,7 +322,7 @@ export function OfficeViewport3D({
                   pipelineRef.current?.focusWorldPoint(pos.x, pos.z);
                 }
               }}
-              style={{ display: 'none', left: 0, top: 0 }}
+              style={{ left: 0, top: 0 }}
               className={cn(
                 'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(w.role)

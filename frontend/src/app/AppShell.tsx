@@ -21,11 +21,21 @@ import { NotificationBell } from '@/shared/ui/NotificationBell';
 import { Toast } from '@/shared/ui/Toast';
 import { UserMenu } from '@/shared/ui/UserMenu';
 import { cn } from '@/shared/lib/cn';
+import { markUiMotionActive } from '@/shared/lib/uiMotionGate';
 import { NAV_ITEMS, ROUTE_TITLES } from './navigation';
 
 const DOCK_PINNED_STORAGE_KEY = 'antflow-dock-pinned-v2';
-const DOCK_HOVER_LEAVE_DELAY_MS = 100;
+const DOCK_HOVER_LEAVE_DELAY_MS = 90;
 const APPROVALS_POLL_INTERVAL_MS = 30_000;
+
+function applyDockExpandedDom(el: HTMLElement | null, expanded: boolean): void {
+  if (!el) return;
+  const prev = el.dataset.expanded === 'true';
+  el.dataset.expanded = expanded ? 'true' : 'false';
+  if (prev !== expanded) {
+    markUiMotionActive(240);
+  }
+}
 
 function readInitialDockPinned(): boolean {
   try {
@@ -135,11 +145,9 @@ export function AppShell({ children }: AppShellProps) {
   const dockFocusInsideRef = useRef(false);
 
   const syncDockDomExpanded = () => {
-    const el = dockRef.current;
-    if (!el) return;
     const expanded =
       dockPinnedRef.current || dockPointerInsideRef.current || dockFocusInsideRef.current;
-    el.dataset.expanded = expanded ? 'true' : 'false';
+    applyDockExpandedDom(dockRef.current, expanded);
   };
 
   const clearDockLeaveTimer = () => {
@@ -153,12 +161,9 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     dockPinnedRef.current = dockPinned;
-    const el = dockRef.current;
-    if (el) {
-      const expanded =
-        dockPinned || dockPointerInsideRef.current || dockFocusInsideRef.current;
-      el.dataset.expanded = expanded ? 'true' : 'false';
-    }
+    const expanded =
+      dockPinned || dockPointerInsideRef.current || dockFocusInsideRef.current;
+    applyDockExpandedDom(dockRef.current, expanded);
     try {
       localStorage.setItem(DOCK_PINNED_STORAGE_KEY, String(dockPinned));
     } catch {
@@ -231,7 +236,7 @@ export function AppShell({ children }: AppShellProps) {
         )}
       />
 
-      {/* Desktop Floating Capsule Rail Dock (compositor-only GPU expansion via data-expanded) */}
+      {/* Desktop Floating Capsule Rail Dock (GPU clip-path + non-blocking sensor via data-expanded) */}
       <aside
         ref={dockRef}
         data-expanded={dockPinned ? 'true' : 'false'}
@@ -242,189 +247,200 @@ export function AppShell({ children }: AppShellProps) {
         onBlurCapture={handleDockBlurCapture}
         className="af-dock-root pointer-events-none fixed top-3 bottom-3 left-3 z-40 hidden w-[236px] md:block"
       >
-        <div className="af-dock-bg-compact" aria-hidden="true" />
-        <div className="af-dock-bg-expanded" aria-hidden="true" />
+        <div className="af-dock-sensor" aria-hidden="true" />
+        <div className="af-dock-shadow" aria-hidden="true" />
 
-        <div className="pointer-events-none relative z-10 flex h-full w-full flex-col justify-between py-3.5 pr-3 pl-[14px]">
-          {/* Top Brand Emblem */}
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => handleNavigate('overview')}
-              title="AntFlow Overview"
-              aria-label="AntFlow Overview"
-              className="af-dock-row flex min-w-0 items-center gap-2.5 text-left"
-            >
-              <span className="af-dock-icon-hit grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#2b2b34] bg-[#191921] shadow-inner">
-                <img src={logoUrl} alt="AntFlow" className="h-6 w-6 object-contain" />
-              </span>
-              <span className="af-dock-reveal min-w-0">
-                <strong className="block truncate text-[0.875rem] font-semibold tracking-tight text-zinc-100">
-                  AntFlow
-                </strong>
-                <small className="block truncate text-[0.6875rem] text-zinc-500">
-                  {organization.name}
-                </small>
-              </span>
-            </button>
+        <div className="af-dock-clip">
+          <div className="af-dock-cap" aria-hidden="true" />
 
-            <button
-              type="button"
-              onClick={() => setDockPinned((prev) => !prev)}
-              aria-pressed={dockPinned}
-              title={
-                dockPinned
-                  ? 'Unpin dock (auto-collapse on hover leave)'
-                  : 'Pin dock open (Ctrl/⌘ B)'
-              }
-              aria-label={dockPinned ? 'Unpin navigation dock' : 'Pin navigation dock open'}
-              className={cn(
-                'af-dock-reveal grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
-                dockPinned
-                  ? 'border-zinc-500/70 bg-[#23232c] text-zinc-100 hover:border-zinc-400'
-                  : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:text-zinc-100',
-              )}
-            >
-              {dockPinned ? (
-                <PinOff className="h-3.5 w-3.5" />
-              ) : (
-                <Pin className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
+          <div className="relative z-10 flex h-full w-full flex-col justify-between py-3.5 pr-3 pl-[14px]">
+            {/* Top Brand Emblem */}
+            <div className="flex shrink-0 items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleNavigate('overview')}
+                title="AntFlow Overview"
+                aria-label="AntFlow Overview"
+                className="af-rail-row flex min-w-0 items-center gap-2.5 text-left"
+              >
+                <span className="af-rail-icon-hit grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#2b2b34] bg-[#191921] shadow-inner">
+                  <img src={logoUrl} alt="AntFlow" className="h-6 w-6 object-contain" />
+                </span>
+                <span className="af-rail-reveal min-w-0">
+                  <strong className="block truncate text-[0.875rem] font-semibold tracking-tight text-zinc-100">
+                    AntFlow
+                  </strong>
+                  <small className="block truncate text-[0.6875rem] text-zinc-500">
+                    {organization.name}
+                  </small>
+                </span>
+              </button>
 
-          {/* Middle Primary Nav Stack */}
-          <nav className="my-2 flex w-full flex-1 flex-col justify-center gap-1.5 overflow-x-hidden overflow-y-auto">
-            {NAV_ITEMS.map((item) => {
-              const active =
-                route === item.id ||
-                (item.id === 'response-team' && route === 'profile') ||
-                (item.id === 'incidents' && route === 'incident-command');
-              const badge =
-                item.id === 'approvals' && pendingApprovalsCount > 0
-                  ? pendingApprovalsCount
-                  : item.id === 'response-team'
-                    ? workers.length
-                    : null;
+              <button
+                type="button"
+                onClick={() => setDockPinned((prev) => !prev)}
+                aria-pressed={dockPinned}
+                title={
+                  dockPinned
+                    ? 'Unpin dock (auto-collapse on hover leave)'
+                    : 'Pin dock open (Ctrl/⌘ B)'
+                }
+                aria-label={dockPinned ? 'Unpin navigation dock' : 'Pin navigation dock open'}
+                className={cn(
+                  'af-rail-reveal grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
+                  dockPinned
+                    ? 'border-zinc-500/70 bg-[#23232c] text-zinc-100 hover:border-zinc-400'
+                    : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:text-zinc-100',
+                )}
+              >
+                {dockPinned ? (
+                  <PinOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Pin className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
 
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  title={item.label}
-                  className="af-dock-row group relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
+            {/* Middle Primary Nav Stack */}
+            <nav className="my-2 flex w-full flex-1 flex-col justify-center gap-1.5 overflow-x-hidden overflow-y-auto">
+              {NAV_ITEMS.map((item) => {
+                const active =
+                  route === item.id ||
+                  (item.id === 'response-team' && route === 'profile') ||
+                  (item.id === 'incidents' && route === 'incident-command');
+                const badge =
+                  item.id === 'approvals' && pendingApprovalsCount > 0
+                    ? pendingApprovalsCount
+                    : item.id === 'response-team'
+                      ? workers.length
+                      : null;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    title={item.label}
+                    className="af-rail-row group relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
+                  >
+                    <span
+                      className={cn(
+                        'af-rail-icon-hit relative grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors duration-150',
+                        active
+                          ? 'bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.22)]'
+                          : 'text-zinc-400 group-hover:bg-[#1e1e26] group-hover:text-zinc-100',
+                      )}
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      {item.id === 'approvals' && pendingApprovalsCount > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[0.625rem] font-bold text-zinc-950 tabular-nums ring-2 ring-[#121217] md:group-hover:hidden">
+                          {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
+                        </span>
+                      )}
+                    </span>
+
+                    <span
+                      className={cn(
+                        'af-rail-reveal flex min-w-0 flex-1 items-center gap-2 rounded-full py-1.5 pr-2.5 pl-1 transition-colors duration-150',
+                        active
+                          ? 'font-semibold text-zinc-50'
+                          : 'text-zinc-400 group-hover:bg-[#1e1e26] group-hover:text-zinc-100',
+                      )}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {badge !== null && (
+                        <span
+                          className={cn(
+                            'min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-[0.6875rem] font-semibold tabular-nums',
+                            item.id === 'approvals' && pendingApprovalsCount > 0
+                              ? 'bg-amber-400/20 text-amber-300'
+                              : active
+                                ? 'bg-zinc-100 text-zinc-950'
+                                : 'bg-[#23232c] text-zinc-300',
+                          )}
+                        >
+                          {badge}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Bottom Utility Labels (aligned 1:1 with unclipped popover triggers outside clip-path) */}
+            <div className="flex w-full shrink-0 flex-col gap-2 border-t border-dashed border-[#26262f] pt-3">
+              <div className="flex h-10 items-center gap-2.5">
+                <span className="h-10 w-10 shrink-0" aria-hidden="true" />
+                <span className="af-rail-reveal truncate text-xs font-medium text-zinc-300">
+                  Notifications
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleNavigate('settings')}
+                aria-label="Settings"
+                aria-current={route === 'settings' ? 'page' : undefined}
+                title="Settings"
+                className="af-rail-row group flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
+              >
+                <span
+                  className={cn(
+                    'af-rail-icon-hit grid h-10 w-10 shrink-0 place-items-center rounded-full border transition-colors duration-150',
+                    route === 'settings'
+                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.2)]'
+                      : 'border-[#282830] bg-[#18181f] text-zinc-400 group-hover:border-zinc-600 group-hover:bg-[#22222b] group-hover:text-zinc-100',
+                  )}
                 >
-                  <span
-                    className={cn(
-                      'af-dock-icon-hit relative grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors duration-150',
-                      active
-                        ? 'bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.22)]'
-                        : 'text-zinc-400 group-hover:bg-[#1e1e26] group-hover:text-zinc-100',
-                    )}
-                  >
-                    <item.icon className="h-4 w-4 shrink-0" />
-                    {item.id === 'approvals' && pendingApprovalsCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[0.625rem] font-bold text-zinc-950 tabular-nums ring-2 ring-[#121217] md:group-hover:hidden">
-                        {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
-                      </span>
-                    )}
-                  </span>
+                  <SettingsIcon className="h-4 w-4 shrink-0" />
+                </span>
+                <span
+                  className={cn(
+                    'af-rail-reveal flex-1 truncate rounded-full py-1.5 pr-2.5 pl-1 transition-colors duration-150',
+                    route === 'settings'
+                      ? 'font-semibold text-zinc-50'
+                      : 'text-zinc-400 group-hover:text-zinc-100',
+                  )}
+                >
+                  Settings
+                </span>
+              </button>
 
-                  <span
-                    className={cn(
-                      'af-dock-reveal flex min-w-0 flex-1 items-center gap-2 rounded-full py-1.5 pr-2.5 pl-1 transition-colors duration-150',
-                      active
-                        ? 'font-semibold text-zinc-50'
-                        : 'text-zinc-400 group-hover:bg-[#1e1e26] group-hover:text-zinc-100',
-                    )}
-                  >
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {badge !== null && (
-                      <span
-                        className={cn(
-                          'min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-[0.6875rem] font-semibold tabular-nums',
-                          item.id === 'approvals' && pendingApprovalsCount > 0
-                            ? 'bg-amber-400/20 text-amber-300'
-                            : active
-                              ? 'bg-zinc-100 text-zinc-950'
-                              : 'bg-[#23232c] text-zinc-300',
-                        )}
-                      >
-                        {badge}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Bottom Utility Stack (Notifications, Settings, Account — single constant variant) */}
-          <div className="flex w-full shrink-0 flex-col gap-2 border-t border-dashed border-[#26262f] pt-3">
-            <div className="flex items-center gap-2.5">
-              <div className="af-dock-icon-hit shrink-0">
-                <NotificationBell variant="rail" placement="right-end" />
-              </div>
-              <span className="af-dock-reveal truncate text-xs font-medium text-zinc-300">
-                Notifications
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleNavigate('settings')}
-              aria-label="Settings"
-              aria-current={route === 'settings' ? 'page' : undefined}
-              title="Settings"
-              className="af-dock-row group flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
-            >
-              <span
-                className={cn(
-                  'af-dock-icon-hit grid h-10 w-10 shrink-0 place-items-center rounded-full border transition-colors duration-150',
-                  route === 'settings'
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.2)]'
-                    : 'border-[#282830] bg-[#18181f] text-zinc-400 group-hover:border-zinc-600 group-hover:bg-[#22222b] group-hover:text-zinc-100',
-                )}
-              >
-                <SettingsIcon className="h-4 w-4 shrink-0" />
-              </span>
-              <span
-                className={cn(
-                  'af-dock-reveal flex-1 truncate rounded-full py-1.5 pr-2.5 pl-1 transition-colors duration-150',
-                  route === 'settings'
-                    ? 'font-semibold text-zinc-50'
-                    : 'text-zinc-400 group-hover:text-zinc-100',
-                )}
-              >
-                Settings
-              </span>
-            </button>
-
-            <div className="flex items-center gap-2.5">
-              <div className="af-dock-icon-hit shrink-0">
-                <UserMenu
-                  displayName={principal.displayName}
-                  email={principal.email}
-                  initials={principal.initials}
-                  orgName={organization.name}
-                  placement="right-end"
-                  variant="rail"
-                  onOpenSettings={() => handleNavigate('settings')}
-                  onSignOut={() => void signOut()}
-                />
-              </div>
-              <div className="af-dock-reveal min-w-0 flex-1">
-                <div className="truncate text-xs font-medium text-zinc-100">
-                  {principal.displayName}
-                </div>
-                <div className="truncate text-[0.6875rem] text-zinc-500">
-                  {organization.name}
+              <div className="flex h-10 items-center gap-2.5">
+                <span className="h-10 w-10 shrink-0" aria-hidden="true" />
+                <div className="af-rail-reveal min-w-0 flex-1">
+                  <div className="truncate text-xs font-medium text-zinc-100">
+                    {principal.displayName}
+                  </div>
+                  <div className="truncate text-[0.6875rem] text-zinc-500">
+                    {organization.name}
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Unclipped Popover Triggers (Notifications + Account) positioned over the left 40px track */}
+        <div className="pointer-events-none absolute bottom-[15px] left-[15px] z-20 flex w-10 flex-col gap-2">
+          <div className="pointer-events-auto">
+            <NotificationBell variant="rail" placement="right-end" />
+          </div>
+          <div className="pointer-events-none h-10 w-10" aria-hidden="true" />
+          <div className="pointer-events-auto">
+            <UserMenu
+              displayName={principal.displayName}
+              email={principal.email}
+              initials={principal.initials}
+              orgName={organization.name}
+              placement="right-end"
+              variant="rail"
+              onOpenSettings={() => handleNavigate('settings')}
+              onSignOut={() => void signOut()}
+            />
           </div>
         </div>
       </aside>

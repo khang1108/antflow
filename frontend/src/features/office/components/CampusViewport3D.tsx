@@ -16,6 +16,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import type { CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { cn } from '@/shared/lib/cn';
+import { isUiMotionActive } from '@/shared/lib/uiMotionGate';
 import {
   computeCampusOverviewCamera,
   computeCampusPlacements,
@@ -657,6 +658,46 @@ export function CampusViewport3D({
     const width = Math.max(64, container.clientWidth);
     const height = Math.max(64, container.clientHeight);
     const aspect = width / height;
+    let viewW = width;
+    let viewH = height;
+
+    const domProjectionCache = new Map<
+      HTMLElement,
+      { shown: boolean; x: number; y: number }
+    >();
+    const applyProjectedStyle = (
+      el: HTMLElement,
+      shown: boolean,
+      displayWhenShown: 'flex' | 'inline-flex',
+      x: number,
+      y: number,
+      anchorTranslate: string,
+    ) => {
+      if (!shown) {
+        const prev = domProjectionCache.get(el);
+        if (prev && !prev.shown && el.style.display === 'none') return;
+        domProjectionCache.set(el, { shown: false, x: 0, y: 0 });
+        el.style.display = 'none';
+        return;
+      }
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const prev = domProjectionCache.get(el);
+      if (
+        prev &&
+        prev.shown &&
+        prev.x === rx &&
+        prev.y === ry &&
+        el.style.display === displayWhenShown
+      ) {
+        return;
+      }
+      domProjectionCache.set(el, { shown: true, x: rx, y: ry });
+      if (el.style.display !== displayWhenShown) {
+        el.style.display = displayWhenShown;
+      }
+      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) ${anchorTranslate}`;
+    };
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0d0d12');
@@ -942,6 +983,8 @@ export function CampusViewport3D({
         64,
         Math.floor(entry ? entry.contentRect.height : container.clientHeight),
       );
+      viewW = safeW;
+      viewH = safeH;
       const nextAspect = safeW / safeH;
 
       camera.left = (-BASE_FRUSTUM_HEIGHT * nextAspect) / 2;
@@ -962,6 +1005,13 @@ export function CampusViewport3D({
     const animate = () => {
       if (document.hidden) return;
       timer.update();
+      if (
+        isUiMotionActive() &&
+        downPos === null &&
+        focusTweenRef.current === null
+      ) {
+        return;
+      }
       const delta = timer.getDelta();
       const elapsedSec = timer.getElapsed();
       const isReduced = reducedMotionRef.current;
@@ -1027,9 +1077,7 @@ export function CampusViewport3D({
 
       composer.render();
 
-      // Smart LOD projected DOM badges (transform3d directly, zero per-frame React re-renders)
-      const viewW = container.clientWidth || width;
-      const viewH = container.clientHeight || height;
+      // Smart LOD projected DOM badges (transform3d directly, cached writes, zero forced layout reads)
       const activeDept = activeDeptIdRef.current;
       const isOverviewZoom = activeDept === 'all' && camera.zoom < LOD_ZOOM_THRESHOLD;
 
@@ -1039,12 +1087,14 @@ export function CampusViewport3D({
         if (!el) continue;
         badgeWorldVec.set(p.x, 3.4, p.z - 8.6);
         const projected = projectWorldToScreen(badgeWorldVec, camera, viewW, viewH);
-        if (!projected.visible) {
-          el.style.display = 'none';
-        } else {
-          el.style.display = 'inline-flex';
-          el.style.transform = `translate3d(${Math.round(projected.x)}px, ${Math.round(projected.y)}px, 0) translate(-50%, -50%)`;
-        }
+        applyProjectedStyle(
+          el,
+          projected.visible,
+          'inline-flex',
+          projected.x,
+          projected.y,
+          'translate(-50%, -50%)',
+        );
       }
 
       // 2. Protocol micro-pills at conduit midpoints (overview only)
@@ -1054,17 +1104,19 @@ export function CampusViewport3D({
           const el = conduitPillNodesRef.current.get(anchor.id);
           if (!el) continue;
           if (activeDept !== 'all') {
-            el.style.display = 'none';
+            applyProjectedStyle(el, false, 'inline-flex', 0, 0, '');
             continue;
           }
           pillWorldVec.set(anchor.x, anchor.y, anchor.z);
           const projected = projectWorldToScreen(pillWorldVec, camera, viewW, viewH);
-          if (!projected.visible) {
-            el.style.display = 'none';
-          } else {
-            el.style.display = 'inline-flex';
-            el.style.transform = `translate3d(${Math.round(projected.x)}px, ${Math.round(projected.y)}px, 0) translate(-50%, -50%)`;
-          }
+          applyProjectedStyle(
+            el,
+            projected.visible,
+            'inline-flex',
+            projected.x,
+            projected.y,
+            'translate(-50%, -50%)',
+          );
         }
       }
 
@@ -1096,12 +1148,14 @@ export function CampusViewport3D({
             }
           }
 
-          if (!showLabel) {
-            el.style.display = 'none';
-          } else {
-            el.style.display = 'flex';
-            el.style.transform = `translate3d(${Math.round(label.x)}px, ${Math.round(label.y)}px, 0) translate(-50%, -100%)`;
-          }
+          applyProjectedStyle(
+            el,
+            showLabel,
+            'flex',
+            label.x,
+            label.y,
+            'translate(-50%, -100%)',
+          );
         }
       }
     };
@@ -1149,6 +1203,7 @@ export function CampusViewport3D({
       cameraRef.current = null;
       controlsRef.current = null;
       gradientMapRef.current = null;
+      domProjectionCache.clear();
     };
   }, [focusScopedWorker]);
 
@@ -1294,13 +1349,17 @@ export function CampusViewport3D({
               title={p.dept.name}
               ref={(el) => {
                 if (el) {
+                  if (!el.dataset.projectedReady) {
+                    el.dataset.projectedReady = '1';
+                    el.style.display = 'none';
+                  }
                   deptBadgeNodesRef.current.set(p.dept.id, el);
                 } else {
                   deptBadgeNodesRef.current.delete(p.dept.id);
                 }
               }}
               onClick={() => onSelectDepartment(p.dept.id)}
-              style={{ display: 'none', left: 0, top: 0 }}
+              style={{ left: 0, top: 0 }}
               className={cn(
                 'pointer-events-auto absolute z-10 max-w-[240px] items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-lg backdrop-blur transition-colors select-none',
                 isSelected
@@ -1347,13 +1406,16 @@ export function CampusViewport3D({
             key={anchor.id}
             ref={(el) => {
               if (el) {
+                if (!el.dataset.projectedReady) {
+                  el.dataset.projectedReady = '1';
+                  el.style.display = 'none';
+                }
                 conduitPillNodesRef.current.set(anchor.id, el);
               } else {
                 conduitPillNodesRef.current.delete(anchor.id);
               }
             }}
             style={{
-              display: 'none',
               left: 0,
               top: 0,
               borderColor: `${anchor.color}66`,
@@ -1383,6 +1445,10 @@ export function CampusViewport3D({
               type="button"
               ref={(el) => {
                 if (el) {
+                  if (!el.dataset.projectedReady) {
+                    el.dataset.projectedReady = '1';
+                    el.style.display = 'none';
+                  }
                   labelNodesRef.current.set(scopedId, el);
                 } else {
                   labelNodesRef.current.delete(scopedId);
@@ -1431,7 +1497,7 @@ export function CampusViewport3D({
                 }
                 focusScopedWorker(scopedId);
               }}
-              style={{ display: 'none', left: 0, top: 0 }}
+              style={{ left: 0, top: 0 }}
               className={cn(
                 'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(worker.role)
