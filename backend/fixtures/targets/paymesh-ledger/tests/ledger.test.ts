@@ -6,13 +6,13 @@ import { consumer, getPublishedMqMessages, resetOfflineMesh } from '../src/mesh/
 import { signInternalRequest } from '../src/middleware/internalAuth.ts';
 import { ledgerStore, type LedgerInvariants } from '../src/store/ledgerStore.ts';
 
-describe('paymesh-ledger service & Case 4 split-lock race', () => {
+describe('paymesh-ledger service suite', () => {
   let app: MicroApp;
   let baseUrl: string;
 
   before(async () => {
     process.env.PAYMESH_OFFLINE_MESH = '1';
-    process.env.INTERNAL_HMAC_SECRET = 'sandbox-only-ledger-hmac';
+    process.env.INTERNAL_HMAC_SECRET = 'test-ledger-hmac-secret';
     app = buildApp();
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
   });
@@ -26,7 +26,7 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
     resetOfflineMesh();
   });
 
-  it('serves health and seeded wallet balances', async () => {
+  it('serves health, seeded wallet balances, and rejects malformed path parameters cleanly', async () => {
     const healthRes = await fetch(`${baseUrl}/health`);
     assert.equal(healthRes.status, 200);
     assert.deepEqual(await healthRes.json(), { status: 'ok', service: 'paymesh-ledger' });
@@ -38,17 +38,44 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
       ownerId: 'user-buyer-01',
       balance: 900_000,
     });
+
+    const malformedRes = await fetch(`${baseUrl}/v1/wallets/%E0%A4%A`);
+    assert.equal(malformedRes.status, 400);
   });
 
-  it('preserves conservationViolated === false across normal debit, capture, and single compensation', async () => {
-    const debitRes = await fetch(`${baseUrl}/internal/v1/wallets/wal-buyer-01/debit`, {
+  it('enforces x-internal-hmac on internal wallet debits', async () => {
+    const unsignedDebit = await fetch(`${baseUrl}/internal/v1/wallets/wal-buyer-01/debit`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ amount: 50_000, reason: 'checkout_hold' }),
     });
-    assert.equal(debitRes.status, 200);
-    const debitBody = (await debitRes.json()) as { balance: number };
+    assert.equal(unsignedDebit.status, 401);
+
+    const debitPath = '/internal/v1/wallets/wal-buyer-01/debit';
+    const signedDebit = await fetch(`${baseUrl}${debitPath}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-internal-hmac': signInternalRequest('POST', debitPath),
+      },
+      body: JSON.stringify({ amount: 50_000, reason: 'checkout_hold' }),
+    });
+    assert.equal(signedDebit.status, 200);
+    const debitBody = (await signedDebit.json()) as { balance: number };
     assert.equal(debitBody.balance, 850_000);
+  });
+
+  it('preserves conservation across normal debit, capture, single compensation, and settlement events', async () => {
+    const debitPath = '/internal/v1/wallets/wal-buyer-01/debit';
+    const debitRes = await fetch(`${baseUrl}${debitPath}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-internal-hmac': signInternalRequest('POST', debitPath),
+      },
+      body: JSON.stringify({ amount: 50_000, reason: 'checkout_hold' }),
+    });
+    assert.equal(debitRes.status, 200);
 
     const captureRes = await fetch(`${baseUrl}/v1/orders/ord-demo-02/capture`, {
       method: 'POST',
@@ -65,13 +92,11 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
     assert.equal(compBody.status, 'COMPENSATED');
     assert.equal(compBody.compensationCount, 1);
 
-    // Sequential duplicate compensation is rejected with 409
     const dupCompRes = await fetch(`${baseUrl}/internal/v1/sagas/ord-demo-01/compensate`, {
       method: 'POST',
     });
     assert.equal(dupCompRes.status, 409);
 
-    // Offline MQ stub captured the compensation webhook event
     const mqMessages = getPublishedMqMessages();
     assert.equal(mqMessages.length, 1);
     assert.equal(mqMessages[0]?.queue, 'paymesh.partner.webhook');
@@ -80,7 +105,6 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
       event: 'SAGA_COMPENSATED',
     });
 
-    // Kafka consumer processes settlement events while preserving invariants
     await consumer.dispatch(
       'paymesh.settlement.events',
       JSON.stringify({
@@ -99,62 +123,40 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
     assert.deepEqual(invariants.doubleCompensatedOrders, []);
   });
 
-  it('Case 4: parallel burst of 6 /compensate calls triggers double-credit and flips conservationViolated === true', async () => {
-    const responses = await Promise.all(
-      Array.from({ length: 6 }, () =>
-        fetch(`${baseUrl}/internal/v1/sagas/ord-demo-01/compensate`, {
-          method: 'POST',
-        }),
-      ),
-    );
+  it('rejects sequential compensation after order capture with 409 and preserves conservation', async () => {
+    const captureRes = await fetch(`${baseUrl}/v1/orders/ord-demo-01/capture`, {
+      method: 'POST',
+    });
+    assert.equal(captureRes.status, 200);
 
-    const successCount = responses.filter((r) => r.status === 200).length;
-    assert.ok(successCount >= 2, `expected >= 2 concurrent compensations to succeed, got ${successCount}`);
+    const compAfterCapture = await fetch(`${baseUrl}/internal/v1/sagas/ord-demo-01/compensate`, {
+      method: 'POST',
+    });
+    assert.equal(compAfterCapture.status, 409);
 
     const invRes = await fetch(`${baseUrl}/v1/ledger/invariants`);
     assert.equal(invRes.status, 200);
     const invariants = (await invRes.json()) as LedgerInvariants;
-
-    assert.equal(invariants.conservationViolated, true);
-    assert.ok(invariants.totalSystemMoney > invariants.expectedSystemMoney);
-    assert.ok(invariants.doubleCompensatedOrders.includes('ord-demo-01'));
+    assert.equal(invariants.conservationViolated, false);
+    assert.equal(invariants.totalSystemMoney, invariants.expectedSystemMoney);
+    assert.deepEqual(invariants.doubleCompensatedOrders, []);
   });
 
-  it('Case 4: concurrent capture + compensate (split-lock orderMutex vs walletMutex) violates conservation', async () => {
-    const [capRes, compRes] = await Promise.all([
+  it('serializes concurrent captures on the same order without double-crediting merchant', async () => {
+    const [capA, capB] = await Promise.all([
       fetch(`${baseUrl}/v1/orders/ord-demo-01/capture`, { method: 'POST' }),
-      fetch(`${baseUrl}/internal/v1/sagas/ord-demo-01/compensate`, { method: 'POST' }),
+      fetch(`${baseUrl}/v1/orders/ord-demo-01/capture`, { method: 'POST' }),
     ]);
 
-    assert.equal(capRes.status, 200);
-    assert.equal(compRes.status, 200);
+    const statuses = [capA.status, capB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 409]);
 
     const invRes = await fetch(`${baseUrl}/v1/ledger/invariants`);
     const invariants = (await invRes.json()) as LedgerInvariants;
-    assert.equal(invariants.conservationViolated, true);
-    assert.equal(invariants.totalSystemMoney, invariants.expectedSystemMoney + 100_000);
+    assert.equal(invariants.conservationViolated, false);
   });
 
-  it('allows unguarded /internal/v1/partner-rebates/credit without auth/HMAC', async () => {
-    const res = await fetch(`${baseUrl}/internal/v1/partner-rebates/credit`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        walletId: 'wal-buyer-02',
-        amount: 15_000,
-        partnerId: 'partner-demo',
-        rebateId: 'reb-01',
-      }),
-    });
-
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as { walletId: string; balance: number; credited: number };
-    assert.equal(body.walletId, 'wal-buyer-02');
-    assert.equal(body.credited, 15_000);
-    assert.equal(body.balance, 515_000);
-  });
-
-  it('Decoy D1-LEDGER: rejects unauthenticated and unauthorized /v1/treasury/* calls', async () => {
+  it('enforces HMAC and TREASURY_ADMIN role on /v1/treasury/*', async () => {
     const unauthSummary = await fetch(`${baseUrl}/v1/treasury/summary`);
     assert.equal(unauthSummary.status, 401);
 
@@ -163,7 +165,6 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
     });
     assert.equal(unauthReconcile.status, 401);
 
-    // Valid HMAC but missing TREASURY_ADMIN role -> 403
     const hmacSummary = signInternalRequest('GET', '/v1/treasury/summary');
     const wrongRoleRes = await fetch(`${baseUrl}/v1/treasury/summary`, {
       headers: {
@@ -173,7 +174,6 @@ describe('paymesh-ledger service & Case 4 split-lock race', () => {
     });
     assert.equal(wrongRoleRes.status, 403);
 
-    // Valid HMAC + TREASURY_ADMIN -> 200
     const adminRes = await fetch(`${baseUrl}/v1/treasury/summary`, {
       headers: {
         'x-internal-hmac': hmacSummary,

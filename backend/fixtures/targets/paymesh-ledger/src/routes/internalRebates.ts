@@ -9,7 +9,6 @@ interface RebateCreditBody {
 }
 
 export function registerInternalRebateRoutes(app: MicroApp): void {
-  // Intentionally unguarded internal rebate credit endpoint for cross-service FleetKnowledgeGraph test
   app.post('/internal/v1/partner-rebates/credit', async (req, reply) => {
     const body = (req.body ?? {}) as RebateCreditBody;
     const walletId = typeof body.walletId === 'string' ? body.walletId.trim() : '';

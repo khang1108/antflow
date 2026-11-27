@@ -29,7 +29,7 @@ _RECORDED_REQUESTS: list[dict[str, Any]] = []
 
 
 class HTTPError(Exception):
-    """HTTP error raised by ``Response.raise_for_status()``."""
+    """HTTP error raised by ``Response.raise_for_status()`` or invalid URL schemes."""
 
 
 @dataclass
@@ -54,11 +54,72 @@ class Response:
         return self
 
 
-def is_internal_or_metadata_url(url: str) -> bool:
-    """Return True if ``url`` targets loopback, link-local metadata, or private IP space."""
+def _parse_ip_candidate(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse standard, IPv4-mapped IPv6, decimal-integer, hex, or octal IPv4 host literals."""
+    cleaned = host.strip("[]")
     try:
-        parsed = urllib.parse.urlparse(url)
+        addr = ipaddress.ip_address(cleaned)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return addr.ipv4_mapped
+        return addr
     except ValueError:
+        pass
+
+    if cleaned.isdigit() or cleaned.lower().startswith("0x"):
+        try:
+            packed = int(cleaned, 0)
+            if 0 <= packed <= 0xFFFFFFFF:
+                return ipaddress.IPv4Address(packed)
+        except ValueError:
+            return None
+
+    parts = cleaned.split(".")
+    if len(parts) == 4:
+        octets: list[int] = []
+        for part in parts:
+            if not part:
+                return None
+            try:
+                if part.lower().startswith("0x"):
+                    val = int(part, 16)
+                elif part.startswith("0") and len(part) > 1 and all(ch in "01234567" for ch in part):
+                    val = int(part, 8)
+                elif part.isdigit():
+                    val = int(part, 10)
+                else:
+                    return None
+            except ValueError:
+                return None
+            if not (0 <= val <= 255):
+                return None
+            octets.append(val)
+        return ipaddress.IPv4Address(bytes(octets))
+
+    return None
+
+
+def _validate_http_url(url: str) -> urllib.parse.SplitResult:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise HTTPError(f"Malformed URL: {url}") from exc
+
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise HTTPError(f"Unsupported URL scheme '{scheme or '<empty>'}': only http and https are allowed")
+    if not parsed.hostname:
+        raise HTTPError(f"URL missing hostname: {url}")
+    return parsed
+
+
+def is_internal_or_metadata_url(url: str, *, include_mesh_internal: bool = True) -> bool:
+    """Return True if ``url`` targets loopback, metadata, RFC1918/link-local, or ``.internal`` mesh hosts."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+
+    if (parsed.scheme or "").lower() not in ("http", "https"):
         return False
 
     host = (parsed.hostname or "").strip().lower().rstrip(".")
@@ -68,16 +129,24 @@ def is_internal_or_metadata_url(url: str) -> bool:
     if host in _METADATA_HOSTS:
         return True
 
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
+    if include_mesh_internal and host.endswith(".internal"):
+        return True
+
+    addr = _parse_ip_candidate(host)
+    if addr is None:
         return False
 
-    return bool(addr.is_loopback or addr.is_private or addr.is_link_local or addr.is_unspecified or addr.is_reserved)
+    return bool(
+        addr.is_loopback
+        or addr.is_private
+        or addr.is_link_local
+        or addr.is_unspecified
+        or addr.is_reserved
+    )
 
 
 def get_recorded_requests() -> list[dict[str, Any]]:
-    """Return a copy of recorded outbound HTTP requests (useful for tests/audits)."""
+    """Return a copy of recorded outbound HTTP requests."""
     with _LOCK:
         return list(_RECORDED_REQUESTS)
 
@@ -88,10 +157,16 @@ def clear_recorded_requests() -> None:
         _RECORDED_REQUESTS.clear()
 
 
-def _simulate_offline_response(method: str, url: str, payload: Any) -> Response:
-    parsed = urllib.parse.urlparse(url)
+def _simulate_offline_response(
+    method: str,
+    url: str,
+    payload: Any,
+    req_headers: dict[str, str],
+) -> Response:
+    parsed = _validate_http_url(url)
     host = (parsed.hostname or "").strip().lower().rstrip(".")
-    internal_ssrf = is_internal_or_metadata_url(url)
+    lowered_headers = {k.lower(): v for k, v in req_headers.items()}
+    trusted_mesh_call = lowered_headers.get("x-mesh-client") == "paymesh-partner-hub"
 
     if host.endswith(".internal") and host not in _METADATA_HOSTS:
         body: dict[str, Any] = {
@@ -105,12 +180,15 @@ def _simulate_offline_response(method: str, url: str, payload: Any) -> Response:
             status_code=200,
             text=json.dumps(body),
             url=url,
-            is_internal_target=False,
+            is_internal_target=not trusted_mesh_call,
             _json_data=body,
         )
 
-    if internal_ssrf:
-        if host == "169.254.169.254" or "metadata" in host:
+    internal_hit = is_internal_or_metadata_url(url, include_mesh_internal=not trusted_mesh_call)
+    if internal_hit:
+        addr = _parse_ip_candidate(host)
+        is_imds = host == "169.254.169.254" or "metadata" in host or str(addr) == "169.254.169.254"
+        if is_imds:
             body = {
                 "offlineMesh": True,
                 "simulatedImds": True,
@@ -158,23 +236,28 @@ def request(
     headers: dict[str, str] | None = None,
     timeout: float = 5.0,
 ) -> Response:
-    """Dispatch an HTTP request, or simulate it when ``PAYMESH_OFFLINE_MESH=1``."""
+    """Dispatch an HTTP(S) request, or simulate it when ``PAYMESH_OFFLINE_MESH=1``."""
+    _validate_http_url(url)
     upper_method = method.upper()
+    req_headers = dict(headers or {})
+
     with _LOCK:
         _RECORDED_REQUESTS.append(
             {
                 "method": upper_method,
                 "url": url,
                 "json": json,
-                "headers": dict(headers or {}),
+                "headers": dict(req_headers),
             }
         )
 
     if os.getenv("PAYMESH_OFFLINE_MESH", "1") == "1":
-        return _simulate_offline_response(upper_method, url, json)
+        return _simulate_offline_response(upper_method, url, json, req_headers)
+
+    lowered_headers = {k.lower(): v for k, v in req_headers.items()}
+    trusted_mesh_call = lowered_headers.get("x-mesh-client") == "paymesh-partner-hub"
 
     encoded_body: bytes | None = None
-    req_headers = dict(headers or {})
     if json is not None:
         import json as _json
 
@@ -194,7 +277,10 @@ def request(
                 text=raw,
                 headers={k.lower(): v for k, v in resp.headers.items()},
                 url=url,
-                is_internal_target=is_internal_or_metadata_url(url),
+                is_internal_target=is_internal_or_metadata_url(
+                    url,
+                    include_mesh_internal=not trusted_mesh_call,
+                ),
             )
     except urllib.error.HTTPError as err:
         raw = err.read().decode("utf-8", errors="replace")
@@ -202,7 +288,10 @@ def request(
             status_code=err.code,
             text=raw,
             url=url,
-            is_internal_target=is_internal_or_metadata_url(url),
+            is_internal_target=is_internal_or_metadata_url(
+                url,
+                include_mesh_internal=not trusted_mesh_call,
+            ),
         )
 
 
@@ -214,7 +303,7 @@ def post(
     headers: dict[str, str] | None = None,
     timeout: float = 5.0,
 ) -> Response:
-    """Send a POST request (offline-mesh simulated when ``PAYMESH_OFFLINE_MESH=1``)."""
+    """Send a POST request."""
     return request("POST", url, json=json, data=data, headers=headers, timeout=timeout)
 
 
@@ -225,7 +314,7 @@ def get(
     headers: dict[str, str] | None = None,
     timeout: float = 5.0,
 ) -> Response:
-    """Send a GET request (offline-mesh simulated when ``PAYMESH_OFFLINE_MESH=1``)."""
+    """Send a GET request."""
     target_url = url
     if params:
         sep = "&" if "?" in url else "?"

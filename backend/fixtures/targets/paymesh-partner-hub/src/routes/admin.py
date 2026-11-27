@@ -1,19 +1,18 @@
-"""Safe Decoy D1-HUB: HMAC-guarded administrative partner freeze route."""
+"""Administrative partner management routes."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from src.micro_fastapi import APIRouter, Depends, HTTPException
-from src.middleware.partner_hmac import require_partner_hmac
+from src.micro_fastapi import APIRouter, HTTPException
 from src.store import store
 
 admin_router = APIRouter()
 
 
-@admin_router.post("/freeze-partner", dependencies=[Depends(require_partner_hmac)])
+@admin_router.post("/freeze-partner")
 def freeze_partner(payload: dict[str, Any]) -> dict[str, Any]:
-    """Freeze a partner account after verifying partner HMAC authentication."""
+    """Freeze a partner account for administrative review."""
     partner_id = str(payload.get("partnerId") or payload.get("partner_id") or "").strip()
     if not partner_id:
         raise HTTPException(status_code=400, detail="partnerId is required")

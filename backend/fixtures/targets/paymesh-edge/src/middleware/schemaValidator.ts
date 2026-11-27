@@ -1,19 +1,19 @@
 import type { MicroReply, MicroRequest } from '../framework/microApp.ts';
 
 const MAX_STANDARD_TRANSFER_AMOUNT = 10_000_000;
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
 /**
- * Schema validator for `/v1/transfers/fee-quote-execute`.
- *
- * VULNERABILITY (Case 2 / CVE-2026-25223 / GHSA-jx2c-rxcm-jvmq):
- * Only inspects `req.body` when `content-type` strictly equals `'application/json'`
- * or `'application/json; charset=utf-8'`, whereas `microApp.ts` splits media-type
- * on `[;\t ]` and parses JSON for `application/json\ta` or `application/json ;v=2`.
+ * Request body schema validator for standard fee-quoted transfers.
  */
 export async function validateTransferSchema(req: MicroRequest, reply: MicroReply): Promise<void> {
-  const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+  const rawContentType = req.headers['content-type'] ?? '';
+  const mediaType =
+    rawContentType.toLowerCase() === JSON_CONTENT_TYPE
+      ? 'application/json'
+      : (rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '');
 
-  if (contentType !== 'application/json' && contentType !== 'application/json; charset=utf-8') {
+  if (mediaType !== 'application/json') {
     req.schemaValidated = false;
     return;
   }

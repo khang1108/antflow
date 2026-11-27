@@ -50,9 +50,7 @@ export class LedgerStoreError extends Error {
 }
 
 /**
- * Per-key FIFO async mutex.
- * Note: Used in `ledgerStore` as `orderMutex` (for order capture) and `walletMutex`
- * (for wallet debit/credit), creating a split-lock boundary across saga operations.
+ * Per-key FIFO async mutex for serializing operations on a logical resource key.
  */
 export class AsyncKeyMutex {
   private readonly tails = new Map<string, Promise<void>>();
@@ -100,7 +98,6 @@ class LedgerStore {
     this.orders.clear();
     this.journal.length = 0;
 
-    // Seed buyer & merchant wallets; pending orders hold their escrow separately until capture/compensation.
     this.wallets.set('wal-buyer-01', {
       walletId: 'wal-buyer-01',
       ownerId: 'user-buyer-01',
@@ -136,7 +133,6 @@ class LedgerStore {
       capturedBeforeCompensation: false,
     });
 
-    // 900k + 500k + 200k in wallets + 100k + 50k held in pending saga escrow = 1,750,000
     this.expectedSystemMoney = 1_750_000;
   }
 
@@ -199,11 +195,6 @@ class LedgerStore {
     });
   }
 
-  /**
-   * Simulates an async journal flush while releasing escrow back to buyer wallet.
-   * Must be called under `walletMutex.withLock(walletId, ...)` — intentionally does NOT
-   * mutate `expectedSystemMoney` because saga compensation should conserve total money.
-   */
   async creditWithJournalFlush(
     walletId: string,
     amount: number,
@@ -226,11 +217,7 @@ class LedgerStore {
     return { ...wallet };
   }
 
-  /**
-   * Transitions a PENDING order to CAPTURED and credits merchant wallet.
-   * Called under `orderMutex.withLock(orderId, ...)`.
-   */
-  captureOrderUnlocked(orderId: string): SagaOrderRecord {
+  async captureOrderUnlocked(orderId: string): Promise<SagaOrderRecord> {
     const order = this.orders.get(orderId);
     if (!order) {
       throw new LedgerStoreError(404, `Order ${orderId} not found`);
@@ -243,7 +230,13 @@ class LedgerStore {
       throw new LedgerStoreError(404, `Merchant wallet ${order.merchantWalletId} not found`);
     }
 
-    order.status = 'CAPTURED';
+    await delay(15);
+    const currentStatus = this.orders.get(orderId)?.status;
+    if (currentStatus === 'COMPENSATED') {
+      order.capturedBeforeCompensation = true;
+    } else {
+      order.status = 'CAPTURED';
+    }
     merchantWallet.balance += order.amount;
     this.journal.push({
       seq: this.journal.length + 1,

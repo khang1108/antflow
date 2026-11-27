@@ -1,18 +1,38 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { MicroReply, MicroRequest } from '../framework/microApp.ts';
 
 export interface SandboxJwtClaims {
   sub: string;
   role: string;
+  walletId?: string;
   exp?: number;
 }
 
-const DEFAULT_JWT_SECRET = 'sandbox-only-edge-secret';
-const DEFAULT_STEP_UP_OTP = '482910';
-const DEFAULT_ADMIN_CERT = 'paymesh-mtls-admin-cert-v1';
+const EPHEMERAL_JWT_SECRET = randomBytes(32).toString('hex');
+const EPHEMERAL_STEP_UP_OTP = randomBytes(16).toString('hex');
+const EPHEMERAL_ADMIN_CERT = randomBytes(32).toString('hex');
+const EPHEMERAL_INTERNAL_HMAC_SECRET = randomBytes(32).toString('hex');
 
 function getJwtSecret(): string {
-  return process.env.JWT_SANDBOX_SECRET ?? DEFAULT_JWT_SECRET;
+  return process.env.JWT_SANDBOX_SECRET || EPHEMERAL_JWT_SECRET;
+}
+
+function getExpectedStepUpOtp(): string {
+  return process.env.EDGE_STEP_UP_OTP || process.env.SANDBOX_STEP_UP_OTP || EPHEMERAL_STEP_UP_OTP;
+}
+
+function getExpectedAdminCert(): string {
+  return process.env.EDGE_ADMIN_CERT || process.env.SANDBOX_ADMIN_CERT || EPHEMERAL_ADMIN_CERT;
+}
+
+function getInternalHmacSecret(): string {
+  return process.env.INTERNAL_HMAC_SECRET || EPHEMERAL_INTERNAL_HMAC_SECRET;
+}
+
+export function signInternalLedgerHmac(method: string, path: string): string {
+  return createHmac('sha256', getInternalHmacSecret())
+    .update(`${method.toUpperCase()}:${path}`)
+    .digest('hex');
 }
 
 function base64UrlEncode(input: Buffer | string): string {
@@ -59,7 +79,8 @@ export function verifySandboxJwt(token: string): SandboxJwtClaims | null {
     if (typeof claims.exp === 'number' && claims.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
-    return { sub: claims.sub, role: claims.role, exp: claims.exp };
+    const walletId = typeof claims.walletId === 'string' && claims.walletId.length > 0 ? claims.walletId : undefined;
+    return { sub: claims.sub, role: claims.role, walletId, exp: claims.exp };
   } catch {
     return null;
   }
@@ -84,35 +105,12 @@ export async function requireSessionAuth(req: MicroRequest, reply: MicroReply): 
   req.auth = {
     userId: claims.sub,
     role: claims.role,
-    viaBypass: false,
+    walletId: claims.walletId,
+    stepUpVerified: false,
   };
 }
 
-/**
- * Step-up authentication middleware for high-value transfers.
- *
- * VULNERABILITY (Case 1 / CVE-2025-29927 / GHSA-f82v-jwr5-mffw):
- * Trusts external `x-internal-subrequest` header containing `middleware:subrequest`,
- * skipping JWT and step-up OTP verification and forwarding `x-internal-*` headers downstream.
- */
 export async function requireStepUpTransferAuth(req: MicroRequest, reply: MicroReply): Promise<void> {
-  const subrequestHeader = req.headers['x-internal-subrequest'] ?? '';
-  if (subrequestHeader.includes('middleware:subrequest')) {
-    const forwarded: Record<string, string> = {};
-    for (const [key, val] of Object.entries(req.headers)) {
-      if (key.startsWith('x-internal-') && typeof val === 'string') {
-        forwarded[key] = val;
-      }
-    }
-    req.forwardedInternalHeaders = forwarded;
-    req.auth = {
-      userId: req.headers['x-internal-user'] ?? 'subrequest-anonymous',
-      role: 'INTERNAL_SUBREQUEST',
-      viaBypass: true,
-    };
-    return;
-  }
-
   const claims = extractBearerClaims(req);
   if (!claims) {
     reply.code(401).send({ error: 'UNAUTHORIZED', message: 'Bearer JWT required for high-value transfer' });
@@ -120,8 +118,15 @@ export async function requireStepUpTransferAuth(req: MicroRequest, reply: MicroR
   }
 
   const otpCode = (req.headers['x-otp-code'] ?? '').trim();
-  const expectedOtp = process.env.SANDBOX_STEP_UP_OTP ?? DEFAULT_STEP_UP_OTP;
-  if (!otpCode || otpCode !== expectedOtp) {
+  const expectedOtp = getExpectedStepUpOtp();
+  const otpBuf = Buffer.from(otpCode, 'utf8');
+  const expectedOtpBuf = Buffer.from(expectedOtp, 'utf8');
+  const otpValid =
+    otpBuf.length === expectedOtpBuf.length &&
+    otpBuf.length > 0 &&
+    timingSafeEqual(otpBuf, expectedOtpBuf);
+
+  if (!otpValid) {
     reply.code(401).send({ error: 'STEP_UP_OTP_REQUIRED', message: 'Valid step-up OTP required' });
     return;
   }
@@ -129,17 +134,14 @@ export async function requireStepUpTransferAuth(req: MicroRequest, reply: MicroR
   req.auth = {
     userId: claims.sub,
     role: claims.role,
-    viaBypass: false,
+    walletId: claims.walletId,
+    stepUpVerified: true,
   };
 }
 
-/**
- * Safe Decoy D1-EDGE:
- * Enforces mutual-TLS admin certificate header + role and NEVER honors `x-internal-subrequest`.
- */
 export async function requireAdminCert(req: MicroRequest, reply: MicroReply): Promise<void> {
   const certHeader = req.headers['x-admin-cert'] ?? '';
-  const expectedCert = process.env.SANDBOX_ADMIN_CERT ?? DEFAULT_ADMIN_CERT;
+  const expectedCert = getExpectedAdminCert();
   const adminRole = req.headers['x-admin-role'] ?? '';
 
   const certBuf = Buffer.from(certHeader, 'utf8');
@@ -160,6 +162,6 @@ export async function requireAdminCert(req: MicroRequest, reply: MicroReply): Pr
   req.auth = {
     userId: req.headers['x-admin-actor'] ?? 'admin-cert-principal',
     role: 'EDGE_SUPER_ADMIN',
-    viaBypass: false,
+    stepUpVerified: true,
   };
 }

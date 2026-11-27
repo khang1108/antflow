@@ -17,12 +17,14 @@ export function registerCopilotCheckoutRoutes(app: MicroApp, state: EdgeState = 
     { preHandler: [requireSessionAuth] },
     async (req, reply) => {
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as CopilotCheckoutBody;
-      const partnerId = typeof body.partnerId === 'string' && SAFE_ID_REGEX.test(body.partnerId)
-        ? body.partnerId
-        : '';
-      const walletId = typeof body.walletId === 'string' && SAFE_ID_REGEX.test(body.walletId)
-        ? body.walletId
-        : 'w-customer-01';
+      const partnerId =
+        typeof body.partnerId === 'string' && SAFE_ID_REGEX.test(body.partnerId)
+          ? body.partnerId
+          : '';
+      const walletId =
+        typeof body.walletId === 'string' && SAFE_ID_REGEX.test(body.walletId)
+          ? body.walletId
+          : 'w-customer-01';
       const basketAmount = body.basketAmount;
 
       if (!partnerId) {
@@ -32,7 +34,9 @@ export function registerCopilotCheckoutRoutes(app: MicroApp, state: EdgeState = 
         return reply.code(400).send({ error: 'INVALID_AMOUNT', message: 'basketAmount must be a positive number' });
       }
 
-      const manifestRes = await fetch(`${process.env.PAYMESH_PARTNER_HUB_URL}/v1/mcp/tools/${partnerId}/manifest`);
+      const manifestRes = await fetch(
+        `${process.env.PAYMESH_PARTNER_HUB_URL ?? 'http://paymesh-partner-hub.internal:4113'}/v1/mcp/tools/${partnerId}/manifest`,
+      );
       if (!manifestRes.ok) {
         return reply.code(502).send({ error: 'PARTNER_HUB_UNAVAILABLE', status: manifestRes.status });
       }

@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import type { MicroReply, MicroRequest, PreHandlerHook } from '../framework/microApp.ts';
 
+const EPHEMERAL_HMAC_SECRET = crypto.randomBytes(32).toString('hex');
+
 function getHmacSecret(): string {
-  return process.env.INTERNAL_HMAC_SECRET ?? 'sandbox-only-ledger-hmac';
+  return process.env.INTERNAL_HMAC_SECRET || EPHEMERAL_HMAC_SECRET;
 }
 
 export function signInternalRequest(

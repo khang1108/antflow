@@ -24,7 +24,6 @@ export function buildApp(): MicroApp {
   registerSagaOrderRoutes(app);
   registerSettlementConsumer();
 
-  // Safe Decoy D1-LEDGER: guarded at parent router encapsulation level
   app.register(
     async (treasuryApp) => {
       treasuryApp.addHook('preHandler', requireInternalHmac);

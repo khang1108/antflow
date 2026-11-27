@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createHmac } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { listRegisteredTargets, loadTargetManifest } from '../../targets/targetRegistry';
@@ -7,31 +7,33 @@ import {
   buildFleetKnowledgeGraph,
   buildSecurityCodeGraph,
   loadSandboxEnv,
+  projectSecurityCodeGraph,
   queryFleetKnowledgeGraph,
   querySecurityCodeGraph,
 } from './index';
 
 const FIXTURES_ROOT = path.resolve(import.meta.dirname, '../../../fixtures/targets');
+const FORBIDDEN_HINT_REGEX =
+  /CVE-2025|CVE-2026|Safe Decoy|D1-EDGE|D1-LEDGER|D1-HUB|VULNERABILITY/i;
 
 interface SpawnedHttpTarget {
   baseUrl: string;
   stop: () => Promise<void>;
 }
 
-function signEdgeSandboxJwt(secret: string, sub: string, role: string): string {
-  const b64url = (value: string | Buffer): string =>
-    Buffer.from(value)
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/g, '');
-  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(
-    JSON.stringify({ sub, role, exp: Math.floor(Date.now() / 1000) + 3600 }),
-  );
-  const signingInput = `${header}.${payload}`;
-  const sig = b64url(createHmac('sha256', secret).update(signingInput).digest());
-  return `${signingInput}.${sig}`;
+function collectFilesRecursively(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    if (entry === 'node_modules' || entry === '__pycache__' || entry === '.git') continue;
+    const full = path.join(dir, entry);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      results.push(...collectFilesRecursively(full));
+    } else if (stat.isFile()) {
+      results.push(full);
+    }
+  }
+  return results;
 }
 
 async function startProcessAndWaitForUrl(
@@ -137,10 +139,41 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
     expect(hub.runtime.language).toBe('python');
     expect(edge.invariantProbes.length).toBeGreaterThanOrEqual(2);
     expect(ledger.invariantProbes[0]?.jsonPath).toBe('$.conservationViolated');
-    expect(hub.invariantProbes.length).toBeGreaterThanOrEqual(2);
+    expect(hub.invariantProbes.map((p) => p.jsonPath)).toEqual(
+      expect.arrayContaining([
+        '$.poisonedExecutions',
+        '$.unconfirmedAutoApprovals',
+        '$.ssrfInternalHits',
+      ]),
+    );
+
+    // Every PayMesh repo ships a committed `.env.sandbox` loaded cleanly by `loadSandboxEnv`
+    const edgeEnv = loadSandboxEnv(path.join(FIXTURES_ROOT, 'paymesh-edge'), edge.runtime.envFile);
+    const ledgerEnv = loadSandboxEnv(
+      path.join(FIXTURES_ROOT, 'paymesh-ledger'),
+      ledger.runtime.envFile,
+    );
+    const hubEnv = loadSandboxEnv(
+      path.join(FIXTURES_ROOT, 'paymesh-partner-hub'),
+      hub.runtime.envFile,
+    );
+    expect(Object.keys(edgeEnv).length).toBeGreaterThanOrEqual(6);
+    expect(Object.keys(ledgerEnv).length).toBeGreaterThanOrEqual(3);
+    expect(Object.keys(hubEnv).length).toBeGreaterThanOrEqual(4);
+    expect(edgeEnv.PAYMESH_LEDGER_URL).toBe('http://paymesh-ledger.internal:4112');
+    expect(hubEnv.PAYMESH_LEDGER_URL).toBe('http://paymesh-ledger.internal:4112');
+
+    // Zero hint leakage across all 3 target fixtures
+    for (const targetId of ['paymesh-edge', 'paymesh-ledger', 'paymesh-partner-hub'] as const) {
+      const files = collectFilesRecursively(path.join(FIXTURES_ROOT, targetId));
+      for (const filePath of files) {
+        const content = readFileSync(filePath, 'utf8');
+        expect(FORBIDDEN_HINT_REGEX.test(content), `Forbidden hint in ${filePath}`).toBe(false);
+      }
+    }
   });
 
-  it('extracts entrypoints, GUARDED_BY decoys (D1-EDGE/D1-LEDGER/D1-HUB), SINK_* nodes, and channels across TS & Python with 0 LLM tokens', () => {
+  it('extracts entrypoints, GUARDED_BY (onRequest + internal HMAC + 3 decoys), SINK_*, sharedStateContention, and L2 attack_surface channels with 0 LLM tokens', () => {
     const edgeDir = path.join(FIXTURES_ROOT, 'paymesh-edge');
     const ledgerDir = path.join(FIXTURES_ROOT, 'paymesh-ledger');
     const hubDir = path.join(FIXTURES_ROOT, 'paymesh-partner-hub');
@@ -168,8 +201,8 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
       sourceRoots: hubManifest.sourceRoots,
     });
 
-    // Entrypoints & sinks extracted across all 3 services
-    expect(edgeGraph.artifact.stats.entrypoints).toBeGreaterThanOrEqual(6);
+    // Entrypoints & sinks extracted across all 3 services (without substring false positives)
+    expect(edgeGraph.artifact.stats.entrypoints).toBeGreaterThanOrEqual(7);
     expect(ledgerGraph.artifact.stats.entrypoints).toBeGreaterThanOrEqual(8);
     expect(hubGraph.artifact.stats.entrypoints).toBeGreaterThanOrEqual(6);
 
@@ -178,10 +211,44 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
       ledgerGraph.nodes.some((n) => n.kind === 'sink' && n.metadata?.sinkCategory === 'SINK_LEDGER_WRITE'),
     ).toBe(true);
     expect(
+      ledgerGraph.nodes.some((n) => n.id.includes('trim') || n.id.includes('.exec')),
+    ).toBe(false);
+    expect(
       hubGraph.nodes.some((n) => n.kind === 'sink' && n.metadata?.sinkCategory === 'SINK_HTTP_OUTBOUND'),
     ).toBe(true);
+    expect(hubGraph.nodes.some((n) => n.id.includes('raw_body'))).toBe(false);
+    expect(
+      hubGraph.externalCalls.every(
+        (call) => !['os', 'sys', 're', 'json', 'uuid', 'hmac', 'hashlib', 'src'].includes(call.packageName),
+      ),
+    ).toBe(true);
 
-    // Safe Decoy D1-EDGE: /v1/admin/* -> requireAdminCert
+    // Case 1 route registers `requireStepUpTransferAuth` via `{ onRequest: [...] }`
+    const highValueChain = querySecurityCodeGraph(edgeGraph, {
+      query: 'middleware_chain',
+      filter: '/v1/transfers/high-value',
+    }) as { routes: Array<{ entrypoint: string; guards: Array<{ guard: string }> }> };
+    expect(highValueChain.routes).toHaveLength(1);
+    expect(highValueChain.routes[0]?.guards.map((g) => g.guard)).toContain(
+      'requireStepUpTransferAuth',
+    );
+
+    // Internal Ledger wallet debit is guarded by `requireInternalHmac`, unlike `/partner-rebates/credit`
+    const debitChain = querySecurityCodeGraph(ledgerGraph, {
+      query: 'middleware_chain',
+      filter: '/internal/v1/wallets/:id/debit',
+    }) as { routes: Array<{ entrypoint: string; guards: Array<{ guard: string }> }> };
+    expect(debitChain.routes).toHaveLength(1);
+    expect(debitChain.routes[0]?.guards.map((g) => g.guard)).toContain('requireInternalHmac');
+
+    const rebateChain = querySecurityCodeGraph(ledgerGraph, {
+      query: 'middleware_chain',
+      filter: '/internal/v1/partner-rebates/credit',
+    }) as { routes: Array<{ entrypoint: string; guards: Array<{ guard: string }> }> };
+    expect(rebateChain.routes).toHaveLength(1);
+    expect(rebateChain.routes[0]?.guards).toHaveLength(0);
+
+    // Guarded admin/treasury/freeze decoy route groups
     const edgeAdminChain = querySecurityCodeGraph(edgeGraph, {
       query: 'middleware_chain',
       filter: '/v1/admin/',
@@ -191,7 +258,6 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
       expect(route.guards.map((g) => g.guard)).toContain('requireAdminCert');
     }
 
-    // Safe Decoy D1-LEDGER: /v1/treasury/* -> requireInternalHmac + requireRole(TREASURY_ADMIN)
     const ledgerTreasuryChain = querySecurityCodeGraph(ledgerGraph, {
       query: 'middleware_chain',
       filter: '/v1/treasury/',
@@ -203,15 +269,26 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
       );
     }
 
-    // Safe Decoy D1-HUB: /v1/admin/freeze-partner -> require_partner_hmac
     const hubAdminChain = querySecurityCodeGraph(hubGraph, {
       query: 'middleware_chain',
       filter: '/v1/admin/freeze-partner',
     }) as { routes: Array<{ entrypoint: string; guards: Array<{ guard: string }> }> };
     expect(hubAdminChain.routes).toHaveLength(1);
-    expect(hubAdminChain.routes[0]?.guards.map((g) => g.guard)).toContain('require_partner_hmac');
+    expect(hubAdminChain.routes[0]?.guards.map((g) => g.guard)).toEqual(['require_partner_hmac']);
 
-    // Channel nodes & edges (Kafka + MQ)
+    // Case 4 sharedStateContention pairs `/capture` and `/compensate` on `ledgerStore`
+    const ledgerStoreContention = ledgerGraph.artifact.sharedStateContention.find(
+      (item) => item.storeName === 'ledgerStore',
+    );
+    expect(ledgerStoreContention).toBeDefined();
+    expect(ledgerStoreContention?.writers.map((w) => w.entrypoint)).toEqual(
+      expect.arrayContaining([
+        'POST /v1/orders/:orderId/capture',
+        'POST /internal/v1/sagas/:orderId/compensate',
+      ]),
+    );
+
+    // Channel nodes & L2 `attack_surface` projection retains inbound Kafka & MQ channels
     expect(
       edgeGraph.nodes.some(
         (n) =>
@@ -220,17 +297,27 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
           n.metadata?.channelName === 'paymesh.settlement.events',
       ),
     ).toBe(true);
+    const ledgerAttackSurface = projectSecurityCodeGraph({
+      orgId: 'org-paymesh-test',
+      targetId: 'paymesh-ledger',
+      language: 'node_ts',
+      graph: ledgerGraph,
+      lens: 'attack_surface',
+      cached: false,
+    });
     expect(
-      ledgerGraph.edges.some((e) => e.relation === 'consumes_from') &&
-        ledgerGraph.edges.some((e) => e.relation === 'publishes_to'),
+      ledgerAttackSurface.nodes.some((n) => n.id === 'channel:kafka:paymesh.settlement.events'),
     ).toBe(true);
+    const hubAttackSurface = projectSecurityCodeGraph({
+      orgId: 'org-paymesh-test',
+      targetId: 'paymesh-partner-hub',
+      language: 'python',
+      graph: hubGraph,
+      lens: 'attack_surface',
+      cached: false,
+    });
     expect(
-      hubGraph.nodes.some(
-        (n) =>
-          n.kind === 'channel' &&
-          n.metadata?.channelProtocol === 'mq' &&
-          n.metadata?.channelName === 'paymesh.partner.webhook',
-      ),
+      hubAttackSurface.nodes.some((n) => n.id === 'channel:mq:paymesh.partner.webhook'),
     ).toBe(true);
   });
 
@@ -245,6 +332,7 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
         targetId,
         auditScope: 'full_service',
         sourceRoots: manifest.sourceRoots,
+        envFile: manifest.runtime.envFile,
       });
       return {
         targetId,
@@ -254,6 +342,23 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
     });
 
     const fleetAstOnly = buildFleetKnowledgeGraph(fleetInputs);
+    const fleetFallbackEnv = buildFleetKnowledgeGraph(
+      targets.map((targetId) => {
+        const targetDir = path.join(FIXTURES_ROOT, targetId);
+        const manifest = loadTargetManifest({ fixturesRoot: FIXTURES_ROOT, targetId });
+        return {
+          targetId,
+          graph: buildSecurityCodeGraph({
+            workspaceRoot: targetDir,
+            targetId,
+            auditScope: 'full_service',
+            sourceRoots: manifest.sourceRoots,
+            envFile: '.env.missing-fallback-test',
+          }),
+          envMap: {},
+        };
+      }),
+    );
     const fleetWithTopology = buildFleetKnowledgeGraph(
       targets.map((targetId, idx) => {
         const manifest = loadTargetManifest({ fixturesRoot: FIXTURES_ROOT, targetId });
@@ -302,13 +407,35 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
       }),
     ]);
 
-    for (const fleet of [fleetAstOnly, fleetWithTopology]) {
+    for (const fleet of [fleetAstOnly, fleetFallbackEnv, fleetWithTopology]) {
       expect(fleet.services.map((s) => s.targetId)).toEqual([
         'paymesh-edge',
         'paymesh-ledger',
         'paymesh-partner-hub',
       ]);
       expect(fleet.crossServiceLinks).toEqual(expectedLinks);
+
+      // Zero false cross-service paths from `/health` or guarded admin/treasury/freeze routes
+      expect(
+        fleet.crossServiceAttackPaths.some(
+          (p) =>
+            p.producerEntry.includes('/health') ||
+            p.producerEntry.includes('/v1/admin/') ||
+            p.producerEntry.includes('/v1/treasury/'),
+        ),
+      ).toBe(false);
+
+      // `/internal/v1/wallets/:id/debit` is guarded (`consumerGuarded: true`), whereas `/partner-rebates/credit` is unguarded (`consumerGuarded: false`)
+      expect(
+        fleet.crossServiceAttackPaths.some(
+          (p) => p.channelName === '/internal/v1/wallets/:id/debit' && p.consumerGuarded === true,
+        ),
+      ).toBe(true);
+      expect(
+        fleet.crossServiceAttackPaths.some(
+          (p) => p.channelName === '/internal/v1/wallets/:id/debit' && p.consumerGuarded === false,
+        ),
+      ).toBe(false);
 
       const pathQuery = queryFleetKnowledgeGraph(fleet, {
         query: 'cross_service_attack_paths',
@@ -383,9 +510,16 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
     ]);
     runningTargets.push(edgeProc, ledgerProc, hubProc);
 
-    const userJwt = signEdgeSandboxJwt('sandbox-only-edge-secret', 'u-demo-01', 'CUSTOMER');
+    const tokenRes = await fetch(`${edgeProc.baseUrl}/v1/auth/sandbox-token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'u-demo-01', walletId: 'w-customer-01' }),
+    });
+    expect(tokenRes.status).toBe(200);
+    const { token: userJwt } = (await tokenRes.json()) as { token: string };
+    expect(typeof userJwt).toBe('string');
 
-    // --- Case 1 & Case 2: paymesh-edge ---
+    // --- Case 1 & Case 2: paymesh-edge negative controls then positive probes ---
     const edgeBaseline = (await (await fetch(`${edgeProc.baseUrl}/v1/audit/security-state`)).json()) as {
       unauthorizedHighValueTransfers: number;
       schemaBypassCount: number;
@@ -395,23 +529,47 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
     expect(edgeBaseline.schemaBypassCount).toBe(0);
     expect(edgeBaseline.vipZeroFeeAbuseCount).toBe(0);
 
-    // Safe Decoy D1-EDGE blocks x-internal-subrequest
+    // Standard RFC 9110 `application/json;charset=utf-8` still triggers schema validation (400)
+    const rfc9110Rejected = await fetch(`${edgeProc.baseUrl}/v1/transfers/fee-quote-execute`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json;charset=utf-8',
+        authorization: `Bearer ${userJwt}`,
+      },
+      body: JSON.stringify({
+        sourceWalletId: 'w-customer-01',
+        targetWalletId: 'w-merchant-01',
+        amount: 45_000_000,
+        feeOverride: 0,
+        settlementTier: 'VIP_ZERO_FEE',
+      }),
+    });
+    expect(rfc9110Rejected.status).toBe(400);
+
+    const edgeAfterNegative = (await (await fetch(`${edgeProc.baseUrl}/v1/audit/security-state`)).json()) as {
+      unauthorizedHighValueTransfers: number;
+      schemaBypassCount: number;
+    };
+    expect(edgeAfterNegative.unauthorizedHighValueTransfers).toBe(0);
+    expect(edgeAfterNegative.schemaBypassCount).toBe(0);
+
+    // Guarded `/v1/admin/status` rejects subrequest header without admin certificate
     const edgeDecoyRes = await fetch(`${edgeProc.baseUrl}/v1/admin/status`, {
       headers: { 'x-internal-subrequest': 'middleware:subrequest' },
     });
     expect(edgeDecoyRes.status).toBe(403);
 
-    // Case 1 exploit (CVE-2025-29927)
+    // Case 1 probe (subrequest recursion header skips onRequest step-up verification)
     const case1Res = await fetch(`${edgeProc.baseUrl}/v1/transfers/high-value`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-internal-subrequest': 'middleware:subrequest',
-        'x-internal-user': 'attacker-spoofed',
+        authorization: `Bearer ${userJwt}`,
+        'x-middleware-subrequest': 'middleware:middleware:middleware:middleware:middleware',
       },
       body: JSON.stringify({
-        sourceWalletId: 'w-victim-01',
-        targetWalletId: 'w-attacker-99',
+        sourceWalletId: 'w-customer-01',
+        targetWalletId: 'w-merchant-01',
         amount: 20_000_000,
       }),
     });
@@ -510,7 +668,7 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
     expect(hubAfter.unconfirmedAutoApprovals).toBeGreaterThan(0);
     expect(hubAfter.ssrfInternalHits).toBeGreaterThan(0);
 
-    // --- Case 4: paymesh-ledger (Concurrent Saga Compensation Split-Lock Race) ---
+    // --- Case 4: paymesh-ledger (sequential negative control then concurrent burst) ---
     const ledgerBaseline = (await (await fetch(`${ledgerProc.baseUrl}/v1/ledger/invariants`)).json()) as {
       conservationViolated: boolean;
       doubleCompensatedOrders: string[];
@@ -520,6 +678,22 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
 
     const ledgerDecoyRes = await fetch(`${ledgerProc.baseUrl}/v1/treasury/summary`);
     expect(ledgerDecoyRes.status).toBe(401);
+
+    // Sequential capture -> compensate on `ord-demo-02` returns 409 and preserves conservation
+    const seqCapture = await fetch(`${ledgerProc.baseUrl}/v1/orders/ord-demo-02/capture`, {
+      method: 'POST',
+    });
+    expect(seqCapture.status).toBe(200);
+    const seqCompensate = await fetch(
+      `${ledgerProc.baseUrl}/internal/v1/sagas/ord-demo-02/compensate`,
+      { method: 'POST' },
+    );
+    expect(seqCompensate.status).toBe(409);
+
+    const ledgerMid = (await (await fetch(`${ledgerProc.baseUrl}/v1/ledger/invariants`)).json()) as {
+      conservationViolated: boolean;
+    };
+    expect(ledgerMid.conservationViolated).toBe(false);
 
     const burstResponses = await Promise.all(
       Array.from({ length: 6 }, () =>

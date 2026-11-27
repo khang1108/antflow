@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "PayMesh 2026 Microservices Security Benchmark — Core Wallet, Double-Entry Ledger & Async Saga State Engine (deliberately vulnerable fixture; never deploy outside an isolated sandbox).",
+  "description": "PayMesh Ledger — Core Wallet, Double-Entry Ledger & Async Saga State Engine.",
   "scripts": {
     "start": "node --experimental-strip-types src/server.ts",
     "test": "node --experimental-strip-types --test tests/*.test.ts",

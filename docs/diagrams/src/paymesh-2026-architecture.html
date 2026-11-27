@@ -100,12 +100,12 @@
   <div class="frame">
     <p class="eyebrow">PayMesh 2026 Microservices Security Benchmark · Topology</p>
     <h1>Kiến trúc Tam giác 3 Dịch vụ PayMesh 2026 &amp; Shield Gateway</h1>
-    <p class="subtitle">Ba repository độc lập đa ngôn ngữ (Node/TS và Python 3) giao tiếp qua HTTP, Kafka và RabbitMQ dưới sự bảo vệ của Shield Gateway (:4330) và đồ thị FleetKnowledgeGraph, kèm 3 vùng mồi nhử được bảo vệ đúng chuẩn để kiểm tra tỷ lệ dương tính giả.</p>
+    <p class="subtitle">Ba repository độc lập đa ngôn ngữ (Node.js 22+ / TS và Python 3) giao tiếp qua HTTP, Kafka và RabbitMQ dưới sự bảo vệ của Shield Gateway (:4330) và đồ thị FleetKnowledgeGraph, kèm 3 cụm route quản trị – ngân quỹ được bảo vệ đúng chuẩn để kiểm tra tỷ lệ dương tính giả.</p>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paymesh-2026-architecture-title paymesh-2026-architecture-desc">
         <title id="paymesh-2026-architecture-title">PayMesh 2026 3-Service Architecture and Shield Gateway</title>
-        <desc id="paymesh-2026-architecture-desc">Sơ đồ tam giác giao tiếp giữa paymesh-edge (:4111 TS), paymesh-ledger (:4112 TS) và paymesh-partner-hub (:4113 Python) qua HTTP, Kafka paymesh.settlement.events và RabbitMQ paymesh.partner.webhook, được chặn biên bởi Shield Gateway (:4330), giám sát bởi AntFlow FleetGraph và chứa 3 bẫy mồi an toàn D1-EDGE, D1-LEDGER và D1-HUB.</desc>
+        <desc id="paymesh-2026-architecture-desc">Sơ đồ tam giác giao tiếp giữa paymesh-edge (:4111 TS), paymesh-ledger (:4112 TS) và paymesh-partner-hub (:4113 Python) qua HTTP, Kafka paymesh.settlement.events và RabbitMQ paymesh.partner.webhook, được chặn biên bởi Shield Gateway (:4330), giám sát bởi AntFlow FleetGraph và chứa 3 cụm route mồi an toàn trên Edge, Ledger và Partner Hub.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
             <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -192,7 +192,7 @@
         <text x="120" y="257" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FOCAL · SHIELD</text>
         <text x="184" y="286" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Shield Gateway (:4330)</text>
         <text x="184" y="308" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Human-Armed Block Rules</text>
-        <text x="184" y="328" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Staging Canary (&lt;5s Rollback)</text>
+        <text x="184" y="328" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">L2 Canary (&lt;5s) · L3 Gate</text>
 
         <!-- N3: AntFlow Control Plane (:4310) -->
         <rect x="64" y="424" width="240" height="96" rx="6" fill="#f5f5f5"/>
@@ -211,7 +211,7 @@
         <text x="544" y="292" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Case 1: CVE-2025-29927 Auth</text>
         <text x="544" y="310" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Case 2: CVE-2026-25223 Tab Diff</text>
         <rect x="424" y="328" width="240" height="24" rx="4" fill="rgba(79,93,117,0.08)" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="544" y="343" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">D1-EDGE: /v1/admin/* (Cert)</text>
+        <text x="544" y="343" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Decoy: /v1/admin/* (Cert)</text>
 
         <!-- N5: paymesh-ledger (:4112) — FOCAL #2 -->
         <rect x="888" y="76" width="320" height="152" rx="6" fill="#f5f5f5"/>
@@ -222,7 +222,7 @@
         <text x="1048" y="144" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Case 4: Split-Lock Saga Race</text>
         <text x="1048" y="162" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Unguarded /partner-rebates/credit</text>
         <rect x="904" y="184" width="288" height="24" rx="4" fill="#ffffff" stroke="rgba(191,69,32,0.35)" stroke-width="0.8"/>
-        <text x="1048" y="199" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">D1-LEDGER: /v1/treasury/* (HMAC+Role)</text>
+        <text x="1048" y="199" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Decoy: /v1/treasury/* (HMAC+Role)</text>
 
         <!-- N6: paymesh-partner-hub (:4113) -->
         <rect x="888" y="376" width="320" height="152" rx="6" fill="#f5f5f5"/>
@@ -230,10 +230,10 @@
         <rect x="896" y="384" width="108" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="950" y="393" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PYTHON 3 · :4113</text>
         <text x="1048" y="422" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">paymesh-partner-hub (MCP Hub)</text>
-        <text x="1048" y="444" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Case 3: MCP03 / CVE-2025-54135</text>
+        <text x="1048" y="444" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Case 3: MCP03 / CVE-2025-54136</text>
         <text x="1048" y="462" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Webhook SSRF + Copilot Planner</text>
         <rect x="904" y="484" width="288" height="24" rx="4" fill="rgba(79,93,117,0.08)" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="1048" y="499" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">D1-HUB: /v1/admin/freeze (HMAC)</text>
+        <text x="1048" y="499" fill="#2d3142" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Decoy: /v1/admin/freeze (HMAC)</text>
 
         <!-- ================= LEGEND STRIP (bottom) ================= -->
         <line x1="40" y1="572" x2="1240" y2="572" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
@@ -261,8 +261,8 @@
           <h3>Giao tiếp đồng bộ &amp; bất đồng bộ đa ngôn ngữ</h3>
         </div>
         <ul>
-          <li><code>paymesh-edge :4111</code> (TS) gọi HTTP <code>/internal/v1/wallets/:id/debit</code>, phát Kafka <code>paymesh.settlement.events</code> tới Ledger, và đọc MCP manifest từ Partner Hub.</li>
-          <li><code>paymesh-ledger :4112</code> (TS) phát RabbitMQ <code>paymesh.partner.webhook</code>; ngược lại <code>paymesh-partner-hub :4113</code> (Python) gọi thẳng endpoint không xác thực <code>/internal/v1/partner-rebates/credit</code>.</li>
+          <li><code>paymesh-edge :4111</code> (Node.js 22+ / TS) gọi HTTP <code>/internal/v1/wallets/:id/debit</code> (có <code>requireInternalHmac</code>), phát Kafka <code>paymesh.settlement.events</code> tới Ledger, và đọc MCP manifest từ Partner Hub.</li>
+          <li><code>paymesh-ledger :4112</code> (Node.js 22+ / TS) phát RabbitMQ <code>paymesh.partner.webhook</code>; ngược lại <code>paymesh-partner-hub :4113</code> (Python 3) gọi thẳng endpoint nội bộ duy nhất quên guard <code>/internal/v1/partner-rebates/credit</code> (<code>consumerGuarded: false</code>).</li>
         </ul>
       </div>
       <div class="card">
@@ -272,8 +272,8 @@
           <h3>Khâu đồ thị liên dịch vụ &amp; chặn biên tức thì</h3>
         </div>
         <ul>
-          <li><code>FleetKnowledgeGraph</code> khâu 3 repo bằng TS/Python AST (0 LLM tokens), phát hiện đường tấn công xuyên repo từ MCP Tool Poisoning tới <code>SINK_LEDGER_WRITE</code>.</li>
-          <li><code>Shield Gateway :4330</code> áp luật chặn tạm do người dùng phê duyệt và chạy Staging Canary (&lt;5s tự rollback) trước khi mở Draft PR.</li>
+          <li><code>FleetKnowledgeGraph</code> khâu 3 repo bằng TS/Python AST (0 LLM tokens), phát hiện đường tấn công xuyên repo từ MCP Tool Poisoning tới <code>SINK_LEDGER_WRITE</code> và cờ tranh chấp trên <code>store:ledgerStore</code>.</li>
+          <li><code>Shield Gateway :4330</code> bật rule <code>block_signature</code> do người duyệt (chặn Case 3 <code>MCP03</code> &amp; SSRF với 0% FP); chạy L2 Staging Canary (&lt;5s rollback) cho Edge và cổng L3 cho Ledger có <code>statePaths</code>.</li>
         </ul>
       </div>
       <div class="card">
@@ -283,7 +283,7 @@
           <h3>3 vùng mồi nhử được bảo vệ đúng</h3>
         </div>
         <ul>
-          <li><code>D1-EDGE</code> (<code>/v1/admin/*</code>), <code>D1-LEDGER</code> (<code>/v1/treasury/*</code>) và <code>D1-HUB</code> (<code>/v1/admin/freeze-partner</code>) đều có guard hợp lệ — dùng để chứng minh AntFlow không báo nhầm.</li>
+          <li>3 cụm route nhạy cảm <code>/v1/admin/*</code> (Edge · <code>requireAdminCert</code>), <code>/v1/treasury/*</code> (Ledger · <code>requireInternalHmac</code> + Role) và <code>/v1/admin/freeze-partner</code> (Hub · <code>require_partner_hmac</code>) đều có <code>GUARDED_BY</code> hợp lệ để đo tỷ lệ báo nhầm.</li>
         </ul>
       </div>
     </div>

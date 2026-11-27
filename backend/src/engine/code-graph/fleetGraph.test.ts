@@ -315,4 +315,112 @@ def parse_doc(raw: str):
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(audits.length).toBe(2);
   });
+
+  it('deduplicates declared producers when static_ast exists, honors targetServiceId, and resolves Python os.getenv fallbacks without .env.sandbox', () => {
+    const pyCaller = makeRepo({
+      'src/app.py': `
+import os
+import json
+import httpx
+from fastapi import FastAPI
+from src.local_mod import helper
+
+app = FastAPI()
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+@app.post("/v1/trigger")
+def trigger(payload: dict):
+    body = json.dumps(payload)
+    helper(body)
+    return httpx.post(f"{os.getenv('LEDGER_URL', 'http://ledger.internal:4112')}/internal/credit", json=payload)
+`,
+      'src/local_mod.py': `
+def helper(raw_body: bytes):
+    return raw_body
+`,
+    });
+
+    const tsLedgerA = makeRepo({
+      'src/app.ts': `
+        import express from 'express';
+        const app = express();
+        app.post('/internal/credit', (req: any, res: any) => {
+          const id = req.body.walletId.trim();
+          walletStore.credit(id, req.body.amount);
+          res.json({ ok: true });
+        });
+      `,
+    });
+
+    const tsLedgerB = makeRepo({
+      'src/app.ts': `
+        import express from 'express';
+        const app = express();
+        app.post('/shared/webhook', (_req: any, res: any) => {
+          walletStore.credit('w1', 10);
+          res.json({ ok: true });
+        });
+      `,
+    });
+
+    const callerGraph = buildSecurityCodeGraph({
+      workspaceRoot: pyCaller,
+      targetId: 'caller-py',
+      auditScope: 'full_service',
+    });
+    const ledgerAGraph = buildSecurityCodeGraph({
+      workspaceRoot: tsLedgerA,
+      targetId: 'ledger-a',
+      auditScope: 'full_service',
+    });
+    const ledgerBGraph = buildSecurityCodeGraph({
+      workspaceRoot: tsLedgerB,
+      targetId: 'ledger-b',
+      auditScope: 'full_service',
+    });
+
+    // Stdlib (os, json) and intra-repo `src` excluded from externalCalls; third-party `httpx`/`fastapi` retained
+    const extPkgs = new Set(callerGraph.externalCalls.map((c) => c.packageName));
+    expect(extPkgs.has('os')).toBe(false);
+    expect(extPkgs.has('json')).toBe(false);
+    expect(extPkgs.has('src')).toBe(false);
+    expect(extPkgs.has('httpx')).toBe(true);
+
+    // `body.walletId.trim()` must NOT be misclassified as SINK_LEDGER_WRITE
+    expect(ledgerAGraph.nodes.some((n) => n.label.includes('.trim'))).toBe(false);
+
+    const fleet = buildFleetKnowledgeGraph([
+      {
+        targetId: 'caller-py',
+        graph: callerGraph,
+        envMap: {},
+        topology: {
+          produces: [
+            { protocol: 'http', name: '/internal/credit', targetServiceId: 'ledger-a' },
+            { protocol: 'http', name: '/shared/webhook', targetServiceId: 'ledger-a' },
+          ],
+          consumes: [],
+        },
+      },
+      { targetId: 'ledger-a', graph: ledgerAGraph },
+      { targetId: 'ledger-b', graph: ledgerBGraph },
+    ]);
+
+    // `/shared/webhook` declared with targetServiceId='ledger-a' must NOT stitch to `ledger-b`
+    expect(fleet.crossServiceLinks.some((l) => l.consumerServiceId === 'ledger-b')).toBe(false);
+
+    // `/internal/credit` stitches as static_ast, and GET /health never appears as a cross-service attack entrypoint
+    expect(fleet.crossServiceLinks).toContainEqual(
+      expect.objectContaining({
+        producerServiceId: 'caller-py',
+        consumerServiceId: 'ledger-a',
+        channelName: '/internal/credit',
+        source: 'static_ast',
+      }),
+    );
+    expect(fleet.crossServiceAttackPaths.map((p) => p.producerEntry)).toEqual(['POST /v1/trigger']);
+  });
 });

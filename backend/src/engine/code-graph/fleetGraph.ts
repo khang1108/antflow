@@ -72,6 +72,7 @@ interface ChannelEndpoint {
   confidence: CodeGraphConfidence;
   handlerId?: string;
   location?: string;
+  targetServiceId?: string;
 }
 
 function stripHttpPath(raw: string): string {
@@ -83,13 +84,13 @@ function stripHttpPath(raw: string): string {
       return decoded.replace(/\/+$/, '') || '/';
     }
   } catch {
-    // Template expressions that fail URL parse:
-    const schemeHostReplaced = trimmed.replace(/^https?:\/\/[^/]+/i, '');
-    if (schemeHostReplaced.startsWith('/')) {
-      return (schemeHostReplaced.split('?')[0] ?? '/').replace(/\/+$/, '') || '/';
-    }
+    // Template expressions that fail URL parse fall through to regex stripping below.
   }
-  const stripped = (trimmed.replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '').split('?')[0] ?? '');
+  const stripped =
+    trimmed
+      .replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '')
+      .replace(/^(?:https?:\/\/[^/]+|\$\{[^}]+\})(?=\/|$)/i, '')
+      .split('?')[0] ?? '';
   return stripped.replace(/\/+$/, '') || '/';
 }
 
@@ -254,6 +255,7 @@ export function buildFleetKnowledgeGraph(
           displayChannel: normalizeDisplayChannel(pub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
+          ...(pub.targetServiceId ? { targetServiceId: pub.targetServiceId } : {}),
         });
       }
       for (const sub of svc.topology.consumes) {
@@ -265,6 +267,7 @@ export function buildFleetKnowledgeGraph(
           displayChannel: normalizeDisplayChannel(sub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
+          ...(sub.targetServiceId ? { targetServiceId: sub.targetServiceId } : {}),
         });
       }
     }
@@ -335,11 +338,37 @@ export function buildFleetKnowledgeGraph(
   const linkIndexByKey = new Map<string, number>();
   const seenPaths = new Set<string>();
 
-  for (const pub of producers) {
-    for (const sub of consumers) {
+  const staticProducerKeys = new Set(
+    producers
+      .filter((p) => p.source === 'static_ast' && p.handlerId !== undefined)
+      .map((p) => `${p.serviceId}:${p.protocol}:${p.matchKey}`),
+  );
+  const effectiveProducers = producers.filter(
+    (p) =>
+      p.source !== 'declared' ||
+      p.handlerId !== undefined ||
+      !staticProducerKeys.has(`${p.serviceId}:${p.protocol}:${p.matchKey}`),
+  );
+
+  const staticConsumerKeys = new Set(
+    consumers
+      .filter((c) => c.source === 'static_ast' && c.handlerId !== undefined)
+      .map((c) => `${c.serviceId}:${c.protocol}:${c.matchKey}`),
+  );
+  const effectiveConsumers = consumers.filter(
+    (c) =>
+      c.source !== 'declared' ||
+      c.handlerId !== undefined ||
+      !staticConsumerKeys.has(`${c.serviceId}:${c.protocol}:${c.matchKey}`),
+  );
+
+  for (const pub of effectiveProducers) {
+    for (const sub of effectiveConsumers) {
       if (pub.serviceId === sub.serviceId) continue;
       if (pub.protocol !== sub.protocol) continue;
       if (pub.matchKey !== sub.matchKey) continue;
+      if (pub.targetServiceId && pub.targetServiceId !== sub.serviceId) continue;
+      if (sub.targetServiceId && sub.targetServiceId !== pub.serviceId) continue;
 
       // Prefer the consumer's canonical route display (e.g. `/wallets/:id/withdraw`) over `${walletId}`.
       const channelName =

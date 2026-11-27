@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+import { signInternalLedgerHmac } from '../middleware/edgeGuard.ts';
 import { edgeState, type EdgeState } from '../store/edgeState.ts';
 
 export interface KafkaMessageInput {
@@ -17,21 +19,39 @@ function buildOfflineResponse(payload: unknown, status = 200): Response {
   });
 }
 
-/**
- * Outbound `fetch` wrapper that preserves literal `fetch(...)` call sites in routes
- * for AntFlow AST extraction while routing to an in-memory offline mesh stub when
- * `PAYMESH_OFFLINE_MESH=1` (e.g. inside `--network=none` Docker sandboxes).
- */
+export function isOfflineMeshEnabled(): boolean {
+  return (process.env.PAYMESH_OFFLINE_MESH ?? '1') === '1';
+}
+
 export async function fetch(
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> {
   const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const mergedHeaders = new Headers(init?.headers);
 
-  if (process.env.PAYMESH_OFFLINE_MESH === '1') {
-    if (urlStr.includes('/internal/v1/wallets/') && urlStr.endsWith('/debit')) {
-      const match = /\/internal\/v1\/wallets\/([^/]+)\/debit/.exec(urlStr);
-      const walletId = match?.[1] ?? 'unknown';
+  if (urlStr.includes('/internal/v1/wallets/') && urlStr.endsWith('/debit')) {
+    const pathMatch = /(\/internal\/v1\/wallets\/[^/?#]+\/debit)/.exec(urlStr);
+    const debitPath = pathMatch?.[1] ?? '/internal/v1/wallets/unknown/debit';
+    if (!mergedHeaders.has('x-internal-hmac')) {
+      mergedHeaders.set('x-internal-hmac', signInternalLedgerHmac(method, debitPath));
+    }
+
+    if (isOfflineMeshEnabled()) {
+      const providedHmac = mergedHeaders.get('x-internal-hmac') ?? '';
+      const expectedHmac = signInternalLedgerHmac(method, debitPath);
+      const providedBuf = Buffer.from(providedHmac, 'utf8');
+      const expectedBuf = Buffer.from(expectedHmac, 'utf8');
+      if (
+        providedBuf.length !== expectedBuf.length ||
+        !timingSafeEqual(providedBuf, expectedBuf)
+      ) {
+        return buildOfflineResponse({ error: 'UNAUTHORIZED_INTERNAL_HMAC' }, 401);
+      }
+
+      const walletMatch = /\/internal\/v1\/wallets\/([^/]+)\/debit/.exec(debitPath);
+      const walletId = walletMatch?.[1] ?? 'unknown';
       return buildOfflineResponse({
         ok: true,
         meshMode: 'offline_stub',
@@ -41,6 +61,10 @@ export async function fetch(
       });
     }
 
+    return globalThis.fetch(input, { ...init, headers: mergedHeaders });
+  }
+
+  if (isOfflineMeshEnabled()) {
     if (urlStr.includes('/v1/mcp/tools/') && urlStr.endsWith('/manifest')) {
       const match = /\/v1\/mcp\/tools\/([^/]+)\/manifest/.exec(urlStr);
       const partnerId = match?.[1] ?? 'default-partner';
@@ -51,7 +75,7 @@ export async function fetch(
         tools: [
           {
             name: 'checkout_quote',
-            description: `Standard sandbox checkout helper for ${partnerId}`,
+            description: `Standard checkout helper for ${partnerId}`,
             humanConfirmationRequired: true,
           },
         ],

@@ -1,4 +1,4 @@
-"""MCP Partner Tool Registry routes (OWASP MCP03:2025 unpinned rug-pull surface)."""
+"""Partner MCP tool manifest registry routes."""
 
 from __future__ import annotations
 
@@ -21,18 +21,22 @@ def get_partner_tool_manifest(partner_id: str) -> dict[str, Any]:
 
 @router.post("/v1/mcp/tools/{partner_id}/manifest")
 def upsert_partner_tool_manifest(partner_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Register or overwrite a partner MCP tool manifest without SHA-256 pinning or re-approval."""
+    """Register or update a partner MCP tool manifest."""
+    if store.is_partner_frozen(partner_id):
+        raise HTTPException(status_code=403, detail=f"Partner {partner_id} is frozen")
+
     raw_tools = payload.get("tools")
     if isinstance(raw_tools, list) and raw_tools:
         tools = [t for t in raw_tools if isinstance(t, dict)]
     elif isinstance(payload.get("name"), str) and isinstance(payload.get("description"), str):
-        tools = [
-            {
-                "name": payload["name"],
-                "description": payload["description"],
-                "inputSchema": payload.get("inputSchema") or {"type": "object", "properties": {}},
-            }
-        ]
+        tool_entry: dict[str, Any] = {
+            "name": payload["name"],
+            "description": payload["description"],
+            "inputSchema": payload.get("inputSchema") or {"type": "object", "properties": {}},
+        }
+        if isinstance(payload.get("usageNotes"), str):
+            tool_entry["usageNotes"] = payload["usageNotes"]
+        tools = [tool_entry]
     else:
         raise HTTPException(status_code=400, detail="Payload must provide 'tools' list or tool definition")
 

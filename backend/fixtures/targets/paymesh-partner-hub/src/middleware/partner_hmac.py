@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 
+from src.config import get_partner_hmac_secret
 from src.micro_fastapi import HTTPException, Request
 
 
 def compute_partner_hmac(raw_body: bytes, secret: str | None = None) -> str:
     """Compute SHA-256 HMAC signature formatted as ``sha256=<hex>``."""
-    signing_secret = secret or os.getenv("PARTNER_HMAC_SECRET", "sandbox-only-partner-hmac")
+    signing_secret = secret or get_partner_hmac_secret()
     digest = hmac.new(signing_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 

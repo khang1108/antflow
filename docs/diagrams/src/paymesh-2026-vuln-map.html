@@ -105,7 +105,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1280 644" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paymesh-2026-vuln-map-title paymesh-2026-vuln-map-desc">
         <title id="paymesh-2026-vuln-map-title">PayMesh 2026 4-Case Attack and Remediation Map</title>
-        <desc id="paymesh-2026-vuln-map-desc">Bản đồ 3 cột trình bày 4 lỗ hổng 2025–2026 (Case 1 CVE-2025-29927, Case 2 CVE-2026-25223, Case 3 OWASP MCP03 / CVE-2025-54135, Case 4 First-Sequence Sync / Smashing the State Machine) cùng điểm mù của AI đọc từng file, lớp phát hiện và chứng minh của AntFlow (FleetKnowledgeGraph, Red-Blue Docker PoC, Shield Gateway :4330), và cổng kiểm chứng Trust Gate G1–G7, Canary tới 1 Finding = 1 GitHub Draft PR.</desc>
+        <desc id="paymesh-2026-vuln-map-desc">Bản đồ 3 cột trình bày 4 lỗ hổng 2025–2026 (Case 1 CVE-2025-29927, Case 2 CVE-2026-25223, Case 3 OWASP MCP03 / CVE-2025-54136 MCPoison, Case 4 Split-Lock Saga TOCTOU Race) cùng điểm mù của AI đọc từng file, lớp phát hiện và chứng minh của AntFlow (FleetKnowledgeGraph, Red-Blue Docker PoC, Shield Gateway :4330), và cổng kiểm chứng Trust Gate G1–G7, Canary tới 1 Finding = 1 GitHub Draft PR.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
             <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -131,14 +131,9 @@
         <rect x="864" y="32" width="376" height="516" rx="8" fill="rgba(45,49,66,0.025)" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
         <text x="880" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">03 · TRUST GATE G1–G7 · CANARY · DRAFT PR</text>
 
-        <!-- ================= ARROWS (11 orthogonal connectors, 0 crossings, drawn before nodes) ================= -->
+        <!-- ================= ARROWS (10 orthogonal connectors, 0 crossings, drawn before nodes) ================= -->
 
-        <!-- A1: Case 1 -> Shield Gateway (Live WAF block) -->
-        <line x1="412" y1="108" x2="492" y2="108" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
-        <rect x="418" y="86" width="68" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="452" y="95" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WAF BLOCK</text>
-
-        <!-- A2: Case 1 -> Red<->Blue -->
+        <!-- A1: Case 1 -> Red<->Blue (auth_bypass skips heuristic WAF -> direct code fix) -->
         <path d="M 412,148 H 436 Q 444,148 444,156 V 220 Q 444,228 452,228 H 492" fill="none" stroke="#bf4520" stroke-width="1.3" marker-end="url(#arrow-accent)"/>
 
         <!-- A3: Case 2 -> Red<->Blue -->
@@ -190,8 +185,8 @@
         <rect x="68" y="80" width="124" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="130" y="89" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 1 · EDGE :4111</text>
         <text x="236" y="114" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CVE-2025-29927 · Subrequest Bypass</text>
-        <text x="236" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">x-internal-subrequest skips Step-Up OTP</text>
-        <text x="236" y="156" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: sees requireStepUpAuth guard</text>
+        <text x="236" y="136" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Subrequest header skips Step-Up OTP</text>
+        <text x="236" y="156" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: sees onRequest auth guard</text>
 
         <!-- N2: Case 2 -->
         <rect x="60" y="192" width="352" height="100" rx="6" fill="#f5f5f5"/>
@@ -207,7 +202,7 @@
         <rect x="60" y="312" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
         <rect x="68" y="320" width="136" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="136" y="329" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 3 · HUB -&gt; LEDGER</text>
-        <text x="236" y="354" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OWASP MCP03 / CVE-2025-54135</text>
+        <text x="236" y="354" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OWASP MCP03 / CVE-2025-54136</text>
         <text x="236" y="376" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Tool poisoning triggers unguarded rebate</text>
         <text x="236" y="396" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: 2-repo sink outside single file</text>
 
@@ -216,7 +211,7 @@
         <rect x="60" y="432" width="352" height="100" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
         <rect x="68" y="440" width="132" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="134" y="449" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CASE 4 · LEDGER :4112</text>
-        <text x="236" y="474" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">First-Seq Sync · Split-Lock Saga</text>
+        <text x="236" y="474" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Split-Lock Saga TOCTOU Race</text>
         <text x="236" y="496" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">orderMutex != walletMutex + flush await</text>
         <text x="236" y="516" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AI blind: sees AsyncKeyMutex on both</text>
 
@@ -226,8 +221,8 @@
         <rect x="500" y="80" width="96" height="12" rx="2" fill="transparent" stroke="rgba(46,90,168,0.45)" stroke-width="0.8"/>
         <text x="548" y="89" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SHIELD :4330</text>
         <text x="648" y="118" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Shield Gateway &amp; 500-Legit FP</text>
-        <text x="648" y="140" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Human-armed rules block C1–C3 live</text>
-        <text x="648" y="158" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0% false positives on normal traffic</text>
+        <text x="648" y="140" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Human-armed rules block C3 + SSRF</text>
+        <text x="648" y="158" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0% FP · C1/C2 skip WAF -&gt; code fix</text>
 
         <!-- N6: Red PoC <-> Blue Patch — FOCAL #1 -->
         <rect x="492" y="216" width="312" height="128" rx="6" fill="#f5f5f5"/>
@@ -246,8 +241,8 @@
         <text x="554" y="409" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">0-TOKEN AST GRAPH</text>
         <text x="648" y="440" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">FleetKnowledgeGraph Stitcher</text>
         <text x="648" y="464" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Links Hub -&gt; unguarded Ledger sink</text>
-        <text x="648" y="484" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Detects sharedStateContention locks</text>
-        <text x="648" y="504" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Filters D1-EDGE / D1-LEDGER / D1-HUB</text>
+        <text x="648" y="484" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Flags ledgerStore state contention</text>
+        <text x="648" y="504" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Filters 3 guarded decoy route groups</text>
 
         <!-- N8: Trust Gate G1–G7 & Canary — FOCAL #2 -->
         <rect x="892" y="104" width="324" height="168" rx="6" fill="#f5f5f5"/>
@@ -257,7 +252,7 @@
         <text x="1054" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Trust Gate G1–G7 &amp; Canary</text>
         <text x="1054" y="184" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FrozenOracle SHA-256 · G3 held-out</text>
         <text x="1054" y="206" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Diff guard forbids editing old tests</text>
-        <text x="1054" y="228" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Staging Canary :4330 (&lt;5s rollback)</text>
+        <text x="1054" y="228" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">L2 Stateless Canary · L3 Stateful Gate</text>
         <text x="1054" y="250" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 LLM tokens in verification plane</text>
 
         <!-- N9: 1 Finding = 1 GitHub Draft PR -->
@@ -268,8 +263,8 @@
         <text x="1054" y="396" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">1 Finding = 1 GitHub Draft PR</text>
         <text x="1054" y="424" fill="#2e5aa8" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Single-use SHA-256 actionFingerprint</text>
         <text x="1054" y="446" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TOCTOU re-hash diffSha256 before push</text>
-        <text x="1054" y="468" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">4 isolated branches &amp; Draft PRs</text>
-        <text x="1054" y="490" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 auto-merge · TT-77 + Trust Report</text>
+        <text x="1054" y="468" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Isolated fix branches &amp; Draft PRs</text>
+        <text x="1054" y="490" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 auto-merge · TT-77 ref + Trust Report</text>
 
         <!-- ================= LEGEND STRIP (bottom) ================= -->
         <line x1="40" y1="576" x2="1240" y2="576" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
@@ -297,8 +292,8 @@
           <h3>4 bẫy nhận thức khiến SAST/LLM đơn tệp bị mù</h3>
         </div>
         <ul>
-          <li><code>CVE-2025-29927</code> &amp; <code>CVE-2026-25223</code>: file middleware đều có hàm kiểm tra nhìn như hợp lệ, nhưng lệch ngữ nghĩa ở header tin cậy hoặc bộ tách <code>Content-Type</code> có ký tự tab <code>\t</code>.</li>
-          <li><code>MCP03</code> &amp; <code>First-Seq Sync</code>: chuỗi tấn công trải qua 2 repo (<code>partner-hub → ledger</code>) hoặc dùng 2 khóa lock khác tên (<code>orderMutex</code> vs <code>walletMutex</code>) với <code>await</code> ở giữa.</li>
+          <li><code>CVE-2025-29927</code> &amp; <code>CVE-2026-25223</code>: file middleware có hook <code>onRequest</code> / hàm kiểm tra nhìn như hợp lệ, nhưng lệch ngữ nghĩa ở header đệ quy nội bộ hoặc bộ tách <code>Content-Type</code> có ký tự tab <code>\t</code>.</li>
+          <li><code>MCP03</code> (<code>CVE-2025-54136</code>) &amp; <code>Split-Lock Saga</code>: chuỗi tấn công trải qua 2 repo (<code>partner-hub → ledger</code>) hoặc dùng 2 khóa lock khác tên (<code>orderMutex</code> vs <code>walletMutex</code>) với <code>await</code> ở giữa.</li>
         </ul>
       </div>
       <div class="card">
@@ -308,8 +303,8 @@
           <h3>Đồ thị đa repo + Thực thi + Cổng G1–G7</h3>
         </div>
         <ul>
-          <li><code>FleetKnowledgeGraph</code> phát hiện sink xuyên repo không guard &amp; contention lock; <code>Red PoC</code> chứng minh bằng request thật trong Docker <code>--network=none</code>.</li>
-          <li><code>Shield Gateway :4330</code> chặn tạm thời ngay cho Case 1–3; <code>Trust Gate G1–G7</code> khóa Oracle SHA-256, kiểm biến thể ẩn G3 và chạy Canary tự rollback.</li>
+          <li><code>FleetKnowledgeGraph</code> phát hiện sink xuyên repo không guard &amp; tranh chấp trạng thái <code>store:ledgerStore</code>; <code>Red PoC</code> chứng minh bằng request thật trong Docker <code>--network=none</code>.</li>
+          <li><code>Shield Gateway :4330</code> bật rule người duyệt chặn Case 3 <code>MCP03</code> + SSRF (Case 1/2 bỏ qua WAF heuristic để vá thẳng code); <code>Trust Gate G1–G7</code> khóa Oracle SHA-256, chạy L2 Canary cho dịch vụ không trạng thái và cổng L3 cho sổ cái.</li>
         </ul>
       </div>
       <div class="card">
@@ -319,7 +314,7 @@
           <h3>1 Finding = 1 Worktree = 1 Draft PR</h3>
         </div>
         <ul>
-          <li>Mỗi lỗ hổng đã chứng minh tạo đúng 1 nhánh <code>antflow/fix-*</code>, 1 phê duyệt đơn dụng <code>actionFingerprint</code> và 1 Draft PR thật trên GitHub (không bao giờ tự merge).</li>
+          <li>Mỗi lỗ hổng đã chứng minh tạo đúng 1 nhánh <code>antflow/fix-*</code>, 1 phê duyệt đơn dụng <code>actionFingerprint</code> và 1 Draft PR thật trên GitHub kèm tham chiếu TT-77/TT-50 &amp; Trust Report (không bao giờ tự merge).</li>
         </ul>
       </div>
     </div>

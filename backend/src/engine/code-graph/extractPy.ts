@@ -9,6 +9,7 @@ import ast, json, os, re, sys
 HTTP_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
 LOCK_RE = re.compile(r'\b(lock|mutex|semaphore|with_lock|atomic|begin_immediate|for_update)\b', re.I)
 STORE_RE = re.compile(r'(store|ledger|wallet|balance|balances|account|accounts|settlement)', re.I)
+STDLIB_MODULES = set(getattr(sys, 'stdlib_module_names', ())) | {'__future__', 'src'}
 
 def dotted_name(node):
     if isinstance(node, ast.Name):
@@ -53,7 +54,7 @@ def classify_sink(full_name):
         return 'SINK_FS_ARCHIVE'
     if 'redirectresponse' in low or low == 'redirect' or low.endswith('.redirect'):
         return 'SINK_REDIRECT'
-    if '.execute' in low or '.executemany' in low or '.raw' in low:
+    if '.execute' in low or '.executemany' in low or '.raw(' in low or low.endswith('.raw'):
         return 'SINK_DB_QUERY'
     if 'jwt.decode' in low:
         return 'SINK_AUTH_VERIFY'
@@ -80,10 +81,15 @@ def analyze_file(rel_path):
     for top in tree.body:
         if isinstance(top, ast.Import):
             for alias in top.names:
-                local = alias.asname or alias.name.split('.')[0]
-                pkg_bindings[local] = (alias.name.split('.')[0], None)
+                root_pkg = alias.name.split('.')[0]
+                if root_pkg in STDLIB_MODULES:
+                    continue
+                local = alias.asname or root_pkg
+                pkg_bindings[local] = (root_pkg, None)
         elif isinstance(top, ast.ImportFrom) and (top.level or 0) == 0 and top.module:
             root_pkg = top.module.split('.')[0]
+            if root_pkg in STDLIB_MODULES:
+                continue
             for alias in top.names:
                 local = alias.asname or alias.name
                 pkg_bindings[local] = (root_pkg, alias.name)
@@ -224,7 +230,11 @@ def analyze_file(rel_path):
                             if isinstance(arg_node, ast.Call):
                                 fn_name = dotted_name(arg_node.func)
                                 if fn_name in ('os.environ.get', 'os.getenv') and arg_node.args and isinstance(arg_node.args[0], ast.Constant) and isinstance(arg_node.args[0].value, str):
-                                    return f"{chr(36)}{{{arg_node.args[0].value}}}"
+                                    var_name = arg_node.args[0].value
+                                    fb_node = arg_node.args[1] if len(arg_node.args) >= 2 else next((kw.value for kw in arg_node.keywords if kw.arg == 'default'), None)
+                                    if isinstance(fb_node, ast.Constant) and isinstance(fb_node.value, str):
+                                        return f"{chr(36)}{{os.getenv('{var_name}', {json.dumps(fb_node.value)})}}"
+                                    return f"{chr(36)}{{{var_name}}}"
                             if isinstance(arg_node, ast.JoinedStr):
                                 out_s = ""
                                 for v in arg_node.values:
@@ -305,9 +315,6 @@ export function extractPythonFiles(
   });
 
   const parsed = JSON.parse(rawJson) as FileExtraction[];
-  if (Object.keys(envMap).length === 0) {
-    return parsed;
-  }
 
   return parsed.map((ext) => {
     const idMap = new Map<string, string>();

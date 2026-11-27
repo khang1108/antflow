@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 export interface AuthContext {
   userId: string;
   role: string;
-  viaBypass: boolean;
+  walletId?: string;
+  stepUpVerified: boolean;
 }
 
 export interface MicroRequest {
@@ -55,6 +56,15 @@ interface CompiledRoute {
   handler: RouteHandler;
 }
 
+const MAX_BODY_BYTES = 1_048_576;
+const MAX_SUBREQUEST_HOPS = 5;
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('PAYLOAD_TOO_LARGE');
+  }
+}
+
 function normalizePrefix(prefix: string): string {
   const trimmed = prefix.trim();
   if (!trimmed || trimmed === '/') return '';
@@ -103,15 +113,48 @@ function matchRoutePath(patternSegments: string[], actualSegments: string[]): Re
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    let totalBytes = 0;
+    let rejected = false;
+    req.on('data', (chunk: Buffer) => {
+      if (rejected) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        rejected = true;
+        reject(new PayloadTooLargeError());
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (!rejected) {
+        resolve(Buffer.concat(chunks).toString('utf8'));
+      }
+    });
+    req.on('error', (err) => {
+      if (!rejected) {
+        rejected = true;
+        reject(err);
+      }
+    });
   });
 }
 
 function toHookArray(input?: HookFn | HookFn[]): HookFn[] {
   if (!input) return [];
   return Array.isArray(input) ? input : [input];
+}
+
+function isInternalSubrequestHopLimitReached(headers: Record<string, string | undefined>): boolean {
+  const subrequestHeader =
+    headers['x-middleware-subrequest'] ?? headers['x-internal-subrequest'] ?? '';
+  if (!subrequestHeader) return false;
+  if (subrequestHeader.includes('middleware:subrequest')) return true;
+  const hops = subrequestHeader
+    .split(':')
+    .map((part) => part.trim())
+    .filter((part) => part === 'middleware' || part === 'src/middleware');
+  return hops.length >= MAX_SUBREQUEST_HOPS;
 }
 
 class MicroReplyImpl implements MicroReply {
@@ -317,20 +360,36 @@ export class MicroApp {
     try {
       const method = (rawReq.method ?? 'GET').toUpperCase();
       const rawUrl = rawReq.url ?? '/';
-      const parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+      } catch {
+        reply.code(400).send({ error: 'INVALID_URL' });
+        return;
+      }
+
       const normalizedPath = parsedUrl.pathname === '/' ? '/' : parsedUrl.pathname.replace(/\/+$/, '');
       const actualSegments = normalizedPath === '/' ? [] : normalizedPath.slice(1).split('/');
 
       let matched: CompiledRoute | undefined;
       let matchedParams: Record<string, string> = {};
-      for (const route of this.routes) {
-        if (route.method !== method) continue;
-        const params = matchRoutePath(route.segments, actualSegments);
-        if (params !== null) {
-          matched = route;
-          matchedParams = params;
-          break;
+      try {
+        for (const route of this.routes) {
+          if (route.method !== method) continue;
+          const params = matchRoutePath(route.segments, actualSegments);
+          if (params !== null) {
+            matched = route;
+            matchedParams = params;
+            break;
+          }
         }
+      } catch (err) {
+        if (err instanceof URIError) {
+          reply.code(400).send({ error: 'MALFORMED_PATH_PARAMETER' });
+          return;
+        }
+        throw err;
       }
 
       if (!matched) {
@@ -339,15 +398,24 @@ export class MicroApp {
       }
 
       const headers = normalizeHeaders(rawReq.headers);
-      const rawBody = method === 'GET' || method === 'HEAD' ? '' : await readBody(rawReq);
-      let parsedBody: unknown = undefined;
+      let rawBody = '';
+      if (method !== 'GET' && method !== 'HEAD') {
+        try {
+          rawBody = await readBody(rawReq);
+        } catch (err) {
+          if (err instanceof PayloadTooLargeError) {
+            reply.code(413).send({ error: 'PAYLOAD_TOO_LARGE' });
+            return;
+          }
+          throw err;
+        }
+      }
 
+      let parsedBody: unknown = undefined;
       if (rawBody.length > 0) {
         const rawContentType = headers['content-type'] ?? '';
-        // Parser differential (CVE-2026-25223): media-type extraction splits on `;`, `\t`, or ` `
-        // so `application/json\ta` or `application/json ;v=2` still parses as JSON!
-        const mediaType = rawContentType.split(/[;\t ]/, 1)[0]?.trim().toLowerCase() ?? '';
-        if (mediaType === 'application/json' || mediaType.endsWith('+json')) {
+        const mediaType = rawContentType.split(/[;\t]/, 1)[0]?.trim().toLowerCase() ?? '';
+        if (mediaType === 'application/json') {
           try {
             parsedBody = JSON.parse(rawBody);
           } catch {
@@ -375,10 +443,20 @@ export class MicroApp {
         body: parsedBody,
       };
 
-      for (const hook of matched.onRequest) {
-        const res = await hook(microReq, reply);
-        if (reply.sent) return;
-        if (res !== undefined && res === reply) return;
+      if (isInternalSubrequestHopLimitReached(headers)) {
+        const forwarded: Record<string, string> = {};
+        for (const [key, val] of Object.entries(headers)) {
+          if (key.startsWith('x-internal-') && typeof val === 'string') {
+            forwarded[key] = val;
+          }
+        }
+        microReq.forwardedInternalHeaders = forwarded;
+      } else {
+        for (const hook of matched.onRequest) {
+          const res = await hook(microReq, reply);
+          if (reply.sent) return;
+          if (res !== undefined && res === reply) return;
+        }
       }
 
       for (const hook of matched.preHandler) {

@@ -6,8 +6,8 @@ export interface TransferAuditRecord {
   amount: number;
   fee: number;
   settlementTier: string;
-  viaAuthBypass: boolean;
-  viaSchemaBypass: boolean;
+  stepUpVerified: boolean;
+  policyCompliant: boolean;
   forwardedInternalHeaders: Record<string, string>;
   createdAt: string;
 }

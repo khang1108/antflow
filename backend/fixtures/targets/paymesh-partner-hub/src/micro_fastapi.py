@@ -11,6 +11,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
+MAX_BODY_BYTES = 1_048_576
+
 
 class HTTPException(Exception):
     """HTTP error raised by routes or dependencies."""
@@ -197,12 +199,16 @@ class FastAPI(APIRouter):
             if route.method != upper_method:
                 continue
 
+            unquoted_params = {
+                key: urllib.parse.unquote(val) for key, val in match.groupdict().items()
+            }
+
             req = Request(
                 method=upper_method,
                 path=clean_path,
                 headers=norm_headers,
                 query_params=query_params,
-                path_params=match.groupdict(),
+                path_params=unquoted_params,
                 raw_body=body,
             )
 
@@ -227,7 +233,7 @@ class FastAPI(APIRouter):
 def _invoke_callable(fn: Callable[..., Any], req: Request) -> Any:
     sig = inspect.signature(fn)
     kwargs: dict[str, Any] = {}
-    parsed_json: Any = None
+    parsed_json: dict[str, Any] | None = None
     json_loaded = False
 
     for name, param in sig.parameters.items():
@@ -239,7 +245,10 @@ def _invoke_callable(fn: Callable[..., Any], req: Request) -> Any:
             kwargs[name] = req.path_params[name]
         elif name in ("payload", "body", "data"):
             if not json_loaded:
-                parsed_json = req.json()
+                loaded = req.json()
+                if not isinstance(loaded, dict):
+                    raise ValueError("Request JSON body must be an object")
+                parsed_json = loaded
                 json_loaded = True
             kwargs[name] = parsed_json
         elif name in req.query_params:
@@ -267,8 +276,41 @@ def create_http_server(app: FastAPI, host: str = "127.0.0.1", port: int = 4113) 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
+        def _send_raw_response(self, status: int, resp_headers: dict[str, str], resp_body: bytes) -> None:
+            self.send_response(status)
+            for h_name, h_val in resp_headers.items():
+                self.send_header(h_name, h_val)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(resp_body)
+
         def _dispatch(self) -> None:
-            content_length = int(self.headers.get("Content-Length") or "0")
+            raw_content_length = self.headers.get("Content-Length")
+            content_length = 0
+            if raw_content_length is not None:
+                try:
+                    content_length = int(raw_content_length.strip())
+                except ValueError:
+                    status, resp_headers, resp_body = _serialize_response(
+                        400, {"detail": "Invalid Content-Length header"}
+                    )
+                    self._send_raw_response(status, resp_headers, resp_body)
+                    return
+
+                if content_length < 0:
+                    status, resp_headers, resp_body = _serialize_response(
+                        400, {"detail": "Negative Content-Length header"}
+                    )
+                    self._send_raw_response(status, resp_headers, resp_body)
+                    return
+
+                if content_length > MAX_BODY_BYTES:
+                    status, resp_headers, resp_body = _serialize_response(
+                        413, {"detail": "Payload too large"}
+                    )
+                    self._send_raw_response(status, resp_headers, resp_body)
+                    return
+
             body = self.rfile.read(content_length) if content_length > 0 else b""
             headers = {k: v for k, v in self.headers.items()}
             status, resp_headers, resp_body = app.handle_request(
@@ -277,12 +319,7 @@ def create_http_server(app: FastAPI, host: str = "127.0.0.1", port: int = 4113) 
                 headers=headers,
                 body=body,
             )
-            self.send_response(status)
-            for h_name, h_val in resp_headers.items():
-                self.send_header(h_name, h_val)
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(resp_body)
+            self._send_raw_response(status, resp_headers, resp_body)
 
         def do_GET(self) -> None:  # noqa: N802
             self._dispatch()

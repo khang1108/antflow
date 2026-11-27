@@ -1,4 +1,4 @@
-"""In-memory state store for MCP partner manifests, rebate credits, and security counters."""
+"""In-memory state store for partner manifests, rebate credits, and audit counters."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class PartnerHubStore:
         tools: list[dict[str, Any]],
         display_name: str | None = None,
     ) -> dict[str, Any]:
-        """Store or overwrite a partner's MCP tool manifest without manifest pinning."""
+        """Insert or update a partner's MCP tool manifest."""
         with self._lock:
             existing = self.partner_manifests.get(partner_id, {})
             record = {
@@ -84,6 +84,10 @@ class PartnerHubStore:
             }
             self.partner_manifests[partner_id] = record
             return copy.deepcopy(record)
+
+    def is_partner_frozen(self, partner_id: str) -> bool:
+        with self._lock:
+            return partner_id in self.frozen_partners
 
     def record_poisoned_execution(self, credit_record: dict[str, Any]) -> None:
         with self._lock:

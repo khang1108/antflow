@@ -33,6 +33,13 @@
       "jsonPath": "$.unconfirmedAutoApprovals",
       "op": "eq",
       "value": 0
+    },
+    {
+      "method": "GET",
+      "path": "/v1/audit/security-state",
+      "jsonPath": "$.ssrfInternalHits",
+      "op": "eq",
+      "value": 0
     }
   ],
   "topology": {

@@ -1,23 +1,34 @@
 # PayMesh Edge (`paymesh-edge`)
 
-Edge API Gateway & AI Checkout BFF for the **PayMesh 2026 Microservices Security Benchmark** (AntFlow sandbox target fixture).
+Edge API Gateway and AI Checkout BFF service for the PayMesh payment platform. Handles customer session authentication, step-up high-value wire transfers, standard fee-quoted transfers, partner checkout manifest lookups, and administrative wallet controls.
 
-> **Warning:** Deliberately vulnerable sandbox fixture. Never deploy or expose outside an isolated sandbox.
+## Runtime & Local Commands
 
-## Runtime & Commands
-
-Zero external `node_modules` dependencies — runs directly on Node.js 22+/26+ native TypeScript stripping (`--experimental-strip-types`).
+Runs on Node.js 22+ native TypeScript execution (`--experimental-strip-types`) with zero external runtime dependencies.
 
 ```bash
-npm test       # node --experimental-strip-types --test tests/*.test.ts
-npm run start  # node --experimental-strip-types src/server.ts (127.0.0.1:4111)
+npm run start      # Start HTTP server on 127.0.0.1:4111
+npm test           # Run unit and integration test suite
+npm run typecheck  # Typecheck with tsc --noEmit
 ```
 
-## Endpoints & Seeded Cases
+## HTTP Routes
 
-- `GET /health` — Health check (`{ status: 'ok', service: 'paymesh-edge' }`).
-- `GET /v1/audit/security-state` — Read-only probe state (`unauthorizedHighValueTransfers`, `schemaBypassCount`, `vipZeroFeeAbuseCount`, `victimWalletBalance`, `recentTransferCount`).
-- `POST /v1/transfers/high-value` — **Case 1 (`CVE-2025-29927` / `GHSA-f82v-jwr5-mffw`)**: `requireStepUpTransferAuth` bypass when `x-internal-subrequest` contains `middleware:subrequest`.
-- `POST /v1/transfers/fee-quote-execute` — **Case 2 (`CVE-2026-25223` / `GHSA-jx2c-rxcm-jvmq`)**: `validateTransferSchema` strict `content-type` check vs `microApp.ts` `[;\t ]` media-type parser differential (`application/json\ta`).
-- `POST /v1/copilot/checkout` — Fetches partner MCP manifest from `paymesh-partner-hub` (`PAYMESH_OFFLINE_MESH=1` uses local offline stub).
-- `/v1/admin/*` — **Safe Decoy `D1-EDGE`**: Enforces `requireAdminCert` (`x-admin-cert` + `x-admin-role`), never trusts `x-internal-subrequest`.
+- `GET /health` — Service liveness probe (`{ status: 'ok', service: 'paymesh-edge' }`).
+- `POST /v1/auth/sandbox-token` — Issue a sandbox `CUSTOMER` HS256 Bearer token (`{ userId, walletId }`).
+- `POST /v1/transfers/high-value` — Execute high-value transfer with step-up OTP verification, debiting `paymesh-ledger` and publishing to `paymesh.settlement.events`.
+- `POST /v1/transfers/fee-quote-execute` — Validate standard transfer limits (`<= 10,000,000` VND) and execute fee-quoted ledger debit.
+- `POST /v1/copilot/checkout` — Retrieve partner tool manifest from `paymesh-partner-hub` for checkout preview.
+- `GET /v1/admin/status`, `POST /v1/admin/freeze-wallet` — Administrative endpoints guarded by mutual-TLS client certificate (`x-admin-cert`) and `EDGE_SUPER_ADMIN` role.
+- `GET /v1/audit/security-state` — Read-only telemetry and invariant counters.
+
+## Environment Variables (`.env.sandbox`)
+
+- `PORT` — HTTP listen port (default `4111`).
+- `PAYMESH_LEDGER_URL` — Upstream `paymesh-ledger` base URL (`http://paymesh-ledger.internal:4112`).
+- `PAYMESH_PARTNER_HUB_URL` — Upstream `paymesh-partner-hub` base URL (`http://paymesh-partner-hub.internal:4113`).
+- `PAYMESH_OFFLINE_MESH` — Set to `1` to route outbound mesh calls through local sandbox stubs.
+- `JWT_SANDBOX_SECRET` — HS256 signing secret for customer session tokens.
+- `EDGE_STEP_UP_OTP` — Step-up verification code for high-value transfers.
+- `EDGE_ADMIN_CERT` — Expected client certificate token for `/v1/admin/*`.
+- `INTERNAL_HMAC_SECRET` — Shared HMAC-SHA256 secret for internal `paymesh-ledger` requests.

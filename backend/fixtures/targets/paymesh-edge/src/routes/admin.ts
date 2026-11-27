@@ -5,14 +5,11 @@ interface FreezeWalletBody {
   walletId?: unknown;
 }
 
-/**
- * Safe Decoy D1-EDGE routes mounted under `/v1/admin` with `requireAdminCert`.
- */
 export function registerAdminRoutes(adminApp: MicroApp, state: EdgeState = edgeState): void {
   adminApp.get('/status', async (req) => {
     return {
       ok: true,
-      decoy: 'D1-EDGE',
+      service: 'paymesh-edge',
       actor: req.auth?.userId ?? 'unknown',
       frozenWallets: Array.from(state.frozenWallets),
       securityState: getSecurityStateSnapshot(state),

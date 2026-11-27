@@ -74,7 +74,7 @@ interface CompiledRoute {
   handler: RouteHandler;
 }
 
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 1_048_576;
 
 function normalizePath(prefix: string, routePath: string): string {
   const cleanPrefix = prefix === '/' ? '' : prefix.replace(/\/+$/, '');
@@ -173,7 +173,7 @@ function createReply(res: ServerResponse): MicroReply {
 
       if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
         if (!res.hasHeader('content-type')) {
-          res.setHeader('content-type', 'text/plain; charset=utf-8');
+          res.setHeader('content-type', 'text/plain');
         }
         res.statusCode = statusCode;
         res.end(payload);
@@ -181,7 +181,7 @@ function createReply(res: ServerResponse): MicroReply {
       }
 
       if (!res.hasHeader('content-type')) {
-        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('content-type', 'application/json');
       }
       res.statusCode = statusCode;
       res.end(JSON.stringify(payload));
@@ -322,78 +322,95 @@ class MicroAppScope implements MicroApp {
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const reply = createReply(res);
-    const method = (req.method ?? 'GET').toUpperCase();
-    const rawUrl = req.url ?? '/';
-    const parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
-    const reqPath = parsedUrl.pathname.length > 1 && parsedUrl.pathname.endsWith('/')
-      ? parsedUrl.pathname.slice(0, -1)
-      : parsedUrl.pathname || '/';
-    const reqSegments = splitSegments(reqPath);
+    try {
+      const method = (req.method ?? 'GET').toUpperCase();
+      const rawUrl = req.url ?? '/';
 
-    let matchedRoute: CompiledRoute | null = null;
-    let params: Record<string, string> = {};
-
-    for (const route of this.routes) {
-      if (route.method !== method) continue;
-      const m = matchRoute(route.segments, reqSegments);
-      if (m !== null) {
-        matchedRoute = route;
-        params = m;
-        break;
-      }
-    }
-
-    if (!matchedRoute) {
-      reply.code(404).send({ error: 'Not Found', method, path: reqPath });
-      return;
-    }
-
-    const query: Record<string, string> = {};
-    for (const [k, v] of parsedUrl.searchParams.entries()) {
-      query[k] = v;
-    }
-
-    let rawBody = '';
-    let body: unknown = undefined;
-    if (method !== 'GET' && method !== 'HEAD') {
+      let parsedUrl: URL;
       try {
-        rawBody = await readRequestBody(req);
+        parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+      } catch {
+        reply.code(400).send({ error: 'Malformed request URL' });
+        return;
+      }
+
+      const reqPath =
+        parsedUrl.pathname.length > 1 && parsedUrl.pathname.endsWith('/')
+          ? parsedUrl.pathname.slice(0, -1)
+          : parsedUrl.pathname || '/';
+      const reqSegments = splitSegments(reqPath);
+
+      let matchedRoute: CompiledRoute | null = null;
+      let params: Record<string, string> = {};
+
+      try {
+        for (const route of this.routes) {
+          if (route.method !== method) continue;
+          const m = matchRoute(route.segments, reqSegments);
+          if (m !== null) {
+            matchedRoute = route;
+            params = m;
+            break;
+          }
+        }
       } catch (err) {
-        if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
-          reply.code(413).send({ error: 'Payload too large' });
+        if (err instanceof URIError) {
+          reply.code(400).send({ error: 'Malformed URL path parameter' });
           return;
         }
         throw err;
       }
 
-      if (rawBody.trim().length > 0) {
-        const contentTypeHeader = String(req.headers['content-type'] ?? '').toLowerCase();
-        const mediaType = contentTypeHeader.split(/[;\t ]/)[0] ?? '';
-        if (!mediaType || mediaType === 'application/json' || mediaType.endsWith('+json')) {
-          try {
-            body = JSON.parse(rawBody);
-          } catch {
-            reply.code(400).send({ error: 'Invalid JSON body' });
+      if (!matchedRoute) {
+        reply.code(404).send({ error: 'Not Found', method, path: reqPath });
+        return;
+      }
+
+      const query: Record<string, string> = {};
+      for (const [k, v] of parsedUrl.searchParams.entries()) {
+        query[k] = v;
+      }
+
+      let rawBody = '';
+      let body: unknown = undefined;
+      if (method !== 'GET' && method !== 'HEAD') {
+        try {
+          rawBody = await readRequestBody(req);
+        } catch (err) {
+          if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+            reply.code(413).send({ error: 'Payload too large' });
             return;
           }
-        } else {
-          body = rawBody;
+          throw err;
+        }
+
+        if (rawBody.trim().length > 0) {
+          const rawHeader = String(req.headers['content-type'] ?? '').toLowerCase();
+          const mediaType = rawHeader.split(';')[0]?.trim() ?? '';
+          if (!mediaType || mediaType.endsWith('/json') || mediaType.endsWith('+json')) {
+            try {
+              body = JSON.parse(rawBody);
+            } catch {
+              reply.code(400).send({ error: 'Invalid JSON body' });
+              return;
+            }
+          } else {
+            body = rawBody;
+          }
         }
       }
-    }
 
-    const microReq: MicroRequest = {
-      method,
-      url: rawUrl,
-      path: reqPath,
-      query,
-      params,
-      headers: req.headers,
-      body,
-      rawBody,
-    };
+      const microReq: MicroRequest = {
+        method,
+        url: rawUrl,
+        path: reqPath,
+        query,
+        params,
+        headers: req.headers,
+        body,
+        rawBody,
+      };
 
-    try {
       for (const hook of matchedRoute.onRequestHooks) {
         await hook(microReq, reply);
         if (reply.sent) return;
@@ -419,7 +436,12 @@ class MicroAppScope implements MicroApp {
     await this.ready();
     const host = opts.host ?? '127.0.0.1';
     const server = http.createServer((req, res) => {
-      void this.handleRequest(req, res);
+      void this.handleRequest(req, res).catch(() => {
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: 'Internal server error' }));
+        }
+      });
     });
     this.server = server;
 

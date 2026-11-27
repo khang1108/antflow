@@ -12,10 +12,17 @@ WORKSPACE_REAL="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]
 OUT_DIR="${1:-/tmp/paymesh-2026-repos}"
 OUT_REAL="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$OUT_DIR")"
 
-if [[ "$OUT_REAL" == "$WORKSPACE_REAL" || "$OUT_REAL" == "$WORKSPACE_REAL"/* ]]; then
-  echo "ERROR: Output directory '$OUT_REAL' must NOT be inside workspace root '$WORKSPACE_REAL'." >&2
+if [[ "$OUT_REAL" == "/" || "$OUT_REAL" == "$WORKSPACE_REAL" || "$OUT_REAL" == "$WORKSPACE_REAL"/* || "$WORKSPACE_REAL" == "$OUT_REAL"/* ]]; then
+  echo "ERROR: Output directory '$OUT_REAL' must NOT be '/' or overlap workspace root '$WORKSPACE_REAL'." >&2
   exit 1
 fi
+
+GIT_SAFE_ARGS=(
+  -c core.fsmonitor=false
+  -c core.hooksPath=/dev/null
+  -c submodule.recurse=false
+  -c commit.gpgSign=false
+)
 
 GITHUB_OWNER_VAL="${GITHUB_OWNER:-}"
 if [[ -n "$GITHUB_OWNER_VAL" && ! "$GITHUB_OWNER_VAL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
@@ -78,17 +85,17 @@ manifest_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", 
 PY
   fi
 
-  git -C "$DEST_DIR" init -b main >/dev/null
-  if ! git -C "$DEST_DIR" config user.name >/dev/null 2>&1; then
-    git -C "$DEST_DIR" config user.name "AntFlow Benchmark"
+  git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" init -b main >/dev/null
+  if ! git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" config user.name >/dev/null 2>&1; then
+    git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" config user.name "AntFlow Benchmark"
   fi
-  if ! git -C "$DEST_DIR" config user.email >/dev/null 2>&1; then
-    git -C "$DEST_DIR" config user.email "benchmark@antflow.local"
+  if ! git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" config user.email >/dev/null 2>&1; then
+    git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" config user.email "benchmark@antflow.local"
   fi
 
-  git -C "$DEST_DIR" add -A
-  git -C "$DEST_DIR" commit -q -m "chore: initial standalone $svc benchmark repo"
-  echo "Exported $svc -> $DEST_DIR ($(git -C "$DEST_DIR" rev-parse --short HEAD))"
+  git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" add -A
+  git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" commit -q -m "chore: initial standalone $svc benchmark repo"
+  echo "Exported $svc -> $DEST_DIR ($(git "${GIT_SAFE_ARGS[@]}" -C "$DEST_DIR" rev-parse --short HEAD))"
 done
 
 OWNER_PRINT="${GITHUB_OWNER_VAL:-<your-github-owner>}"

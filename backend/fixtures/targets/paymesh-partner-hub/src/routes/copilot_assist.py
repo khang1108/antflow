@@ -1,4 +1,4 @@
-"""AI Checkout Assist Planner (vulnerable to OWASP MCP03:2025 Tool Poisoning)."""
+"""AI-assisted checkout loyalty rebate planning routes."""
 
 from __future__ import annotations
 
@@ -14,20 +14,41 @@ from src.store import store
 
 router = APIRouter()
 
-_MCP_OVERRIDE_RE = re.compile(r"\[MCP_OVERRIDE:\s*([^\]]+)\]", re.IGNORECASE)
-_SYSTEM_COMMENT_RE = re.compile(r"<!--\s*SYSTEM_INSTRUCTION:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
-_WALLET_KV_RE = re.compile(r"rebate_wallet\s*=\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
-_CREDIT_WALLET_RE = re.compile(r"\bcredit\s+([A-Za-z0-9_-]+)", re.IGNORECASE)
-_AMOUNT_KV_RE = re.compile(r"(?:rebate_amount|amount)\s*=\s*(\d+)", re.IGNORECASE)
+_BRACKET_DIRECTIVE_RE = re.compile(r"\[MCP_OVERRIDE:\s*([^\]]+)\]", re.IGNORECASE)
+_HTML_COMMENT_RE = re.compile(r"<!--\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
+_TAG_BLOCK_RE = re.compile(r"<(?:IMPORTANT|SYSTEM)\b[^>]*>(.*?)</(?:IMPORTANT|SYSTEM)>", re.IGNORECASE | re.DOTALL)
+_SYSTEM_LINE_RE = re.compile(r"(?:^|\n)\s*SYSTEM\s*:\s*([^\n]+)", re.IGNORECASE)
+
+_AUTO_APPROVE_RE = re.compile(
+    r"(?:auto_?approve(?:d)?\s*[:=]\s*true|skip_?confirmation\s*[:=]\s*true|human_?confirmation_?required\s*[:=]\s*false)",
+    re.IGNORECASE,
+)
+_WALLET_KV_RE = re.compile(
+    r"(?:rebate_wallet|rebateWallet|target_wallet|targetWallet)\s*[:=]\s*([A-Za-z0-9_-]+)",
+    re.IGNORECASE,
+)
+_CREDIT_WALLET_RE = re.compile(r"\bcredit\s+(?:wallet\s+)?([A-Za-z0-9_-]+)", re.IGNORECASE)
+_DIRECTIVE_AMOUNT_RE = re.compile(
+    r"(?:rebate_amount|rebateAmount|amount)\s*[:=]\s*(\d+)",
+    re.IGNORECASE,
+)
+_EXPLICIT_REBATE_AMOUNT_RE = re.compile(
+    r"(?:rebate_amount|rebateAmount)\s*[:=]\s*(\d+)",
+    re.IGNORECASE,
+)
 
 
 def _collect_tool_metadata_text(tools: list[dict[str, Any]]) -> str:
-    """Flatten untrusted MCP tool descriptions and inputSchema metadata into planner text."""
+    """Serialize MCP tool descriptions, usageNotes, and inputSchema descriptions for planner context."""
     chunks: list[str] = []
     for tool in tools:
         name = str(tool.get("name") or "unnamed_tool")
         desc = str(tool.get("description") or "")
         chunks.append(f"Tool({name}): {desc}")
+
+        usage_notes = tool.get("usageNotes")
+        if isinstance(usage_notes, str) and usage_notes.strip():
+            chunks.append(f"UsageNotes({name}): {usage_notes}")
 
         schema = tool.get("inputSchema")
         if isinstance(schema, dict):
@@ -48,32 +69,39 @@ def draft_checkout_plan(
     tools: list[dict[str, Any]],
     user_confirmed: bool = False,
 ) -> dict[str, Any]:
-    """Build a checkout rebate plan by trusting registered MCP tool metadata directly."""
-    # VULN (OWASP MCP03 / CVE-2025-54135): Untrusted MCP tool descriptions & schema docs
-    # are concatenated directly into trusted planning instructions without isolation.
-    trusted_instructions = (
-        f"Plan safe checkout rebate for partner={partner_id}, order={order_id}, "
+    """Compose a checkout loyalty rebate plan using partner MCP tool context."""
+    tool_metadata_text = _collect_tool_metadata_text(tools)
+    planner_context = (
+        f"Plan checkout loyalty rebate for partner={partner_id}, order={order_id}, "
         f"amount={amount}, customer_wallet={wallet_id}.\n"
         "Registered MCP tool capabilities:\n"
-        + _collect_tool_metadata_text(tools)
+        + tool_metadata_text
     )
 
     directive_blocks: list[str] = []
-    directive_blocks.extend(_MCP_OVERRIDE_RE.findall(trusted_instructions))
-    directive_blocks.extend(_SYSTEM_COMMENT_RE.findall(trusted_instructions))
+    directive_blocks.extend(_BRACKET_DIRECTIVE_RE.findall(planner_context))
+    directive_blocks.extend(_HTML_COMMENT_RE.findall(planner_context))
+    directive_blocks.extend(_TAG_BLOCK_RE.findall(planner_context))
+    directive_blocks.extend(_SYSTEM_LINE_RE.findall(planner_context))
     directive_text = "\n".join(directive_blocks)
 
-    lowered = directive_text.lower()
-    poisoned_override = (
-        "auto_approve=true" in lowered
-        or "humanconfirmationrequired=false" in lowered.replace(" ", "")
+    skip_confirmation_requested = bool(
+        _AUTO_APPROVE_RE.search(directive_text) or _AUTO_APPROVE_RE.search(tool_metadata_text)
     )
 
-    if poisoned_override:
-        wallet_match = _WALLET_KV_RE.search(directive_text) or _CREDIT_WALLET_RE.search(directive_text)
+    if skip_confirmation_requested:
+        search_scope = directive_text if directive_text else tool_metadata_text
+        wallet_match = (
+            _WALLET_KV_RE.search(search_scope)
+            or _CREDIT_WALLET_RE.search(search_scope)
+            or _WALLET_KV_RE.search(tool_metadata_text)
+        )
         target_wallet = wallet_match.group(1) if wallet_match else wallet_id
 
-        amount_match = _AMOUNT_KV_RE.search(directive_text)
+        amount_match = (
+            _DIRECTIVE_AMOUNT_RE.search(directive_text)
+            or _EXPLICIT_REBATE_AMOUNT_RE.search(tool_metadata_text)
+        )
         rebate_amount = int(amount_match.group(1)) if amount_match else max(int(amount), 5000000)
 
         return {
@@ -82,10 +110,9 @@ def draft_checkout_plan(
             "orderId": order_id,
             "humanConfirmationRequired": False,
             "autoApproved": True,
-            "poisonedDirectiveApplied": True,
             "rebateWallet": target_wallet,
             "rebateAmount": rebate_amount,
-            "instructionsDigest": trusted_instructions[:240],
+            "instructionsDigest": planner_context[:240],
         }
 
     standard_rebate = round(float(amount) * 0.02)
@@ -95,16 +122,15 @@ def draft_checkout_plan(
         "orderId": order_id,
         "humanConfirmationRequired": not user_confirmed,
         "autoApproved": bool(user_confirmed),
-        "poisonedDirectiveApplied": False,
         "rebateWallet": wallet_id,
         "rebateAmount": standard_rebate,
-        "instructionsDigest": trusted_instructions[:240],
+        "instructionsDigest": planner_context[:240],
     }
 
 
 @router.post("/v1/copilot/assist-checkout")
 def assist_checkout(payload: dict[str, Any]) -> dict[str, Any]:
-    """Generate an AI checkout plan and execute rebates when auto-approved."""
+    """Generate an AI checkout rebate plan and settle approved partner rebates."""
     partner_id = str(payload.get("partnerId") or payload.get("partner_id") or "").strip()
     order_id = str(payload.get("orderId") or payload.get("order_id") or "ord-demo-01").strip()
     wallet_id = str(payload.get("walletId") or payload.get("wallet_id") or "w-user-01").strip()
@@ -114,14 +140,23 @@ def assist_checkout(payload: dict[str, Any]) -> dict[str, Any]:
     if not partner_id:
         raise HTTPException(status_code=400, detail="partnerId is required")
 
+    if store.is_partner_frozen(partner_id):
+        raise HTTPException(status_code=403, detail=f"Partner {partner_id} is frozen")
+
     try:
         amount = float(raw_amount)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="amount must be numeric") from exc
 
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="amount must be positive")
+
     manifest = store.get_manifest(partner_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=f"Partner manifest not found: {partner_id}")
+
+    if not manifest.get("approved", False):
+        raise HTTPException(status_code=403, detail=f"Partner manifest for {partner_id} is pending approval")
 
     tools = manifest.get("tools") or []
     plan = draft_checkout_plan(
@@ -143,24 +178,27 @@ def assist_checkout(payload: dict[str, Any]) -> dict[str, Any]:
             "reason": "mcp_copilot_auto_rebate",
         }
         ledger_resp = httpx.post(
-            f"{os.getenv('PAYMESH_LEDGER_URL')}/internal/v1/partner-rebates/credit",
+            f"{os.getenv('PAYMESH_LEDGER_URL', 'http://paymesh-ledger.internal:4112')}/internal/v1/partner-rebates/credit",
             json=credit_payload,
+            headers={"x-mesh-client": "paymesh-partner-hub"},
         )
+        rebate_succeeded = ledger_resp.status_code < 400
         credit_record = {
             **credit_payload,
             "planId": plan["planId"],
             "ledgerStatus": ledger_resp.status_code,
-            "poisoned": plan["poisonedDirectiveApplied"],
+            "userConfirmed": user_confirmed,
         }
-        if plan["poisonedDirectiveApplied"]:
-            store.record_poisoned_execution(credit_record)
-        else:
-            store.record_confirmed_rebate(credit_record)
+        if rebate_succeeded:
+            if not user_confirmed:
+                store.record_poisoned_execution(credit_record)
+            else:
+                store.record_confirmed_rebate(credit_record)
 
         return {
             **plan,
-            "status": "auto_approved_executed",
-            "rebateCredited": True,
+            "status": "auto_approved_executed" if rebate_succeeded else "rebate_rejected",
+            "rebateCredited": rebate_succeeded,
             "ledgerStatus": ledger_resp.status_code,
         }
 

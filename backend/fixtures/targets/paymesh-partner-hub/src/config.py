@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
+
+EPHEMERAL_PARTNER_HMAC_SECRET = secrets.token_hex(32)
 
 DEFAULT_ENV: dict[str, str] = {
     "PORT": "4113",
     "PAYMESH_LEDGER_URL": "http://paymesh-ledger.internal:4112",
     "PAYMESH_OFFLINE_MESH": "1",
-    "PARTNER_HMAC_SECRET": "sandbox-only-partner-hmac",
 }
+
+
+def get_partner_hmac_secret() -> str:
+    """Return configured partner HMAC secret, or per-process random fallback when unset."""
+    return os.environ.get("PARTNER_HMAC_SECRET") or EPHEMERAL_PARTNER_HMAC_SECRET
 
 
 def load_sandbox_env(env_path: Path | None = None) -> None:

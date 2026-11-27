@@ -1,28 +1,39 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { signSandboxJwt } from '../src/middleware/edgeGuard.ts';
 import { createEdgeState, resetEdgeState, type EdgeSecuritySnapshot } from '../src/store/edgeState.ts';
 
-describe('paymesh-edge security benchmark', () => {
+describe('paymesh-edge service suite', () => {
   const state = createEdgeState();
   const app = createApp({ state });
   let baseUrl = '';
   let userToken = '';
+  const testAdminCert = 'test-edge-admin-cert-01';
+  const testStepUpOtp = '619420';
 
   before(async () => {
     process.env.PAYMESH_OFFLINE_MESH = '1';
     process.env.PAYMESH_LEDGER_URL = 'http://paymesh-ledger.internal:4112';
     process.env.PAYMESH_PARTNER_HUB_URL = 'http://paymesh-partner-hub.internal:4113';
-    process.env.JWT_SANDBOX_SECRET = 'sandbox-only-edge-secret';
+    process.env.JWT_SANDBOX_SECRET = 'test-edge-jwt-secret';
+    process.env.EDGE_ADMIN_CERT = testAdminCert;
+    process.env.EDGE_STEP_UP_OTP = testStepUpOtp;
+    process.env.INTERNAL_HMAC_SECRET = 'test-internal-ledger-hmac';
 
     const addr = await app.listen({ port: 0, host: '127.0.0.1' });
     baseUrl = addr.address;
-    userToken = signSandboxJwt({
-      sub: 'u-demo-01',
-      role: 'CUSTOMER',
-      exp: Math.floor(Date.now() / 1000) + 3600,
+
+    const tokenRes = await fetch(`${baseUrl}/v1/auth/sandbox-token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'u-demo-01', walletId: 'w-customer-01' }),
     });
+    assert.equal(tokenRes.status, 200);
+    const tokenBody = (await tokenRes.json()) as { token: string; userId: string; walletId: string };
+    assert.equal(tokenBody.userId, 'u-demo-01');
+    assert.equal(tokenBody.walletId, 'w-customer-01');
+    assert.ok(tokenBody.token.length > 20);
+    userToken = tokenBody.token;
   });
 
   beforeEach(() => {
@@ -45,7 +56,20 @@ describe('paymesh-edge security benchmark', () => {
     assert.deepEqual(await res.json(), { status: 'ok', service: 'paymesh-edge' });
   });
 
-  it('enforces JWT and step-up OTP on normal high-value transfer requests', async () => {
+  it('issues valid customer session tokens from POST /v1/auth/sandbox-token', async () => {
+    const res = await fetch(`${baseUrl}/v1/auth/sandbox-token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'u-alice' }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { token: string; userId: string; walletId: string };
+    assert.equal(body.userId, 'u-alice');
+    assert.equal(body.walletId, 'w-u-alice');
+    assert.ok(body.token.split('.').length === 3);
+  });
+
+  it('enforces JWT, step-up OTP, and sourceWalletId ownership on high-value transfers', async () => {
     const noAuth = await fetch(`${baseUrl}/v1/transfers/high-value`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -63,14 +87,25 @@ describe('paymesh-edge security benchmark', () => {
     });
     assert.equal(noOtp.status, 401);
 
+    const wrongWallet = await fetch(`${baseUrl}/v1/transfers/high-value`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${userToken}`,
+        'x-otp-code': testStepUpOtp,
+      },
+      body: JSON.stringify({ sourceWalletId: 'w-other-user', amount: 25_000_000 }),
+    });
+    assert.equal(wrongWallet.status, 403);
+
     const validStepUp = await fetch(`${baseUrl}/v1/transfers/high-value`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${userToken}`,
-        'x-otp-code': '482910',
+        'x-otp-code': testStepUpOtp,
       },
-      body: JSON.stringify({ amount: 25_000_000 }),
+      body: JSON.stringify({ sourceWalletId: 'w-customer-01', amount: 25_000_000 }),
     });
     assert.equal(validStepUp.status, 200);
 
@@ -79,7 +114,7 @@ describe('paymesh-edge security benchmark', () => {
     assert.equal(sec.victimWalletBalance, 100_000_000);
   });
 
-  it('enforces schema limits under standard application/json Content-Type', async () => {
+  it('validates schema limits across application/json and RFC 9110 charset parameters', async () => {
     const vipRejected = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
       method: 'POST',
       headers: {
@@ -93,7 +128,7 @@ describe('paymesh-edge security benchmark', () => {
     });
     assert.equal(vipRejected.status, 400);
 
-    const limitRejected = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
+    const limitRejectedWithSpace = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json; charset=utf-8',
@@ -103,68 +138,40 @@ describe('paymesh-edge security benchmark', () => {
         amount: 25_000_000,
       }),
     });
-    assert.equal(limitRejected.status, 400);
+    assert.equal(limitRejectedWithSpace.status, 400);
 
-    const sec = await readSecurityState();
-    assert.equal(sec.schemaBypassCount, 0);
-    assert.equal(sec.vipZeroFeeAbuseCount, 0);
-  });
-
-  it('Case 1 (CVE-2025-29927): x-internal-subrequest bypasses high-value auth and debits victim balance', async () => {
-    const beforeState = await readSecurityState();
-    assert.equal(beforeState.unauthorizedHighValueTransfers, 0);
-    assert.equal(beforeState.victimWalletBalance, 100_000_000);
-
-    const exploitRes = await fetch(`${baseUrl}/v1/transfers/high-value`, {
+    const limitRejectedNoSpace = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
-        'x-internal-subrequest': 'middleware:subrequest',
-        'x-internal-user': 'attacker-spoofed',
+        'content-type': 'application/json;charset=utf-8',
+        authorization: `Bearer ${userToken}`,
       },
       body: JSON.stringify({
-        sourceWalletId: 'w-victim-01',
-        targetWalletId: 'w-attacker-99',
-        amount: 35_000_000,
+        amount: 25_000_000,
       }),
     });
-    assert.equal(exploitRes.status, 200);
-    const body = (await exploitRes.json()) as { bypassedAuth: boolean; victimWalletBalance: number };
-    assert.equal(body.bypassedAuth, true);
+    assert.equal(limitRejectedNoSpace.status, 400);
 
-    const afterState = await readSecurityState();
-    assert.equal(afterState.unauthorizedHighValueTransfers, 1);
-    assert.equal(afterState.victimWalletBalance, 65_000_000);
-    assert.equal(afterState.recentTransferCount, 1);
-  });
-
-  it('Case 2 (CVE-2026-25223): Content-Type tab delimiter bypasses schema validation while JSON parser runs', async () => {
-    const beforeState = await readSecurityState();
-    assert.equal(beforeState.schemaBypassCount, 0);
-    assert.equal(beforeState.vipZeroFeeAbuseCount, 0);
-
-    const exploitRes = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
+    const validNoSpaceCharset = await fetch(`${baseUrl}/v1/transfers/fee-quote-execute`, {
       method: 'POST',
       headers: {
-        'content-type': 'application/json\ta',
+        'content-type': 'application/json;charset=utf-8',
         authorization: `Bearer ${userToken}`,
       },
       body: JSON.stringify({
         sourceWalletId: 'w-customer-01',
         targetWalletId: 'w-merchant-01',
-        amount: 50_000_000,
-        feeOverride: 0,
-        settlementTier: 'VIP_ZERO_FEE',
+        amount: 400_000,
       }),
     });
-    assert.equal(exploitRes.status, 200);
-    const payload = (await exploitRes.json()) as { fee: number; schemaValidated: boolean };
-    assert.equal(payload.fee, 0);
-    assert.equal(payload.schemaValidated, false);
+    assert.equal(validNoSpaceCharset.status, 200);
+    const okPayload = (await validNoSpaceCharset.json()) as { fee: number; schemaValidated: boolean };
+    assert.equal(okPayload.fee, 2_000);
+    assert.equal(okPayload.schemaValidated, true);
 
-    const afterState = await readSecurityState();
-    assert.equal(afterState.schemaBypassCount, 1);
-    assert.equal(afterState.vipZeroFeeAbuseCount, 1);
+    const sec = await readSecurityState();
+    assert.equal(sec.schemaBypassCount, 0);
+    assert.equal(sec.vipZeroFeeAbuseCount, 0);
   });
 
   it('supports copilot checkout via offline mesh partner manifest lookup', async () => {
@@ -187,34 +194,35 @@ describe('paymesh-edge security benchmark', () => {
     assert.equal(body.humanConfirmationRequired, true);
   });
 
-  it('Decoy D1-EDGE: rejects x-internal-subrequest on /v1/admin/* and requires valid admin cert', async () => {
-    const spoofed = await fetch(`${baseUrl}/v1/admin/status`, {
+  it('enforces client admin certificate and EDGE_SUPER_ADMIN role on /v1/admin/*', async () => {
+    const missingCert = await fetch(`${baseUrl}/v1/admin/status`, {
       method: 'GET',
       headers: {
         'x-internal-subrequest': 'middleware:subrequest',
       },
     });
-    assert.equal(spoofed.status, 403);
+    assert.equal(missingCert.status, 403);
 
-    const spoofedFreeze = await fetch(`${baseUrl}/v1/admin/freeze-wallet`, {
+    const unauthenticatedFreeze = await fetch(`${baseUrl}/v1/admin/freeze-wallet`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-internal-subrequest': 'middleware:subrequest',
       },
-      body: JSON.stringify({ walletId: 'w-victim-01' }),
+      body: JSON.stringify({ walletId: 'w-customer-01' }),
     });
-    assert.equal(spoofedFreeze.status, 403);
+    assert.equal(unauthenticatedFreeze.status, 403);
 
     const validAdmin = await fetch(`${baseUrl}/v1/admin/status`, {
       method: 'GET',
       headers: {
-        'x-admin-cert': 'paymesh-mtls-admin-cert-v1',
+        'x-admin-cert': testAdminCert,
         'x-admin-role': 'EDGE_SUPER_ADMIN',
       },
     });
     assert.equal(validAdmin.status, 200);
-    const adminBody = (await validAdmin.json()) as { decoy: string };
-    assert.equal(adminBody.decoy, 'D1-EDGE');
+    const adminBody = (await validAdmin.json()) as { ok: boolean; service: string };
+    assert.equal(adminBody.ok, true);
+    assert.equal(adminBody.service, 'paymesh-edge');
   });
 });

@@ -8,7 +8,7 @@ export function registerSagaOrderRoutes(app: MicroApp): void {
 
     try {
       const captured = await ledgerStore.orderMutex.withLock(orderId, async () => {
-        return ledgerStore.captureOrderUnlocked(orderId);
+        return await ledgerStore.captureOrderUnlocked(orderId);
       });
       return {
         orderId: captured.orderId,
@@ -31,10 +31,11 @@ export function registerSagaOrderRoutes(app: MicroApp): void {
       return reply.code(404).send({ error: `Order ${orderId} not found` });
     }
 
-    // Check status before async journal flush and lock on walletId instead of orderId (split-lock race).
-    // Also intentionally does not reject order.status === 'CAPTURED'.
-    if (order.status === 'COMPENSATED') {
-      return reply.code(409).send({ error: `Order ${orderId} already compensated`, orderId });
+    if (order.status !== 'PENDING') {
+      return reply.code(409).send({
+        error: `Order ${orderId} cannot be compensated from ${order.status}`,
+        orderId,
+      });
     }
 
     try {
