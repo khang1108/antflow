@@ -27,16 +27,16 @@ export function createPixelFloorTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#323440';
+    ctx.fillStyle = '#252730';
     ctx.fillRect(0, 0, size, size);
 
-    // Architectural 2x2 Titanium-Zinc checkerboard
-    ctx.fillStyle = '#3b3d4b';
+    // Calm charcoal-slate 2x2 architectural checkerboard
+    ctx.fillStyle = '#2b2d38';
     ctx.fillRect(0, 0, size / 2, size / 2);
     ctx.fillRect(size / 2, size / 2, size / 2, size / 2);
 
     // Crisp slate grout lines
-    ctx.fillStyle = '#24252f';
+    ctx.fillStyle = '#1b1c24';
     ctx.fillRect(0, 0, size, 2);
     ctx.fillRect(0, 0, 2, size);
     ctx.fillRect(0, size / 2, size, 1);
@@ -61,21 +61,21 @@ export function createPodFloorTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#2e303c';
+    ctx.fillStyle = '#22242d';
     ctx.fillRect(0, 0, size, size);
 
-    // Brushed Titanium-Zinc deck plates
-    ctx.fillStyle = '#383a48';
+    // Brushed charcoal-slate deck plates
+    ctx.fillStyle = '#282a35';
     ctx.fillRect(3, 3, size - 6, size - 6);
 
-    // Technical panel seams & crisp registration ticks
-    ctx.fillStyle = '#22232c';
+    // Technical panel seams & subtle registration ticks
+    ctx.fillStyle = '#191a22';
     ctx.fillRect(0, 0, size, 2);
     ctx.fillRect(0, 0, 2, size);
     ctx.fillRect(0, size / 2, size, 1);
     ctx.fillRect(size / 2, 0, 1, size);
 
-    ctx.fillStyle = '#717184';
+    ctx.fillStyle = '#5c5e70';
     ctx.fillRect(4, 4, 4, 1);
     ctx.fillRect(4, 4, 1, 4);
     ctx.fillRect(size - 8, size - 5, 4, 1);
@@ -465,10 +465,10 @@ export function buildModernTechOfficeScene(
     return t;
   };
 
-  // Bright multi-angle Titanium-Zinc studio lighting + warm/silver interior fill
+  // Balanced studio lighting + restrained warm interior fill so Chibis never over-expose
   if (includeLights !== false) {
-    const hemiLight = new THREE.HemisphereLight(0xf4f4f5, 0x52525e, 1.55);
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
+    const hemiLight = new THREE.HemisphereLight(0xe4e4e7, 0x3f3f4a, 1.12);
+    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.18);
     keyLight.position.set(18, 28, 14);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -480,18 +480,18 @@ export function buildModernTechOfficeScene(
     keyLight.shadow.camera.far = 65;
     keyLight.shadow.bias = -0.001;
     keyLight.shadow.normalBias = 0.04;
-    keyLight.shadow.intensity = 0.26;
+    keyLight.shadow.intensity = 0.28;
 
-    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.5);
+    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.28);
     frontFillLight.position.set(-14, 22, 22);
 
-    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.75);
+    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.45);
     rimLight.position.set(-18, 18, -18);
 
-    const warmWorkLight = new THREE.PointLight(0xfff7ed, 44, 34, 1.3);
+    const warmWorkLight = new THREE.PointLight(0xfff7ed, 18, 30, 1.4);
     warmWorkLight.position.set(-3, 5.5, 1.5);
 
-    const silverMeetingLight = new THREE.PointLight(0xf4f4f5, 38, 30, 1.3);
+    const silverMeetingLight = new THREE.PointLight(0xf4f4f5, 16, 26, 1.4);
     silverMeetingLight.position.set(7.5, 5.0, -3.5);
 
     root.add(
@@ -519,43 +519,43 @@ export function buildModernTechOfficeScene(
     new THREE.MeshToonMaterial({ color: '#24252f', gradientMap }),
   );
   const matWall = trackMat(
-    new THREE.MeshToonMaterial({ color: '#444656', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#3e404f', gradientMap }),
   );
   const matWallTrim = trackMat(
-    new THREE.MeshToonMaterial({ color: '#8e90a2', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#787a8c', gradientMap }),
   );
   const matWallCove = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#e4e4e7' }),
+    new THREE.MeshBasicMaterial({ color: '#b4b6c4' }),
   );
   const matDeskTop = trackMat(
-    new THREE.MeshToonMaterial({ color: '#585a6d', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#505264', gradientMap }),
   );
   const matDeskPad = trackMat(
-    new THREE.MeshToonMaterial({ color: '#30323e', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#2b2d38', gradientMap }),
   );
   const matChair = trackMat(
-    new THREE.MeshToonMaterial({ color: '#3f4152', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#393b4b', gradientMap }),
   );
   const matChairMeeting = trackMat(
-    new THREE.MeshToonMaterial({ color: '#454759', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#3f4152', gradientMap }),
   );
   const matFrameDark = trackMat(
-    new THREE.MeshToonMaterial({ color: '#2c2e3a', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#282a35', gradientMap }),
   );
   const matCounterTop = trackMat(
-    new THREE.MeshToonMaterial({ color: '#3e4050', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#393b4b', gradientMap }),
   );
   const matBorderTrim = trackMat(
-    new THREE.MeshToonMaterial({ color: '#717386', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#64667a', gradientMap }),
   );
   const matMonitorBody = trackMat(
-    new THREE.MeshToonMaterial({ color: '#272833', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#252630', gradientMap }),
   );
   const matPlanter = trackMat(
-    new THREE.MeshToonMaterial({ color: '#3a3c4a', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#323442', gradientMap }),
   );
   const matFoliage = trackMat(
-    new THREE.MeshToonMaterial({ color: '#2dd4bf', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#1f7a5c', gradientMap }),
   );
   const matNeonAccent = trackMat(
     new THREE.MeshBasicMaterial({ color: options?.accentColor ?? OFFICE_TOKENS.accent }),
@@ -1012,8 +1012,8 @@ export function buildServicePodScene(
   };
 
   if (includeLights) {
-    const hemiLight = new THREE.HemisphereLight(0xf4f4f5, 0x52525e, 1.55);
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
+    const hemiLight = new THREE.HemisphereLight(0xe4e4e7, 0x3f3f4a, 1.12);
+    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.18);
     keyLight.position.set(18, 28, 14);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -1025,18 +1025,18 @@ export function buildServicePodScene(
     keyLight.shadow.camera.far = 65;
     keyLight.shadow.bias = -0.001;
     keyLight.shadow.normalBias = 0.04;
-    keyLight.shadow.intensity = 0.26;
+    keyLight.shadow.intensity = 0.28;
 
-    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.5);
+    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.28);
     frontFillLight.position.set(-14, 22, 22);
 
-    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.75);
+    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.45);
     rimLight.position.set(-18, 18, -18);
 
-    const podCenterLight = new THREE.PointLight(0xfff7ed, 42, 34, 1.3);
+    const podCenterLight = new THREE.PointLight(0xfff7ed, 18, 30, 1.4);
     podCenterLight.position.set(-2, 5.5, 1);
 
-    const podSideLight = new THREE.PointLight(0xf4f4f5, 38, 30, 1.3);
+    const podSideLight = new THREE.PointLight(0xf4f4f5, 16, 26, 1.4);
     podSideLight.position.set(5, 5.0, -1);
 
     root.add(
@@ -1075,26 +1075,26 @@ export function buildServicePodScene(
     new THREE.MeshToonMaterial({ color: '#24252f', gradientMap }),
   );
   const matWall = trackMat(
-    new THREE.MeshToonMaterial({ color: '#404252', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#3b3d4c', gradientMap }),
   );
   const matTrim = trackMat(
-    new THREE.MeshToonMaterial({ color: '#8e90a2', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#787a8c', gradientMap }),
   );
   const matChassis = trackMat(
-    new THREE.MeshToonMaterial({ color: '#3e4050', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#393b4a', gradientMap }),
   );
   const matHardware = trackMat(
-    new THREE.MeshToonMaterial({ color: '#585a6d', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#505264', gradientMap }),
   );
   const matCharcoalChair = trackMat(
-    new THREE.MeshToonMaterial({ color: '#454759', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#3f4152', gradientMap }),
   );
   const matDarkBezel = trackMat(
-    new THREE.MeshToonMaterial({ color: '#272833', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#252630', gradientMap }),
   );
   const matPadSurface = trackMat(
     new THREE.MeshToonMaterial({
-      color: '#343644',
+      color: '#2b2d39',
       gradientMap,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -1102,13 +1102,13 @@ export function buildServicePodScene(
     }),
   );
   const matTraceLine = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#63667a' }),
+    new THREE.MeshBasicMaterial({ color: '#56586b' }),
   );
   const matSky = trackMat(new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
   const matEmerald = trackMat(new THREE.MeshBasicMaterial({ color: '#34d399' }));
   const matAmber = trackMat(new THREE.MeshBasicMaterial({ color: '#fbbf24' }));
   const matRose = trackMat(new THREE.MeshBasicMaterial({ color: '#fb7185' }));
-  const matPlatinum = trackMat(new THREE.MeshBasicMaterial({ color: '#e4e4e7' }));
+  const matPlatinum = trackMat(new THREE.MeshBasicMaterial({ color: '#b4b6c4' }));
   const matStatusStrip = trackMat(new THREE.MeshBasicMaterial({ color: statusAccent }));
   const matLangStrip = trackMat(new THREE.MeshBasicMaterial({ color: languageAccent }));
   const matHoloGlass = trackMat(

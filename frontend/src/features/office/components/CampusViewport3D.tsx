@@ -670,9 +670,9 @@ export function CampusViewport3D({
     const gradientMap = createToonGradientMap();
     gradientMapRef.current = gradientMap;
 
-    // Bright Multi-Angle Titanium-Zinc Studio Lighting
-    const hemiLight = new THREE.HemisphereLight(0xf4f4f5, 0x52525e, 1.55);
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.75);
+    // Balanced multi-angle Titanium-Zinc Studio Lighting (prevents Chibi/floor over-exposure)
+    const hemiLight = new THREE.HemisphereLight(0xe4e4e7, 0x3f3f4a, 1.12);
+    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.18);
     keyLight.position.set(36, 52, 28);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
@@ -684,12 +684,12 @@ export function CampusViewport3D({
     keyLight.shadow.camera.far = 150;
     keyLight.shadow.bias = -0.001;
     keyLight.shadow.normalBias = 0.04;
-    keyLight.shadow.intensity = 0.26;
+    keyLight.shadow.intensity = 0.28;
 
-    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.8);
+    const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.45);
     rimLight.position.set(-28, 26, -28);
 
-    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.55);
+    const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.28);
     frontFillLight.position.set(-20, 30, 34);
     scene.add(hemiLight, keyLight, rimLight, frontFillLight);
 
@@ -750,9 +750,9 @@ export function CampusViewport3D({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.18,
-      0.35,
-      0.9,
+      0.12,
+      0.32,
+      0.98,
     );
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
@@ -1216,7 +1216,7 @@ export function CampusViewport3D({
         agentManager.setHoveredWorker(hoveredScopedIdRef.current);
       }
 
-      const warmLight = new THREE.PointLight(0xfff7ed, 42, 34, 1.3);
+      const warmLight = new THREE.PointLight(0xfff7ed, 18, 30, 1.4);
       warmLight.position.set(p.x - 2, 5.5, p.z + 1);
 
       campusRoot.add(roomGroup, warmLight);

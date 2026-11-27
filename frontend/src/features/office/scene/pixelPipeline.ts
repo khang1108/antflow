@@ -116,9 +116,9 @@ export class PixelRenderPipeline {
     this.renderPass = new RenderPass(scene, this.camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.18,
-      0.35,
-      0.9,
+      0.12,
+      0.32,
+      0.98,
     );
     this.outputPass = new OutputPass();
 
