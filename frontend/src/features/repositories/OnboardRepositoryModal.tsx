@@ -324,8 +324,8 @@ function OnboardRepositoryContent({
               </span>
             </div>
             <p className="mt-1 text-xs text-zinc-400">
-              Security Graphify indexed the codebase and provisioned an isolated 3D department with
-              an 8-worker security response team.
+              Security Graphify indexed the codebase and provisioned a 3D Service Pod linked to
+              Security HQ&apos;s 8 shared specialists.
             </p>
           </div>
         </div>
@@ -389,7 +389,7 @@ function OnboardRepositoryContent({
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
                 <Building2 className="h-3.5 w-3.5 text-zinc-400" />
-                3D Department Provisioned
+                3D Service Pod Provisioned
               </div>
               <div className="rounded-xl border border-[#26262f] bg-[#121217] p-3">
                 <div className="font-mono text-xs font-medium text-zinc-100">
@@ -399,13 +399,13 @@ function OnboardRepositoryContent({
                   {completed.onboarding.departmentName}
                 </div>
                 <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300 tabular-nums">
-                  {completed.onboarding.workerCount} Digital Workers
+                  Shared 8-Worker HQ Team
                 </div>
               </div>
             </div>
             <p className="text-[0.75rem] leading-relaxed text-zinc-500">
               Inspect intra-service attack paths in the L2 Knowledge Graph or fly straight to this
-              department&apos;s room in the 3D Virtual Office.
+              Service Pod in the 3D Virtual Office.
             </p>
           </div>
         </div>
@@ -422,7 +422,7 @@ function OnboardRepositoryContent({
             }}
           >
             <Building2 className="h-3.5 w-3.5" />
-            Fly to 3D Department
+            Fly to 3D Service Pod
           </Button>
           <Button
             variant="primary"
@@ -498,7 +498,7 @@ function OnboardRepositoryContent({
         <div className="space-y-3">
           <p className="text-xs text-zinc-400">
             1-click onboard pre-configured product target fixtures into your organization with
-            automatic Security Graphify indexing and 3D department provisioning.
+            automatic Security Graphify indexing and 3D Service Pod provisioning.
           </p>
 
           {catalogError && <InlineAlert tone="danger">{catalogError}</InlineAlert>}
@@ -975,7 +975,7 @@ export function OnboardRepositoryModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title={completedTitle ? 'Onboarding Complete' : 'Add Repository & Department'}
+      title={completedTitle ? 'Onboarding Complete' : 'Add Repository & Service Pod'}
       maxWidthClassName="max-w-[48rem]"
     >
       {open && (

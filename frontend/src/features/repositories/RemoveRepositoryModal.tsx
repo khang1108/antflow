@@ -134,7 +134,7 @@ function RemoveRepositoryContent({
         <div className="space-y-3.5">
           <InlineAlert tone="warning" title="Deboarding impact">
             Removing <code className="font-mono text-zinc-100">{target.targetId}</code> deprovisions
-            its 3D department and removes it from future security scans.
+            its 3D Service Pod and removes it from future security scans.
           </InlineAlert>
 
           <div className="af-subcard space-y-2 p-4 text-xs">

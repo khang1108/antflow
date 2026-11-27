@@ -3,8 +3,8 @@ import { OFFICE_TOKENS } from '../model/tokens';
 import type { WorkerStatus } from '../model/types';
 
 export const EFFECT_CONFIG = {
-  selectedRingColor: '#60A5FA',
-  hoveredRingColor: '#93C5FD',
+  selectedRingColor: '#f4f4f5',
+  hoveredRingColor: '#a1a1aa',
   pulseSpeed: 5,
   offlineOpacity: 0.55,
 } as const;

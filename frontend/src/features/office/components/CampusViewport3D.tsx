@@ -33,11 +33,15 @@ import {
 } from '../scene/campusConduits';
 import {
   buildModernTechOfficeScene,
+  buildServicePodScene,
   createToonGradientMap,
 } from '../scene/officeGeometry';
 import {
-  buildScopedWorkersForDepartment,
+  buildCampusDeploymentPlan,
   resolvePreferredScopedWorkerId,
+  type ActivitiesByTargetMap,
+  type CampusPodSummary,
+  type ConduitTone,
   type ScopedWorkerEntry,
 } from '../state/departmentRoster';
 import type { OfficeViewportHandle } from './OfficeViewport3D';
@@ -47,6 +51,7 @@ export interface CampusViewport3DProps {
   departments: readonly CampusDepartment[];
   links: readonly CrossServiceLink[];
   workers: readonly OfficeWorker[];
+  activitiesByTarget?: ActivitiesByTargetMap;
   activeDepartmentId: string;
   selectedWorkerId: string | null;
   hoveredWorkerId: string | null;
@@ -102,11 +107,42 @@ function projectWorldToScreen(
   };
 }
 
+function doesScopedIdBelongToDept(
+  scopedId: string | null,
+  deptId: string,
+  metaByScopedId: ReadonlyMap<string, ScopedWorkerEntry>,
+): boolean {
+  if (!scopedId) return false;
+  const meta = metaByScopedId.get(scopedId);
+  if (meta) {
+    return meta.deptId === deptId;
+  }
+  return (
+    scopedId.startsWith(`${deptId}::`) ||
+    scopedId.startsWith(`holo::${deptId}::`)
+  );
+}
+
+function getConduitDotClass(
+  tone: ConduitTone | undefined,
+  deptStatus: CampusDepartment['status'],
+  isCommand: boolean,
+): string {
+  if (tone === 'rose') return 'bg-[#fb7185]';
+  if (tone === 'amber' || deptStatus === 'negotiating') {
+    return 'bg-[#fbbf24] animate-pulse';
+  }
+  if (tone === 'emerald' || deptStatus === 'active') return 'bg-[#34d399]';
+  if (tone === 'sky') return 'bg-[#38bdf8]';
+  return isCommand ? 'bg-zinc-400' : 'bg-zinc-600';
+}
+
 export function CampusViewport3D({
   ref,
   departments,
   links,
   workers,
+  activitiesByTarget,
   activeDepartmentId,
   selectedWorkerId,
   hoveredWorkerId,
@@ -146,7 +182,10 @@ export function CampusViewport3D({
   const onHoverWorkerRef = useRef(onHoverWorker);
 
   const roomTopologyKey = useMemo(
-    () => departments.map((d) => `${d.id}:${d.kind}`).join('|'),
+    () =>
+      departments
+        .map((d) => `${d.id}:${d.kind}:${d.language ?? 'other'}`)
+        .join('|'),
     [departments],
   );
 
@@ -159,6 +198,39 @@ export function CampusViewport3D({
     [placements],
   );
   const overviewCameraRef = useRef(overviewCamera);
+
+  const deploymentPlan = useMemo(
+    () => buildCampusDeploymentPlan(departments, workers, activitiesByTarget),
+    [departments, workers, activitiesByTarget],
+  );
+
+  const scopedData = useMemo(() => {
+    const byDept = new Map<string, OfficeWorker[]>();
+    const primaryEntryByBaseId = new Map<string, ScopedWorkerEntry>();
+
+    for (const [deptId, entries] of deploymentPlan.entriesByDeptId) {
+      byDept.set(
+        deptId,
+        entries.map((e) => e.worker),
+      );
+    }
+
+    for (const entry of deploymentPlan.allEntries) {
+      if (!entry.isHoloRelay) {
+        primaryEntryByBaseId.set(entry.baseWorkerId, entry);
+      } else if (!primaryEntryByBaseId.has(entry.baseWorkerId)) {
+        primaryEntryByBaseId.set(entry.baseWorkerId, entry);
+      }
+    }
+
+    return {
+      byDept,
+      allEntries: deploymentPlan.allEntries,
+      metaByScopedId: deploymentPlan.metaByScopedId,
+      primaryEntryByBaseId,
+      podSummaryByDeptId: deploymentPlan.podSummaryByDeptId,
+    };
+  }, [deploymentPlan]);
 
   const conduitStateKey = useMemo(
     () =>
@@ -175,35 +247,31 @@ export function CampusViewport3D({
               `${l.producerServiceId}->${l.consumerServiceId}:${l.protocol}`,
           )
           .join('|'),
+        Array.from(deploymentPlan.podSummaryByDeptId.values())
+          .map(
+            (s) =>
+              `${s.deptId}:${s.hasActiveConduit ? 1 : 0}:${s.conduitTone}:${s.solidCount}:${s.holoCount}`,
+          )
+          .join('|'),
       ].join('::'),
-    [placements, links],
+    [placements, links, deploymentPlan.podSummaryByDeptId],
   );
-
-  const scopedData = useMemo(() => {
-    const byDept = new Map<string, OfficeWorker[]>();
-    const allEntries: ScopedWorkerEntry[] = [];
-    const metaByScopedId = new Map<string, ScopedWorkerEntry>();
-
-    for (const p of placements) {
-      const entries = buildScopedWorkersForDepartment(p.dept, workers);
-      byDept.set(
-        p.dept.id,
-        entries.map((e) => e.worker),
-      );
-      for (const entry of entries) {
-        allEntries.push(entry);
-        metaByScopedId.set(entry.scopedId, entry);
-      }
-    }
-
-    return { byDept, allEntries, metaByScopedId };
-  }, [placements, workers]);
 
   const effectiveSelectedScopedId = useMemo<string | null>(() => {
     if (!selectedWorkerId) return null;
+    if (scopedData.metaByScopedId.has(selectedWorkerId)) {
+      return selectedWorkerId;
+    }
     if (activeDepartmentId !== 'all') {
-      const deptScoped = `${activeDepartmentId}::${selectedWorkerId}`;
-      return scopedData.metaByScopedId.has(deptScoped) ? deptScoped : null;
+      const solidScoped = `${activeDepartmentId}::${selectedWorkerId}`;
+      if (scopedData.metaByScopedId.has(solidScoped)) {
+        return solidScoped;
+      }
+      const holoScoped = `holo::${activeDepartmentId}::${selectedWorkerId}`;
+      if (scopedData.metaByScopedId.has(holoScoped)) {
+        return holoScoped;
+      }
+      return null;
     }
     if (selectedScopedId) {
       const meta = scopedData.metaByScopedId.get(selectedScopedId);
@@ -211,12 +279,15 @@ export function CampusViewport3D({
         return selectedScopedId;
       }
     }
-    return resolvePreferredScopedWorkerId(
-      selectedWorkerId,
-      activeDepartmentId,
-      departments,
-      scopedData.metaByScopedId,
-      scopedData.allEntries,
+    return (
+      scopedData.primaryEntryByBaseId.get(selectedWorkerId)?.scopedId ??
+      resolvePreferredScopedWorkerId(
+        selectedWorkerId,
+        activeDepartmentId,
+        departments,
+        scopedData.metaByScopedId,
+        scopedData.allEntries,
+      )
     );
   }, [
     selectedWorkerId,
@@ -228,18 +299,24 @@ export function CampusViewport3D({
 
   const effectiveHoveredScopedId = useMemo<string | null>(() => {
     if (!hoveredWorkerId) return null;
+    if (scopedData.metaByScopedId.has(hoveredWorkerId)) {
+      return hoveredWorkerId;
+    }
     if (hoveredScopedId) {
       const meta = scopedData.metaByScopedId.get(hoveredScopedId);
       if (meta && meta.baseWorkerId === hoveredWorkerId) {
         return hoveredScopedId;
       }
     }
-    return resolvePreferredScopedWorkerId(
-      hoveredWorkerId,
-      activeDepartmentId,
-      departments,
-      scopedData.metaByScopedId,
-      scopedData.allEntries,
+    return (
+      scopedData.primaryEntryByBaseId.get(hoveredWorkerId)?.scopedId ??
+      resolvePreferredScopedWorkerId(
+        hoveredWorkerId,
+        activeDepartmentId,
+        departments,
+        scopedData.metaByScopedId,
+        scopedData.allEntries,
+      )
     );
   }, [
     hoveredWorkerId,
@@ -250,6 +327,9 @@ export function CampusViewport3D({
   ]);
 
   const scopedDataRef = useRef(scopedData);
+  const podSummaryByDeptIdRef = useRef<ReadonlyMap<string, CampusPodSummary>>(
+    deploymentPlan.podSummaryByDeptId,
+  );
   const placementsRef = useRef(placements);
   const linksRef = useRef(links);
 
@@ -288,12 +368,17 @@ export function CampusViewport3D({
           ? '#38bdf8'
           : link.protocol === 'kafka'
             ? '#34d399'
-            : '#a78bfa';
-      const active =
-        from.dept.status === 'active' ||
-        from.dept.status === 'negotiating' ||
-        to.dept.status === 'active' ||
-        to.dept.status === 'negotiating';
+            : '#e4e4e7';
+      const fromSummary = deploymentPlan.podSummaryByDeptId.get(from.dept.id);
+      const toSummary = deploymentPlan.podSummaryByDeptId.get(to.dept.id);
+      const active = Boolean(
+        fromSummary?.hasActiveConduit ||
+          toSummary?.hasActiveConduit ||
+          from.dept.status === 'active' ||
+          from.dept.status === 'negotiating' ||
+          to.dept.status === 'active' ||
+          to.dept.status === 'negotiating',
+      );
 
       anchors.push({
         id: `${link.producerServiceId}->${link.consumerServiceId}:${link.protocol}:${idx}`,
@@ -307,7 +392,7 @@ export function CampusViewport3D({
     });
 
     return anchors;
-  }, [placements, links]);
+  }, [placements, links, deploymentPlan.podSummaryByDeptId]);
 
   const applyCameraTarget = useCallback(
     (
@@ -378,13 +463,30 @@ export function CampusViewport3D({
     [applyCameraTarget],
   );
 
-  const resolvePreferredScopedId = useCallback((baseWorkerId: string): string | null => {
-    return resolvePreferredScopedWorkerId(
-      baseWorkerId,
-      activeDeptIdRef.current,
-      placementsRef.current.map((p) => p.dept),
-      scopedDataRef.current.metaByScopedId,
-      scopedDataRef.current.allEntries,
+  const resolveFocusScopedId = useCallback((workerId: string): string | null => {
+    const data = scopedDataRef.current;
+    if (data.metaByScopedId.has(workerId)) {
+      return workerId;
+    }
+    if (activeDeptIdRef.current !== 'all') {
+      const inActivePod = resolvePreferredScopedWorkerId(
+        workerId,
+        activeDeptIdRef.current,
+        placementsRef.current.map((p) => p.dept),
+        data.metaByScopedId,
+        data.allEntries,
+      );
+      if (inActivePod) return inActivePod;
+    }
+    return (
+      data.primaryEntryByBaseId.get(workerId)?.scopedId ??
+      resolvePreferredScopedWorkerId(
+        workerId,
+        activeDeptIdRef.current,
+        placementsRef.current.map((p) => p.dept),
+        data.metaByScopedId,
+        data.allEntries,
+      )
     );
   }, []);
 
@@ -407,6 +509,10 @@ export function CampusViewport3D({
   useEffect(() => {
     scopedDataRef.current = scopedData;
   }, [scopedData]);
+
+  useEffect(() => {
+    podSummaryByDeptIdRef.current = deploymentPlan.podSummaryByDeptId;
+  }, [deploymentPlan.podSummaryByDeptId]);
 
   useEffect(() => {
     placementsRef.current = placements;
@@ -481,9 +587,11 @@ export function CampusViewport3D({
     selectedScopedIdRef.current = effectiveSelectedScopedId;
 
     for (const room of roomsRef.current) {
-      const matchesDept =
-        effectiveSelectedScopedId !== null &&
-        effectiveSelectedScopedId.startsWith(`${room.deptId}::`);
+      const matchesDept = doesScopedIdBelongToDept(
+        effectiveSelectedScopedId,
+        room.deptId,
+        scopedDataRef.current.metaByScopedId,
+      );
       room.agentManager.setSelectedWorker(
         matchesDept ? effectiveSelectedScopedId : null,
       );
@@ -495,9 +603,11 @@ export function CampusViewport3D({
     hoveredScopedIdRef.current = effectiveHoveredScopedId;
 
     for (const room of roomsRef.current) {
-      const matchesDept =
-        effectiveHoveredScopedId !== null &&
-        effectiveHoveredScopedId.startsWith(`${room.deptId}::`);
+      const matchesDept = doesScopedIdBelongToDept(
+        effectiveHoveredScopedId,
+        room.deptId,
+        scopedDataRef.current.metaByScopedId,
+      );
       room.agentManager.setHoveredWorker(
         matchesDept ? effectiveHoveredScopedId : null,
       );
@@ -515,12 +625,16 @@ export function CampusViewport3D({
     ref,
     () => ({
       focusWorker: (workerId: string) => {
-        const scopedId = resolvePreferredScopedId(workerId);
+        const scopedId = resolveFocusScopedId(workerId);
         if (!scopedId) return;
         selectedScopedIdRef.current = scopedId;
         setSelectedScopedId(scopedId);
         for (const room of roomsRef.current) {
-          const matchesDept = scopedId.startsWith(`${room.deptId}::`);
+          const matchesDept = doesScopedIdBelongToDept(
+            scopedId,
+            room.deptId,
+            scopedDataRef.current.metaByScopedId,
+          );
           room.agentManager.setSelectedWorker(matchesDept ? scopedId : null);
         }
         focusScopedWorker(scopedId);
@@ -532,10 +646,10 @@ export function CampusViewport3D({
         resetCameraToOverview(false);
       },
     }),
-    [focusScopedWorker, resetCameraToOverview, resolvePreferredScopedId],
+    [focusScopedWorker, resetCameraToOverview, resolveFocusScopedId],
   );
 
-  // Mount WebGLRenderer, EffectComposer, MapControls, global lighting, and render loop once
+  // Mount WebGLRenderer, EffectComposer, MapControls, neutral studio lighting, and render loop once
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -545,7 +659,7 @@ export function CampusViewport3D({
     const aspect = width / height;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#070d19');
+    scene.background = new THREE.Color('#09090b');
     sceneRef.current = scene;
 
     const campusRoot = new THREE.Group();
@@ -556,9 +670,9 @@ export function CampusViewport3D({
     const gradientMap = createToonGradientMap();
     gradientMapRef.current = gradientMap;
 
-    // Global Campus Lighting
-    const hemiLight = new THREE.HemisphereLight(0x8bb8f0, 0x152138, 1.08);
-    const keyLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
+    // Neutral Obsidian Studio Lighting
+    const hemiLight = new THREE.HemisphereLight(0xd4d4d8, 0x141418, 1.05);
+    const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.25);
     keyLight.position.set(36, 52, 28);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
@@ -572,7 +686,7 @@ export function CampusViewport3D({
     keyLight.shadow.normalBias = 0.04;
     keyLight.shadow.intensity = 0.42;
 
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.35);
+    const rimLight = new THREE.DirectionalLight(0xa1a1aa, 0.35);
     rimLight.position.set(-28, 22, -28);
     scene.add(hemiLight, keyLight, rimLight);
 
@@ -604,8 +718,10 @@ export function CampusViewport3D({
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
+    renderer.setClearColor('#09090b', 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -617,8 +733,8 @@ export function CampusViewport3D({
     container.appendChild(canvas);
 
     const renderTarget = new THREE.WebGLRenderTarget(
-      Math.floor(width * dpr),
-      Math.floor(height * dpr),
+      Math.max(64, Math.floor(width * dpr)),
+      Math.max(64, Math.floor(height * dpr)),
       {
         samples: 4,
         type: THREE.HalfFloatType,
@@ -631,9 +747,9 @@ export function CampusViewport3D({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.26,
+      0.16,
       0.35,
-      0.84,
+      0.9,
     );
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
@@ -707,8 +823,11 @@ export function CampusViewport3D({
         hoveredScopedIdRef.current = hitScopedId;
         setHoveredScopedId(hitScopedId);
         for (const room of roomsRef.current) {
-          const matchesDept =
-            hitScopedId !== null && hitScopedId.startsWith(`${room.deptId}::`);
+          const matchesDept = doesScopedIdBelongToDept(
+            hitScopedId,
+            room.deptId,
+            scopedDataRef.current.metaByScopedId,
+          );
           room.agentManager.setHoveredWorker(matchesDept ? hitScopedId : null);
         }
         const meta = hitScopedId
@@ -741,7 +860,11 @@ export function CampusViewport3D({
             selectedScopedIdRef.current = hitScopedId;
             setSelectedScopedId(hitScopedId);
             for (const room of roomsRef.current) {
-              const matchesDept = hitScopedId.startsWith(`${room.deptId}::`);
+              const matchesDept = doesScopedIdBelongToDept(
+                hitScopedId,
+                room.deptId,
+                scopedDataRef.current.metaByScopedId,
+              );
               room.agentManager.setSelectedWorker(
                 matchesDept ? hitScopedId : null,
               );
@@ -808,8 +931,14 @@ export function CampusViewport3D({
 
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
-      const safeW = Math.max(64, Math.floor(entry ? entry.contentRect.width : container.clientWidth));
-      const safeH = Math.max(64, Math.floor(entry ? entry.contentRect.height : container.clientHeight));
+      const safeW = Math.max(
+        64,
+        Math.floor(entry ? entry.contentRect.width : container.clientWidth),
+      );
+      const safeH = Math.max(
+        64,
+        Math.floor(entry ? entry.contentRect.height : container.clientHeight),
+      );
       const nextAspect = safeW / safeH;
 
       camera.left = (-BASE_FRUSTUM_HEIGHT * nextAspect) / 2;
@@ -999,6 +1128,7 @@ export function CampusViewport3D({
       conduitsRef.current = null;
 
       controls.dispose();
+      renderPass.dispose?.();
       bloomPass.dispose();
       outputPass.dispose?.();
       renderTarget.dispose();
@@ -1019,7 +1149,7 @@ export function CampusViewport3D({
     };
   }, [focusScopedWorker]);
 
-  // Build multi-department rooms & chibi managers ONLY when structural topology changes (id:kind)
+  // Build multi-department rooms & chibi managers ONLY when structural topology changes (id:kind:language)
   useEffect(() => {
     const campusRoot = campusRootRef.current;
     const gradientMap = gradientMapRef.current;
@@ -1043,24 +1173,52 @@ export function CampusViewport3D({
       roomGroup.name = `CampusRoom_${p.dept.id}`;
       roomGroup.position.set(p.x, 0, p.z);
 
-      const officeScene = buildModernTechOfficeScene(roomGroup, gradientMap, {
-        includeLights: false,
-        setSceneBackground: false,
-        accentColor: p.dept.kind === 'fleet_command' ? '#fb923c' : undefined,
-      });
+      const isCommand = p.dept.kind === 'fleet_command';
+      const officeScene = isCommand
+        ? buildModernTechOfficeScene(roomGroup, gradientMap, {
+            includeLights: false,
+            setSceneBackground: false,
+          })
+        : buildServicePodScene(roomGroup, gradientMap, {
+            language: p.dept.language,
+            status: p.dept.status,
+            includeLights: false,
+            setSceneBackground: false,
+          });
 
-      const agentManager = new OfficeAgentManager(roomGroup, gradientMap);
+      const agentManager = new OfficeAgentManager(
+        roomGroup,
+        gradientMap,
+        isCommand ? 'hq' : 'service_pod',
+      );
       const roomWorkers = scopedDataRef.current.byDept.get(p.dept.id) ?? [];
       agentManager.syncWorkers(roomWorkers, !reducedMotionRef.current);
 
-      if (selectedScopedIdRef.current?.startsWith(`${p.dept.id}::`)) {
+      if (
+        doesScopedIdBelongToDept(
+          selectedScopedIdRef.current,
+          p.dept.id,
+          scopedDataRef.current.metaByScopedId,
+        )
+      ) {
         agentManager.setSelectedWorker(selectedScopedIdRef.current);
       }
-      if (hoveredScopedIdRef.current?.startsWith(`${p.dept.id}::`)) {
+      if (
+        doesScopedIdBelongToDept(
+          hoveredScopedIdRef.current,
+          p.dept.id,
+          scopedDataRef.current.metaByScopedId,
+        )
+      ) {
         agentManager.setHoveredWorker(hoveredScopedIdRef.current);
       }
 
-      const warmLight = new THREE.PointLight(0xf6c478, 24, 24, 1.6);
+      const warmLight = new THREE.PointLight(
+        isCommand ? 0xfff1d6 : 0xe4e4e7,
+        isCommand ? 22 : 18,
+        24,
+        1.6,
+      );
       warmLight.position.set(p.x - 2, 5.5, p.z + 1);
 
       campusRoot.add(roomGroup, warmLight);
@@ -1079,7 +1237,7 @@ export function CampusViewport3D({
     }
   }, [roomTopologyKey, resetCameraToOverview]);
 
-  // Refresh blueprint ground, status perimeter frames & conduits separately without tearing down rooms/chibis
+  // Refresh obsidian ground, status perimeter frames & conduits separately without tearing down rooms/chibis
   useEffect(() => {
     const campusRoot = campusRootRef.current;
     const gradientMap = gradientMapRef.current;
@@ -1098,6 +1256,7 @@ export function CampusViewport3D({
       currentPlacements,
       linksRef.current,
       gradientMap,
+      podSummaryByDeptIdRef.current,
     );
     campusRoot.add(conduits.root);
     conduitsRef.current = conduits;
@@ -1112,7 +1271,7 @@ export function CampusViewport3D({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#070d19]">
+    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Projected HUD layer: department roof badges, protocol micro-pills & smart-LOD chibi nameplates */}
@@ -1120,14 +1279,15 @@ export function CampusViewport3D({
         {placements.map((p) => {
           const isSelected = activeDepartmentId === p.dept.id;
           const isCommand = p.dept.kind === 'fleet_command';
-          const dotClass =
-            p.dept.status === 'negotiating'
-              ? 'bg-[#fb923c] animate-pulse'
-              : p.dept.status === 'active'
-                ? 'bg-emerald-400'
-                : isCommand
-                  ? 'bg-[#fb923c]'
-                  : 'bg-sky-400';
+          const summary = deploymentPlan.podSummaryByDeptId.get(p.dept.id);
+          const solidCount = summary?.solidCount ?? 0;
+          const holoCount = summary?.holoCount ?? 0;
+          const hasDeployed = solidCount + holoCount > 0;
+          const dotClass = getConduitDotClass(
+            summary?.conduitTone,
+            p.dept.status,
+            isCommand,
+          );
 
           return (
             <button
@@ -1144,19 +1304,42 @@ export function CampusViewport3D({
               onClick={() => onSelectDepartment(p.dept.id)}
               style={{ display: 'none', left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute z-10 max-w-[230px] items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-lg backdrop-blur transition-colors select-none',
+                'pointer-events-auto absolute z-10 max-w-[240px] items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-lg backdrop-blur transition-colors select-none',
                 isSelected
-                  ? 'border-[#fb923c] bg-[#1c1410]/95 text-white ring-2 ring-[#fb923c]/35'
+                  ? 'border-[#f4f4f5] bg-[#181820]/95 text-[#f4f4f5] ring-2 ring-[#f4f4f5]/25'
                   : isCommand
-                    ? 'border-[#fb923c]/55 bg-[#121622]/92 text-zinc-100 hover:border-[#fb923c]'
-                    : 'border-[#2b3f61] bg-[#0e1729]/92 text-[#edf3ff] hover:border-sky-400',
+                    ? 'border-[#3f3f46] bg-[#111115]/92 text-[#f4f4f5] hover:border-[#a1a1aa]'
+                    : summary?.hasActiveConduit
+                      ? 'border-[#3f3f46] bg-[#111115]/92 text-[#f4f4f5] hover:border-[#34d399]'
+                      : 'border-[#27272e] bg-[#111115]/88 text-zinc-300 hover:border-[#3f3f46] hover:text-[#f4f4f5]',
               )}
             >
               <span className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)} />
-              <span className="truncate">{getDepartmentDisplayLabel(p.dept)}</span>
-              <span className="shrink-0 text-[10px] text-zinc-400">
-                ({p.dept.workers.length})
-              </span>
+              {isCommand ? (
+                <span className="truncate">
+                  {`Security HQ · ${solidCount}/8`}
+                </span>
+              ) : (
+                <>
+                  <span className="truncate">
+                    {getDepartmentDisplayLabel(p.dept)}
+                  </span>
+                  {hasDeployed && (
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      {solidCount > 0 && (
+                        <span className="rounded-full bg-[#34d399]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#34d399]">
+                          {solidCount}
+                        </span>
+                      )}
+                      {holoCount > 0 && (
+                        <span className="rounded-full bg-[#38bdf8]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#38bdf8]">
+                          {holoCount > 1 ? `${holoCount} HOLO` : 'HOLO'}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </>
+              )}
             </button>
           );
         })}
@@ -1178,7 +1361,7 @@ export function CampusViewport3D({
               borderColor: `${anchor.color}66`,
               color: anchor.color,
             }}
-            className="pointer-events-none absolute z-0 items-center gap-1 rounded border bg-[#070d19]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider uppercase shadow"
+            className="pointer-events-none absolute z-0 items-center gap-1 rounded-full border bg-[#111115]/90 px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider uppercase shadow"
           >
             <span
               className={cn(
@@ -1195,6 +1378,7 @@ export function CampusViewport3D({
           const meta = OFFICE_STATUS_META[worker.status];
           const isSelected = scopedId === effectiveSelectedScopedId;
           const isHovered = scopedId === effectiveHoveredScopedId;
+          const isHolo = Boolean(worker.isHoloRelay);
           return (
             <button
               key={scopedId}
@@ -1210,7 +1394,11 @@ export function CampusViewport3D({
                 hoveredScopedIdRef.current = scopedId;
                 setHoveredScopedId(scopedId);
                 for (const room of roomsRef.current) {
-                  const matchesDept = scopedId.startsWith(`${room.deptId}::`);
+                  const matchesDept = doesScopedIdBelongToDept(
+                    scopedId,
+                    room.deptId,
+                    scopedDataRef.current.metaByScopedId,
+                  );
                   room.agentManager.setHoveredWorker(matchesDept ? scopedId : null);
                 }
                 onHoverWorker(baseWorkerId);
@@ -1229,7 +1417,11 @@ export function CampusViewport3D({
                 selectedScopedIdRef.current = scopedId;
                 setSelectedScopedId(scopedId);
                 for (const room of roomsRef.current) {
-                  const matchesDept = scopedId.startsWith(`${room.deptId}::`);
+                  const matchesDept = doesScopedIdBelongToDept(
+                    scopedId,
+                    room.deptId,
+                    scopedDataRef.current.metaByScopedId,
+                  );
                   room.agentManager.setSelectedWorker(
                     matchesDept ? scopedId : null,
                   );
@@ -1243,48 +1435,66 @@ export function CampusViewport3D({
               }}
               style={{ display: 'none', left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
+                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(worker.role)
                   ? isSelected
-                    ? 'z-10 border-[#f87171] bg-[#b91c1c] text-white ring-2 ring-[#f87171]/40'
+                    ? 'z-10 border-[#fb7185] bg-[#291319] text-[#f4f4f5] ring-2 ring-[#fb7185]/35'
                     : isHovered
-                      ? 'z-10 border-[#f87171] bg-[#3b1219] text-white shadow-lg'
-                      : 'border-[#7f1d1d] bg-[#2a0d12]/92 text-[#fecaca]'
+                      ? 'z-10 border-[#fb7185]/80 bg-[#1f1216] text-[#f4f4f5] shadow-lg'
+                      : 'border-[#fb7185]/45 bg-[#111115]/92 text-[#f4f4f5]'
                   : isSelected
-                    ? 'z-10 border-[#60a5fa] bg-[#2563eb] text-white ring-2 ring-[#60a5fa]/40'
+                    ? 'z-10 border-[#f4f4f5] bg-[#f4f4f5] text-[#09090b] ring-2 ring-[#f4f4f5]/25'
                     : isHovered
-                      ? 'z-10 border-[#60a5fa] bg-[#16243d] text-white shadow-lg'
-                      : 'border-[#2b3f61] bg-[#0e1729]/92 text-[#edf3ff]',
+                      ? 'z-10 border-[#a1a1aa] bg-[#1c1c24] text-[#f4f4f5] shadow-lg'
+                      : isHolo
+                        ? 'border-[#38bdf8]/55 bg-[#111115]/88 text-[#f4f4f5]'
+                        : 'border-[#27272e] bg-[#111115]/92 text-[#f4f4f5]',
               )}
             >
               <span
-                className="h-2 w-2 shrink-0 rounded-full border border-[#0a101e]/70"
+                className="h-2 w-2 shrink-0 rounded-full border border-[#09090b]/70"
                 style={{
                   backgroundColor:
                     worker.status === 'error'
-                      ? '#F87171'
+                      ? '#fb7185'
                       : worker.status === 'waiting'
-                        ? '#F4BE69'
+                        ? '#fbbf24'
                         : worker.status === 'completed' ||
                             worker.status === 'working'
                           ? meta.color
-                          : '#60A5FA',
+                          : worker.status === 'collaborating'
+                            ? '#38bdf8'
+                            : worker.status === 'meeting'
+                              ? '#e4e4e7'
+                              : '#a1a1aa',
                 }}
               />
               <span className="max-w-[96px] truncate">{worker.displayName}</span>
+              {isHolo && (
+                <span
+                  className={cn(
+                    'rounded-full px-1 py-[1px] font-mono text-[8px] font-bold tracking-wider',
+                    isSelected && !isRedTeam(worker.role)
+                      ? 'bg-[#09090b]/15 text-[#09090b]'
+                      : 'bg-[#38bdf8]/18 text-[#38bdf8]',
+                  )}
+                >
+                  HOLO
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Bottom-left crisp camera HUD controls */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[#26344c] bg-[#0e1729]/92 p-1 text-[#edf3ff] shadow-xl backdrop-blur">
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-full border border-[#27272e] bg-[#111115]/92 p-1 text-[#f4f4f5] shadow-xl backdrop-blur">
         <button
           type="button"
           onClick={() => handleZoomBy(1.18)}
           title="Zoom in"
           aria-label="Zoom in"
-          className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+          className="grid h-7 w-7 place-items-center rounded-full text-[#f4f4f5] transition-colors hover:bg-[#1c1c24]"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -1293,11 +1503,11 @@ export function CampusViewport3D({
           onClick={() => handleZoomBy(0.85)}
           title="Zoom out"
           aria-label="Zoom out"
-          className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+          className="grid h-7 w-7 place-items-center rounded-full text-[#f4f4f5] transition-colors hover:bg-[#1c1c24]"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
-        <span className="h-4 w-px bg-[#26344c]" />
+        <span className="h-4 w-px bg-[#27272e]" />
         <button
           type="button"
           onClick={() => {
@@ -1307,7 +1517,7 @@ export function CampusViewport3D({
             resetCameraToOverview(false);
           }}
           title="Reset isometric overview (R)"
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#60a5fa] hover:bg-[#1a2942]"
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors hover:bg-[#1c1c24] hover:text-[#f4f4f5]"
         >
           <RotateCcw className="h-3 w-3" />
           <span className="hidden sm:inline">Overview</span>

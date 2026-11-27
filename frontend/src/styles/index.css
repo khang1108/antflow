@@ -505,14 +505,14 @@
   }
 }
 
-/* Telegram-style SOC War Room floating chat window & bubble choreography */
+/* Obsidian Zinc SOC War Room floating chat window & bubble choreography */
 .war-room-chat-wallpaper {
-  background-color: #0b0d11;
+  background-color: #09090b;
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.055), transparent 46%),
-    radial-gradient(circle at 84% 88%, rgba(52, 211, 153, 0.045), transparent 48%),
-    radial-gradient(rgba(244, 244, 245, 0.045) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 18px 18px;
+    radial-gradient(ellipse 64% 46% at 14% 4%, rgba(244, 244, 245, 0.036), transparent 62%),
+    radial-gradient(ellipse 52% 42% at 88% 10%, rgba(161, 161, 170, 0.026), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 20px 20px;
 }
 
 .war-room-dock {

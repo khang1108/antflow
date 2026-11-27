@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { FleetDepartment } from '@/shared/api/fleetCoordinationApi';
 import type { CrossServiceLink } from '@/shared/api/fleetGraphApi';
 import { FLOOR_DEPTH, FLOOR_WIDTH } from '../simulation/floorPlan';
+import type { CampusPodSummary, ConduitTone } from '../state/departmentRoster';
 
 export interface CampusIslandPlacement {
   dept: FleetDepartment;
@@ -59,10 +60,13 @@ const OVERHEAD_RADIUS = 0.04;
 const CORRIDOR_Z_MIN = -3.5;
 const CORRIDOR_Z_MAX = -0.5;
 
-const COLOR_AMBER = '#fb923c';
+const COLOR_AMBER = '#fbbf24';
 const COLOR_EMERALD = '#34d399';
-const COLOR_CYAN = '#38bdf8';
-const COLOR_VIOLET = '#a78bfa';
+const COLOR_ROSE = '#fb7185';
+const COLOR_SKY = '#38bdf8';
+const COLOR_PLATINUM = '#e4e4e7';
+const COLOR_GUNMETAL = '#27272e';
+const COLOR_SUBFLOOR_RESTING = '#3f3f46';
 
 const COMET_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
@@ -115,20 +119,48 @@ const COMET_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-function resolveDepartmentStatusColor(dept: FleetDepartment): string {
-  if (dept.kind === 'fleet_command' || dept.status === 'negotiating') {
-    return COLOR_AMBER;
+function resolveConduitToneColor(tone: ConduitTone | undefined): string {
+  switch (tone) {
+    case 'rose':
+      return COLOR_ROSE;
+    case 'amber':
+      return COLOR_AMBER;
+    case 'emerald':
+      return COLOR_EMERALD;
+    case 'sky':
+      return COLOR_SKY;
+    default:
+      return COLOR_AMBER;
+  }
+}
+
+function resolveDepartmentStatusColor(
+  dept: FleetDepartment,
+  summary: CampusPodSummary | undefined,
+): { color: string; active: boolean } {
+  if (summary) {
+    if (!summary.hasActiveConduit) {
+      return { color: COLOR_GUNMETAL, active: false };
+    }
+    return {
+      color: resolveConduitToneColor(summary.conduitTone),
+      active: true,
+    };
+  }
+
+  if (dept.status === 'negotiating') {
+    return { color: COLOR_AMBER, active: true };
   }
   if (dept.status === 'active') {
-    return COLOR_EMERALD;
+    return { color: COLOR_EMERALD, active: true };
   }
-  return COLOR_CYAN;
+  return { color: COLOR_GUNMETAL, active: false };
 }
 
 function resolveProtocolColor(protocol: CrossServiceLink['protocol']): string {
-  if (protocol === 'http') return COLOR_CYAN;
+  if (protocol === 'http') return COLOR_SKY;
   if (protocol === 'kafka') return COLOR_EMERALD;
-  return COLOR_VIOLET;
+  return COLOR_PLATINUM;
 }
 
 function isDepartmentActive(dept: FleetDepartment): boolean {
@@ -143,19 +175,19 @@ function createTechGridTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Midnight slate base
-    ctx.fillStyle = '#070d19';
+    // Obsidian carbon canvas base
+    ctx.fillStyle = '#09090b';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle primary & sub-grid lines
-    ctx.fillStyle = '#0e1b33';
+    // Subtle graphite primary & sub-grid lines
+    ctx.fillStyle = '#18181f';
     ctx.fillRect(0, 0, size, 2);
     ctx.fillRect(0, 0, 2, size);
     ctx.fillRect(0, size / 2, size, 1);
     ctx.fillRect(size / 2, 0, 1, size);
 
     // Micro-crosshairs at tile origin and center
-    ctx.fillStyle = '#182c4e';
+    ctx.fillStyle = '#24242e';
     const drawCrosshair = (cx: number, cy: number) => {
       ctx.fillRect((cx - 3 + size) % size, cy, 7, 1);
       ctx.fillRect(cx, (cy - 3 + size) % size, 1, 7);
@@ -313,28 +345,28 @@ function buildPcbCorridorCurve(
       new THREE.Vector3(endX, SUBFLOOR_Y, (safeLaneZ + endZ) * 0.5),
     );
   } else {
-    const chamfer = Math.min(0.85, absDx * 0.28, Math.abs(safeLaneZ - startZ) * 0.45, Math.abs(endZ - safeLaneZ) * 0.45);
+    const chamfer = Math.min(
+      0.85,
+      absDx * 0.28,
+      Math.abs(safeLaneZ - startZ) * 0.45,
+      Math.abs(endZ - safeLaneZ) * 0.45,
+    );
     const entryLeadZ = safeLaneZ - signStart * chamfer;
     const exitLeadZ = safeLaneZ + signEnd * chamfer;
     const cornerStartX = startX + signX * chamfer;
     const cornerEndX = endX - signX * chamfer;
 
-    // Straight stem out of start pylon toward corridor
     if (Math.abs(entryLeadZ - startZ) > 0.3) {
       points.push(new THREE.Vector3(startX, SUBFLOOR_Y, (startZ + entryLeadZ) * 0.5));
     }
     points.push(new THREE.Vector3(startX, SUBFLOOR_Y, entryLeadZ));
-
-    // 45-deg chamfer into corridor trunk
     points.push(new THREE.Vector3(cornerStartX, SUBFLOOR_Y, safeLaneZ));
 
-    // Mid-anchor along straight corridor trunk so CatmullRom stays razor straight
     const midX = (cornerStartX + cornerEndX) * 0.5;
     if (Math.abs(cornerEndX - cornerStartX) > 2.4) {
       points.push(new THREE.Vector3(midX, SUBFLOOR_Y, safeLaneZ));
     }
 
-    // 45-deg chamfer out of corridor trunk toward destination pylon
     points.push(new THREE.Vector3(cornerEndX, SUBFLOOR_Y, safeLaneZ));
     points.push(new THREE.Vector3(endX, SUBFLOOR_Y, exitLeadZ));
     if (Math.abs(endZ - exitLeadZ) > 0.3) {
@@ -344,7 +376,6 @@ function buildPcbCorridorCurve(
 
   points.push(new THREE.Vector3(endX, SUBFLOOR_Y, endZ));
 
-  // Verify corridor midpoint stays outside any island footprint
   let midX = (startX + endX) * 0.5;
   let midZ = safeLaneZ;
   if (isInsideAnyIsland(midX, midZ, placements)) {
@@ -383,6 +414,7 @@ export function buildCampusConduitsAndFloor(
   placements: readonly CampusIslandPlacement[],
   links: readonly CrossServiceLink[],
   gradientMap: THREE.DataTexture,
+  podSummaryByDeptId?: ReadonlyMap<string, CampusPodSummary>,
 ): CampusConduitsHandle {
   const root = new THREE.Group();
   root.name = 'CampusConduitsAndFloor';
@@ -410,7 +442,7 @@ export function buildCampusConduitsAndFloor(
     return t;
   };
 
-  // 1. Dark Blueprint / Tech-Grid Ground Plane
+  // 1. Obsidian Carbon Ground Plane
   const groundTex = trackTex(createTechGridTexture());
   const groundGeo = trackGeo(new THREE.PlaneGeometry(GROUND_WIDTH, GROUND_DEPTH));
   const groundMat = trackMat(
@@ -467,19 +499,19 @@ export function buildCampusConduitsAndFloor(
   const pylonSocketGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.16, 0.48));
 
   const matPedestal = trackMat(
-    new THREE.MeshToonMaterial({ color: '#0c1526', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#1c1c23', gradientMap }),
   );
   const matSubStep = trackMat(
-    new THREE.MeshToonMaterial({ color: '#08101e', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#121217', gradientMap }),
   );
   const matDarkHardware = trackMat(
-    new THREE.MeshToonMaterial({ color: '#111b2e', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#181820', gradientMap }),
   );
   const matHardwareTrim = trackMat(
-    new THREE.MeshToonMaterial({ color: '#1d2d47', gradientMap }),
+    new THREE.MeshToonMaterial({ color: COLOR_GUNMETAL, gradientMap }),
   );
   const matTrench = trackMat(
-    new THREE.MeshToonMaterial({ color: '#060c18', gradientMap }),
+    new THREE.MeshToonMaterial({ color: '#0c0c10', gradientMap }),
   );
 
   const placementByKey = new Map<string, CampusIslandPlacement>();
@@ -489,6 +521,7 @@ export function buildCampusConduitsAndFloor(
     z: number,
     coreColor: string,
     pulseSpeed: number,
+    pulseActive: boolean,
   ) => {
     const pylonGroup = new THREE.Group();
     pylonGroup.position.set(x, 0, z);
@@ -513,11 +546,13 @@ export function buildCampusConduitsAndFloor(
     cap.castShadow = true;
 
     const stripMat = trackMat(new THREE.MeshBasicMaterial({ color: coreColor }));
-    pulsingMaterials.push({
-      material: stripMat,
-      baseColor: new THREE.Color(coreColor),
-      speed: pulseSpeed,
-    });
+    if (pulseActive) {
+      pulsingMaterials.push({
+        material: stripMat,
+        baseColor: new THREE.Color(coreColor),
+        speed: pulseSpeed,
+      });
+    }
 
     const strip = new THREE.Mesh(pylonStripGeo, stripMat);
     strip.position.set(0, 0.3, 0);
@@ -529,15 +564,18 @@ export function buildCampusConduitsAndFloor(
     root.add(pylonGroup);
   };
 
-  // 2 & 3. Chamfered Island Platforms, Status Perimeter Frames, Corner Bollards & Edge Pylons
+  // 2 & 3. Chamfered Island Platforms, Gunmetal/Status Perimeter Frames, Corner Bollards & Edge Pylons
   for (const p of placements) {
     placementByKey.set(p.dept.id, p);
     if (p.dept.targetId) {
       placementByKey.set(p.dept.targetId, p);
     }
 
-    const statusColor = resolveDepartmentStatusColor(p.dept);
-    const active = isDepartmentActive(p.dept);
+    const summary = podSummaryByDeptId?.get(p.dept.id);
+    const { color: statusColor, active } = resolveDepartmentStatusColor(
+      p.dept,
+      summary,
+    );
 
     const pedestal = new THREE.Mesh(pedestalGeo, matPedestal);
     pedestal.position.set(p.x, PEDESTAL_Y, p.z);
@@ -551,11 +589,14 @@ export function buildCampusConduitsAndFloor(
     root.add(subStep);
 
     const frameMat = trackMat(new THREE.MeshBasicMaterial({ color: statusColor }));
-    if (active || p.dept.kind === 'fleet_command') {
+    if (active) {
       pulsingMaterials.push({
         material: frameMat,
         baseColor: new THREE.Color(statusColor),
-        speed: p.dept.status === 'negotiating' ? 3.2 : 1.8,
+        speed:
+          summary?.conduitTone === 'rose' || p.dept.status === 'negotiating'
+            ? 3.2
+            : 1.8,
       });
     }
     const frame = new THREE.Mesh(frameGeo, frameMat);
@@ -568,7 +609,10 @@ export function buildCampusConduitsAndFloor(
       pulsingMaterials.push({
         material: beaconMat,
         baseColor: new THREE.Color(statusColor),
-        speed: p.dept.status === 'negotiating' ? 3.8 : 2.1,
+        speed:
+          summary?.conduitTone === 'rose' || p.dept.status === 'negotiating'
+            ? 3.8
+            : 2.1,
       });
     }
 
@@ -597,21 +641,29 @@ export function buildCampusConduitsAndFloor(
       root.add(bollard);
     }
 
-    // Edge Gateway Pylons (strictly on outer perimeter facing corridor)
+    // Edge Gateway Pylons (quiet gunmetal when resting, semantic tone when active)
     if (p.dept.kind === 'fleet_command') {
-      buildPylon(p.x, p.z + PYLON_OFFSET_Z, COLOR_AMBER, active ? 3.0 : 1.4);
+      buildPylon(
+        p.x,
+        p.z + PYLON_OFFSET_Z,
+        active ? statusColor : COLOR_GUNMETAL,
+        active ? 3.0 : 1.0,
+        active,
+      );
     } else {
       buildPylon(
         p.x + COMMAND_PORT_OFFSET_X,
         p.z - PYLON_OFFSET_Z,
-        COLOR_AMBER,
-        active ? 2.8 : 1.2,
+        active ? statusColor : COLOR_GUNMETAL,
+        active ? 2.8 : 1.0,
+        active,
       );
       buildPylon(
         p.x + SERVICE_PORT_OFFSET_X,
         p.z - PYLON_OFFSET_Z,
-        statusColor,
-        active ? 2.6 : 1.2,
+        active ? statusColor : COLOR_GUNMETAL,
+        active ? 2.6 : 1.0,
+        active,
       );
     }
   }
@@ -637,13 +689,13 @@ export function buildCampusConduitsAndFloor(
     trenchMesh.renderOrder = 1;
     root.add(trenchMesh);
 
-    // Glowing sub-floor comet fiber
+    // Subtle sub-floor PCB trace when resting, luminous comet fiber when active
     const tubeGeo = trackGeo(
       new THREE.TubeGeometry(curve, tubularSegments, SUBFLOOR_RADIUS, 10, false),
     );
     const repeats = Math.max(2, Math.round(curveLen / 9));
-    const speed = active ? 0.92 : 0.42;
-    const intensity = active ? 2.1 : 1.25;
+    const speed = active ? 0.92 : 0.25;
+    const intensity = active ? 1.95 : 0.55;
     const fiberMat = trackMat(
       createCometShaderMaterial(colorHex, speed, repeats, intensity, false),
     );
@@ -675,7 +727,7 @@ export function buildCampusConduitsAndFloor(
     );
     const repeats = Math.max(2, Math.round(arcLen / 8));
     const arcMat = trackMat(
-      createCometShaderMaterial(colorHex, 1.15, repeats, 2.35, true),
+      createCometShaderMaterial(colorHex, 1.15, repeats, 2.25, true),
     );
     animatedShaderMats.push(arcMat);
 
@@ -684,7 +736,7 @@ export function buildCampusConduitsAndFloor(
     root.add(arcMesh);
   };
 
-  // A. Command Bus: Fleet Command south pylon -> corridor trunk -> each repo's north command port
+  // A. Command Bus: Security HQ south pylon -> corridor trunk -> each Service Pod north command port
   const fleetCmd = placements.find((p) => p.dept.kind === 'fleet_command');
   const repos = placements.filter((p) => p.dept.kind === 'repo_department');
 
@@ -697,7 +749,15 @@ export function buildCampusConduitsAndFloor(
       const repoPortX = repo.x + COMMAND_PORT_OFFSET_X;
       const repoPortZ = repo.z - PYLON_OFFSET_Z;
       const laneZ = clampCorridorZ(-3.15 + (idx % 3) * 0.35);
-      const active = fcActive || isDepartmentActive(repo.dept);
+      const repoSummary = podSummaryByDeptId?.get(repo.dept.id);
+
+      const hasOverheadArc = podSummaryByDeptId
+        ? Boolean(repoSummary?.hasActiveConduit)
+        : fcActive || isDepartmentActive(repo.dept);
+
+      const arcColor = repoSummary?.hasActiveConduit
+        ? resolveConduitToneColor(repoSummary.conduitTone)
+        : COLOR_AMBER;
 
       const { curve } = buildPcbCorridorCurve(
         fcPortX,
@@ -707,10 +767,14 @@ export function buildCampusConduitsAndFloor(
         laneZ,
         placements,
       );
-      addSubfloorConduit(curve, COLOR_AMBER, active);
+      addSubfloorConduit(
+        curve,
+        hasOverheadArc ? arcColor : COLOR_SUBFLOOR_RESTING,
+        hasOverheadArc,
+      );
 
-      if (active) {
-        addOverheadLaserArc(fcPortX, fcPortZ, repoPortX, repoPortZ, COLOR_AMBER);
+      if (hasOverheadArc) {
+        addOverheadLaserArc(fcPortX, fcPortZ, repoPortX, repoPortZ, arcColor);
       }
     });
   }
@@ -748,7 +812,12 @@ export function buildCampusConduitsAndFloor(
 
     const laneZ = clampCorridorZ(-0.9 - ((idx + pairIdx) % 4) * 0.42);
     const linkColor = resolveProtocolColor(link.protocol);
-    const active = isDepartmentActive(from.dept) || isDepartmentActive(to.dept);
+    const active = podSummaryByDeptId
+      ? Boolean(
+          podSummaryByDeptId.get(from.dept.id)?.hasActiveConduit ||
+            podSummaryByDeptId.get(to.dept.id)?.hasActiveConduit,
+        )
+      : isDepartmentActive(from.dept) || isDepartmentActive(to.dept);
 
     const { curve, corridorMidX, corridorMidZ } = buildPcbCorridorCurve(
       fromPortX,
@@ -771,7 +840,6 @@ export function buildCampusConduitsAndFloor(
     });
 
     if (active) {
-      // Pull arc slightly into the corridor when both ports sit on the same south edge
       const sameSouthRow =
         from.dept.kind === 'repo_department' && to.dept.kind === 'repo_department';
       addOverheadLaserArc(

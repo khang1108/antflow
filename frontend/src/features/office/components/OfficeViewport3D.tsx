@@ -13,7 +13,7 @@ import { PixelRenderPipeline } from '../scene/pixelPipeline';
 import { OFFICE_STATUS_META } from '../model/tokens';
 import type { OfficeWorker } from '../model/types';
 
-/** Red-team agents get a red nameplate so attackers read apart from the defenders. */
+/** Red-team agents get a rose nameplate so attackers read apart from the defenders. */
 const RED_TEAM_ROLES: ReadonlySet<string> = new Set(['Red Team Operator']);
 const isRedTeam = (role: string): boolean => RED_TEAM_ROLES.has(role);
 
@@ -119,7 +119,7 @@ export function OfficeViewport3D({
       scrollPassthrough,
       horizontalBiasRatio,
     });
-    const agentManager = new OfficeAgentManager(scene, gradientMap);
+    const agentManager = new OfficeAgentManager(scene, gradientMap, 'hq');
     agentManager.syncWorkers(workers, !reducedMotionRef.current);
     agentManager.setSelectedWorker(selectedIdRef.current);
 
@@ -253,7 +253,7 @@ export function OfficeViewport3D({
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0a101e]">
+    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Native-resolution projected crisp HTML nameplates */}
@@ -282,31 +282,35 @@ export function OfficeViewport3D({
               }}
               style={{ display: 'none', left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
+                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(w.role)
                   ? isSelected
-                    ? 'z-10 border-[#f87171] bg-[#b91c1c] text-white ring-2 ring-[#f87171]/40'
+                    ? 'z-10 border-[#fb7185] bg-[#291319] text-[#f4f4f5] ring-2 ring-[#fb7185]/35'
                     : isHovered
-                      ? 'z-10 border-[#f87171] bg-[#3b1219] text-white shadow-lg'
-                      : 'border-[#7f1d1d] bg-[#2a0d12]/92 text-[#fecaca]'
+                      ? 'z-10 border-[#fb7185]/80 bg-[#1f1216] text-[#f4f4f5] shadow-lg'
+                      : 'border-[#fb7185]/45 bg-[#111115]/92 text-[#f4f4f5]'
                   : isSelected
-                    ? 'z-10 border-[#60a5fa] bg-[#2563eb] text-white ring-2 ring-[#60a5fa]/40'
+                    ? 'z-10 border-[#f4f4f5] bg-[#f4f4f5] text-[#09090b] ring-2 ring-[#f4f4f5]/25'
                     : isHovered
-                      ? 'z-10 border-[#60a5fa] bg-[#16243d] text-white shadow-lg'
-                      : 'border-[#2b3f61] bg-[#0e1729]/92 text-[#edf3ff]',
+                      ? 'z-10 border-[#a1a1aa] bg-[#1c1c24] text-[#f4f4f5] shadow-lg'
+                      : 'border-[#27272e] bg-[#111115]/92 text-[#f4f4f5]',
               )}
             >
               <span
-                className="h-2 w-2 shrink-0 rounded-full border border-[#0a101e]/70"
+                className="h-2 w-2 shrink-0 rounded-full border border-[#09090b]/70"
                 style={{
                   backgroundColor:
                     w.status === 'error'
-                      ? '#F87171'
+                      ? '#fb7185'
                       : w.status === 'waiting'
-                        ? '#F4BE69'
+                        ? '#fbbf24'
                         : w.status === 'completed' || w.status === 'working'
                           ? meta.color
-                          : '#60A5FA',
+                          : w.status === 'collaborating'
+                            ? '#38bdf8'
+                            : w.status === 'meeting'
+                              ? '#e4e4e7'
+                              : '#a1a1aa',
                 }}
               />
               <span className="max-w-[96px] truncate">{w.displayName}</span>
@@ -317,13 +321,13 @@ export function OfficeViewport3D({
 
       {/* Bottom-left crisp camera HUD controls */}
       {!hideDefaultHud && (
-        <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[#26344c] bg-[#0e1729]/92 p-1 text-[#edf3ff] shadow-xl backdrop-blur">
+        <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-full border border-[#27272e] bg-[#111115]/92 p-1 text-[#f4f4f5] shadow-xl backdrop-blur">
           <button
             type="button"
             onClick={() => pipelineRef.current?.zoomBy(1.18)}
             title="Zoom in"
             aria-label="Zoom in"
-            className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+            className="grid h-7 w-7 place-items-center rounded-full text-[#f4f4f5] transition-colors hover:bg-[#1c1c24]"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -332,16 +336,16 @@ export function OfficeViewport3D({
             onClick={() => pipelineRef.current?.zoomBy(0.85)}
             title="Zoom out"
             aria-label="Zoom out"
-            className="grid h-7 w-7 place-items-center rounded-lg text-[#edf3ff] hover:bg-[#1a2942]"
+            className="grid h-7 w-7 place-items-center rounded-full text-[#f4f4f5] transition-colors hover:bg-[#1c1c24]"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          <span className="h-4 w-px bg-[#26344c]" />
+          <span className="h-4 w-px bg-[#27272e]" />
           <button
             type="button"
             onClick={() => pipelineRef.current?.resetOverview(false)}
             title="Reset isometric overview (R)"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#60a5fa] hover:bg-[#1a2942]"
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors hover:bg-[#1c1c24] hover:text-[#f4f4f5]"
           >
             <RotateCcw className="h-3 w-3" />
             <span className="hidden sm:inline">Overview</span>

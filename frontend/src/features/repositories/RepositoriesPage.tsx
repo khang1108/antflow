@@ -165,13 +165,6 @@ export function RepositoriesPage() {
   }, [targets, searchQuery]);
 
   const kpi = useMemo(() => {
-    const repoDepts = departments.filter((d) => d.kind === 'repo_department');
-    const deptCount = repoDepts.length > 0 ? repoDepts.length : targets.length;
-    const workerCount =
-      repoDepts.length > 0
-        ? repoDepts.reduce((sum, d) => sum + d.workers.length, 0)
-        : targets.length * 8;
-
     let entrypoints = 0;
     let sinks = 0;
     let perTargetCrossSum = 0;
@@ -187,13 +180,11 @@ export function RepositoriesPage() {
 
     return {
       repoCount: targets.length,
-      deptCount,
-      workerCount,
       entrypoints,
       sinks,
       crossLinks,
     };
-  }, [departments, targets, fleetCrossLinksCount]);
+  }, [targets, fleetCrossLinksCount]);
 
   async function handleResync(target: RegisteredTargetDto) {
     setResyncingId(target.targetId);
@@ -241,8 +232,8 @@ export function RepositoriesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Repositories & Departments"
-        subtitle="Manage onboarded repositories, deterministic Security Graphify indexes, scheduled audits, and 3D department workspaces."
+        title="Repositories & Service Pods"
+        subtitle="Manage onboarded repositories, deterministic Security Graphify indexes, scheduled audits, and 3D service pods."
         actions={
           <>
             <Button
@@ -282,13 +273,12 @@ export function RepositoriesPage() {
           </div>
 
           <div className="p-5 transition-colors hover:bg-[#16161d]/60">
-            <div className="af-kpi-label">3D Departments &amp; Workforce</div>
+            <div className="af-kpi-label">Service Pods &amp; Shared Team</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
-              {kpi.deptCount} <span className="text-sm font-normal text-zinc-500">·</span>{' '}
-              {kpi.workerCount}
+              {kpi.repoCount} <span className="text-sm font-normal text-zinc-500">·</span> 8
             </div>
             <div className="mt-1 text-[0.75rem] text-zinc-500 tabular-nums">
-              {kpi.deptCount} × 8 Chibi digital workers
+              8 shared HQ workers across service pods
             </div>
           </div>
 
@@ -317,13 +307,13 @@ export function RepositoriesPage() {
 
       {loading ? (
         <div className="af-island px-6 py-14 text-center text-xs text-zinc-500">
-          Loading repositories and 3D department topology…
+          Loading repositories and 3D service pod topology…
         </div>
       ) : targets.length === 0 ? (
         <EmptyState
           icon={<FolderGit2 className="h-6 w-6" />}
           title="No repositories onboarded yet"
-          description="Onboard a catalog fixture, clone a Git HTTPS repository, or initialize a custom manifest to stitch the Knowledge Graph and provision a 3D department."
+          description="Onboard a catalog fixture, clone a Git HTTPS repository, or initialize a custom manifest to stitch the Knowledge Graph and provision a 3D service pod."
           action={
             <Button
               variant="primary"
@@ -402,8 +392,7 @@ export function RepositoriesPage() {
                             <span className="text-zinc-400">GitHub: {target.githubRepo}</span>
                           )}
                           <span className="text-zinc-400">
-                            Dept: {dept?.id ?? `dept:${target.targetId}`} (
-                            {dept?.workers.length ?? 8} workers)
+                            Pod: {target.targetId} · Shared 8-worker HQ team
                           </span>
                         </div>
 
@@ -491,7 +480,7 @@ export function RepositoriesPage() {
                           onClick={() => flyToOfficeDepartment(target.targetId, setRoute)}
                         >
                           <Building2 className="h-3 w-3" />
-                          3D Room
+                          3D Pod
                         </Button>
 
                         <Button
