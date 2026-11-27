@@ -125,7 +125,10 @@ export function createIntakeStep(deps: IntakeStepDeps): IncidentPipelineStep {
           fields = await runThreatIntel(resolved.model, core, {
             callSettings: resolved.callSettings,
             onUsage: async (u) => {
-              usage = u;
+              usage = {
+                inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens,
+                outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens,
+              };
               await telemetry?.recordLlmUsage(ctx, {
                 incidentId: incident.id,
                 role: 'threat-intel-analyst',

@@ -1,10 +1,72 @@
-# Diagrams for `momo_shieldops_spec.md` (`v6.3`) & `knowledge_graph_ui_spec.md` (`v1.0`)
+# Danh mục 22 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
 
-All 15 standalone SVGs embedded across `README.md`, `docs/SYSTEM_GUIDE.md`, `docs/momo_shieldops_spec.md`, `docs/architecture.md`, and `docs/knowledge_graph_ui_spec.md` are authored with `/diagram-design` as self-contained HTML files in `src/*.html` (editorial light palette, offline system-font mode) and verified + exported via:
+Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+
+---
+
+## 1. Bộ 4 sơ đồ Tổng quan & Điểm sáng Cốt lõi (`v6.3` — khuyên xem trước)
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`v63-paved-road.svg`](v63-paved-road.svg) ([HTML](src/v63-paved-road.html)) | Architecture (*Secure Paved Road*) | 3 vùng tin cậy (`:4330`, `:4310` + Docker, `:4173`), lối đi hợp lệ qua Trust Gate và 2 đường cấm `HARD_DENY` |
+| [`v63-defense-layers.svg`](v63-defense-layers.svg) ([HTML](src/v63-defense-layers.html)) | Layer Stack (*Compensating Layers*) | 4 lớp phòng thủ bù trừ chống Prompt Injection & Reward Hacking + rủi ro tồn dư trung thực |
+| [`v63-competitive-quadrant.svg`](v63-competitive-quadrant.svg) ([HTML](src/v63-competitive-quadrant.html)) | Quadrant 2×2 | Định vị định tính AntFlow `v6.3` so với 7 dự án OSS và các nhóm công cụ hiện hữu |
+| [`v63-human-ai-blueprint.svg`](v63-human-ai-blueprint.svg) ([HTML](src/v63-human-ai-blueprint.html)) | Service Blueprint (*Line of Visibility*) | Phân vai 5 chặng giữa Con người & UI (trên đường tầm nhìn) vs. 8 Digital Workers & Hạ tầng (dưới đường tầm nhìn) |
+
+## 2. Kiến trúc Ba miền & Luồng Xử lý Đầu-Cuối
+
+| Sơ đồ | Nội dung chính |
+| :--- | :--- |
+| [`architecture.svg`](architecture.svg) ([HTML](src/architecture.html)) | Kiến trúc kỹ thuật 3 miền chi tiết của AntFlow `v6.3` |
+| [`exploration-vs-verification.svg`](exploration-vs-verification.svg) ([HTML](src/exploration-vs-verification.html)) | Triết lý lõi: Khám phá mở tối đa bằng AI · Kiểm chứng Zero-Trust tất định |
+| [`v63-end-to-end-workflow.svg`](v63-end-to-end-workflow.svg) ([HTML](src/v63-end-to-end-workflow.html)) | Swimlane đầu-cuối 5 giai đoạn qua 3 mặt phẳng tin cậy |
+| [`pipeline.svg`](pipeline.svg) ([HTML](src/pipeline.html)) | Pipeline phản ứng sự cố 24/7 (Luồng A · B · C → Đóng sự cố) |
+| [`p4-signal-convergence.svg`](p4-signal-convergence.svg) ([HTML](src/p4-signal-convergence.html)) | Hội tụ 3 nguồn tín hiệu P4 về kiểu `ExploitSubject` duy nhất |
+| [`p4-worker-swimlane.svg`](p4-worker-swimlane.svg) ([HTML](src/p4-worker-swimlane.html)) | Làn phối hợp thực thi và quản trị của đủ 8 Digital Workers + cổng con người |
+| [`engagement.svg`](engagement.svg) ([HTML](src/engagement.html)) | Chuỗi đối kháng `Red ↔ Blue` cô lập ngữ cảnh và `FrozenImpactOracle` |
+
+## 3. Đồ thị Tri thức Đa Repo (`L1/L2`) & Không gian SOC 3D
+
+| Sơ đồ | Nội dung chính |
+| :--- | :--- |
+| [`fleet-knowledge-graph.svg`](fleet-knowledge-graph.svg) ([HTML](src/fleet-knowledge-graph.html)) | Multi-Repo `FleetKnowledgeGraph` (`HTTP`/`Kafka`/`MQ`/`gRPC`) & bán kính ảnh hưởng CVE |
+| [`kg-ui-drilldown.svg`](kg-ui-drilldown.svg) ([HTML](src/kg-ui-drilldown.html)) | Điều hướng 2 tầng (`L1 Fleet` ↔ `L2 Service`), 4 Security Lenses & Inspector Rail `<=25` dòng |
+| [`kg-ui-lenses-dataflow.svg`](kg-ui-lenses-dataflow.svg) ([HTML](src/kg-ui-lenses-dataflow.html)) | Luồng Backend Projector cắt ngọn `<=150` nút, `SecretRedactor` & bố cục 5 cột Barycenter |
+| [`soc-war-room-chat.svg`](soc-war-room-chat.svg) ([HTML](src/soc-war-room-chat.html)) | Khuôn viên SOC 3D & `SOC War Room` kiểu Telegram chiếu một chiều |
+
+## 4. State Machines & Mô hình Dữ liệu
+
+| Sơ đồ | Nội dung chính |
+| :--- | :--- |
+| [`entities.svg`](entities.svg) ([HTML](src/entities.html)) | Quan hệ thực thể miền (ER / Domain Model) |
+| [`incident-states.svg`](incident-states.svg) ([HTML](src/incident-states.html)) | Vòng đời `SecurityIncident` |
+| [`containment-states.svg`](containment-states.svg) ([HTML](src/containment-states.html)) | Vòng đời `ContainmentAction` (chặn tạm, gia hạn, xác nhận deploy, gỡ) |
+| [`rollout-states.svg`](rollout-states.svg) ([HTML](src/rollout-states.html)) | Vòng đời `Rollout` (Staging Canary & tự rollback `<5s`) |
+
+## 5. Kiến trúc AntFlow vNext (`Blueprint v2` — `v6.4`)
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`v64-hybrid-fsm-harness.svg`](v64-hybrid-fsm-harness.svg) ([HTML](src/v64-hybrid-fsm-harness.html)) | Architecture (*3-Zone Harness*) | Hybrid-FSM `runWorkerLoop` (`generateText` + `prepareStep`, `unlockRequires`, `submitRunwaySteps`), nén 5 quan sát + `OutputOffloader` + `purifySandboxReport`, `DoomLoopDetector` + `SilentModelRefusalError`, AST-Stratified ACI (`astContext`, `edit_file_block` tự hoàn tác, `symbol_skeleton`) và đủ 8 Digital Workers nâng cấp |
+| [`v64-adversarial-ptt-loop.svg`](v64-adversarial-ptt-loop.svg) ([HTML](src/v64-adversarial-ptt-loop.html)) | Architecture (*I-6 Isolation Loop*) | Red `SurfaceAttackTree (PTT)` + `fintechMutators` + `scenarioRunner.mjs` v2 qua bức tường cô lập I-6 `IncidentBlackboard` (`projectForRed` vs `projectForBlue` + `CounterexampleRegistry` + `duplicate_diff`) và Blue `unlockRequires` FSM → `FrozenImpactOracle` → `TrustGate G1–G7` (3× `G4` &amp; `G6`) → Single-Use Approval → Draft PR |
+| [`v64-ab-benchmark-results.svg`](v64-ab-benchmark-results.svg) ([HTML](src/v64-ab-benchmark-results.html)) | Dumbbell Chart (*Empirical A/B*) | So sánh định lượng cặp `Without Blueprint v2 (v1)` vs `With Blueprint v2 (v2)` qua 8 chỉ số chuẩn hóa `0%→100%` trên 4 dataset học thuật (`SecBench.js`, `CyberSecEval v2`, `SWE-bench Lite`, `CVE-Bench`) |
+
+## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
+
+- [`p3-shield.md`](p3-shield.md): Sơ đồ tuần tự Shield Gateway, chặn tạm cần duyệt và Staging Canary.
+- [`p4-completion.md`](p4-completion.md): Sơ đồ hội tụ P4 và Khuôn viên 3D hợp nhất kèm War Room.
+
+---
+
+## Lệnh kiểm định & tái xuất SVG
 
 ```bash
 SKILL="../../.agents/skills/diagram-design"
 DIAGRAMS=(
+  v63-paved-road
+  v63-defense-layers
+  v63-competitive-quadrant
+  v63-human-ai-blueprint
   exploration-vs-verification
   v63-end-to-end-workflow
   pipeline
@@ -20,6 +82,9 @@ DIAGRAMS=(
   incident-states
   architecture
   soc-war-room-chat
+  v64-hybrid-fsm-harness
+  v64-adversarial-ptt-loop
+  v64-ab-benchmark-results
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"
@@ -28,6 +93,4 @@ for f in "${DIAGRAMS[@]}"; do
 done
 ```
 
-Preview any SVG as PNG with `rsvg-convert -w 1400 <name>.svg -o /tmp/<name>.png`.
-
-Companion Mermaid sequence and dataflow diagrams remain in `p3-shield.md` (Shield Gateway, human-approved containment, staging canary) and `p4-completion.md` (P4 signal convergence & unified 3D campus War Room).
+Xem nhanh bất kỳ SVG nào dưới dạng PNG: `rsvg-convert -w 1280 <name>.svg -o /tmp/<name>.png`.

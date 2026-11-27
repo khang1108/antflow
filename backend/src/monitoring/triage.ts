@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { generateText, hasToolCall, stepCountIs, tool } from 'ai';
+import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { SecurityCodeGraph } from '../engine/code-graph';
+import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
+import { runWorkerLoop } from '../engine/runtime/agentHarness';
+import type { SecurityToolSet } from '../engine/runtime/tools';
 import { advisorySeveritySchema, auditHypothesisSchema, type AuditHypothesis } from '../engine/contracts/incident';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../engine/guardrails/dataBoundary';
 import { invokeTelemetryHook } from '../integrations/llm/costRecorder';
@@ -57,8 +60,10 @@ function pickSamples(samples: readonly WindowEvent[]): WindowEvent[] {
 
 export interface RunTriageOptions {
   callSettings?: ModelCallSettings;
+  maxSteps?: number;
   timeoutMs?: number;
   onUsage?: (usage: { inputTokens: number; outputTokens: number }) => Promise<void> | void;
+  tools?: Partial<SecurityToolSet>;
 }
 
 export async function runTriage(
@@ -67,11 +72,20 @@ export async function runTriage(
   samples: readonly WindowEvent[],
   options: RunTriageOptions = {},
 ): Promise<TriageVerdict> {
+  const redactor = createSecretRedactor();
   const emitVerdict = tool({
     description: 'Submit the triage verdict. Call exactly once.',
     inputSchema: triageVerdictSchema,
     execute: async (input) => input,
   });
+
+  const exposedTools: ToolSet = {
+    ...(options.tools?.query_traffic ? { query_traffic: options.tools.query_traffic } : {}),
+    ...(options.tools?.query_code_graph ? { query_code_graph: options.tools.query_code_graph } : {}),
+    emit_verdict: emitVerdict,
+  };
+  const triageAllowedTools = Object.keys(exposedTools);
+
   const anomalyData = encodeUntrustedData('anomaly_data', {
     kind: cluster.kind,
     route: cluster.path,
@@ -93,23 +107,47 @@ export async function runTriage(
       };
     }),
   });
-  const result = await generateText({
-    ...options.callSettings,
-    model,
-    instructions: SYSTEM_PROMPT,
-    prompt: `${anomalyData}\nCall emit_verdict now.`,
-    tools: { emit_verdict: emitVerdict },
-    stopWhen: [stepCountIs(3), hasToolCall('emit_verdict')],
-    timeout: { totalMs: options.timeoutMs ?? 60_000 },
-  });
+
   const { onUsage } = options;
-  if (onUsage) {
-    await invokeTelemetryHook('triage.onUsage', () =>
-      onUsage({ inputTokens: result.totalUsage?.inputTokens ?? 0, outputTokens: result.totalUsage?.outputTokens ?? 0 }),
-    );
-  }
-  const match = [...result.toolResults].reverse().find((r) => r.toolName === 'emit_verdict' && !('isError' in r && r.isError));
-  const parsed = triageVerdictSchema.safeParse(match?.output);
+  const loopResult = await runWorkerLoop({
+    model,
+    callSettings: options.callSettings,
+    instructions: SYSTEM_PROMPT,
+    prompt: `${anomalyData}\nInspect traffic/graph context if available, then call emit_verdict once.`,
+    tools: exposedTools,
+    fsm: {
+      initialPhase: 'TRIAGE',
+      phases: {
+        TRIAGE: {
+          allowedTools: triageAllowedTools,
+          nextPhaseOnSuccess: { emit_verdict: 'FINALIZE' },
+        },
+        FINALIZE: {
+          allowedTools: ['emit_verdict'],
+        },
+      },
+      terminalTools: ['emit_verdict'],
+      submitRunwaySteps: 2,
+    },
+    maxSteps: options.maxSteps ?? 4,
+    timeoutMs: options.timeoutMs ?? 60_000,
+    redactor,
+    keepLastObservations: 5,
+    includeAuthorizedSecurityFraming: true,
+    onStepUsage: onUsage
+      ? async ({ inputTokens, outputTokens }) => {
+          await invokeTelemetryHook('triage.onUsage', () =>
+            onUsage({ inputTokens, outputTokens }),
+          );
+        }
+      : undefined,
+    extractOutput: ({ toolResults }) => {
+      const match = [...toolResults].reverse().find((r) => r.toolName === 'emit_verdict' && !r.isError);
+      return match?.output;
+    },
+  });
+
+  const parsed = triageVerdictSchema.safeParse(loopResult.output);
   if (!parsed.success) throw new Error(`Triage analyst returned an invalid verdict: ${parsed.error.message}`);
   return parsed.data;
 }

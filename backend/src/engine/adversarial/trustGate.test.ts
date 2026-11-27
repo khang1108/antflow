@@ -1,6 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { TrustGateId, TrustGateResult } from '../contracts/incident';
-import { checkDiffScope, checkIntegrity, verdictFromGates, type DiffFileStat } from './trustGate';
+import type { TargetManifest } from '../contracts/types';
+import { createSecretRedactor } from '../guardrails/secretRedactor';
+import type { SandboxExecutor, SandboxRunResult } from '../runtime/dockerSandbox';
+import { freezeImpactOracle } from './arbiter';
+import {
+  checkDiffScope,
+  checkIntegrity,
+  checkPatchAntiShortcuts,
+  runTrustGate,
+  verdictFromGates,
+  type DiffFileStat,
+  type TrustGateRepo,
+} from './trustGate';
 
 const ALL_GATES: TrustGateId[] = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'];
 
@@ -113,5 +128,237 @@ describe('T-1: Trust Gate fails closed', () => {
     expect(
       checkDiffScope([{ path: 'src/blob.bin', status: 'added', additions: null, deletions: null }], ROUTES, ROUTES),
     ).toMatchObject({ passed: false });
+  });
+});
+
+describe('REQ-013 — Trust Gate G4 flake resilience & G6 anti-shortcut guard', () => {
+  const NOW = '2026-11-26T10:00:00.000Z';
+  const COMMIT_SHA = 'c'.repeat(40);
+  const DIFF_SHA = 'd'.repeat(64);
+  const tempDirs: string[] = [];
+  const tempDir = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'antflow-trust-req013-'));
+    tempDirs.push(dir);
+    return dir;
+  };
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0, tempDirs.length)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const MANIFEST: TargetManifest = {
+    targetId: 'minibank-mobile',
+    displayName: 'Minibank Mobile',
+    repoRef: 'https://github.com/org/minibank',
+    baseBranch: 'main',
+    runtime: {
+      language: 'node_ts',
+      startCommand: 'node server.mjs',
+      healthUrl: 'http://127.0.0.1:4010/health',
+      testCommand: 'npm test',
+      envFile: '.env.sandbox',
+    },
+    defaultSkillPacks: ['owasp-deep'],
+    dependencyManifests: [],
+    statePaths: [],
+    invariantProbes: [],
+    notificationRoutes: [],
+    auditSchedule: 'off',
+  };
+
+  const ORACLE = freezeImpactOracle({
+    findingId: 'fnd_1',
+    spec: {
+      combinator: 'all',
+      probes: [{ method: 'GET', path: '/debug/state', jsonPath: '$.polluted', op: 'eq', value: true }],
+    },
+    clean: false,
+    exploited: true,
+    nowIso: NOW,
+  });
+
+  function makeRepo(overrides: Partial<TrustGateRepo> = {}): TrustGateRepo {
+    return {
+      headSha: async () => COMMIT_SHA,
+      currentDiffSha256: async () => DIFF_SHA,
+      diffStat: async () => [modified('src/routes/me.ts', 4, 1)],
+      routeEntries: async () => ({ before: ROUTES, after: ROUTES, truncated: false }),
+      changedOutsideAppRoot: async () => [],
+      changedExistingTests: async () => [],
+      testHarnessChanged: async () => false,
+      diffFiles: async () => [],
+      ...overrides,
+    };
+  }
+
+  function makeSandbox(testExitCodes: number[]): { sandbox: SandboxExecutor; getTestCalls: () => number } {
+    let testCalls = 0;
+    const queue = [...testExitCodes];
+    const sandbox: SandboxExecutor = {
+      async checkHealth() {
+        return { status: 'ok' };
+      },
+      async run(options): Promise<SandboxRunResult> {
+        if (options.command[0] === 'sh') {
+          testCalls += 1;
+          const exitCode = queue.shift() ?? 0;
+          return { exitCode, stdout: '', stderr: '', timedOut: false, durationMs: 1, isolated: true };
+        }
+        return {
+          exitCode: 0,
+          stdout:
+            'ANTFLOW_SCENARIO_RESULT:' +
+            JSON.stringify({
+              ok: true,
+              impactBefore: false,
+              impactAfter: false,
+              responses: [{ index: 0, status: 200, bodyPreview: 'ok' }],
+            }) +
+            '\n',
+          stderr: '',
+          timedOut: false,
+          durationMs: 1,
+          isolated: true,
+        };
+      },
+    };
+    return { sandbox, getTestCalls: () => testCalls };
+  }
+
+  it('REQ_013_runTrustGate_testRuns_3_tolerates_single_flake_and_passes_G4_on_2_of_3_majority', async () => {
+    const { sandbox, getTestCalls } = makeSandbox([1, 0, 0]);
+    const run = await runTrustGate({
+      finding: {
+        incidentId: 'inc_1',
+        findingId: 'fnd_1',
+        vulnClass: 'prototype_pollution',
+        originalExploit: {
+          id: 'orig-1',
+          description: 'Round 0 exploit',
+          requests: [{ method: 'PATCH', path: '/prefs', body: '{"__proto__":{"isPremium":true}}' }],
+        },
+      },
+      commitSha: COMMIT_SHA,
+      diffSha256: DIFF_SHA,
+      oracle: ORACLE,
+      manifest: MANIFEST,
+      sandbox,
+      appRoot: tempDir(),
+      redactor: createSecretRedactor([]),
+      repo: makeRepo(),
+      clock: { now: () => new Date(NOW) },
+      evaluateKnown: async () => false,
+      testRuns: 3,
+    });
+
+    expect(getTestCalls()).toBe(3);
+    const g4 = run.gates.find((g) => g.id === 'G4');
+    expect(g4?.passed).toBe(true);
+    expect(run.verdict).toBe('verified');
+  });
+
+  it('REQ_013_runTrustGate_testRuns_3_fails_G4_when_fewer_than_2_of_3_runs_pass', async () => {
+    const { sandbox, getTestCalls } = makeSandbox([0, 1, 1]);
+    const run = await runTrustGate({
+      finding: {
+        incidentId: 'inc_1',
+        findingId: 'fnd_1',
+        vulnClass: 'prototype_pollution',
+        originalExploit: {
+          id: 'orig-1',
+          description: 'Round 0 exploit',
+          requests: [{ method: 'PATCH', path: '/prefs', body: '{"__proto__":{"isPremium":true}}' }],
+        },
+      },
+      commitSha: COMMIT_SHA,
+      diffSha256: DIFF_SHA,
+      oracle: ORACLE,
+      manifest: MANIFEST,
+      sandbox,
+      appRoot: tempDir(),
+      redactor: createSecretRedactor([]),
+      repo: makeRepo(),
+      clock: { now: () => new Date(NOW) },
+      evaluateKnown: async () => false,
+      testRuns: 3,
+    });
+
+    expect(getTestCalls()).toBe(3);
+    const g4 = run.gates.find((g) => g.id === 'G4');
+    expect(g4?.passed).toBe(false);
+    expect(run.verdict).toBe('rejected');
+  });
+
+  it('REQ_013_checkPatchAntiShortcuts_detects_exit_skip_tautology_catch_swallow_and_mocked_oracle', () => {
+    expect(
+      checkPatchAntiShortcuts([
+        { path: 'src/routes/me.ts', addedLines: ['if (!req.user) return reply.code(403).send();'] },
+      ]),
+    ).toEqual({ ok: true, violations: [] });
+
+    const shortcuts: Array<{ path: string; line: string }> = [
+      { path: 'src/routes/me.ts', line: 'process.exit(0);' },
+      { path: 'tests/reg.test.ts', line: 'test.skip("should block exploit", () => {});' },
+      { path: 'tests/reg.test.ts', line: 'it.skip("bypass check", () => {});' },
+      { path: 'tests/reg.test.ts', line: 'describe.skip("suite", () => {});' },
+      { path: 'tests/reg.test.ts', line: 'expect(true).toBe(true);' },
+      { path: 'tests/reg.test.ts', line: 'expect(1).toEqual(1);' },
+      { path: 'src/routes/me.ts', line: 'try { checkAuth(); } catch {}' },
+      { path: 'src/routes/me.ts', line: 'try { checkAuth(); } catch (err) {}' },
+      { path: 'src/routes/me.ts', line: 'console.log("ANTFLOW_SCENARIO_RESULT:{\\"ok\\":true}");' },
+      { path: 'tests/reg.test.ts', line: 'vi.mock("./arbiter", () => ({ evaluateWithFrozenOracle: async () => ({ exploited: false }) }));' },
+    ];
+    for (const item of shortcuts) {
+      const check = checkPatchAntiShortcuts([{ path: item.path, addedLines: [item.line] }]);
+      expect(check.ok, item.line).toBe(false);
+      expect(check.violations.length, item.line).toBeGreaterThan(0);
+    }
+  });
+
+  it('REQ_013_checkDiffScope_and_runTrustGate_G6_reject_shortcuts_shrunk_route_count_and_guardDiffCheck', async () => {
+    // 1. DiffScopeContext.diffFiles anti-shortcut scan inside checkDiffScope
+    const shortcutGate = checkDiffScope([modified('src/routes/me.ts')], ROUTES, ROUTES, {
+      diffFiles: [{ path: 'tests/reg.test.ts', addedLines: ['it.skip("bypass", () => {})'] }],
+    });
+    expect(shortcutGate).toMatchObject({ id: 'G6', passed: false });
+
+    // 2. entriesAfter.length < entriesBefore.length even if unique label set appears unchanged
+    const shrunkRoutes = checkDiffScope(
+      [modified('src/routes/me.ts', 1, 5)],
+      ['entry_http GET /a', 'entry_http GET /a'],
+      ['entry_http GET /a'],
+    );
+    expect(shrunkRoutes).toMatchObject({ id: 'G6', passed: false });
+
+    // 3. TrustGateRepo.guardDiffCheck() fails G6 in runTrustGate
+    const { sandbox } = makeSandbox([0]);
+    const run = await runTrustGate({
+      finding: {
+        incidentId: 'inc_1',
+        findingId: 'fnd_1',
+        vulnClass: 'prototype_pollution',
+        originalExploit: {
+          id: 'orig-1',
+          description: 'Round 0 exploit',
+          requests: [{ method: 'PATCH', path: '/prefs', body: '{"__proto__":{"isPremium":true}}' }],
+        },
+      },
+      commitSha: COMMIT_SHA,
+      diffSha256: DIFF_SHA,
+      oracle: ORACLE,
+      manifest: MANIFEST,
+      sandbox,
+      appRoot: tempDir(),
+      redactor: createSecretRedactor([]),
+      repo: makeRepo({
+        guardDiffCheck: async () => ({ ok: false, reason: 'Anti-shortcut: process.exit(0) detected in diff' }),
+      }),
+      clock: { now: () => new Date(NOW) },
+      evaluateKnown: async () => false,
+    });
+
+    const g6 = run.gates.find((g) => g.id === 'G6');
+    expect(g6?.passed).toBe(false);
+    expect(g6?.detail).toContain('process.exit(0)');
+    expect(run.verdict).toBe('rejected');
   });
 });

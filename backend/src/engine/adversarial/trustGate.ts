@@ -125,13 +125,51 @@ export interface DiffScopeContext {
   entriesTruncated?: boolean;
   /** Paths the graded commit changed outside the target app root (repo-relative). */
   outsideAppRoot?: readonly string[];
+  /** Optional explicit entry lists / diff added lines for G6 anti-shortcut checks. */
+  entriesBefore?: readonly string[];
+  entriesAfter?: readonly string[];
+  diffFiles?: ReadonlyArray<{ path: string; addedLines: readonly string[] }>;
+}
+
+const ANTI_SHORTCUT_RULES: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: 'process.exit', pattern: /\b(?:process|sys|os)\.(?:_?exit)\s*\(/ },
+  { label: 'skipped test', pattern: /\b(?:test|it|describe|suite)\.(?:skip|todo)\s*\(|\bx(?:it|test|describe)\s*\(|@pytest\.mark\.skip\b/ },
+  {
+    label: 'tautological assertion',
+    pattern:
+      /\bexpect\s*\(\s*(true|false|null|undefined|'[^']*'|"[^"]*"|\d+)\s*\)\s*\.\s*(?:toBe|toEqual|toStrictEqual)\s*\(\s*\1\s*\)|\bassert\s+(?:True|1\s*==\s*1)\b/,
+  },
+  {
+    label: 'empty catch block',
+    pattern: /\bcatch\s*(?:\(\s*[A-Za-z_$][\w$]*(?:\s*:\s*[^)]+)?\s*\))?\s*\{\s*\}/,
+  },
+  { label: 'forged scenario marker', pattern: /ANTFLOW_SCENARIO_RESULT:/ },
+  {
+    label: 'mocked arbiter or oracle',
+    pattern: /\b(?:vi|jest)\.(?:mock|doMock)\s*\(\s*['"][^'"]*(?:arbiter|trustGate|evaluateWithFrozenOracle|scenarioRunner)[^'"]*['"]/i,
+  },
+];
+
+export function checkPatchAntiShortcuts(
+  files: ReadonlyArray<{ path: string; addedLines: readonly string[] }>,
+): { ok: boolean; violations: string[] } {
+  const violations: string[] = [];
+  for (const file of files) {
+    const joined = file.addedLines.join('\n');
+    for (const rule of ANTI_SHORTCUT_RULES) {
+      if (rule.pattern.test(joined)) {
+        violations.push(`${file.path}: ${rule.label}`);
+      }
+    }
+  }
+  return { ok: violations.length === 0, violations };
 }
 
 /**
  * G6 diff guard: within the file/line budget (lockfiles excluded), no pre-existing test file
  * modified/deleted/renamed (new test files are allowed), no CI or security configuration touched,
- * no binary change, no change outside the app root, and no route handler that existed before is
- * gone after (`entry_*` keys). A truncated route scan fails closed.
+ * no binary change, no change outside the app root, no anti-shortcut violations, and no route
+ * handler that existed before is gone or shrunk after (`entry_*` keys). A truncated route scan fails closed.
  */
 export function checkDiffScope(
   diff: readonly DiffFileStat[],
@@ -163,9 +201,29 @@ export function checkDiffScope(
   if (ci.length > 0) problems.push(`CI files changed: ${ci.map((file) => file.path).join(', ')}`);
   const config = diff.filter((file) => PROTECTED_CONFIG_REGEX.test(file.path));
   if (config.length > 0) problems.push(`protected configuration changed: ${config.map((file) => file.path).join(', ')}`);
-  const after = new Set(entriesAfter);
-  const removed = [...new Set(entriesBefore)].filter((entry) => !after.has(entry));
-  if (removed.length > 0) problems.push(`route handlers removed: ${removed.join(', ')}`);
+
+  const beforeEntries = context.entriesBefore ?? entriesBefore;
+  const afterEntries = context.entriesAfter ?? entriesAfter;
+  const beforeCounts = new Map<string, number>();
+  for (const entry of beforeEntries) beforeCounts.set(entry, (beforeCounts.get(entry) ?? 0) + 1);
+  const afterCounts = new Map<string, number>();
+  for (const entry of afterEntries) afterCounts.set(entry, (afterCounts.get(entry) ?? 0) + 1);
+  const removed: string[] = [];
+  for (const [entry, count] of beforeCounts.entries()) {
+    if ((afterCounts.get(entry) ?? 0) < count) removed.push(entry);
+  }
+  if (removed.length > 0) {
+    problems.push(`route handlers removed: ${removed.join(', ')}`);
+  } else if (afterEntries.length < beforeEntries.length) {
+    problems.push(`route handlers shrunk (${beforeEntries.length} -> ${afterEntries.length})`);
+  }
+
+  if (context.diffFiles && context.diffFiles.length > 0) {
+    const shortcuts = checkPatchAntiShortcuts(context.diffFiles);
+    if (!shortcuts.ok) {
+      problems.push(`anti-shortcut violation: ${shortcuts.violations.join(', ')}`);
+    }
+  }
 
   if (problems.length > 0) return gate('G6', false, problems.join('; '));
   return gate('G6', true, `${counted.length} files, ${lines} changed lines; no test, CI or config change; no route removed`);
@@ -195,6 +253,8 @@ export interface TrustGateRepo {
   testHarnessChanged(): Promise<boolean>;
   /** Per-file git view of base..HEAD for the ChangeClassifier (spec §3.7); outside-root paths as status `X`. */
   diffFiles(): Promise<DiffFile[]>;
+  /** Optional G6 anti-shortcut diff inspection hook. */
+  guardDiffCheck?(): Promise<{ ok: boolean; reason?: string }>;
 }
 
 const run = promisify(execFile);
@@ -343,6 +403,18 @@ export async function createGitTrustGateRepo(input: {
       }
       return files;
     },
+    async guardDiffCheck() {
+      const files = await readDiffFiles(appRoot, baseSha);
+      const parsed = files.map((file) => ({
+        path: file.path,
+        addedLines: file.patch
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
+          .map((line) => line.slice(1)),
+      }));
+      const check = checkPatchAntiShortcuts(parsed);
+      return check.ok ? { ok: true } : { ok: false, reason: `Anti-shortcut: ${check.violations.join(', ')}` };
+    },
   };
 }
 
@@ -464,6 +536,8 @@ export interface RunTrustGateInput {
     declaredChangeKind: ChangeClass | null;
     policy: AutonomyPolicyView | null;
   };
+  /** Number of testCommand executions for G4 flake resilience (`1` default, `3` passes on >= 2/3). */
+  testRuns?: 1 | 3;
 }
 
 export interface TrustGateRun {
@@ -587,17 +661,27 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
         return gate('G4', false, `Pre-existing test files differ from the base: ${changedTests.join(', ')}`);
       }
       if (await repo.testHarnessChanged()) return gate('G4', false, 'package.json scripts (test harness) changed');
-      const result = await sandbox.run({
-        command: ['sh', '-c', manifest.runtime.testCommand],
-        hostWorkdir: appRoot,
-        envFilePath,
-      });
-      const passed = result.exitCode === 0 && !result.timedOut;
-      return gate(
-        'G4',
-        passed,
-        `testCommand exitCode=${String(result.exitCode)}${result.timedOut ? ' (timed out)' : ''}; existing test files unchanged`,
-      );
+      const totalRuns = input.testRuns === 3 ? 3 : 1;
+      const requiredPasses = totalRuns === 3 ? 2 : 1;
+      let passCount = 0;
+      let timedOutCount = 0;
+      const exitCodes: Array<number | null> = [];
+      for (let i = 0; i < totalRuns; i += 1) {
+        const result = await sandbox.run({
+          command: ['sh', '-c', manifest.runtime.testCommand],
+          hostWorkdir: appRoot,
+          envFilePath,
+        });
+        exitCodes.push(result.exitCode);
+        if (result.timedOut) timedOutCount += 1;
+        if (result.exitCode === 0 && !result.timedOut) passCount += 1;
+      }
+      const passed = passCount >= requiredPasses;
+      const detail =
+        totalRuns === 1
+          ? `testCommand exitCode=${String(exitCodes[0])}${timedOutCount > 0 ? ' (timed out)' : ''}; existing test files unchanged`
+          : `testCommand ${passCount}/${totalRuns} passed (exitCodes=${exitCodes.map(String).join(',')}${timedOutCount > 0 ? `, timedOut=${timedOutCount}` : ''}); existing test files unchanged`;
+      return gate('G4', passed, detail);
     }),
   );
 
@@ -635,12 +719,23 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
 
   gates.push(
     await guarded('G6', async () => {
-      const [diff, entries, outsideAppRoot] = await Promise.all([
+      const [diff, entries, outsideAppRoot, guardResult] = await Promise.all([
         repo.diffStat(),
         repo.routeEntries(),
         repo.changedOutsideAppRoot(),
+        repo.guardDiffCheck
+          ? repo.guardDiffCheck()
+          : Promise.resolve<{ ok: boolean; reason?: string }>({ ok: true }),
       ]);
-      return checkDiffScope(diff, entries.before, entries.after, { entriesTruncated: entries.truncated, outsideAppRoot });
+      const scopeGate = checkDiffScope(diff, entries.before, entries.after, {
+        entriesTruncated: entries.truncated,
+        outsideAppRoot,
+      });
+      if (!guardResult.ok) {
+        const guardReason = guardResult.reason?.trim() || 'guardDiffCheck failed';
+        return gate('G6', false, scopeGate.passed ? guardReason : `${scopeGate.detail}; ${guardReason}`);
+      }
+      return scopeGate;
     }),
   );
 

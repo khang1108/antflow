@@ -303,6 +303,7 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
     },
     capabilities: [
       { effect: 'allow', actionScope: 'monitoring:traffic:read' },
+      { effect: 'allow', actionScope: 'workspace:files:read' },
       { effect: 'deny', actionScope: 'sandbox:exec:run' },
       { effect: 'deny', actionScope: 'workspace:worktree:write' },
     ],

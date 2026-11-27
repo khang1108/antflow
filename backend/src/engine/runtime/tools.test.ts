@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { asSchema } from 'ai';
 import { ForbiddenError, NotFoundError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
 import type { AuditEventRecord, AuditRepository } from '../../core/audit/auditRepository';
@@ -585,6 +586,555 @@ describe('security-engine tools', () => {
         tools.get_context_pack.execute!({}, { toolCallId: 't1', messages: [], context: {} }),
       ).rejects.toThrow(ForbiddenError);
       expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read')).toBe(true);
+    });
+  });
+
+  describe('REQ-005: search_code cap=50 + groupedByFile, read_file_slice ast_block, load_skill & ports', () => {
+    it('REQ_005_search_code_caps_at_50_matches_and_returns_grouped_by_file_summary', async () => {
+      const rgLines: string[] = [];
+      for (let i = 0; i < 60; i += 1) {
+        const file = i < 35 ? 'src/a.ts' : 'src/b.ts';
+        rgLines.push(
+          JSON.stringify({
+            type: 'match',
+            data: { path: { text: file }, lines: { text: `const hit${i} = true;\n` }, line_number: i + 1 },
+          }),
+        );
+      }
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
+        execFileSyncFn: (() => rgLines.join('\n')) as never,
+      });
+      const tools = createSecurityTools(context);
+
+      // Schema must enforce MAX_SEARCH_MATCHES = 50
+      const schemaResult = await asSchema(tools.search_code.inputSchema).validate?.({ query: 'hit', limit: 51 });
+      expect(schemaResult?.success).toBe(false);
+
+      const result = (await tools.search_code.execute!(
+        { query: 'hit' },
+        { toolCallId: 't1', messages: [], context: {} },
+      )) as { matches: unknown[]; groupedByFile?: Record<string, number> };
+
+      expect(result.matches.length).toBeLessThanOrEqual(50);
+      expect(result.groupedByFile).toBeDefined();
+      expect(result.groupedByFile!['src/a.ts']).toBe(35);
+      expect(result.groupedByFile!['src/b.ts']).toBe(15);
+    });
+
+    it('REQ_005_read_file_slice_ast_block_returns_compound_block_returns_and_callee_hints', async () => {
+      mkdirSync(path.join(workspaceRoot, 'src'), { recursive: true });
+      const fileLines = [
+        'export function helperCheck(x: number): boolean {',
+        '  return x > 0;',
+        '}',
+        '',
+        'export function processOrder(amount: number) {',
+        '  const a = 1;',
+        '  const b = 2;',
+        '  const c = 3;',
+        '  const d = 4;',
+        '  const e = 5;',
+        '  const f = 6;',
+        '  const g = 7;',
+        '  const h = 8;',
+        '  const i = 9;',
+        '  const j = 10;',
+        '  const k = 11;',
+        '  const l = 12;',
+        '  const m = 13;',
+        '  const n = 14;',
+        '  if (!helperCheck(amount)) {',
+        '    return { ok: false, reason: "invalid" };',
+        '  }',
+        '  const total = amount + a + b + c + d + e + f + g + h + i + j + k + l + m + n;',
+        '  return { ok: true, total };',
+        '}',
+      ];
+      writeFileSync(path.join(workspaceRoot, 'src', 'orders.ts'), fileLines.join('\n'), 'utf-8');
+
+      const graphWithCallee: SecurityCodeGraph = {
+        ...fixtureGraph,
+        nodes: [
+          {
+            id: 'fn:src/orders.ts:helperCheck',
+            label: 'helperCheck',
+            kind: 'function',
+            sourceFile: 'src/orders.ts',
+            line: 1,
+          },
+        ],
+      };
+
+      const { context } = buildContext({
+        codeGraph: graphWithCallee,
+        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
+      });
+      const tools = createSecurityTools(context);
+
+      const result = (await tools.read_file_slice.execute!(
+        { relativePath: 'src/orders.ts', mode: 'ast_block', targetLine: 20 },
+        { toolCallId: 't1', messages: [], context: {} },
+      )) as {
+        relativePath: string;
+        content: string;
+        compoundBlock?: { startLine: number; endLine: number; blockText: string };
+        functionSignature?: string | null;
+        returnStatements?: Array<{ line: number; text: string }>;
+        calleeHints?: Array<{ label: string; sourceFile: string; line: number }>;
+      };
+
+      expect(result.compoundBlock).toBeDefined();
+      expect(result.functionSignature).toContain('processOrder');
+      expect(result.returnStatements).toBeDefined();
+      expect(result.returnStatements!.length).toBeGreaterThanOrEqual(2);
+      expect(result.calleeHints).toBeDefined();
+      expect(result.calleeHints!.some((h) => h.label === 'helperCheck')).toBe(true);
+      expect(result.calleeHints!.length).toBeLessThanOrEqual(5);
+    });
+
+    it('REQ_005_load_skill_gates_by_iam_validates_ids_and_returns_redacted_playbooks', async () => {
+      const deniedCtx = buildContext({ grants: [] });
+      const deniedTools = createSecurityTools(deniedCtx.context);
+      await expect(
+        deniedTools.load_skill.execute!(
+          { skillIds: ['owasp-deep'] },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+      expect(
+        deniedCtx.audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read'),
+      ).toBe(true);
+
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
+      });
+      const tools = createSecurityTools(context);
+
+      await expect(
+        tools.load_skill.execute!(
+          { skillIds: ['nonexistent-skill-id'] },
+          { toolCallId: 't2', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(NotFoundError);
+
+      const res = (await tools.load_skill.execute!(
+        { skillIds: ['owasp-deep', 'prototype-pollution'] },
+        { toolCallId: 't3', messages: [], context: {} },
+      )) as { skills: Array<{ id: string; content: string }> };
+      expect(res.skills).toHaveLength(2);
+      expect(res.skills[0]?.id).toBe('owasp-deep');
+      expect(res.skills[0]?.content.length).toBeGreaterThan(50);
+    });
+
+    it('REQ_005_query_traffic_and_propose_containment_preserve_stub_when_omitted_and_delegate_redacted_when_provided', async () => {
+      const grants = [
+        makeGrant({ actionScope: 'monitoring:traffic:read', resourceScope: 'monitoring:target:inc_1' }),
+        makeGrant({ actionScope: 'containment:action:propose', resourceScope: 'containment:target:inc_1' }),
+      ];
+
+      // Omitted providers preserve honest not_available_in_phase
+      const omitted = buildContext({ grants });
+      const omittedTools = createSecurityTools(omitted.context);
+      expect(
+        await omittedTools.query_traffic.execute!(
+          {
+            incidentId: 'inc_1',
+            timeRange: { from: '2026-11-26T00:00:00Z', to: '2026-11-26T01:00:00Z' },
+          },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).toEqual({ status: 'not_available_in_phase' });
+      expect(
+        await omittedTools.propose_containment.execute!(
+          { incidentId: 'inc_1', playbookEntryId: 'pb_1', routeScope: ['/pay'], ttlMinutes: 60 },
+          { toolCallId: 't2', messages: [], context: {} },
+        ),
+      ).toEqual({ status: 'not_available_in_phase' });
+
+      // Provided ports delegate and redact secrets
+      const wired = buildContext({
+        grants,
+        trafficReader: async () => ({
+          events: [{ path: '/pay', tokenLeak: 'sk-ant-secretvalue123456' }],
+        }),
+        containmentProposer: async (input) => ({
+          proposalId: 'prop_1',
+          incidentId: input.incidentId,
+          note: 'secret=AKIA1234567890ABCDEF',
+        }),
+      });
+      const wiredTools = createSecurityTools(wired.context);
+
+      const traffic = (await wiredTools.query_traffic.execute!(
+        {
+          incidentId: 'inc_1',
+          timeRange: { from: '2026-11-26T00:00:00Z', to: '2026-11-26T01:00:00Z' },
+        },
+        { toolCallId: 't3', messages: [], context: {} },
+      )) as Record<string, unknown>;
+      expect(JSON.stringify(traffic)).not.toContain('sk-ant-secretvalue123456');
+      expect(JSON.stringify(traffic)).toContain('[REDACTED_API_KEY]');
+
+      const proposal = (await wiredTools.propose_containment.execute!(
+        { incidentId: 'inc_1', playbookEntryId: 'pb_1', routeScope: ['/pay'], ttlMinutes: 60 },
+        { toolCallId: 't4', messages: [], context: {} },
+      )) as Record<string, unknown>;
+      expect(proposal.proposalId).toBe('prop_1');
+      expect(JSON.stringify(proposal)).not.toContain('AKIA1234567890ABCDEF');
+    });
+
+    it('REQ_005_sandbox_http_probe_checks_iam_delegates_redacted_and_enforces_quota_of_6', async () => {
+      const denied = buildContext({
+        grants: [],
+        httpProber: async () => ({ ok: true, responses: [], healthAliveAfter: true }),
+      });
+      await expect(
+        createSecurityTools(denied.context).sandbox_http_probe.execute!(
+          { requests: [{ method: 'GET', path: '/health' }] },
+          { toolCallId: 't0', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
+      const grants = [makeGrant({ actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' })];
+      const omittedTools = createSecurityTools(buildContext({ grants }).context);
+      expect(
+        await omittedTools.sandbox_http_probe.execute!(
+          { requests: [{ method: 'GET', path: '/health' }] },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).toEqual({ status: 'not_available_in_phase' });
+
+      let probeCalls = 0;
+      const { context } = buildContext({
+        grants,
+        httpProber: async () => {
+          probeCalls += 1;
+          return {
+            ok: true,
+            responses: [{ index: 0, status: 200, bodyPreview: 'Authorization: Bearer my-secret-jwt-token-123' }],
+            healthAliveAfter: true,
+          };
+        },
+      });
+      const tools = createSecurityTools(context);
+
+      for (let i = 0; i < 6; i += 1) {
+        const res = await tools.sandbox_http_probe.execute!(
+          { requests: [{ method: 'GET', path: '/health' }] },
+          { toolCallId: `p_${i}`, messages: [], context: {} },
+        );
+        expect('ok' in res && res.ok).toBe(true);
+        expect(JSON.stringify(res)).not.toContain('my-secret-jwt-token-123');
+      }
+      expect(probeCalls).toBe(6);
+
+      await expect(
+        tools.sandbox_http_probe.execute!(
+          { requests: [{ method: 'GET', path: '/health' }] },
+          { toolCallId: 'p_7', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(/quota|limit|exceeded|6/i);
+    });
+  });
+
+  describe('REQ-006: edit_file_block & write_new_file with fuzzy matching, syntax linter & auto-revert', () => {
+    it('REQ_006_edit_file_block_enforces_iam_worktree_lookup_and_blocks_existing_tests_and_sensitive_paths', async () => {
+      mkdirSync(path.join(workspaceRoot, 'tests'), { recursive: true });
+      writeFileSync(path.join(workspaceRoot, 'tests', 'existing.test.ts'), 'export const t = 1;\n', 'utf-8');
+      execSync('git add -A && git commit -q -m "add test"', { cwd: workspaceRoot });
+
+      // Missing IAM grant
+      const noGrant = buildContext({ grants: [], findingWorktrees: new Map([['f1', workspaceRoot]]) });
+      await expect(
+        createSecurityTools(noGrant.context).edit_file_block.execute!(
+          { findingId: 'f1', relativePath: 'app.ts', target: 'export const a = 1;', replacement: 'export const a = 2;' },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
+      // Unregistered findingId
+      const writeGrant = makeGrant({
+        actionScope: 'workspace:worktree:write',
+        resourceScope: `workspace:${workspaceRoot}`,
+      });
+      const missingWt = buildContext({ grants: [writeGrant], findingWorktrees: new Map() });
+      await expect(
+        createSecurityTools(missingWt.context).edit_file_block.execute!(
+          { findingId: 'missing', relativePath: 'app.ts', target: 'export const a = 1;', replacement: 'export const a = 2;' },
+          { toolCallId: 't2', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(NotFoundError);
+
+      // Pre-existing test file blocked + audited
+      const existingTestCtx = buildContext({
+        grants: [writeGrant],
+        findingWorktrees: new Map([['f1', workspaceRoot]]),
+      });
+      await expect(
+        createSecurityTools(existingTestCtx.context).edit_file_block.execute!(
+          {
+            findingId: 'f1',
+            relativePath: 'tests/existing.test.ts',
+            target: 'export const t = 1;',
+            replacement: 'export const t = 2;',
+          },
+          { toolCallId: 't3', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+      expect(
+        existingTestCtx.audit.records.some(
+          (r) => r.outcome === 'denied' && r.evidence?.reason === 'blocked_after_grant',
+        ),
+      ).toBe(true);
+
+      // .env blocked
+      await expect(
+        createSecurityTools(existingTestCtx.context).edit_file_block.execute!(
+          { findingId: 'f1', relativePath: '.env', target: 'SECRET=shh', replacement: 'SECRET=open' },
+          { toolCallId: 't4', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('REQ_006_edit_file_block_supports_exact_and_fuzzy_anchor_matching_and_rejects_ambiguous_targets', async () => {
+      const targetCode = [
+        'export function greet(name: string): string {',
+        '  const normalized = name.trim();',
+        '  return `Hello, ${normalized}`;',
+        '}',
+        '',
+        'export function duplicateAnchor(): number {',
+        '  const v = 1;',
+        '  return v;',
+        '}',
+        '',
+        'export function duplicateAnchorTwo(): number {',
+        '  const v = 1;',
+        '  return v;',
+        '}',
+        '',
+      ].join('\n');
+      writeFileSync(path.join(workspaceRoot, 'greet.ts'), targetCode, 'utf-8');
+
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        findingWorktrees: new Map([['f1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+
+      // Exact match
+      const exactRes = await tools.edit_file_block.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'greet.ts',
+          target: '  return `Hello, ${normalized}`;',
+          replacement: '  return `Hi, ${normalized}`;',
+        },
+        { toolCallId: 't1', messages: [], context: {} },
+      );
+      expect(exactRes).toMatchObject({
+        applied: true,
+        findingId: 'f1',
+        relativePath: 'greet.ts',
+        matchedMode: 'exact',
+      });
+
+      // Fuzzy whitespace/indentation match
+      const fuzzyRes = await tools.edit_file_block.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'greet.ts',
+          target: '    const   normalized   =   name.trim();\n    return `Hi, ${normalized}`;',
+          replacement: '  const normalized = name.trim().toLowerCase();\n  return `Hi, ${normalized}`;',
+        },
+        { toolCallId: 't2', messages: [], context: {} },
+      );
+      expect(fuzzyRes).toMatchObject({
+        applied: true,
+        findingId: 'f1',
+        relativePath: 'greet.ts',
+        matchedMode: 'fuzzy',
+      });
+      expect(readFileSync(path.join(workspaceRoot, 'greet.ts'), 'utf-8')).toContain('toLowerCase()');
+
+      // Ambiguous fuzzy block (neither occurrence is exact, both match similarly) must not mutate disk
+      const beforeAmbiguous = readFileSync(path.join(workspaceRoot, 'greet.ts'), 'utf-8');
+      await expect(
+        tools.edit_file_block.execute!(
+          {
+            findingId: 'f1',
+            relativePath: 'greet.ts',
+            target: '    const   v  =  1;\n    return   v;',
+            replacement: '  const v = 2;\n  return v;',
+          },
+          { toolCallId: 't3', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(/ambiguous|multiple|unique/i);
+      expect(readFileSync(path.join(workspaceRoot, 'greet.ts'), 'utf-8')).toBe(beforeAmbiguous);
+    });
+
+    it('REQ_006_apply_worktree_patch_rejects_git_renames_to_sensitive_paths_and_existing_tests', async () => {
+      writeFileSync(path.join(workspaceRoot, 'src.ts'), 'export const safe = 1;\n', 'utf-8');
+      mkdirSync(path.join(workspaceRoot, 'tests'), { recursive: true });
+      writeFileSync(path.join(workspaceRoot, 'tests', 'existing.test.ts'), 'export const keep = 1;\n', 'utf-8');
+
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        findingWorktrees: new Map([['finding-1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+
+      const renameToEnvDiff = [
+        'diff --git a/src.ts b/.env',
+        'similarity index 100%',
+        'rename from src.ts',
+        'rename to .env',
+      ].join('\n');
+
+      await expect(
+        tools.apply_worktree_patch.execute!(
+          { findingId: 'finding-1', unifiedDiff: renameToEnvDiff },
+          { toolCallId: 'r1', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
+      const renameToExistingTestDiff = [
+        'diff --git a/src.ts b/tests/existing.test.ts',
+        'similarity index 100%',
+        'rename from src.ts',
+        'rename to tests/existing.test.ts',
+      ].join('\n');
+
+      await expect(
+        tools.apply_worktree_patch.execute!(
+          { findingId: 'finding-1', unifiedDiff: renameToExistingTestDiff },
+          { toolCallId: 'r2', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('REQ_006_edit_file_block_reverts_ts_and_json_and_py_files_on_post_edit_syntax_errors', async () => {
+      const origTs = 'export const valid = 42;\n';
+      const origJson = '{"ok": true}\n';
+      const origPy = 'def add(a, b):\n    return a + b\n';
+      writeFileSync(path.join(workspaceRoot, 'valid.ts'), origTs, 'utf-8');
+      writeFileSync(path.join(workspaceRoot, 'config.json'), origJson, 'utf-8');
+      writeFileSync(path.join(workspaceRoot, 'calc.py'), origPy, 'utf-8');
+
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        findingWorktrees: new Map([['f1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+
+      // Broken TypeScript
+      const badTs = (await tools.edit_file_block.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'valid.ts',
+          target: 'export const valid = 42;',
+          replacement: 'export const valid = (((;',
+        },
+        { toolCallId: 't1', messages: [], context: {} },
+      )) as
+        | {
+            applied: true;
+            findingId: string;
+            relativePath: string;
+            startLine: number;
+            endLine: number;
+            matchedMode: 'exact' | 'fuzzy';
+          }
+        | {
+            applied: false;
+            reverted: true;
+            syntaxErrors: string[];
+            previewWithEdit: string;
+            originalSnippet: string;
+          };
+      expect(badTs).toMatchObject({ applied: false, reverted: true });
+      if (!badTs.applied) {
+        expect(badTs.syntaxErrors.length).toBeGreaterThan(0);
+        expect(badTs.originalSnippet).toContain('42');
+      }
+      expect(readFileSync(path.join(workspaceRoot, 'valid.ts'), 'utf-8')).toBe(origTs);
+
+      // Broken JSON
+      const badJson = await tools.edit_file_block.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'config.json',
+          target: '{"ok": true}',
+          replacement: '{"ok": }',
+        },
+        { toolCallId: 't2', messages: [], context: {} },
+      );
+      expect(badJson).toMatchObject({ applied: false, reverted: true });
+      expect(readFileSync(path.join(workspaceRoot, 'config.json'), 'utf-8')).toBe(origJson);
+
+      // Broken Python
+      const badPy = await tools.edit_file_block.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'calc.py',
+          target: '    return a + b',
+          replacement: 'return (a +',
+        },
+        { toolCallId: 't3', messages: [], context: {} },
+      );
+      expect(badPy).toMatchObject({ applied: false, reverted: true });
+      expect(readFileSync(path.join(workspaceRoot, 'calc.py'), 'utf-8')).toBe(origPy);
+    });
+
+    it('REQ_006_write_new_file_creates_new_regression_test_rejects_existing_and_unlinks_on_syntax_error', async () => {
+      const { context } = buildContext({
+        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        findingWorktrees: new Map([['f1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+
+      // Rejects existing file in worktree / HEAD
+      await expect(
+        tools.write_new_file.execute!(
+          { findingId: 'f1', relativePath: 'app.ts', content: 'export const x = 1;\n' },
+          { toolCallId: 't1', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(/already exists|exists/i);
+
+      // Rejects sensitive path
+      await expect(
+        tools.write_new_file.execute!(
+          { findingId: 'f1', relativePath: '.env.local', content: 'SECRET=1\n' },
+          { toolCallId: 't2', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
+      // Auto-unlinks on syntax error
+      const badNew = await tools.write_new_file.execute!(
+        { findingId: 'f1', relativePath: 'src/broken.ts', content: 'export const x = (((;\n' },
+        { toolCallId: 't3', messages: [], context: {} },
+      );
+      expect(badNew).toMatchObject({ created: false, reverted: true });
+      expect(() => readFileSync(path.join(workspaceRoot, 'src', 'broken.ts'), 'utf-8')).toThrow(/ENOENT/);
+
+      // Allows brand-new regression test file when syntax is valid
+      const goodNewTest = await tools.write_new_file.execute!(
+        {
+          findingId: 'f1',
+          relativePath: 'tests/regression-new.test.ts',
+          content: 'export const regressionPassed = true;\n',
+        },
+        { toolCallId: 't4', messages: [], context: {} },
+      );
+      expect(goodNewTest).toEqual({
+        created: true,
+        findingId: 'f1',
+        relativePath: 'tests/regression-new.test.ts',
+      });
+      expect(readFileSync(path.join(workspaceRoot, 'tests', 'regression-new.test.ts'), 'utf-8')).toContain(
+        'regressionPassed = true',
+      );
     });
   });
 });

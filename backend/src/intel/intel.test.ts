@@ -1,12 +1,20 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { MockLanguageModelV3 } from 'ai/test';
+import type { LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ValidationError } from '../core/errors';
 import { targetManifestSchema } from '../engine/contracts/types';
+import { SilentModelRefusalError } from '../engine/runtime/agentHarness';
 import { assessExposure } from './exposure';
 import { readNpmLockfile } from './lockfile';
 import { cvss3BaseScore, parseOsvAdvisory } from './osv';
+import {
+  deterministicThreatIntelFallback,
+  runThreatIntel,
+  threatIntelOutputSchema,
+} from './threatIntel';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -221,3 +229,122 @@ describe('I-3 — deterministic OSV import and lockfile exposure', () => {
     expect(assessExposure(core, manifest, mixed)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
   });
 });
+
+function intelToolCallsResult(
+  calls: Array<{ toolCallId: string; toolName: string; input: unknown }>,
+  inputTokens = 90,
+  outputTokens = 30,
+): LanguageModelV3GenerateResult {
+  return {
+    content: calls.map((c) => ({
+      type: 'tool-call' as const,
+      toolCallId: c.toolCallId,
+      toolName: c.toolName,
+      input: JSON.stringify(c.input),
+    })),
+    finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+    usage: {
+      inputTokens: { total: inputTokens, noCache: inputTokens, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: outputTokens, text: outputTokens, reasoning: 0 },
+    },
+    warnings: [],
+  };
+}
+
+describe('REQ-017 — Threat Intel Analyst runWorkerLoop & IRIS explanation-before-verdict', () => {
+  it('REQ_017_runThreatIntel_uses_runWorkerLoop_with_IRIS_rationale_preserves_ThreatIntelFields_and_keeps_fallback', async () => {
+    const schemaKeys = Object.keys(threatIntelOutputSchema.shape);
+    expect(schemaKeys).toContain('rationale');
+    expect(schemaKeys.indexOf('rationale')).toBeLessThan(schemaKeys.indexOf('vulnClass'));
+    expect(
+      threatIntelOutputSchema.safeParse({
+        vulnerableSymbols: ['defaultsDeep'],
+        vulnClass: 'prototype_pollution',
+        summary: 'Missing rationale must fail schema',
+      }).success,
+    ).toBe(false);
+
+    const model = new MockLanguageModelV3({
+      doGenerate: [
+        // Step 0 omits rationale -> schema validation rejects, runWorkerLoop allows retry on step 1
+        intelToolCallsResult(
+          [
+            {
+              toolCallId: 'ti-1',
+              toolName: 'emit_digest',
+              input: {
+                vulnerableSymbols: ['defaultsDeep'],
+                vulnClass: 'prototype_pollution',
+                summary: 'Prototype pollution in lodash',
+              },
+            },
+          ],
+          80,
+          25,
+        ),
+        // Step 1 provides IRIS rationale before verdict fields
+        intelToolCallsResult(
+          [
+            {
+              toolCallId: 'ti-2',
+              toolName: 'emit_digest',
+              input: {
+                rationale: 'Advisory states defaultsDeep copies __proto__ keys without filtering.',
+                vulnerableSymbols: ['defaultsDeep'],
+                vulnClass: 'prototype_pollution',
+                summary: 'Prototype pollution in lodash defaultsDeep',
+              },
+            },
+          ],
+          110,
+          40,
+        ),
+      ],
+    });
+
+    const usages: Array<{ inputTokens: number; outputTokens: number }> = [];
+    const result = await runThreatIntel(model, core, {
+      onUsage: (u) => {
+        usages.push(u);
+      },
+    });
+
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(Object.keys(result).sort()).toEqual(['summary', 'vulnClass', 'vulnerableSymbols']);
+    expect(result).toEqual({
+      vulnerableSymbols: ['defaultsDeep'],
+      vulnClass: 'prototype_pollution',
+      summary: 'Prototype pollution in lodash defaultsDeep',
+    });
+
+    const totalIn = usages.reduce((acc, u) => acc + u.inputTokens, 0);
+    const totalOut = usages.reduce((acc, u) => acc + u.outputTokens, 0);
+    expect(totalIn).toBe(190);
+    expect(totalOut).toBe(65);
+
+    expect(deterministicThreatIntelFallback(core)).toEqual({
+      vulnerableSymbols: [],
+      vulnClass: 'other',
+      summary: core.summary.slice(0, 2000),
+    });
+  });
+
+  it('REQ_017_runThreatIntel_throws_SilentModelRefusalError_on_silent_empty_response', async () => {
+    const silentModel = new MockLanguageModelV3({
+      doGenerate: [
+        {
+          content: [],
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+          usage: {
+            inputTokens: { total: 50, noCache: 50, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 0, text: 0, reasoning: 0 },
+          },
+          warnings: [],
+        },
+      ],
+    });
+
+    await expect(runThreatIntel(silentModel, core)).rejects.toBeInstanceOf(SilentModelRefusalError);
+  });
+});
+

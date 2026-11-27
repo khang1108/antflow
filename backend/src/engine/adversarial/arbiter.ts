@@ -9,6 +9,7 @@ import type { RequestContext } from '../../core/context';
 import {
   frozenImpactOracleSchema,
   impactCheckSpecSchema,
+  MAX_SCENARIO_REQUESTS,
   variantRequestSchema,
   variantScenarioSchema,
   type FrozenImpactOracle,
@@ -37,7 +38,7 @@ export type ImpactCheckReview =
 /** A request path is only ever appended to the sandboxed app's own loopback origin. */
 function pathProblem(value: string): string | null {
   if (/[\\\s\u0000-\u001f]/.test(value)) return 'path must not contain whitespace, backslashes or control characters';
-  if (value.split('?')[0]?.split('/').includes('..')) return 'path must not contain ".." segments';
+  if (value.split(/[?#]/)[0]?.split('/').includes('..')) return 'path must not contain ".." segments';
   return null;
 }
 
@@ -226,6 +227,8 @@ export interface ScenarioResponse {
   /** Which parallel copy, for a request sent with `concurrency` > 1. */
   copy?: number;
   status: number | null;
+  headers?: Record<string, string>;
+  durationMs?: number;
   bodyPreview: string;
   error?: string;
 }
@@ -234,22 +237,36 @@ export interface ScenarioResult {
   impactBefore: boolean;
   impactAfter: boolean;
   responses: ScenarioResponse[];
+  healthAliveAfter?: boolean;
 }
+
+const scenarioResponseSchema = z.object({
+  index: z.number().int().nonnegative(),
+  copy: z.number().int().nonnegative().optional(),
+  status: z.number().int().nullable(),
+  headers: z.record(z.string(), z.string()).optional(),
+  durationMs: z.number().nonnegative().optional(),
+  bodyPreview: z.string(),
+  error: z.string().optional(),
+});
 
 const runnerOutputSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     impactBefore: z.boolean(),
     impactAfter: z.boolean(),
-    responses: z.array(
-      z.object({
-        index: z.number().int().nonnegative(),
-        copy: z.number().int().nonnegative().optional(),
-        status: z.number().int().nullable(),
-        bodyPreview: z.string(),
-        error: z.string().optional(),
-      }),
-    ),
+    responses: z.array(scenarioResponseSchema),
+    healthAliveAfter: z.boolean().optional(),
+  }),
+  z.object({ ok: z.literal(false), error: z.string(), detail: z.string().optional() }),
+]);
+
+const probeRunnerOutputSchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    mode: z.literal('probe').optional(),
+    responses: z.array(scenarioResponseSchema),
+    healthAliveAfter: z.boolean().optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string(), detail: z.string().optional() }),
 ]);
@@ -259,7 +276,12 @@ function resolveRuntimeTarget(runtime: ScenarioRuntime): { port: number; readyPa
   if (command.length === 0) throw new ValidationError('Scenario runtime has an empty startCommand');
   if (!runtime.healthUrl) return { port: 3000, readyPath: '/', command };
 
-  const url = new URL(runtime.healthUrl);
+  let url: URL;
+  try {
+    url = new URL(runtime.healthUrl);
+  } catch {
+    throw new ValidationError('Scenario runtime healthUrl is invalid');
+  }
   if (!LOOPBACK_HOSTS.has(url.hostname)) {
     throw new ValidationError(`healthUrl must point at the sandboxed app on loopback (got '${url.hostname}')`);
   }
@@ -270,59 +292,40 @@ function resolveRuntimeTarget(runtime: ScenarioRuntime): { port: number; readyPa
   };
 }
 
-/**
- * Boots the target inside the sandbox, runs `requests`, and scores `impactCheck` before and
- * after. The runner is copied into the worktree's `.antflow/` for the run and removed after.
- */
-export async function runScenario(
+function validateRequests(rawRequests: readonly VariantRequest[]): VariantRequest[] {
+  const parsedList = z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS).safeParse(rawRequests);
+  if (!parsedList.success) {
+    const issue = parsedList.error.issues[0];
+    throw new ValidationError(`Scenario request rejected: ${issue ? issue.message : 'invalid requests'}`);
+  }
+  for (const req of parsedList.data) {
+    const problem = pathProblem(req.path);
+    if (problem) throw new ValidationError(`Scenario request rejected: ${problem}`);
+  }
+  return parsedList.data;
+}
+
+async function executeRunnerInSandbox<T extends { ok: true }>(
   sandbox: SandboxExecutor,
   worktreePath: string,
-  input: RunScenarioInput,
+  runtime: ScenarioRuntime,
+  configPayload: Record<string, unknown>,
+  outputSchema: z.ZodType<T | { ok: false; error: string; detail?: string }>,
   options: { redactor?: SecretRedactor } = {},
-): Promise<ScenarioResult> {
-  const review = reviewImpactCheck(input.impactCheck);
-  if (!review.ok) throw new ValidationError(`Impact check rejected: ${review.reason}`);
-  const requests = input.requests.map((request) => {
-    const parsed = variantRequestSchema.safeParse(request);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      throw new ValidationError(`Scenario request rejected: ${issue ? issue.message : 'invalid request'}`);
-    }
-    const problem = pathProblem(parsed.data.path);
-    if (problem) throw new ValidationError(`Scenario request rejected: ${problem}`);
-    return parsed.data;
-  });
-  if (!scenarioFitsImpactCheck(review.spec, { requests })) {
-    // Fail closed: callers treat a ValidationError as "exploited", never as "held".
-    throw new ValidationError('Scenario does not send the request (or parallel copies) the impact check reads responses from');
-  }
-  const target = resolveRuntimeTarget(input.runtime);
-
+): Promise<T> {
   const runId = randomUUID();
   const scratchDir = path.join(worktreePath, SCRATCH_DIR);
   const runnerFile = `scenarioRunner-${runId}.mjs`;
   const configFile = `scenario-${runId}.json`;
   mkdirSync(scratchDir, { recursive: true });
   copyFileSync(RUNNER_SOURCE_PATH, path.join(scratchDir, runnerFile));
-  writeFileSync(
-    path.join(scratchDir, configFile),
-    JSON.stringify({
-      startCommand: target.command,
-      port: target.port,
-      readyPath: target.readyPath,
-      bootTimeoutMs: input.bootTimeoutMs ?? 15_000,
-      requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
-      requests,
-      impactCheck: review.spec,
-    }),
-    'utf-8',
-  );
+  writeFileSync(path.join(scratchDir, configFile), JSON.stringify(configPayload), 'utf-8');
 
   try {
     const run = await sandbox.run({
       command: ['node', `${SCRATCH_DIR}/${runnerFile}`, `${SCRATCH_DIR}/${configFile}`],
       hostWorkdir: worktreePath,
-      envFilePath: input.runtime.envFilePath,
+      envFilePath: runtime.envFilePath,
     });
     if (run.timedOut) throw new ValidationError('Scenario runner timed out inside the sandbox');
 
@@ -349,20 +352,13 @@ export async function runScenario(
     } catch {
       throw new ValidationError('Scenario runner produced malformed output');
     }
-    const parsed = runnerOutputSchema.safeParse(raw);
+    const parsed = outputSchema.safeParse(raw);
     if (!parsed.success) throw new ValidationError('Scenario runner output failed validation');
     if (!parsed.data.ok) {
       const detail = options.redactor ? options.redactor.redact(parsed.data.detail ?? '') : (parsed.data.detail ?? '');
       throw new ValidationError(`Scenario failed: ${parsed.data.error}${detail ? ` — ${detail}` : ''}`);
     }
-
-    const result: ScenarioResult = {
-      impactBefore: parsed.data.impactBefore,
-      impactAfter: parsed.data.impactAfter,
-      responses: parsed.data.responses,
-    };
-    // Response bodies can echo secrets from the target's env; this is the LLM-facing edge.
-    return options.redactor ? options.redactor.redactObject(result) : result;
+    return parsed.data;
   } finally {
     rmSync(path.join(scratchDir, runnerFile), { force: true });
     rmSync(path.join(scratchDir, configFile), { force: true });
@@ -374,6 +370,53 @@ export async function runScenario(
   }
 }
 
+/**
+ * Boots the target inside the sandbox, runs `requests`, and scores `impactCheck` before and
+ * after. The runner is copied into the worktree's `.antflow/` for the run and removed after.
+ */
+export async function runScenario(
+  sandbox: SandboxExecutor,
+  worktreePath: string,
+  input: RunScenarioInput,
+  options: { redactor?: SecretRedactor } = {},
+): Promise<ScenarioResult> {
+  const review = reviewImpactCheck(input.impactCheck);
+  if (!review.ok) throw new ValidationError(`Impact check rejected: ${review.reason}`);
+  const requests = validateRequests(input.requests);
+  if (!scenarioFitsImpactCheck(review.spec, { requests })) {
+    // Fail closed: callers treat a ValidationError as "exploited", never as "held".
+    throw new ValidationError('Scenario does not send the request (or parallel copies) the impact check reads responses from');
+  }
+  const target = resolveRuntimeTarget(input.runtime);
+
+  const parsed = await executeRunnerInSandbox(
+    sandbox,
+    worktreePath,
+    input.runtime,
+    {
+      mode: 'oracle',
+      startCommand: target.command,
+      port: target.port,
+      readyPath: target.readyPath,
+      bootTimeoutMs: input.bootTimeoutMs ?? 15_000,
+      requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
+      requests,
+      impactCheck: review.spec,
+    },
+    runnerOutputSchema,
+    options,
+  );
+
+  const result: ScenarioResult = {
+    impactBefore: parsed.impactBefore,
+    impactAfter: parsed.impactAfter,
+    responses: parsed.responses,
+    ...(parsed.healthAliveAfter !== undefined ? { healthAliveAfter: parsed.healthAliveAfter } : {}),
+  };
+  // Response bodies can echo secrets from the target's env; this is the LLM-facing edge.
+  return options.redactor ? options.redactor.redactObject(result) : result;
+}
+
 export interface EvaluateWithFrozenOracleInput {
   oracle: FrozenImpactOracle;
   /** The check the caller wants to score with; must canonically equal the frozen one. */
@@ -383,6 +426,57 @@ export interface EvaluateWithFrozenOracleInput {
   sandbox: SandboxExecutor;
   worktreePath: string;
   redactor?: SecretRedactor;
+}
+
+export interface ProbeSandboxHttpInput {
+  requests: readonly VariantRequest[];
+  runtime: ScenarioRuntime;
+  bootTimeoutMs?: number;
+  requestTimeoutMs?: number;
+}
+
+export interface ProbeSandboxHttpResult {
+  ok: true;
+  responses: ScenarioResponse[];
+  healthAliveAfter: boolean;
+}
+
+/**
+ * Interactive HTTP probe inside the sandbox in `probe` mode: skips `evaluateImpactCheck`,
+ * enforces loopback `healthUrl` and safe paths, and redacts response payloads/headers.
+ */
+export async function probeSandboxHttp(
+  sandbox: SandboxExecutor,
+  worktreePath: string,
+  input: ProbeSandboxHttpInput,
+  options: { redactor?: SecretRedactor } = {},
+): Promise<ProbeSandboxHttpResult> {
+  const requests = validateRequests(input.requests);
+  const target = resolveRuntimeTarget(input.runtime);
+
+  const parsed = await executeRunnerInSandbox(
+    sandbox,
+    worktreePath,
+    input.runtime,
+    {
+      mode: 'probe',
+      startCommand: target.command,
+      port: target.port,
+      readyPath: target.readyPath,
+      bootTimeoutMs: input.bootTimeoutMs ?? 15_000,
+      requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
+      requests,
+    },
+    probeRunnerOutputSchema,
+    options,
+  );
+
+  const result: ProbeSandboxHttpResult = {
+    ok: true,
+    responses: parsed.responses,
+    healthAliveAfter: parsed.healthAliveAfter ?? false,
+  };
+  return options.redactor ? options.redactor.redactObject(result) : result;
 }
 
 /** Scores a scenario with the frozen check only; any other check is refused before running. */
