@@ -15,7 +15,6 @@ describe('parseBackendEnv security engine config', () => {
   it('boots with only required vars and applies safe defaults', () => {
     const env = parseBackendEnv(BASE_ENV);
 
-    expect(env.security.models).toEqual({});
     expect(env.security.aws).toEqual({});
     expect(env.security.sandbox).toEqual({
       image: 'antflow-sandbox:latest',
@@ -31,34 +30,13 @@ describe('parseBackendEnv security engine config', () => {
       ANTFLOW_MAX_CONCURRENT_SANDBOXES: '',
       ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK: '',
       ANTFLOW_SANDBOX_IMAGE: '',
-      ANTFLOW_FAST_PROVIDER: '',
-      ANTFLOW_FAST_MODEL: '',
       ANTFLOW_AWS_REGION: '',
     });
 
     expect(env.security.sandbox.maxConcurrent).toBe(2);
     expect(env.security.sandbox.allowLocalFallback).toBe(false);
     expect(env.security.sandbox.image).toBe('antflow-sandbox:latest');
-    expect(env.security.models.fast).toBeUndefined();
     expect(env.security.aws.region).toBeUndefined();
-  });
-
-  it('builds a tier only when both provider and model are set', () => {
-    const env = parseBackendEnv({
-      ...BASE_ENV,
-      ANTFLOW_FAST_PROVIDER: 'bedrock',
-      ANTFLOW_FAST_MODEL: 'model-fast',
-      ANTFLOW_STRONG_PROVIDER: 'bedrock',
-    });
-
-    expect(env.security.models.fast).toEqual({ provider: 'bedrock', model: 'model-fast' });
-    expect(env.security.models.strong).toBeUndefined();
-  });
-
-  it('rejects unknown providers', () => {
-    expect(() =>
-      parseBackendEnv({ ...BASE_ENV, ANTFLOW_FAST_PROVIDER: 'openai' }),
-    ).toThrow();
   });
 
   it('rejects non-numeric or out-of-range sandbox concurrency', () => {

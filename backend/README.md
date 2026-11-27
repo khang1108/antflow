@@ -108,7 +108,7 @@ npm run dev               # tsx watch src/server.ts → API :4310 + Gateway :433
 | Flow C (P4) | `ANTFLOW_ANOMALY=1`                                                                                                 | Job anomaly 2 phút + triage LLM. Cần traffic đi qua gateway.                                     |
 | Slack (P4)  | `ANTFLOW_SLACK_WEBHOOK_URL`                                                                                         | Incoming webhook, phải là `https://hooks.slack.com/services/...`. URL là secret: không bao giờ vào log/lỗi/audit. |
 | OAuth      | `OAUTH_GOOGLE_*`, `OAUTH_FPT_*`, `OAUTH_GITHUB_*`, `ANTFLOW_PUBLIC_URL`, `ANTFLOW_WEB_APP_URL`               | Để trống thì provider bị tắt                                                                         |
-| LLM        | `ANTFLOW_FAST_PROVIDER/MODEL`, `ANTFLOW_STRONG_PROVIDER/MODEL`, `ANTFLOW_AWS_*`                                  | Hai tầng `fast` / `strong`. Ngoài ra org có thể tự cấu hình provider trong UI (vault mã hoá). |
+| LLM        | (không qua env)                                                                                                 | Provider/model cấu hình theo từng org trong UI (vault mã hoá). `ANTFLOW_AWS_*` hiện không được dùng để gọi model. |
 | Sandbox    | `ANTFLOW_SANDBOX_IMAGE`, `ANTFLOW_MAX_CONCURRENT_SANDBOXES` (tối đa 2), `ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK` | Cần Docker và image `antflow-sandbox:latest`                                                           |
 | GitHub     | `ANTFLOW_GITHUB_APP_ID/SLUG/PRIVATE_KEY(_PATH)` hoặc `ANTFLOW_GITHUB_SANDBOX_TOKEN/REPO/BASE_BRANCH`              | Dùng để push branch và mở Draft PR                                                                    |
 
@@ -304,7 +304,7 @@ hết lượt → escalated
 | G7    | Diff đã commit trùng byte với diff đã chấm                                                        | Diff đổi sau khi chấm     |
 
 - `verdictFromGates`: phải có **đúng một** kết quả cho mỗi cổng và **tất cả** đều pass thì mới `verified`. Cổng không chạy được (lỗi sandbox, thiếu cấu hình) tính là **fail**, không bao giờ bị bỏ qua.
-- Kết quả được lưu thành **Trust Report** (`trust_reports`), xem qua `GET /incidents/:id/trust-report`.
+- Kết quả được lưu thành **Trust Report** (`trust_reports`), trả về kèm `GET /incidents/:id` (trường `trustReport`).
 
 ### 5.4 Phân loại thay đổi và mức tự chủ (`remediation/changeClassifier.ts`)
 
@@ -539,7 +539,8 @@ src/
 ├── db/
 │   ├── schema.ts          Toàn bộ bảng Drizzle
 │   ├── client.ts          Kết nối SQLite + withTransaction
-│   └── migrations/        0001…0015, SQL viết tay, chạy theo thứ tự
+│   ├── legacyUpgrade.ts   Cầu nối một lần: DB cũ (0001…0015) → baseline
+│   └── migrations/        0001_baseline.sql (schema gộp), migration mới bắt đầu từ 0002
 ├── gateway/               Shield Gateway (P3)
 │   ├── gatewayServer.ts   Fastify riêng, proxy /t/:orgId/:targetId/*
 │   ├── gatewayControl.ts  Bảng route, rule, weight, salt, decide(), recordOutcome()
@@ -636,7 +637,7 @@ Mọi route nằm dưới `/api/v1` và cần `Authorization: Bearer <token>`, t
 | `/security` — target, advisory, đồ thị (PR #6, #9) | `GET/POST /targets`, `GET /targets/:id`, `POST /targets/:id/resync`, `GET/POST /advisories`, `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`, `GET /targets/:id/code-graph` (L2 4 Security Lenses `<= 150` nút), `GET /targets/:id/code-snippet` (`<= 25` dòng chỉ đọc đã redact) |
 | `/security` — điều phối đa phòng ban (PR #8) | `GET /fleet/departments` (`Fleet Command` + phòng ban 8 worker mỗi repo), `GET /fleet/incidents`, `POST /fleet/incidents/dispatch`, `POST /fleet/incidents/:id/negotiate` (`proposal` / `ack` / `counter` / `agreed`, kiểm tra thành viên & redact) |
 | `/security` — code audit (P4 / PR #11)  | `POST /audits` (`org_admin`; `{targetId, auditScope, baseRef?}` → `{auditRunId, status}`, 409 nếu target đang chạy), `GET /audits?targetId=`, `GET /audits/:id`, `GET/POST /targets/:id/audit-schedule` (`org_admin`, `off\|nightly_diff\|weekly_full`) |
-| `/security` — incident                | `GET /incidents`, `GET /incidents/:id`, `GET /incidents/:id/events` (SSE), `/trust-report`, `/cost`, `/metrics`, `POST /incidents/:id/close`, `/publish`, `/rerun`                                                                                                                           |
+| `/security` — incident                | `GET /incidents`, `GET /incidents/:id`, `GET /incidents/:id/events` (SSE), `/cost`, `/metrics`, `POST /incidents/:id/close`, `/publish`, `/rerun`                                                                                                                           |
 | `/security` — duyệt, thông báo     | `GET /approvals`, `POST /approvals/:id/decision`, `GET /notifications`, `POST /notifications/:id/read`                                                                                                                                                                                                 |
 | `/security` — policy                  | `GET/POST /policies/autonomy`, `POST /policies/autonomy/:id/revoke` (alias `/policies/remediation`)                                                                                                                                                                                                      |
 | `/security` — chặn tạm              | `GET /incidents/:id/containment`, `GET /containment/pending`, `POST /containment/:id/decision`, `POST /containment/:id/renew`, `POST /containment/:id/deployment`, `POST /containment/:id/lift` (`emergency` tùy chọn)                                                                                                                                                                           |
@@ -650,18 +651,17 @@ Các route thay đổi trạng thái quan trọng (ký/thu hồi policy, gỡ ch
 
 ## 11. Cơ sở dữ liệu
 
-SQLite + Drizzle (`db/schema.ts`), migration viết tay trong `db/migrations/0001…0015`. Repository nào cũng lọc theo `orgId`.
+SQLite + Drizzle (`db/schema.ts`), migration viết tay trong `db/migrations/`: một bản gộp `0001_baseline.sql` (không sửa sau khi deploy; thay đổi mới thêm `0002_*.sql`). DB tạo từ 15 migration cũ được `db/legacyUpgrade.ts` tự nâng lên baseline khi khởi động (yêu cầu tối thiểu đã chạy tới 0012). Repository nào cũng lọc theo `orgId`.
 
 | Nhóm              | Bảng                                                                                                                                                                                                                                                                |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tổ chức, auth    | `organizations`, `human_principals`, `auth_sessions`, `principal_identities`, `oauth_states`, `oauth_tickets`                                                                                                                                            |
-| Worker và IAM     | `digital_workers`, `job_description_versions`, `worker_capability_grants`, `assignments`, `work_sessions`, `runtime_events`, `approval_requests`, `work_artifacts`, `evaluations`, `audit_events`, `canvas_graphs`                             |
+| Worker và IAM     | `digital_workers`, `job_description_versions`, `worker_capability_grants`, `assignments`, `work_sessions`, `runtime_events`, `approval_requests`, `work_artifacts`, `audit_events`, `canvas_graphs`                             |
 | Tích hợp         | `github_installations`, `github_install_states`, `llm_provider_configs`                                                                                                                                                                                        |
-| Bảo mật (P1–P2) | `security_targets`, `security_advisories`, `security_incidents`, `security_findings`, `engagement_rounds`, `variant_results`, `remediation_policies` (= Autonomy Policy), `notification_outbox`, `trust_reports`, `cost_records`, `bench_runs` |
+| Bảo mật (P1–P2) | `security_targets`, `security_advisories`, `security_incidents`, `security_findings`, `engagement_rounds`, `remediation_policies` (= Autonomy Policy), `notification_outbox`, `trust_reports`, `cost_records`, `bench_runs` |
 | Shield (P3)        | `rollouts`, `rollout_steps`, `containment_actions`, `detection_rules`, `traffic_events`                                                                                                                                                                    |
-| Nguồn tín hiệu (P4) | `audit_runs` (0013, chi phí Recon ở 0014), `anomaly_clusters` (0013); cột mới: `traffic_events.request_excerpt`, `security_targets.audit_schedule` (0013), `trust_reports.advisory_review_json` (0015). Review của Containment Officer nằm trong `containment_actions.lifecycle_json` (khoá `$.review`, không cần migration). |
+| Nguồn tín hiệu (P4) | `audit_runs` (kèm chi phí Recon), `anomaly_clusters`; cột: `traffic_events.request_excerpt`, `security_targets.audit_schedule`, `trust_reports.advisory_review_json`. Review của Containment Officer nằm trong `containment_actions.lifecycle_json` (khoá `$.review`, không cần migration). |
 
-Ghi chú: hai cột `confirm_window_minutes` và `containment_actions_json` của `remediation_policies` (migration 0011) còn trong schema từ thiết kế trước pivot. Chúng **không còn được dùng**, được giữ lại để tránh migration phá dữ liệu.
 
 ---
 
