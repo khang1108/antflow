@@ -1,6 +1,6 @@
 # PR Evidence — PayMesh 2026 3-Service Microservices Security Benchmark (`feat/paymesh-2026-microservices` → `develop`)
 
-**Base:** `develop` (`v6.4`) · **Feature Branch:** `feat/paymesh-2026-microservices` · **Spec:** `docs/momo_shieldops_spec.md` (`v6.3` / `v6.4` harness)
+**Base:** `develop` (`1ee9813`, `v6.4`) · **Feature Branch:** `feat/paymesh-2026-microservices` · **Spec:** `docs/momo_shieldops_spec.md` (`v6.3` / `v6.4` harness)
 
 ---
 
@@ -20,7 +20,7 @@
   - Added `docs/diagrams/paymesh-2026-architecture.svg` & `docs/diagrams/paymesh-2026-vuln-map.svg` (`24/24` verified SVGs in `docs/diagrams/README.md`).
   - Added `docs/paymesh-2026-benchmark/README.md` (Vietnamese Judge's Visual Guide + 4-scene Video Demo script aligned with `v6.4` Shield/Canary/Trust Gate behavior).
   - Added hardened `scripts/export-paymesh-repos.sh` (`GIT_SAFE_ARGS` incl. `-c commit.gpgSign=false` and ancestor/workspace path guards) to export 3 clean standalone GitHub repos outside the workspace.
-  - Updated `docs/momo_shieldops_spec.md` (§0, §8) and `AGENTS.md` §8.
+  - Updated `docs/momo_shieldops_spec.md` (line 20, §0, §6.2, §8, §11.1, §11.3), `docs/pr-evidence/README.md`, and `AGENTS.md` §8.
 
 ---
 
@@ -34,6 +34,7 @@
 - **Diagram Geometry Checks:** `self_check.py --offline` → `OK` and `verify_geometry.py` → `0 finding(s)` on both `paymesh-2026-architecture.html` and `paymesh-2026-vuln-map.html`.
 - **Full Backend (`cd backend && npm run typecheck && npm test && npm run build`):** **71/71 test files, 494/494 tests passed** (incl. `paymesh2026.test.ts` `4/4`, `fleetGraph.test.ts` `5/5`, `graphProjection.test.ts` `4/4`, `signature.test.ts` `6/6`), `typecheck` & `build` exit `0`.
 - **Full Frontend (`cd frontend && npm run typecheck && npm test && npm run build`):** **21/21 test files, 101/101 tests passed**, `typecheck` & `vite build` exit `0`.
+- **Playwright Browser E2E (`1440×900`, isolated stack `:4429 / :4449 / :4479`, fresh SQLite DB):** Signed up fresh workspace admin, onboarded all 3 PayMesh 2026 services (`paymesh-edge`, `paymesh-ledger`, `paymesh-partner-hub`) via **Available Catalog**, verified `Repositories & Departments` KPIs (`3` repos, `24` chibi workers, `5` cross-service channels), `L1 Fleet Topology` (`HTTP` + `Kafka` + `MQ` `static_ast` triangle + `consumerGuarded: false` path), `L2 Attack Surface` (`paymesh-partner-hub` retaining `MQ paymesh.partner.webhook` + Slide-Over `Redacted Code Peek`), and `3D Virtual Office` (`All Departments` 2D adaptive grid + GLSL Service Mesh conduits) with **0 post-auth console/page errors** and **0 failed `/api/*` requests**.
 
 ---
 
@@ -43,3 +44,15 @@
 | :--- | :--- |
 | PayMesh 2026 3-Service Architecture (`HTTP` + `Kafka` + `MQ`) | ![PayMesh 2026 Architecture](./01-paymesh-2026-architecture.png) |
 | PayMesh 2026 4-Case Vulnerability & Resolution Map | ![PayMesh 2026 Vulnerability Map](./02-paymesh-2026-vuln-map.png) |
+
+---
+
+## 4. Playwright Screenshots (`1440×900`)
+
+| Surface | Capture |
+| :--- | :--- |
+| 3-Mode Onboarding Modal (`Available Catalog` — 3 PayMesh Services) | ![Onboard Catalog PayMesh Services](./03-onboard-catalog-paymesh-services.png) |
+| Populated Repositories & Departments Hub (`TypeScript` + `Python`, `0`-Token Graphify, `3 × 8` Workers) | ![Repositories PayMesh Populated](./04-repositories-paymesh-populated.png) |
+| L1 Fleet Topology (`paymesh-edge` ↔ `paymesh-ledger` ↔ `paymesh-partner-hub` via `HTTP`, `Kafka`, `MQ`) | ![Fleet Graph L1 PayMesh Triangle](./05-fleet-graph-l1-paymesh-triangle.png) |
+| L2 Intra-Service `Attack Surface` Lens + Slide-Over `Redacted Code Peek` | ![Code Graph L2 Attack Surface](./06-code-graph-l2-attack-surface.png) |
+| 3D Cybernetic Campus (`All Departments` 2D Adaptive Grid + GLSL Service Mesh Conduits) | ![3D Campus PayMesh Departments](./07-3d-campus-paymesh-departments.png) |
