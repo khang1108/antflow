@@ -365,26 +365,26 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
         <section className="af-island overflow-hidden">
           <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <div className="p-4">
-              <div className="text-[0.7rem] text-zinc-400">Encrypted AI Providers</div>
-              <div className="mt-1 text-xl font-bold text-zinc-100 tabular-nums">
+              <div className="af-kpi-label">Encrypted AI Providers</div>
+              <div className="mt-1.5 af-kpi-value text-zinc-100">
                 {llmProviders.length}
               </div>
             </div>
             <div className="p-4">
-              <div className="text-[0.7rem] text-zinc-400">Allow-Listed Models</div>
-              <div className="mt-1 text-xl font-bold text-emerald-400 tabular-nums">
+              <div className="af-kpi-label">Allow-Listed Models</div>
+              <div className="mt-1.5 af-kpi-value text-emerald-400">
                 {totalAllowedModels}
               </div>
             </div>
             <div className="p-4">
-              <div className="text-[0.7rem] text-zinc-400">GitHub Integration</div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+              <div className="af-kpi-label">GitHub Integration</div>
+              <div className="mt-2 font-mono text-[0.92rem] font-semibold text-zinc-100">
                 {githubStatus?.mode ?? 'loading…'}
               </div>
             </div>
             <div className="p-4">
-              <div className="text-[0.7rem] text-zinc-400">Gateway Port</div>
-              <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+              <div className="af-kpi-label">Gateway Port</div>
+              <div className="mt-2 font-mono text-[0.92rem] font-semibold text-zinc-100 tabular-nums">
                 {runtimeStatus ? `127.0.0.1:${runtimeStatus.gateway.port}` : '—'}
               </div>
             </div>

@@ -176,10 +176,10 @@ export function IncidentsListPage() {
         <section className="af-island flex flex-col p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-zinc-100">
+              <h1 className="text-[1.05rem] font-semibold tracking-[-0.018em] text-zinc-100">
                 Incident Records
               </h1>
-              <p className="mt-0.5 text-xs text-zinc-400">
+              <p className="mt-0.5 text-[0.78rem] text-zinc-400">
                 Active response queue across CVE advisories, code audits, and runtime signals
               </p>
             </div>
@@ -283,7 +283,7 @@ export function IncidentsListPage() {
           ) : (
             <>
               {/* Column Header */}
-              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[#26262f] px-3 py-2.5 text-[0.7rem] font-medium text-zinc-500 md:grid">
+              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[#26262f] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
                 <span>Incident</span>
                 <span>Target</span>
                 <span>Source</span>
@@ -327,7 +327,7 @@ export function IncidentsListPage() {
                             <div className="truncate font-medium text-zinc-100">
                               {incident.title}
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[0.7rem] text-zinc-500">
+                            <div className="mt-0.5 truncate font-mono text-[0.73rem] text-zinc-400">
                               {incident.id}
                             </div>
                           </div>
@@ -336,13 +336,13 @@ export function IncidentsListPage() {
                         <div className="truncate font-mono text-zinc-300">{incident.targetId}</div>
 
                         <div>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 font-mono text-[0.68rem] uppercase text-zinc-300">
+                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 font-mono text-[0.72rem] uppercase text-zinc-300">
                             {incident.source}
                           </span>
                         </div>
 
                         <div
-                          className={`text-[0.72rem] uppercase ${severityTextClass(incident.severity)}`}
+                          className={`text-[0.74rem] uppercase ${severityTextClass(incident.severity)}`}
                         >
                           {incident.severity ?? '—'}
                         </div>
@@ -454,7 +454,7 @@ export function IncidentsListPage() {
                   {previewIncident.severity && (
                     <span
                       className={cn(
-                        'rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.68rem] uppercase',
+                        'rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] uppercase',
                         severityTextClass(previewIncident.severity),
                       )}
                     >
@@ -478,20 +478,20 @@ export function IncidentsListPage() {
           <div className="af-subcard overflow-hidden">
             <div className="grid grid-cols-3 divide-x divide-dashed divide-[#26262f]">
               <div className="px-3.5 py-3">
-                <div className="text-[0.7rem] text-zinc-400">Total Queue</div>
-                <div className="mt-1 text-xl font-bold text-zinc-100 tabular-nums">
+                <div className="af-kpi-label">Total Queue</div>
+                <div className="mt-1.5 af-kpi-value text-zinc-100">
                   {summary.totalRaw}
                 </div>
               </div>
               <div className="px-3.5 py-3">
-                <div className="text-[0.7rem] text-zinc-400">Action Needed</div>
-                <div className="mt-1 text-xl font-bold text-amber-400 tabular-nums">
+                <div className="af-kpi-label">Action Needed</div>
+                <div className="mt-1.5 af-kpi-value text-amber-400">
                   {summary.actionCount}
                 </div>
               </div>
               <div className="px-3.5 py-3">
-                <div className="text-[0.7rem] text-zinc-400">Crit / High</div>
-                <div className="mt-1 text-xl font-bold text-rose-400 tabular-nums">
+                <div className="af-kpi-label">Crit / High</div>
+                <div className="mt-1.5 af-kpi-value text-rose-400">
                   {summary.highCritCount}
                 </div>
               </div>

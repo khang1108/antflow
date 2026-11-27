@@ -101,20 +101,20 @@ export function ApprovalsPage() {
       <section className="af-island overflow-hidden">
         <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="p-4">
-            <div className="text-[0.7rem] text-zinc-400">Pending Containment</div>
-            <div className="mt-1 text-xl font-bold text-amber-400 tabular-nums">
+            <div className="af-kpi-label">Pending Containment</div>
+            <div className="mt-1.5 af-kpi-value text-amber-400">
               {containmentRequests.length}
             </div>
           </div>
           <div className="p-4">
-            <div className="text-[0.7rem] text-zinc-400">Pending Draft PRs</div>
-            <div className="mt-1 text-xl font-bold text-zinc-100 tabular-nums">
+            <div className="af-kpi-label">Pending Draft PRs</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-100">
               {pendingPrCount}
             </div>
           </div>
           <div className="p-4">
-            <div className="text-[0.7rem] text-zinc-400">Total Logged Requests</div>
-            <div className="mt-1 text-xl font-bold text-zinc-300 tabular-nums">
+            <div className="af-kpi-label">Total Logged Requests</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-200">
               {totalCount}
             </div>
           </div>

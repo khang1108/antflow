@@ -78,7 +78,7 @@ export function LensToolbar({
             </Button>
           )}
           {graphStats && (
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 font-mono text-[0.76rem] text-zinc-400 tabular-nums">
               Showing {graphStats.shownNodes}/{graphStats.totalNodesInRepo} nodes · {graphStats.shownEdges} edges
             </span>
           )}
@@ -94,7 +94,7 @@ export function LensToolbar({
           className="flex flex-wrap items-end gap-2.5 border-t border-dashed border-[#26262f] pt-3"
         >
           <label className="min-w-[160px] flex-1 space-y-1">
-            <span className="block text-[11px] text-zinc-400">Package in CVE Lens</span>
+            <span className="block text-[0.76rem] text-zinc-400">Package in CVE Lens</span>
             <input
               data-testid="l2-cve-package-input"
               value={pkgFilter}
@@ -104,7 +104,7 @@ export function LensToolbar({
             />
           </label>
           <label className="min-w-[160px] flex-1 space-y-1">
-            <span className="block text-[11px] text-zinc-400">Symbols (comma-separated)</span>
+            <span className="block text-[0.76rem] text-zinc-400">Symbols (comma-separated)</span>
             <input
               data-testid="l2-cve-symbol-input"
               value={symbolFilter}

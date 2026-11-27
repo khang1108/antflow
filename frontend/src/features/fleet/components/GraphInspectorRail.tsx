@@ -92,7 +92,7 @@ export function GraphInspectorRail({
     >
       <div className="flex items-center justify-between border-b border-dashed border-[#26262f] px-4 py-3.5">
         <div className="min-w-0">
-          <div className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+          <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
             {selection.kind === 'fleet_service'
               ? 'Service Node (L1)'
               : selection.kind === 'l2_node'
@@ -120,7 +120,7 @@ export function GraphInspectorRail({
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {selection.kind === 'fleet_service' && (
           <>
-            <dl className="af-subcard grid grid-cols-2 gap-3 p-3.5 font-mono text-[11px]">
+            <dl className="af-subcard grid grid-cols-2 gap-3 p-3.5 font-mono text-[0.76rem]">
               <div>
                 <dt className="text-zinc-500">Files</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.files}</dd>
@@ -151,13 +151,13 @@ export function GraphInspectorRail({
             )}
 
             <div className="space-y-2">
-              <div className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
                 Connected Peer Channels ({selection.relatedLinks.length})
               </div>
               {selection.relatedLinks.length === 0 ? (
                 <p className="text-zinc-500">No cross-service channels stitched for this target.</p>
               ) : (
-                <ul className="space-y-1.5 font-mono text-[11px]">
+                <ul className="space-y-1.5 font-mono text-[0.76rem]">
                   {selection.relatedLinks.map((l, idx) => (
                     <li
                       key={`${l.producerServiceId}-${l.consumerServiceId}-${idx}`}
@@ -166,7 +166,7 @@ export function GraphInspectorRail({
                       <div>
                         {l.producerServiceId} → {l.consumerServiceId}
                       </div>
-                      <div className="text-[10px] text-[#fb923c]">
+                      <div className="text-[0.72rem] text-[#fb923c]">
                         {l.protocol}:{l.channelName} ({l.source})
                       </div>
                     </li>
@@ -179,7 +179,7 @@ export function GraphInspectorRail({
 
         {selection.kind === 'l2_node' && (
           <>
-            <dl className="af-subcard space-y-2 p-3.5 font-mono text-[11px]">
+            <dl className="af-subcard space-y-2 p-3.5 font-mono text-[0.76rem]">
               <div className="flex justify-between gap-2">
                 <dt className="text-zinc-500">Location</dt>
                 <dd className="truncate text-zinc-200">
@@ -228,7 +228,7 @@ export function GraphInspectorRail({
         )}
 
         {selection.kind === 'l2_edge' && (
-          <dl className="af-subcard space-y-2 p-3.5 font-mono text-[11px]">
+          <dl className="af-subcard space-y-2 p-3.5 font-mono text-[0.76rem]">
             <div className="flex justify-between gap-2">
               <dt className="text-zinc-500">Relation</dt>
               <dd className="text-zinc-100">{selection.edge.relation}</dd>
@@ -254,7 +254,7 @@ export function GraphInspectorRail({
 
         {snippetRequest && (
           <div className="space-y-2" data-testid="redacted-code-peek">
-            <div className="flex items-center justify-between font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+            <div className="flex items-center justify-between font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
               <span className="inline-flex items-center gap-1">
                 <Code2 className="h-3.5 w-3.5" />
                 Redacted Read-Only Peek
@@ -266,15 +266,15 @@ export function GraphInspectorRail({
             </div>
 
             {loadingSnippet ? (
-              <div className="af-subcard p-3 font-mono text-[11px] text-zinc-500">
+              <div className="af-subcard p-3 font-mono text-[0.76rem] text-zinc-500">
                 Loading contained source slice…
               </div>
             ) : activeSnippetError ? (
-              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-[11px] text-rose-300">
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-[0.76rem] text-rose-300">
                 {activeSnippetError}
               </div>
             ) : activeSnippet ? (
-              <div className="af-subcard overflow-x-auto py-2 font-mono text-[11px]">
+              <div className="af-subcard overflow-x-auto py-2 font-mono text-[0.76rem]">
                 {activeSnippet.lines.map((ln) => {
                   const isFocus = ln.lineNumber === activeSnippet.focusLine;
                   return (

@@ -180,7 +180,7 @@ export function GatewayRuntimeTab({
                       <span className="font-mono font-medium text-amber-400">{cluster.kind}</span>
                       <span className="font-mono text-zinc-300">{cluster.targetId}</span>
                       {cluster.triageLabel && (
-                        <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 text-[0.68rem] text-zinc-300">
+                        <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 text-[0.74rem] text-zinc-300">
                           {cluster.triageLabel}
                         </span>
                       )}
@@ -194,7 +194,7 @@ export function GatewayRuntimeTab({
                       <div className="font-mono text-xs font-semibold text-zinc-100">
                         {cluster.eventCount}
                       </div>
-                      <div className="text-[0.68rem] text-zinc-400">
+                      <div className="text-[0.74rem] text-zinc-400">
                         {formatRelativeTime(cluster.lastSeenAt, nowMs)}
                       </div>
                     </div>
@@ -247,14 +247,14 @@ export function GatewayRuntimeTab({
                     <div className="truncate text-zinc-200">
                       <span className="text-zinc-400">{d.method}</span> {d.path}
                     </div>
-                    <div className="truncate text-[0.68rem] text-zinc-400">
+                    <div className="truncate text-[0.74rem] text-zinc-400">
                       {d.blockedByRuleId ?? 'gateway-rule'}
                       {d.demoActor ? ` · ${d.demoActor}` : ''}
                     </div>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
                     <div className="text-amber-400">{d.status}</div>
-                    <div className="text-[0.68rem] text-zinc-400">
+                    <div className="text-[0.74rem] text-zinc-400">
                       {formatRelativeTime(d.occurredAt, nowMs)}
                     </div>
                   </div>

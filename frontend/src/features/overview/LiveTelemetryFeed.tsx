@@ -99,7 +99,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-medium text-zinc-200">{item.actorLabel}</span>
-                    <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.25 text-[0.68rem] text-zinc-300">
+                    <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 text-[0.74rem] text-zinc-300">
                       {CATEGORY_LABEL[item.category]}
                     </span>
                     {item.targetId && (

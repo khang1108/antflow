@@ -59,12 +59,12 @@
 
 .af-capsule-input,
 .af-capsule-select {
-  height: 2.25rem;
+  height: 2.35rem;
   border-radius: 9999px;
   border: 1px solid #282830;
   background-color: #17171d;
   padding-inline: 0.875rem;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   color: #f4f4f5;
   outline: none;
   transition:
@@ -109,6 +109,21 @@
 
 .af-dashed-divider {
   border-top: 1px dashed #26262f;
+}
+
+.af-kpi-label {
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #a1a1aa;
+}
+
+.af-kpi-value {
+  font-size: 1.75rem;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
 }
 
 .af-row-capsule {

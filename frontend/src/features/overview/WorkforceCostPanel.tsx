@@ -279,7 +279,7 @@ export function WorkforceCostPanel({
                     {gateCounts ? count : '—'}
                   </span>
                 </div>
-                <div className="mt-0.5 mb-2.5 truncate text-[0.68rem] text-zinc-400" title={gate.label}>
+                <div className="mt-0.5 mb-2.5 truncate text-[0.74rem] text-zinc-400" title={gate.label}>
                   {gate.label}
                 </div>
                 <SegmentedMeter

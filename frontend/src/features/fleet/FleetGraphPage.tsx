@@ -560,7 +560,7 @@ export function FleetGraphPage() {
         {incidentOverlayId && (
           <div
             data-testid="incident-overlay-bar"
-            className="flex items-center gap-2.5 rounded-full border border-[#fb923c]/40 bg-[#1c1410] px-3.5 py-1.5 font-mono text-[11px] text-[#fb923c]"
+            className="flex items-center gap-2.5 rounded-full border border-[#fb923c]/40 bg-[#1c1410] px-3.5 py-1.5 font-mono text-[0.76rem] text-[#fb923c]"
           >
             <span>Incident Overlay: {incidentOverlayId}</span>
             <button
@@ -590,7 +590,7 @@ export function FleetGraphPage() {
             className="af-island flex flex-wrap items-end gap-3 p-4 sm:p-5"
           >
             <label className="min-w-[180px] flex-1 space-y-1.5">
-              <span className="block text-[11px] font-medium text-zinc-400">
+              <span className="block text-[0.76rem] font-medium text-zinc-400">
                 CVE Package Lookup (TS &amp; Python)
               </span>
               <input
@@ -601,7 +601,7 @@ export function FleetGraphPage() {
               />
             </label>
             <label className="min-w-[160px] flex-1 space-y-1.5">
-              <span className="block text-[11px] font-medium text-zinc-400">Symbol (optional)</span>
+              <span className="block text-[0.76rem] font-medium text-zinc-400">Symbol (optional)</span>
               <input
                 value={symbolQuery}
                 onChange={(e) => setSymbolQuery(e.target.value)}
@@ -748,7 +748,7 @@ export function FleetGraphPage() {
                             [{p.producerServiceId}] {p.producerEntry} → [{p.consumerServiceId}]{' '}
                             {p.consumerSink}
                           </div>
-                          <div className="mt-1 text-[11px] text-zinc-500">
+                          <div className="mt-1 text-[0.76rem] text-zinc-500">
                             {p.protocol}:{p.channelName} ·{' '}
                             <span className={p.consumerGuarded ? 'text-emerald-400' : 'text-rose-400'}>
                               {p.consumerGuarded ? 'consumer guarded' : 'consumer unguarded'}
@@ -783,9 +783,9 @@ export function FleetGraphPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <span className="font-semibold text-zinc-100">{inc.title}</span>
-                              <span className="ml-2 font-mono text-[11px] text-zinc-500">{inc.id}</span>
+                              <span className="ml-2 font-mono text-[0.76rem] text-zinc-500">{inc.id}</span>
                             </div>
-                            <span className="rounded-full border border-[#fb923c]/30 bg-[#fb923c]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#fb923c]">
+                            <span className="rounded-full border border-[#fb923c]/30 bg-[#fb923c]/10 px-2.5 py-0.5 font-mono text-[0.76rem] text-[#fb923c]">
                               {inc.status}
                             </span>
                           </div>
@@ -793,7 +793,7 @@ export function FleetGraphPage() {
                           <div className="max-h-72 space-y-1.5 overflow-y-auto border-l border-dashed border-[#2c2c35] pl-3 pr-1">
                             {inc.negotiationThread.map((msg) => (
                               <div key={msg.id} className="text-zinc-300">
-                                <span className="font-mono text-[11px] text-[#fb923c]">
+                                <span className="font-mono text-[0.76rem] text-[#fb923c]">
                                   [{msg.fromDepartmentId} · {msg.kind}]
                                 </span>{' '}
                                 <span>{msg.body}</span>
@@ -916,7 +916,7 @@ export function FleetGraphPage() {
                 {l2Graph.reachabilitySummary.pathCount} reachable entrypoint path(s)
               </span>
               {l2Graph.reachabilitySummary.conservativeFallbackUsed && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[0.76rem] text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
                   Conservative Fallback · Ambiguous/Dynamic call handed off to Red Team AI
                 </span>

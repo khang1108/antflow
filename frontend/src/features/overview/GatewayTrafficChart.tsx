@@ -288,7 +288,7 @@ export function GatewayTrafficChart({
             >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-1 text-[0.72rem] font-semibold text-zinc-100 tabular-nums">
                 <span>{formatBucketTime(activeBucket.bucketStart, window)}</span>
-                <span className="font-mono text-[0.68rem] font-normal text-zinc-400">
+                <span className="font-mono text-[0.74rem] font-normal text-zinc-400">
                   {activeBucket.p95LatencyMs !== null
                     ? `p95 ${Math.round(activeBucket.p95LatencyMs)}ms`
                     : `${activeBucket.totalRequests} req`}
@@ -328,7 +328,7 @@ export function GatewayTrafficChart({
                 </div>
               </div>
               {activeBucketMarkers.length > 0 && (
-                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.68rem] text-emerald-400">
+                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.74rem] text-emerald-400">
                   {activeBucketMarkers.map((m) => (
                     <div key={m.id} className="truncate">
                       • {m.label} ({m.targetId})

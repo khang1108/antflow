@@ -220,7 +220,7 @@ export function RecentOperationsTable({
 
                     <td className="px-3 py-3 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[0.68rem] font-medium ${statusPillClass(
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[0.74rem] font-medium ${statusPillClass(
                           op.status,
                         )}`}
                       >

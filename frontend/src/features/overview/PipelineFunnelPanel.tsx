@@ -90,7 +90,7 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
                         <span className="font-medium text-zinc-200 group-hover:text-white">
                           {stage.label}
                         </span>
-                        <span className="ml-2 text-[0.68rem] font-normal text-zinc-500">
+                        <span className="ml-2 text-[0.74rem] font-normal text-zinc-500">
                           {stage.caption}
                         </span>
                       </span>

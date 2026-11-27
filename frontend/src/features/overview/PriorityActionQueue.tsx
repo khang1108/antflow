@@ -257,7 +257,7 @@ export function PriorityActionQueue({
                 </div>
 
                 <span
-                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[0.68rem] font-semibold ${PILL_CLASS[item.tone]}`}
+                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[0.74rem] font-semibold ${PILL_CLASS[item.tone]}`}
                 >
                   {item.badgeLabel}
                 </span>

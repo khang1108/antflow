@@ -51,7 +51,7 @@ export function SegmentedMeter({
             {label !== undefined && <span className="truncate">{label}</span>}
           </span>
           {valueLabel !== undefined && (
-            <span className="shrink-0 font-mono text-[0.75rem] font-semibold text-zinc-100 tabular-nums">
+            <span className="shrink-0 font-mono text-[0.78rem] font-semibold text-zinc-100 tabular-nums">
               {valueLabel}
             </span>
           )}
@@ -86,7 +86,7 @@ export function SegmentedMeter({
       </div>
 
       {caption !== undefined && (
-        <div className="mt-1.5 truncate text-[0.7rem] text-zinc-500">{caption}</div>
+        <div className="mt-1.5 truncate text-[0.75rem] text-zinc-400">{caption}</div>
       )}
     </div>
   );
