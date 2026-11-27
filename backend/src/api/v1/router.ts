@@ -44,6 +44,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     notifications: services.notifications,
     policies: services.policies,
     githubPublisher: services.githubPublisher,
+    githubIntegration: services.githubIntegration,
     containment: services.containment,
     rollouts: services.rollouts,
     metrics: services.metrics,
@@ -65,6 +66,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     fixturesRoot: container.fixturesRoot,
+    worktreesRoot: container.worktreesRoot,
     authenticate: guards.authenticate,
   });
 };

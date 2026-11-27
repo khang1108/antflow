@@ -12,6 +12,7 @@ import {
   type RuntimeStatusDto,
   type WatchdogTickDto,
 } from '@/shared/api/securityApi';
+import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -74,6 +75,24 @@ export function AdvisoryImportPage() {
     }
   }, []);
 
+  const fetchTargetsAndSchedules = useCallback(async () => {
+    const list = await policiesApi.listTargets();
+    const entries = await Promise.all(
+      list.map(async (t) => {
+        try {
+          const res = await securityApi.getTargetAuditSchedule(t.targetId);
+          return [t.targetId, res.auditSchedule] as const;
+        } catch {
+          return [t.targetId, 'off' as const] as const;
+        }
+      }),
+    );
+    return {
+      list,
+      schedules: Object.fromEntries(entries) as Record<string, AuditScheduleMode>,
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void incidentsApi
@@ -90,30 +109,32 @@ export function AdvisoryImportPage() {
         setLastTick(status.watchdog.lastTick);
       })
       .catch(() => undefined);
-    void policiesApi
-      .listTargets()
-      .then(async (list) => {
+    void fetchTargetsAndSchedules()
+      .then(({ list, schedules: nextSchedules }) => {
         if (cancelled) return;
         setTargets(list);
-        const entries = await Promise.all(
-          list.map(async (t) => {
-            try {
-              const res = await securityApi.getTargetAuditSchedule(t.targetId);
-              return [t.targetId, res.auditSchedule] as const;
-            } catch {
-              return [t.targetId, 'off' as const] as const;
-            }
-          }),
-        );
-        if (!cancelled) {
-          setSchedules(Object.fromEntries(entries));
-        }
+        setSchedules(nextSchedules);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [loadAdvisories]);
+  }, [fetchTargetsAndSchedules]);
+
+  useEffect(() => {
+    const onTargetsUpdated = () => {
+      void fetchTargetsAndSchedules()
+        .then(({ list, schedules: nextSchedules }) => {
+          setTargets(list);
+          setSchedules(nextSchedules);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(TARGETS_UPDATED_EVENT, onTargetsUpdated);
+    return () => {
+      window.removeEventListener(TARGETS_UPDATED_EVENT, onTargetsUpdated);
+    };
+  }, [fetchTargetsAndSchedules]);
 
   const handlePollWatchdog = async () => {
     setPollingWatchdog(true);

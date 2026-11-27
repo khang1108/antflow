@@ -27,10 +27,13 @@ import type { RuntimeStatusSnapshot } from '../../../container';
 import type { RequestContext } from '../../../core/context';
 import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
 import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
+import type { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
   githubPublisher: GitHubPublisher;
+  githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
   containment: ContainmentService;
   rollouts: RolloutController;
   metrics: IncidentMetricsService;
@@ -45,6 +48,7 @@ export interface SecurityRoutesOptions {
   costRecorder?: CostRecorder;
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
+  targetOnboardingService?: TargetOnboardingService;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;
@@ -58,6 +62,7 @@ export interface SecurityRoutesOptions {
   pipeline: IncidentPipeline;
   clock: Clock;
   fixturesRoot: string;
+  worktreesRoot?: string;
   authenticate: preHandlerHookHandler;
 }
 
