@@ -1,6 +1,6 @@
-# Danh mục 30 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`, `v6.4` &amp; `v7.0 Zero-Leakage`)
+# Danh mục 31 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`, `v6.4` &amp; `v7.0 Zero-Leakage`)
 
-Toàn bộ **30 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md), [`docs/references/v70_zero_leakage_architecture_spec.md`](../references/v70_zero_leakage_architecture_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **31 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md), [`docs/references/v70_zero_leakage_architecture_spec.md`](../references/v70_zero_leakage_architecture_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -68,6 +68,7 @@ Toàn bộ **30 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`v70-universal-code-api-graph.svg`](v70-universal-code-api-graph.svg) ([HTML](src/v70-universal-code-api-graph.html)) | Architecture (*L2 CPG + L1 APIGraph*) | Luồng biên dịch `Universal CPG (L2)` (TS Compiler API + Python `ast`, 2-way `calls`, `inputSchemaFields`, `TX_SCOPE` vs `hasAwaitBetweenReadAndWrite`) nối sang `Cross-Repo APIGraph (L1)` (`CrossServiceTrustGap`) |
 | [`v70-hierarchical-agent-harness.svg`](v70-hierarchical-agent-harness.svg) ([HTML](src/v70-hierarchical-agent-harness.html)) | Architecture (*Sub-Loop Harness*) | Lead Surface Planner ➔ Scoped Deep-Dive Sub-Loops, `Pinned Investigation Scratchpad` (`update_scratchpad` redacted), `TargetArchitectureProfileStore` cô lập theo `(orgId, targetId, commitSha)` và `ProgressStepBudget` |
 | [`v70-end-to-end-security-workflow.svg`](v70-end-to-end-security-workflow.svg) ([HTML](src/v70-end-to-end-security-workflow.html)) | Swimlane (*End-to-End Security Workflow*) | Luồng đầu-cuối qua 4 làn: 4 bộ dò hành vi `2xx` dựa trên đồ thị (`concurrency_race_burst`, `schema_payload_drift`, `bola_enumeration`, `trust_sequence_drift`) ➔ Triage/Recon/Red↔Blue ➔ Blind Contract-Driven `Trust Gate G3` (`schemaBlindFuzzer`) ➔ Draft PR |
+| [`v70-contextual-watchdog-v2.svg`](v70-contextual-watchdog-v2.svg) ([HTML](src/v70-contextual-watchdog-v2.html)) | Architecture (*Contextual Risk Engine*) | **Contextual Watchdog v2:** OSV/Lookup + Lockfile đa hệ sinh thái (`pnpm`, `yarn`, `uv`, `Pipfile`, `prod`/`dev_only`, `traceDirectImporters` BFS) + Radar 2/Flow C qua `contextualRisk.ts` (`0` token, `CPG L2`/`APIGraph L1`/Gateway), lọc nhiễu `dev_only`/`uncalled`, lưu SQLite `0004` (`queued_by_impact`) và điều phối theo `systemImpactScore DESC` tới Capsule UI |
 
 ## 8. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
@@ -111,6 +112,7 @@ DIAGRAMS=(
   v70-universal-code-api-graph
   v70-hierarchical-agent-harness
   v70-end-to-end-security-workflow
+  v70-contextual-watchdog-v2
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"
