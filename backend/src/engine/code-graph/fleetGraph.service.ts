@@ -58,6 +58,21 @@ interface CachedTargetGraph {
   graph: SecurityCodeGraph;
 }
 
+const sharedFleetGraphServices = new WeakMap<object, FleetGraphService>();
+
+export function registerSharedFleetGraphService(
+  targetsRepo: object,
+  service: FleetGraphService,
+): void {
+  sharedFleetGraphServices.set(targetsRepo, service);
+}
+
+export function getSharedFleetGraphService(
+  targetsRepo: object | undefined,
+): FleetGraphService | undefined {
+  return targetsRepo ? sharedFleetGraphServices.get(targetsRepo) : undefined;
+}
+
 /**
  * Discovers org-registered targets via `targetsRepo.listByOrg(orgId)` (strict tenant isolation —
  * never enumerates `fixturesRoot` across tenants), builds per-repo `SecurityCodeGraph` instances

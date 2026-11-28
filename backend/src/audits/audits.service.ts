@@ -6,6 +6,8 @@ import type { AuditRepository } from '../core/audit/auditRepository';
 import { ConflictError, NotFoundError } from '../core/errors';
 import type { Clock } from '../core/security/ports';
 import { runReconPhase, type ReconDiagnostics, type ReconPhaseOptions } from '../engine/audit-dag/dagExecutor';
+import type { FleetKnowledgeGraph } from '../engine/code-graph';
+import type { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
 import type { AdvisorySeverity, AuditHypothesis } from '../engine/contracts/incident';
 import type { ThreatModelArtifact } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
@@ -162,6 +164,8 @@ export interface AuditServiceDeps {
   fixturesRoot: string;
   worktreesRoot: string;
   costRecorder?: CostTelemetry;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   onError?: (scope: string, summary: string) => void;
   /** Seams for tests; production uses the real Recon phase and git worktree. */
   runRecon?: (options: ReconPhaseOptions) => Promise<{ threatModel: ThreatModelArtifact | null }>;
@@ -246,6 +250,11 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       });
       let hypotheses: AuditHypothesis[];
       let threatModel: ThreatModelArtifact | null;
+      const fleetGraphProvider = deps.fleetGraphProvider
+        ? () => deps.fleetGraphProvider!(ctx.orgId)
+        : deps.fleetGraphService
+          ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
+          : undefined;
       try {
         await deps.repo.setHeadCommit(ctx.orgId, run.id, workspace.headCommit);
         ({ threatModel } = await runRecon({
@@ -268,6 +277,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             sandboxExecutor: refusingSandbox,
             secretRedactor: redactor,
             findingWorktrees: new Map(),
+            ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
           },
           targetId: target.targetId,
           auditScope: run.auditScope === 'diff_scoped' ? 'diff_scoped' : 'full_service',

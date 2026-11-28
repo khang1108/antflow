@@ -133,6 +133,7 @@ export interface ContainerOptions {
   osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
   slackWebhookUrl?: string;
+  fleetGraphService?: FleetGraphService;
 }
 
 export interface RuntimeStatusSnapshot {
@@ -184,6 +185,10 @@ import { createAuditRunsRepository } from './audits/audits.repository';
 import { createAuditScheduler } from './audits/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
+import {
+  FleetGraphService,
+  registerSharedFleetGraphService,
+} from './engine/code-graph/fleetGraph.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -228,6 +233,7 @@ export interface AppContainer {
     metrics: IncidentMetricsService;
     trafficMonitor: TrafficMonitor;
     telemetry: TelemetryService;
+    fleetGraph: FleetGraphService;
     runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
     triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
     /** Null unless ANTFLOW_DEMO is on. */
@@ -373,6 +379,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     options.fixturesRoot ??
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
   const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  const fleetGraphService =
+    options.fleetGraphService ??
+    new FleetGraphService({
+      fixturesRoot,
+      targetsRepo: securityTargetsRepo,
+    });
+  registerSharedFleetGraphService(securityTargetsRepo, fleetGraphService);
   provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
     const { failures } = await provisionResponseTeam(
       workerService,
@@ -486,6 +499,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
               costRecorder,
+              fleetGraphService,
             }),
             // P3 level 1: arm gateway containment right after the exploit is confirmed.
             createContainStep({ containment }),
@@ -502,11 +516,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
               resolveWorkerModel,
               costRecorder,
+              fleetGraphService,
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
                 workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock,
-                worktreesRoot, resolveWorkerModel, costRecorder,
+                worktreesRoot, resolveWorkerModel, costRecorder, fleetGraphService,
                 onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
               }),
             }),
@@ -568,7 +583,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
-    fixturesRoot, worktreesRoot, costRecorder,
+    fixturesRoot, worktreesRoot, costRecorder, fleetGraphService,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
@@ -683,6 +698,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       metrics,
       trafficMonitor,
       telemetry,
+      fleetGraph: fleetGraphService,
       runtimeStatus,
       triggerWatchdogPoll,
       canaryScenarios,
