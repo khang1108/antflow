@@ -86,6 +86,11 @@ function rewindToLegacy(path: string, level: 12 | 15, ids: readonly string[]): v
       db.exec('PRAGMA foreign_keys = ON;');
     }
 
+    db.exec(`
+      ALTER TABLE security_targets DROP COLUMN pipeline_yaml;
+      ALTER TABLE security_targets DROP COLUMN encrypted_env_text;
+      ALTER TABLE security_targets DROP COLUMN env_keys_json;
+    `);
     if (level === 12) {
       db.exec(`
         DROP TABLE audit_runs;

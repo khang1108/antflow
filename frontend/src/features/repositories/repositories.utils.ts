@@ -1,16 +1,22 @@
 import type {
   OnboardTargetInputDto,
   TargetDeboardCheckDto,
+  TargetEcosystem,
   TargetLanguage,
   TargetSource,
+  UpdateTargetConfigInputDto,
 } from '@/shared/api/securityApi';
 import type { AppRoute } from '@/store/useWorkforceStore';
 
-export type TargetsUpdatedAction = 'onboarded' | 'deleted' | 'resynced';
+export type TargetsUpdatedAction = 'onboarded' | 'updated' | 'deleted' | 'resynced';
 
 export interface TargetsUpdatedDetail {
   action: TargetsUpdatedAction;
   targetId: string;
+}
+
+export interface OpenRepoModalDetail {
+  editTargetId?: string;
 }
 
 export const TARGETS_UPDATED_EVENT = 'antflow:targets-updated';
@@ -38,7 +44,20 @@ export function dispatchTargetsUpdated(
 
 export function openRepoOnboardingModal(): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(OPEN_REPO_ONBOARDING_EVENT));
+  window.dispatchEvent(
+    new CustomEvent<OpenRepoModalDetail>(OPEN_REPO_ONBOARDING_EVENT, {
+      detail: {},
+    }),
+  );
+}
+
+export function openRepoConfigModal(editTargetId: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<OpenRepoModalDetail>(OPEN_REPO_ONBOARDING_EVENT, {
+      detail: { editTargetId },
+    }),
+  );
 }
 
 export function flyToOfficeDepartment(
@@ -82,7 +101,6 @@ export function deriveSlugFromGitUrl(repoUrl: string): string {
       const parts = parsed.pathname.split('/').filter(Boolean);
       pathSegment = parts[parts.length - 1] ?? '';
     } else if (trimmed.includes(':') && !trimmed.includes('://')) {
-      // Handle SSH shorthand such as git@github.com:org/repo.git
       const afterColon = trimmed.split(':').slice(1).join(':');
       const parts = afterColon.split('/').filter(Boolean);
       pathSegment = parts[parts.length - 1] ?? '';
@@ -159,176 +177,154 @@ export function formatDeboardBlockers(
   return items;
 }
 
-export type OnboardFormDraft =
-  | {
-      mode: 'catalog';
-      targetId: string;
-      githubRepo?: string;
-    }
-  | {
-      mode: 'git_clone';
-      repoUrl: string;
-      targetId?: string;
-      displayName?: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      language?: TargetLanguage | 'auto';
-      startCommand?: string;
-      healthUrl?: string;
-      testCommand?: string;
-      envFile?: string;
-      defaultSkillPacks?: string[];
-    }
-  | {
-      mode: 'manifest_init';
-      targetId: string;
-      displayName: string;
-      repoRef: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      language: TargetLanguage;
-      startCommand: string;
-      healthUrl?: string;
-      testCommand: string;
-      envFile?: string;
-      defaultSkillPacks?: string[];
-    };
+export function buildStarterPipelineYaml(serviceName = 'Payment Service'): string {
+  const safeName = serviceName.trim() || 'Payment Service';
+  return [
+    'version: 1',
+    'service:',
+    `  name: ${JSON.stringify(safeName)}`,
+    '  language: auto # auto-detects Node/TS, Python, Go, Java, Rust, PHP, or polyglot repos',
+    '',
+    'build:',
+    '  # Optional custom base image (default includes Node 22 + Python 3):',
+    '  # image: antflow-sandbox:latest',
+    '  # Optional single command or multi-runtime list (auto-detected from lockfiles if omitted):',
+    '  # install:',
+    '  #   - npm ci',
+    '  #   - pip install -r requirements.txt',
+    '  # command: npm run build',
+    '',
+    'run:',
+    '  command: npm run start',
+    '  port: 3000',
+    '  healthcheck: /healthz',
+    '',
+    'test:',
+    '  command: npm test',
+    '',
+    '# Optional: route live traffic through AntFlow Shield Gateway (:4330)',
+    '# gateway:',
+    '#   upstreamUrl: https://your-service.azurecontainerapps.io',
+    '',
+    'skills:',
+    '  - owasp-deep',
+    '  - fintech-superapp-tt77',
+    '  - anti-scam-patterns',
+    '',
+  ].join('\n');
+}
+
+export interface CicdOnboardDraft {
+  repoUrl: string;
+  targetId?: string;
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string;
+  pipelineYaml?: string;
+  envText?: string;
+}
+
+export function validatePipelineYamlBasic(yamlText: string): string | null {
+  const trimmed = yamlText.trim();
+  if (!trimmed) {
+    return 'Pipeline YAML is required.';
+  }
+  if (/^\t+| +\t/m.test(yamlText)) {
+    return 'Use spaces instead of tabs for YAML indentation.';
+  }
+  if (!/^service\s*:/m.test(trimmed)) {
+    return "Pipeline YAML must include a 'service:' block (service name and optional language: auto).";
+  }
+  if (!/^run\s*:/m.test(trimmed)) {
+    return "Pipeline YAML must include a 'run:' block (command, optional port & healthcheck).";
+  }
+  if (!/^test\s*:/m.test(trimmed)) {
+    return "Pipeline YAML must include a 'test:' block (command).";
+  }
+  return null;
+}
 
 export function buildOnboardPayload(
-  draft: OnboardFormDraft,
+  draft: CicdOnboardDraft,
 ): { ok: true; payload: OnboardTargetInputDto } | { ok: false; error: string } {
-  if (draft.mode === 'catalog') {
-    const targetId = draft.targetId.trim();
-    if (!isValidTargetSlug(targetId)) {
-      return { ok: false, error: 'Select a valid catalog target.' };
-    }
-    const githubRepo = draft.githubRepo?.trim();
-    return {
-      ok: true,
-      payload: {
-        mode: 'catalog',
-        targetId,
-        ...(githubRepo ? { githubRepo } : {}),
-      },
-    };
+  const repoUrl = draft.repoUrl.trim();
+  if (!repoUrl) {
+    return { ok: false, error: 'Git HTTPS URL is required.' };
   }
-
-  if (draft.mode === 'git_clone') {
-    const repoUrl = draft.repoUrl.trim();
-    if (!repoUrl) {
-      return { ok: false, error: 'Git HTTPS URL is required.' };
-    }
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(repoUrl);
-    } catch {
-      return { ok: false, error: 'Enter a valid Git HTTPS URL (e.g. https://github.com/org/repo.git).' };
-    }
-    if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname) {
-      return { ok: false, error: 'Git repository URL must use https://.' };
-    }
-
-    const targetId = draft.targetId?.trim();
-    if (targetId && !isValidTargetSlug(targetId)) {
-      return {
-        ok: false,
-        error: 'Target ID must use lowercase letters, digits, and hyphens only.',
-      };
-    }
-
-    const runtimeOverrides: {
-      language?: TargetLanguage;
-      startCommand?: string;
-      healthUrl?: string;
-      testCommand?: string;
-      envFile?: string;
-    } = {};
-
-    if (draft.language && draft.language !== 'auto') {
-      runtimeOverrides.language = draft.language;
-    }
-    if (draft.startCommand?.trim()) {
-      runtimeOverrides.startCommand = draft.startCommand.trim();
-    }
-    if (draft.healthUrl?.trim()) {
-      runtimeOverrides.healthUrl = draft.healthUrl.trim();
-    }
-    if (draft.testCommand?.trim()) {
-      runtimeOverrides.testCommand = draft.testCommand.trim();
-    }
-    if (draft.envFile?.trim()) {
-      runtimeOverrides.envFile = draft.envFile.trim();
-    }
-
-    const displayName = draft.displayName?.trim();
-    const baseBranch = draft.baseBranch?.trim();
-    const githubRepo = draft.githubRepo?.trim();
-
-    return {
-      ok: true,
-      payload: {
-        mode: 'git_clone',
-        repoUrl,
-        ...(targetId ? { targetId } : {}),
-        ...(displayName ? { displayName } : {}),
-        ...(baseBranch ? { baseBranch } : {}),
-        ...(githubRepo ? { githubRepo } : {}),
-        ...(Object.keys(runtimeOverrides).length > 0 ? { runtime: runtimeOverrides } : {}),
-        ...(draft.defaultSkillPacks && draft.defaultSkillPacks.length > 0
-          ? { defaultSkillPacks: draft.defaultSkillPacks }
-          : {}),
-      },
-    };
-  }
-
-  const targetId = draft.targetId.trim();
-  if (!isValidTargetSlug(targetId)) {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(repoUrl);
+  } catch {
     return {
       ok: false,
-      error: 'Target ID must use lowercase letters, digits, and hyphens only (e.g. payment-core-svc).',
+      error: 'Enter a valid Git HTTPS URL (e.g. https://github.com/org/repo.git).',
     };
   }
-  const displayName = draft.displayName.trim();
-  if (!displayName) {
-    return { ok: false, error: 'Display Name is required.' };
-  }
-  const repoRef = draft.repoRef.trim();
-  if (!repoRef) {
-    return { ok: false, error: 'Repository reference (path or Git HTTPS URL) is required.' };
-  }
-  const startCommand = draft.startCommand.trim();
-  if (!startCommand) {
-    return { ok: false, error: 'Start command is required.' };
-  }
-  const testCommand = draft.testCommand.trim();
-  if (!testCommand) {
-    return { ok: false, error: 'Test command is required.' };
+  if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname) {
+    return { ok: false, error: 'Git repository URL must use https://.' };
   }
 
-  const baseBranch = draft.baseBranch?.trim() || 'main';
+  const targetId = draft.targetId?.trim();
+  if (targetId && !isValidTargetSlug(targetId)) {
+    return {
+      ok: false,
+      error: 'Target ID must use lowercase letters, digits, and hyphens only.',
+    };
+  }
+
+  const pipelineYaml = draft.pipelineYaml?.trim();
+  if (pipelineYaml) {
+    const yamlErr = validatePipelineYamlBasic(pipelineYaml);
+    if (yamlErr) {
+      return { ok: false, error: yamlErr };
+    }
+  }
+
+  const displayName = draft.displayName?.trim();
+  const baseBranch = draft.baseBranch?.trim();
   const githubRepo = draft.githubRepo?.trim();
-  const healthUrl = draft.healthUrl?.trim();
-  const envFile = draft.envFile?.trim() || '.env.sandbox';
+  const envText = draft.envText?.trim();
 
   return {
     ok: true,
     payload: {
-      mode: 'manifest_init',
-      targetId,
-      displayName,
-      repoRef,
-      baseBranch,
+      repoUrl,
+      ...(targetId ? { targetId } : {}),
+      ...(displayName ? { displayName } : {}),
+      ...(baseBranch ? { baseBranch } : {}),
       ...(githubRepo ? { githubRepo } : {}),
-      runtime: {
-        language: draft.language,
-        startCommand,
-        ...(healthUrl ? { healthUrl } : {}),
-        testCommand,
-        envFile,
-      },
-      ...(draft.defaultSkillPacks && draft.defaultSkillPacks.length > 0
-        ? { defaultSkillPacks: draft.defaultSkillPacks }
-        : {}),
+      ...(pipelineYaml ? { pipelineYaml: draft.pipelineYaml } : {}),
+      ...(envText ? { envText } : {}),
+    },
+  };
+}
+
+export function buildUpdateConfigPayload(draft: {
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string;
+  pipelineYaml: string;
+  envText?: string;
+  clearEnv?: boolean;
+}): { ok: true; payload: UpdateTargetConfigInputDto } | { ok: false; error: string } {
+  const yamlErr = validatePipelineYamlBasic(draft.pipelineYaml);
+  if (yamlErr) {
+    return { ok: false, error: yamlErr };
+  }
+
+  const displayName = draft.displayName?.trim();
+  const baseBranch = draft.baseBranch?.trim();
+  const githubRepo = draft.githubRepo?.trim();
+  const envText = draft.envText?.trim();
+
+  return {
+    ok: true,
+    payload: {
+      ...(displayName ? { displayName } : {}),
+      ...(baseBranch ? { baseBranch } : {}),
+      ...(draft.githubRepo !== undefined ? { githubRepo: githubRepo || null } : {}),
+      pipelineYaml: draft.pipelineYaml,
+      ...(draft.clearEnv ? { clearEnv: true } : envText ? { envText } : {}),
     },
   };
 }
@@ -336,13 +332,11 @@ export function buildOnboardPayload(
 export function formatTargetSourceLabel(source?: TargetSource): string {
   switch (source) {
     case 'fixture':
-      return 'Fixture';
+      return 'Local Workspace';
     case 'git_clone':
-      return 'Git Clone';
-    case 'custom_manifest':
-      return 'Custom Manifest';
+      return 'Git CI/CD';
     default:
-      return 'Registered';
+      return 'Git CI/CD';
   }
 }
 
@@ -353,6 +347,35 @@ export function formatLanguageLabel(language: TargetLanguage): string {
     case 'python':
       return 'Python';
     case 'other':
-      return 'Other';
+      return 'Custom Runtime';
   }
+}
+
+export function formatEcosystemLabel(ecosystem: TargetEcosystem): string {
+  switch (ecosystem) {
+    case 'node_ts':
+      return 'Node.js / TS';
+    case 'python':
+      return 'Python';
+    case 'go':
+      return 'Go';
+    case 'java':
+      return 'Java / JVM';
+    case 'rust':
+      return 'Rust';
+    case 'php':
+      return 'PHP';
+    case 'other':
+      return 'Custom Runtime';
+  }
+}
+
+export function formatTargetStackSummary(
+  language: TargetLanguage,
+  ecosystems?: readonly TargetEcosystem[],
+): string {
+  if (ecosystems && ecosystems.length > 0) {
+    return ecosystems.map((eco) => formatEcosystemLabel(eco)).join(' + ');
+  }
+  return formatLanguageLabel(language);
 }

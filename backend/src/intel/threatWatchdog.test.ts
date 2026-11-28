@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { type AppContainer } from '../container';
+import { targetManifestSchema } from '../engine/contracts/types';
 
 describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
   const containers: AppContainer[] = [];
+  const fixturesRoot = path.resolve(__dirname, '../../fixtures/targets');
 
   afterEach(async () => {
     while (containers.length > 0) {
@@ -13,7 +16,6 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
   });
 
   async function setupApp() {
-    const fixturesRoot = path.resolve(__dirname, '../../fixtures/targets');
     const { app, container } = buildApp({ dbPath: ':memory:', fixturesRoot });
     containers.push(container);
     return { app, container };
@@ -23,7 +25,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     app: Awaited<ReturnType<typeof setupApp>>['app'],
     email: string,
     orgName: string,
-  ): Promise<string> {
+  ): Promise<{ token: string; orgId: string; principalId: string }> {
     const signup = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/sign-up',
@@ -38,28 +40,55 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const body = signup.json() as {
       token?: string;
       accessToken?: string;
-      session?: { token?: string };
+      session: { token?: string; principal: { id: string; orgId: string } };
     };
-    return body.token ?? body.accessToken ?? body.session?.token ?? '';
+    return {
+      token: body.token ?? body.accessToken ?? body.session.token ?? '',
+      orgId: body.session.principal.orgId,
+      principalId: body.session.principal.id,
+    };
+  }
+
+  async function seedFixtureTarget(
+    container: AppContainer,
+    owner: { orgId: string; principalId: string },
+    targetId: string,
+  ) {
+    const rawManifest = JSON.parse(
+      readFileSync(path.join(fixturesRoot, targetId, 'antflow.target.json'), 'utf-8'),
+    ) as unknown;
+    const manifest = targetManifestSchema.parse(rawManifest);
+    await container.repositories.securityTargets.create(
+      {
+        orgId: owner.orgId,
+        actorId: owner.principalId,
+        correlationId: `seed-${targetId}`,
+      },
+      {
+        manifest,
+        ownerPrincipalId: owner.principalId,
+        nowIso: new Date().toISOString(),
+      },
+    );
   }
 
   it('persists watchdog config per org, enforces org_admin RBAC, and isolates orgId state', async () => {
     const { app, container } = await setupApp();
-    const orgAToken = await signUpOrg(app, 'admin-a@watchdog.test', 'Watchdog Org A');
-    const orgBToken = await signUpOrg(app, 'admin-b@watchdog.test', 'Watchdog Org B');
+    const orgA = await signUpOrg(app, 'admin-a@watchdog.test', 'Watchdog Org A');
+    const orgB = await signUpOrg(app, 'admin-b@watchdog.test', 'Watchdog Org B');
 
     // Run-now before any PUT /config still persists lastTickAt onto watchdog_configs
     const firstRunRes = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/run-now',
-      headers: { authorization: `Bearer ${orgAToken}` },
+      headers: { authorization: `Bearer ${orgA.token}` },
     });
     expect(firstRunRes.statusCode).toBe(200);
 
     const getARes = await app.inject({
       method: 'GET',
       url: '/api/v1/security/watchdog/config',
-      headers: { authorization: `Bearer ${orgAToken}` },
+      headers: { authorization: `Bearer ${orgA.token}` },
     });
     expect(getARes.statusCode).toBe(200);
     expect(getARes.json().config.enabled).toBe(false);
@@ -69,7 +98,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const getBRes = await app.inject({
       method: 'GET',
       url: '/api/v1/security/watchdog/config',
-      headers: { authorization: `Bearer ${orgBToken}` },
+      headers: { authorization: `Bearer ${orgB.token}` },
     });
     expect(getBRes.statusCode).toBe(200);
     expect(getBRes.json().config.lastTickAt).toBeNull();
@@ -77,7 +106,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const listBRes = await app.inject({
       method: 'GET',
       url: '/api/v1/security/watchdog/bulletins',
-      headers: { authorization: `Bearer ${orgBToken}` },
+      headers: { authorization: `Bearer ${orgB.token}` },
     });
     expect(listBRes.statusCode).toBe(200);
     expect(listBRes.json().bulletins).toEqual([]);
@@ -85,7 +114,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const putRes = await app.inject({
       method: 'PUT',
       url: '/api/v1/security/watchdog/config',
-      headers: { authorization: `Bearer ${orgAToken}` },
+      headers: { authorization: `Bearer ${orgA.token}` },
       payload: { enabled: true, intervalMinutes: 60, minSeverity: 'CRITICAL' },
     });
     expect(putRes.statusCode).toBe(200);
@@ -102,7 +131,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const forbiddenPut = await app.inject({
       method: 'PUT',
       url: '/api/v1/security/watchdog/config',
-      headers: { authorization: `Bearer ${orgBToken}` },
+      headers: { authorization: `Bearer ${orgB.token}` },
       payload: { enabled: true },
     });
     expect(forbiddenPut.statusCode).toBe(403);
@@ -110,14 +139,14 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const forbiddenRun = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/run-now',
-      headers: { authorization: `Bearer ${orgBToken}` },
+      headers: { authorization: `Bearer ${orgB.token}` },
     });
     expect(forbiddenRun.statusCode).toBe(403);
 
     const forbiddenBulletin = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/bulletins',
-      headers: { authorization: `Bearer ${orgBToken}` },
+      headers: { authorization: `Bearer ${orgB.token}` },
       payload: { presetKey: 'cve-2025-29927' },
     });
     expect(forbiddenBulletin.statusCode).toBe(403);
@@ -127,120 +156,111 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     'hunts all 4 curated presets across 5 targets with zero false positives and deduplicates manual/auto re-runs via real HEAD SHA',
     { timeout: 20_000 },
     async () => {
-    const { app } = await setupApp();
-    const token = await signUpOrg(app, 'admin@paymesh-hunt.test', 'PayMesh Hunt Org');
+      const { app, container } = await setupApp();
+      const admin = await signUpOrg(app, 'admin@paymesh-hunt.test', 'PayMesh Hunt Org');
 
-    const allTargets = [
-      'minibank-mobile',
-      'finledger-pay',
-      'paymesh-edge',
-      'paymesh-ledger',
-      'paymesh-partner-hub',
-    ] as const;
+      const allTargets = [
+        'minibank-mobile',
+        'finledger-pay',
+        'paymesh-edge',
+        'paymesh-ledger',
+        'paymesh-partner-hub',
+      ] as const;
 
-    for (const targetId of allTargets) {
-      const reg = await app.inject({
-        method: 'POST',
-        url: '/api/v1/security/targets',
-        headers: { authorization: `Bearer ${token}` },
-        payload: { targetId },
+      for (const targetId of allTargets) {
+        await seedFixtureTarget(container, admin, targetId);
+      }
+
+      type HuntRunSummary = {
+        targetId: string;
+        headCommit: string;
+        outcome: string;
+        incidentId: string | null;
+        matchedFiles: string[];
+      };
+
+      const runPreset = async (presetKey: string) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/v1/security/watchdog/bulletins',
+          headers: { authorization: `Bearer ${admin.token}` },
+          payload: { presetKey },
+        });
+        expect(res.statusCode).toBe(201);
+        return res.json() as { bulletin: { bulletinKey: string }; huntRuns: HuntRunSummary[] };
+      };
+
+      // Case 1 (CVE-2025-29927): opens incident ONLY on paymesh-edge; HTTP peers are immune
+      const case1 = await runPreset('cve-2025-29927');
+      expect(case1.bulletin.bulletinKey).toBe('CVE-2025-29927');
+      const case1Opened = case1.huntRuns.filter((r) => r.outcome === 'incident_opened');
+      expect(case1Opened.map((r) => r.targetId)).toEqual(['paymesh-edge']);
+      expect(case1Opened[0]?.headCommit).toMatch(/^[0-9a-f]{7,40}$/i);
+      expect(
+        case1.huntRuns
+          .filter((r) => r.targetId !== 'paymesh-edge')
+          .every((r) => r.outcome === 'immune'),
+      ).toBe(true);
+
+      // Re-running Case 1 manually on the same commit returns `already_open` with the same incidentId
+      const case1Repeat = await runPreset('cve-2025-29927');
+      const edgeRepeat = case1Repeat.huntRuns.find((r) => r.targetId === 'paymesh-edge');
+      expect(edgeRepeat?.outcome).toBe('already_open');
+      expect(edgeRepeat?.incidentId).toBe(case1Opened[0]?.incidentId);
+
+      // Case 2 (CVE-2026-25223): opens incident ONLY on paymesh-edge (0 false positives on other HTTP services)
+      const case2 = await runPreset('cve-2026-25223');
+      expect(
+        case2.huntRuns.filter((r) => r.outcome === 'incident_opened').map((r) => r.targetId),
+      ).toEqual(['paymesh-edge']);
+
+      // Case 3 (OWASP-MCP03-2025): opens incident ONLY on paymesh-partner-hub
+      const case3 = await runPreset('owasp-mcp03-2025');
+      expect(
+        case3.huntRuns.filter((r) => r.outcome === 'incident_opened').map((r) => r.targetId),
+      ).toEqual(['paymesh-partner-hub']);
+
+      // Case 4 (RESEARCH-FIRST-SEQUENCE-SYNC): structural sharedStateContention matches contending-writer services only
+      const case4 = await runPreset('research-first-sequence-sync');
+      expect(
+        case4.huntRuns
+          .filter((r) => r.outcome === 'incident_opened')
+          .map((r) => r.targetId)
+          .sort(),
+      ).toEqual(['finledger-pay', 'paymesh-edge', 'paymesh-ledger']);
+      expect(case4.huntRuns.find((r) => r.targetId === 'minibank-mobile')?.outcome).toBe(
+        'not_applicable',
+      );
+      expect(case4.huntRuns.find((r) => r.targetId === 'paymesh-partner-hub')?.outcome).toBe(
+        'not_applicable',
+      );
+
+      // Disable Track 1 OSV network poll in unit test and verify auto-tick deduplicates all 4 presets (0 new incidents)
+      await app.inject({
+        method: 'PUT',
+        url: '/api/v1/security/watchdog/config',
+        headers: { authorization: `Bearer ${admin.token}` },
+        payload: { osvEnabled: false, maxCampaignsPerTick: 10 },
       });
-      expect(reg.statusCode).toBe(201);
-    }
-
-    type HuntRunSummary = {
-      targetId: string;
-      headCommit: string;
-      outcome: string;
-      incidentId: string | null;
-      matchedFiles: string[];
-    };
-
-    const runPreset = async (presetKey: string) => {
-      const res = await app.inject({
+      const runNow = await app.inject({
         method: 'POST',
-        url: '/api/v1/security/watchdog/bulletins',
-        headers: { authorization: `Bearer ${token}` },
-        payload: { presetKey },
+        url: '/api/v1/security/watchdog/run-now',
+        headers: { authorization: `Bearer ${admin.token}` },
       });
-      expect(res.statusCode).toBe(201);
-      return res.json() as { bulletin: { bulletinKey: string }; huntRuns: HuntRunSummary[] };
-    };
-
-    // Case 1 (CVE-2025-29927): opens incident ONLY on paymesh-edge; HTTP peers are immune
-    const case1 = await runPreset('cve-2025-29927');
-    expect(case1.bulletin.bulletinKey).toBe('CVE-2025-29927');
-    const case1Opened = case1.huntRuns.filter((r) => r.outcome === 'incident_opened');
-    expect(case1Opened.map((r) => r.targetId)).toEqual(['paymesh-edge']);
-    expect(case1Opened[0]?.headCommit).toMatch(/^[0-9a-f]{7,40}$/i);
-    expect(
-      case1.huntRuns.filter((r) => r.targetId !== 'paymesh-edge').every((r) => r.outcome === 'immune'),
-    ).toBe(true);
-
-    // Re-running Case 1 manually on the same commit returns `already_open` with the same incidentId
-    const case1Repeat = await runPreset('cve-2025-29927');
-    const edgeRepeat = case1Repeat.huntRuns.find((r) => r.targetId === 'paymesh-edge');
-    expect(edgeRepeat?.outcome).toBe('already_open');
-    expect(edgeRepeat?.incidentId).toBe(case1Opened[0]?.incidentId);
-
-    // Case 2 (CVE-2026-25223): opens incident ONLY on paymesh-edge (0 false positives on other HTTP services)
-    const case2 = await runPreset('cve-2026-25223');
-    expect(
-      case2.huntRuns.filter((r) => r.outcome === 'incident_opened').map((r) => r.targetId),
-    ).toEqual(['paymesh-edge']);
-
-    // Case 3 (OWASP-MCP03-2025): opens incident ONLY on paymesh-partner-hub
-    const case3 = await runPreset('owasp-mcp03-2025');
-    expect(
-      case3.huntRuns.filter((r) => r.outcome === 'incident_opened').map((r) => r.targetId),
-    ).toEqual(['paymesh-partner-hub']);
-
-    // Case 4 (RESEARCH-FIRST-SEQUENCE-SYNC): structural sharedStateContention matches contending-writer services only
-    const case4 = await runPreset('research-first-sequence-sync');
-    expect(
-      case4.huntRuns
-        .filter((r) => r.outcome === 'incident_opened')
-        .map((r) => r.targetId)
-        .sort(),
-    ).toEqual(['finledger-pay', 'paymesh-edge', 'paymesh-ledger']);
-    expect(case4.huntRuns.find((r) => r.targetId === 'minibank-mobile')?.outcome).toBe(
-      'not_applicable',
-    );
-    expect(case4.huntRuns.find((r) => r.targetId === 'paymesh-partner-hub')?.outcome).toBe(
-      'not_applicable',
-    );
-
-    // Disable Track 1 OSV network poll in unit test and verify auto-tick deduplicates all 4 presets (0 new incidents)
-    await app.inject({
-      method: 'PUT',
-      url: '/api/v1/security/watchdog/config',
-      headers: { authorization: `Bearer ${token}` },
-      payload: { osvEnabled: false, maxCampaignsPerTick: 10 },
-    });
-    const runNow = await app.inject({
-      method: 'POST',
-      url: '/api/v1/security/watchdog/run-now',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(runNow.statusCode).toBe(200);
-    expect(runNow.json().incidentsOpened).toBe(0);
-  });
+      expect(runNow.statusCode).toBe(200);
+      expect(runNow.json().incidentsOpened).toBe(0);
+    },
+  );
 
   it('supports manual custom bulletins, rejects unsafe sourceUrl schemes, and reports unmatched bulletins as not_applicable', async () => {
-    const { app } = await setupApp();
-    const token = await signUpOrg(app, 'manual@watchdog.test', 'Manual Bulletin Org');
-
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/security/targets',
-      headers: { authorization: `Bearer ${token}` },
-      payload: { targetId: 'finledger-pay' },
-    });
+    const { app, container } = await setupApp();
+    const admin = await signUpOrg(app, 'manual@watchdog.test', 'Manual Bulletin Org');
+    await seedFixtureTarget(container, admin, 'finledger-pay');
 
     const badUrl = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/bulletins',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${admin.token}` },
       payload: {
         bulletinKey: 'MANUAL-XSS-URL',
         title: 'Unsafe scheme test',
@@ -253,7 +273,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const unmatched = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/bulletins',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${admin.token}` },
       payload: {
         bulletinKey: 'MANUAL-UNRELATED-KERNEL-01',
         title: 'eBPFVerifier Ring Buffer Bounds Issue',
@@ -268,7 +288,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const manualRace = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/bulletins',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${admin.token}` },
       payload: {
         bulletinKey: 'MANUAL-SAGA-RACE-01',
         title: 'Concurrent TOCTOU Double-Spend Research',

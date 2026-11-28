@@ -346,6 +346,9 @@ export const securityTargets = sqliteTable('security_targets', {
     .notNull()
     .references(() => humanPrincipals.id),
   manifestJson: text('manifest_json').notNull(),
+  pipelineYaml: text('pipeline_yaml'),
+  encryptedEnvText: text('encrypted_env_text'),
+  envKeysJson: text('env_keys_json').notNull().default('[]'),
   auditSchedule: text('audit_schedule').notNull().default('off'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),

@@ -4,6 +4,7 @@ import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './gateway/gatewayServer';
 import { createLocalDockerDeployment } from './rollouts/deployment/localDockerDeployment';
 import { createSandboxExecutor } from './engine/runtime/dockerSandbox';
+import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
 
 const env = loadBackendEnv();
 const deployment = createLocalDockerDeployment();
@@ -16,6 +17,7 @@ const { app, container } = buildApp({
   oauth: env.oauth,
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
+  targetImageBuilder: new TargetSandboxImageBuilder({ baseImage: env.security.sandbox.image }),
   deployment,
   gatewayPort: env.gateway.port,
   demoEnabled: env.demoEnabled,

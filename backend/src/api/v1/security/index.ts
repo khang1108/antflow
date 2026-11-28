@@ -27,6 +27,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     new FleetGraphService({
       fixturesRoot: options.fixturesRoot,
       targetsRepo: options.targetsRepo,
+      vaultCrypto: options.vaultCrypto,
     });
   const fleetCoordinationService =
     options.fleetCoordinationService ??
@@ -40,6 +41,9 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       clock: options.clock,
       fixturesRoot: options.fixturesRoot,
       worktreesRoot: options.worktreesRoot,
+      vaultCrypto: options.vaultCrypto,
+      gateway: options.gateway,
+      targetImageBuilder: options.targetImageBuilder,
       fleetGraphService,
       fleetCoordinationService,
       githubIntegration: options.githubIntegration,

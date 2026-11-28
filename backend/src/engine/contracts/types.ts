@@ -7,6 +7,17 @@ export type AuditScope = z.infer<typeof auditScopeSchema>;
 export const targetLanguageSchema = z.enum(['node_ts', 'python', 'other']);
 export type TargetLanguage = z.infer<typeof targetLanguageSchema>;
 
+export const targetEcosystemSchema = z.enum([
+  'node_ts',
+  'python',
+  'go',
+  'java',
+  'rust',
+  'php',
+  'other',
+]);
+export type TargetEcosystem = z.infer<typeof targetEcosystemSchema>;
+
 export const channelProtocolSchema = z.enum([
   'http',
   'kafka',
@@ -52,6 +63,15 @@ export const targetManifestSchema = z.object({
     testCommand: z.string().trim().min(1).max(300),
     envFile: z.string().trim().min(1).max(200).default('.env.sandbox'),
   }),
+  sandboxBuild: z
+    .object({
+      baseImage: z.string().trim().min(1).max(200).optional(),
+      installCommands: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+      installCommand: z.string().trim().min(1).max(300).optional(),
+      buildCommand: z.string().trim().min(1).max(300).optional(),
+      ecosystems: z.array(targetEcosystemSchema).max(10).optional(),
+    })
+    .optional(),
   defaultSkillPacks: z.array(z.string().trim().min(1).max(80)).default(['owasp-deep']),
   dependencyManifests: z
     .array(

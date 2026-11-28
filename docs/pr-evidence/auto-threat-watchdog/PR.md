@@ -2,7 +2,7 @@
 
 ## Summary
 
-- **Database (`0002_watchdog_intel.sql` + `schema.ts`):** Added `watchdog_configs`, `threat_bulletins`, and `threat_hunt_runs` (strictly `orgId`-isolated; post-squash baseline `0002` migration).
+- **Database (`0003_watchdog_intel.sql` + `schema.ts`):** Added `watchdog_configs`, `threat_bulletins`, and `threat_hunt_runs` (strictly `orgId`-isolated; post-squash `0003` migration after `0002_target_cicd_config.sql`).
 - **Dual-Radar Watchdog Engine (`backend/src/intel/`, Zero-Leakage `v7.0`-aligned):**
   - **Track 1 (OSV Lockfile):** Continues exact lockfile matching against `api.osv.dev` with `advisoryId` + `aliases` deduplication.
   - **Track 2 (Threat Pattern & Emerging Research):** Distills CVE/research bulletins into fixture-agnostic `AttackPatternCard`s (curated protocol/structural presets for `CVE-2025-29927`, `CVE-2026-25223`, `OWASP-MCP03-2025`, and `RESEARCH-FIRST-SEQUENCE-SYNC`), runs a **Zero-Token Graph Pre-Filter** via `Security Graphify` (with `guardIndicators` & graph `entrypoints`), deduplicates `(orgId, bulletinId, targetId, headCommit)` using real `git rev-parse HEAD` SHAs (`already_open` on manual repeat), and opens grounded `source: 'audit'` incidents.
