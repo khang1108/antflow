@@ -1,5 +1,5 @@
 import { tool } from 'ai';
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
@@ -24,6 +24,7 @@ import { ensureCoreWorker } from '../workers/coreWorkers';
 import type { WorkerService } from '../workers/workers.service';
 import {
   decideClusterAction,
+  deriveRouteBehavioralHints,
   detectAnomalies,
   matchKnownSignature,
   type AnomalyCluster,
@@ -31,6 +32,7 @@ import {
   type InvariantResult,
   type KnownSignature,
   type ProbeValue,
+  type RouteBehavioralHints,
   type WindowEvent,
 } from './anomalyHeuristics';
 import { maskRequestText } from './requestExcerpt';
@@ -153,6 +155,8 @@ export type AnomalyService = ReturnType<typeof createAnomalyService>;
 const WINDOW_MS = 2 * 60_000;
 const BASELINE_MS = 60 * 60_000;
 const MAX_WINDOW_EVENTS = 20_000;
+const MAX_BASELINE_EVENTS = 500;
+const GRAPH_HINTS_TTL_MS = 5 * 60_000;
 const INVARIANT_TIMEOUT_MS = 3000;
 const INVARIANT_MAX_CHARS = 256 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -426,8 +430,48 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
   };
 }
 
-/** Loads one detection window (plus its baseline) for a target from traffic_events. */
-async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fromIso: string, toIso: string): Promise<AnomalyWindow> {
+type GraphHintsCache = Map<string, { expiresAtMs: number; hints: RouteBehavioralHints | undefined }>;
+
+function loadGraphHints(
+  deps: AnomalyJobDeps,
+  target: SecurityTargetRecord,
+  cache: GraphHintsCache,
+): RouteBehavioralHints | undefined {
+  const cacheKey = `${deps.fixturesRoot}\u0000${target.orgId}\u0000${target.targetId}`;
+  const nowMs = deps.clock.now().getTime();
+  const cached = cache.get(cacheKey);
+  if (cached && nowMs < cached.expiresAtMs) {
+    return cached.hints;
+  }
+  let hints: RouteBehavioralHints | undefined;
+  try {
+    const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+      mustExist: true,
+      allowRoot: false,
+    });
+    const graph = buildSecurityCodeGraph({
+      workspaceRoot: root,
+      targetId: target.targetId,
+      auditScope: 'full_service',
+      sourceRoots: target.manifest.sourceRoots,
+      envFile: target.manifest.runtime.envFile,
+    });
+    hints = deriveRouteBehavioralHints(graph);
+  } catch {
+    hints = undefined;
+  }
+  cache.set(cacheKey, { expiresAtMs: nowMs + GRAPH_HINTS_TTL_MS, hints });
+  return hints;
+}
+
+/** Loads one detection window (plus its baseline and best-effort CPG route hints) for a target from traffic_events. */
+async function loadWindow(
+  deps: AnomalyJobDeps,
+  target: SecurityTargetRecord,
+  fromIso: string,
+  toIso: string,
+  graphHintsCache: GraphHintsCache,
+): Promise<AnomalyWindow> {
   const scope = and(eq(trafficEvents.orgId, target.orgId), eq(trafficEvents.targetId, target.targetId));
   const rows = await deps.dbClient.db
     .select({
@@ -450,6 +494,31 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
     })
     .from(trafficEvents)
     .where(and(scope, gte(trafficEvents.occurredAt, baselineFrom), lt(trafficEvents.occurredAt, fromIso)));
+  const recentBaselineRows = await deps.dbClient.db
+    .select({
+      id: trafficEvents.id,
+      method: trafficEvents.method,
+      path: trafficEvents.path,
+      status: trafficEvents.status,
+      blockedByRuleId: trafficEvents.blockedByRuleId,
+      occurredAt: trafficEvents.occurredAt,
+      requestExcerpt: trafficEvents.requestExcerpt,
+    })
+    .from(trafficEvents)
+    .where(
+      and(
+        scope,
+        gte(trafficEvents.occurredAt, baselineFrom),
+        lt(trafficEvents.occurredAt, fromIso),
+        gte(trafficEvents.status, 200),
+        lt(trafficEvents.status, 300),
+        isNull(trafficEvents.blockedByRuleId),
+      ),
+    )
+    .orderBy(desc(trafficEvents.occurredAt))
+    .limit(MAX_BASELINE_EVENTS);
+  const baselineEvents = [...recentBaselineRows].reverse();
+  const graphHints = loadGraphHints(deps, target, graphHintsCache);
   const stable = deps.gateway.status(target.orgId, target.targetId)?.stable;
   const invariants = stable
     ? await Promise.all(target.manifest.invariantProbes.map((probe) => checkInvariant(stable, probe, deps.fetchImpl ?? fetch)))
@@ -459,6 +528,8 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
     events: rows,
     baseline: { requests: Number(baseline?.requests ?? 0), errors5xx: Number(baseline?.errors ?? 0) },
     invariants,
+    baselineEvents,
+    ...(graphHints ? { graphHints } : {}),
   };
 }
 
@@ -466,6 +537,7 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
 export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
   const service = createAnomalyService(createAnomalyPorts(deps));
   const lastTick = new Map<string, string>();
+  const graphHintsCache: GraphHintsCache = new Map();
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
 
@@ -480,7 +552,7 @@ export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
         try {
           const target = await deps.targets.getByTargetId(route.orgId, route.targetId);
           if (!target) continue;
-          const window = await loadWindow(deps, target, fromIso, toIso);
+          const window = await loadWindow(deps, target, fromIso, toIso, graphHintsCache);
           const clusters = detectAnomalies(window);
           if (clusters.length > 0) await service.processClusters(target, clusters, window.events);
         } catch (error) {

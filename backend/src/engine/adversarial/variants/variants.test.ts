@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { VariantScenario } from '../../contracts/incident';
+import { vulnClassSchema, type VariantScenario } from '../../contracts/incident';
 import { reviewVariantScenario } from '../arbiter';
 import { loadHeldOutVariants } from './heldOut';
 import { loadPublicVariants, mutateExploit } from './index';
@@ -65,5 +65,38 @@ describe('seeded variants', () => {
       expect(reviewVariantScenario(variant), variant.id).toMatchObject({ ok: true });
     }
     expect(mutateExploit(DEMO_EXPLOIT, 'prototype_pollution')).toEqual(variants);
+  });
+
+  it('loadHeldOutVariants generates dynamic blind variants on arbitrary SaaS routes across every VulnClass', () => {
+    const arbitrarySaaSExploit: VariantScenario = {
+      id: 'saas-workspace-import',
+      description: 'Confirmed exploit against arbitrary SaaS workspace import endpoint',
+      requests: [
+        {
+          method: 'POST',
+          path: '/api/v2/SaaS/workspaces/import',
+          headers: { 'content-type': 'application/json' },
+          body: '{"workspaceName":"core-team","webhookUrl":"http://127.0.0.1:8080/internal","entryPath":"../../config.json","quota":10,"__proto__":{"role":"owner"}}',
+        },
+      ],
+    };
+
+    const origHash = hashScenarioRequests(arbitrarySaaSExploit);
+    for (const vulnClass of vulnClassSchema.options) {
+      const variants = loadHeldOutVariants(vulnClass, arbitrarySaaSExploit);
+      expect(variants.length, vulnClass).toBeGreaterThanOrEqual(5);
+      expect(variants.some((v) => v.id.startsWith('g3-blind-')), vulnClass).toBe(true);
+      expect(JSON.stringify(variants), vulnClass).not.toContain('/me/preferences');
+
+      const hashes = variants.map(hashScenarioRequests);
+      expect(new Set(hashes).size, vulnClass).toBe(hashes.length);
+      expect(hashes, vulnClass).not.toContain(origHash);
+
+      for (const variant of variants) {
+        expect(reviewVariantScenario(variant), `${vulnClass}:${variant.id}`).toMatchObject({ ok: true });
+        const canonicalPath = variant.requests[0]?.path.replace(/\/+/g, '/').replace(/^\/\.\//, '/');
+        expect(canonicalPath, `${vulnClass}:${variant.id}`).toBe('/api/v2/SaaS/workspaces/import');
+      }
+    }
   });
 });
