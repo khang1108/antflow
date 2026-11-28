@@ -1,6 +1,7 @@
 import type {
   OnboardTargetInputDto,
   TargetDeboardCheckDto,
+  TargetEcosystem,
   TargetLanguage,
   TargetSource,
   UpdateTargetConfigInputDto,
@@ -176,50 +177,22 @@ export function formatDeboardBlockers(
   return items;
 }
 
-export function buildStarterPipelineYaml(
-  language: 'node_ts' | 'python',
-  serviceName = 'Payment Service',
-): string {
+export function buildStarterPipelineYaml(serviceName = 'Payment Service'): string {
   const safeName = serviceName.trim() || 'Payment Service';
-  if (language === 'python') {
-    return [
-      'version: 1',
-      'service:',
-      `  name: ${JSON.stringify(safeName)}`,
-      '  language: python',
-      '',
-      'build:',
-      '  install: pip install -r requirements.txt',
-      '',
-      'run:',
-      '  command: uvicorn app.main:app --host 0.0.0.0 --port 8000',
-      '  port: 8000',
-      '  healthcheck: /healthz',
-      '',
-      'test:',
-      '  command: pytest',
-      '',
-      '# Optional: route live traffic through AntFlow Shield Gateway (:4330)',
-      '# gateway:',
-      '#   upstreamUrl: https://your-service.azurecontainerapps.io',
-      '',
-      'skills:',
-      '  - owasp-deep',
-      '  - fintech-superapp-tt77',
-      '  - anti-scam-patterns',
-      '',
-    ].join('\n');
-  }
-
   return [
     'version: 1',
     'service:',
     `  name: ${JSON.stringify(safeName)}`,
-    '  language: node_ts',
+    '  language: auto # auto-detects Node/TS, Python, Go, Java, Rust, PHP, or polyglot repos',
     '',
     'build:',
-    '  install: npm ci',
-    '  command: npm run build',
+    '  # Optional custom base image (default includes Node 22 + Python 3):',
+    '  # image: antflow-sandbox:latest',
+    '  # Optional single command or multi-runtime list (auto-detected from lockfiles if omitted):',
+    '  # install:',
+    '  #   - npm ci',
+    '  #   - pip install -r requirements.txt',
+    '  # command: npm run build',
     '',
     'run:',
     '  command: npm run start',
@@ -260,7 +233,7 @@ export function validatePipelineYamlBasic(yamlText: string): string | null {
     return 'Use spaces instead of tabs for YAML indentation.';
   }
   if (!/^service\s*:/m.test(trimmed)) {
-    return "Pipeline YAML must include a 'service:' block (name and language).";
+    return "Pipeline YAML must include a 'service:' block (service name and optional language: auto).";
   }
   if (!/^run\s*:/m.test(trimmed)) {
     return "Pipeline YAML must include a 'run:' block (command, optional port & healthcheck).";
@@ -374,6 +347,35 @@ export function formatLanguageLabel(language: TargetLanguage): string {
     case 'python':
       return 'Python';
     case 'other':
-      return 'Other';
+      return 'Custom Runtime';
   }
+}
+
+export function formatEcosystemLabel(ecosystem: TargetEcosystem): string {
+  switch (ecosystem) {
+    case 'node_ts':
+      return 'Node.js / TS';
+    case 'python':
+      return 'Python';
+    case 'go':
+      return 'Go';
+    case 'java':
+      return 'Java / JVM';
+    case 'rust':
+      return 'Rust';
+    case 'php':
+      return 'PHP';
+    case 'other':
+      return 'Custom Runtime';
+  }
+}
+
+export function formatTargetStackSummary(
+  language: TargetLanguage,
+  ecosystems?: readonly TargetEcosystem[],
+): string {
+  if (ecosystems && ecosystems.length > 0) {
+    return ecosystems.map((eco) => formatEcosystemLabel(eco)).join(' + ');
+  }
+  return formatLanguageLabel(language);
 }

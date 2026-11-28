@@ -32,6 +32,7 @@ import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
+  formatEcosystemLabel,
   formatLanguageLabel,
   formatTargetSourceLabel,
   openRepoConfigModal,
@@ -163,6 +164,7 @@ export function RepositoriesPage() {
         t.targetId.toLowerCase().includes(q) ||
         t.repoRef.toLowerCase().includes(q) ||
         t.language.toLowerCase().includes(q) ||
+        (t.ecosystems ?? []).some((eco) => eco.toLowerCase().includes(q)) ||
         (t.source ?? '').toLowerCase().includes(q),
     );
   }, [targets, searchQuery]);
@@ -392,9 +394,21 @@ export function RepositoriesPage() {
                           <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
-                          <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
-                            {formatLanguageLabel(target.language)}
-                          </span>
+                          {(target.ecosystems && target.ecosystems.length > 0
+                            ? target.ecosystems
+                            : null
+                          )?.map((eco) => (
+                            <span
+                              key={eco}
+                              className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                            >
+                              {formatEcosystemLabel(eco)}
+                            </span>
+                          )) ?? (
+                            <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                              {formatLanguageLabel(target.language)}
+                            </span>
+                          )}
                           {target.hasEnvVars && (
                             <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                               <KeyRound className="h-3 w-3 text-zinc-400" />

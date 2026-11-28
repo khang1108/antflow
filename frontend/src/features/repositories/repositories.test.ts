@@ -13,6 +13,8 @@ import {
   deriveSlugFromGitUrl,
   flyToOfficeDepartment,
   formatDeboardBlockers,
+  formatEcosystemLabel,
+  formatTargetStackSummary,
   isValidTargetSlug,
   openRepoConfigModal,
   openRepoOnboardingModal,
@@ -64,16 +66,19 @@ describe('repositories.utils & CI/CD pipeline contracts', () => {
     ]);
   });
 
-  it('generates valid starter CI/CD YAML templates and validates required sections', () => {
-    const nodeYaml = buildStarterPipelineYaml('node_ts', 'MoPay Checkout');
-    expect(nodeYaml).toContain('language: node_ts');
-    expect(nodeYaml).toContain('install: npm ci');
-    expect(validatePipelineYamlBasic(nodeYaml)).toBeNull();
+  it('generates unified polyglot-ready starter CI/CD YAML templates and formats multi-ecosystem labels', () => {
+    const starterYaml = buildStarterPipelineYaml('MoPay Checkout');
+    expect(starterYaml).toContain('name: "MoPay Checkout"');
+    expect(starterYaml).toContain('language: auto');
+    expect(starterYaml).toContain('# image: antflow-sandbox:latest');
+    expect(validatePipelineYamlBasic(starterYaml)).toBeNull();
 
-    const pyYaml = buildStarterPipelineYaml('python', 'MoPay Ledger');
-    expect(pyYaml).toContain('language: python');
-    expect(pyYaml).toContain('uvicorn app.main:app');
-    expect(validatePipelineYamlBasic(pyYaml)).toBeNull();
+    expect(formatEcosystemLabel('go')).toBe('Go');
+    expect(formatEcosystemLabel('rust')).toBe('Rust');
+    expect(formatTargetStackSummary('node_ts', ['node_ts', 'python'])).toBe(
+      'Node.js / TS + Python',
+    );
+    expect(formatTargetStackSummary('other', ['go'])).toBe('Go');
 
     expect(validatePipelineYamlBasic('')).toMatch(/required/i);
     expect(validatePipelineYamlBasic('version: 1\n\tbad: tab\n')).toMatch(/spaces instead of tabs/i);
@@ -86,7 +91,7 @@ describe('repositories.utils & CI/CD pipeline contracts', () => {
     });
     expect(badUrl.ok).toBe(false);
 
-    const yaml = buildStarterPipelineYaml('node_ts', 'Pay Gateway');
+    const yaml = buildStarterPipelineYaml('Pay Gateway');
     const goodOnboard = buildOnboardPayload({
       repoUrl: 'https://github.com/mopay-org/pay-gw.git',
       targetId: 'pay-gw',
@@ -134,7 +139,7 @@ describe('repositories.utils & CI/CD pipeline contracts', () => {
 
     await api.onboardTarget({
       repoUrl: 'https://github.com/mopay/checkout.git',
-      pipelineYaml: buildStarterPipelineYaml('node_ts', 'Checkout'),
+      pipelineYaml: buildStarterPipelineYaml('Checkout'),
     });
     expect(client.post).toHaveBeenCalledWith(
       '/security/targets/onboard',
@@ -145,11 +150,11 @@ describe('repositories.utils & CI/CD pipeline contracts', () => {
     expect(client.get).toHaveBeenCalledWith('/security/targets/wallet%20svc/config');
 
     await api.updateTargetConfig('wallet svc', {
-      pipelineYaml: buildStarterPipelineYaml('python', 'Wallet'),
+      pipelineYaml: buildStarterPipelineYaml('Wallet'),
     });
     expect(client.put).toHaveBeenCalledWith(
       '/security/targets/wallet%20svc/config',
-      expect.objectContaining({ pipelineYaml: expect.stringContaining('language: python') }),
+      expect.objectContaining({ pipelineYaml: expect.stringContaining('language: auto') }),
     );
 
     await api.prepareTargetSandbox('wallet svc');

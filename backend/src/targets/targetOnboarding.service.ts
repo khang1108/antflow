@@ -22,7 +22,12 @@ import type { RequestContext } from '../core/context';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 import type { Clock, VaultCrypto } from '../core/security';
 import type { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
-import { targetManifestSchema, type TargetLanguage, type TargetManifest } from '../engine/contracts/types';
+import {
+  targetManifestSchema,
+  type TargetEcosystem,
+  type TargetLanguage,
+  type TargetManifest,
+} from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../engine/runtime/targetImageBuilder';
@@ -34,6 +39,7 @@ import {
   detectWorkspaceLockfiles,
   inspectWorkspaceStarterYaml,
   manifestToPipelineYaml,
+  resolveTargetEcosystems,
   validateGatewayUpstreamUrl,
 } from './pipelineConfig';
 import { encryptTargetDotEnv, parseDotEnvText } from './targetEnvVault';
@@ -88,6 +94,7 @@ export interface TargetGraphStatsDto {
 
 export interface RegisteredTargetDto extends SecurityTargetRecord {
   language: TargetLanguage;
+  ecosystems: TargetEcosystem[];
   defaultSkillPacks: string[];
   source: TargetSourceKind;
   gatewayUpstreamUrl: string | null;
@@ -467,6 +474,7 @@ export class TargetOnboardingService {
     return {
       ...record,
       language: record.manifest.runtime.language,
+      ecosystems: resolveTargetEcosystems(record.manifest),
       defaultSkillPacks: [...record.manifest.defaultSkillPacks],
       source,
       gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,

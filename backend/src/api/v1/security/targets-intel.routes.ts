@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { NotFoundError } from '../../../core/errors';
 import { targetManifestSchema } from '../../../engine/contracts/types';
 import { describeSkillPacks } from '../../../engine/runtime/skills';
+import { resolveTargetEcosystems } from '../../../targets/pipelineConfig';
 import {
   readManagedSource,
   TargetOnboardingService,
@@ -20,6 +21,7 @@ function serializeTargetRecord(record: SecurityTargetRecord, fixturesRoot: strin
   return {
     ...record,
     language: record.manifest.runtime.language,
+    ecosystems: resolveTargetEcosystems(record.manifest),
     defaultSkillPacks: [...record.manifest.defaultSkillPacks],
     source: readManagedSource(fixturesRoot, record.targetId),
     gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,

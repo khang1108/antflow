@@ -1,6 +1,15 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -14,12 +23,25 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_BASE_IMAGE = 'antflow-sandbox:latest';
 const BUILD_TIMEOUT_MS = 120_000;
 const SHELL_METACHAR_REGEX = /[;&|`$<>\\\r\n\0]/;
+const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,160}(?::[A-Za-z0-9._-]{1,80})?$/;
 
-const DEPENDENCY_CANDIDATE_FILES: Record<TargetLanguage, readonly string[]> = {
-  node_ts: ['package.json', 'package-lock.json', 'npm-shrinkwrap.json'],
-  python: ['requirements.txt', 'pyproject.toml', 'poetry.lock'],
-  other: [],
-};
+const ALL_DEPENDENCY_CANDIDATE_FILES = [
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'requirements.txt',
+  'pyproject.toml',
+  'poetry.lock',
+  'go.mod',
+  'go.sum',
+  'Cargo.toml',
+  'Cargo.lock',
+  'pom.xml',
+  'build.gradle',
+  'gradle.lockfile',
+  'composer.json',
+  'composer.lock',
+] as const;
 
 export interface TargetImageBuildResult {
   imageTag: string;
@@ -48,58 +70,100 @@ async function defaultDockerExec(
   return { stdout, stderr };
 }
 
+export function sanitizeSingleInstallCommand(rawCommand: string): string {
+  const raw = rawCommand.trim();
+  if (!raw) {
+    throw new ValidationError('build.install command must not be empty');
+  }
+  if (SHELL_METACHAR_REGEX.test(raw)) {
+    throw new ValidationError(
+      'build.install must be a package-manager command without shell metacharacters',
+    );
+  }
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const bin = tokens[0];
+
+  if (bin === 'npm') {
+    const sub = tokens[1];
+    if (sub !== 'ci' && sub !== 'install') {
+      throw new ValidationError("npm install step must be 'npm ci' or 'npm install'");
+    }
+    const flags = new Set(tokens.slice(2));
+    flags.add('--ignore-scripts');
+    flags.add('--no-audit');
+    flags.add('--no-fund');
+    return ['npm', sub, ...flags].join(' ');
+  }
+
+  if (bin === 'pip' || bin === 'pip3') {
+    if (tokens[1] !== 'install') {
+      throw new ValidationError("pip install step must start with 'pip install'");
+    }
+    return [
+      'python3',
+      '-m',
+      'pip',
+      'install',
+      '--no-cache-dir',
+      '--no-compile',
+      '--target',
+      '/opt/antflow-deps/site-packages',
+      ...tokens.slice(2),
+    ].join(' ');
+  }
+
+  if (bin === 'go') {
+    if (tokens[1] !== 'mod' || tokens[2] !== 'download') {
+      throw new ValidationError("Go install step must be 'go mod download'");
+    }
+    return ['go', 'mod', 'download', ...tokens.slice(3)].join(' ');
+  }
+
+  if (bin === 'cargo') {
+    if (tokens[1] !== 'fetch') {
+      throw new ValidationError("Rust install step must be 'cargo fetch'");
+    }
+    return ['cargo', 'fetch', ...tokens.slice(2)].join(' ');
+  }
+
+  if (bin === 'mvn') {
+    if (tokens[1] !== 'dependency:go-offline') {
+      throw new ValidationError("Maven install step must start with 'mvn dependency:go-offline'");
+    }
+    const flags = new Set(tokens.slice(2));
+    flags.add('-B');
+    return ['mvn', 'dependency:go-offline', ...flags].join(' ');
+  }
+
+  if (bin === 'composer') {
+    if (tokens[1] !== 'install') {
+      throw new ValidationError("Composer install step must start with 'composer install'");
+    }
+    const flags = new Set(tokens.slice(2));
+    flags.add('--no-scripts');
+    flags.add('--no-interaction');
+    flags.add('--no-ansi');
+    return ['composer', 'install', ...flags].join(' ');
+  }
+
+  throw new ValidationError(
+    `Unsupported package manager '${bin ?? ''}' in build.install (allowed: npm, pip/pip3, go, cargo, mvn, composer)`,
+  );
+}
+
+/**
+ * Backward-compatible single-command sanitizer + polyglot default resolver.
+ */
 export function sanitizeInstallCommand(
   language: TargetLanguage,
   customInstall: string | undefined,
   hasPackageLock: boolean,
   hasRequirementsTxt: boolean,
 ): string | null {
-  if (language === 'other') return null;
-
-  const raw = customInstall?.trim();
-  if (raw) {
-    if (SHELL_METACHAR_REGEX.test(raw)) {
-      throw new ValidationError(
-        'build.install must be a single package-manager command without shell metacharacters',
-      );
-    }
-    const tokens = raw.split(/\s+/).filter(Boolean);
-    const bin = tokens[0];
-    if (language === 'node_ts') {
-      if (bin !== 'npm') {
-        throw new ValidationError("For node_ts targets, build.install must start with 'npm'");
-      }
-      const sub = tokens[1];
-      if (sub !== 'ci' && sub !== 'install') {
-        throw new ValidationError("build.install for node_ts must be 'npm ci' or 'npm install'");
-      }
-      const flags = new Set(tokens.slice(2));
-      flags.add('--ignore-scripts');
-      flags.add('--no-audit');
-      flags.add('--no-fund');
-      return ['npm', sub, ...flags].join(' ');
-    }
-    if (language === 'python') {
-      if (bin !== 'pip' && bin !== 'pip3') {
-        throw new ValidationError("For python targets, build.install must start with 'pip' or 'pip3'");
-      }
-      if (tokens[1] !== 'install') {
-        throw new ValidationError("build.install for python must start with 'pip install'");
-      }
-      return [
-        'python3',
-        '-m',
-        'pip',
-        'install',
-        '--no-cache-dir',
-        '--no-compile',
-        '--target',
-        '/opt/antflow-deps/site-packages',
-        ...tokens.slice(2),
-      ].join(' ');
-    }
+  if (customInstall?.trim()) {
+    if (language === 'other') return null;
+    return sanitizeSingleInstallCommand(customInstall);
   }
-
   if (language === 'node_ts') {
     return hasPackageLock
       ? 'npm ci --ignore-scripts --no-audit --no-fund'
@@ -114,15 +178,66 @@ export function sanitizeInstallCommand(
   return null;
 }
 
+export function resolvePolyglotInstallCommands(input: {
+  language: TargetLanguage;
+  hasCustomBaseImage: boolean;
+  explicitInstalls: readonly string[];
+  depFileNames: ReadonlySet<string>;
+}): string[] {
+  if (input.language === 'other' && !input.hasCustomBaseImage) {
+    return [];
+  }
+
+  if (input.explicitInstalls.length > 0) {
+    return input.explicitInstalls.map((cmd) => sanitizeSingleInstallCommand(cmd));
+  }
+
+  const autoCommands: string[] = [];
+  if (input.depFileNames.has('package.json')) {
+    const hasLock =
+      input.depFileNames.has('package-lock.json') || input.depFileNames.has('npm-shrinkwrap.json');
+    autoCommands.push(
+      hasLock
+        ? 'npm ci --ignore-scripts --no-audit --no-fund'
+        : 'npm install --ignore-scripts --no-audit --no-fund',
+    );
+  }
+  if (input.depFileNames.has('requirements.txt')) {
+    autoCommands.push(
+      'python3 -m pip install --no-cache-dir --no-compile --target /opt/antflow-deps/site-packages -r requirements.txt',
+    );
+  }
+  if (input.hasCustomBaseImage) {
+    if (input.depFileNames.has('go.mod')) {
+      autoCommands.push('go mod download');
+    }
+    if (input.depFileNames.has('Cargo.toml')) {
+      autoCommands.push('cargo fetch');
+    }
+    if (input.depFileNames.has('pom.xml')) {
+      autoCommands.push('mvn dependency:go-offline -B');
+    }
+    if (input.depFileNames.has('composer.json')) {
+      autoCommands.push('composer install --no-scripts --no-interaction --no-ansi');
+    }
+  }
+  return autoCommands;
+}
+
 export function computeTargetSandboxImageTag(input: {
   targetId: string;
   baseImage: string;
   language: TargetLanguage;
-  installCommand: string;
+  installCommand?: string;
+  installCommands?: readonly string[];
   dependencyFiles: ReadonlyArray<{ name: string; content: Buffer }>;
 }): string {
+  const steps =
+    input.installCommands && input.installCommands.length > 0
+      ? input.installCommands.join('\n')
+      : (input.installCommand ?? '');
   const hash = createHash('sha256');
-  hash.update(`v1\0${input.baseImage}\0${input.language}\0${input.installCommand}\0`);
+  hash.update(`v1\0${input.baseImage}\0${input.language}\0${steps}\0`);
   for (const file of input.dependencyFiles) {
     hash.update(`${file.name}\0`);
     hash.update(file.content);
@@ -136,13 +251,24 @@ export function computeTargetSandboxImageTag(input: {
 export function renderTargetDepsDockerfile(input: {
   baseImage: string;
   language: TargetLanguage;
-  installCommand: string;
+  installCommand?: string;
+  installCommands?: readonly string[];
   copiedFiles: readonly string[];
 }): string {
+  const steps =
+    input.installCommands && input.installCommands.length > 0
+      ? input.installCommands
+      : input.installCommand
+        ? [input.installCommand]
+        : [];
+
   const lines: string[] = [
     `FROM ${input.baseImage}`,
     'USER 0:0',
-    'RUN mkdir -p /opt/antflow-deps/app /opt/antflow-deps/site-packages',
+    'RUN mkdir -p /opt/antflow-deps/app /opt/antflow-deps/site-packages /opt/antflow-deps/go /opt/antflow-deps/cargo',
+    'ENV GOPATH=/opt/antflow-deps/go',
+    'ENV GOMODCACHE=/opt/antflow-deps/go/pkg/mod',
+    'ENV CARGO_HOME=/opt/antflow-deps/cargo',
     'WORKDIR /opt/antflow-deps/app',
   ];
 
@@ -150,23 +276,15 @@ export function renderTargetDepsDockerfile(input: {
     lines.push(`COPY ${fileName} ./${fileName}`);
   }
 
-  if (input.language === 'node_ts') {
-    lines.push(
-      `RUN ${input.installCommand}`,
-      'ENV NODE_PATH=/opt/antflow-deps/app/node_modules',
-      'ENV PATH=/opt/antflow-deps/app/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-      'ENV HOME=/tmp',
-    );
-  } else if (input.language === 'python') {
-    lines.push(
-      `RUN ${input.installCommand}`,
-      'ENV PYTHONPATH=/opt/antflow-deps/site-packages',
-      'ENV PATH=/opt/antflow-deps/site-packages/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-      'ENV HOME=/tmp',
-    );
+  for (const cmd of steps) {
+    lines.push(`RUN ${cmd}`);
   }
 
   lines.push(
+    'ENV NODE_PATH=/opt/antflow-deps/app/node_modules',
+    'ENV PYTHONPATH=/opt/antflow-deps/site-packages',
+    'ENV PATH=/opt/antflow-deps/app/node_modules/.bin:/opt/antflow-deps/site-packages/bin:/opt/antflow-deps/go/bin:/opt/antflow-deps/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    'ENV HOME=/tmp',
     'RUN chown -R 65534:65534 /opt/antflow-deps && chmod -R a+rX /opt/antflow-deps',
     'USER 65534:65534',
     'WORKDIR /workspace',
@@ -182,9 +300,9 @@ export interface TargetSandboxImageBuilderOptions {
 }
 
 /**
- * Phase-1 Isolated Builder: builds & caches a per-target dependency image keyed by
- * SHA-256(lockfiles + install config) with `--ignore-scripts`, keeping Phase-2 PoC
- * containers strictly `--network=none --read-only` without bind-mount shadowing.
+ * Phase-1 Isolated Builder: builds & caches a per-target polyglot dependency image keyed by
+ * SHA-256(baseImage + installCommands + all lockfiles) with `--ignore-scripts`, keeping Phase-2
+ * PoC containers strictly `--network=none --read-only` without `/workspace` bind-mount shadowing.
  */
 export class TargetSandboxImageBuilder {
   private readonly baseImage: string;
@@ -204,10 +322,19 @@ export class TargetSandboxImageBuilder {
   ): Promise<TargetImageBuildResult> {
     const startedAt = Date.now();
     const language = manifest.runtime.language;
+    const customBaseImage = manifest.sandboxBuild?.baseImage?.trim();
+    if (
+      customBaseImage &&
+      (!SAFE_DOCKER_IMAGE_RE.test(customBaseImage) || customBaseImage.includes('..'))
+    ) {
+      throw new ValidationError(`Unsafe Docker base image '${customBaseImage}'`);
+    }
+    const effectiveBaseImage = customBaseImage || this.baseImage;
+    const hasCustomBaseImage = Boolean(customBaseImage);
 
-    if (language === 'other') {
+    if (language === 'other' && !hasCustomBaseImage) {
       return {
-        imageTag: this.baseImage,
+        imageTag: effectiveBaseImage,
         cacheHit: false,
         built: false,
         durationMs: Date.now() - startedAt,
@@ -215,9 +342,8 @@ export class TargetSandboxImageBuilder {
       };
     }
 
-    const depCandidates = DEPENDENCY_CANDIDATE_FILES[language];
     const depFiles: Array<{ name: string; fullPath: string; content: Buffer }> = [];
-    for (const candidate of depCandidates) {
+    for (const candidate of ALL_DEPENDENCY_CANDIDATE_FILES) {
       const fullPath = path.join(workspaceDir, candidate);
       try {
         const stat = lstatSync(fullPath);
@@ -235,7 +361,7 @@ export class TargetSandboxImageBuilder {
 
     if (depFiles.length === 0) {
       return {
-        imageTag: this.baseImage,
+        imageTag: effectiveBaseImage,
         cacheHit: false,
         built: false,
         durationMs: Date.now() - startedAt,
@@ -243,18 +369,24 @@ export class TargetSandboxImageBuilder {
       };
     }
 
-    const hasPackageLock = depFiles.some((f) => f.name === 'package-lock.json' || f.name === 'npm-shrinkwrap.json');
-    const hasRequirementsTxt = depFiles.some((f) => f.name === 'requirements.txt');
-    const installCommand = sanitizeInstallCommand(
-      language,
-      manifest.sandboxBuild?.installCommand,
-      hasPackageLock,
-      hasRequirementsTxt,
-    );
+    const explicitInstalls =
+      manifest.sandboxBuild?.installCommands && manifest.sandboxBuild.installCommands.length > 0
+        ? manifest.sandboxBuild.installCommands
+        : manifest.sandboxBuild?.installCommand
+          ? [manifest.sandboxBuild.installCommand]
+          : [];
 
-    if (!installCommand) {
+    const depFileNames = new Set<string>(depFiles.map((f) => f.name));
+    const installCommands = resolvePolyglotInstallCommands({
+      language,
+      hasCustomBaseImage,
+      explicitInstalls,
+      depFileNames,
+    });
+
+    if (installCommands.length === 0) {
       return {
-        imageTag: this.baseImage,
+        imageTag: effectiveBaseImage,
         cacheHit: false,
         built: false,
         durationMs: Date.now() - startedAt,
@@ -264,9 +396,9 @@ export class TargetSandboxImageBuilder {
 
     const imageTag = computeTargetSandboxImageTag({
       targetId: manifest.targetId,
-      baseImage: this.baseImage,
+      baseImage: effectiveBaseImage,
       language,
-      installCommand,
+      installCommands,
       dependencyFiles: depFiles.map((f) => ({ name: f.name, content: f.content })),
     });
 
@@ -275,7 +407,14 @@ export class TargetSandboxImageBuilder {
       return existingInFlight;
     }
 
-    const task = this.inspectOrBuild(imageTag, language, installCommand, depFiles, startedAt);
+    const task = this.inspectOrBuild(
+      imageTag,
+      effectiveBaseImage,
+      language,
+      installCommands,
+      depFiles,
+      startedAt,
+    );
     this.inFlightBuilds.set(imageTag, task);
     try {
       return await task;
@@ -286,8 +425,9 @@ export class TargetSandboxImageBuilder {
 
   private async inspectOrBuild(
     imageTag: string,
+    effectiveBaseImage: string,
     language: TargetLanguage,
-    installCommand: string,
+    installCommands: readonly string[],
     depFiles: ReadonlyArray<{ name: string; fullPath: string }>,
     startedAt: number,
   ): Promise<TargetImageBuildResult> {
@@ -301,7 +441,7 @@ export class TargetSandboxImageBuilder {
       });
     } catch {
       return {
-        imageTag: this.baseImage,
+        imageTag: effectiveBaseImage,
         cacheHit: false,
         built: false,
         durationMs: Date.now() - startedAt,
@@ -335,9 +475,9 @@ export class TargetSandboxImageBuilder {
       }
 
       const dockerfileContent = renderTargetDepsDockerfile({
-        baseImage: this.baseImage,
+        baseImage: effectiveBaseImage,
         language,
-        installCommand,
+        installCommands,
         copiedFiles: depFiles.map((f) => f.name),
       });
       writeFileSync(path.join(buildContextDir, 'Dockerfile'), dockerfileContent, 'utf-8');
@@ -377,7 +517,7 @@ export function bindSandboxToTargetBuilder(
         return sandbox.run(options);
       }
       const prepared = await imageBuilder.ensureTargetImage(options.hostWorkdir, manifest);
-      const useCustomTag = !prepared.skippedReason;
+      const useCustomTag = !prepared.skippedReason || Boolean(manifest.sandboxBuild?.baseImage);
       return sandbox.run({
         ...options,
         ...(useCustomTag ? { image: prepared.imageTag } : {}),

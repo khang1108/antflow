@@ -111,10 +111,13 @@ Khi quản trị viên thêm hoặc cấu hình một dịch vụ tại trang `R
 version: 1
 service:
   name: MoPay Checkout & QR Payment Gateway
-  language: node_ts          # node_ts | python
+  language: auto             # auto-detects Node/TS, Python, Go, Java, Rust, PHP hoặc polyglot repo
 
 build:                       # Pha 1: Build Docker image riêng (cache theo lockfile + khối build)
-  install: npm ci
+  # image: antflow-sandbox:latest   # Tùy chọn custom base image (ví dụ golang:1.23-bookworm)
+  install:                   # Hỗ trợ lệnh đơn hoặc danh sách cài đa ngôn ngữ (tự detect nếu lược bỏ)
+    - npm ci
+    # - pip install -r requirements.txt
   command: npm run build     # Tùy chọn
 
 run:                         # Pha 2: Khởi chạy bản sao trong hộp cát --network=none cho Red/Blue

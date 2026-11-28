@@ -32,7 +32,7 @@ import {
   deriveSlugFromGitUrl,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
-  formatLanguageLabel,
+  formatTargetStackSummary,
 } from './repositories.utils';
 
 interface OnboardRepositoryModalProps {
@@ -80,10 +80,9 @@ function OnboardRepositoryContent({
   const [slugTouched, setSlugTouched] = useState(false);
   const [nameTouched, setNameTouched] = useState(false);
   const [yamlTouched, setYamlTouched] = useState(false);
-  const [selectedTemplateLang, setSelectedTemplateLang] = useState<'node_ts' | 'python'>('node_ts');
 
   const [pipelineYaml, setPipelineYaml] = useState(() =>
-    buildStarterPipelineYaml('node_ts', 'Payment Service'),
+    buildStarterPipelineYaml('Payment Service'),
   );
   const [envText, setEnvText] = useState('');
   const [existingEnvKeys, setExistingEnvKeys] = useState<string[]>([]);
@@ -179,7 +178,7 @@ function OnboardRepositoryContent({
     if (!nameTouched) {
       setDisplayName(derivedName);
       if (!yamlTouched && derivedName) {
-        setPipelineYaml(buildStarterPipelineYaml(selectedTemplateLang, derivedName));
+        setPipelineYaml(buildStarterPipelineYaml(derivedName));
       }
     }
     setGithubRepo(deriveGithubRepoFromUrl(nextUrl) ?? '');
@@ -198,15 +197,14 @@ function OnboardRepositoryContent({
     setSlugTouched(false);
     setNameTouched(false);
     if (!yamlTouched) {
-      setPipelineYaml(buildStarterPipelineYaml(selectedTemplateLang, derivedName));
+      setPipelineYaml(buildStarterPipelineYaml(derivedName));
     }
     setSubmitError(null);
   }
 
-  function applyStarterTemplate(lang: 'node_ts' | 'python') {
-    setSelectedTemplateLang(lang);
+  function resetStarterTemplate() {
     const serviceLabel = displayName.trim() || 'Payment Service';
-    setPipelineYaml(buildStarterPipelineYaml(lang, serviceLabel));
+    setPipelineYaml(buildStarterPipelineYaml(serviceLabel));
     setYamlTouched(false);
     setSubmitError(null);
   }
@@ -335,7 +333,10 @@ function OnboardRepositoryContent({
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {[
-            { label: 'Language', value: formatLanguageLabel(target.language) },
+            {
+              label: 'Detected Stack',
+              value: formatTargetStackSummary(target.language, target.ecosystems),
+            },
             { label: 'Files Indexed', value: String(stats.files) },
             { label: 'AST Symbols', value: String(stats.symbols) },
             { label: 'Entrypoints', value: String(stats.entrypoints) },
@@ -557,37 +558,29 @@ function OnboardRepositoryContent({
             <span>2. Build &amp; Run Pipeline (`pipeline.yaml`)</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[0.6875rem] text-zinc-500">Starter preset:</span>
-            <button
-              type="button"
-              onClick={() => applyStarterTemplate('node_ts')}
-              className={`rounded border px-2 py-0.5 font-mono text-[0.6875rem] transition-colors ${
-                selectedTemplateLang === 'node_ts'
-                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                  : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Node.js / TS
-            </button>
-            <button
-              type="button"
-              onClick={() => applyStarterTemplate('python')}
-              className={`rounded border px-2 py-0.5 font-mono text-[0.6875rem] transition-colors ${
-                selectedTemplateLang === 'python'
-                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                  : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Python / FastAPI
-            </button>
+          <div className="flex items-center gap-2">
+            {!isEditMode && yamlTouched && (
+              <button
+                type="button"
+                onClick={resetStarterTemplate}
+                className="font-mono text-[0.6875rem] text-zinc-400 underline hover:text-zinc-200"
+              >
+                Reset template
+              </button>
+            )}
+            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+              <Container className="h-3 w-3 text-zinc-400" />
+              Auto-Detect Stack · Polyglot CI/CD
+            </span>
           </div>
         </div>
 
         <p className="text-[0.6875rem] text-zinc-500">
           Stored in AntFlow Control Plane (zero config files required inside your Git repository).
-          Uncomment <code className="text-zinc-300">gateway.upstreamUrl</code> to proxy live Azure
-          traffic through Shield Gateway.
+          Supports single-stack or polyglot repos (<code className="text-zinc-300">language: auto</code>,
+          multi-step <code className="text-zinc-300">build.install</code>, custom{' '}
+          <code className="text-zinc-300">build.image</code>, and{' '}
+          <code className="text-zinc-300">gateway.upstreamUrl</code>).
         </p>
 
         <textarea

@@ -75,8 +75,10 @@ skills:
     expect(manifest.runtime.healthUrl).toBe('http://127.0.0.1:3001/healthz');
     expect(manifest.runtime.testCommand).toBe('npm test');
     expect(manifest.sandboxBuild).toEqual({
+      installCommands: ['npm ci'],
       installCommand: 'npm ci',
       buildCommand: 'npm run build',
+      ecosystems: ['node_ts'],
     });
     expect(manifest.dependencyManifests).toEqual([
       { ecosystem: 'npm', lockfilePath: 'package-lock.json' },
@@ -138,10 +140,124 @@ gateway:
 
     const yaml = inspectWorkspaceStarterYaml(dir, 'Ledger Core');
     const parsed = parsePipelineYaml(yaml);
-    expect(parsed.service.language).toBe('node_ts');
+    expect(parsed.service.language).toBe('auto');
     expect(parsed.build?.install).toBe('npm ci');
     expect(parsed.build?.command).toBe('npm run build');
     expect(parsed.run.port).toBe(4200);
+  });
+
+  it('supports polyglot repositories (Node.js + Python), omitted/auto language, multi-step install lists, and custom Docker base images', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'antflow-polyglot-'));
+    tempDirs.push(dir);
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'polyglot-gateway', scripts: { start: 'node server.js', test: 'npm test' } }),
+    );
+    writeFileSync(path.join(dir, 'package-lock.json'), '{"lockfileVersion":3}\n');
+    writeFileSync(path.join(dir, 'requirements.txt'), 'pydantic==2.9.2\nhttpx==0.27.2\n');
+
+    const starter = inspectWorkspaceStarterYaml(dir, 'Polyglot Fraud & Gateway');
+    const parsedStarter = parsePipelineYaml(starter);
+    expect(parsedStarter.service.language).toBe('polyglot');
+    expect(parsedStarter.build?.install).toEqual(['npm ci', 'pip install -r requirements.txt']);
+
+    // Also test omitted language + 3rd-level YAML block list under build.install
+    const { manifest } = compilePipelineYamlToManifest({
+      targetId: 'polyglot-gw',
+      repoUrl: 'https://github.com/mopay-org/polyglot-gw.git',
+      baseBranch: 'main',
+      workspaceDir: dir,
+      pipelineYaml: `
+version: 1
+service:
+  name: Polyglot Fraud & Gateway
+
+build:
+  install:
+    - npm ci
+    - pip install -r requirements.txt
+  command: npm run build
+
+run:
+  command: npm run start
+  port: 3000
+  healthcheck: /healthz
+
+test:
+  command: npm test
+`,
+    });
+
+    expect(manifest.runtime.language).toBe('node_ts');
+    expect(manifest.sandboxBuild?.ecosystems).toEqual(['node_ts', 'python']);
+    expect(manifest.sandboxBuild?.installCommands).toEqual([
+      'npm ci',
+      'pip install -r requirements.txt',
+    ]);
+    expect(manifest.dependencyManifests).toEqual([
+      { ecosystem: 'npm', lockfilePath: 'package-lock.json' },
+      { ecosystem: 'pypi', lockfilePath: 'requirements.txt' },
+    ]);
+
+    let capturedDockerfile = '';
+    const builder = new TargetSandboxImageBuilder({
+      baseImage: 'antflow-sandbox:latest',
+      dockerExec: async (args, opts) => {
+        if (args[0] === 'info') return { stdout: 'ok', stderr: '' };
+        if (args[0] === 'image' && args[1] === 'inspect') throw new Error('miss');
+        if (args[0] === 'build') {
+          capturedDockerfile = readFileSync(path.join(opts.cwd, 'Dockerfile'), 'utf-8');
+          return { stdout: 'built', stderr: '' };
+        }
+        return { stdout: '', stderr: '' };
+      },
+    });
+
+    const built = await builder.ensureTargetImage(dir, manifest);
+    expect(built.built).toBe(true);
+    expect(capturedDockerfile).toContain('RUN npm ci --ignore-scripts --no-audit --no-fund');
+    expect(capturedDockerfile).toContain(
+      'RUN python3 -m pip install --no-cache-dir --no-compile --target /opt/antflow-deps/site-packages -r requirements.txt',
+    );
+    expect(capturedDockerfile).toContain('ENV NODE_PATH=/opt/antflow-deps/app/node_modules');
+    expect(capturedDockerfile).toContain('ENV PYTHONPATH=/opt/antflow-deps/site-packages');
+
+    // Custom base image (Go) works when valid, rejects flag/path-traversal injection
+    const goDir = mkdtempSync(path.join(tmpdir(), 'antflow-go-'));
+    tempDirs.push(goDir);
+    writeFileSync(path.join(goDir, 'go.mod'), 'module mopay/ledger\ngo 1.23\n');
+
+    const { manifest: goManifest } = compilePipelineYamlToManifest({
+      targetId: 'go-ledger',
+      repoUrl: 'https://github.com/mopay-org/go-ledger.git',
+      baseBranch: 'main',
+      workspaceDir: goDir,
+      pipelineYaml: `
+version: 1
+service:
+  name: Go Ledger
+  language: auto
+build:
+  image: golang:1.23-bookworm
+  install: go mod download
+run:
+  command: /tmp/ledger
+test:
+  command: go test ./...
+`,
+    });
+    expect(goManifest.sandboxBuild?.ecosystems).toEqual(['go']);
+    expect(goManifest.sandboxBuild?.baseImage).toBe('golang:1.23-bookworm');
+    const goBuilt = await builder.ensureTargetImage(goDir, goManifest);
+    expect(goBuilt.built).toBe(true);
+    expect(capturedDockerfile).toContain('FROM golang:1.23-bookworm');
+    expect(capturedDockerfile).toContain('RUN go mod download');
+
+    expect(() =>
+      parsePipelineYaml(
+        'version: 1\nservice:\n  name: BadImg\nbuild:\n  image: --privileged\nrun:\n  command: x\ntest:\n  command: y\n',
+      ),
+    ).toThrow(ValidationError);
   });
 
   it('encrypts .env with AES-256-GCM, blocks dynamic-loader keys, materializes 0o600 temp files, and extracts secrets', async () => {

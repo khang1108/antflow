@@ -107,6 +107,7 @@ export interface SecurityHealthDto {
 }
 
 export type TargetLanguage = 'node_ts' | 'python' | 'other';
+export type TargetEcosystem = 'node_ts' | 'python' | 'go' | 'java' | 'rust' | 'php' | 'other';
 export type TargetSource = 'fixture' | 'git_clone';
 export type AuditScope = 'full_service' | 'diff_scoped';
 export type AuditScheduleMode = 'off' | 'nightly_diff' | 'weekly_full';
@@ -177,6 +178,7 @@ export interface RegisteredTargetDto {
   targetId: string;
   displayName: string;
   language: TargetLanguage;
+  ecosystems?: TargetEcosystem[];
   repoRef: string;
   githubRepo?: string | null;
   baseBranch: string;

@@ -3,8 +3,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { ForbiddenError, ValidationError } from '../core/errors';
 import {
-  targetLanguageSchema,
   targetManifestSchema,
+  type TargetEcosystem,
   type TargetLanguage,
   type TargetManifest,
 } from '../engine/contracts/types';
@@ -12,28 +12,65 @@ import { assertRepoRefIsNotInternal } from './targetRegistry';
 
 const MAX_PIPELINE_YAML_BYTES = 32 * 1024;
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,160}(?::[A-Za-z0-9._-]{1,80})?$/;
 
-const languageInputSchema = z
-  .enum(['node_ts', 'node', 'typescript', 'javascript', 'python', 'py', 'other'])
-  .transform((val): TargetLanguage => {
+export const pipelineLanguageInputSchema = z
+  .enum([
+    'auto',
+    'polyglot',
+    'node_ts',
+    'node',
+    'typescript',
+    'javascript',
+    'python',
+    'py',
+    'go',
+    'golang',
+    'java',
+    'rust',
+    'php',
+    'other',
+  ])
+  .default('auto')
+  .transform((val) => {
     if (val === 'node_ts' || val === 'node' || val === 'typescript' || val === 'javascript') {
-      return 'node_ts';
+      return 'node_ts' as const;
     }
     if (val === 'python' || val === 'py') {
-      return 'python';
+      return 'python' as const;
     }
-    return 'other';
+    if (val === 'go' || val === 'golang') {
+      return 'go' as const;
+    }
+    return val;
   });
+
+export type PipelineDeclaredLanguage = z.infer<typeof pipelineLanguageInputSchema>;
 
 export const pipelineConfigSchema = z.object({
   version: z.literal(1).default(1),
   service: z.object({
     name: z.string().trim().min(1, 'service.name is required').max(120),
-    language: languageInputSchema,
+    language: pipelineLanguageInputSchema,
   }),
   build: z
     .object({
-      install: z.string().trim().min(1).max(300).optional(),
+      image: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine(
+          (img) => SAFE_DOCKER_IMAGE_RE.test(img) && !img.includes('..'),
+          'build.image must be a valid Docker image reference (e.g. antflow-sandbox:latest or golang:1.23-bookworm)',
+        )
+        .optional(),
+      install: z
+        .union([
+          z.string().trim().min(1).max(300),
+          z.array(z.string().trim().min(1).max(300)).min(1).max(10),
+        ])
+        .optional(),
       command: z.string().trim().min(1).max(300).optional(),
     })
     .optional(),
@@ -47,13 +84,15 @@ export const pipelineConfigSchema = z.object({
   }),
   gateway: z
     .object({
-      upstreamUrl: z.string().trim().url('gateway.upstreamUrl must be a valid URL').max(500).optional(),
+      upstreamUrl: z
+        .string()
+        .trim()
+        .url('gateway.upstreamUrl must be a valid URL')
+        .max(500)
+        .optional(),
     })
     .optional(),
-  skills: z
-    .array(z.string().trim().min(1).max(80))
-    .max(20)
-    .optional(),
+  skills: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
 });
 
 export type PipelineConfig = z.infer<typeof pipelineConfigSchema>;
@@ -114,7 +153,9 @@ function assertSafeKey(key: string, lineNumber: number): void {
 }
 
 /**
- * Deterministic, safe 2-level YAML subset parser tailored for AntFlow CI/CD pipeline specs.
+ * Deterministic, safe YAML subset parser tailored for AntFlow CI/CD pipeline specs.
+ * Supports top-level scalars/lists, 2nd-level section maps/lists, and 3rd-level block
+ * lists under section keys (e.g. `build:\n  install:\n    - npm ci\n    - pip install ...`).
  * Rejects anchors, aliases, custom tags, tabs, and prototype-polluting keys.
  */
 export function parseSafePipelineYamlObject(yamlText: string): Record<string, unknown> {
@@ -145,6 +186,8 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
   let currentSectionKey: string | null = null;
   let currentSectionMode: 'unknown' | 'map' | 'list' = 'unknown';
   let currentSectionIndent: number | null = null;
+  let pendingChildListKey: string | null = null;
+  let pendingChildListIndent: number | null = null;
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const lineNumber = idx + 1;
@@ -153,7 +196,9 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
       continue;
     }
     if (/^\t+/.test(rawLine) || /^ +\t/.test(rawLine)) {
-      throw new ValidationError(`Line ${lineNumber}: use spaces instead of tabs for YAML indentation`);
+      throw new ValidationError(
+        `Line ${lineNumber}: use spaces instead of tabs for YAML indentation`,
+      );
     }
 
     const indentMatch = /^( *)/.exec(rawLine);
@@ -164,6 +209,8 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
       currentSectionKey = null;
       currentSectionMode = 'unknown';
       currentSectionIndent = null;
+      pendingChildListKey = null;
+      pendingChildListIndent = null;
 
       const colonIdx = content.indexOf(':');
       if (colonIdx <= 0) {
@@ -185,8 +232,46 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
     }
 
     if (!currentSectionKey) {
-      throw new ValidationError(`Line ${lineNumber}: unexpected indentation without a parent section`);
+      throw new ValidationError(
+        `Line ${lineNumber}: unexpected indentation without a parent section`,
+      );
     }
+
+    if (
+      pendingChildListKey &&
+      currentSectionMode === 'map' &&
+      currentSectionIndent !== null &&
+      indent > currentSectionIndent
+    ) {
+      if (pendingChildListIndent === null) {
+        pendingChildListIndent = indent;
+      } else if (indent !== pendingChildListIndent) {
+        throw new ValidationError(
+          `Line ${lineNumber}: inconsistent indentation under '${currentSectionKey}.${pendingChildListKey}' (expected ${pendingChildListIndent} spaces)`,
+        );
+      }
+      if (!content.startsWith('- ') && content !== '-') {
+        throw new ValidationError(
+          `Line ${lineNumber}: expected '- item' list entry under '${currentSectionKey}.${pendingChildListKey}'`,
+        );
+      }
+      const itemRaw = content === '-' ? '' : content.slice(2).trim();
+      if (!itemRaw) {
+        throw new ValidationError(
+          `Line ${lineNumber}: empty list item under '${currentSectionKey}.${pendingChildListKey}'`,
+        );
+      }
+      const sectionMap = root[currentSectionKey] as Record<string, unknown>;
+      if (!Array.isArray(sectionMap[pendingChildListKey])) {
+        sectionMap[pendingChildListKey] = [];
+      }
+      (sectionMap[pendingChildListKey] as unknown[]).push(parseYamlScalar(itemRaw, lineNumber));
+      continue;
+    }
+
+    pendingChildListKey = null;
+    pendingChildListIndent = null;
+
     if (currentSectionIndent === null) {
       currentSectionIndent = indent;
     } else if (indent !== currentSectionIndent) {
@@ -207,7 +292,9 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
       }
       const itemRaw = content === '-' ? '' : content.slice(2).trim();
       if (!itemRaw) {
-        throw new ValidationError(`Line ${lineNumber}: empty list item under '${currentSectionKey}'`);
+        throw new ValidationError(
+          `Line ${lineNumber}: empty list item under '${currentSectionKey}'`,
+        );
       }
       (root[currentSectionKey] as unknown[]).push(parseYamlScalar(itemRaw, lineNumber));
       continue;
@@ -232,6 +319,8 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
     assertSafeKey(childKey, lineNumber);
     const childRest = stripInlineYamlComment(content.slice(colonIdx + 1));
     if (childRest === '') {
+      pendingChildListKey = childKey;
+      pendingChildListIndent = null;
       continue;
     }
     const sectionMap = root[currentSectionKey] as Record<string, unknown>;
@@ -276,6 +365,14 @@ function formatYamlScalar(value: string): string {
   return value;
 }
 
+export function normalizeInstallList(
+  install: string | readonly string[] | undefined,
+): string[] {
+  if (!install) return [];
+  const rawList = typeof install === 'string' ? [install] : install;
+  return rawList.map((cmd) => cmd.trim()).filter(Boolean);
+}
+
 export function stringifyPipelineYaml(config: PipelineConfig): string {
   const lines: string[] = [
     'version: 1',
@@ -284,12 +381,21 @@ export function stringifyPipelineYaml(config: PipelineConfig): string {
     `  language: ${config.service.language}`,
   ];
 
-  if (config.build?.install || config.build?.command) {
+  const installSteps = normalizeInstallList(config.build?.install);
+  if (config.build?.image || installSteps.length > 0 || config.build?.command) {
     lines.push('', 'build:');
-    if (config.build.install) {
-      lines.push(`  install: ${formatYamlScalar(config.build.install)}`);
+    if (config.build?.image) {
+      lines.push(`  image: ${formatYamlScalar(config.build.image)}`);
     }
-    if (config.build.command) {
+    if (installSteps.length === 1) {
+      lines.push(`  install: ${formatYamlScalar(installSteps[0]!)}`);
+    } else if (installSteps.length > 1) {
+      lines.push('  install:');
+      for (const step of installSteps) {
+        lines.push(`    - ${formatYamlScalar(step)}`);
+      }
+    }
+    if (config.build?.command) {
       lines.push(`  command: ${formatYamlScalar(config.build.command)}`);
     }
   }
@@ -334,6 +440,32 @@ export function validateGatewayUpstreamUrl(rawUrl: string): string {
   return parsed.toString().replace(/\/$/, '');
 }
 
+export function detectWorkspaceEcosystems(workspaceDir: string): TargetEcosystem[] {
+  const found: TargetEcosystem[] = [];
+  const hasAny = (files: readonly string[]) =>
+    files.some((file) => existsSync(path.join(workspaceDir, file)));
+
+  if (hasAny(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'tsconfig.json'])) {
+    found.push('node_ts');
+  }
+  if (hasAny(['requirements.txt', 'pyproject.toml', 'poetry.lock', 'Pipfile'])) {
+    found.push('python');
+  }
+  if (hasAny(['go.mod', 'go.sum'])) {
+    found.push('go');
+  }
+  if (hasAny(['pom.xml', 'gradle.lockfile', 'build.gradle', 'build.gradle.kts'])) {
+    found.push('java');
+  }
+  if (hasAny(['Cargo.toml', 'Cargo.lock'])) {
+    found.push('rust');
+  }
+  if (hasAny(['composer.json', 'composer.lock'])) {
+    found.push('php');
+  }
+  return found;
+}
+
 export function detectWorkspaceLockfiles(
   workspaceDir: string,
 ): TargetManifest['dependencyManifests'] {
@@ -358,6 +490,116 @@ export function detectWorkspaceLockfiles(
     }
   }
   return manifests;
+}
+
+function inferEcosystemsFromCommands(config: PipelineConfig): TargetEcosystem[] {
+  const combined = [
+    ...normalizeInstallList(config.build?.install),
+    config.build?.command ?? '',
+    config.build?.image ?? '',
+    config.run.command,
+    config.test.command,
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const inferred = new Set<TargetEcosystem>();
+  if (/\b(npm|npx|node|tsx|ts-node|vitest|jest|yarn|pnpm)\b/.test(combined)) {
+    inferred.add('node_ts');
+  }
+  if (/\b(python|python3|pip|pip3|pytest|uvicorn|gunicorn|flask|django|poetry)\b/.test(combined)) {
+    inferred.add('python');
+  }
+  if (/\b(go\s+(run|build|test|mod)|golang)\b/.test(combined)) {
+    inferred.add('go');
+  }
+  if (/\b(mvn|mvnw|gradle|gradlew|java|temurin|openjdk)\b/.test(combined)) {
+    inferred.add('java');
+  }
+  if (/\b(cargo|rustc|rust)\b/.test(combined)) {
+    inferred.add('rust');
+  }
+  if (/\b(composer|php|phpunit|artisan)\b/.test(combined)) {
+    inferred.add('php');
+  }
+  return [...inferred];
+}
+
+export function resolveRuntimeAndEcosystems(
+  config: PipelineConfig,
+  workspaceDir?: string,
+  existingManifest?: TargetManifest,
+): { runtimeLanguage: TargetLanguage; ecosystems: TargetEcosystem[] } {
+  const declared = config.service.language;
+  const workspaceEcosystems = workspaceDir ? detectWorkspaceEcosystems(workspaceDir) : [];
+  const commandEcosystems = inferEcosystemsFromCommands(config);
+  const existingEcosystems = existingManifest?.sandboxBuild?.ecosystems ?? [];
+
+  const mergedSet = new Set<TargetEcosystem>([
+    ...workspaceEcosystems,
+    ...commandEcosystems,
+    ...(workspaceDir ? [] : existingEcosystems),
+  ]);
+
+  if (
+    declared !== 'auto' &&
+    declared !== 'polyglot' &&
+    declared !== 'other'
+  ) {
+    mergedSet.add(declared);
+  }
+
+  const ecosystems: TargetEcosystem[] =
+    mergedSet.size > 0
+      ? [...mergedSet]
+      : existingManifest
+        ? [existingManifest.runtime.language]
+        : ['other'];
+
+  if (declared === 'node_ts') {
+    return { runtimeLanguage: 'node_ts', ecosystems };
+  }
+  if (declared === 'python') {
+    return { runtimeLanguage: 'python', ecosystems };
+  }
+  if (
+    declared === 'go' ||
+    declared === 'java' ||
+    declared === 'rust' ||
+    declared === 'php' ||
+    declared === 'other'
+  ) {
+    return { runtimeLanguage: 'other', ecosystems };
+  }
+
+  // `auto` or `polyglot`: determine primary executable runtime from run/test command first, then repo manifests.
+  const runAndTest = `${config.run.command} ${config.test.command}`.toLowerCase();
+  if (
+    ecosystems.includes('python') &&
+    /\b(python|python3|pytest|uvicorn|gunicorn|flask|django|poetry)\b/.test(runAndTest)
+  ) {
+    return { runtimeLanguage: 'python', ecosystems };
+  }
+  if (
+    ecosystems.includes('node_ts') &&
+    /\b(npm|npx|node|tsx|ts-node|vitest|jest|yarn|pnpm)\b/.test(runAndTest)
+  ) {
+    return { runtimeLanguage: 'node_ts', ecosystems };
+  }
+  if (ecosystems.includes('node_ts')) {
+    return { runtimeLanguage: 'node_ts', ecosystems };
+  }
+  if (ecosystems.includes('python')) {
+    return { runtimeLanguage: 'python', ecosystems };
+  }
+  return { runtimeLanguage: 'other', ecosystems };
+}
+
+export function resolveTargetEcosystems(manifest: TargetManifest): TargetEcosystem[] {
+  if (manifest.sandboxBuild?.ecosystems && manifest.sandboxBuild.ecosystems.length > 0) {
+    return [...manifest.sandboxBuild.ecosystems];
+  }
+  return [manifest.runtime.language];
 }
 
 function resolveHealthConfig(
@@ -415,10 +657,14 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
 } {
   const config = parsePipelineYaml(options.pipelineYaml);
   const displayName = options.displayNameOverride?.trim() || config.service.name;
-  const language = config.service.language;
+  const { runtimeLanguage, ecosystems } = resolveRuntimeAndEcosystems(
+    config,
+    options.workspaceDir,
+    options.existingManifest,
+  );
 
   const { healthUrl, healthPath, effectivePort } = resolveHealthConfig(
-    language,
+    runtimeLanguage,
     config.run.port,
     config.run.healthcheck,
   );
@@ -436,15 +682,24 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
       ? config.skills
       : ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'];
 
+  const installCommands = normalizeInstallList(config.build?.install);
+  const baseImage = config.build?.image;
+
   const normalizedConfig: PipelineConfig = {
     ...config,
     service: {
       name: displayName,
-      language,
+      language: config.service.language,
     },
     ...(upstreamUrl ? { gateway: { upstreamUrl } } : { gateway: undefined }),
     skills: defaultSkillPacks,
   };
+
+  const hasSandboxBuildFields =
+    Boolean(baseImage) ||
+    installCommands.length > 0 ||
+    Boolean(config.build?.command) ||
+    ecosystems.length > 0;
 
   const manifest = targetManifestSchema.parse({
     targetId: options.targetId,
@@ -453,17 +708,24 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
     ...(options.githubRepo ? { githubRepo: options.githubRepo } : {}),
     baseBranch: options.baseBranch,
     runtime: {
-      language,
+      language: runtimeLanguage,
       startCommand: config.run.command,
       ...(healthUrl ? { healthUrl } : {}),
       testCommand: config.test.command,
       envFile: options.existingManifest?.runtime.envFile ?? '.env.sandbox',
     },
-    ...(config.build?.install || config.build?.command
+    ...(hasSandboxBuildFields
       ? {
           sandboxBuild: {
-            ...(config.build.install ? { installCommand: config.build.install } : {}),
-            ...(config.build.command ? { buildCommand: config.build.command } : {}),
+            ...(baseImage ? { baseImage } : {}),
+            ...(installCommands.length > 0
+              ? {
+                  installCommands,
+                  installCommand: installCommands[0],
+                }
+              : {}),
+            ...(config.build?.command ? { buildCommand: config.build.command } : {}),
+            ...(ecosystems.length > 0 ? { ecosystems } : {}),
           },
         }
       : {}),
@@ -493,7 +755,9 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
         }
       : {}),
     auditSchedule: options.existingManifest?.auditSchedule ?? 'off',
-    ...(options.existingManifest?.sourceRoots ? { sourceRoots: options.existingManifest.sourceRoots } : {}),
+    ...(options.existingManifest?.sourceRoots
+      ? { sourceRoots: options.existingManifest.sourceRoots }
+      : {}),
     ...(options.existingManifest?.topology ? { topology: options.existingManifest.topology } : {}),
     ...(options.existingManifest?.statePaths?.length
       ? { statePaths: options.existingManifest.statePaths }
@@ -528,25 +792,41 @@ export function manifestToPipelineYaml(manifest: TargetManifest): string {
     }
   }
 
-  const defaultInstall =
-    manifest.runtime.language === 'node_ts'
-      ? 'npm ci'
-      : manifest.runtime.language === 'python'
-        ? 'pip install -r requirements.txt'
+  const ecosystems = resolveTargetEcosystems(manifest);
+  const serializedLanguage: PipelineDeclaredLanguage =
+    ecosystems.length > 1
+      ? 'polyglot'
+      : ecosystems.length === 1 && ecosystems[0] !== 'other'
+        ? ecosystems[0]!
+        : 'auto';
+
+  const explicitInstalls =
+    manifest.sandboxBuild?.installCommands && manifest.sandboxBuild.installCommands.length > 0
+      ? manifest.sandboxBuild.installCommands
+      : manifest.sandboxBuild?.installCommand
+        ? [manifest.sandboxBuild.installCommand]
+        : [];
+
+  const installField =
+    explicitInstalls.length > 1
+      ? explicitInstalls
+      : explicitInstalls.length === 1
+        ? explicitInstalls[0]
         : undefined;
 
   return stringifyPipelineYaml({
     version: 1,
     service: {
       name: manifest.displayName,
-      language: targetLanguageSchema.parse(manifest.runtime.language),
+      language: serializedLanguage,
     },
-    ...(manifest.sandboxBuild?.installCommand || manifest.sandboxBuild?.buildCommand || defaultInstall
+    ...(manifest.sandboxBuild?.baseImage || installField || manifest.sandboxBuild?.buildCommand
       ? {
           build: {
-            ...(manifest.sandboxBuild?.installCommand ?? defaultInstall
-              ? { install: manifest.sandboxBuild?.installCommand ?? defaultInstall }
+            ...(manifest.sandboxBuild?.baseImage
+              ? { image: manifest.sandboxBuild.baseImage }
               : {}),
+            ...(installField ? { install: installField } : {}),
             ...(manifest.sandboxBuild?.buildCommand
               ? { command: manifest.sandboxBuild.buildCommand }
               : {}),
@@ -569,12 +849,14 @@ export function manifestToPipelineYaml(manifest: TargetManifest): string {
 }
 
 /**
- * Inspects standard repository files (`package.json`, `pyproject.toml`, `requirements.txt`, `Dockerfile`)
- * to synthesize a deterministic starter CI/CD YAML when onboarding a repository without explicit YAML.
+ * Inspects standard repository files across ecosystems (`package.json`, `pyproject.toml`,
+ * `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, `Dockerfile`) to synthesize a
+ * polyglot-aware starter CI/CD YAML when onboarding a repository without explicit YAML.
  */
 export function inspectWorkspaceStarterYaml(workspaceDir: string, displayName: string): string {
   const pkgJsonPath = path.join(workspaceDir, 'package.json');
   const dockerfilePath = path.join(workspaceDir, 'Dockerfile');
+  const ecosystems = detectWorkspaceEcosystems(workspaceDir);
 
   let exposedPort: number | undefined;
   if (existsSync(dockerfilePath)) {
@@ -590,11 +872,19 @@ export function inspectWorkspaceStarterYaml(workspaceDir: string, displayName: s
     }
   }
 
-  if (existsSync(pkgJsonPath) || existsSync(path.join(workspaceDir, 'tsconfig.json'))) {
-    let buildCmd: string | undefined;
-    let startCmd = 'npm run start';
-    let testCmd = 'npm test';
+  const installSteps: string[] = [];
+  let buildCmd: string | undefined;
+  let startCmd: string | undefined;
+  let testCmd: string | undefined;
+  let defaultPort: number | undefined;
+  let baseImage: string | undefined;
+
+  if (ecosystems.includes('node_ts')) {
     const hasLock = existsSync(path.join(workspaceDir, 'package-lock.json'));
+    installSteps.push(hasLock ? 'npm ci' : 'npm install');
+    startCmd = 'npm run start';
+    testCmd = 'npm test';
+    defaultPort = 3000;
     try {
       const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf-8')) as {
         scripts?: Record<string, string>;
@@ -614,51 +904,73 @@ export function inspectWorkspaceStarterYaml(workspaceDir: string, displayName: s
     } catch {
       // Fallback to defaults
     }
-    return stringifyPipelineYaml({
-      version: 1,
-      service: { name: displayName, language: 'node_ts' },
-      build: {
-        install: hasLock ? 'npm ci' : 'npm install',
-        ...(buildCmd ? { command: buildCmd } : {}),
-      },
-      run: {
-        command: startCmd,
-        port: exposedPort ?? 3000,
-        healthcheck: '/healthz',
-      },
-      test: { command: testCmd },
-      skills: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
-    });
   }
 
-  if (
-    existsSync(path.join(workspaceDir, 'pyproject.toml')) ||
-    existsSync(path.join(workspaceDir, 'requirements.txt'))
-  ) {
-    const port = exposedPort ?? 8000;
-    return stringifyPipelineYaml({
-      version: 1,
-      service: { name: displayName, language: 'python' },
-      build: {
-        install: existsSync(path.join(workspaceDir, 'requirements.txt'))
-          ? 'pip install -r requirements.txt'
-          : 'pip install .',
-      },
-      run: {
-        command: `uvicorn app.main:app --host 0.0.0.0 --port ${port}`,
-        port,
-        healthcheck: '/healthz',
-      },
-      test: { command: 'pytest' },
-      skills: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
-    });
+  if (ecosystems.includes('python')) {
+    installSteps.push(
+      existsSync(path.join(workspaceDir, 'requirements.txt'))
+        ? 'pip install -r requirements.txt'
+        : 'pip install .',
+    );
+    if (!startCmd) {
+      const port = exposedPort ?? 8000;
+      startCmd = `uvicorn app.main:app --host 0.0.0.0 --port ${port}`;
+      defaultPort = port;
+    }
+    if (!testCmd) {
+      testCmd = 'pytest';
+    }
   }
+
+  if (ecosystems.includes('go') && !startCmd) {
+    baseImage = 'golang:1.23-bookworm';
+    installSteps.push('go mod download');
+    buildCmd = 'go build -o /tmp/service ./...';
+    startCmd = '/tmp/service';
+    testCmd = 'go test ./...';
+    defaultPort = 8080;
+  } else if (ecosystems.includes('rust') && !startCmd) {
+    baseImage = 'rust:1.83-slim';
+    installSteps.push('cargo fetch');
+    startCmd = 'cargo run --offline';
+    testCmd = 'cargo test --offline';
+    defaultPort = 8080;
+  } else if (ecosystems.includes('java') && !startCmd) {
+    baseImage = 'maven:3.9-eclipse-temurin-21';
+    installSteps.push('mvn dependency:go-offline');
+    startCmd = 'mvn spring-boot:run -o';
+    testCmd = 'mvn test -o';
+    defaultPort = 8080;
+  }
+
+  const installField =
+    installSteps.length > 1
+      ? installSteps
+      : installSteps.length === 1
+        ? installSteps[0]
+        : undefined;
 
   return stringifyPipelineYaml({
     version: 1,
-    service: { name: displayName, language: 'other' },
-    run: { command: 'echo "unsupported runtime"' },
-    test: { command: 'echo "no automated test runner"' },
-    skills: ['owasp-deep'],
+    service: {
+      name: displayName,
+      language: ecosystems.length > 1 ? 'polyglot' : 'auto',
+    },
+    ...(baseImage || installField || buildCmd
+      ? {
+          build: {
+            ...(baseImage ? { image: baseImage } : {}),
+            ...(installField ? { install: installField } : {}),
+            ...(buildCmd ? { command: buildCmd } : {}),
+          },
+        }
+      : {}),
+    run: {
+      command: startCmd ?? 'echo "configure run.command"',
+      ...(exposedPort ?? defaultPort ? { port: exposedPort ?? defaultPort } : {}),
+      ...(startCmd ? { healthcheck: '/healthz' } : {}),
+    },
+    test: { command: testCmd ?? 'echo "configure test.command"' },
+    skills: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
   });
 }
