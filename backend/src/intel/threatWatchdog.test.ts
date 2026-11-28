@@ -1,17 +1,26 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { type AppContainer } from '../container';
+import { buildSecurityCodeGraph } from '../engine/code-graph';
 import { targetManifestSchema } from '../engine/contracts/types';
+import { createThreatWatchdogService } from './threatWatchdog.service';
+import { createWatchdogRepository } from './watchdogConfig.repository';
+import type { CuratedThreatPreset } from './curatedBulletins';
 
 describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
   const containers: AppContainer[] = [];
+  const tempDirs: string[] = [];
   const fixturesRoot = path.resolve(__dirname, '../../fixtures/targets');
 
   afterEach(async () => {
     while (containers.length > 0) {
       await containers.pop()?.close();
+    }
+    while (tempDirs.length > 0) {
+      rmSync(tempDirs.pop()!, { recursive: true, force: true });
     }
   });
 
@@ -355,7 +364,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     expect(manualRehunt.json().bulletin.rawSummary).not.toContain('sk-ant-api03-secretleak999999');
   });
 
-  it('prevents Preset #4 starvation across ticks even when maxCampaignsPerTick is capped to 2', async () => {
+  it('prioritizes highest systemImpactScore campaign on Tick 1 and processes remaining campaigns on Tick 2 without starvation', async () => {
     const { app, container } = await setupApp();
     const admin = await signUpOrg(app, 'starvation@watchdog.test', 'Non-Starvation Org');
     await seedFixtureTarget(container, admin, 'finledger-pay');
@@ -367,7 +376,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
       payload: { osvEnabled: false, maxCampaignsPerTick: 2 },
     });
 
-    // Tick 1 processes Presets 0 & 1 (finledger-pay is immune to both)
+    // Tick 1 sorts candidate hunts by systemImpactScore DESC, so Preset #4 (matched on finledger-pay) runs on Tick 1!
     const tick1 = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/run-now',
@@ -375,9 +384,9 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     });
     expect(tick1.statusCode).toBe(200);
     expect(tick1.json().bulletinsProcessed).toBe(2);
-    expect(tick1.json().incidentsOpened).toBe(0);
+    expect(tick1.json().incidentsOpened).toBe(1);
 
-    // Tick 2 skips already-evaluated Presets 0 & 1 without charging maxCampaignsPerTick and reaches Preset #4!
+    // Tick 2 skips the already-evaluated campaigns without charging maxCampaignsPerTick and clears the remaining 2 immune presets!
     const tick2 = await app.inject({
       method: 'POST',
       url: '/api/v1/security/watchdog/run-now',
@@ -385,6 +394,192 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     });
     expect(tick2.statusCode).toBe(200);
     expect(tick2.json().bulletinsProcessed).toBe(2);
-    expect(tick2.json().incidentsOpened).toBe(1);
+    expect(tick2.json().incidentsOpened).toBe(0);
+  });
+
+  it('Radar 2: elevates sub-threshold LOW bulletins hitting HIGH/CRITICAL structural sensitivity, suppresses LOW/MEDIUM hits, and sorts by systemImpactScore DESC', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'antflow-radar2-ctx-'));
+    tempDirs.push(root);
+    mkdirSync(path.join(root, 'unauth-svc', 'src'), { recursive: true });
+    mkdirSync(path.join(root, 'guarded-svc', 'src'), { recursive: true });
+
+    // Unauthenticated stateful sink target -> HIGH/CRITICAL structural sensitivity (>= 80).
+    writeFileSync(
+      path.join(root, 'unauth-svc', 'src', 'server.ts'),
+      [
+        'import { execFile } from "node:child_process";',
+        'const stateMap = new Map<string, number>();',
+        'export function register(app: { post: Function }) {',
+        '  app.post("/jobs/run", async (req: { headers: Record<string, string>; body: { cmd: string } }) => {',
+        '    if (req.headers["x-subreq-bypass"] === "1") {',
+        '      const prev = stateMap.get("runs") ?? 0;',
+        '      await Promise.resolve();',
+        '      stateMap.set("runs", prev + 1);',
+        '      execFile("echo", [req.body.cmd]);',
+        '    }',
+        '    return { ok: true };',
+        '  });',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    // Guarded read-only target -> MEDIUM structural sensitivity (60..64, below HIGH threshold 65).
+    writeFileSync(
+      path.join(root, 'guarded-svc', 'src', 'server.ts'),
+      [
+        'const requireAuth = (_req: unknown, _res: unknown, next: () => void) => next();',
+        'export function register(app: { get: Function }) {',
+        '  app.get("/health-check", requireAuth, (req: { headers: Record<string, string> }) => {',
+        '    return { probe: req.headers["x-guarded-probe"] ?? "ok" };',
+        '  });',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    const { container } = await setupApp();
+    const signup = await container.services.auth.signUp(
+      {
+        email: 'radar2@ctx.test',
+        password: 'Password123!',
+        displayName: 'Radar2 Admin',
+        orgName: 'Radar2 Org',
+      },
+      { correlationId: 'corr-radar2' },
+    );
+    const ctx = {
+      orgId: signup.session.organization.id,
+      actorId: signup.session.principal.id,
+      correlationId: 'corr-radar2',
+    };
+
+    const mkTarget = async (targetId: string) =>
+      container.repositories.securityTargets.create(ctx, {
+        ownerPrincipalId: ctx.actorId,
+        nowIso: '2026-11-28T00:00:00Z',
+        manifest: targetManifestSchema.parse({
+          targetId,
+          displayName: targetId,
+          repoRef: `https://github.com/acme/${targetId}.git`,
+          runtime: { language: 'node_ts', startCommand: 'node server.js', testCommand: 'npm test' },
+          dependencyManifests: [],
+        }),
+      });
+    await mkTarget('unauth-svc');
+    await mkTarget('guarded-svc');
+
+    const presets: CuratedThreatPreset[] = [
+      {
+        presetKey: 'crit-guarded-only',
+        bulletinKey: 'CRIT-GUARDED-01',
+        sourceKind: 'cve_advisory',
+        title: 'CRITICAL issue on guarded GET route',
+        severity: 'CRITICAL',
+        cweId: 'CWE-284',
+        sourceUrl: 'https://example.com/crit',
+        rawSummary: 'Affects x-guarded-probe header.',
+        patternCard: {
+          patternSummary: 'Matches x-guarded-probe',
+          mechanism: 'Header inspection',
+          graphSignals: ['http_middleware_auth_bypass'],
+          codeIndicators: ['x-guarded-probe'],
+          guardIndicators: [],
+          attackVector: 'Send x-guarded-probe',
+        },
+      },
+      {
+        presetKey: 'low-guarded-suppressed',
+        bulletinKey: 'LOW-SUPPRESSED-01',
+        sourceKind: 'cve_advisory',
+        title: 'LOW issue on guarded GET route (stays below CRITICAL)',
+        severity: 'LOW',
+        cweId: 'CWE-200',
+        sourceUrl: 'https://example.com/low-suppressed',
+        rawSummary: 'Affects x-guarded-probe low signal.',
+        patternCard: {
+          patternSummary: 'Matches x-guarded-probe',
+          mechanism: 'Minor info exposure',
+          graphSignals: ['http_middleware_auth_bypass'],
+          codeIndicators: ['x-guarded-probe'],
+          guardIndicators: [],
+          attackVector: 'Send x-guarded-probe',
+        },
+      },
+      {
+        presetKey: 'low-elevated-unauth',
+        bulletinKey: 'LOW-ELEVATED-01',
+        sourceKind: 'cve_advisory',
+        title: 'LOW bulletin hitting unauthenticated stateful sink',
+        severity: 'LOW',
+        cweId: 'CWE-287',
+        sourceUrl: 'https://example.com/low-elevated',
+        rawSummary: 'Matches x-subreq-bypass on unauthenticated sink.',
+        patternCard: {
+          patternSummary: 'Matches x-subreq-bypass',
+          mechanism: 'Bypass header on stateful endpoint',
+          graphSignals: ['http_middleware_auth_bypass'],
+          codeIndicators: ['x-subreq-bypass'],
+          guardIndicators: [],
+          attackVector: 'Send x-subreq-bypass header',
+        },
+      },
+    ];
+
+    const watchdogRepo = createWatchdogRepository(container.dbClient);
+    const svc = createThreatWatchdogService({
+      repo: watchdogRepo,
+      targets: container.repositories.securityTargets,
+      incidents: container.services.incidents,
+      pipeline: { enqueue: () => true, runNow: async () => {}, isQueued: () => false },
+      workers: container.services.workers,
+      audits: container.repositories.audits,
+      clock: container.security.clock,
+      fixturesRoot: root,
+      worktreesRoot: path.join(root, '.wt'),
+      triggerOsvPoll: async () => ({
+        packagesQueried: 0,
+        advisoriesFetched: 0,
+        incidentsOpened: 0,
+        skippedKnown: 0,
+        truncated: false,
+      }),
+      resolveTargetContext: async (_orgId, tgt, targetRoot) => ({
+        targetId: tgt.targetId,
+        targetRoot,
+        manifest: tgt.manifest,
+        graph: buildSecurityCodeGraph({
+          workspaceRoot: targetRoot,
+          targetId: tgt.targetId,
+          auditScope: 'full_service',
+        }),
+      }),
+      presets,
+    });
+
+    // minSeverity = CRITICAL, maxCampaignsPerTick = 1:
+    // LOW-ELEVATED-01 is elevated (>= HIGH/CRITICAL) AND outscores CRIT-GUARDED-01!
+    await svc.updateConfig(ctx, {
+      osvEnabled: false,
+      minSeverity: 'CRITICAL',
+      maxCampaignsPerTick: 1,
+    });
+    const tick1 = await svc.runNow(ctx);
+    expect(tick1.bulletinsProcessed).toBe(1);
+    expect(tick1.incidentsOpened).toBe(1);
+
+    const { bulletins } = await svc.listBulletins(ctx.orgId);
+    const elevated = bulletins.find((b) => b.bulletinKey === 'LOW-ELEVATED-01');
+    expect(elevated).toBeDefined();
+    expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.outcome).toBe('incident_opened');
+    expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.prefilterReason).toContain(
+      'Contextual elevation',
+    );
+    // LOW-SUPPRESSED-01 never hit HIGH/CRITICAL on guarded-svc, so it stays suppressed even on Tick 2!
+    const tick2 = await svc.runNow(ctx);
+    expect(tick2.bulletinsProcessed).toBe(1);
+    const after2 = (await svc.listBulletins(ctx.orgId)).bulletins;
+    expect(after2.find((b) => b.bulletinKey === 'CRIT-GUARDED-01')).toBeDefined();
+    expect(after2.find((b) => b.bulletinKey === 'LOW-SUPPRESSED-01')).toBeUndefined();
   });
 });

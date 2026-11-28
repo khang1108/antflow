@@ -768,3 +768,44 @@ export const threatHuntRuns = sqliteTable('threat_hunt_runs', {
   matchedFilesJson: text('matched_files_json').notNull().default('[]'),
   createdAt: text('created_at').notNull(),
 });
+
+export const watchdogPollRuns = sqliteTable('watchdog_poll_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  trigger: text('trigger').notNull(),
+  targetIdsJson: text('target_ids_json').notNull().default('[]'),
+  packagesQueried: integer('packages_queried').notNull().default(0),
+  advisoriesFetched: integer('advisories_fetched').notNull().default(0),
+  actionableFound: integer('actionable_found').notNull().default(0),
+  incidentsOpened: integer('incidents_opened').notNull().default(0),
+  queuedCount: integer('queued_count').notNull().default(0),
+  filteredDevOrUncalled: integer('filtered_dev_or_uncalled').notNull().default(0),
+  skippedKnown: integer('skipped_known').notNull().default(0),
+  truncated: integer('truncated').notNull().default(0),
+  completedAt: text('completed_at').notNull(),
+});
+
+// UNIQUE(org_id, advisory_id, target_id) is declared in 0004_watchdog_contextual.sql.
+export const watchdogAdvisoryAssessments = sqliteTable('watchdog_advisory_assessments', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  advisoryId: text('advisory_id').notNull(),
+  targetId: text('target_id').notNull(),
+  packageName: text('package_name').notNull(),
+  resolvedVersion: text('resolved_version').notNull(),
+  dependencyScope: text('dependency_scope').notNull(),
+  reachabilityTier: text('reachability_tier').notNull(),
+  systemImpactLevel: text('system_impact_level').notNull(),
+  systemImpactScore: integer('system_impact_score').notNull(),
+  disposition: text('disposition').notNull(),
+  incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  matchedEntrypointsJson: text('matched_entrypoints_json').notNull().default('[]'),
+  hasAuthGuard: integer('has_auth_guard').notNull().default(0),
+  structuralSignalsJson: text('structural_signals_json').notNull().default('[]'),
+  rationale: text('rationale').notNull(),
+  assessedAt: text('assessed_at').notNull(),
+});

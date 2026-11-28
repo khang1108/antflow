@@ -445,10 +445,28 @@ export function detectWorkspaceEcosystems(workspaceDir: string): TargetEcosystem
   const hasAny = (files: readonly string[]) =>
     files.some((file) => existsSync(path.join(workspaceDir, file)));
 
-  if (hasAny(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'tsconfig.json'])) {
+  if (
+    hasAny([
+      'package.json',
+      'package-lock.json',
+      'npm-shrinkwrap.json',
+      'pnpm-lock.yaml',
+      'yarn.lock',
+      'tsconfig.json',
+    ])
+  ) {
     found.push('node_ts');
   }
-  if (hasAny(['requirements.txt', 'pyproject.toml', 'poetry.lock', 'Pipfile'])) {
+  if (
+    hasAny([
+      'requirements.txt',
+      'pyproject.toml',
+      'uv.lock',
+      'poetry.lock',
+      'Pipfile',
+      'Pipfile.lock',
+    ])
+  ) {
     found.push('python');
   }
   if (hasAny(['go.mod', 'go.sum'])) {
@@ -475,7 +493,12 @@ export function detectWorkspaceLockfiles(
     file: string;
   }> = [
     { ecosystem: 'npm', file: 'package-lock.json' },
+    { ecosystem: 'npm', file: 'npm-shrinkwrap.json' },
+    { ecosystem: 'npm', file: 'pnpm-lock.yaml' },
+    { ecosystem: 'npm', file: 'yarn.lock' },
+    { ecosystem: 'pypi', file: 'uv.lock' },
     { ecosystem: 'pypi', file: 'poetry.lock' },
+    { ecosystem: 'pypi', file: 'Pipfile.lock' },
     { ecosystem: 'pypi', file: 'requirements.txt' },
     { ecosystem: 'packagist', file: 'composer.lock' },
     { ecosystem: 'maven', file: 'gradle.lockfile' },

@@ -1,10 +1,12 @@
 import { ValidationError } from '../../core/errors';
 import type { VaultCrypto } from '../../core/security';
 import type { IncidentPipelineStep } from './incidentPipeline';
-import { exposureReportSchema } from '../../engine/contracts/incident';
+import { exposureReportSchema, type ReachablePath } from '../../engine/contracts/incident';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/dependencyReachability';
 import { buildSecurityCodeGraph } from '../../engine/code-graph/index';
+import type { SecurityCodeGraph } from '../../engine/code-graph/types';
+import { normalizePypiName, readLockfileGraph, traceDirectImporters } from '../../intel/lockfile';
 import { decryptTargetDotEnv } from '../../targets/targetEnvVault';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 
@@ -19,11 +21,46 @@ export interface ReachabilityStepDeps {
 /** Ecosystems whose code we cannot graph: matching is real, reachability is not provable. */
 const UNGRAPHABLE_ECOSYSTEMS = new Set(['maven', 'packagist']);
 
+function findReachabilityWithEcosystemAliases(
+  graph: SecurityCodeGraph,
+  ecosystem: string,
+  pkg: string,
+  symbols: readonly string[],
+  symbolsVerified: boolean,
+): ReachablePath[] {
+  const candidateNames = new Set<string>([pkg]);
+  if (ecosystem === 'pypi') {
+    const targetNorm = normalizePypiName(pkg);
+    for (const call of graph.externalCalls) {
+      if (normalizePypiName(call.packageName) === targetNorm) {
+        candidateNames.add(call.packageName);
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const out: ReachablePath[] = [];
+  for (const name of candidateNames) {
+    for (const p of findDependencyReachability(graph, {
+      package: name,
+      symbols,
+      symbolsVerified,
+    })) {
+      const key = `${p.entrypoint}|${p.callSite}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(p);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Pipeline step "reachability": builds the target's code graph and looks for entrypoint
- * paths that reach a call of the vulnerable package symbols. No path means the advisory
- * cannot be triggered from outside, so the incident closes as `not_reachable`.
- * Otherwise the incident stays in `triaging` for the exploit stage.
+ * paths that reach a call of the vulnerable package symbols (including via direct lockfile
+ * importers when the CVE is in a transitive dependency). No path means the advisory cannot
+ * be triggered from outside, so the incident closes as `not_reachable`. Otherwise the
+ * incident stays in `triaging` for the exploit stage.
  */
 export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipelineStep {
   return {
@@ -72,11 +109,48 @@ export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipe
         ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
       });
 
-      const reachablePaths = findDependencyReachability(graph, {
-        package: digest.package,
-        symbols: digest.vulnerableSymbols,
-        symbolsVerified: digest.symbolsVerified,
-      });
+      let reachablePaths = findReachabilityWithEcosystemAliases(
+        graph,
+        digest.ecosystem,
+        digest.package,
+        digest.vulnerableSymbols,
+        digest.symbolsVerified,
+      );
+      let directImporters: string[] = [];
+      let viaTransitiveImporter = false;
+
+      if (reachablePaths.length === 0 && exposure.lockfilePath) {
+        try {
+          const lockfileGraph = readLockfileGraph(targetRoot, exposure.lockfilePath);
+          directImporters = traceDirectImporters(lockfileGraph, digest.package);
+          if (directImporters.length > 0) {
+            const seen = new Set<string>();
+            const transitivePaths: ReachablePath[] = [];
+            for (const importer of directImporters) {
+              for (const p of findReachabilityWithEcosystemAliases(
+                graph,
+                digest.ecosystem,
+                importer,
+                [],
+                false,
+              )) {
+                const key = `${p.entrypoint}|${p.callSite}`;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  transitivePaths.push(p);
+                }
+              }
+            }
+            if (transitivePaths.length > 0) {
+              reachablePaths = transitivePaths;
+              viaTransitiveImporter = true;
+            }
+          }
+        } catch {
+          // Lockfile unreadable or unsupported for transitive tracing: keep direct result.
+        }
+      }
+
       const businessFunctions = deriveBusinessFunctions(reachablePaths);
 
       const updatedExposure = exposureReportSchema.parse({
@@ -91,7 +165,12 @@ export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipe
       await incidents.emitEvent(ctx, incident.id, 'REACHABILITY_ASSESSED', {
         pathCount: reachablePaths.length,
         symbolsVerified: digest.symbolsVerified,
-        matchMode: digest.symbolsVerified ? 'verified_symbols' : 'any_package_call',
+        matchMode: viaTransitiveImporter
+          ? 'transitive_importer'
+          : digest.symbolsVerified
+            ? 'verified_symbols'
+            : 'any_package_call',
+        ...(viaTransitiveImporter ? { directImporters } : {}),
         exposure: updatedExposure,
       });
 
