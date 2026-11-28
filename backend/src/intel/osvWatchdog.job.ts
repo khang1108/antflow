@@ -1,4 +1,5 @@
 import type { RequestContext } from '../core/context';
+import { ConflictError } from '../core/errors';
 import type { Clock } from '../core/security/ports';
 import type { TargetManifest } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
@@ -23,7 +24,10 @@ export interface WatchdogBudget {
 export const DEFAULT_WATCHDOG_BUDGET: WatchdogBudget = { maxPackages: 5000, maxAdvisories: 50, maxNewIncidents: 10 };
 
 export interface WatchdogDeps {
-  targets: { listAll(): Promise<SecurityTargetRecord[]> };
+  targets: {
+    listAll(): Promise<SecurityTargetRecord[]>;
+    listByOrg?(orgId: string): Promise<SecurityTargetRecord[]>;
+  };
   advisories: { listByOrg(orgId: string): Promise<SecurityAdvisoryRecord[]> };
   /** Only `targetId` + `advisoryId` are read: an incident is "already there" for every identity it covers. */
   incidents: { list(ctx: RequestContext): Promise<Array<{ targetId: string; advisoryId: string | null }>> };
@@ -92,15 +96,22 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
   const budget = deps.budget ?? DEFAULT_WATCHDOG_BUDGET;
   const log = deps.log ?? (() => undefined);
 
-  async function tick(): Promise<WatchdogTickResult> {
+  async function runTick(scopedOrgId?: string): Promise<WatchdogTickResult> {
     const nowIso = deps.clock.now().toISOString();
     const result: WatchdogTickResult = { packagesQueried: 0, advisoriesFetched: 0, incidentsOpened: 0, skippedKnown: 0, truncated: false };
+
+    const targetList = scopedOrgId
+      ? (deps.targets.listByOrg
+          ? await deps.targets.listByOrg(scopedOrgId)
+          : (await deps.targets.listAll()).filter((t) => t.orgId === scopedOrgId)
+        ).filter((t) => t.orgId === scopedOrgId)
+      : await deps.targets.listAll();
 
     // 1. Exact locked versions per target, within the package budget.
     const queries: LockedPackage[] = [];
     const owners: SecurityTargetRecord[][] = [];
     const indexByKey = new Map<string, number>();
-    for (const target of await deps.targets.listAll()) {
+    for (const target of targetList) {
       let packages: LockedPackage[];
       try {
         const root = resolveContainedPath(deps.fixturesRoot, target.targetId, { mustExist: true, allowRoot: false });
@@ -145,7 +156,9 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
     };
 
     for (const hit of hits) {
-      const targets = [...new Set(hit.packageIndexes.flatMap((i) => owners[i] ?? []))];
+      const targets = [...new Set(hit.packageIndexes.flatMap((i) => owners[i] ?? []))].filter(
+        (t) => !scopedOrgId || t.orgId === scopedOrgId,
+      );
       // Skip the fetch entirely when every hit target already has this id (or an alias of it)
       // or that target's organization already hit its per-tick new-incident cap.
       const pending: SecurityTargetRecord[] = [];
@@ -205,7 +218,14 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
     return result;
   }
 
-  return { tick };
+  return {
+    tick(orgId?: string): Promise<WatchdogTickResult> {
+      return runTick(orgId);
+    },
+    tickForOrg(orgId: string): Promise<WatchdogTickResult> {
+      return runTick(orgId);
+    },
+  };
 }
 
 export interface WatchdogStatusSnapshot {
@@ -218,14 +238,44 @@ export interface WatchdogStatusSnapshot {
 export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_INTERVAL_MS) {
   const watchdog = createOsvWatchdog(deps);
   let timer: ReturnType<typeof setInterval> | undefined;
-  let running: Promise<WatchdogTickResult> | undefined;
+  let runningGlobal: Promise<WatchdogTickResult> | undefined;
+  const runningByOrg = new Map<string, Promise<WatchdogTickResult>>();
   let lastTick: (WatchdogTickResult & { completedAt: string }) | null = null;
+  const lastTickByOrg = new Map<string, WatchdogTickResult & { completedAt: string }>();
 
-  async function tick(): Promise<WatchdogTickResult | undefined> {
-    if (running) return undefined;
-    running = watchdog.tick();
+  async function tickForOrg(orgId: string): Promise<WatchdogTickResult> {
+    if (runningGlobal || runningByOrg.has(orgId)) {
+      throw new ConflictError('OSV watchdog poll is already in progress');
+    }
+    const p = watchdog.tickForOrg(orgId);
+    runningByOrg.set(orgId, p);
     try {
-      const result = await running;
+      const result = await p;
+      lastTickByOrg.set(orgId, { ...result, completedAt: deps.clock.now().toISOString() });
+      deps.log?.(
+        `osv-watchdog (${orgId}): ${result.packagesQueried} package(s), ${result.advisoriesFetched} advisory(ies), ` +
+          `${result.incidentsOpened} incident(s) opened, ${result.skippedKnown} known`,
+      );
+      return result;
+    } finally {
+      runningByOrg.delete(orgId);
+    }
+  }
+
+  async function tick(orgId?: string): Promise<WatchdogTickResult | undefined> {
+    if (orgId) {
+      if (runningGlobal || runningByOrg.has(orgId)) return undefined;
+      try {
+        return await tickForOrg(orgId);
+      } catch {
+        deps.log?.(`osv-watchdog (${orgId}): tick failed (OSV unreachable or refused)`);
+        return undefined;
+      }
+    }
+    if (runningGlobal || runningByOrg.size > 0) return undefined;
+    runningGlobal = watchdog.tick();
+    try {
+      const result = await runningGlobal;
       lastTick = { ...result, completedAt: deps.clock.now().toISOString() };
       deps.log?.(
         `osv-watchdog: ${result.packagesQueried} package(s), ${result.advisoriesFetched} advisory(ies), ` +
@@ -236,17 +286,20 @@ export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_I
       deps.log?.('osv-watchdog: tick failed (OSV unreachable or refused); retried next interval');
       return undefined;
     } finally {
-      running = undefined;
+      runningGlobal = undefined;
     }
   }
 
   return {
     tick,
-    status(): WatchdogStatusSnapshot {
+    tickForOrg,
+    status(orgId?: string): WatchdogStatusSnapshot {
       return {
         intervalMs,
-        inFlight: running !== undefined,
-        lastTick,
+        inFlight: orgId
+          ? runningGlobal !== undefined || runningByOrg.has(orgId)
+          : runningGlobal !== undefined || runningByOrg.size > 0,
+        lastTick: orgId ? (lastTickByOrg.get(orgId) ?? null) : lastTick,
       };
     },
     start() {
@@ -258,7 +311,10 @@ export function createOsvWatchdogJob(deps: WatchdogDeps, intervalMs = WATCHDOG_I
     async stop() {
       if (timer) clearInterval(timer);
       timer = undefined;
-      await running?.catch(() => undefined);
+      await Promise.allSettled([
+        ...(runningGlobal ? [runningGlobal] : []),
+        ...[...runningByOrg.values()],
+      ]);
     },
   };
 }

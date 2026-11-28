@@ -64,6 +64,7 @@ export interface RequestContent {
   query: string;
   contentType: string | string[] | undefined;
   authorization: string | string[] | undefined;
+  headers?: Readonly<Record<string, string | string[] | undefined>>;
   clientIp: string;
   body: Buffer;
 }

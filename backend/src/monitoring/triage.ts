@@ -3,7 +3,7 @@ import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { SecurityCodeGraph } from '../engine/code-graph';
-import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
+import { createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
 import { runWorkerLoop } from '../engine/runtime/agentHarness';
 import type { SecurityToolSet } from '../engine/runtime/tools';
 import { advisorySeveritySchema, auditHypothesisSchema, type AuditHypothesis } from '../engine/contracts/incident';
@@ -69,6 +69,7 @@ export interface RunTriageOptions {
   timeoutMs?: number;
   onUsage?: (usage: { inputTokens: number; outputTokens: number }) => Promise<void> | void;
   tools?: Partial<SecurityToolSet>;
+  redactor?: SecretRedactor;
 }
 
 export async function runTriage(
@@ -77,7 +78,7 @@ export async function runTriage(
   samples: readonly WindowEvent[],
   options: RunTriageOptions = {},
 ): Promise<TriageVerdict> {
-  const redactor = createSecretRedactor();
+  const redactor = options.redactor ?? createSecretRedactor();
   const emitVerdict = tool({
     description: 'Submit the triage verdict. Call exactly once.',
     inputSchema: triageVerdictSchema,
@@ -109,6 +110,9 @@ export async function runTriage(
         status: event.status,
         query: excerpt?.query ?? '',
         contentType: excerpt?.contentType ?? null,
+        ...(excerpt?.headers && Object.keys(excerpt.headers).length > 0
+          ? { headers: excerpt.headers }
+          : {}),
         body: excerpt?.body.slice(0, 600) ?? '',
       };
     }),

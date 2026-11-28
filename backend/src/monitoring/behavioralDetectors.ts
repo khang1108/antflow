@@ -34,7 +34,6 @@ export interface RouteBehavioralHint {
   parameterized?: boolean;
   guarded?: boolean;
   dtoFields?: readonly RouteDtoFieldHint[];
-  prerequisitePaths?: readonly string[];
 }
 
 export interface RouteBehavioralHints {
@@ -114,10 +113,10 @@ const ESCALATION_ROLE_VALUE_RE = /^(?:admin|super_?admin|root|owner|system|inter
 const ESCALATION_LIST_KEY_RE = /^(?:roles|permissions|scopes)$/i;
 
 const SPOOFED_TRUST_KEY_RE =
-  /^(?:x-internal(?:-[\w-]+)?|x-forwarded-(?:user|role|roles|groups|scopes|admin|principal|tenant|org)|x-gateway-(?:verified|auth|internal|trusted)|x-trusted(?:-[\w-]+)?|x-service-(?:auth|token|key|id|internal)|x-bypass(?:-[\w-]+)?|_internal|internal_?only|trusted_?proxy|skip_?verification|skip_?auth|bypass_?auth|is_?internal_?service)$/i;
+  /^(?:x-middleware-subrequest|x-user-id|x-tenant-id|x-account-id|x-org-id|x-roles?|x-permissions|x-internal(?:-[\w-]+)?|x-forwarded-(?:user|role|roles|groups|scopes|admin|principal|tenant|org)|x-gateway-(?:verified|auth|internal|trusted)|x-trusted(?:-[\w-]+)?|x-service-(?:auth|token|key|id|internal)|x-bypass(?:-[\w-]+)?|_internal|internal_?only|trusted_?proxy|skip_?verification|skip_?auth|bypass_?auth|is_?internal_?service)$/i;
 
 const SPOOFED_TRUST_HEADER_TEXT_RE =
-  /\b(?:x-internal-[\w-]+|x-forwarded-(?:user|role|roles|groups|scopes|admin|principal)|x-gateway-(?:verified|auth|internal|trusted)|x-trusted-[\w-]+|x-service-(?:auth|token|key|internal)|x-bypass-[\w-]+)\b/i;
+  /\b(?:x-middleware-subrequest|x-user-id|x-tenant-id|x-account-id|x-org-id|x-roles?|x-permissions|x-internal-[\w-]+|x-forwarded-(?:user|role|roles|groups|scopes|admin|principal|tenant|org)|x-gateway-(?:verified|auth|internal|trusted)|x-trusted-[\w-]+|x-service-(?:auth|token|key|id|internal)|x-bypass-[\w-]+)\b/i;
 
 const TARGET_ID_PARAM_KEY_RE = /^(?:id|[a-z0-9_]*?(?:_id|Id)|uuid|key|slug|code|ref)$/i;
 
@@ -234,25 +233,6 @@ function parseDtoFieldsFromMetadata(meta: Record<string, unknown> | undefined): 
   return [];
 }
 
-function normalizePrerequisitePath(raw: string): string {
-  const parsed = parseEntrypointLabel(raw);
-  if (parsed) return parsed.path;
-  return canonicalizeRoutePattern(raw).path;
-}
-
-function parsePrerequisitePathsFromMetadata(meta: Record<string, unknown> | undefined): string[] {
-  if (!meta) return [];
-  const raw = meta.prerequisitePaths ?? meta.prerequisites;
-  if (!Array.isArray(raw)) return [];
-  const out = new Set<string>();
-  for (const item of raw) {
-    if (typeof item === 'string' && item.trim()) {
-      out.add(normalizePrerequisitePath(item.trim()));
-    }
-  }
-  return [...out];
-}
-
 function parseEntrypointLabel(label: string): { method: string | null; path: string } | null {
   const trimmed = label.trim();
   const withMethod = /^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|ALL|USE)\s+(\/\S*)$/i.exec(trimmed);
@@ -269,6 +249,15 @@ function parseEntrypointLabel(label: string): { method: string | null; path: str
   return null;
 }
 
+function nodeHasTxScopeHint(
+  node: SecurityCodeGraph['nodes'][number] | undefined,
+): boolean {
+  if (!node?.metadata) return false;
+  if (node.metadata.txScoped !== undefined) return node.metadata.txScoped;
+  if (node.metadata.hasAtomicLockHint) return true;
+  return Boolean(node.metadata.ioEffects?.includes('TX_SCOPE'));
+}
+
 /**
  * Derives per-route structural hints from `SecurityCodeGraph` (`nodes`, `edges`,
  * `artifact.attackPaths`, `artifact.sharedStateContention`) without touching `engine/code-graph`.
@@ -283,13 +272,13 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
     parameterized: boolean;
     guarded: boolean;
     dtoFields: Map<string, RouteDtoFieldHint>;
-    prerequisitePaths: Set<string>;
   }
 
   const hintByKey = new Map<string, MutableHint>();
   const keyByLabel = new Map<string, string>();
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
   const callAdj = new Map<string, string[]>();
+  const callsByLocation = new Map<string, string[]>();
   const directWrites = new Map<string, boolean[]>();
   const guardedNodeIds = new Set<string>();
 
@@ -298,13 +287,29 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
       const list = callAdj.get(edge.source) ?? [];
       list.push(edge.target);
       callAdj.set(edge.source, list);
-    } else if (edge.relation === 'writes_state') {
-      const caller = nodeMap.get(edge.source);
-      const list = directWrites.get(edge.source) ?? [];
-      list.push(Boolean(caller?.metadata?.hasAtomicLockHint));
-      directWrites.set(edge.source, list);
+      if (edge.location) {
+        const locKey = `${edge.source}@${edge.location}`;
+        const locList = callsByLocation.get(locKey) ?? [];
+        locList.push(edge.target);
+        callsByLocation.set(locKey, locList);
+      }
     } else if (edge.relation === 'guarded_by') {
       guardedNodeIds.add(edge.source);
+    }
+  }
+
+  for (const edge of graph.edges) {
+    if (edge.relation === 'writes_state') {
+      const caller = nodeMap.get(edge.source);
+      const calleesAtSite = edge.location
+        ? (callsByLocation.get(`${edge.source}@${edge.location}`) ?? [])
+        : [];
+      const calleeSynchronized =
+        calleesAtSite.length > 0 &&
+        calleesAtSite.every((calleeId) => nodeHasTxScopeHint(nodeMap.get(calleeId)));
+      const list = directWrites.get(edge.source) ?? [];
+      list.push(nodeHasTxScopeHint(caller) || calleeSynchronized);
+      directWrites.set(edge.source, list);
     }
   }
 
@@ -324,7 +329,6 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
         parameterized: path.split('/').includes(':id'),
         guarded: false,
         dtoFields: new Map(),
-        prerequisitePaths: new Set(),
       };
       hintByKey.set(key, existing);
     }
@@ -413,13 +417,10 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
         positiveOnly: field.positiveOnly ?? prev?.positiveOnly,
       });
     }
-    for (const prereq of parsePrerequisitePathsFromMetadata(rawMeta)) {
-      hint.prerequisitePaths.add(prereq);
-    }
 
     // BFS along calls up to depth 5 to detect direct single-route state writes and lock hints.
     const queue: Array<{ id: string; depth: number; pathLocked: boolean }> = [
-      { id: node.id, depth: 0, pathLocked: Boolean(node.metadata?.hasAtomicLockHint) },
+      { id: node.id, depth: 0, pathLocked: nodeHasTxScopeHint(node) },
     ];
     const visited = new Set<string>([node.id]);
     while (queue.length > 0) {
@@ -440,7 +441,7 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
         queue.push({
           id: nextId,
           depth: current.depth + 1,
-          pathLocked: current.pathLocked || Boolean(nextNode?.metadata?.hasAtomicLockHint),
+          pathLocked: current.pathLocked || nodeHasTxScopeHint(nextNode),
         });
       }
     }
@@ -452,14 +453,21 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
       const parsed = parseEntrypointLabel(attackPath.entrypoint);
       if (parsed) targets = [upsertHint(parsed.method, parsed.path).hint];
     }
+    const pathEffects = attackPath.ioEffects ?? [];
+    const pathWritesState =
+      attackPath.sinkCategory === 'SINK_LEDGER_WRITE' ||
+      attackPath.sinkCategory === 'SINK_DB_QUERY' ||
+      attackPath.sharedStateWith.length > 0 ||
+      pathEffects.includes('DB_WRITE');
     for (const hint of targets) {
       if (attackPath.guards.length > 0) hint.guarded = true;
-      if (
-        attackPath.sinkCategory === 'SINK_LEDGER_WRITE' ||
-        attackPath.sinkCategory === 'SINK_DB_QUERY' ||
-        attackPath.sharedStateWith.length > 0
-      ) {
+      if (pathWritesState) {
         hint.writesState = true;
+      }
+      if (attackPath.txScoped !== undefined) {
+        hint.lockHints.push(attackPath.txScoped);
+      } else if (pathEffects.includes('TX_SCOPE')) {
+        hint.lockHints.push(true);
       }
     }
   }
@@ -473,7 +481,7 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
       }
       for (const hint of targets) {
         hint.writesState = true;
-        hint.lockHints.push(writer.hasAtomicLockHint);
+        hint.lockHints.push(Boolean(writer.txScoped ?? writer.hasAtomicLockHint));
       }
     }
   }
@@ -493,7 +501,6 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
       parameterized: h.parameterized,
       guarded: h.guarded,
       ...(h.dtoFields.size > 0 ? { dtoFields: [...h.dtoFields.values()] } : {}),
-      ...(h.prerequisitePaths.size > 0 ? { prerequisitePaths: [...h.prerequisitePaths] } : {}),
     };
   });
 
@@ -509,7 +516,7 @@ function readExcerpt(raw: string | null | undefined): NormalizedExcerpt | null {
       contentType: strict.contentType,
       query: strict.query,
       body: strict.body,
-      headers: {},
+      headers: strict.headers ? { ...strict.headers } : {},
     };
   }
   try {
@@ -753,6 +760,7 @@ function detectConcurrencyRaceBurst(
   for (const [shape, items] of byShape) {
     if (items.length < BEHAVIORAL_THRESHOLDS.raceBurstMinRequests) continue;
     const hint = items.find((i) => i.hint !== undefined)?.hint;
+    if (hint?.transactional === true) continue;
 
     const groups = new Map<string, EnrichedEvent[]>();
     let sawCrossPrincipalContention = false;
@@ -1671,33 +1679,6 @@ function detectTrustSequenceDrift(
 
   for (const [rmKey, routeTimelineItems] of mutatingByRoute) {
     const [methodLabel, shape] = rmKey.split('\u0000') as [string, string];
-    const hint = routeTimelineItems.find((i) => i.hint !== undefined)?.hint;
-    const prereqSet =
-      hint?.prerequisitePaths && hint.prerequisitePaths.length > 0
-        ? new Set(hint.prerequisitePaths.map((p) => normalizePrerequisitePath(p)))
-        : null;
-
-    if (prereqSet && prereqSet.size > 0) {
-      for (const item of routeTimelineItems) {
-        if (!windowEventIds.has(item.event.id)) continue;
-        const pHistory = historyByPrincipal.get(item.principal!) ?? [];
-        const selfIdx = pHistory.indexOf(item);
-        const priorSlice = selfIdx >= 0 ? pHistory.slice(0, selfIdx) : [];
-        const calledPrereq = priorSlice.some(
-          (prev) => prev.event.status >= 200 && prev.event.status < 400 && prereqSet.has(prev.shape),
-        );
-        if (!calledPrereq) {
-          recordFlag(
-            shape,
-            item.event,
-            item.principal,
-            'prerequisite_step_bypass',
-            `Missing prerequisite step (${[...prereqSet].join(' | ')}) before ${methodLabel} ${shape}`,
-          );
-        }
-      }
-      continue;
-    }
 
     // Learned read-before-write prerequisite across >= 3 distinct baseline principals.
     const firstMutByPrincipal = new Map<string, EnrichedEvent>();

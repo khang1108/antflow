@@ -180,7 +180,7 @@ export function distillPatternCardDeterministic(input: {
     text.includes('54136')
   ) {
     signals.push('mcp_tool_poisoning');
-    indicators.push('[mcp_override:', 'inputschema');
+    indicators.push('inputschema', 'tools/list');
   }
   if (
     text.includes('race') ||
@@ -227,6 +227,21 @@ function normalizeContainedRelFile(targetRoot: string, rawPath: string): string 
   }
 }
 
+const SKIPPED_SOURCE_DIRS = new Set([
+  'node_modules',
+  '.git',
+  '__pycache__',
+  'tests',
+  'test',
+  '__tests__',
+  'dist',
+  'build',
+  'coverage',
+  'poc',
+]);
+
+const SKIPPED_TEST_FILE_RE = /(?:\.test|\.spec)\.[^/]+$|^test_.*\.py$|_test\.py$/i;
+
 function collectSourceFiles(targetRoot: string, sourceRoots: readonly string[]): string[] {
   const files: string[] = [];
   const roots = sourceRoots.length > 0 ? sourceRoots : ['src'];
@@ -234,13 +249,17 @@ function collectSourceFiles(targetRoot: string, sourceRoots: readonly string[]):
     if (!existsSync(dir)) return;
     const entries = readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '__pycache__') {
+      if (SKIPPED_SOURCE_DIRS.has(entry.name.toLowerCase())) {
         continue;
       }
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
-      } else if (entry.isFile() && /\.(ts|tsx|js|mjs|py)$/i.test(entry.name)) {
+      } else if (
+        entry.isFile() &&
+        /\.(ts|tsx|js|mjs|py)$/i.test(entry.name) &&
+        !SKIPPED_TEST_FILE_RE.test(entry.name)
+      ) {
         files.push(path.relative(targetRoot, full).split(path.sep).join('/'));
       }
     }
@@ -254,6 +273,17 @@ function collectSourceFiles(targetRoot: string, sourceRoots: readonly string[]):
     }
   }
   return files.slice(0, 120);
+}
+
+function matchesIndicator(contentLower: string, contentRaw: string, indicator: string): boolean {
+  if (indicator.startsWith('re:')) {
+    try {
+      return new RegExp(indicator.slice(3), 'i').test(contentRaw);
+    } catch {
+      return false;
+    }
+  }
+  return contentLower.includes(indicator.toLowerCase());
 }
 
 function deriveEntrypointsFromGraph(
@@ -280,6 +310,10 @@ function deriveEntrypointsFromGraph(
   }));
 }
 
+export interface PrefilterOptions {
+  envOverrides?: Readonly<Record<string, string>>;
+}
+
 /**
  * Zero-Token Graph Pre-Filter: uses Security Graphify structural facts + generic protocol
  * indicators to decide whether a target is in the blast radius of an AttackPatternCard.
@@ -289,6 +323,7 @@ export function prefilterTargetForPattern(
   target: SecurityTargetRecord,
   targetRoot: string,
   pattern: AttackPatternCard,
+  options?: PrefilterOptions,
 ): PrefilterResult {
   if (target.manifest.runtime.language === 'other') {
     return {
@@ -314,6 +349,7 @@ export function prefilterTargetForPattern(
     auditScope: 'full_service',
     sourceRoots: target.manifest.sourceRoots,
     envFile: target.manifest.runtime.envFile,
+    ...(options?.envOverrides ? { envOverrides: options.envOverrides } : {}),
   });
 
   const hasHttpEntry = graph.nodes.some((n) => n.kind === 'entry_http');
@@ -329,6 +365,36 @@ export function prefilterTargetForPattern(
     graph.nodes.some((n) => n.kind === 'sink' || n.kind === 'channel');
   const hasStateContention = graph.artifact.sharedStateContention.length > 0;
 
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  const callsByLocation = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.relation === 'calls' && edge.location) {
+      const locKey = `${edge.source}@${edge.location}`;
+      const list = callsByLocation.get(locKey) ?? [];
+      list.push(edge.target);
+      callsByLocation.set(locKey, list);
+    }
+  }
+  const writeEdges = graph.edges.filter((e) => e.relation === 'writes_state');
+  const hasStateStore = graph.nodes.some((n) => n.kind === 'state_store') && writeEdges.length > 0;
+  const allStateWritesLocked =
+    hasStateStore &&
+    !hasStateContention &&
+    writeEdges.every((edge) => {
+      const caller = nodeMap.get(edge.source);
+      if (caller?.metadata?.txScoped || caller?.metadata?.hasAtomicLockHint) return true;
+      const callees = edge.location
+        ? (callsByLocation.get(`${edge.source}@${edge.location}`) ?? [])
+        : [];
+      return (
+        callees.length > 0 &&
+        callees.every((id) => {
+          const callee = nodeMap.get(id);
+          return Boolean(callee?.metadata?.txScoped || callee?.metadata?.hasAtomicLockHint);
+        })
+      );
+    });
+
   const matchedSignals: GraphSignalKind[] = [];
   for (const sig of pattern.graphSignals) {
     if (sig === 'http_middleware_auth_bypass' && hasHttpEntry) matchedSignals.push(sig);
@@ -336,7 +402,7 @@ export function prefilterTargetForPattern(
     if (sig === 'mcp_tool_poisoning' && hasInboundSurface && hasOutboundOrCrossService) {
       matchedSignals.push(sig);
     }
-    if (sig === 'async_saga_split_lock' && hasStateContention) {
+    if (sig === 'async_saga_split_lock' && (hasStateContention || allStateWritesLocked)) {
       matchedSignals.push(sig);
     }
   }
@@ -352,17 +418,15 @@ export function prefilterTargetForPattern(
 
   const candidateSet = new Set<string>();
 
-  // Structural contention writers directly identify race-condition candidate files (0 string heuristics).
-  if (matchedSignals.includes('async_saga_split_lock')) {
+  // Structural contention writers directly identify race-condition candidate files (0 string heuristics),
+  // excluding unrelated/locked state writers when sharedStateContention already pinpoints unlocked writers.
+  if (matchedSignals.includes('async_saga_split_lock') && hasStateContention) {
     for (const contention of graph.artifact.sharedStateContention) {
-      for (const writer of contention.writers) {
+      const unlockedWriters = contention.writers.filter(
+        (writer) => !writer.hasAtomicLockHint && writer.txScoped !== true,
+      );
+      for (const writer of unlockedWriters) {
         const rel = normalizeContainedRelFile(targetRoot, writer.file);
-        if (rel) candidateSet.add(rel);
-      }
-    }
-    for (const edge of graph.edges) {
-      if (edge.relation === 'writes_state' && edge.location) {
-        const rel = normalizeContainedRelFile(targetRoot, edge.location);
         if (rel) candidateSet.add(rel);
       }
     }
@@ -376,10 +440,9 @@ export function prefilterTargetForPattern(
       try {
         const abs = resolveContainedPath(targetRoot, rel, { mustExist: true, allowRoot: false });
         const content = readFileSync(abs, 'utf-8');
+        const lower = content.toLowerCase();
         fileContents.set(rel, content);
-        if (
-          pattern.codeIndicators.some((ind) => content.toLowerCase().includes(ind.toLowerCase()))
-        ) {
+        if (pattern.codeIndicators.some((ind) => matchesIndicator(lower, content, ind))) {
           candidateSet.add(rel);
         }
       } catch {
@@ -393,7 +456,7 @@ export function prefilterTargetForPattern(
     const content = fileContents.get(rel);
     if (!content) return true;
     const lower = content.toLowerCase();
-    return !pattern.guardIndicators.some((guard) => lower.includes(guard.toLowerCase()));
+    return !pattern.guardIndicators.some((guard) => matchesIndicator(lower, content, guard));
   });
 
   if (unguardedCandidates.length === 0) {
@@ -406,9 +469,11 @@ export function prefilterTargetForPattern(
       };
     }
     const guardNote =
-      candidateSet.size > 0 && pattern.guardIndicators.length > 0
-        ? 'explicit guard indicators verified'
-        : 'no vulnerable protocol indicators present';
+      matchedSignals.includes('async_saga_split_lock') && allStateWritesLocked
+        ? 'all state writers are transaction/lock-scoped'
+        : candidateSet.size > 0 && pattern.guardIndicators.length > 0
+          ? 'explicit guard indicators verified'
+          : 'no vulnerable protocol indicators present';
     return {
       matched: true,
       reason: `Graph pre-filter matched [${matchedSignals.join(', ')}], ${guardNote} (immune)`,
