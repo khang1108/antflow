@@ -11,6 +11,7 @@ import ast, json, os, re, sys
 
 STATE_WRITE_SINK = sys.argv[1]
 HTTP_METHODS = {'get', 'post', 'put', 'patch', 'delete'}
+STDLIB_MODULES = set(getattr(sys, 'stdlib_module_names', ())) | {'__future__', 'src'}
 
 EXACT_TECH_STORES = {
     'prisma', 'db', 'database', 'knex', 'sequelize', 'typeorm', 'drizzle',
@@ -298,7 +299,11 @@ def str_or_env(arg_node):
     if isinstance(arg_node, ast.Call):
         fn_name = dotted_name(arg_node.func)
         if fn_name in ('os.environ.get', 'os.getenv') and arg_node.args and isinstance(arg_node.args[0], ast.Constant) and isinstance(arg_node.args[0].value, str):
-            return f"{chr(36)}{{{arg_node.args[0].value}}}"
+            var_name = arg_node.args[0].value
+            fb_node = arg_node.args[1] if len(arg_node.args) >= 2 else next((kw.value for kw in arg_node.keywords if kw.arg == 'default'), None)
+            if isinstance(fb_node, ast.Constant) and isinstance(fb_node.value, str):
+                return f"{chr(36)}{{os.getenv('{var_name}', {json.dumps(fb_node.value)})}}"
+            return f"{chr(36)}{{{var_name}}}"
     if isinstance(arg_node, ast.JoinedStr):
         out_s = ""
         for v in arg_node.values:
@@ -419,14 +424,17 @@ def analyze_file(rel_path):
         if isinstance(top, ast.Import):
             for alias in top.names:
                 root_a = alias.name.partition('.')[0]
+                if root_a in STDLIB_MODULES:
+                    continue
                 local = alias.asname or root_a
                 pkg_bindings[local] = (root_a, None)
         elif isinstance(top, ast.ImportFrom):
             if (top.level or 0) == 0 and top.module:
                 root_pkg = top.module.partition('.')[0]
-                for alias in top.names:
-                    local = alias.asname or alias.name
-                    pkg_bindings[local] = (root_pkg, alias.name)
+                if root_pkg not in STDLIB_MODULES:
+                    for alias in top.names:
+                        local = alias.asname or alias.name
+                        pkg_bindings[local] = (root_pkg, alias.name)
             if is_init_py and (top.module or (top.level or 0) > 0):
                 prefix = "." * (top.level or 0)
                 spec = f"{prefix}{top.module}" if top.module else prefix
@@ -1383,9 +1391,6 @@ export function extractPythonFiles(
   );
 
   const parsed = JSON.parse(rawJson) as FileExtraction[];
-  if (Object.keys(envMap).length === 0) {
-    return parsed;
-  }
 
   return parsed.map((ext) => {
     const idMap = new Map<string, string>();

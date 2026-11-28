@@ -1,6 +1,6 @@
-# Danh mục 22 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
+# Danh mục 30 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`, `v6.4` &amp; `v7.0 Zero-Leakage`)
 
-Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **30 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md), [`docs/references/v70_zero_leakage_architecture_spec.md`](../references/v70_zero_leakage_architecture_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -50,8 +50,26 @@ Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`v64-hybrid-fsm-harness.svg`](v64-hybrid-fsm-harness.svg) ([HTML](src/v64-hybrid-fsm-harness.html)) | Architecture (*3-Zone Harness*) | Hybrid-FSM `runWorkerLoop` (`generateText` + `prepareStep`, `unlockRequires`, `submitRunwaySteps`), nén 5 quan sát + `OutputOffloader` + `purifySandboxReport`, `DoomLoopDetector` + `SilentModelRefusalError`, AST-Stratified ACI (`astContext`, `edit_file_block` tự hoàn tác, `symbol_skeleton`) và đủ 8 Digital Workers nâng cấp |
 | [`v64-adversarial-ptt-loop.svg`](v64-adversarial-ptt-loop.svg) ([HTML](src/v64-adversarial-ptt-loop.html)) | Architecture (*I-6 Isolation Loop*) | Red `SurfaceAttackTree (PTT)` + `fintechMutators` + `scenarioRunner.mjs` v2 qua bức tường cô lập I-6 `IncidentBlackboard` (`projectForRed` vs `projectForBlue` + `CounterexampleRegistry` + `duplicate_diff`) và Blue `unlockRequires` FSM → `FrozenImpactOracle` → `TrustGate G1–G7` (3× `G4` &amp; `G6`) → Single-Use Approval → Draft PR |
 | [`v64-ab-benchmark-results.svg`](v64-ab-benchmark-results.svg) ([HTML](src/v64-ab-benchmark-results.html)) | Dumbbell Chart (*Empirical A/B*) | So sánh định lượng cặp `Without Blueprint v2 (v1)` vs `With Blueprint v2 (v2)` qua 8 chỉ số chuẩn hóa `0%→100%` trên 4 dataset học thuật (`SecBench.js`, `CyberSecEval v2`, `SWE-bench Lite`, `CVE-Bench`) |
+| [`v64-cicd-onboarding-highlevel.svg`](v64-cicd-onboarding-highlevel.svg) ([HTML](src/v64-cicd-onboarding-highlevel.html)) | High-Level (*Parametric 5×3*) | Luồng tổng quan 5 pha ngang (`CI/CD Inputs` → `Onboard & Graph` → `Image Build` → `Isolated PoC` → `Gateway & PR`) kết hợp 3 dải dọc (`Orchestration`, `Security`, `Observability`) cho CI/CD Target Onboarding &amp; Git-Native Sandbox |
+| [`v64-cicd-sandbox-architecture.svg`](v64-cicd-sandbox-architecture.svg) ([HTML](src/v64-cicd-sandbox-architecture.html)) | Architecture (*Secure Paved Road*) | Kiến trúc 3 vùng tin cậy cho `pipeline.yaml`, kho `.env` mã hóa `AES-256-GCM` (`Secret-Blind`), Docker Runner hai pha (`/opt/antflow-deps` → `--network=none`), đồng bộ Shield Gateway và 2 ranh giới chặn cứng (`BLOCK SSRF`, `HARD DENY`) |
 
-## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
+## 6. PayMesh 2026 Microservices Security Benchmark
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`paymesh-2026-architecture.svg`](paymesh-2026-architecture.svg) ([HTML](src/paymesh-2026-architecture.html)) | Architecture (*3-Service Polyglot Mesh*) | Tam giác `paymesh-edge` (`:4111` TS), `paymesh-ledger` (`:4112` TS) và `paymesh-partner-hub` (`:4113` Python) qua HTTP, Kafka (`paymesh.settlement.events`) &amp; RabbitMQ (`paymesh.partner.webhook`) dưới Shield Gateway (`:4330`) và `FleetKnowledgeGraph` |
+| [`paymesh-2026-vuln-map.svg`](paymesh-2026-vuln-map.svg) ([HTML](src/paymesh-2026-vuln-map.html)) | Architecture (*Attack &amp; Verification Map*) | Ánh xạ 4 lớp lỗ hổng thực chiến (`CVE-2025-29927`, `CVE-2026-25223`, `OWASP MCP03:2025` / `CVE-2025-54136`, Split-Lock Saga Race) tới `FleetKnowledgeGraph`, Red↔Blue PoC, Shield `:4330`, `Trust Gate G1–G7` &amp; Draft PR |
+
+## 7. Kiến trúc AntFlow `v7.0` Zero-Leakage (`Universal CPG + Sub-Loop Harness + 2xx Behavioral Runtime`)
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`v70-architecture-delta.svg`](v70-architecture-delta.svg) ([HTML](src/v70-architecture-delta.html)) | Architecture Delta (*Before vs. After*) | Đối chiếu kiến trúc `v6.4` (regex gắn miền/fixture, budget bước phẳng, phụ thuộc `invariantProbes`) sang `v7.0` Zero-Leakage qua 3 trụ cột |
+| [`v70-universal-code-api-graph.svg`](v70-universal-code-api-graph.svg) ([HTML](src/v70-universal-code-api-graph.html)) | Architecture (*L2 CPG + L1 APIGraph*) | Luồng biên dịch `Universal CPG (L2)` (TS Compiler API + Python `ast`, 2-way `calls`, `inputSchemaFields`, `TX_SCOPE` vs `hasAwaitBetweenReadAndWrite`) nối sang `Cross-Repo APIGraph (L1)` (`CrossServiceTrustGap`) |
+| [`v70-hierarchical-agent-harness.svg`](v70-hierarchical-agent-harness.svg) ([HTML](src/v70-hierarchical-agent-harness.html)) | Architecture (*Sub-Loop Harness*) | Lead Surface Planner ➔ Scoped Deep-Dive Sub-Loops, `Pinned Investigation Scratchpad` (`update_scratchpad` redacted), `TargetArchitectureProfileStore` cô lập theo `(orgId, targetId, commitSha)` và `ProgressStepBudget` |
+| [`v70-end-to-end-security-workflow.svg`](v70-end-to-end-security-workflow.svg) ([HTML](src/v70-end-to-end-security-workflow.html)) | Swimlane (*End-to-End Security Workflow*) | Luồng đầu-cuối qua 4 làn: 4 bộ dò hành vi `2xx` dựa trên đồ thị (`concurrency_race_burst`, `schema_payload_drift`, `bola_enumeration`, `trust_sequence_drift`) ➔ Triage/Recon/Red↔Blue ➔ Blind Contract-Driven `Trust Gate G3` (`schemaBlindFuzzer`) ➔ Draft PR |
+
+## 8. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
 - [`p3-shield.md`](p3-shield.md): Sơ đồ tuần tự Shield Gateway, chặn tạm cần duyệt và Staging Canary.
 - [`p4-completion.md`](p4-completion.md): Sơ đồ hội tụ P4 và Khuôn viên 3D hợp nhất kèm War Room.
@@ -85,6 +103,14 @@ DIAGRAMS=(
   v64-hybrid-fsm-harness
   v64-adversarial-ptt-loop
   v64-ab-benchmark-results
+  v64-cicd-onboarding-highlevel
+  v64-cicd-sandbox-architecture
+  paymesh-2026-architecture
+  paymesh-2026-vuln-map
+  v70-architecture-delta
+  v70-universal-code-api-graph
+  v70-hierarchical-agent-harness
+  v70-end-to-end-security-workflow
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"

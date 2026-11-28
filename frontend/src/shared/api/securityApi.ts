@@ -107,7 +107,8 @@ export interface SecurityHealthDto {
 }
 
 export type TargetLanguage = 'node_ts' | 'python' | 'other';
-export type TargetSource = 'fixture' | 'git_clone' | 'custom_manifest';
+export type TargetEcosystem = 'node_ts' | 'python' | 'go' | 'java' | 'rust' | 'php' | 'other';
+export type TargetSource = 'fixture' | 'git_clone';
 export type AuditScope = 'full_service' | 'diff_scoped';
 export type AuditScheduleMode = 'off' | 'nightly_diff' | 'weekly_full';
 
@@ -118,6 +119,83 @@ export interface WatchdogTickDto {
   skippedKnown: number;
   truncated: boolean;
   completedAt?: string;
+}
+
+export interface WatchdogConfigDto {
+  orgId: string;
+  enabled: boolean;
+  paused: boolean;
+  osvEnabled: boolean;
+  threatIntelEnabled: boolean;
+  gitSyncEnabled: boolean;
+  intervalMinutes: number;
+  minSeverity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  maxCampaignsPerTick: number;
+  lastTickAt: string | null;
+  nextTickAt: string | null;
+  updatedAt: string;
+  updatedBy: string;
+  inFlight?: boolean;
+}
+
+export interface CuratedThreatPresetDto {
+  presetKey: string;
+  bulletinKey: string;
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string;
+  summary: string;
+}
+
+export interface ThreatHuntRunDto {
+  id: string;
+  orgId: string;
+  bulletinId: string;
+  targetId: string;
+  headCommit: string;
+  trigger: 'auto' | 'manual';
+  prefilterMatched: boolean;
+  prefilterReason: string;
+  outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'already_open' | 'failed';
+  incidentId: string | null;
+  matchedFiles: string[];
+  createdAt: string;
+}
+
+export interface ThreatBulletinDto {
+  id: string;
+  orgId: string;
+  bulletinKey: string;
+  sourceKind: 'cve_advisory' | 'security_research' | 'curated_feed' | 'manual_bulletin';
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string | null;
+  rawSummary: string;
+  patternCard: {
+    patternSummary: string;
+    mechanism: string;
+    graphSignals: string[];
+    codeIndicators: string[];
+    guardIndicators: string[];
+    attackVector: string;
+  };
+  status: 'new' | 'distilled' | 'hunted' | 'dismissed';
+  createdAt: string;
+  updatedAt: string;
+  huntRuns?: ThreatHuntRunDto[];
+}
+
+export interface SubmitThreatBulletinInputDto {
+  presetKey?: string;
+  bulletinKey?: string;
+  title?: string;
+  severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId?: string;
+  sourceUrl?: string;
+  summary?: string;
+  targetIds?: string[];
 }
 
 export interface RuntimeStatusDto {
@@ -177,26 +255,31 @@ export interface RegisteredTargetDto {
   targetId: string;
   displayName: string;
   language: TargetLanguage;
+  ecosystems?: TargetEcosystem[];
   repoRef: string;
-  githubRepo?: string;
+  githubRepo?: string | null;
   baseBranch: string;
   defaultSkillPacks: string[];
+  pipelineYaml?: string | null;
+  envKeys?: string[];
+  hasEnvVars?: boolean;
+  gatewayUpstreamUrl?: string | null;
   bugCount?: number;
   decoyCount?: number;
   source?: TargetSource;
   graphStats?: TargetGraphStatsDto;
 }
 
-export interface TargetCatalogEntryDto {
+export interface TargetConfigDto {
   targetId: string;
   displayName: string;
   repoRef: string;
-  githubRepo?: string | null;
   baseBranch: string;
-  language: TargetLanguage;
-  defaultSkillPacks: string[];
-  source: TargetSource;
-  registered: boolean;
+  githubRepo: string | null;
+  pipelineYaml: string;
+  envKeys: string[];
+  hasEnvVars: boolean;
+  gatewayUpstreamUrl: string | null;
 }
 
 export interface TargetOnboardingSummaryDto {
@@ -215,33 +298,33 @@ export interface TargetOnboardingSummaryDto {
   connectedServices: string[];
 }
 
-export type OnboardTargetInputDto =
-  | {
-      mode: 'catalog';
-      targetId: string;
-      githubRepo?: string;
-      ownerPrincipalId?: string;
-    }
-  | {
-      mode: 'git_clone';
-      repoUrl: string;
-      targetId?: string;
-      displayName?: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      runtime?: Partial<TargetRuntimeConfigDto>;
-      defaultSkillPacks?: string[];
-    }
-  | {
-      mode: 'manifest_init';
-      targetId: string;
-      displayName: string;
-      repoRef: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      runtime: TargetRuntimeConfigDto;
-      defaultSkillPacks?: string[];
-    };
+export interface OnboardTargetInputDto {
+  repoUrl: string;
+  targetId?: string;
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string;
+  pipelineYaml?: string;
+  envText?: string;
+}
+
+export interface UpdateTargetConfigInputDto {
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string | null;
+  pipelineYaml: string;
+  envText?: string;
+  clearEnv?: boolean;
+}
+
+export interface PrepareTargetSandboxResponseDto {
+  targetId: string;
+  imageTag: string;
+  cacheHit: boolean;
+  built: boolean;
+  durationMs: number;
+  skippedReason?: string;
+}
 
 export interface OnboardTargetResponseDto {
   target: RegisteredTargetDto;
@@ -282,32 +365,10 @@ export interface SkillPackDto {
   description: string;
 }
 
-export interface AvailableTargetManifestDto {
-  targetId: string;
-  displayName: string;
-  repoRef: string;
-  githubRepo?: string;
-  baseBranch: string;
-  language: TargetLanguage;
-  startCommand: string;
-  healthUrl?: string;
-  testCommand: string;
-  envFile: string;
-  defaultSkillPacks: string[];
-  alreadyRegistered: boolean;
-}
-
 export interface ListTargetsResponseDto {
   targets: RegisteredTargetDto[];
-  availableManifests?: AvailableTargetManifestDto[];
   fleetCrossServiceLinksCount?: number;
   skillPacks: SkillPackDto[];
-}
-
-export interface RegisterTargetInputDto {
-  targetId: string;
-  githubRepo?: string;
-  ownerPrincipalId?: string;
 }
 
 export interface CodeGraphDto {
@@ -538,11 +599,25 @@ export function createSecurityApi(client: HttpClient) {
     listTargets: () =>
       client.get<ListTargetsResponseDto>(API_ENDPOINTS.security.targets),
 
-    listTargetCatalog: () =>
-      client.get<{ catalog: TargetCatalogEntryDto[] }>('/security/targets/catalog'),
-
     onboardTarget: (input: OnboardTargetInputDto) =>
       client.post<OnboardTargetResponseDto>('/security/targets/onboard', input),
+
+    getTargetConfig: (targetId: string) =>
+      client.get<TargetConfigDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/config`,
+      ),
+
+    updateTargetConfig: (targetId: string, input: UpdateTargetConfigInputDto) =>
+      client.put<OnboardTargetResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/config`,
+        input,
+      ),
+
+    prepareTargetSandbox: (targetId: string) =>
+      client.post<PrepareTargetSandboxResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/prepare-sandbox`,
+        {},
+      ),
 
     resyncTarget: (targetId: string, input?: { pullRemote?: boolean }) =>
       client.post<ResyncTargetResponseDto>(
@@ -558,12 +633,6 @@ export function createSecurityApi(client: HttpClient) {
     deleteTarget: (targetId: string) =>
       client.delete<DeleteTargetResponseDto>(
         `/security/targets/${encodeURIComponent(targetId)}`,
-      ),
-
-    registerTarget: (input: RegisterTargetInputDto) =>
-      client.post<{ target: RegisteredTargetDto }>(
-        API_ENDPOINTS.security.targets,
-        input,
       ),
 
     createAudit: (input: CreateAuditInputDto) =>
@@ -591,6 +660,31 @@ export function createSecurityApi(client: HttpClient) {
 
     pollWatchdog: () =>
       client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
+
+    getWatchdogConfig: () =>
+      client.get<{ config: WatchdogConfigDto }>('/security/watchdog/config'),
+
+    updateWatchdogConfig: (patch: Partial<WatchdogConfigDto>) =>
+      client.put<{ config: WatchdogConfigDto }>('/security/watchdog/config', patch),
+
+    runWatchdogNow: () =>
+      client.post<{
+        osvTick: WatchdogTickDto | null;
+        bulletinsProcessed: number;
+        incidentsOpened: number;
+      }>('/security/watchdog/run-now', {}),
+
+    listWatchdogBulletins: () =>
+      client.get<{
+        bulletins: ThreatBulletinDto[];
+        curatedPresets: CuratedThreatPresetDto[];
+      }>('/security/watchdog/bulletins'),
+
+    submitWatchdogBulletin: (input: SubmitThreatBulletinInputDto) =>
+      client.post<{
+        bulletin: ThreatBulletinDto;
+        huntRuns: ThreatHuntRunDto[];
+      }>('/security/watchdog/bulletins', input),
 
     submitApprovalDecision: (
       approvalId: string,

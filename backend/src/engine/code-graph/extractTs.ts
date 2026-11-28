@@ -52,6 +52,7 @@ const EXACT_TECHNICAL_STORE_RECEIVERS = new Set([
   'repo',
   'repository',
   'store',
+  'state',
   'dao',
   'storage',
 ]);
@@ -70,9 +71,9 @@ const ORM_CLIENT_ROOTS = new Set([
 ]);
 
 const TECHNICAL_STORE_CAMEL_SUFFIX =
-  /[A-Za-z0-9](?:Store|Repository|Repo|Dao|DAO|Cache|Collection|Table|Model|Storage|Db|Database)$/;
+  /[A-Za-z0-9](?:Store|State|Repository|Repo|Dao|DAO|Cache|Collection|Table|Model|Storage|Db|Database)$/;
 const TECHNICAL_STORE_SNAKE_SUFFIX =
-  /_(?:store|repository|repo|dao|cache|collection|table|model|storage|db|database)$/i;
+  /_(?:store|state|repository|repo|dao|cache|collection|table|model|storage|db|database)$/i;
 
 const STORE_PLUMBING_METHODS = new Set([
   'connect',
@@ -1655,6 +1656,13 @@ function resolveStoreCallTarget(
 
     if (ts.isIdentifier(outerExpr) && isOrmClientRoot(outerExpr.text) && !prop.startsWith('$')) {
       return { storeName: prop, methodName, fromBuilderChain: false };
+    }
+
+    if (
+      ts.isIdentifier(outerExpr) &&
+      (moduleStateStores.has(outerExpr.text) || isTechnicalStoreIdent(outerExpr.text))
+    ) {
+      return { storeName: outerExpr.text, methodName, fromBuilderChain: false };
     }
 
     if (ts.isPropertyAccessExpression(outerExpr)) {

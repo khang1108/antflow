@@ -71,22 +71,39 @@ export function computeSharedStateContention(
 ): CodeGraphArtifact['sharedStateContention'] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const callAdj = new Map<string, string[]>();
+  const callsByLocation = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.relation === 'calls') {
+      const list = callAdj.get(edge.source) ?? [];
+      list.push(edge.target);
+      callAdj.set(edge.source, list);
+      if (edge.location) {
+        const locKey = `${edge.source}@${edge.location}`;
+        const locList = callsByLocation.get(locKey) ?? [];
+        locList.push(edge.target);
+        callsByLocation.set(locKey, locList);
+      }
+    }
+  }
+
   const directWrites = new Map<
     string,
     Array<{ callerId: string; hasLock: boolean; hasAwaitRace: boolean }>
   >();
 
   for (const edge of edges) {
-    if (edge.relation === 'calls') {
-      const list = callAdj.get(edge.source) ?? [];
-      list.push(edge.target);
-      callAdj.set(edge.source, list);
-    } else if (edge.relation === 'writes_state') {
+    if (edge.relation === 'writes_state') {
       const caller = nodeMap.get(edge.source);
+      const calleesAtSite = edge.location
+        ? (callsByLocation.get(`${edge.source}@${edge.location}`) ?? [])
+        : [];
+      const calleeSynchronized =
+        calleesAtSite.length > 0 &&
+        calleesAtSite.every((calleeId) => nodeHasTxScope(nodeMap.get(calleeId)));
       const list = directWrites.get(edge.target) ?? [];
       list.push({
         callerId: edge.source,
-        hasLock: nodeHasTxScope(caller),
+        hasLock: nodeHasTxScope(caller) || calleeSynchronized,
         hasAwaitRace: Boolean(caller?.metadata?.hasAwaitBetweenReadAndWrite),
       });
       directWrites.set(edge.target, list);
@@ -160,7 +177,7 @@ export function computeSharedStateContention(
     }
 
     if (
-      writers.length >= 2 ||
+      (writers.length >= 2 && writers.some((w) => !w.hasAtomicLockHint)) ||
       writers.some((w) => w.hasAwaitBetweenReadAndWrite === true && !w.hasAtomicLockHint)
     ) {
       results.push({

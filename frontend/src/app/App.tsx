@@ -11,7 +11,10 @@ import { OverviewPage } from '@/features/overview/OverviewPage';
 import { VirtualOfficePage } from '@/features/office/VirtualOfficePage';
 import { OnboardRepositoryModal } from '@/features/repositories/OnboardRepositoryModal';
 import { RepositoriesPage } from '@/features/repositories/RepositoriesPage';
-import { OPEN_REPO_ONBOARDING_EVENT } from '@/features/repositories/repositories.utils';
+import {
+  OPEN_REPO_ONBOARDING_EVENT,
+  type OpenRepoModalDetail,
+} from '@/features/repositories/repositories.utils';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { WorkerProfilePage } from '@/features/worker-profile/WorkerProfilePage';
@@ -38,6 +41,7 @@ export function App() {
 
   const [pathname, setPathname] = useState(getCurrentPathname);
   const [repoOnboardingOpen, setRepoOnboardingOpen] = useState(false);
+  const [editRepoTargetId, setEditRepoTargetId] = useState<string | null>(null);
   const isAdminRoute = isAdminPath(pathname);
   const isLandingRoute = pathname === '/landing';
   const isLoginRoute = pathname === '/login';
@@ -50,7 +54,11 @@ export function App() {
 
   useEffect(() => {
     if (!authSession || isAdminRoute || isLandingRoute) return;
-    const onOpenRepoOnboarding = () => setRepoOnboardingOpen(true);
+    const onOpenRepoOnboarding = (event: Event) => {
+      const detail = (event as CustomEvent<OpenRepoModalDetail>).detail;
+      setEditRepoTargetId(detail?.editTargetId ?? null);
+      setRepoOnboardingOpen(true);
+    };
     window.addEventListener(OPEN_REPO_ONBOARDING_EVENT, onOpenRepoOnboarding);
     return () => {
       window.removeEventListener(OPEN_REPO_ONBOARDING_EVENT, onOpenRepoOnboarding);
@@ -124,7 +132,11 @@ export function App() {
           </AppShell>
           <OnboardRepositoryModal
             open={repoOnboardingOpen}
-            onClose={() => setRepoOnboardingOpen(false)}
+            editTargetId={editRepoTargetId}
+            onClose={() => {
+              setRepoOnboardingOpen(false);
+              setEditRepoTargetId(null);
+            }}
           />
         </>
       )}

@@ -1,10 +1,19 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveBackendSrcPath } from '../core/config/paths';
 import { createDatabaseClient } from './client';
 import { BASELINE_MIGRATION_ID } from './legacyUpgrade';
+
+const BASELINE_TABLES: ReadonlySet<string> = new Set(
+  [
+    ...readFileSync(resolveBackendSrcPath('db', 'migrations', BASELINE_MIGRATION_ID), 'utf8').matchAll(
+      /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)/gi,
+    ),
+  ].map((m) => m[1]!),
+);
 
 const LEGACY_IDS_THROUGH_0012 = [
   '0001_initial.sql',
@@ -63,6 +72,25 @@ function describeSchema(path: string): Record<string, unknown> {
 function rewindToLegacy(path: string, level: 12 | 15, ids: readonly string[]): void {
   const db = new DatabaseSync(path);
   try {
+    const existingTables = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'")
+        .all() as { name: string }[]
+    ).map((r) => r.name);
+    const postBaselineTables = existingTables.filter((name) => !BASELINE_TABLES.has(name));
+    if (postBaselineTables.length > 0) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+      for (const name of postBaselineTables) {
+        db.exec(`DROP TABLE IF EXISTS "${name}";`);
+      }
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+
+    db.exec(`
+      ALTER TABLE security_targets DROP COLUMN pipeline_yaml;
+      ALTER TABLE security_targets DROP COLUMN encrypted_env_text;
+      ALTER TABLE security_targets DROP COLUMN env_keys_json;
+    `);
     if (level === 12) {
       db.exec(`
         DROP TABLE audit_runs;
@@ -99,6 +127,7 @@ describe('legacy migration upgrade to the schema baseline', () => {
   it('upgrades a production-level (0012) database to exactly the fresh baseline schema', () => {
     const fresh = tempDbPath();
     createFreshBaseline(fresh);
+    expect(appliedMigrations(fresh)[0]).toBe(BASELINE_MIGRATION_ID);
 
     const legacy = tempDbPath();
     createFreshBaseline(legacy);
@@ -108,7 +137,7 @@ describe('legacy migration upgrade to the schema baseline', () => {
     createDatabaseClient(legacy).close();
 
     expect(describeSchema(legacy)).toEqual(describeSchema(fresh));
-    expect(appliedMigrations(legacy)).toEqual([BASELINE_MIGRATION_ID]);
+    expect(appliedMigrations(legacy)).toEqual(appliedMigrations(fresh));
   });
 
   it('upgrades a fully migrated (0015) database by dropping the unused tables only', () => {
@@ -123,7 +152,7 @@ describe('legacy migration upgrade to the schema baseline', () => {
     createDatabaseClient(legacy).close(); // idempotent on restart
 
     expect(describeSchema(legacy)).toEqual(describeSchema(fresh));
-    expect(appliedMigrations(legacy)).toEqual([BASELINE_MIGRATION_ID]);
+    expect(appliedMigrations(legacy)).toEqual(appliedMigrations(fresh));
   });
 
   it('refuses databases older than 0012 and leaves them untouched', () => {

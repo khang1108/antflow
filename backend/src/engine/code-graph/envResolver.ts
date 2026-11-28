@@ -100,16 +100,21 @@ export function resolveEnvPlaceholders(
   const trimmed = value.trim();
 
   const directProcessEnv = /^process\.env\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(trimmed);
-  if (directProcessEnv?.[1] && directProcessEnv[1] in envMap) {
+  if (directProcessEnv?.[1] && directProcessEnv[1] in envMap && envMap[directProcessEnv[1]] !== '') {
     return envRedactor.redact(envMap[directProcessEnv[1]] ?? trimmed);
   }
 
   const directPyEnv =
-    /^(?:os\.environ\.get|os\.getenv)\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*(?:,.*)?\)$/.exec(
+    /^(?:os\.environ\.get|os\.getenv)\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*(?:,\s*['"]([^'"]*)['"]\s*)?\)$/.exec(
       trimmed,
     );
-  if (directPyEnv?.[1] && directPyEnv[1] in envMap) {
-    return envRedactor.redact(envMap[directPyEnv[1]] ?? trimmed);
+  if (directPyEnv?.[1]) {
+    if (directPyEnv[1] in envMap && envMap[directPyEnv[1]] !== '') {
+      return envRedactor.redact(envMap[directPyEnv[1]] ?? trimmed);
+    }
+    if (directPyEnv[2] !== undefined) {
+      return envRedactor.redact(directPyEnv[2]);
+    }
   }
 
   const substituted = trimmed
@@ -117,15 +122,15 @@ export function resolveEnvPlaceholders(
       /\$\{\s*process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\])(?:\s*(?:\?\?|\|\|)\s*['"]([^'"]*)['"])?\s*\}/g,
       (match, dotName: string | undefined, bracketName: string | undefined, fallback: string | undefined) => {
         const name = dotName ?? bracketName;
-        if (name && name in envMap) return envMap[name] ?? match;
+        if (name && name in envMap && envMap[name] !== '') return envMap[name] ?? match;
         if (fallback !== undefined) return fallback;
         return match;
       },
     )
     .replace(
-      /\$\{\s*(?:os\.environ\.get|os\.getenv)\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"](?:\s*,\s*['"]([^'"]*)['"])?\s*\)\s*\}/g,
+      /\$\{\s*(?:os\.environ\.get|os\.getenv)\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*(?:,\s*['"]([^'"]*)['"]\s*)?\)\s*\}/g,
       (match, name: string, fallback: string | undefined) => {
-        if (name in envMap) return envMap[name] ?? match;
+        if (name in envMap && envMap[name] !== '') return envMap[name] ?? match;
         if (fallback !== undefined) return fallback;
         return match;
       },
