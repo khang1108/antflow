@@ -6,8 +6,10 @@ import {
   codeGraphConfidenceSchema,
   codeGraphEdgeRelationSchema,
   codeGraphNodeKindSchema,
+  routeInputFieldSchema,
   sinkCategorySchema,
   targetLanguageSchema,
+  technicalIoEffectSchema,
   type TargetLanguage,
 } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
@@ -55,6 +57,11 @@ export const projectedGraphNodeSchema = z.object({
       sinkCategory: sinkCategorySchema.optional(),
       storeName: z.string().optional(),
       hasAtomicLockHint: z.boolean().optional(),
+      txScoped: z.boolean().optional(),
+      hasAwaitBetweenReadAndWrite: z.boolean().optional(),
+      ioEffects: z.array(technicalIoEffectSchema).optional(),
+      inputSchemaName: z.string().optional(),
+      inputSchemaFields: z.array(routeInputFieldSchema).optional(),
       guardName: z.string().optional(),
       channelProtocol: channelProtocolSchema.optional(),
       channelName: z.string().optional(),
@@ -221,7 +228,7 @@ export function projectSecurityCodeGraph(
   const highlightedEdgeKeys = new Set<string>();
   const raceCandidateStoreIds = new Set<string>(
     graph.artifact.sharedStateContention
-      .filter((c) => c.writers.some((w) => !w.hasAtomicLockHint))
+      .filter((c) => c.writers.some((w) => !(w.txScoped ?? w.hasAtomicLockHint)))
       .map((c) => c.storeId),
   );
 

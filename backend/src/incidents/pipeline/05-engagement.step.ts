@@ -17,7 +17,8 @@ import type { IncidentService } from '../incidents.service';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import { computeCommittedDiffSha256 } from '../../targets/findingWorktreeResolver';
 import type { WorkerService } from '../../workers/workers.service';
-import { buildSecurityCodeGraph, type SecurityCodeGraph } from '../../engine/code-graph';
+import { buildSecurityCodeGraph, type FleetKnowledgeGraph, type SecurityCodeGraph } from '../../engine/code-graph';
+import type { FleetGraphService } from '../../engine/code-graph/fleetGraph.service';
 import {
   changeClassSchema,
   remediationPlanSchema,
@@ -104,6 +105,8 @@ export interface EngagementStepDeps {
   costRecorder?: CostTelemetry;
   /** Security Gatekeeper advisory review of verified patches; it can only lower autonomy (D4). */
   gatekeeper?: GatekeeperReviewer;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +372,11 @@ async function buildAgentTools(
   contextPack?: ContextPack,
 ) {
   const sandbox = runtime.sandboxFor(role);
+  const fleetGraphProvider = deps.fleetGraphProvider
+    ? () => deps.fleetGraphProvider!(runtime.ctx.orgId)
+    : deps.fleetGraphService
+      ? async () => (await deps.fleetGraphService!.getFleetGraph(runtime.ctx.orgId)).fleet
+      : undefined;
   return createSecurityTools({
     orgId: runtime.ctx.orgId,
     workerId,
@@ -383,6 +391,7 @@ async function buildAgentTools(
     sandboxEnvFilePath: runtime.envFilePath,
     findingWorktrees: new Map([[runtime.findingKey, runtime.appRoot]]),
     contextPack,
+    ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
     httpProber: ({ requests }) =>
       probeSandboxHttp(
         sandbox,

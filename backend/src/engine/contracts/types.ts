@@ -194,6 +194,29 @@ export const sinkCategorySchema = z.enum([
 ]);
 export type SinkCategory = z.infer<typeof sinkCategorySchema>;
 
+export const technicalIoEffectSchema = z.enum([
+  'DB_READ',
+  'DB_WRITE',
+  'TX_SCOPE',
+  'HTTP_CLIENT',
+  'QUEUE_PUB',
+  'QUEUE_SUB',
+  'FS_IO',
+  'SUBPROCESS',
+  'LLM_CALL',
+]);
+export type TechnicalIoEffect = z.infer<typeof technicalIoEffectSchema>;
+
+export const routeInputFieldSchema = z.object({
+  name: z.string(),
+  type: z.string(),
+  required: z.boolean().optional(),
+  source: z.enum(['body', 'params', 'query', 'headers', 'dto', 'unknown']).optional(),
+  validator: z.string().optional(),
+  constraints: z.array(z.string()).optional(),
+});
+export type RouteInputField = z.infer<typeof routeInputFieldSchema>;
+
 export const codeGraphArtifactSchema = z.object({
   targetId: z.string().trim().min(1),
   auditScope: auditScopeSchema,
@@ -224,6 +247,8 @@ export const codeGraphArtifactSchema = z.object({
       filesInPath: z.array(z.string()),
       sinkCategory: sinkCategorySchema.optional(),
       hopCount: z.number().int().positive().optional(),
+      txScoped: z.boolean().optional(),
+      ioEffects: z.array(technicalIoEffectSchema).optional(),
     }),
   ),
   sharedStateContention: z
@@ -237,6 +262,8 @@ export const codeGraphArtifactSchema = z.object({
             file: z.string(),
             line: z.number().int().positive(),
             hasAtomicLockHint: z.boolean(),
+            txScoped: z.boolean().optional(),
+            hasAwaitBetweenReadAndWrite: z.boolean().optional(),
           }),
         ),
       }),

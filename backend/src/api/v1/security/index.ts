@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { registerAuditsRoutes } from './audits.routes';
-import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import {
+  FleetGraphService,
+  getSharedFleetGraphService,
+} from '../../../engine/code-graph/fleetGraph.service';
 import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
 import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
@@ -24,6 +27,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   const fleetGraphService =
     options.fleetGraphService ??
+    getSharedFleetGraphService(options.targetsRepo) ??
     new FleetGraphService({
       fixturesRoot: options.fixturesRoot,
       targetsRepo: options.targetsRepo,

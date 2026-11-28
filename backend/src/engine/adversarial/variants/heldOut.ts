@@ -5,6 +5,13 @@ import ppHeldDeepNest from './prototype_pollution/held_out/pp-held-deep-nest.jso
 import ppHeldExtraPollutants from './prototype_pollution/held_out/pp-held-extra-pollutants.json' with { type: 'json' };
 import ppHeldSplitTruthy from './prototype_pollution/held_out/pp-held-split-truthy.json' with { type: 'json' };
 import ppHeldUnicodeKeys from './prototype_pollution/held_out/pp-held-unicode-keys.json' with { type: 'json' };
+import {
+  generateSchemaBlindVariants,
+  type BlindFieldSchemaHint,
+  type BlindRouteSchemaHints,
+} from './schemaBlindFuzzer';
+
+export type { BlindFieldSchemaHint, BlindRouteSchemaHints };
 
 const HELD_OUT_RAW: Partial<Record<VulnClass, readonly unknown[]>> = {
   prototype_pollution: [ppHeldUnicodeKeys, ppHeldDeepNest, ppHeldSplitTruthy, ppHeldExtraPollutants],
@@ -72,21 +79,19 @@ export function deriveHeldOutVariants(exploit: VariantScenario): VariantScenario
   return variants;
 }
 
-/** A static variant is usable on this target only if it targets paths the confirmed exploit used. */
-function compatibleWith(variant: VariantScenario, exploit: VariantScenario): boolean {
-  const paths = new Set(exploit.requests.map((request) => request.path));
-  return variant.requests.every((request) => paths.has(request.path));
-}
-
 /**
  * Variants that must stay hidden from Red and Blue. Only `engine/adversarial/trustGate.ts` may import
  * this module (`variants/heldOut`); a static-import test enforces it. Deliberately not re-exported by
- * `variants/index.ts`. With the confirmed exploit, static variants that do not fit the target are
- * replaced by perturbations derived from it, so every vulnClass gets a held-out set.
+ * `variants/index.ts`. With the confirmed exploit, blind contract-driven variants are synthesized
+ * dynamically from `originalExploit` + `vulnClass` (and optional `schemaHints`) without relying on
+ * target-hardcoded static paths.
  */
-export function loadHeldOutVariants(vulnClass: VulnClass, originalExploit?: VariantScenario): VariantScenario[] {
+export function loadHeldOutVariants(
+  vulnClass: VulnClass,
+  originalExploit?: VariantScenario,
+  schemaHints?: BlindRouteSchemaHints,
+): VariantScenario[] {
   const staticVariants = (HELD_OUT_RAW[vulnClass] ?? []).map((entry) => variantScenarioSchema.parse(entry));
   if (!originalExploit) return staticVariants;
-  const compatible = staticVariants.filter((variant) => compatibleWith(variant, originalExploit));
-  return compatible.length > 0 ? compatible : deriveHeldOutVariants(originalExploit);
+  return generateSchemaBlindVariants(originalExploit, vulnClass, schemaHints);
 }

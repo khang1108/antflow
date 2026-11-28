@@ -1,13 +1,37 @@
 import type { GatewayRule } from '../engine/contracts/incident';
-import { compileRules, matchRules, normalizePath } from '../gateway/ruleEngine';
+import { compileRules, matchRules } from '../gateway/ruleEngine';
+import {
+  BEHAVIORAL_THRESHOLDS,
+  canonicalRouteShape,
+  deriveRouteBehavioralHints,
+  detectBehavioralAnomalies,
+  type BehavioralAnomalyKind,
+  type RouteBehavioralHint,
+  type RouteBehavioralHints,
+  type RouteDtoFieldHint,
+} from './behavioralDetectors';
 import { parseRequestExcerpt } from './requestExcerpt';
+
+export {
+  BEHAVIORAL_THRESHOLDS,
+  deriveRouteBehavioralHints,
+  detectBehavioralAnomalies,
+  type BehavioralAnomalyKind,
+  type RouteBehavioralHint,
+  type RouteBehavioralHints,
+  type RouteDtoFieldHint,
+};
 
 /**
  * Flow C, deterministic half: turns a window of gateway traffic into anomaly clusters. Pure — no
  * I/O, no LLM. Clusters are keyed `targetId:kind:routeShape`, so one route never yields two.
  */
 
-export type AnomalyKind = 'error_spike' | 'auth_failures' | 'invariant_violation';
+export type AnomalyKind =
+  | 'error_spike'
+  | 'auth_failures'
+  | 'invariant_violation'
+  | BehavioralAnomalyKind;
 
 export interface WindowEvent {
   id: string;
@@ -53,6 +77,10 @@ export interface AnomalyWindow {
   /** Same target over the preceding baseline period. */
   baseline: { requests: number; errors5xx: number };
   invariants: readonly InvariantResult[];
+  /** Optional recent 2xx baseline events preceding the window for behavioral baseline learning. */
+  baselineEvents?: readonly WindowEvent[];
+  /** Optional structural route hints derived from SecurityCodeGraph. */
+  graphHints?: RouteBehavioralHints;
 }
 
 export interface AnomalyCluster {
@@ -76,6 +104,13 @@ export interface AnomalyCluster {
     violations?: InvariantViolation[];
     /** Non-GET routes of the window, busiest first: the invariant is read-only, its cause is a write. */
     suspectWrites?: SuspectWrite[];
+    behavioralSignals?: string[];
+    driftFields?: string[];
+    distinctTargets?: number;
+    raceBurstCount?: number;
+    minInterArrivalMs?: number;
+    unprotectedWriteInGraph?: boolean;
+    bypassReason?: string;
   };
   /** Ids of up to SAMPLE_LIMIT member events (their excerpts feed signature matching and triage). */
   sampleEventIds: string[];
@@ -101,10 +136,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** `/accounts/12/cards/<num>` -> `/accounts/:id/cards/:id`. */
 export function routeShape(path: string): string {
-  return normalizePath(path)
-    .split('/')
-    .map((segment) => (/^(?:\d+|<num>|<token>|<email>|[0-9a-f]{8}-[0-9a-f-]{27,})$/i.test(segment) ? ':id' : segment))
-    .join('/');
+  return canonicalRouteShape(path);
 }
 
 export function clusterKey(targetId: string, kind: AnomalyKind, path: string): string {
@@ -195,6 +227,7 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
     const shape = routeShape(result.probePath);
     failedByPath.set(shape, [...(failedByPath.get(shape) ?? []), result]);
   }
+  const coveredByInvariant = new Set<string>();
   if (failedByPath.size > 0) {
     // A probe only reads, so the write that broke the invariant is elsewhere in the window.
     const writes = events
@@ -208,9 +241,11 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
       const entry = byWriteRoute.get(key) ?? { method, path, count: 0 };
       entry.count += 1;
       byWriteRoute.set(key, entry);
+      coveredByInvariant.add(path);
     }
     const suspectWrites = [...byWriteRoute.values()].sort((a, b) => b.count - a.count).slice(0, SUSPECT_WRITE_ROUTES);
     for (const [path, results] of failedByPath) {
+      coveredByInvariant.add(path);
       const violations = results.flatMap((result) => (result.violation ? [result.violation] : []));
       clusters.push(
         makeCluster(
@@ -228,6 +263,14 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
       );
     }
   }
+
+  for (const behavioralCluster of detectBehavioralAnomalies(window)) {
+    if (failedByPath.size > 0 && coveredByInvariant.has(behavioralCluster.path)) {
+      continue;
+    }
+    clusters.push(behavioralCluster);
+  }
+
   return clusters;
 }
 

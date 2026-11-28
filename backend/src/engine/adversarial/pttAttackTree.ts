@@ -1,5 +1,10 @@
 import type { SecurityCodeGraph } from '../code-graph/types';
 import type { VulnClass } from '../contracts/incident';
+import {
+  sinkCategorySchema,
+  type SinkCategory,
+  type TechnicalIoEffect,
+} from '../contracts/types';
 import { subjectReachablePaths, subjectVulnClass, type ExploitSubject } from './exploitSubject';
 
 export type PttNodeStatus = 'untested' | 'in_progress' | 'confirmed' | 'failed' | 'blocked';
@@ -58,6 +63,8 @@ export class LeafOnlyViolationError extends Error {
   }
 }
 
+const STATE_WRITE_SINK_CATEGORY: SinkCategory = sinkCategorySchema.options[0]!;
+
 const LANE_LABELS: Record<PttLane, string> = {
   http_routes: 'HTTP Routes',
   auth_rbac: 'Auth & RBAC',
@@ -68,25 +75,98 @@ const LANE_LABELS: Record<PttLane, string> = {
   other: 'Other Surfaces',
 };
 
-function inferLane(text: string, vulnClass: VulnClass, sinkCategory?: string): PttLane {
-  if (
-    sinkCategory?.includes('HTTP_OUTBOUND') ||
-    /\b(?:fetch|webhook|ssrf|url|callback|redirect|preview)\b/i.test(text)
-  ) {
+const CWE_LANE_MAP = new Map<number, PttLane>([
+  [918, 'ssrf_io'],
+  [601, 'ssrf_io'],
+  [362, 'state_race'],
+  [367, 'state_race'],
+  [833, 'state_race'],
+  [22, 'files_archive'],
+  [23, 'files_archive'],
+  [36, 'files_archive'],
+  [73, 'files_archive'],
+  [434, 'files_archive'],
+  [284, 'auth_rbac'],
+  [285, 'auth_rbac'],
+  [287, 'auth_rbac'],
+  [306, 'auth_rbac'],
+  [352, 'auth_rbac'],
+  [639, 'auth_rbac'],
+  [862, 'auth_rbac'],
+  [863, 'auth_rbac'],
+  [1390, 'auth_rbac'],
+  [1427, 'prompt_injection'],
+]);
+
+function laneFromCweId(cweId?: string): PttLane | null {
+  if (!cweId) return null;
+  if (/\bLLM0?1\b/i.test(cweId)) return 'prompt_injection';
+  const match = /(?:CWE-)?(\d{1,5})\b/i.exec(cweId);
+  if (!match?.[1]) return null;
+  return CWE_LANE_MAP.get(Number(match[1])) ?? null;
+}
+
+function laneFromSinkAndEffects(input: {
+  sinkCategory?: SinkCategory;
+  txScoped?: boolean;
+  sharedStateCount?: number;
+  ioEffects?: readonly TechnicalIoEffect[];
+}): PttLane | null {
+  const { sinkCategory, txScoped, sharedStateCount = 0, ioEffects } = input;
+  if (sinkCategory === 'SINK_HTTP_OUTBOUND' || sinkCategory === 'SINK_REDIRECT') {
     return 'ssrf_io';
   }
-  if (/\b(?:race|transfer|withdraw|balance|ledger|saga|wallet|lock)\b/i.test(text)) {
+  if (sinkCategory === 'SINK_FS_ARCHIVE') {
+    return 'files_archive';
+  }
+  if (sinkCategory === 'SINK_LLM_PROMPT') {
+    return 'prompt_injection';
+  }
+  if (sinkCategory === 'SINK_AUTH_VERIFY') {
+    return 'auth_rbac';
+  }
+  if (
+    sinkCategory === STATE_WRITE_SINK_CATEGORY &&
+    (txScoped === false || sharedStateCount > 0)
+  ) {
     return 'state_race';
   }
-  if (/\b(?:prompt|llm|ai|bill|split|chat|rag)\b/i.test(text)) {
+
+  if (ioEffects && ioEffects.length > 0) {
+    if (ioEffects.includes('LLM_CALL')) return 'prompt_injection';
+    if (ioEffects.includes('HTTP_CLIENT')) return 'ssrf_io';
+    if (ioEffects.includes('FS_IO')) return 'files_archive';
+    if (ioEffects.includes('DB_WRITE') && !ioEffects.includes('TX_SCOPE') && txScoped === false) {
+      return 'state_race';
+    }
+  }
+  return null;
+}
+
+function laneFromProtocolAndSecurityTerms(text: string): PttLane | null {
+  if (/\b(?:fetch|webhook|ssrf|url|callback|redirect|preview|outbound)\b/i.test(text)) {
+    return 'ssrf_io';
+  }
+  if (/\b(?:race|toctou|concurrent|concurrency|atomic|transaction|idempotency|lock)\b/i.test(text)) {
+    return 'state_race';
+  }
+  if (/\b(?:prompt|llm|ai|agent|copilot|completion|embedding|chat|rag)\b/i.test(text)) {
     return 'prompt_injection';
   }
   if (/\b(?:file|zip|upload|download|archive|path|tar|traversal)\b/i.test(text)) {
     return 'files_archive';
   }
-  if (/\b(?:auth|rbac|account|tenant|role|admin|login|session|token|jwt|oauth|permission|bola|idor)\b/i.test(text)) {
+  if (
+    /\b(?:auth|rbac|acl|account|accounts|principal|tenant|role|admin|login|session|token|jwt|oauth|permission|bola|idor|csrf|cmrf)\b/i.test(
+      text,
+    )
+  ) {
     return 'auth_rbac';
   }
+  return null;
+}
+
+function laneFromVulnClass(vulnClass: VulnClass): PttLane {
   switch (vulnClass) {
     case 'auth_bypass':
       return 'auth_rbac';
@@ -101,6 +181,23 @@ function inferLane(text: string, vulnClass: VulnClass, sinkCategory?: string): P
     default:
       return 'other';
   }
+}
+
+function inferLane(input: {
+  text: string;
+  vulnClass: VulnClass;
+  cweId?: string;
+  sinkCategory?: SinkCategory;
+  txScoped?: boolean;
+  sharedStateCount?: number;
+  ioEffects?: readonly TechnicalIoEffect[];
+}): PttLane {
+  return (
+    laneFromCweId(input.cweId) ??
+    laneFromSinkAndEffects(input) ??
+    laneFromProtocolAndSecurityTerms(input.text) ??
+    laneFromVulnClass(input.vulnClass)
+  );
 }
 
 interface SeedLeaf {
@@ -124,6 +221,7 @@ export function createSurfaceAttackTree(input: {
   const { subject, codeGraph } = input;
   const subjectId = subject.kind === 'hypothesis' ? subject.hypothesis.id : subject.digest.advisoryId;
   const vulnClass = subjectVulnClass(subject);
+  const subjectCweId = subject.kind === 'hypothesis' ? subject.hypothesis.cweId : undefined;
   const rootId = 'root';
 
   const candidates: SeedLeaf[] = [];
@@ -138,7 +236,11 @@ export function createSurfaceAttackTree(input: {
   if (subject.kind === 'hypothesis') {
     for (const ep of subject.hypothesis.entrypoints) {
       addCandidate({
-        lane: inferLane(`${ep.methodOrAction} ${subject.hypothesis.attackVector}`, vulnClass),
+        lane: inferLane({
+          text: `${ep.methodOrAction} ${subject.hypothesis.attackVector}`,
+          vulnClass,
+          cweId: subjectCweId,
+        }),
         label: `Test ${ep.methodOrAction}`,
         endpoint: ep.methodOrAction,
       });
@@ -147,7 +249,11 @@ export function createSurfaceAttackTree(input: {
 
   for (const rp of subjectReachablePaths(subject)) {
     addCandidate({
-      lane: inferLane(rp.entrypoint, vulnClass),
+      lane: inferLane({
+        text: rp.entrypoint,
+        vulnClass,
+        cweId: subjectCweId,
+      }),
       label: `Test ${rp.entrypoint}`,
       endpoint: rp.entrypoint,
     });
@@ -156,7 +262,14 @@ export function createSurfaceAttackTree(input: {
   if (codeGraph) {
     for (const ap of codeGraph.artifact.attackPaths) {
       addCandidate({
-        lane: inferLane(`${ap.entrypoint} ${ap.sink}`, vulnClass, ap.sinkCategory),
+        lane: inferLane({
+          text: `${ap.entrypoint} ${ap.sink}`,
+          vulnClass,
+          sinkCategory: ap.sinkCategory,
+          txScoped: ap.txScoped,
+          sharedStateCount: ap.sharedStateWith.length,
+          ioEffects: ap.ioEffects,
+        }),
         label: `Test ${ap.entrypoint} -> ${ap.sink}`,
         endpoint: ap.entrypoint,
       });
@@ -174,7 +287,7 @@ export function createSurfaceAttackTree(input: {
 
   if (candidates.length === 0) {
     addCandidate({
-      lane: inferLane('', vulnClass),
+      lane: inferLane({ text: '', vulnClass, cweId: subjectCweId }),
       label: `Primary surface probe for ${subjectId}`,
     });
   }
