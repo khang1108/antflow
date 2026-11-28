@@ -5,13 +5,22 @@ import type { IncidentPipeline } from '../incidents/pipeline/incidentPipeline';
 import type { IncidentService } from '../incidents/incidents.service';
 import { isTerminalIncidentStatus } from '../incidents/incidents.stateMachine';
 import type { SecurityAdvisoriesRepository, SecurityAdvisoryRecord } from './advisories.repository';
-import type { SecurityTargetsRepository } from '../targets/targets.repository';
-import { AppError } from '../core/errors';
-import { ValidationError } from '../core/errors';
+import type { SecurityTargetRecord, SecurityTargetsRepository } from '../targets/targets.repository';
+import { AppError, ValidationError } from '../core/errors';
 import type { WorkerService } from '../workers/workers.service';
 import { ensureCoreWorker } from '../workers/coreWorkers';
+import {
+  assessContextualAdvisoryImpact,
+  type ContextualTargetContext,
+  type SystemImpactLevel,
+} from './contextualRisk';
 import { assessExposure } from './exposure';
 import { parseOsvAdvisory } from './osv';
+import type {
+  WatchdogAdvisoryAssessmentRecord,
+  WatchdogAssessmentDisposition,
+  WatchdogRepository,
+} from './watchdogConfig.repository';
 
 export type TargetImportOutcome =
   | { targetId: string; outcome: 'not_affected'; reason: string }
@@ -25,13 +34,44 @@ export interface AdvisoryImportResult {
   results: TargetImportOutcome[];
 }
 
+export interface AdvisoryTargetAssessmentDto {
+  targetId: string;
+  packageName: string;
+  resolvedVersion: string;
+  dependencyScope: 'prod' | 'dev_only';
+  reachabilityTier: string;
+  systemImpactLevel: SystemImpactLevel;
+  systemImpactScore: number;
+  disposition: WatchdogAssessmentDisposition;
+  incidentId: string | null;
+  matchedEntrypoints: string[];
+  hasAuthGuard: boolean;
+  structuralSignals: string[];
+  rationale: string;
+}
+
+export interface EnrichedAdvisorySummary extends Omit<SecurityAdvisoryRecord, 'rawPayloadJson'> {
+  summary: string;
+  fixedVersions: string[];
+  cvss: number | null;
+  maxSystemImpactLevel: SystemImpactLevel | null;
+  maxSystemImpactScore: number | null;
+  assessments: AdvisoryTargetAssessmentDto[];
+}
+
+export interface ImportAdvisoryOptions {
+  targetIds?: string[];
+  allowUnscoredFallback?: boolean;
+  skipContextualAssessment?: boolean;
+}
+
 export interface IntelService {
   importAdvisory(
     ctx: RequestContext,
     rawAdvisory: unknown,
-    options?: { targetIds?: string[] },
+    options?: ImportAdvisoryOptions,
   ): Promise<AdvisoryImportResult>;
-  listAdvisories(ctx: RequestContext): Promise<Array<Omit<SecurityAdvisoryRecord, 'rawPayloadJson'>>>;
+  listAdvisories(ctx: RequestContext): Promise<EnrichedAdvisorySummary[]>;
 }
 
 export interface IntelServiceDeps {
@@ -44,20 +84,135 @@ export interface IntelServiceDeps {
   workers: WorkerService;
   /** Root of per-finding worktrees; core workers' workspace grants are limited to it. */
   worktreesRoot: string;
+  watchdogRepo?: Pick<WatchdogRepository, 'upsertAdvisoryAssessment' | 'listAssessmentsByAdvisoryIds'>;
+  resolveTargetContext?: (
+    orgId: string,
+    target: SecurityTargetRecord,
+    targetRoot: string,
+  ) => Promise<ContextualTargetContext>;
 }
+
+const SYSTEM_IMPACT_RANK: Record<SystemImpactLevel, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+  NONE: 0,
+};
 
 function publicView(record: SecurityAdvisoryRecord): Omit<SecurityAdvisoryRecord, 'rawPayloadJson'> {
   const { rawPayloadJson: _raw, ...rest } = record;
   return rest;
 }
 
+function toAssessmentDto(record: WatchdogAdvisoryAssessmentRecord): AdvisoryTargetAssessmentDto {
+  return {
+    targetId: record.targetId,
+    packageName: record.packageName,
+    resolvedVersion: record.resolvedVersion,
+    dependencyScope: record.dependencyScope,
+    reachabilityTier: record.reachabilityTier,
+    systemImpactLevel: record.systemImpactLevel,
+    systemImpactScore: record.systemImpactScore,
+    disposition: record.disposition,
+    incidentId: record.incidentId,
+    matchedEntrypoints: record.matchedEntrypoints,
+    hasAuthGuard: record.hasAuthGuard,
+    structuralSignals: record.structuralSignals,
+    rationale: record.rationale,
+  };
+}
+
+function extractAdvisoryMeta(record: SecurityAdvisoryRecord): {
+  summary: string;
+  fixedVersions: string[];
+  cvss: number | null;
+} {
+  if (record.rawPayloadJson) {
+    try {
+      const parsed = parseOsvAdvisory(JSON.parse(record.rawPayloadJson) as unknown, {
+        fallbackSeverity: 'MEDIUM',
+      });
+      return {
+        summary: parsed.summary,
+        fixedVersions: [...new Set(parsed.affectedPackages.flatMap((p) => p.fixedVersions))],
+        cvss: parsed.cvss ?? null,
+      };
+    } catch {
+      // Fall back to stored digest or advisoryId when legacy rows lack raw OSV JSON.
+    }
+  }
+  return {
+    summary: record.digest?.summary ?? record.advisoryId,
+    fixedVersions: [],
+    cvss: null,
+  };
+}
+
 export function createIntelService(deps: IntelServiceDeps): IntelService {
-  const { advisories, targets, incidents, pipeline, clock, fixturesRoot, workers, worktreesRoot } = deps;
+  const {
+    advisories,
+    targets,
+    incidents,
+    pipeline,
+    clock,
+    fixturesRoot,
+    workers,
+    worktreesRoot,
+    watchdogRepo,
+    resolveTargetContext,
+  } = deps;
+
+  async function recordContextualAssessment(input: {
+    ctx: RequestContext;
+    core: ReturnType<typeof parseOsvAdvisory>;
+    exposure: Extract<ReturnType<typeof assessExposure>, { affected: true }>;
+    target: SecurityTargetRecord;
+    targetRoot: string;
+    disposition: WatchdogAssessmentDisposition;
+    incidentId: string | null;
+    nowIso: string;
+  }): Promise<void> {
+    if (!watchdogRepo) return;
+    const targetCtx: ContextualTargetContext = resolveTargetContext
+      ? await resolveTargetContext(input.ctx.orgId, input.target, input.targetRoot).catch(() => ({
+          targetId: input.target.targetId,
+          targetRoot: input.targetRoot,
+          manifest: input.target.manifest,
+        }))
+      : {
+          targetId: input.target.targetId,
+          targetRoot: input.targetRoot,
+          manifest: input.target.manifest,
+        };
+    const impact = assessContextualAdvisoryImpact(input.core, input.exposure, targetCtx);
+    await watchdogRepo.upsertAdvisoryAssessment({
+      orgId: input.ctx.orgId,
+      advisoryId: input.core.advisoryId,
+      targetId: input.target.targetId,
+      packageName: impact.packageName,
+      resolvedVersion: impact.resolvedVersion,
+      dependencyScope: impact.dependencyScope,
+      reachabilityTier: impact.reachabilityTier,
+      systemImpactLevel: impact.systemImpactLevel,
+      systemImpactScore: impact.systemImpactScore,
+      disposition: input.disposition,
+      incidentId: input.incidentId,
+      matchedEntrypoints: impact.matchedEntrypoints,
+      hasAuthGuard: impact.hasAuthGuard,
+      structuralSignals: impact.structuralSignals,
+      rationale: impact.rationale,
+      assessedAt: input.nowIso,
+    });
+  }
 
   return {
     async importAdvisory(ctx, rawAdvisory, options = {}) {
       // Parse before persisting: only deterministic, schema-checked fields are trusted.
-      const core = parseOsvAdvisory(rawAdvisory);
+      const core = parseOsvAdvisory(
+        rawAdvisory,
+        options.allowUnscoredFallback ? { fallbackSeverity: 'MEDIUM' } : undefined,
+      );
       const nowIso = clock.now().toISOString();
       const { record, created } = await advisories.upsertReceived(ctx, {
         core,
@@ -85,6 +240,29 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
               !isTerminalIncidentStatus(incident.status),
           );
           if (open) {
+            if (watchdogRepo && !options.skipContextualAssessment) {
+              try {
+                const targetRoot = resolveContainedPath(fixturesRoot, target.targetId, {
+                  mustExist: true,
+                  allowRoot: false,
+                });
+                const exposure = assessExposure(core, target.manifest, targetRoot);
+                if (exposure.affected) {
+                  await recordContextualAssessment({
+                    ctx,
+                    core,
+                    exposure,
+                    target,
+                    targetRoot,
+                    disposition: 'already_open',
+                    incidentId: open.id,
+                    nowIso,
+                  });
+                }
+              } catch {
+                // Best-effort contextual refresh for already-open incident.
+              }
+            }
             results.push({ targetId: target.targetId, outcome: 'already_open', incidentId: open.id });
             continue;
           }
@@ -133,6 +311,18 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
             resolvedVersion: assessment.resolvedVersion,
             affectedRanges: assessment.affectedRanges,
           });
+          if (!options.skipContextualAssessment) {
+            await recordContextualAssessment({
+              ctx,
+              core,
+              exposure: assessment,
+              target,
+              targetRoot,
+              disposition: 'incident_opened',
+              incidentId: incident.id,
+              nowIso,
+            });
+          }
           pipeline.enqueue(ctx.orgId, incident.id);
           results.push({
             targetId: target.targetId,
@@ -149,14 +339,42 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
       const opened = results.some((r) => r.outcome === 'incident_opened' || r.outcome === 'already_open');
       const allClean = results.every((r) => r.outcome === 'not_affected');
       if (opened) await advisories.updateStatus(ctx.orgId, core.advisoryId, 'incident_opened');
-      else if (allClean) await advisories.updateStatus(ctx.orgId, core.advisoryId, 'not_affected');
+      else if (allClean && record.status !== 'incident_opened') {
+        await advisories.updateStatus(ctx.orgId, core.advisoryId, 'not_affected');
+      }
 
       const latest = (await advisories.getByAdvisoryId(ctx.orgId, core.advisoryId)) ?? record;
       return { advisory: publicView(latest), createdNew: created, results };
     },
 
     async listAdvisories(ctx) {
-      return (await advisories.listByOrg(ctx.orgId)).map(publicView);
+      const records = await advisories.listByOrg(ctx.orgId);
+      const assessmentsMap = watchdogRepo
+        ? await watchdogRepo.listAssessmentsByAdvisoryIds(
+            ctx.orgId,
+            records.map((r) => r.advisoryId),
+          )
+        : new Map<string, WatchdogAdvisoryAssessmentRecord[]>();
+
+      return records.map((record) => {
+        const meta = extractAdvisoryMeta(record);
+        const rawAssessments = assessmentsMap.get(record.advisoryId) ?? [];
+        const sortedAssessments = [...rawAssessments].sort(
+          (a, b) =>
+            b.systemImpactScore - a.systemImpactScore ||
+            SYSTEM_IMPACT_RANK[b.systemImpactLevel] - SYSTEM_IMPACT_RANK[a.systemImpactLevel],
+        );
+        const top = sortedAssessments[0] ?? null;
+        return {
+          ...publicView(record),
+          summary: meta.summary,
+          fixedVersions: meta.fixedVersions,
+          cvss: meta.cvss,
+          maxSystemImpactLevel: top ? top.systemImpactLevel : null,
+          maxSystemImpactScore: top ? top.systemImpactScore : null,
+          assessments: sortedAssessments.map(toAssessmentDto),
+        };
+      });
     },
   };
 }

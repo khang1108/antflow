@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { authClient } from '@/shared/auth/authClient';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { authClient, httpClient } from '@/shared/auth/authClient';
+import { incidentsApi } from '@/shared/api/incidentsApi';
+import { extractAnomalyTriageRationale, shieldApi } from '@/shared/api/shieldApi';
 import { workersApi } from '@/shared/api/workersApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
@@ -165,5 +167,215 @@ describe('Security API Contract & Workforce Store Hygiene', () => {
     expect(useIncidentsStore.getState().selectedIncidentId).toBeNull();
     expect(useIncidentsStore.getState().incidents).toEqual([]);
     expect(useIncidentsStore.getState().byId).toEqual({});
+  });
+});
+
+describe('Contextual Watchdog v2 REST Contracts', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('supports target-scoped pollWatchdog, history, coverage, and runtime demoEnabled', async () => {
+    const mock = createMockHttpClient();
+    const api = createSecurityApi(mock);
+
+    mock.post.mockResolvedValueOnce({
+      tick: {
+        packagesQueried: 12,
+        advisoriesFetched: 3,
+        incidentsOpened: 1,
+        skippedKnown: 1,
+        truncated: false,
+        queuedCount: 1,
+        filteredCount: 1,
+      },
+    });
+    const fullPoll = await api.pollWatchdog();
+    expect(mock.post).toHaveBeenCalledWith('/security/watchdog/poll', {});
+    expect(fullPoll.tick.queuedCount).toBe(1);
+
+    mock.post.mockResolvedValueOnce({
+      tick: {
+        packagesQueried: 5,
+        advisoriesFetched: 1,
+        incidentsOpened: 1,
+        skippedKnown: 0,
+        truncated: false,
+      },
+    });
+    await api.pollWatchdog(['finledger-pay']);
+    expect(mock.post).toHaveBeenCalledWith('/security/watchdog/poll', {
+      targetIds: ['finledger-pay'],
+    });
+
+    mock.get.mockResolvedValueOnce({
+      pollRuns: [
+        {
+          id: 'run-1',
+          trigger: 'manual',
+          targetIds: ['finledger-pay'],
+          packagesQueried: 5,
+          advisoriesFetched: 2,
+          actionableFound: 1,
+          incidentsOpened: 1,
+          queuedCount: 0,
+          filteredDevOrUncalled: 1,
+          skippedKnown: 0,
+          truncated: false,
+          completedAt: '2026-11-28T15:00:00.000Z',
+        },
+      ],
+    });
+    const hist = await api.getWatchdogHistory(15);
+    expect(mock.get).toHaveBeenCalledWith('/security/watchdog/history?limit=15');
+    expect(hist.pollRuns).toHaveLength(1);
+
+    mock.get.mockResolvedValueOnce({
+      targets: [
+        {
+          targetId: 'finledger-pay',
+          displayName: 'FinLedger Pay',
+          language: 'node_ts',
+          lockfiles: [
+            {
+              path: 'package-lock.json',
+              ecosystem: 'npm',
+              readable: true,
+              prodPackages: 42,
+              devPackages: 18,
+            },
+          ],
+          healthy: true,
+        },
+      ],
+      totals: {
+        targetsCount: 1,
+        healthyTargetsCount: 1,
+        prodPackagesCount: 42,
+        devPackagesCount: 18,
+        queuedAssessmentsCount: 0,
+      },
+    });
+    const cov = await api.getWatchdogCoverage();
+    expect(mock.get).toHaveBeenCalledWith('/security/watchdog/coverage');
+    expect(cov.totals.prodPackagesCount).toBe(42);
+
+    mock.get.mockResolvedValueOnce({
+      watchdog: { enabled: true, intervalMs: 900_000, inFlight: false, lastTick: null },
+      anomaly: { enabled: true, windowSeconds: 120 },
+      auditScheduler: { enabled: true, scheduledHour: 2 },
+      gateway: { port: 4330, listening: true, servingTargetsCount: 1 },
+      sandbox: { enabled: true },
+      notifications: { inApp: true, slackConfigured: false },
+      demoEnabled: false,
+    });
+    const runtime = await api.getRuntimeStatus();
+    expect(runtime.demoEnabled).toBe(false);
+  });
+
+  it('parses legacy & enriched advisories and executes 1-click advisory lookup', async () => {
+    const getSpy = vi.spyOn(httpClient, 'get').mockResolvedValueOnce({
+      advisories: [
+        {
+          id: 'adv-legacy',
+          advisoryId: 'GHSA-old-1111',
+          ecosystem: 'npm',
+          packageName: 'minimist',
+          severity: 'HIGH',
+          receivedAt: '2026-11-28T10:00:00.000Z',
+        },
+        {
+          id: 'adv-enriched',
+          advisoryId: 'GHSA-jf85-cpcp-j695',
+          ecosystem: 'npm',
+          packageName: 'lodash',
+          severity: 'CRITICAL',
+          receivedAt: '2026-11-28T12:00:00.000Z',
+          summary: 'Prototype Pollution in lodash',
+          fixedVersions: ['4.17.12'],
+          cvss: 9.8,
+          maxSystemImpactLevel: 'CRITICAL',
+          maxSystemImpactScore: 89,
+          assessments: [
+            {
+              targetId: 'finledger-pay',
+              packageName: 'lodash',
+              resolvedVersion: '4.17.11',
+              dependencyScope: 'prod',
+              reachabilityTier: 'entrypoint_reachable',
+              systemImpactLevel: 'CRITICAL',
+              systemImpactScore: 89,
+              disposition: 'incident_opened',
+              incidentId: 'inc-99',
+              matchedEntrypoints: ['POST /api/transfer'],
+              hasAuthGuard: false,
+              structuralSignals: ['unauthenticated_entrypoint', 'state_mutation_or_contention'],
+              rationale: 'Unauthenticated route POST /api/transfer reaches lodash.',
+            },
+          ],
+        },
+      ],
+    });
+
+    const list = await incidentsApi.listAdvisories();
+    expect(getSpy).toHaveBeenCalledWith('/security/advisories');
+    expect(list).toHaveLength(2);
+    expect(list[0]?.assessments).toBeUndefined();
+    expect(list[1]?.maxSystemImpactScore).toBe(89);
+    expect(list[1]?.assessments?.[0]?.incidentId).toBe('inc-99');
+
+    const postSpy = vi.spyOn(httpClient, 'post').mockResolvedValueOnce({
+      advisory: list[1],
+      createdNew: false,
+      results: [
+        {
+          targetId: 'finledger-pay',
+          outcome: 'incident_opened',
+          incidentId: 'inc-99',
+          resolvedVersion: '4.17.11',
+        },
+      ],
+    });
+    const lookup = await incidentsApi.lookupAdvisory('GHSA-jf85-cpcp-j695', ['finledger-pay']);
+    expect(postSpy).toHaveBeenCalledWith('/security/advisories/lookup', {
+      advisoryId: 'GHSA-jf85-cpcp-j695',
+      targetIds: ['finledger-pay'],
+    });
+    expect(lookup.results[0]?.outcome).toBe('incident_opened');
+  });
+
+  it('calls retriageAnomaly and extracts triage rationale safely', async () => {
+    const postSpy = vi.spyOn(httpClient, 'post').mockResolvedValueOnce({
+      outcome: 'triaged',
+      incidentId: null,
+      cluster: {
+        id: 'cl-1',
+        orgId: 'org-1',
+        targetId: 'finledger-pay',
+        clusterKey: 'key-1',
+        kind: 'concurrency_race_burst',
+        path: '/api/transfer',
+        status: 'triaged',
+        eventCount: 14,
+        triageLabel: 'suspicious',
+        lastTriagedAt: '2026-11-28T15:00:00.000Z',
+        incidentId: null,
+        firstSeenAt: '2026-11-28T14:55:00.000Z',
+        lastSeenAt: '2026-11-28T15:00:00.000Z',
+        evidence: { raceBurstCount: 8 },
+        triage: { rationale: 'Concurrent write burst observed across 8 requests.' },
+      },
+    });
+
+    const res = await shieldApi.retriageAnomaly('cl-1');
+    expect(postSpy).toHaveBeenCalledWith('/security/monitoring/anomalies/cl-1/retriage', {});
+    expect(res.outcome).toBe('triaged');
+    expect(extractAnomalyTriageRationale(res.cluster.triage)).toBe(
+      'Concurrent write burst observed across 8 requests.',
+    );
+    expect(extractAnomalyTriageRationale({ summary: 'Fallback summary text' })).toBe(
+      'Fallback summary text',
+    );
+    expect(extractAnomalyTriageRationale(null)).toBeNull();
   });
 });

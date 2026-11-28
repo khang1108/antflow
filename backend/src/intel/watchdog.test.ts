@@ -11,6 +11,12 @@ import type { AdvisoryImportResult } from './intel.service';
 import { parseOsvAdvisory } from './osv';
 import type { LockedPackage, OsvHit } from './osvClient';
 import { createOsvWatchdog, createOsvWatchdogJob, lockedPackagesOf } from './osvWatchdog.job';
+import { createWatchdogRepository } from './watchdogConfig.repository';
+import { createSecurityAdvisoriesRepository } from './advisories.repository';
+import { createDatabaseClient } from '../db/client';
+import { createContainer } from '../container';
+import { organizations } from '../db/schema';
+import { buildSecurityCodeGraph } from '../engine/code-graph';
 import { createReachabilityStep } from '../incidents/pipeline/02-reachability.step';
 import { INCIDENT_TRANSITIONS } from '../incidents/incidents.stateMachine';
 
@@ -352,11 +358,11 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     });
   });
 
-  it('PyPI: poetry.lock and pinned requirements.txt match with PEP 503 names; unpinned lines ignored; PEP 440 extras fail closed', () => {
+  it('PyPI: poetry.lock and pinned requirements.txt match with PEP 503 names; unpinned lines ignored; PEP 440 rc matches and unparseable specs fail closed', () => {
     const t = target(
       {
         'poetry.lock': '[[package]]\nname = "PyYAML"\nversion = "5.3"\n\n[package.dependencies]\nfoo = "*"\n\n[[package]]\nname = "idna"\nversion = "3.7"\n',
-        'requirements.txt': '# pins\nRequests[socks]==2.19.1 ; python_version > "3"\nflask>=2.0\n-r other.txt\nDjango==4.2.0rc1\n',
+        'requirements.txt': '# pins\nRequests[socks]==2.19.1 ; python_version > "3"\nflask>=2.0\n-r other.txt\nDjango==4.2.0rc1\nbadpkg==1.0.0!weird\n',
       },
       [
         { ecosystem: 'pypi', lockfilePath: 'poetry.lock' },
@@ -370,7 +376,12 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
       lockfilePath: 'requirements.txt',
     });
     expect(assessExposure(advisory('PyPI', 'flask', '2.3.0'), t.manifest, t.targetRoot).affected).toBe(false);
-    expect(() => assessExposure(advisory('PyPI', 'django', '4.2.1'), t.manifest, t.targetRoot)).toThrow(/non-semver/);
+    expect(assessExposure(advisory('PyPI', 'django', '4.2.1'), t.manifest, t.targetRoot)).toMatchObject({
+      affected: true,
+      resolvedVersion: '4.2.0rc1',
+      lockfilePath: 'requirements.txt',
+    });
+    expect(() => assessExposure(advisory('PyPI', 'badpkg', '2.0.0'), t.manifest, t.targetRoot)).toThrow(/non-semver/);
   });
 
   it('npm is unchanged and a target with an unsupported runtime language stops at unsupported_runtime', async () => {
@@ -380,5 +391,472 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     expect(assessExposure(advisory('npm', 'lodash', '4.17.12'), t.manifest, t.targetRoot)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
     expect(() => assessExposure(advisory('PyPI', 'pyyaml', '5.4'), t.manifest, t.targetRoot)).toThrow(/declares no pypi lockfile/);
     expect(await reachability(t.fixturesRoot, 'npm', 'lodash', '4.17.11', 'other')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
+  });
+});
+
+describe('Watchdog repository — poll runs & contextual advisory assessments', () => {
+  it('records/lists poll runs (sync + async) and upserts/queries assessments ordered by system impact', async () => {
+    const dbClient = createDatabaseClient(':memory:');
+    try {
+      await dbClient.db.insert(organizations).values([
+        { id: 'org_1', name: 'Org 1', createdAt: '2026-11-28T00:00:00Z', updatedAt: '2026-11-28T00:00:00Z' },
+        { id: 'org_2', name: 'Org 2', createdAt: '2026-11-28T00:00:00Z', updatedAt: '2026-11-28T00:00:00Z' },
+      ]);
+      const repo = createWatchdogRepository(dbClient);
+
+      expect(await repo.getLatestPollRun('org_1')).toBeNull();
+      expect(repo.getLatestPollRunSync('org_1')).toBeNull();
+
+      await repo.recordPollRun({
+        orgId: 'org_1',
+        trigger: 'scheduled',
+        targetIds: ['svc-a'],
+        packagesQueried: 12,
+        advisoriesFetched: 2,
+        actionableFound: 1,
+        incidentsOpened: 1,
+        queuedCount: 0,
+        filteredDevOrUncalled: 1,
+        skippedKnown: 0,
+        truncated: false,
+        completedAt: '2026-11-28T01:00:00.000Z',
+      });
+      await repo.recordPollRun({
+        orgId: 'org_1',
+        trigger: 'manual',
+        targetIds: ['svc-a', 'svc-b'],
+        packagesQueried: 20,
+        advisoriesFetched: 3,
+        actionableFound: 2,
+        incidentsOpened: 1,
+        queuedCount: 1,
+        filteredDevOrUncalled: 1,
+        skippedKnown: 1,
+        truncated: true,
+        completedAt: '2026-11-28T02:00:00.000Z',
+      });
+
+      const history = await repo.listPollRuns('org_1', 15);
+      expect(history).toHaveLength(2);
+      expect(history[0]).toMatchObject({
+        trigger: 'manual',
+        targetIds: ['svc-a', 'svc-b'],
+        queuedCount: 1,
+        truncated: true,
+      });
+      expect(repo.getLatestPollRunSync('org_1')?.id).toBe(history[0]!.id);
+      expect(await repo.listPollRuns('org_2', 15)).toEqual([]);
+
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-1111',
+        targetId: 'svc-a',
+        packageName: 'axios',
+        resolvedVersion: '0.21.1',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'HIGH',
+        systemImpactScore: 76,
+        disposition: 'queued_by_impact',
+        incidentId: null,
+        matchedEntrypoints: ['POST /transfer'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint'],
+        rationale: 'Unauthenticated route calls axios',
+        assessedAt: '2026-11-28T02:00:00.000Z',
+      });
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-2222',
+        targetId: 'svc-b',
+        packageName: 'lodash',
+        resolvedVersion: '4.17.11',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'CRITICAL',
+        systemImpactScore: 89,
+        disposition: 'queued_by_impact',
+        incidentId: null,
+        matchedEntrypoints: ['POST /checkout'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint', 'state_mutation_or_contention'],
+        rationale: 'Critical state mutation route',
+        assessedAt: '2026-11-28T02:00:00.000Z',
+      });
+
+      const queued = await repo.listQueuedAssessments('org_1');
+      expect(queued.map((q) => [q.advisoryId, q.systemImpactScore])).toEqual([
+        ['GHSA-2222', 89],
+        ['GHSA-1111', 76],
+      ]);
+      expect(await repo.countQueuedAssessments('org_1')).toBe(2);
+
+      // Upsert on same (orgId, advisoryId, targetId) updates in place.
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-2222',
+        targetId: 'svc-b',
+        packageName: 'lodash',
+        resolvedVersion: '4.17.11',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'CRITICAL',
+        systemImpactScore: 89,
+        disposition: 'incident_opened',
+        incidentId: null,
+        matchedEntrypoints: ['POST /checkout'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint', 'state_mutation_or_contention'],
+        rationale: 'Opened on drain',
+        assessedAt: '2026-11-28T02:05:00.000Z',
+      });
+      expect(await repo.countQueuedAssessments('org_1')).toBe(1);
+      const grouped = await repo.listAssessmentsByAdvisoryIds('org_1', ['GHSA-1111', 'GHSA-2222']);
+      expect(grouped.get('GHSA-2222')?.[0]?.disposition).toBe('incident_opened');
+    } finally {
+      dbClient.close();
+    }
+  });
+});
+
+describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filtering, queue drain, and restart hydration', () => {
+  it('refreshes existing advisory aliases/severity/rawPayload when upstream modified or payload changes', async () => {
+    const dbClient = createDatabaseClient(':memory:');
+    try {
+      await dbClient.db.insert(organizations).values({
+        id: 'org_1',
+        name: 'Org 1',
+        createdAt: '2026-11-28T00:00:00Z',
+        updatedAt: '2026-11-28T00:00:00Z',
+      });
+      const advisoriesRepo = createSecurityAdvisoriesRepository(dbClient);
+      const ctx: RequestContext = { orgId: 'org_1', actorId: 'usr_1', correlationId: 'c_refresh' };
+
+      const v1Raw = {
+        id: 'GHSA-refresh-1',
+        aliases: [],
+        modified: '2026-11-20T00:00:00Z',
+        published: '2026-11-20T00:00:00Z',
+        database_specific: { severity: 'LOW' },
+        affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.21' }] }] }],
+      };
+      const first = await advisoriesRepo.upsertReceived(ctx, {
+        core: parseOsvAdvisory(v1Raw),
+        rawPayloadJson: JSON.stringify(v1Raw),
+        nowIso: '2026-11-28T00:00:00Z',
+      });
+      expect(first.created).toBe(true);
+      expect(first.record.severity).toBe('LOW');
+
+      // Newer modified timestamp refreshes aliases, severity, and rawPayloadJson.
+      const v2Raw = {
+        ...v1Raw,
+        aliases: ['CVE-2026-4242'],
+        modified: '2026-11-25T00:00:00Z',
+        database_specific: { severity: 'HIGH' },
+      };
+      const second = await advisoriesRepo.upsertReceived(ctx, {
+        core: parseOsvAdvisory(v2Raw),
+        rawPayloadJson: JSON.stringify(v2Raw),
+        nowIso: '2026-11-28T01:00:00Z',
+      });
+      expect(second.created).toBe(false);
+      expect(second.record.severity).toBe('HIGH');
+      expect(second.record.aliases).toEqual(['CVE-2026-4242']);
+      expect(second.record.rawPayloadJson).toBe(JSON.stringify(v2Raw));
+
+      // Older modified timestamp must not downgrade a fresher stored record.
+      const staleRaw = {
+        ...v1Raw,
+        modified: '2026-11-18T00:00:00Z',
+        database_specific: { severity: 'LOW' },
+      };
+      const third = await advisoriesRepo.upsertReceived(ctx, {
+        core: parseOsvAdvisory(staleRaw),
+        rawPayloadJson: JSON.stringify(staleRaw),
+        nowIso: '2026-11-28T02:00:00Z',
+      });
+      expect(third.record.severity).toBe('HIGH');
+      expect(third.record.aliases).toEqual(['CVE-2026-4242']);
+    } finally {
+      dbClient.close();
+    }
+  });
+
+  it('filters dev/uncalled CRITICAL CVEs, ranks unscored unauth stateful sink above guarded HIGH, drains queued items, and hydrates lastTick across restart', async () => {
+    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-watchdog-'));
+    tempDirs.push(fixturesRoot);
+    const targetDir = path.join(fixturesRoot, 'svc-ctx');
+    mkdirSync(path.join(targetDir, 'src'), { recursive: true });
+    writeFileSync(
+      path.join(targetDir, 'package-lock.json'),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': {
+            name: 'svc-ctx',
+            dependencies: { axios: '^0.21.1', lodash: '^4.17.11', minimist: '^1.2.5' },
+            devDependencies: { jest: '^29.0.0' },
+          },
+          'node_modules/axios': { version: '0.21.1' },
+          'node_modules/lodash': { version: '4.17.11' },
+          'node_modules/minimist': { version: '1.2.5' },
+          'node_modules/jest': { version: '29.0.0', dev: true },
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(targetDir, 'src', 'app.ts'),
+      [
+        "import axios from 'axios';",
+        "import _ from 'lodash';",
+        'const requireAuth = (_req: unknown, _res: unknown, next: () => void) => next();',
+        'const store = new Map<string, number>();',
+        'export function registerRoutes(app: { post: Function; get: Function }) {',
+        '  app.post("/transfers", async (req: { body: unknown }) => {',
+        '    const prev = store.get("k") ?? 0;',
+        '    await axios.post("https://upstream.example/tx", req.body);',
+        '    store.set("k", prev + 1);',
+        '    return { ok: true };',
+        '  });',
+        '  app.get("/report", requireAuth, () => _.merge({}, { ok: true }));',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    const dbClient = createDatabaseClient(':memory:');
+    try {
+      await dbClient.db.insert(organizations).values({
+        id: 'org_1',
+        name: 'Ctx Org',
+        createdAt: '2026-11-28T00:00:00Z',
+        updatedAt: '2026-11-28T00:00:00Z',
+      });
+      // Incidents are mocked in this test without inserting rows into security_incidents.
+      dbClient.raw.exec('PRAGMA foreign_keys = OFF;');
+      const advisoriesRepo = createSecurityAdvisoriesRepository(dbClient);
+      const watchdogRepo = createWatchdogRepository(dbClient);
+      const manifest = targetManifestSchema.parse({
+        targetId: 'svc-ctx',
+        displayName: 'Contextual Service',
+        repoRef: 'https://github.com/acme/svc-ctx.git',
+        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+        dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+      });
+      const target = {
+        orgId: 'org_1',
+        targetId: 'svc-ctx',
+        ownerPrincipalId: 'usr_1',
+        manifest,
+      } as unknown as SecurityTargetRecord;
+
+      const incidents: Array<{ id: string; targetId: string; advisoryId: string | null }> = [];
+      const osvRecords: Record<string, unknown> = {
+        'GHSA-dev-crit': {
+          id: 'GHSA-dev-crit',
+          summary: 'CRITICAL dev-only test runner issue',
+          published: '2026-11-20T00:00:00Z',
+          severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }],
+          affected: [{ package: { ecosystem: 'npm', name: 'jest' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '29.5.0' }] }] }],
+        },
+        'GHSA-uncalled-crit': {
+          id: 'GHSA-uncalled-crit',
+          summary: 'CRITICAL uncalled prod dependency',
+          published: '2026-11-20T00:00:00Z',
+          severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }],
+          affected: [{ package: { ecosystem: 'npm', name: 'minimist' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.2.8' }] }] }],
+        },
+        'GHSA-guarded-high': {
+          id: 'GHSA-guarded-high',
+          summary: 'HIGH advisory on guarded GET route',
+          published: '2026-11-20T00:00:00Z',
+          database_specific: { severity: 'HIGH' },
+          affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.21' }] }] }],
+        },
+        'GHSA-unauth-unscored': {
+          id: 'GHSA-unauth-unscored',
+          summary: 'Unscored SSRF in axios on unauthenticated stateful POST route',
+          published: '2026-11-20T00:00:00Z',
+          severity: [],
+          affected: [{ package: { ecosystem: 'npm', name: 'axios' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.6.0' }] }] }],
+        },
+      };
+
+      const openedAdvisories: string[] = [];
+      let tickTime = Date.parse('2026-11-28T03:00:00.000Z');
+      const osvMock = {
+        queryBatch: vi.fn(async () => [
+          { vulnId: 'GHSA-dev-crit', modified: null, packageIndexes: [0] },
+          { vulnId: 'GHSA-uncalled-crit', modified: null, packageIndexes: [0] },
+          { vulnId: 'GHSA-guarded-high', modified: null, packageIndexes: [0] },
+          { vulnId: 'GHSA-unauth-unscored', modified: null, packageIndexes: [0] },
+        ]),
+        getVuln: vi.fn(async (id: string) => osvRecords[id]),
+      };
+      const fakeIntel = {
+        importAdvisory: vi.fn(async (_ctx: RequestContext, raw: unknown, opts?: { allowUnscoredFallback?: boolean }) => {
+          const core = parseOsvAdvisory(raw, opts?.allowUnscoredFallback ? { fallbackSeverity: 'MEDIUM' } : undefined);
+          const incId = `inc_${openedAdvisories.length + 1}`;
+          openedAdvisories.push(core.advisoryId);
+          incidents.push({ id: incId, targetId: 'svc-ctx', advisoryId: core.advisoryId });
+          await advisoriesRepo.updateStatus('org_1', core.advisoryId, 'incident_opened');
+          return {
+            advisory: { ...(await advisoriesRepo.getByAdvisoryId('org_1', core.advisoryId))! },
+            createdNew: false,
+            results: [{ targetId: 'svc-ctx', outcome: 'incident_opened' as const, incidentId: incId, resolvedVersion: '0.21.1' }],
+          };
+        }),
+      };
+
+      const resolveTargetContext = async (_orgId: string, tgt: SecurityTargetRecord, targetRoot: string) => ({
+        targetId: tgt.targetId,
+        targetRoot,
+        manifest: tgt.manifest,
+        graph: buildSecurityCodeGraph({ workspaceRoot: targetRoot, targetId: tgt.targetId, auditScope: 'full_service' }),
+      });
+
+      const job = createOsvWatchdogJob({
+        targets: { listAll: async () => [target], listByOrg: async () => [target] },
+        advisories: advisoriesRepo,
+        incidents: { list: async () => [...incidents] },
+        intel: fakeIntel,
+        osv: osvMock,
+        clock: { now: () => new Date(tickTime) },
+        fixturesRoot,
+        budget: { maxPackages: 500, maxAdvisories: 50, maxNewIncidents: 1 },
+        watchdogRepo,
+        resolveTargetContext,
+      });
+
+      // Tick 1: dev + uncalled filtered; unscored unauthenticated stateful axios beats guarded HIGH lodash!
+      const tick1 = await job.tickForOrg('org_1', { trigger: 'manual' });
+      expect(tick1).toMatchObject({
+        incidentsOpened: 1,
+        queuedCount: 1,
+        filteredCount: 2,
+        truncated: true,
+      });
+      expect(openedAdvisories).toEqual(['GHSA-unauth-unscored']);
+
+      const assessmentsAfter1 = await watchdogRepo.listAdvisoryAssessments('org_1');
+      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-dev-crit')?.disposition).toBe('filtered_dev_only');
+      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-uncalled-crit')?.disposition).toBe('filtered_uncalled');
+      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-guarded-high')?.disposition).toBe('queued_by_impact');
+      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-unauth-unscored')?.disposition).toBe('incident_opened');
+      expect((await advisoriesRepo.getByAdvisoryId('org_1', 'GHSA-dev-crit'))?.status).toBe('not_affected');
+      expect((await advisoriesRepo.getByAdvisoryId('org_1', 'GHSA-uncalled-crit'))?.status).toBe('not_affected');
+
+      // Tick 2: queued GHSA-guarded-high drains automatically even if OSV returns 0 new hits!
+      tickTime += 60_000;
+      osvMock.queryBatch.mockResolvedValueOnce([]);
+      const tick2 = await job.tickForOrg('org_1', { trigger: 'scheduled' });
+      expect(tick2.incidentsOpened).toBe(1);
+      expect(tick2.queuedCount).toBe(0);
+      expect(openedAdvisories).toEqual(['GHSA-unauth-unscored', 'GHSA-guarded-high']);
+      expect(await watchdogRepo.countQueuedAssessments('org_1')).toBe(0);
+
+      // Restart hydration: a fresh job with empty in-memory cache hydrates lastTick from watchdog_poll_runs!
+      const restartedJob = createOsvWatchdogJob({
+        targets: { listAll: async () => [target], listByOrg: async () => [target] },
+        advisories: advisoriesRepo,
+        incidents: { list: async () => [...incidents] },
+        intel: fakeIntel,
+        osv: osvMock,
+        clock: { now: () => new Date(tickTime) },
+        fixturesRoot,
+        watchdogRepo,
+        resolveTargetContext,
+      });
+      const hydratedStatus = restartedJob.status('org_1');
+      expect(hydratedStatus.lastTick).toMatchObject({
+        incidentsOpened: 1,
+        queuedCount: 0,
+        completedAt: new Date(tickTime).toISOString(),
+      });
+    } finally {
+      dbClient.close();
+    }
+  });
+
+  it('IntelService: supports allowUnscoredFallback=true and enriches listAdvisories with summary, fixedVersions, cvss, and assessments', async () => {
+    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-intel-enrich-'));
+    tempDirs.push(fixturesRoot);
+    mkdirSync(path.join(fixturesRoot, 'svc-e'));
+    writeFileSync(
+      path.join(fixturesRoot, 'svc-e', 'package-lock.json'),
+      JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
+    );
+    const container = createContainer({ dbPath: ':memory:', fixturesRoot });
+    try {
+      const signed = await container.services.auth.signUp(
+        {
+          orgName: 'Enrich Org',
+          email: 'enrich@org.test',
+          displayName: 'Enrich Admin',
+          password: 'Password123!',
+        },
+        { correlationId: 'c_e' },
+      );
+      const ctx: RequestContext = {
+        orgId: signed.session.organization.id,
+        actorId: signed.session.principal.id,
+        correlationId: 'c_e',
+      };
+      const manifest = targetManifestSchema.parse({
+        targetId: 'svc-e',
+        displayName: 'Svc E',
+        repoRef: 'https://github.com/acme/svc-e.git',
+        runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' },
+        dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+      });
+      await container.repositories.securityTargets.create(ctx, {
+        manifest,
+        ownerPrincipalId: ctx.actorId,
+        nowIso: '2026-11-28T04:00:00Z',
+      });
+
+      const unscoredRaw = {
+        id: 'GHSA-unscored-e',
+        summary: 'Unscored prototype pollution',
+        published: '2026-11-20T00:00:00Z',
+        severity: [],
+        affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.21' }] }] }],
+      };
+
+      // Default import still rejects unscored OSV records.
+      await expect(container.services.intel.importAdvisory(ctx, unscoredRaw)).rejects.toThrow(
+        /severity cannot be determined/i,
+      );
+
+      // allowUnscoredFallback: true parses as MEDIUM and persists contextual assessment.
+      const res = await container.services.intel.importAdvisory(ctx, unscoredRaw, {
+        allowUnscoredFallback: true,
+      });
+      expect(res.advisory.severity).toBe('MEDIUM');
+      expect(res.results[0]).toMatchObject({ targetId: 'svc-e', outcome: 'incident_opened' });
+      const openedIncidentId = (res.results[0] as { incidentId: string }).incidentId;
+
+      const listed = await container.services.intel.listAdvisories(ctx);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        advisoryId: 'GHSA-unscored-e',
+        summary: 'Unscored prototype pollution',
+        fixedVersions: ['4.17.21'],
+        cvss: null,
+        maxSystemImpactLevel: 'MEDIUM',
+      });
+      expect(listed[0]!.assessments).toHaveLength(1);
+      expect(listed[0]!.assessments[0]).toMatchObject({
+        targetId: 'svc-e',
+        packageName: 'lodash',
+        resolvedVersion: '4.17.11',
+        reachabilityTier: 'ungraphable_prod_dep',
+        disposition: 'incident_opened',
+        incidentId: openedIncidentId,
+      });
+    } finally {
+      await container.close();
+    }
   });
 });

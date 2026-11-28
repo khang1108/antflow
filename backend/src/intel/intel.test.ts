@@ -8,8 +8,9 @@ import { ValidationError } from '../core/errors';
 import { targetManifestSchema } from '../engine/contracts/types';
 import { SilentModelRefusalError } from '../engine/runtime/agentHarness';
 import { assessExposure } from './exposure';
-import { readNpmLockfile } from './lockfile';
-import { cvss3BaseScore, parseOsvAdvisory } from './osv';
+import { readLockfile, readLockfileGraph, readNpmLockfile, traceDirectImporters } from './lockfile';
+import { cvss3BaseScore, extractOsvModifiedAt, parseOsvAdvisory } from './osv';
+import { detectWorkspaceLockfiles } from '../targets/pipelineConfig';
 import {
   deterministicThreatIntelFallback,
   runThreatIntel,
@@ -345,6 +346,429 @@ describe('REQ-017 — Threat Intel Analyst runWorkerLoop & IRIS explanation-befo
     });
 
     await expect(runThreatIntel(silentModel, core)).rejects.toBeInstanceOf(SilentModelRefusalError);
+  });
+});
+
+describe('Contextual Watchdog v2 — multi-ecosystem lockfiles, OSV CVSS/fallback & PEP 440 exposure', () => {
+  function targetWithFiles(files: Record<string, string>): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'antflow-lock-'));
+    tempDirs.push(dir);
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, content, 'utf-8');
+    }
+    return dir;
+  }
+
+  it('keeps minimal npm v3 lockfiles without dev:true or root dependencies as prod (never dev_only)', () => {
+    const dir = targetWithLockfile({
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'app' },
+        'node_modules/lodash': { version: '4.17.11' },
+      },
+    });
+    const graph = readLockfileGraph(dir, 'package-lock.json');
+    expect(graph.scopeByPackage.get('lodash')).toBe('prod');
+    expect(graph.directProdPackages.has('lodash')).toBe(true);
+
+    const mixedDir = targetWithLockfile({
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'app', dependencies: { axios: '^1.6.0' }, devDependencies: { vitest: '^1.0.0' } },
+        'node_modules/axios': { version: '1.6.0', dependencies: { 'follow-redirects': '^1.15.0' } },
+        'node_modules/follow-redirects': { version: '1.15.4' },
+        'node_modules/vitest': { version: '1.0.0', dev: true },
+        'node_modules/dual': { version: '1.0.0', dev: true },
+        'node_modules/axios/node_modules/dual': { version: '1.0.1' },
+      },
+    });
+    const mixedGraph = readLockfileGraph(mixedDir, 'package-lock.json');
+    expect(mixedGraph.scopeByPackage.get('axios')).toBe('prod');
+    expect(mixedGraph.scopeByPackage.get('follow-redirects')).toBe('prod');
+    expect(mixedGraph.scopeByPackage.get('vitest')).toBe('dev_only');
+    expect(mixedGraph.scopeByPackage.get('dual')).toBe('prod');
+    expect(traceDirectImporters(mixedGraph, 'follow-redirects')).toEqual(['axios']);
+  });
+
+  it('parses pnpm-lock.yaml (v6/v9 snapshots, peer-dep stripping, aliases, importers & dev scope)', () => {
+    const pnpmYaml = `
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      axios:
+        specifier: ^1.6.0
+        version: 1.6.0
+      '@scope/sdk':
+        specifier: ^2.0.0
+        version: 2.1.0(react@18.2.0)
+    devDependencies:
+      vitest:
+        specifier: ^1.5.0
+        version: 1.5.0
+
+packages:
+  axios@1.6.0:
+    resolution: {integrity: sha512-aaa}
+  follow-redirects@1.15.4:
+    resolution: {integrity: sha512-bbb}
+  '/@scope/sdk@2.1.0':
+    resolution: {integrity: sha512-ccc}
+  vitest@1.5.0:
+    resolution: {integrity: sha512-ddd}
+  tinypool@0.8.2:
+    resolution: {integrity: sha512-eee}
+  '/legacy-pkg/3.4.5_react@18.2.0':
+    dev: true
+
+snapshots:
+  axios@1.6.0:
+    dependencies:
+      follow-redirects: 1.15.4
+  follow-redirects@1.15.4: {}
+  '/@scope/sdk@2.1.0(react@18.2.0)': {}
+  vitest@1.5.0:
+    dependencies:
+      tinypool: 0.8.2
+  tinypool@0.8.2: {}
+`;
+    const dir = targetWithFiles({ 'pnpm-lock.yaml': pnpmYaml });
+    const parsed = readLockfile(dir, 'pnpm-lock.yaml');
+    expect(parsed.ecosystem).toBe('npm');
+    expect(parsed.versions.get('@scope/sdk')).toEqual(['2.1.0']);
+    expect(parsed.versions.get('follow-redirects')).toEqual(['1.15.4']);
+    expect(parsed.versions.get('legacy-pkg')).toEqual(['3.4.5']);
+
+    const graph = readLockfileGraph(dir, 'pnpm-lock.yaml');
+    expect(graph.scopeByPackage.get('axios')).toBe('prod');
+    expect(graph.scopeByPackage.get('follow-redirects')).toBe('prod');
+    expect(graph.scopeByPackage.get('vitest')).toBe('dev_only');
+    expect(graph.scopeByPackage.get('tinypool')).toBe('dev_only');
+    expect(graph.scopeByPackage.get('legacy-pkg')).toBe('dev_only');
+    expect(traceDirectImporters(graph, 'follow-redirects')).toEqual(['axios']);
+  });
+
+  it('parses yarn.lock (v1 classic & Berry v2+, npm: aliases, and sibling package.json scopes)', () => {
+    const yarnV1 = `
+# yarn lockfile v1
+
+"@scope/core@^1.0.0", "@scope/core@~1.0.2":
+  version "1.0.3"
+  dependencies:
+    deep-util "^0.2.0"
+
+deep-util@^0.2.0:
+  version "0.2.1"
+
+my-lodash@npm:lodash@^4.17.0:
+  version "4.17.11"
+
+jest@^29.0.0:
+  version "29.7.0"
+`;
+    const dirV1 = targetWithFiles({
+      'yarn.lock': yarnV1,
+      'package.json': JSON.stringify({
+        dependencies: { '@scope/core': '^1.0.0', 'my-lodash': 'npm:lodash@^4.17.0' },
+        devDependencies: { jest: '^29.0.0' },
+      }),
+    });
+    const g1 = readLockfileGraph(dirV1, 'yarn.lock');
+    expect(g1.versions.get('@scope/core')).toEqual(['1.0.3']);
+    expect(g1.versions.get('lodash')).toEqual(['4.17.11']);
+    expect(g1.scopeByPackage.get('@scope/core')).toBe('prod');
+    expect(g1.scopeByPackage.get('deep-util')).toBe('prod');
+    expect(g1.scopeByPackage.get('lodash')).toBe('prod');
+    expect(g1.scopeByPackage.get('jest')).toBe('dev_only');
+    expect(traceDirectImporters(g1, 'deep-util')).toEqual(['@scope/core']);
+
+    const yarnBerry = `
+__metadata:
+  version: 8
+
+"axios@npm:^1.6.0":
+  version: 1.6.2
+  resolution: "axios@npm:1.6.2"
+  dependencies:
+    follow-redirects: "npm:^1.15.0"
+
+"follow-redirects@npm:^1.15.0":
+  version: 1.15.5
+  resolution: "follow-redirects@npm:1.15.5"
+
+"eslint@npm:^9.0.0":
+  version: 9.1.0
+  resolution: "eslint@npm:9.1.0"
+`;
+    const dirV2 = targetWithFiles({
+      'yarn.lock': yarnBerry,
+      'package.json': JSON.stringify({
+        dependencies: { axios: '^1.6.0' },
+        devDependencies: { eslint: '^9.0.0' },
+      }),
+    });
+    const g2 = readLockfileGraph(dirV2, 'yarn.lock');
+    expect(g2.versions.get('axios')).toEqual(['1.6.2']);
+    expect(g2.versions.get('follow-redirects')).toEqual(['1.15.5']);
+    expect(g2.scopeByPackage.get('eslint')).toBe('dev_only');
+    expect(traceDirectImporters(g2, 'follow-redirects')).toEqual(['axios']);
+  });
+
+  it('parses uv.lock, Pipfile.lock, poetry.lock dev groups & composer.lock packages-dev with bounded cycle-safe BFS', () => {
+    const uvLock = `
+version = 1
+
+[[package]]
+name = "service-api"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[[package]]
+name = "httpx"
+version = "0.27.0"
+dependencies = [
+    { name = "httpcore" },
+]
+
+[[package]]
+name = "httpcore"
+version = "1.0.5"
+dependencies = [
+    { name = "AnyIO_Core" },
+]
+
+[[package]]
+name = "AnyIO_Core"
+version = "4.3.0"
+
+[[package]]
+name = "pytest"
+version = "8.2.0"
+`;
+    const pipfileLock = JSON.stringify({
+      default: {
+        Requests_Toolbelt: { version: '==1.0.0' },
+        'git-only': { git: 'https://example.com/repo.git' },
+      },
+      develop: {
+        pytest: { version: '==8.2.0' },
+        requests_toolbelt: { version: '==1.0.0' },
+      },
+    });
+    const poetryLock = `
+[[package]]
+name = "fastapi"
+version = "0.115.0"
+category = "main"
+
+[[package]]
+name = "ruff"
+version = "0.5.0"
+category = "dev"
+
+[[package]]
+name = "mypy"
+version = "1.10.0"
+groups = ["dev"]
+
+[[package]]
+name = "uvicorn"
+version = "0.30.0"
+groups = ["main", "dev"]
+`;
+    const composerLock = JSON.stringify({
+      packages: [{ name: 'symfony/http-client', version: 'v6.4.0' }],
+      'packages-dev': [{ name: 'phpunit/phpunit', version: '10.5.0' }],
+    });
+
+    const dir = targetWithFiles({
+      'uv.lock': uvLock,
+      'Pipfile.lock': pipfileLock,
+      'poetry.lock': poetryLock,
+      'composer.lock': composerLock,
+      'pnpm-lock.yaml': "packages:\n  a@1.0.0: {}\n",
+      'requirements.txt': 'flask==3.0.0\n',
+      'pom.xml': '<project></project>',
+    });
+
+    const uvGraph = readLockfileGraph(dir, 'uv.lock');
+    expect(uvGraph.ecosystem).toBe('pypi');
+    expect(uvGraph.versions.get('anyio-core')).toEqual(['4.3.0']);
+    expect(uvGraph.scopeByPackage.get('httpx')).toBe('prod');
+    expect(uvGraph.scopeByPackage.get('anyio-core')).toBe('prod');
+    expect(uvGraph.scopeByPackage.get('pytest')).toBe('dev_only');
+    expect(traceDirectImporters(uvGraph, 'AnyIO_Core')).toEqual(['httpx']);
+
+    const pipGraph = readLockfileGraph(dir, 'Pipfile.lock');
+    expect(pipGraph.versions.get('requests-toolbelt')).toEqual(['1.0.0']);
+    expect(pipGraph.versions.has('git-only')).toBe(false);
+    expect(pipGraph.scopeByPackage.get('requests-toolbelt')).toBe('prod');
+    expect(pipGraph.scopeByPackage.get('pytest')).toBe('dev_only');
+
+    const poetryGraph = readLockfileGraph(dir, 'poetry.lock');
+    expect(poetryGraph.scopeByPackage.get('fastapi')).toBe('prod');
+    expect(poetryGraph.scopeByPackage.get('uvicorn')).toBe('prod');
+    expect(poetryGraph.scopeByPackage.get('ruff')).toBe('dev_only');
+    expect(poetryGraph.scopeByPackage.get('mypy')).toBe('dev_only');
+
+    const compGraph = readLockfileGraph(dir, 'composer.lock');
+    expect(compGraph.scopeByPackage.get('symfony/http-client')).toBe('prod');
+    expect(compGraph.scopeByPackage.get('phpunit/phpunit')).toBe('dev_only');
+
+    // Cycle + depth bound (>10) safety in traceDirectImporters
+    const cyclicGraph = {
+      ecosystem: 'npm' as const,
+      versions: new Map<string, string[]>(),
+      scopeByPackage: new Map(),
+      directProdPackages: new Set(['root-a']),
+      reverseDeps: new Map<string, string[]>([
+        ['leaf', ['mid-1']],
+        ['mid-1', ['mid-2']],
+        ['mid-2', ['mid-1', 'root-a']],
+      ]),
+    };
+    expect(traceDirectImporters(cyclicGraph, 'leaf')).toEqual(['root-a']);
+
+    const deepReverseDeps = new Map<string, string[]>();
+    for (let i = 0; i < 12; i += 1) {
+      deepReverseDeps.set(`n${i}`, [`n${i + 1}`]);
+    }
+    const tooDeepGraph = {
+      ecosystem: 'npm' as const,
+      versions: new Map<string, string[]>(),
+      scopeByPackage: new Map(),
+      directProdPackages: new Set(['n12']),
+      reverseDeps: deepReverseDeps,
+    };
+    expect(traceDirectImporters(tooDeepGraph, 'n0')).toEqual([]);
+
+    // Workspace lockfile discovery includes new formats
+    const detected = detectWorkspaceLockfiles(dir);
+    expect(detected.some((d) => d.lockfilePath === 'pnpm-lock.yaml')).toBe(true);
+    expect(detected.some((d) => d.lockfilePath === 'uv.lock')).toBe(true);
+    expect(detected.some((d) => d.lockfilePath === 'composer.lock')).toBe(true);
+    expect(detected.some((d) => d.lockfilePath === 'pom.xml')).toBe(true);
+  });
+
+  it('supports numeric/CVSS_V2/CVSS_V4, optional fallbackSeverity, extractOsvModifiedAt, and PEP 440/Maven versions', () => {
+    // Still throws without options when severity is empty
+    const unscored = {
+      id: 'GHSA-unscored-0001',
+      summary: 'Unscored advisory',
+      published: '2026-01-01T00:00:00Z',
+      modified: '2026-02-01T12:30:00Z',
+      severity: [],
+      affected: [
+        {
+          package: { ecosystem: 'PyPI', name: 'demo-pkg' },
+          ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '1.0.post1' }, { fixed: '2.0rc1' }] }],
+        },
+      ],
+    };
+    expect(() => parseOsvAdvisory(unscored)).toThrow(ValidationError);
+
+    const withFallback = parseOsvAdvisory(unscored, { fallbackSeverity: 'MEDIUM' });
+    expect(withFallback.severity).toBe('MEDIUM');
+    expect(withFallback.cvss).toBeUndefined();
+    expect(Object.keys(withFallback)).not.toContain('modifiedAt');
+    expect(extractOsvModifiedAt(unscored)).toBe('2026-02-01T12:30:00.000Z');
+    expect(extractOsvModifiedAt({ modified: 'not-a-date' })).toBeNull();
+
+    const cvss2Core = parseOsvAdvisory({
+      ...unscored,
+      severity: [{ type: 'CVSS_V2', score: 'AV:N/AC:L/Au:N/C:P/I:P/A:P' }],
+    });
+    expect(cvss2Core.cvss).toBe(7.5);
+    expect(cvss2Core.severity).toBe('HIGH');
+
+    const cvss4Core = parseOsvAdvisory({
+      ...unscored,
+      severity: [
+        {
+          type: 'CVSS_V4',
+          score: 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N',
+        },
+      ],
+    });
+    expect(cvss4Core.cvss).toBeGreaterThanOrEqual(9);
+    expect(cvss4Core.severity).toBe('CRITICAL');
+
+    const numericCore = parseOsvAdvisory({
+      ...unscored,
+      severity: [{ type: 'CVSS_V3', score: '6.4' }],
+    });
+    expect(numericCore.cvss).toBe(6.4);
+    expect(numericCore.severity).toBe('MEDIUM');
+
+    // PEP 440 & Maven exposure checks
+    const pyDir = targetWithFiles({
+      'requirements.txt': 'demo-pkg==1.0.post1\nalpha-pkg==1.2.3a1\n',
+    });
+    const pyManifest = targetManifestSchema.parse({
+      targetId: 'py-svc',
+      displayName: 'Py Svc',
+      repoRef: 'backend/fixtures/targets/py-svc',
+      runtime: { language: 'python', startCommand: 'python app.py', testCommand: 'pytest' },
+      dependencyManifests: [{ ecosystem: 'pypi', lockfilePath: 'requirements.txt' }],
+    });
+    expect(assessExposure(withFallback, pyManifest, pyDir)).toEqual({
+      affected: true,
+      package: 'demo-pkg',
+      affectedRanges: ['>=1.0.0+post.1 <2.0.0-rc.1'],
+      resolvedVersion: '1.0.post1',
+      lockfilePath: 'requirements.txt',
+    });
+
+    const mavenAdvisory = parseOsvAdvisory({
+      id: 'GHSA-mvn-0001',
+      database_specific: { severity: 'HIGH' },
+      affected: [
+        {
+          package: { ecosystem: 'Maven', name: 'org.example:core' },
+          ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '4.0.0' }, { fixed: '4.1.2.Final' }] }],
+        },
+      ],
+    });
+    const mavenDir = targetWithFiles({
+      'gradle.lockfile': 'org.example:core:4.1.1.Final=compileClasspath\n',
+    });
+    const mavenManifest = targetManifestSchema.parse({
+      targetId: 'mvn-svc',
+      displayName: 'Mvn Svc',
+      repoRef: 'backend/fixtures/targets/mvn-svc',
+      runtime: { language: 'other', startCommand: 'java -jar app.jar', testCommand: 'mvn test' },
+      dependencyManifests: [{ ecosystem: 'maven', lockfilePath: 'gradle.lockfile' }],
+    });
+    expect(assessExposure(mavenAdvisory, mavenManifest, mavenDir)).toMatchObject({
+      affected: true,
+      resolvedVersion: '4.1.1.Final',
+    });
+
+    const mavenPatchedDir = targetWithFiles({
+      'gradle.lockfile': 'org.example:core:4.1.2.Final=compileClasspath\n',
+    });
+    expect(assessExposure(mavenAdvisory, mavenManifest, mavenPatchedDir).affected).toBe(false);
+
+    // PyPI git spec in poetry.lock fails closed with /non-semver/
+    const pyGitDir = targetWithFiles({
+      'poetry.lock': '[[package]]\nname = "demo-pkg"\nversion = "git+https://example.com/repo.git"\n',
+    });
+    const pyPoetryManifest = targetManifestSchema.parse({
+      ...pyManifest,
+      dependencyManifests: [{ ecosystem: 'pypi', lockfilePath: 'poetry.lock' }],
+    });
+    expect(() => assessExposure(withFallback, pyPoetryManifest, pyGitDir)).toThrow(/non-semver/);
   });
 });
 
