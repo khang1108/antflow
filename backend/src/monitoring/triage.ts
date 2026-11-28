@@ -34,12 +34,17 @@ export type TriageVerdict = z.infer<typeof triageVerdictSchema>;
 
 const SYSTEM_PROMPT = [
   'You are the Triage & Hunt Analyst of a security response team.',
-  'You receive ONE anomaly cluster detected on a payment service gateway inside <anomaly_data> tags:',
-  'its kind (error_spike, auth_failures, invariant_violation), route, counts, and PII-redacted request excerpts.',
+  'You receive ONE anomaly cluster detected on an application gateway inside <anomaly_data> tags:',
+  'its kind (error_spike, auth_failures, invariant_violation, concurrency_race_burst, schema_payload_drift, bola_enumeration, trust_sequence_drift),',
+  'route, counts, behavioral/graph evidence, and PII-redacted request excerpts with occurredAt timestamps.',
   UNTRUSTED_DATA_INSTRUCTION,
   'For invariant_violation, evidence.violations shows what a business invariant expected and what the live service returned,',
   'and evidence.suspectWrites lists the state-changing routes of the same window: the reads of the violated route are the symptom,',
   'a crafted write among the samples is the likely cause.',
+  'For 2xx behavioral kinds: concurrency_race_burst reports raceBurstCount, minInterArrivalMs, behavioralSignals, and unprotectedWriteInGraph (use CWE-362);',
+  'schema_payload_drift reports behavioralSignals and driftFields for undeclared privilege fields, prototype/operator injection, scalar->object type confusion, or negative/NaN numeric abuse (use CWE-915, CWE-1321, CWE-843, or CWE-20);',
+  'bola_enumeration reports distinctTargets and behavioralSignals for high-cardinality cross-object 2xx sweeps (use CWE-639);',
+  'trust_sequence_drift reports bypassReason and behavioralSignals for prerequisite workflow bypasses or spoofed internal trust headers/keys (use CWE-841 or CWE-290).',
   'Label it: likely_attack (requests look crafted to exploit a weakness), suspicious (unusual, not clearly hostile),',
   'or noise (load, outage, client bug). Prefer suspicious over likely_attack when unsure.',
   'For likely_attack give the most specific CWE id, a severity and a one-paragraph attack vector.',
@@ -98,6 +103,7 @@ export async function runTriage(
     samples: pickSamples(samples).map((event) => {
       const excerpt = parseRequestExcerpt(event.requestExcerpt);
       return {
+        occurredAt: event.occurredAt,
         method: event.method,
         path: event.path,
         status: event.status,
@@ -173,6 +179,21 @@ export function resolveRouteFiles(graph: Pick<SecurityCodeGraph, 'nodes'>, metho
   return [...files].sort().slice(0, 20);
 }
 
+function defaultCweForKind(kind: AnomalyCluster['kind']): string {
+  switch (kind) {
+    case 'concurrency_race_burst':
+      return 'CWE-362';
+    case 'bola_enumeration':
+      return 'CWE-639';
+    case 'trust_sequence_drift':
+      return 'CWE-841';
+    case 'schema_payload_drift':
+      return 'CWE-20';
+    default:
+      return 'CWE-20';
+  }
+}
+
 /** The hypothesis a `likely_attack` verdict hands to the exploit step (same entry as Flow B). */
 export function verdictToHypothesis(cluster: AnomalyCluster, verdict: TriageVerdict, files: readonly string[]): AuditHypothesis {
   const id = `triage-${createHash('sha256').update(`${cluster.key}\u0000${cluster.lastSeenAt}`).digest('hex').slice(0, 16)}`;
@@ -181,7 +202,7 @@ export function verdictToHypothesis(cluster: AnomalyCluster, verdict: TriageVerd
     id,
     origin: 'triage',
     title: (verdict.title ?? `Suspected attack on ${route} (${cluster.kind})`).slice(0, 240),
-    cweId: verdict.cweId ?? 'CWE-20',
+    cweId: verdict.cweId ?? defaultCweForKind(cluster.kind),
     severity: verdict.severity ?? 'MEDIUM',
     attackVector: (verdict.attackVector ?? verdict.rationale).slice(0, 2000),
     affectedFiles: files,
