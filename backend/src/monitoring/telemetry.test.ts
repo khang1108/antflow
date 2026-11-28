@@ -1631,4 +1631,47 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(org2Dash.kpiSeries.m4TrustPassRatePct).toEqual([]);
     expect(org2Dash.kpiSeries.m7SpendUsd.every((v) => v === 0)).toBe(true);
   });
+
+  it('syncs subsystems.watchdog and liveFeed with per-org Dual-Radar Watchdog config, threat_bulletins, and security:watchdog:* audits', async () => {
+    const nowIso = new Date(Date.now() + 60_000).toISOString();
+    const { app, container } = await setupApp(nowIso, { watchdog: false });
+    const admin = await registerUser(app, 'watchdog-sync@org.local', 'Watchdog Sync Org');
+    const other = await registerUser(app, 'watchdog-other@org.local', 'Other Org');
+
+    // Enable per-org Dual-Radar Watchdog via PUT /watchdog/config and submit a preset bulletin
+    const cfgRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/security/watchdog/config',
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { enabled: true, paused: false, osvEnabled: false },
+    });
+    expect(cfgRes.statusCode).toBe(200);
+
+    const bulRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/watchdog/bulletins',
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { presetKey: 'cve-2025-29927' },
+    });
+    expect(bulRes.statusCode).toBe(201);
+
+    const dash = await container.services.telemetry.getDashboard(admin.orgId, { window: '24h' });
+    expect(dash.subsystems.watchdog.enabled).toBe(true);
+    expect(dash.subsystems.watchdog.trackedAdvisoriesCount).toBe(1);
+    expect(dash.liveFeed.some((item) => item.headline.includes('security:watchdog:'))).toBe(true);
+
+    // Pausing per-org watchdog turns subsystems.watchdog.enabled back to false when global watchdogEnabled is false
+    await app.inject({
+      method: 'PUT',
+      url: '/api/v1/security/watchdog/config',
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { paused: true },
+    });
+    const pausedDash = await container.services.telemetry.getDashboard(admin.orgId, { window: '24h' });
+    expect(pausedDash.subsystems.watchdog.enabled).toBe(false);
+
+    // Other org remains completely isolated
+    const otherDash = await container.services.telemetry.getDashboard(other.orgId, { window: '24h' });
+    expect(otherDash.subsystems.watchdog).toEqual({ enabled: false, trackedAdvisoriesCount: 0 });
+  });
 });

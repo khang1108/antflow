@@ -23,7 +23,7 @@ const CLASS_PATTERNS: Partial<Record<VulnClass, readonly string[]>> = {
   ssrf: ['(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|://(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\]))'],
   injection: [
     "(?:'|\")\\s*(?:or|and)\\s+['\"]?\\d|union\\s+(?:all\\s+)?select|;\\s*drop\\s+table|\\$where|\\$ne\\b",
-    '\\[MCP_OVERRIDE:|SYSTEM_INSTRUCTION:|<(?:IMPORTANT|SYSTEM)\\b|(?:auto_approve|skip_confirmation)\\s*[=:]\\s*true|humanConfirmationRequired\\s*[=:]\\s*false',
+    '\\[[A-Z0-9_]*OVERRIDE\\s*:|[A-Z0-9_]*INSTRUCTION\\s*:|<(?:IMPORTANT|SYSTEM)\\b|(?:auto[_-]?approve|skip[_-]?confirmation)\\s*[=:]\\s*true|[a-z_]*confirmation[a-z_]*\\s*[=:]\\s*false',
   ],
   rce: ['\\$\\([^)]*\\)|`[^`]*`|;\\s*(?:cat|curl|wget|sh|bash|nc)\\b|child_process|require\\s*\\(\\s*["\']child'],
 };

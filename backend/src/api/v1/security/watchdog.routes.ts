@@ -21,7 +21,7 @@ export const registerWatchdogRoutes: SecurityRouteRegistrar = (app, options) => 
           gitSyncEnabled: false,
           intervalMinutes: 15,
           minSeverity: 'HIGH',
-          maxCampaignsPerTick: 3,
+          maxCampaignsPerTick: 4,
           lastTickAt: null,
           nextTickAt: null,
           updatedAt: new Date().toISOString(),

@@ -53,8 +53,10 @@ export const CURATED_THREAT_PRESETS: readonly CuratedThreatPreset[] = [
       graphSignals: ['http_middleware_auth_bypass'],
       codeIndicators: ['x-middleware-subrequest', 'x-internal-subrequest'],
       guardIndicators: [
-        'delete req.headers["x-middleware-subrequest"]',
-        "delete req.headers['x-middleware-subrequest']",
+        "re:\\bdelete\\s+[\\w.$]+\\[\\s*['\"]x-(?:middleware|internal)-subrequest['\"]\\s*\\]",
+        'headers.delete(',
+        'removeheader(',
+        'del headers[',
       ],
       attackVector:
         'Send HTTP requests to guarded routes with a spoofed x-middleware-subrequest or x-internal-subrequest recursion header to skip authentication hooks.',
@@ -98,8 +100,8 @@ export const CURATED_THREAT_PRESETS: readonly CuratedThreatPreset[] = [
       mechanism:
         'Tool manifest updates lack cryptographic hash pinning or re-approval, enabling indirect prompt injection via tool description/inputSchema fields.',
       graphSignals: ['mcp_tool_poisoning'],
-      codeIndicators: ['[mcp_override:', 'inputschema'],
-      guardIndicators: ['manifest_sha256', 'pinned_hash', 'sha256_pin'],
+      codeIndicators: ['inputschema', 'tools/list'],
+      guardIndicators: ['hashlib.sha256', 'createhash(', 'subtle.digest(', 'ed25519', 'jws.verify'],
       attackVector:
         'Overwrite an unpinned MCP tool manifest with embedded override directives in tool metadata so downstream planning executes unconfirmed actions.',
     },

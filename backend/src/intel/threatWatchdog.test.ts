@@ -92,6 +92,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     });
     expect(getARes.statusCode).toBe(200);
     expect(getARes.json().config.enabled).toBe(false);
+    expect(getARes.json().config.maxCampaignsPerTick).toBe(4);
     expect(getARes.json().config.lastTickAt).toBeTruthy();
 
     // Org B remains completely isolated (lastTickAt still null, bulletins empty)
@@ -121,7 +122,27 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     expect(putRes.json().config.enabled).toBe(true);
     expect(putRes.json().config.intervalMinutes).toBe(60);
     expect(putRes.json().config.minSeverity).toBe('CRITICAL');
-    expect(putRes.json().config.nextTickAt).toBeTruthy();
+    const firstNextTickAt = putRes.json().config.nextTickAt as string;
+    expect(firstNextTickAt).toBeTruthy();
+
+    // Changing intervalMinutes recomputes nextTickAt; pausing sets nextTickAt to null
+    const intervalUpdateRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/security/watchdog/config',
+      headers: { authorization: `Bearer ${orgA.token}` },
+      payload: { intervalMinutes: 5 },
+    });
+    expect(intervalUpdateRes.statusCode).toBe(200);
+    expect(intervalUpdateRes.json().config.nextTickAt).not.toBe(firstNextTickAt);
+
+    const pauseRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/security/watchdog/config',
+      headers: { authorization: `Bearer ${orgA.token}` },
+      payload: { paused: true },
+    });
+    expect(pauseRes.statusCode).toBe(200);
+    expect(pauseRes.json().config.nextTickAt).toBeNull();
 
     // Downgrade Org B principal to non-admin ('member') and verify 403 on mutating routes
     container.dbClient.raw
@@ -220,7 +241,8 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
         case3.huntRuns.filter((r) => r.outcome === 'incident_opened').map((r) => r.targetId),
       ).toEqual(['paymesh-partner-hub']);
 
-      // Case 4 (RESEARCH-FIRST-SEQUENCE-SYNC): structural sharedStateContention matches contending-writer services only
+      // Case 4 (RESEARCH-FIRST-SEQUENCE-SYNC): structural sharedStateContention matches contending-writer services only;
+      // paymesh-partner-hub has PartnerHubStore with all state writers locked (txScoped: true) -> immune!
       const case4 = await runPreset('research-first-sequence-sync');
       expect(
         case4.huntRuns
@@ -232,8 +254,11 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
         'not_applicable',
       );
       expect(case4.huntRuns.find((r) => r.targetId === 'paymesh-partner-hub')?.outcome).toBe(
-        'not_applicable',
+        'immune',
       );
+      const ledgerRun = case4.huntRuns.find((r) => r.targetId === 'paymesh-ledger');
+      expect(ledgerRun?.matchedFiles).not.toContain('src/routes/internalRebates.ts');
+      expect(ledgerRun?.matchedFiles).not.toContain('src/routes/internalWallets.ts');
 
       // Disable Track 1 OSV network poll in unit test and verify auto-tick deduplicates all 4 presets (0 new incidents)
       await app.inject({
@@ -301,5 +326,65 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     expect(manualRace.statusCode).toBe(201);
     expect(manualRace.json().bulletin.sourceKind).toBe('manual_bulletin');
     expect(manualRace.json().huntRuns[0]?.outcome).toBe('incident_opened');
+    const firstIncidentId = manualRace.json().huntRuns[0]?.incidentId as string;
+    expect(firstIncidentId).toBeTruthy();
+
+    // Once that incident reaches a terminal status (`cancelled`), a manual re-hunt opens a new incident
+    await container.services.incidents.transition(
+      { orgId: admin.orgId, actorId: admin.principalId, correlationId: 'close-inc' },
+      firstIncidentId,
+      'cancelled',
+      { reason: 'closed for re-hunt test' },
+    );
+
+    const manualRehunt = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/watchdog/bulletins',
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: {
+        bulletinKey: 'MANUAL-SAGA-RACE-01',
+        title: 'Concurrent TOCTOU Double-Spend Research',
+        severity: 'CRITICAL',
+        cweId: 'CWE-362',
+        summary: 'Concurrent bursts trigger TOCTOU race across shared state writers with sk-ant-api03-secretleak999999.',
+      },
+    });
+    expect(manualRehunt.statusCode).toBe(201);
+    expect(manualRehunt.json().huntRuns[0]?.outcome).toBe('incident_opened');
+    expect(manualRehunt.json().huntRuns[0]?.incidentId).not.toBe(firstIncidentId);
+    expect(manualRehunt.json().bulletin.rawSummary).not.toContain('sk-ant-api03-secretleak999999');
+  });
+
+  it('prevents Preset #4 starvation across ticks even when maxCampaignsPerTick is capped to 2', async () => {
+    const { app, container } = await setupApp();
+    const admin = await signUpOrg(app, 'starvation@watchdog.test', 'Non-Starvation Org');
+    await seedFixtureTarget(container, admin, 'finledger-pay');
+
+    await app.inject({
+      method: 'PUT',
+      url: '/api/v1/security/watchdog/config',
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { osvEnabled: false, maxCampaignsPerTick: 2 },
+    });
+
+    // Tick 1 processes Presets 0 & 1 (finledger-pay is immune to both)
+    const tick1 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/watchdog/run-now',
+      headers: { authorization: `Bearer ${admin.token}` },
+    });
+    expect(tick1.statusCode).toBe(200);
+    expect(tick1.json().bulletinsProcessed).toBe(2);
+    expect(tick1.json().incidentsOpened).toBe(0);
+
+    // Tick 2 skips already-evaluated Presets 0 & 1 without charging maxCampaignsPerTick and reaches Preset #4!
+    const tick2 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/watchdog/run-now',
+      headers: { authorization: `Bearer ${admin.token}` },
+    });
+    expect(tick2.statusCode).toBe(200);
+    expect(tick2.json().bulletinsProcessed).toBe(2);
+    expect(tick2.json().incidentsOpened).toBe(1);
   });
 });

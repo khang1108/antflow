@@ -10,7 +10,7 @@ import { assessExposure } from './exposure';
 import type { AdvisoryImportResult } from './intel.service';
 import { parseOsvAdvisory } from './osv';
 import type { LockedPackage, OsvHit } from './osvClient';
-import { createOsvWatchdog, lockedPackagesOf } from './osvWatchdog.job';
+import { createOsvWatchdog, createOsvWatchdogJob, lockedPackagesOf } from './osvWatchdog.job';
 import { createReachabilityStep } from '../incidents/pipeline/02-reachability.step';
 import { INCIDENT_TRANSITIONS } from '../incidents/incidents.stateMachine';
 
@@ -184,6 +184,91 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
       { orgId: 'org_1', advisoryId: 'GHSA-0001' },
       { orgId: 'org_2', advisoryId: 'GHSA-0001' },
     ]);
+  });
+
+  it('tickForOrg isolates OSV queries, incidents, and counts strictly to the requested orgId', async () => {
+    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-orgiso-'));
+    tempDirs.push(fixturesRoot);
+    mkdirSync(path.join(fixturesRoot, 'app-a'));
+    mkdirSync(path.join(fixturesRoot, 'app-b'));
+    writeFileSync(
+      path.join(fixturesRoot, 'app-a', 'package-lock.json'),
+      JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
+    );
+    writeFileSync(
+      path.join(fixturesRoot, 'app-b', 'package-lock.json'),
+      JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/axios': { version: '0.21.1' } } }),
+    );
+
+    const mkTarget = (orgId: string, targetId: string) =>
+      ({
+        orgId,
+        targetId,
+        ownerPrincipalId: `usr_${orgId}`,
+        manifest: targetManifestSchema.parse({
+          targetId,
+          displayName: targetId,
+          repoRef: `backend/fixtures/targets/${targetId}`,
+          runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+          dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+        }),
+      }) as unknown as SecurityTargetRecord;
+
+    const targetA = mkTarget('org_1', 'app-a');
+    const targetB = mkTarget('org_2', 'app-b');
+    const queriedBatches: LockedPackage[][] = [];
+    const openedByOrg: string[] = [];
+
+    const job = createOsvWatchdogJob({
+      targets: {
+        listAll: async () => [targetA, targetB],
+        listByOrg: async (orgId) => (orgId === 'org_1' ? [targetA] : [targetB]),
+      },
+      advisories: { listByOrg: async () => [] },
+      incidents: { list: async () => [] },
+      intel: {
+        importAdvisory: vi.fn(async (ctx: RequestContext, raw: unknown, opts?: { targetIds?: string[] }) => {
+          const core = parseOsvAdvisory(raw);
+          openedByOrg.push(ctx.orgId);
+          return {
+            advisory: { advisoryId: core.advisoryId, aliases: [] } as unknown as SecurityAdvisoryRecord,
+            createdNew: true,
+            results: [
+              {
+                targetId: opts?.targetIds?.[0] ?? '',
+                outcome: 'incident_opened' as const,
+                incidentId: `inc_${openedByOrg.length}`,
+                resolvedVersion: '4.17.11',
+              },
+            ],
+          };
+        }),
+      },
+      osv: {
+        queryBatch: vi.fn(async (pkgs) => {
+          queriedBatches.push([...pkgs]);
+          return [{ vulnId: 'GHSA-org1-only', modified: null, packageIndexes: [0] }];
+        }),
+        getVuln: vi.fn(async () => lodashAdvisory('GHSA-org1-only', [])),
+      },
+      clock: { now: () => new Date('2026-11-25T00:00:00Z') },
+      fixturesRoot,
+    });
+
+    const org1Result = await job.tickForOrg('org_1');
+    expect(org1Result).toEqual({
+      packagesQueried: 1,
+      advisoriesFetched: 1,
+      incidentsOpened: 1,
+      skippedKnown: 0,
+      truncated: false,
+    });
+    // Org 2's axios package was NEVER queried, Org 2 opened 0 incidents, and Org 2's status stays null!
+    expect(queriedBatches).toEqual([[{ ecosystem: 'npm', name: 'lodash', version: '4.17.11' }]]);
+    expect(openedByOrg).toEqual(['org_1']);
+    expect(job.status('org_2').lastTick).toBeNull();
+    expect(job.status().lastTick).toBeNull();
+    expect(job.status('org_1').lastTick?.incidentsOpened).toBe(1);
   });
 });
 
