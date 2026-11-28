@@ -8,7 +8,8 @@ import { bestEffortCostTelemetry, type CostTelemetry } from '../../integrations/
 import type { CapabilityGrantRepository } from '../../workers/capabilityGrant.repository';
 import { ensureCoreWorker } from '../../workers/coreWorkers';
 import type { WorkerService } from '../../workers/workers.service';
-import { buildSecurityCodeGraph } from '../code-graph';
+import { buildSecurityCodeGraph, type FleetKnowledgeGraph } from '../code-graph';
+import type { FleetGraphService } from '../code-graph/fleetGraph.service';
 import type { AutonomyLevel, TrustReport } from '../contracts/incident';
 import { advisoryReviewArtifactSchema, type AdvisoryReviewArtifact } from '../contracts/types';
 import { encodeUntrustedData } from '../guardrails/dataBoundary';
@@ -76,6 +77,8 @@ export interface GatekeeperReviewerDeps {
   worktreesRoot: string;
   resolveWorkerModel: WorkerModelResolver;
   costRecorder?: CostTelemetry;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   onError?: (scope: string, summary: string) => void;
 }
 
@@ -160,6 +163,11 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
           targetId: 'gatekeeper-review',
           auditScope: 'full_service',
         });
+        const fleetGraphProvider = deps.fleetGraphProvider
+          ? () => deps.fleetGraphProvider!(ctx.orgId)
+          : deps.fleetGraphService
+            ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
+            : undefined;
         const securityTools = createSecurityTools({
           orgId: ctx.orgId,
           workerId: gatekeeper.id,
@@ -172,6 +180,7 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
           sandboxExecutor: REFUSING_SANDBOX,
           secretRedactor: redactor,
           findingWorktrees: new Map(),
+          ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
         });
         const emit = tool({
           description: 'Submit the advisory review. Call exactly once.',

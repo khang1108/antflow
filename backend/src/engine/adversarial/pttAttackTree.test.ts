@@ -334,3 +334,224 @@ describe('REQ-010 — PentestGPT SurfaceAttackTree (PTT) with leaf-only verifica
     expect(fullView.length).toBeGreaterThanOrEqual(view.length);
   });
 });
+
+describe('Phase 1 — Zero-Leakage Non-Fintech PTT Surface Classification', () => {
+  it('classifies e-commerce inventory TOCTOU (CWE-362 & non-TX SINK_LEDGER_WRITE) into state_race without fintech keywords', () => {
+    const ecommerceSubject: ExploitSubject = {
+      kind: 'hypothesis',
+      vulnClass: 'other',
+      reachablePaths: [
+        {
+          entrypoint: 'POST /v1/orders/checkout',
+          guards: ['requireCustomerJwt'],
+          callSite: 'src/orders/controller.ts:24',
+          filesInPath: ['src/orders/controller.ts', 'src/inventory/stockRepo.ts'],
+        },
+      ],
+      hypothesis: {
+        id: 'hyp-ecom-stock-1',
+        origin: 'recon',
+        title: 'Inventory oversell via parallel checkout requests',
+        cweId: 'CWE-362',
+        severity: 'HIGH',
+        attackVector: 'Send parallel requests for the last SKU unit',
+        affectedFiles: ['src/inventory/stockRepo.ts'],
+        entrypoints: [
+          {
+            kind: 'http_route',
+            methodOrAction: 'POST /v1/orders/checkout',
+            location: 'src/orders/controller.ts:24',
+          },
+        ],
+      },
+    };
+
+    const ecommerceGraph: SecurityCodeGraph = {
+      artifact: {
+        targetId: 'storefront-orders',
+        auditScope: 'full_service',
+        stats: {
+          files: 2,
+          symbols: 4,
+          entrypoints: 2,
+          sinks: 1,
+          attackPaths: 1,
+          sharedStateContentions: 0,
+        },
+        godNodes: [],
+        attackPaths: [
+          {
+            entrypoint: 'POST /v1/coupons/redeem',
+            guards: ['requireCustomerJwt'],
+            sink: 'prisma.coupon.update',
+            sinkCategory: 'SINK_LEDGER_WRITE',
+            txScoped: false,
+            ioEffects: ['DB_READ', 'DB_WRITE'],
+            sharedStateWith: [],
+            filesInPath: ['src/coupons/service.ts'],
+          },
+        ],
+        sharedStateContention: [],
+        surprisingConnections: [],
+        diffBlastRadiusFiles: [],
+      },
+      nodes: [],
+      edges: [],
+      externalCalls: [],
+    };
+
+    const tree = createSurfaceAttackTree({ subject: ecommerceSubject, codeGraph: ecommerceGraph });
+    const leaves = Object.values(tree.nodes).filter(
+      (n) => n.children.length === 0 && n.id !== tree.rootId,
+    );
+
+    expect(
+      leaves.some(
+        (n) => n.lane === 'state_race' && n.endpoint === 'POST /v1/orders/checkout',
+      ),
+    ).toBe(true);
+    expect(
+      leaves.some(
+        (n) => n.lane === 'state_race' && n.endpoint === 'POST /v1/coupons/redeem',
+      ),
+    ).toBe(true);
+  });
+
+  it('classifies healthcare BOLA (CWE-639), AI support copilot (LLM01 / SINK_LLM_PROMPT), and archive upload (CWE-22 / SINK_FS_ARCHIVE) without fintech keywords', () => {
+    const healthcareSubject: ExploitSubject = {
+      kind: 'hypothesis',
+      vulnClass: 'other',
+      reachablePaths: [],
+      hypothesis: {
+        id: 'hyp-health-bola-1',
+        origin: 'recon',
+        title: 'Cross-clinic chart read on GET /v1/patients/:patientId/chart',
+        cweId: 'CWE-639',
+        severity: 'HIGH',
+        attackVector: 'Substitute another clinic patient UUID in path parameter',
+        affectedFiles: ['app/routes/charts.py'],
+        entrypoints: [
+          {
+            kind: 'http_route',
+            methodOrAction: 'GET /v1/patients/:patientId/chart',
+            location: 'app/routes/charts.py:19',
+          },
+        ],
+      },
+    };
+
+    const saasGraph: SecurityCodeGraph = {
+      artifact: {
+        targetId: 'clinic-portal',
+        auditScope: 'full_service',
+        stats: {
+          files: 3,
+          symbols: 6,
+          entrypoints: 3,
+          sinks: 2,
+          attackPaths: 2,
+          sharedStateContentions: 0,
+        },
+        godNodes: [],
+        attackPaths: [
+          {
+            entrypoint: 'POST /v1/support/triage-summary',
+            guards: ['requireDoctor'],
+            sink: 'litellm.completion',
+            sinkCategory: 'SINK_LLM_PROMPT',
+            ioEffects: ['LLM_CALL'],
+            sharedStateWith: [],
+            filesInPath: ['app/routes/copilot.py'],
+          },
+          {
+            entrypoint: 'POST /v1/imaging/dicom-bundle',
+            guards: ['requireDoctor'],
+            sink: 'tarfile.extractall',
+            sinkCategory: 'SINK_FS_ARCHIVE',
+            ioEffects: ['FS_IO'],
+            sharedStateWith: [],
+            filesInPath: ['app/routes/imaging.py'],
+          },
+        ],
+        sharedStateContention: [],
+        surprisingConnections: [],
+        diffBlastRadiusFiles: [],
+      },
+      nodes: [],
+      edges: [],
+      externalCalls: [],
+    };
+
+    const tree = createSurfaceAttackTree({ subject: healthcareSubject, codeGraph: saasGraph });
+    const leaves = Object.values(tree.nodes).filter(
+      (n) => n.children.length === 0 && n.id !== tree.rootId,
+    );
+
+    expect(
+      leaves.some(
+        (n) => n.lane === 'auth_rbac' && n.endpoint === 'GET /v1/patients/:patientId/chart',
+      ),
+    ).toBe(true);
+    expect(
+      leaves.some(
+        (n) => n.lane === 'prompt_injection' && n.endpoint === 'POST /v1/support/triage-summary',
+      ),
+    ).toBe(true);
+    expect(
+      leaves.some(
+        (n) => n.lane === 'files_archive' && n.endpoint === 'POST /v1/imaging/dicom-bundle',
+      ),
+    ).toBe(true);
+
+    // Also verify explicit OWASP LLM01 / CWE-22 hypothesis cweId classification directly
+    const llmTree = createSurfaceAttackTree({
+      subject: {
+        kind: 'hypothesis',
+        vulnClass: 'other',
+        reachablePaths: [],
+        hypothesis: {
+          id: 'hyp-llm-1',
+          origin: 'recon',
+          title: 'Ticket note injection into support assistant',
+          cweId: 'LLM01',
+          severity: 'HIGH',
+          attackVector: 'Embed instruction override inside customer ticket body',
+          affectedFiles: ['src/support/assistant.ts'],
+          entrypoints: [
+            { kind: 'http_route', methodOrAction: 'POST /v1/tickets/:id/reply', location: 'src/support/assistant.ts:12' },
+          ],
+        },
+      },
+    });
+    expect(
+      Object.values(llmTree.nodes).some(
+        (n) => n.lane === 'prompt_injection' && n.endpoint === 'POST /v1/tickets/:id/reply',
+      ),
+    ).toBe(true);
+
+    const archiveTree = createSurfaceAttackTree({
+      subject: {
+        kind: 'hypothesis',
+        vulnClass: 'other',
+        reachablePaths: [],
+        hypothesis: {
+          id: 'hyp-zip-1',
+          origin: 'recon',
+          title: 'Relative entry extraction escape on bundle import',
+          cweId: 'CWE-22',
+          severity: 'CRITICAL',
+          attackVector: 'Submit crafted entry name escaping destination folder',
+          affectedFiles: ['src/bundles/importer.ts'],
+          entrypoints: [
+            { kind: 'http_route', methodOrAction: 'POST /v1/bundles/import', location: 'src/bundles/importer.ts:30' },
+          ],
+        },
+      },
+    });
+    expect(
+      Object.values(archiveTree.nodes).some(
+        (n) => n.lane === 'files_archive' && n.endpoint === 'POST /v1/bundles/import',
+      ),
+    ).toBe(true);
+  });
+});

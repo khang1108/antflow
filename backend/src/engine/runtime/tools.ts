@@ -722,10 +722,14 @@ const codeGraphQueryModeSchema = z.enum([
   'symbol_skeleton',
   'sibling_handlers',
   'dependency_reachability',
+  'trace_call_chain',
+  'inspect_route_contract',
+  'find_shared_io',
   'fleet_overview',
   'fleet_related_services',
   'fleet_cve_impact',
   'fleet_attack_paths',
+  'fleet_trust_gaps',
 ]);
 
 const dependencyReachabilityFilterSchema = z.object({
@@ -739,17 +743,38 @@ const fleetCveFilterSchema = z.object({
   symbols: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
 });
 
+const traceCallChainFilterSchema = z.object({
+  symbolOrRoute: z.string().trim().min(1).max(300),
+  direction: z.enum(['callees', 'callers']).optional(),
+  maxDepth: z.number().int().min(1).max(6).optional(),
+  crossRepo: z.boolean().optional(),
+});
+
+const inspectRouteContractFilterSchema = z.object({
+  route: z.string().trim().min(1).max(300),
+});
+
+const findSharedIoFilterSchema = z.object({
+  resourceId: z.string().trim().min(1).max(300),
+});
+
 // One flat object (not a discriminated union): some providers require the tool input
 // schema to be a plain `type: object` at the top level.
 const queryCodeGraphInputSchema = z.object({
   query: codeGraphQueryModeSchema,
   filter: z
     .union([
-      z.string().trim().min(1).max(200),
+      z.string().trim().min(1).max(300),
       dependencyReachabilityFilterSchema,
       fleetCveFilterSchema,
+      traceCallChainFilterSchema,
+      inspectRouteContractFilterSchema,
+      findSharedIoFilterSchema,
     ])
     .optional(),
+  direction: z.enum(['callees', 'callers']).optional(),
+  maxDepth: z.number().int().min(1).max(6).optional(),
+  crossRepo: z.boolean().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -864,7 +889,7 @@ export function createSecurityTools(context: SecurityToolsContext) {
 
     query_code_graph: tool({
       description:
-        'Query the pre-built security code graph for this target (overview, attack_paths, middleware_chain, shared_state, god_nodes, blast_radius, search_symbol, dependency_reachability with {package, symbols, symbolsVerified}), or the org-scoped multi-repo Fleet Knowledge Graph (fleet_overview, fleet_related_services, fleet_cve_impact with string package or {package, symbols}, fleet_attack_paths).',
+        'Query the pre-built security code graph for this target (overview, attack_paths, middleware_chain, shared_state, god_nodes, blast_radius, search_symbol, symbol_skeleton, sibling_handlers, trace_call_chain with string or {symbolOrRoute, direction, maxDepth, crossRepo}, inspect_route_contract with optional route or {route}, find_shared_io with optional resourceId or {resourceId}, dependency_reachability with {package, symbols, symbolsVerified}), or the org-scoped multi-repo Fleet Knowledge Graph (fleet_overview, fleet_related_services, fleet_cve_impact with string package or {package, symbols}, fleet_attack_paths, fleet_trust_gaps).',
       inputSchema: queryCodeGraphInputSchema,
       execute: async (input) =>
         runGated(context, gateParams(context, 'workspace:files:read', input.query), async () => {
@@ -873,7 +898,8 @@ export function createSecurityTools(context: SecurityToolsContext) {
             mode === 'fleet_overview' ||
             mode === 'fleet_related_services' ||
             mode === 'fleet_cve_impact' ||
-            mode === 'fleet_attack_paths'
+            mode === 'fleet_attack_paths' ||
+            mode === 'fleet_trust_gaps'
           ) {
             if (!context.fleetGraphProvider) {
               return { status: 'not_available' as const };
@@ -885,6 +911,9 @@ export function createSecurityTools(context: SecurityToolsContext) {
               );
             }
             if (mode === 'fleet_related_services') {
+              if (typeof input.filter === 'object') {
+                throw new ValidationError("Query 'fleet_related_services' takes an optional string filter");
+              }
               const targetOrChannel = typeof input.filter === 'string' ? input.filter : undefined;
               return context.secretRedactor.redactObject(
                 queryFleetKnowledgeGraph(fleet, {
@@ -894,10 +923,25 @@ export function createSecurityTools(context: SecurityToolsContext) {
               );
             }
             if (mode === 'fleet_attack_paths') {
+              if (typeof input.filter === 'object') {
+                throw new ValidationError("Query 'fleet_attack_paths' takes an optional string filter");
+              }
               const targetId = typeof input.filter === 'string' ? input.filter : undefined;
               return context.secretRedactor.redactObject(
                 queryFleetKnowledgeGraph(fleet, {
                   query: 'cross_service_attack_paths',
+                  ...(targetId ? { targetId } : {}),
+                }),
+              );
+            }
+            if (mode === 'fleet_trust_gaps') {
+              if (typeof input.filter === 'object') {
+                throw new ValidationError("Query 'fleet_trust_gaps' takes an optional string filter");
+              }
+              const targetId = typeof input.filter === 'string' ? input.filter : undefined;
+              return context.secretRedactor.redactObject(
+                queryFleetKnowledgeGraph(fleet, {
+                  query: 'trust_gaps',
                   ...(targetId ? { targetId } : {}),
                 }),
               );
@@ -930,20 +974,113 @@ export function createSecurityTools(context: SecurityToolsContext) {
             ) {
               throw new ValidationError('dependency_reachability needs filter {package, symbols, symbolsVerified}');
             }
-            return querySecurityCodeGraph(context.codeGraph, {
-              query: mode,
-              filter: {
-                package: input.filter.package,
-                symbols: input.filter.symbols,
-                symbolsVerified: input.filter.symbolsVerified,
-              },
-              limit: input.limit,
-            });
+            return context.secretRedactor.redactObject(
+              querySecurityCodeGraph(context.codeGraph, {
+                query: mode,
+                filter: {
+                  package: input.filter.package,
+                  symbols: input.filter.symbols,
+                  symbolsVerified: input.filter.symbolsVerified,
+                },
+                limit: input.limit,
+              }),
+            );
           }
+
+          if (mode === 'trace_call_chain') {
+            let symbolOrRoute: string | undefined;
+            let direction = input.direction;
+            let maxDepth = input.maxDepth;
+            let crossRepo = input.crossRepo;
+
+            if (typeof input.filter === 'string') {
+              symbolOrRoute = input.filter;
+            } else if (
+              input.filter &&
+              typeof input.filter === 'object' &&
+              'symbolOrRoute' in input.filter &&
+              typeof input.filter.symbolOrRoute === 'string'
+            ) {
+              symbolOrRoute = input.filter.symbolOrRoute;
+              if (input.filter.direction !== undefined) direction = input.filter.direction;
+              if (input.filter.maxDepth !== undefined) maxDepth = input.filter.maxDepth;
+              if (input.filter.crossRepo !== undefined) crossRepo = input.filter.crossRepo;
+            } else {
+              throw new ValidationError(
+                'trace_call_chain requires a symbolOrRoute string or {symbolOrRoute, direction?, maxDepth?, crossRepo?}',
+              );
+            }
+
+            const effectiveCrossRepo = crossRepo ?? true;
+            const fleet =
+              effectiveCrossRepo && context.fleetGraphProvider
+                ? await context.fleetGraphProvider()
+                : undefined;
+            return context.secretRedactor.redactObject(
+              querySecurityCodeGraph(
+                context.codeGraph,
+                {
+                  query: 'trace_call_chain',
+                  filter: {
+                    symbolOrRoute,
+                    ...(direction ? { direction } : {}),
+                    ...(maxDepth !== undefined ? { maxDepth } : {}),
+                    crossRepo: effectiveCrossRepo,
+                  },
+                  limit: input.limit,
+                },
+                fleet ? { fleet } : undefined,
+              ),
+            );
+          }
+
+          if (mode === 'inspect_route_contract') {
+            let routeFilter: string | { route: string } | undefined;
+            if (input.filter === undefined || typeof input.filter === 'string') {
+              routeFilter = input.filter;
+            } else if ('route' in input.filter && typeof input.filter.route === 'string') {
+              routeFilter = { route: input.filter.route };
+            } else {
+              throw new ValidationError('inspect_route_contract takes an optional route string or {route}');
+            }
+            const fleet = context.fleetGraphProvider ? await context.fleetGraphProvider() : undefined;
+            return context.secretRedactor.redactObject(
+              querySecurityCodeGraph(
+                context.codeGraph,
+                {
+                  query: 'inspect_route_contract',
+                  ...(routeFilter !== undefined ? { filter: routeFilter } : {}),
+                  limit: input.limit,
+                },
+                fleet ? { fleet } : undefined,
+              ),
+            );
+          }
+
+          if (mode === 'find_shared_io') {
+            let resourceFilter: string | { resourceId: string } | undefined;
+            if (input.filter === undefined || typeof input.filter === 'string') {
+              resourceFilter = input.filter;
+            } else if ('resourceId' in input.filter && typeof input.filter.resourceId === 'string') {
+              resourceFilter = { resourceId: input.filter.resourceId };
+            } else {
+              throw new ValidationError('find_shared_io takes an optional resourceId string or {resourceId}');
+            }
+            return context.secretRedactor.redactObject(
+              querySecurityCodeGraph(context.codeGraph, {
+                query: 'find_shared_io',
+                ...(resourceFilter !== undefined ? { filter: resourceFilter } : {}),
+                limit: input.limit,
+              }),
+            );
+          }
+
           if (typeof input.filter === 'object') {
             throw new ValidationError(`Query '${mode}' takes a string filter`);
           }
-          return querySecurityCodeGraph(context.codeGraph, { query: mode, filter: input.filter, limit: input.limit });
+          return context.secretRedactor.redactObject(
+            querySecurityCodeGraph(context.codeGraph, { query: mode, filter: input.filter, limit: input.limit }),
+          );
         }),
     }),
 
