@@ -145,4 +145,6 @@ export interface BuildCodeGraphOptions {
   includeTests?: boolean;
   sourceRoots?: readonly string[];
   envFile?: string;
+  /** Optional secret-redacted env map from AntFlow's vaulted target .env config. */
+  envOverrides?: Readonly<Record<string, string>>;
 }

@@ -1,0 +1,15 @@
+{
+  "name": "paymesh-ledger",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "PayMesh Ledger — Core Wallet, Double-Entry Ledger & Async Saga State Engine.",
+  "scripts": {
+    "start": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

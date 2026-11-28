@@ -3,10 +3,13 @@ import {
   Building2,
   FolderGit2,
   GitBranch,
+  KeyRound,
   Network,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import {
@@ -30,8 +33,10 @@ import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
+  formatEcosystemLabel,
   formatLanguageLabel,
   formatTargetSourceLabel,
+  openRepoConfigModal,
   openRepoOnboardingModal,
 } from './repositories.utils';
 
@@ -160,6 +165,7 @@ export function RepositoriesPage() {
         t.targetId.toLowerCase().includes(q) ||
         t.repoRef.toLowerCase().includes(q) ||
         t.language.toLowerCase().includes(q) ||
+        (t.ecosystems ?? []).some((eco) => eco.toLowerCase().includes(q)) ||
         (t.source ?? '').toLowerCase().includes(q),
     );
   }, [targets, searchQuery]);
@@ -233,7 +239,7 @@ export function RepositoriesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Repositories & Service Pods"
-        subtitle="Manage onboarded repositories, deterministic Security Graphify indexes, scheduled audits, and 3D service pods."
+        subtitle="Manage onboarded Git repositories, CI/CD build & run YAML, vaulted sandbox .env variables, Shield Gateway routes, and 3D service pods."
         actions={
           <>
             <Button
@@ -268,7 +274,7 @@ export function RepositoriesPage() {
               {kpi.repoCount}
             </div>
             <div className="mt-1 text-[0.75rem] text-zinc-500">
-              Active antflow.target.json targets
+              Active CI/CD pipeline targets
             </div>
           </div>
 
@@ -313,7 +319,7 @@ export function RepositoriesPage() {
         <EmptyState
           icon={<FolderGit2 className="h-6 w-6" />}
           title="No repositories onboarded yet"
-          description="Onboard a catalog fixture, clone a Git HTTPS repository, or initialize a custom manifest to stitch the Knowledge Graph and provision a 3D service pod."
+          description="Clone a Git HTTPS repository with a CI/CD build & run YAML and vaulted .env variables to stitch the Knowledge Graph and provision a 3D service pod."
           action={
             <Button
               variant="primary"
@@ -334,7 +340,7 @@ export function RepositoriesPage() {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter repositories by name, targetId, language, or source…"
+                placeholder="Filter repositories by name, targetId, stack, or source…"
                 className="af-capsule-input w-full pl-9"
               />
             </div>
@@ -355,7 +361,12 @@ export function RepositoriesPage() {
                 const stats = target.graphStats;
                 const resyncing = resyncingId === target.targetId;
                 const surfaceRatio = stats
-                  ? Math.min(100, Math.round(((stats.entrypoints + stats.sinks) / Math.max(1, stats.symbols)) * 180))
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        ((stats.entrypoints + stats.sinks) / Math.max(1, stats.symbols)) * 180,
+                      ),
+                    )
                   : 0;
 
                 return (
@@ -376,9 +387,36 @@ export function RepositoriesPage() {
                           <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
-                            {formatLanguageLabel(target.language)}
-                          </span>
+                          {(target.ecosystems && target.ecosystems.length > 0
+                            ? target.ecosystems
+                            : null
+                          )?.map((eco) => (
+                            <span
+                              key={eco}
+                              className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                            >
+                              {formatEcosystemLabel(eco)}
+                            </span>
+                          )) ?? (
+                            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                              {formatLanguageLabel(target.language)}
+                            </span>
+                          )}
+                          {target.hasEnvVars && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                              <KeyRound className="h-3 w-3 text-zinc-400" />
+                              {target.envKeys?.length ?? 0} env
+                            </span>
+                          )}
+                          {target.gatewayUpstreamUrl && (
+                            <span
+                              title={target.gatewayUpstreamUrl}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-emerald-300"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              Shield Gateway
+                            </span>
+                          )}
                           {dept && <StatusPill status={dept.status} />}
                         </div>
 
@@ -486,10 +524,25 @@ export function RepositoriesPage() {
                         <Button
                           variant="secondary"
                           size="xs"
+                          disabled={!isOrgAdmin}
+                          title={
+                            isOrgAdmin
+                              ? 'Configure CI/CD pipeline YAML, Shield Gateway upstream, and vaulted .env'
+                              : 'org_admin required'
+                          }
+                          onClick={() => openRepoConfigModal(target.targetId)}
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          Pipeline &amp; .env
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="xs"
                           disabled={!isOrgAdmin || resyncing}
                           title={
                             isOrgAdmin
-                              ? 'Re-read manifest, pull remote if cloned, and rebuild Security Graphify'
+                              ? 'Pull latest remote commit and rebuild Security Graphify'
                               : 'org_admin required'
                           }
                           onClick={() => void handleResync(target)}

@@ -25,6 +25,7 @@ const MUTATING_STORE_METHODS = new Set([
   'clear',
   'push',
   'splice',
+  'add',
   'debit',
   'credit',
   'refund',
@@ -36,6 +37,15 @@ const MUTATING_STORE_METHODS = new Set([
   'upsert',
   'write',
 ]);
+const MUTATING_STORE_METHOD_PREFIX_REGEX =
+  /^(?:debit|credit|refund|withdraw|transfer|capture|compensate|mark|record|freeze|unfreeze|revoke|apply|commit|append)/i;
+
+function isMutatingStoreMethod(lowerMethod: string): boolean {
+  return (
+    MUTATING_STORE_METHODS.has(lowerMethod) ||
+    MUTATING_STORE_METHOD_PREFIX_REGEX.test(lowerMethod)
+  );
+}
 const READ_STORE_METHODS = new Set(['get', 'has', 'find', 'findOne', 'select', 'read', 'getBalance']);
 
 // `this.walletStore.debit()` / `self.walletStore.debit()`-style qualifiers resolve to the
@@ -162,10 +172,7 @@ function classifySinkFromCall(
     return { category: 'SINK_DB_QUERY', label: calleeText };
   }
 
-  if (
-    STATE_STORE_NAME_REGEX.test(lowerFull) &&
-    (MUTATING_STORE_METHODS.has(lowerMethod) || lowerFull.includes('ledger') || lowerFull.includes('wallet'))
-  ) {
+  if (STATE_STORE_NAME_REGEX.test(lowerFull) && isMutatingStoreMethod(lowerMethod)) {
     return { category: 'SINK_LEDGER_WRITE', label: calleeText };
   }
 
@@ -895,7 +902,7 @@ export function extractTypeScriptFile(
         if (STATE_STORE_NAME_REGEX.test(routerVar)) {
           const rootStore = extractStoreRoot(routerVar);
           const storeId = ensureStoreNode(rootStore, line);
-          if (MUTATING_STORE_METHODS.has(lowerMethod)) {
+          if (isMutatingStoreMethod(lowerMethod)) {
             edges.push({ source: callerId, target: storeId, relation: 'writes_state', confidence: 'EXTRACTED', location: `${relativePath}:${line}` });
             writesState.push({ callerId, storeName: rootStore, line, hasAtomicLockHint: enclosingHasLock });
           } else if (READ_STORE_METHODS.has(lowerMethod)) {

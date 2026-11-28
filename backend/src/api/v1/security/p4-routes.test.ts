@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../../app';
 import { createAuditScheduler } from '../../../audits/auditScheduler.job';
 import type { RequestContext } from '../../../core/context';
+import { targetManifestSchema } from '../../../engine/contracts/types';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -50,13 +51,24 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
       const admin1 = await signUpAdmin(app, 'a1@org1.test', 'Org One');
       const admin2 = await signUpAdmin(app, 'a2@org2.test', 'Org Two');
 
-      const reg = await app.inject({
-        method: 'POST',
-        url: '/api/v1/security/targets',
-        headers: { authorization: `Bearer ${admin1.token}` },
-        payload: { targetId: 'svc-a' },
-      });
-      expect(reg.statusCode).toBe(201);
+      await container.repositories.securityTargets.create(
+        {
+          orgId: admin1.session.principal.orgId,
+          actorId: admin1.session.principal.id,
+          correlationId: 'seed-svc-a',
+        },
+        {
+          manifest: targetManifestSchema.parse({
+            targetId: 'svc-a',
+            displayName: 'Service A',
+            repoRef: 'https://github.com/acme/svc-a.git',
+            runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' },
+            dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+          }),
+          ownerPrincipalId: admin1.session.principal.id,
+          nowIso: new Date().toISOString(),
+        },
+      );
 
       const getInitial = await app.inject({
         method: 'GET',
@@ -168,12 +180,24 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
       const admin1 = await signUpAdmin(app, 'r1@org1.test', 'Org One');
       const admin2 = await signUpAdmin(app, 'r2@org2.test', 'Org Two');
 
-      await app.inject({
-        method: 'POST',
-        url: '/api/v1/security/targets',
-        headers: { authorization: `Bearer ${admin1.token}` },
-        payload: { targetId: 'svc-a' },
-      });
+      await container.repositories.securityTargets.create(
+        {
+          orgId: admin1.session.principal.orgId,
+          actorId: admin1.session.principal.id,
+          correlationId: 'seed-svc-a-runtime',
+        },
+        {
+          manifest: targetManifestSchema.parse({
+            targetId: 'svc-a',
+            displayName: 'Service A',
+            repoRef: 'https://github.com/acme/svc-a.git',
+            runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' },
+            dependencyManifests: [{ ecosystem: 'npm', lockfilePath: 'package-lock.json' }],
+          }),
+          ownerPrincipalId: admin1.session.principal.id,
+          nowIso: new Date().toISOString(),
+        },
+      );
 
       const statusRes = await app.inject({
         method: 'GET',

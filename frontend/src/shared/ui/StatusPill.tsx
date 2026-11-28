@@ -18,6 +18,7 @@ function getStatusTone(status: string): StatusTone {
     case 'held':
     case 'confirmed':
     case 'passed':
+    case 'immune':
       return 'emerald';
     case 'awaiting_approval':
     case 'pending':
@@ -28,6 +29,10 @@ function getStatusTone(status: string): StatusTone {
     case 'contained_remediating':
     case 'pending_approval':
     case 'expiring_soon':
+    case 'paused':
+    case 'incident_opened':
+    case 'HIGH':
+    case 'MEDIUM':
       return 'amber';
     case 'expired_unprotected':
     case 'rolled_back':
@@ -41,6 +46,7 @@ function getStatusTone(status: string): StatusTone {
     case 'revoked':
     case 'bypassed':
     case 'likely_attack':
+    case 'CRITICAL':
       return 'rose';
     case 'running':
     case 'rolling_out':
@@ -48,6 +54,8 @@ function getStatusTone(status: string): StatusTone {
     case 'starting':
     case 'triaging':
     case 'received':
+    case 'already_open':
+    case 'LOW':
       return 'sky';
     default:
       return 'zinc';

@@ -1,13 +1,15 @@
-# AntFlow — Trustworthy Autonomous Security Response (`v6.3`)
+# AntFlow — Trustworthy Autonomous Security Response (`v6.4`)
 
 **24/7 AI-Powered Security & Anti-Scam Response Workforce** — shrinking the exposure window from weeks to minutes under human-signed governance (*MoMo Techday: Imagine the Future Workspace — Human-Centered · AI-Powered*).
 
 ![Image AntFlow](assets/background.jpg)
 
 > **Start Here (Master Documentation):**
-> - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.3` end-to-end walkthrough, evolution across `P1 → PR #14`, and deep-dive rationale behind every engineering & security technique.
-> - **[`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md)** *(Vietnamese — Canonical PRD / SRS `v6.3`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
-> - **[`backend/README.md`](./backend/README.md)** *(Vietnamese — Backend System Walkthrough)*: Module-by-module algorithms, HTTP/SSE APIs, SQLite schema (`0001..0015`), and invariant test suites (`P-1..P-6`, `I-1..I-9`).
+> - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.4` end-to-end walkthrough, evolution across `P1 → PR #20`, and deep-dive rationale behind every engineering & security technique.
+> - **[`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md)** *(Vietnamese — Canonical PRD / SRS `v6.4`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
+> - **[`docs/references/enterprise_onboarding_walkthrough_spec.md`](./docs/references/enterprise_onboarding_walkthrough_spec.md)** *(Vietnamese — Finals Enterprise Deploy & Walkthrough Spec)*: 2-plane Azure topology (`Azure Container Apps` + `Linux VM Security Runner`), lockfile-cached Git-native sandbox builder, `Product` ground-truth tab, and 1-click SSE-driven `Walkthrough`.
+> - **[`docs/benchmarks/agent-harness-v2/BENCHMARK_REPORT.md`](./docs/benchmarks/agent-harness-v2/BENCHMARK_REPORT.md)** *(English — Paired A/B Empirical Benchmark)*: Reproducible evaluation of `Agent Harness v2` across `SecBench.js`, `CVE-Bench`, `CyberSecEval v2`, and `SWE-bench Lite`.
+> - **[`backend/README.md`](./backend/README.md)** *(Vietnamese — Backend System Walkthrough)*: Module-by-module algorithms, HTTP/SSE APIs, SQLite baseline schema (`0001_baseline.sql`), and invariant test suites (`P-1..P-6`, `I-1..I-9`).
 > - **[`docs/architecture.md`](./docs/architecture.md)** *(English — ADRs 001–007)*: Key architectural decisions from the worker-first control plane to 2-tier graph projection and the single-scene 3D campus.
 
 ---

@@ -79,6 +79,24 @@ describe('Floating Capsule Islands primitives', () => {
     );
     expect(verifiedHtml).toContain('rounded-full');
     expect(verifiedHtml).toContain('bg-emerald-400');
+
+    const immuneHtml = renderToStaticMarkup(
+      createElement(StatusPill, { status: 'immune' }),
+    );
+    expect(immuneHtml).toContain('rounded-full');
+    expect(immuneHtml).toContain('bg-emerald-400');
+
+    const criticalHtml = renderToStaticMarkup(
+      createElement(StatusPill, { status: 'CRITICAL' }),
+    );
+    expect(criticalHtml).toContain('rounded-full');
+    expect(criticalHtml).toContain('bg-rose-400');
+
+    const alreadyOpenHtml = renderToStaticMarkup(
+      createElement(StatusPill, { status: 'already_open' }),
+    );
+    expect(alreadyOpenHtml).toContain('rounded-full');
+    expect(alreadyOpenHtml).toContain('bg-sky-400');
   });
 
   it('preserves InlineAlert semantic left accent and rounded-2xl surface', () => {
