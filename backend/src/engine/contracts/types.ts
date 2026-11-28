@@ -193,6 +193,7 @@ export const sinkCategorySchema = z.enum([
   'SINK_VULN_DEP_CALL',
 ]);
 export type SinkCategory = z.infer<typeof sinkCategorySchema>;
+export const SINK_STATE_WRITE: SinkCategory = 'SINK_LEDGER_WRITE';
 
 export const technicalIoEffectSchema = z.enum([
   'DB_READ',

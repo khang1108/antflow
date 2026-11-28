@@ -32,8 +32,14 @@ import {
 import type { SandboxExecutor } from '../runtime/dockerSandbox';
 import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
 import { isTestFilePath } from '../runtime/tools';
-import { loadHeldOutVariants } from './variants/heldOut';
+import {
+  loadHeldOutVariants,
+  type BlindFieldSchemaHint,
+  type BlindRouteSchemaHints,
+} from './variants/heldOut';
 import { loadPublicVariants } from './variants/index';
+
+export type { BlindFieldSchemaHint, BlindRouteSchemaHints };
 import { hashScenarioRequests } from './variants/mutators/prototypePollution';
 import { evaluateWithFrozenOracle, oracleResponseProbes, runScenario, scenarioFitsImpactCheck, type ScenarioRuntime } from './arbiter';
 import { ENGAGEMENT_LIMITS } from './engagementLoop';
@@ -346,6 +352,20 @@ export async function createGitTrustGateRepo(input: {
     }
   };
 
+  let cachedDiffFiles: { head: string; promise: Promise<DiffFile[]> } | null = null;
+  const getBaseDiffFiles = async (): Promise<DiffFile[]> => {
+    const currentHead = (await git(worktreePath, ['rev-parse', 'HEAD'])).trim();
+    if (cachedDiffFiles && cachedDiffFiles.head === currentHead) {
+      return cachedDiffFiles.promise;
+    }
+    const promise = readDiffFiles(appRoot, baseSha).catch((err) => {
+      if (cachedDiffFiles?.promise === promise) cachedDiffFiles = null;
+      throw err;
+    });
+    cachedDiffFiles = { head: currentHead, promise };
+    return promise;
+  };
+
   return {
     async headSha() {
       return (await git(worktreePath, ['rev-parse', 'HEAD'])).trim();
@@ -395,7 +415,7 @@ export async function createGitTrustGateRepo(input: {
       return (await packageScripts(appRoot, baseSha)) !== (await packageScripts(appRoot, 'HEAD'));
     },
     async diffFiles() {
-      const files = await readDiffFiles(appRoot, baseSha);
+      const files = [...(await getBaseDiffFiles())];
       if (appPrefix) {
         const outside = nonEmptyLines(await git(worktreePath, ['diff', '--name-only', '--no-renames', baseSha, 'HEAD']))
           .filter((file) => !file.startsWith(`${appPrefix}/`));
@@ -404,7 +424,7 @@ export async function createGitTrustGateRepo(input: {
       return files;
     },
     async guardDiffCheck() {
-      const files = await readDiffFiles(appRoot, baseSha);
+      const files = await getBaseDiffFiles();
       const parsed = files.map((file) => ({
         path: file.path,
         addedLines: file.patch
@@ -536,9 +556,13 @@ export interface RunTrustGateInput {
     declaredChangeKind: ChangeClass | null;
     policy: AutonomyPolicyView | null;
   };
+  /** Optional AST-extracted route input contract hints for blind G3 fuzzing. */
+  schemaHints?: BlindRouteSchemaHints;
   /** Number of testCommand executions for G4 flake resilience (`1` default, `3` passes on >= 2/3). */
   testRuns?: 1 | 3;
 }
+
+export type TrustGateVerifyInput = RunTrustGateInput;
 
 export interface TrustGateRun {
   verdict: GateVerdict;
@@ -622,7 +646,10 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
       if (!onGradedCommit) return gate('G2', false, GATE_NOT_ON_GRADED_COMMIT);
       const seen = new Set<string>([hashScenarioRequests(finding.originalExploit)]);
       const scenarios: VariantScenario[] = [];
-      for (const scenario of [...loadPublicVariants(finding.vulnClass), ...(input.redScenarios ?? [])]) {
+      for (const scenario of [
+        ...loadPublicVariants(finding.vulnClass, finding.originalExploit),
+        ...(input.redScenarios ?? []),
+      ]) {
         if (!scenarioFitsImpactCheck(responseProbes, scenario)) continue;
         const hash = hashScenarioRequests(scenario);
         if (seen.has(hash)) continue;
@@ -641,9 +668,11 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
   gates.push(
     await guarded('G3', async () => {
       if (!onGradedCommit) return gate('G3', false, GATE_NOT_ON_GRADED_COMMIT);
-      const heldOut = loadHeldOutVariants(finding.vulnClass, finding.originalExploit).filter((scenario) =>
-        scenarioFitsImpactCheck(responseProbes, scenario),
-      );
+      const heldOut = loadHeldOutVariants(
+        finding.vulnClass,
+        finding.originalExploit,
+        input.schemaHints,
+      ).filter((scenario) => scenarioFitsImpactCheck(responseProbes, scenario));
       if (heldOut.length === 0) return gate('G3', false, `No held-out variants exist for ${finding.vulnClass}`);
       for (const scenario of heldOut) {
         heldOutTried += 1;

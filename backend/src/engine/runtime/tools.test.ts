@@ -1118,6 +1118,17 @@ describe('security-engine tools', () => {
       expect(badNew).toMatchObject({ created: false, reverted: true });
       expect(() => readFileSync(path.join(workspaceRoot, 'src', 'broken.ts'), 'utf-8')).toThrow(/ENOENT/);
 
+      // Rejects pre-existing test file with ForbiddenError (even if removed from working tree while still in HEAD)
+      mkdirSync(path.join(workspaceRoot, 'tests'), { recursive: true });
+      writeFileSync(path.join(workspaceRoot, 'tests', 'preexisting.test.ts'), 'export const orig = 1;\n', 'utf-8');
+      execSync('git add -A && git commit -q -m "seed preexisting test"', { cwd: workspaceRoot });
+      await expect(
+        tools.write_new_file.execute!(
+          { findingId: 'f1', relativePath: 'tests/preexisting.test.ts', content: 'export const tampered = 2;\n' },
+          { toolCallId: 't_pre', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
       // Allows brand-new regression test file when syntax is valid
       const goodNewTest = await tools.write_new_file.execute!(
         {

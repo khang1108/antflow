@@ -61,6 +61,9 @@ export interface CrossServiceLink {
   confidence: CodeGraphConfidence;
   producerLocation?: string;
   consumerLocation?: string;
+  trustGap?: boolean;
+  forwardedIdentityHeaders?: string[];
+  forwardedIdentityFields?: string[];
 }
 
 export interface FleetDependencyUsage {
@@ -78,14 +81,43 @@ export interface CrossServiceAttackPath {
   consumerServiceId: string;
   consumerSink: string;
   consumerGuarded: boolean;
+  trustGap?: boolean;
+  forwardedIdentityHeaders?: string[];
+  forwardedIdentityFields?: string[];
 }
+
+export interface CrossServiceTrustGap {
+  producerServiceId: string;
+  producerEntry?: string;
+  consumerServiceId: string;
+  channelName?: string;
+  consumerRoute?: string;
+  protocol: ChannelProtocol;
+  reason: string;
+  forwardedIdentityHeaders?: string[];
+  forwardedIdentityFields?: string[];
+  acceptedIdentityInputs?: string[];
+  consumerGuarded?: boolean;
+  producerLocation?: string;
+  consumerLocation?: string;
+}
+
+export type FleetGraphQueryInput =
+  | { query: 'overview' }
+  | { query: 'related_services'; targetId?: string; channel?: string }
+  | { query: 'cve_impact'; package: string; symbols?: readonly string[] }
+  | { query: 'cross_service_attack_paths'; targetId?: string }
+  | { query: 'trust_gaps'; targetId?: string };
 
 export interface FleetKnowledgeGraph {
   services: FleetServiceSummary[];
   crossServiceLinks: CrossServiceLink[];
   fleetDependencyIndex: Record<string, FleetDependencyUsage[]>;
   crossServiceAttackPaths: CrossServiceAttackPath[];
+  trustGaps?: CrossServiceTrustGap[];
 }
+
+export type FleetKnowledgeGraphDto = FleetKnowledgeGraph;
 
 export interface FleetGraphResponse {
   orgId: string;
@@ -119,6 +151,21 @@ export interface ProjectedGraphNode {
     sinkCategory?: SinkCategory;
     storeName?: string;
     hasAtomicLockHint?: boolean;
+    txScoped?: boolean;
+    hasAwaitBetweenReadAndWrite?: boolean;
+    ioEffects?: Array<string | { kind: string; target?: string; line?: number }>;
+    inputSchemaName?: string;
+    inputSchemaFields?: Array<{
+      name: string;
+      type?: string;
+      location?: string;
+      source?: string;
+      required?: boolean;
+    }>;
+    acceptedHeaders?: string[];
+    forwardedHeaders?: string[];
+    forwardedFields?: string[];
+    signatureSummary?: string;
     guardName?: string;
     channelProtocol?: ChannelProtocol;
     channelName?: string;
@@ -147,11 +194,20 @@ export interface CodeGraphArtifactSummary {
     filesInPath: string[];
     sinkCategory?: SinkCategory;
     hopCount?: number;
+    txScoped?: boolean;
+    ioEffects?: Array<string | { kind: string; target?: string; line?: number }>;
   }>;
   sharedStateContention: Array<{
     storeName: string;
     storeId: string;
-    writers: Array<{ entrypoint: string; file: string; line: number; hasAtomicLockHint: boolean }>;
+    writers: Array<{
+      entrypoint: string;
+      file: string;
+      line: number;
+      hasAtomicLockHint: boolean;
+      txScoped?: boolean;
+      hasAwaitBetweenReadAndWrite?: boolean;
+    }>;
   }>;
   surprisingConnections: Array<{
     source: string;
@@ -207,6 +263,9 @@ export const fleetGraphApi = {
   getFleetGraph(refresh = false): Promise<FleetGraphResponse> {
     const qs = refresh ? '?refresh=true' : '';
     return httpClient.get<FleetGraphResponse>(`/security/fleet-graph${qs}`);
+  },
+  queryFleetGraph(payload: FleetGraphQueryInput): Promise<unknown> {
+    return httpClient.post<unknown>('/security/fleet-graph/query', payload);
   },
   planDispatch(payload: {
     package?: string;

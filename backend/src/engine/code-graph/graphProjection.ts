@@ -62,9 +62,13 @@ export const projectedGraphNodeSchema = z.object({
       ioEffects: z.array(technicalIoEffectSchema).optional(),
       inputSchemaName: z.string().optional(),
       inputSchemaFields: z.array(routeInputFieldSchema).optional(),
+      acceptedHeaders: z.array(z.string()).optional(),
+      forwardedHeaders: z.array(z.string()).optional(),
+      forwardedFields: z.array(z.string()).optional(),
       guardName: z.string().optional(),
       channelProtocol: channelProtocolSchema.optional(),
       channelName: z.string().optional(),
+      signatureSummary: z.string().optional(),
     })
     .optional(),
 });

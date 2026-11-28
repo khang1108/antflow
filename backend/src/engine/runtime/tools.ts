@@ -1422,6 +1422,7 @@ export function createSecurityTools(context: SecurityToolsContext) {
             mustExist: false,
             allowRoot: false,
           });
+          assertPatchDoesNotEditExistingTests(worktreePath, [input.relativePath]);
           const normalizedRel = path.posix.normalize(input.relativePath);
           if (existsSync(resolvedPath) || existsInGitHead(worktreePath, normalizedRel)) {
             throw new ValidationError(

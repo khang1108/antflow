@@ -6,7 +6,6 @@ import { buildApp } from '../app';
 import { createDatabaseClient } from '../db/client';
 import { createAssignmentRepository } from './assignment.repository';
 import { createAuditRepository } from '../core/audit/auditRepository';
-import { createCanvasRepository } from './canvas.repository';
 import { createOrganizationRepository } from '../auth/organization.repository';
 import { ConflictError, NotFoundError, type RequestContext } from '../core/context';
 import { createWorkerRepository } from './worker.repository';
@@ -29,7 +28,7 @@ afterEach(() => {
 });
 
 describe('Slice 1A — SQLite Persistence & Repositories', () => {
-  it('persists workers, versioned JDs, assignments, audit events, and canvas across reopen', async () => {
+  it('persists workers, versioned JDs, assignments, and audit events across reopen', async () => {
     const dbPath = createTempDbPath();
 
     const ctxA: RequestContext = {
@@ -38,13 +37,12 @@ describe('Slice 1A — SQLite Persistence & Repositories', () => {
       correlationId: 'corr_1',
     };
 
-    // First boot: create org, worker + JD, assignment, audit, canvas
+    // First boot: create org, worker + JD, assignment, audit
     const client1 = createDatabaseClient(dbPath);
     const orgs1 = createOrganizationRepository(client1);
     const workers1 = createWorkerRepository(client1);
     const assignments1 = createAssignmentRepository(client1);
     const audits1 = createAuditRepository(client1);
-    const canvas1 = createCanvasRepository(client1);
 
     await orgs1.ensureOrganization({ id: ctxA.orgId, name: 'Alpha Corp' });
     await orgs1.ensurePrincipal({
@@ -103,11 +101,6 @@ describe('Slice 1A — SQLite Persistence & Repositories', () => {
       evidence: { title: assignment.title },
     });
 
-    await canvas1.save(ctxA, {
-      nodes: [{ id: 'n1', type: 'agent' }],
-      edges: [],
-    });
-
     client1.close();
 
     // Second boot: verify migrations are idempotent and data survives restart
@@ -115,7 +108,6 @@ describe('Slice 1A — SQLite Persistence & Repositories', () => {
     const workers2 = createWorkerRepository(client2);
     const assignments2 = createAssignmentRepository(client2);
     const audits2 = createAuditRepository(client2);
-    const canvas2 = createCanvasRepository(client2);
 
     const persistedWorker = await workers2.getById(ctxA.orgId, worker.id);
     expect(persistedWorker?.displayName).toBe('Atlas');
@@ -132,9 +124,6 @@ describe('Slice 1A — SQLite Persistence & Repositories', () => {
     const persistedAudits = await audits2.listByOrg(ctxA.orgId);
     expect(persistedAudits).toHaveLength(1);
     expect(persistedAudits[0]?.action).toBe('assignment.created');
-
-    const persistedCanvas = await canvas2.getByOrg(ctxA.orgId);
-    expect(persistedCanvas?.nodes).toEqual([{ id: 'n1', type: 'agent' }]);
 
     client2.close();
   });

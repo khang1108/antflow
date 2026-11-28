@@ -83,7 +83,7 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
         gitSyncEnabled: false,
         intervalMinutes: 15,
         minSeverity: 'HIGH',
-        maxCampaignsPerTick: 3,
+        maxCampaignsPerTick: 4,
         lastTickAt: null,
         nextTickAt: null,
         updatedAt: nowIso,
@@ -97,51 +97,57 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       patch: UpdateWatchdogConfigInput,
       nowIso: string,
     ): Promise<WatchdogConfig> {
-      const current = await this.getOrDefaultConfig(orgId, nowIso);
-      const next: WatchdogConfig = {
-        ...current,
-        ...patch,
-        updatedAt: nowIso,
-        updatedBy: actorId,
-      };
-      if (next.enabled && !next.paused && !next.nextTickAt) {
-        next.nextTickAt = new Date(Date.parse(nowIso) + next.intervalMinutes * 60_000).toISOString();
-      }
-      if (!next.enabled) {
-        next.nextTickAt = null;
-      }
+      return dbClient.withTransaction(async () => {
+        const current = await this.getOrDefaultConfig(orgId, nowIso);
+        const next: WatchdogConfig = {
+          ...current,
+          ...patch,
+          updatedAt: nowIso,
+          updatedBy: actorId,
+        };
+        if (!next.enabled || next.paused) {
+          next.nextTickAt = null;
+        } else if (
+          !current.enabled ||
+          current.paused ||
+          patch.intervalMinutes !== undefined ||
+          !next.nextTickAt
+        ) {
+          next.nextTickAt = new Date(Date.parse(nowIso) + next.intervalMinutes * 60_000).toISOString();
+        }
 
-      const [existing] = await dbClient.db
-        .select({ orgId: watchdogConfigs.orgId })
-        .from(watchdogConfigs)
-        .where(eq(watchdogConfigs.orgId, orgId))
-        .limit(1);
+        const [existing] = await dbClient.db
+          .select({ orgId: watchdogConfigs.orgId })
+          .from(watchdogConfigs)
+          .where(eq(watchdogConfigs.orgId, orgId))
+          .limit(1);
 
-      const values = {
-        orgId,
-        enabled: next.enabled ? 1 : 0,
-        paused: next.paused ? 1 : 0,
-        osvEnabled: next.osvEnabled ? 1 : 0,
-        threatIntelEnabled: next.threatIntelEnabled ? 1 : 0,
-        gitSyncEnabled: next.gitSyncEnabled ? 1 : 0,
-        intervalMinutes: next.intervalMinutes,
-        minSeverity: next.minSeverity,
-        maxCampaignsPerTick: next.maxCampaignsPerTick,
-        lastTickAt: next.lastTickAt,
-        nextTickAt: next.nextTickAt,
-        updatedAt: next.updatedAt,
-        updatedBy: next.updatedBy,
-      };
+        const values = {
+          orgId,
+          enabled: next.enabled ? 1 : 0,
+          paused: next.paused ? 1 : 0,
+          osvEnabled: next.osvEnabled ? 1 : 0,
+          threatIntelEnabled: next.threatIntelEnabled ? 1 : 0,
+          gitSyncEnabled: next.gitSyncEnabled ? 1 : 0,
+          intervalMinutes: next.intervalMinutes,
+          minSeverity: next.minSeverity,
+          maxCampaignsPerTick: next.maxCampaignsPerTick,
+          lastTickAt: next.lastTickAt,
+          nextTickAt: next.nextTickAt,
+          updatedAt: next.updatedAt,
+          updatedBy: next.updatedBy,
+        };
 
-      if (existing) {
-        await dbClient.db
-          .update(watchdogConfigs)
-          .set(values)
-          .where(eq(watchdogConfigs.orgId, orgId));
-      } else {
-        await dbClient.db.insert(watchdogConfigs).values(values);
-      }
-      return next;
+        if (existing) {
+          await dbClient.db
+            .update(watchdogConfigs)
+            .set(values)
+            .where(eq(watchdogConfigs.orgId, orgId));
+        } else {
+          await dbClient.db.insert(watchdogConfigs).values(values);
+        }
+        return next;
+      });
     },
 
     async markTickTimestamps(
@@ -150,35 +156,43 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       nextTickAt: string | null,
       actorId = 'system',
     ): Promise<void> {
-      const [existing] = await dbClient.db
-        .select({ orgId: watchdogConfigs.orgId })
-        .from(watchdogConfigs)
-        .where(eq(watchdogConfigs.orgId, orgId))
-        .limit(1);
+      await dbClient.withTransaction(async () => {
+        const [existing] = await dbClient.db
+          .select({
+            orgId: watchdogConfigs.orgId,
+            enabled: watchdogConfigs.enabled,
+            paused: watchdogConfigs.paused,
+          })
+          .from(watchdogConfigs)
+          .where(eq(watchdogConfigs.orgId, orgId))
+          .limit(1);
 
-      if (existing) {
-        await dbClient.db
-          .update(watchdogConfigs)
-          .set({ lastTickAt, nextTickAt, updatedAt: lastTickAt })
-          .where(eq(watchdogConfigs.orgId, orgId));
-      } else {
-        const defaults = await this.getOrDefaultConfig(orgId, lastTickAt);
-        await dbClient.db.insert(watchdogConfigs).values({
-          orgId,
-          enabled: defaults.enabled ? 1 : 0,
-          paused: defaults.paused ? 1 : 0,
-          osvEnabled: defaults.osvEnabled ? 1 : 0,
-          threatIntelEnabled: defaults.threatIntelEnabled ? 1 : 0,
-          gitSyncEnabled: defaults.gitSyncEnabled ? 1 : 0,
-          intervalMinutes: defaults.intervalMinutes,
-          minSeverity: defaults.minSeverity,
-          maxCampaignsPerTick: defaults.maxCampaignsPerTick,
-          lastTickAt,
-          nextTickAt,
-          updatedAt: lastTickAt,
-          updatedBy: actorId,
-        });
-      }
+        if (existing) {
+          const effectiveNextTickAt =
+            existing.enabled === 1 && existing.paused === 0 ? nextTickAt : null;
+          await dbClient.db
+            .update(watchdogConfigs)
+            .set({ lastTickAt, nextTickAt: effectiveNextTickAt, updatedAt: lastTickAt })
+            .where(eq(watchdogConfigs.orgId, orgId));
+        } else {
+          const defaults = await this.getOrDefaultConfig(orgId, lastTickAt);
+          await dbClient.db.insert(watchdogConfigs).values({
+            orgId,
+            enabled: defaults.enabled ? 1 : 0,
+            paused: defaults.paused ? 1 : 0,
+            osvEnabled: defaults.osvEnabled ? 1 : 0,
+            threatIntelEnabled: defaults.threatIntelEnabled ? 1 : 0,
+            gitSyncEnabled: defaults.gitSyncEnabled ? 1 : 0,
+            intervalMinutes: defaults.intervalMinutes,
+            minSeverity: defaults.minSeverity,
+            maxCampaignsPerTick: defaults.maxCampaignsPerTick,
+            lastTickAt,
+            nextTickAt: defaults.enabled && !defaults.paused ? nextTickAt : null,
+            updatedAt: lastTickAt,
+            updatedBy: actorId,
+          });
+        }
+      });
     },
 
     async listDueConfigs(nowIso: string): Promise<WatchdogConfig[]> {
@@ -206,61 +220,63 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       },
       nowIso: string,
     ): Promise<ThreatBulletinRecord> {
-      const [existing] = await dbClient.db
-        .select()
-        .from(threatBulletins)
-        .where(
-          and(
-            eq(threatBulletins.orgId, orgId),
-            eq(threatBulletins.bulletinKey, input.bulletinKey),
-          ),
-        )
-        .limit(1);
-
-      if (existing) {
-        await dbClient.db
-          .update(threatBulletins)
-          .set({
-            title: input.title,
-            severity: input.severity,
-            cweId: input.cweId,
-            sourceUrl: input.sourceUrl,
-            rawSummary: input.rawSummary,
-            patternCardJson: JSON.stringify(input.patternCard),
-            status: input.status,
-            updatedAt: nowIso,
-          })
-          .where(eq(threatBulletins.id, existing.id));
-        const [updated] = await dbClient.db
+      return dbClient.withTransaction(async () => {
+        const [existing] = await dbClient.db
           .select()
           .from(threatBulletins)
-          .where(eq(threatBulletins.id, existing.id))
+          .where(
+            and(
+              eq(threatBulletins.orgId, orgId),
+              eq(threatBulletins.bulletinKey, input.bulletinKey),
+            ),
+          )
           .limit(1);
-        return toBulletin(updated!);
-      }
 
-      const id = `tb_${randomUUID().slice(0, 12)}`;
-      await dbClient.db.insert(threatBulletins).values({
-        id,
-        orgId,
-        bulletinKey: input.bulletinKey,
-        sourceKind: input.sourceKind,
-        title: input.title,
-        severity: input.severity,
-        cweId: input.cweId,
-        sourceUrl: input.sourceUrl,
-        rawSummary: input.rawSummary,
-        patternCardJson: JSON.stringify(input.patternCard),
-        status: input.status,
-        createdAt: nowIso,
-        updatedAt: nowIso,
+        if (existing) {
+          await dbClient.db
+            .update(threatBulletins)
+            .set({
+              title: input.title,
+              severity: input.severity,
+              cweId: input.cweId,
+              sourceUrl: input.sourceUrl,
+              rawSummary: input.rawSummary,
+              patternCardJson: JSON.stringify(input.patternCard),
+              status: input.status,
+              updatedAt: nowIso,
+            })
+            .where(eq(threatBulletins.id, existing.id));
+          const [updated] = await dbClient.db
+            .select()
+            .from(threatBulletins)
+            .where(eq(threatBulletins.id, existing.id))
+            .limit(1);
+          return toBulletin(updated!);
+        }
+
+        const id = `tb_${randomUUID().slice(0, 12)}`;
+        await dbClient.db.insert(threatBulletins).values({
+          id,
+          orgId,
+          bulletinKey: input.bulletinKey,
+          sourceKind: input.sourceKind,
+          title: input.title,
+          severity: input.severity,
+          cweId: input.cweId,
+          sourceUrl: input.sourceUrl,
+          rawSummary: input.rawSummary,
+          patternCardJson: JSON.stringify(input.patternCard),
+          status: input.status,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        const [created] = await dbClient.db
+          .select()
+          .from(threatBulletins)
+          .where(eq(threatBulletins.id, id))
+          .limit(1);
+        return toBulletin(created!);
       });
-      const [created] = await dbClient.db
-        .select()
-        .from(threatBulletins)
-        .where(eq(threatBulletins.id, id))
-        .limit(1);
-      return toBulletin(created!);
     },
 
     async listBulletins(orgId: string, limit = 50): Promise<ThreatBulletinRecord[]> {

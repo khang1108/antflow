@@ -65,6 +65,7 @@ export function createGatewayServer(options: GatewayServerOptions): FastifyInsta
       query,
       contentType: request.headers['content-type'],
       authorization: request.headers.authorization,
+      headers: request.headers,
       clientIp: request.ip,
       body,
     };

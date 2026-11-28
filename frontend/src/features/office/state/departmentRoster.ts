@@ -51,14 +51,6 @@ export const FALLBACK_DISPATCH_ROLES: ReadonlySet<string> = new Set([
   'Recon & Threat Modeler',
 ]);
 
-export const ELEVATED_WORK_ROLES: ReadonlySet<string> = new Set([
-  'Red Team Operator',
-  'Blue Team Engineer',
-  'Recon & Threat Modeler',
-]);
-
-export const ELEVATED_WAIT_ROLES: ReadonlySet<string> = new Set(['Arbiter']);
-
 const ACTIVE_POD_EXECUTION_STATUSES: ReadonlySet<WorkerStatus> = new Set([
   'working',
   'collaborating',
@@ -98,12 +90,6 @@ export function isDepartmentDispatchActive(
 
 export function formatDepartmentDispatchActivity(dept: FleetDepartment): string {
   return `Department ${dept.name}: ${dept.status} dispatch`;
-}
-
-export function selectFleetCommandWorkers(
-  workers: readonly OfficeWorker[],
-): OfficeWorker[] {
-  return [...workers];
 }
 
 function parseTimestampMs(raw: string | undefined): number {
@@ -495,108 +481,6 @@ export function buildCampusDeploymentPlan(
     hqWorkerIds,
     podSummaryByDeptId,
   };
-}
-
-/**
- * Legacy single-department helper retained for backwards compatibility.
- */
-export function elevateWorkerForDepartment(
-  worker: OfficeWorker,
-  dept: FleetDepartment | null,
-): OfficeWorker {
-  if (!dept) return worker;
-  const dispatchActive = isDepartmentDispatchActive(dept);
-
-  if (dept.kind === 'fleet_command') {
-    return {
-      ...worker,
-      baseWorkerId: worker.baseWorkerId ?? worker.workerId,
-      assignedDeptId: dept.id,
-      deploymentMode: 'hq',
-      isHoloRelay: false,
-      department: dept.name,
-    };
-  }
-
-  const podStation = FIELD_POD_STATION_BY_ROLE[worker.role];
-  const elevated =
-    dispatchActive &&
-    worker.status === 'idle' &&
-    FALLBACK_DISPATCH_ROLES.has(worker.role);
-
-  return {
-    ...worker,
-    baseWorkerId: worker.baseWorkerId ?? worker.workerId,
-    assignedDeptId: dept.id,
-    assignedTargetId: dept.targetId,
-    deploymentMode: 'field',
-    isHoloRelay: false,
-    department: dept.name,
-    ...(podStation ? { seatAnchorId: podStation } : {}),
-    ...(elevated
-      ? {
-          status: 'working' as WorkerStatus,
-          activityLabel: formatDepartmentDispatchActivity(dept),
-          activeTaskId: undefined,
-          activeTaskTitle: undefined,
-        }
-      : {}),
-  };
-}
-
-/**
- * Legacy single-department scoped builder retained for backwards compatibility.
- * Prefer `buildCampusDeploymentPlan` for full Concept C multi-repo planning.
- */
-export function buildScopedWorkersForDepartment(
-  dept: FleetDepartment,
-  workers: readonly OfficeWorker[],
-): ScopedWorkerEntry[] {
-  if (workers.length === 0) return [];
-
-  if (dept.kind === 'fleet_command') {
-    return workers.map((baseWorker) => {
-      const elevated = elevateWorkerForDepartment(baseWorker, dept);
-      const scopedId = `${dept.id}::${baseWorker.workerId}`;
-      return {
-        scopedId,
-        deptId: dept.id,
-        baseWorkerId: baseWorker.workerId,
-        isHoloRelay: false,
-        deploymentMode: 'hq',
-        worker: {
-          ...elevated,
-          workerId: scopedId,
-        },
-      };
-    });
-  }
-
-  if (!isDepartmentDispatchActive(dept)) return [];
-
-  return workers
-    .filter(
-      (w) =>
-        FALLBACK_DISPATCH_ROLES.has(w.role) &&
-        w.status !== 'offline' &&
-        w.status !== 'unknown',
-    )
-    .map((baseWorker) => {
-      const elevated = elevateWorkerForDepartment(baseWorker, dept);
-      const scopedId = `${dept.id}::${baseWorker.workerId}`;
-      return {
-        scopedId,
-        deptId: dept.id,
-        targetId: dept.targetId,
-        baseWorkerId: baseWorker.workerId,
-        isHoloRelay: false,
-        deploymentMode: 'field',
-        worker: {
-          ...elevated,
-          workerId: scopedId,
-        },
-      };
-    });
 }
 
 function toBaseOfficeWorker(entry: ScopedWorkerEntry): OfficeWorker {

@@ -208,6 +208,16 @@ async def handle_order(consumer):
       expect.arrayContaining(['worker-py', 'orders-ts']),
     );
 
+    // 5b. POST /fleet-graph/query supports v7.0 trust_gaps mode
+    const trustGapsRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/fleet-graph/query',
+      headers: { authorization: 'Bearer token-org-1' },
+      payload: { query: 'trust_gaps', targetId: 'orders-ts' },
+    });
+    expect(trustGapsRes.statusCode).toBe(200);
+    expect(Array.isArray(trustGapsRes.json().trustGaps)).toBe(true);
+
     // 6. L2 /targets/:id/code-graph enforces orgId isolation (org-2 -> 404; org-1 -> 200)
     const org2L2 = await app.inject({
       method: 'GET',
@@ -266,5 +276,93 @@ async def handle_order(consumer):
     expect(safeSnippet.json().lines[0].text).not.toContain('ghp_1234567890abcdef');
 
     dbClient.close();
+  });
+
+  it('wires vaultCrypto into shared FleetGraphService in createContainer so vaulted .env envOverrides resolve cross-service URLs', async () => {
+    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-container-fleet-vault-'));
+    tempDirs.push(fixturesRoot);
+
+    const callerDir = path.join(fixturesRoot, 'edge-caller');
+    const calleeDir = path.join(fixturesRoot, 'core-callee');
+    mkdirSync(path.join(callerDir, 'src'), { recursive: true });
+    mkdirSync(path.join(calleeDir, 'src'), { recursive: true });
+    writeFileSync(
+      path.join(callerDir, 'src', 'app.ts'),
+      `import express from 'express';\nconst app = express();\napp.post('/checkout', async (_req, res) => {\n  await fetch(\`\${process.env.CORE_API_URL}/internal/settle\`, { method: 'POST' });\n  res.json({ ok: true });\n});\n`,
+      'utf-8',
+    );
+    writeFileSync(
+      path.join(calleeDir, 'src', 'app.ts'),
+      `import express from 'express';\nconst app = express();\napp.post('/internal/settle', (_req, res) => {\n  res.json({ settled: true });\n});\n`,
+      'utf-8',
+    );
+
+    const { buildApp } = await import('../../../app');
+    const { app, container } = buildApp({ dbPath: ':memory:', fixturesRoot });
+    try {
+      const signup = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/sign-up',
+        payload: {
+          email: 'vault-fleet@org.test',
+          password: 'Password123!@#',
+          displayName: 'Vault Admin',
+          orgName: 'Vault Fleet Org',
+        },
+      });
+      expect(signup.statusCode).toBe(201);
+      const { token, session } = signup.json() as {
+        token: string;
+        session: { principal: { id: string; orgId: string } };
+      };
+      const ctx = {
+        orgId: session.principal.orgId,
+        actorId: session.principal.id,
+        correlationId: 'vault-fleet-seed',
+      };
+      const nowIso = new Date().toISOString();
+
+      await container.repositories.securityTargets.create(ctx, {
+        ownerPrincipalId: ctx.actorId,
+        nowIso,
+        encryptedEnvText: container.security.vaultCrypto.encrypt('CORE_API_URL=https://core-callee.internal'),
+        envKeys: ['CORE_API_URL'],
+        manifest: targetManifestSchema.parse({
+          targetId: 'edge-caller',
+          displayName: 'Edge Caller',
+          repoRef: 'https://github.com/acme/edge-caller.git',
+          runtime: { language: 'node_ts', startCommand: 'node src/app.js', testCommand: 'npm test' },
+        }),
+      });
+      await container.repositories.securityTargets.create(ctx, {
+        ownerPrincipalId: ctx.actorId,
+        nowIso,
+        manifest: targetManifestSchema.parse({
+          targetId: 'core-callee',
+          displayName: 'Core Callee',
+          repoRef: 'https://github.com/acme/core-callee.git',
+          runtime: { language: 'node_ts', startCommand: 'node src/app.js', testCommand: 'npm test' },
+        }),
+      });
+
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/fleet-graph',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().fleet.crossServiceLinks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            producerServiceId: 'edge-caller',
+            consumerServiceId: 'core-callee',
+            protocol: 'http',
+            channelName: '/internal/settle',
+          }),
+        ]),
+      );
+    } finally {
+      await app.close();
+    }
   });
 });

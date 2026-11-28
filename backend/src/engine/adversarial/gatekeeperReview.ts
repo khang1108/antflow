@@ -57,7 +57,11 @@ export interface GatekeeperReviewInput {
   findingId: string;
   findingTitle: string;
   vulnClass: string;
-  /** Worktree of the candidate; the workspace read grant is checked against it. */
+  targetId?: string;
+  sourceRoots?: readonly string[];
+  envFile?: string;
+  envOverrides?: Readonly<Record<string, string>>;
+  /** Worktree (or app root inside the worktree) of the candidate; the workspace read grant is checked against it. */
   worktreePath: string;
   accountableHumanId: string;
   diff: string;
@@ -76,6 +80,7 @@ export interface GatekeeperReviewerDeps {
   clock: Clock;
   worktreesRoot: string;
   resolveWorkerModel: WorkerModelResolver;
+  collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   costRecorder?: CostTelemetry;
   fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
   fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
@@ -133,11 +138,12 @@ const REFUSING_SANDBOX: SandboxExecutor = {
 };
 
 export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): GatekeeperReviewer {
-  const redactor = createSecretRedactor();
   const telemetry = bestEffortCostTelemetry(deps.costRecorder);
   return {
     async review(ctx, input) {
       try {
+        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
+        const redactor = createSecretRedactor(orgSecrets);
         const gatekeeper = await ensureCoreWorker(deps.workers, ctx, 'security-gatekeeper', input.accountableHumanId, {
           workspaceRoot: deps.worktreesRoot,
         });
@@ -160,8 +166,11 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
         const resolved = await deps.resolveWorkerModel(ctx.orgId, gatekeeper.runtimeBindingRef);
         const codeGraph = buildSecurityCodeGraph({
           workspaceRoot: input.worktreePath,
-          targetId: 'gatekeeper-review',
+          targetId: input.targetId ?? 'gatekeeper-review',
           auditScope: 'full_service',
+          ...(input.sourceRoots ? { sourceRoots: input.sourceRoots } : {}),
+          ...(input.envFile ? { envFile: input.envFile } : {}),
+          ...(input.envOverrides ? { envOverrides: input.envOverrides } : {}),
         });
         const fleetGraphProvider = deps.fleetGraphProvider
           ? () => deps.fleetGraphProvider!(ctx.orgId)

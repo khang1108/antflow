@@ -14,6 +14,7 @@ const MAX_ZOOM = 2.4;
 export interface PixelPipelineOptions {
   container: HTMLElement;
   scene: THREE.Scene;
+  backgroundColor?: string;
   reducedMotion?: boolean;
   scrollPassthrough?: boolean;
   horizontalBiasRatio?: number;
@@ -43,10 +44,13 @@ export class PixelRenderPipeline {
     const {
       container,
       scene,
+      backgroundColor,
       reducedMotion = false,
       scrollPassthrough = false,
       horizontalBiasRatio = 0,
     } = options;
+    const resolvedBackgroundColor =
+      backgroundColor ?? (scrollPassthrough ? '#09090b' : '#0d0d12');
     this.reducedMotion = reducedMotion;
     this.scrollPassthrough = scrollPassthrough;
     this.horizontalBiasRatio = horizontalBiasRatio;
@@ -63,7 +67,7 @@ export class PixelRenderPipeline {
     });
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
-    this.renderer.setClearColor('#0d0d12', 1);
+    this.renderer.setClearColor(resolvedBackgroundColor, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -153,6 +157,10 @@ export class PixelRenderPipeline {
 
   setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
+  }
+
+  isFocusTweenActive(): boolean {
+    return this.focusTween !== null;
   }
 
   resize(width: number, height: number): void {

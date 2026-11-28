@@ -1,14 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Activity, ArrowRight, FlaskConical } from 'lucide-react';
 import type { TrafficEvent } from '@contracts/index';
+import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
 import { shieldApi, type AnomalyClusterDto, type TrafficSummary } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 
 const POLL_MS = 3000;
 const INPUT_CLASS = 'af-capsule-select h-8';
+
+function extractEvidencePills(evidence: Record<string, unknown> | undefined): string[] {
+  if (!evidence) return [];
+  const pills: string[] = [];
+  if (typeof evidence.raceBurstCount === 'number' && evidence.raceBurstCount > 0) {
+    pills.push(`burst ×${evidence.raceBurstCount}`);
+  }
+  if (typeof evidence.distinctTargets === 'number' && evidence.distinctTargets > 0) {
+    pills.push(`${evidence.distinctTargets} targets`);
+  }
+  if (Array.isArray(evidence.driftFields) && evidence.driftFields.length > 0) {
+    const fields = evidence.driftFields.filter((f): f is string => typeof f === 'string');
+    if (fields.length > 0) {
+      pills.push(`drift: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? '…' : ''}`);
+    }
+  }
+  if (evidence.unprotectedWriteInGraph === true) {
+    pills.push('unprotected write');
+  }
+  return pills;
+}
 
 interface GatewayMonitorPanelProps {
   onOpenIncident: (incidentId: string) => void;
@@ -19,6 +42,9 @@ interface GatewayMonitorPanelProps {
  * PII-masked at write time; bodies and headers are never stored). Polls every 3s.
  */
 export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps) {
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
   const [targets, setTargets] = useState<SecurityTargetSummary[]>([]);
   const [targetId, setTargetId] = useState('');
   const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
@@ -27,6 +53,18 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
   const [error, setError] = useState<string | null>(null);
   const [scenarioBusy, setScenarioBusy] = useState(false);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
+
+  const refreshTargets = useCallback(() => {
+    return policiesApi
+      .listTargets()
+      .then((list) => {
+        setTargets(list);
+        setTargetId((prev) =>
+          prev && list.some((t) => t.targetId === prev) ? prev : list[0]?.targetId || '',
+        );
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +75,16 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    const handleTargetsUpdated = () => {
+      void refreshTargets();
+    };
+    window.addEventListener(TARGETS_UPDATED_EVENT, handleTargetsUpdated);
+    return () => {
+      window.removeEventListener(TARGETS_UPDATED_EVENT, handleTargetsUpdated);
+    };
+  }, [refreshTargets]);
 
   useEffect(() => {
     if (!targetId) return;
@@ -85,7 +133,12 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
           <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className={INPUT_CLASS} aria-label="Monitored target">
             {targets.map((t) => <option key={t.id} value={t.targetId}>{t.targetId}</option>)}
           </select>
-          <Button variant="secondary" disabled={!targetId || scenarioBusy} onClick={() => void runScenario()} title="Demo only (ANTFLOW_DEMO=1)">
+          <Button
+            variant="secondary"
+            disabled={!isOrgAdmin || !targetId || scenarioBusy}
+            onClick={() => void runScenario()}
+            title={isOrgAdmin ? 'Demo only (ANTFLOW_DEMO=1)' : 'org_admin required'}
+          >
             <FlaskConical className="h-3.5 w-3.5" /> Run slow-fix canary (demo)
           </Button>
         </div>
@@ -172,29 +225,44 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
           <p className="text-[0.75rem] text-zinc-500">No runtime anomaly clusters detected yet.</p>
         ) : (
           <div className="divide-y divide-dashed divide-[#26262f] text-xs">
-            {anomalies.map((cluster) => (
-              <div key={cluster.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-medium text-zinc-200">{cluster.kind}</span>
-                    <span className="font-mono text-[0.75rem] text-zinc-400">{cluster.path}</span>
-                    <StatusPill status={cluster.triageLabel ?? cluster.status} subtle />
+            {anomalies.map((cluster) => {
+              const evidencePills = extractEvidencePills(cluster.evidence);
+              return (
+                <div key={cluster.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusPill status={cluster.kind} subtle />
+                      <span className="font-mono text-[0.75rem] text-zinc-300">{cluster.path}</span>
+                      <StatusPill status={cluster.triageLabel ?? cluster.status} subtle />
+                    </div>
+                    {evidencePills.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[0.68rem]">
+                        {evidencePills.map((pill) => (
+                          <span
+                            key={pill}
+                            className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2 py-0.5 text-zinc-300"
+                          >
+                            {pill}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                      {cluster.eventCount} events · last seen {new Date(cluster.lastSeenAt).toLocaleTimeString()}
+                    </div>
                   </div>
-                  <div className="font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
-                    {cluster.eventCount} events · last seen {new Date(cluster.lastSeenAt).toLocaleTimeString()}
-                  </div>
+                  {cluster.incidentId && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => onOpenIncident(cluster.incidentId!)}
+                    >
+                      Open <ArrowRight className="h-3 w-3" />
+                    </Button>
+                  )}
                 </div>
-                {cluster.incidentId && (
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => onOpenIncident(cluster.incidentId!)}
-                  >
-                    Open <ArrowRight className="h-3 w-3" />
-                  </Button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

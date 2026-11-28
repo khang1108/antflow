@@ -200,5 +200,42 @@ describe('Response team provisioning (spec v6.0 §4.1)', () => {
       );
       expect(live).toHaveLength(RESPONSE_TEAM_SLUGS.length);
     });
+
+    it('heals stale workspace:<oldPath>/* grants across host/container migrations while rejecting unauthorized action scopes', async () => {
+      const { container, ctx, ownerId } = await signUpOrg();
+      const workers = container.services.workers;
+      const NEW_ROOT = '/app/backend/fixtures/.antflow-worktrees';
+
+      // Migrate the org to a new container worktreesRoot -> revokes old workspace grant and issues new workspace grant
+      const healedRed = await ensureCoreWorker(workers, ctx, 'red-team-verifier', ownerId, {
+        workspaceRoot: NEW_ROOT,
+      });
+      const redGrants = (await workers.getWorkerDetail(ctx, healedRed.id)).grants;
+      const activeWorkspaceReads = redGrants.filter(
+        (g) => g.actionScope === 'workspace:files:read' && !g.revokedAt,
+      );
+      expect(activeWorkspaceReads).toHaveLength(1);
+      expect(activeWorkspaceReads[0]?.resourceScope).toBe(`workspace:${NEW_ROOT}/*`);
+      expect(
+        redGrants.some(
+          (g) => g.resourceScope === `workspace:${WORKTREES_ROOT}/*` && g.revokedAt !== null,
+        ),
+      ).toBe(true);
+
+      // Genuinely unauthorized action scope (e.g. workspace:worktree:write on Red Team Operator) still throws 409 ConflictError!
+      await workers.grantCapabilities(ctx, healedRed.id, {
+        grants: [
+          {
+            effect: 'allow',
+            actionScope: 'workspace:worktree:write',
+            resourceScope: `workspace:${NEW_ROOT}/*`,
+            conditions: {},
+          },
+        ],
+      });
+      await expect(
+        ensureCoreWorker(workers, ctx, 'red-team-verifier', ownerId, { workspaceRoot: NEW_ROOT }),
+      ).rejects.toThrow(ConflictError);
+    });
   });
 });

@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { sinkCategorySchema } from '../contracts/types';
+import { SINK_STATE_WRITE } from '../contracts/types';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import { resolveEnvPlaceholders } from './envResolver';
 import type { DetectedRepoFile, FileExtraction } from './types';
 
-const STATE_WRITE_SINK_CATEGORY = sinkCategorySchema.options[0]!;
+const STATE_WRITE_SINK_CATEGORY = SINK_STATE_WRITE;
 
 const PYTHON_AST_EXTRACTOR = String.raw`
 import ast, json, os, re, sys

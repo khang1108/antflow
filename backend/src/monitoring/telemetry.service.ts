@@ -18,8 +18,10 @@ import {
   securityAdvisories,
   securityIncidents,
   securityTargets,
+  threatBulletins,
   trafficEvents,
   trustReports,
+  watchdogConfigs,
   workSessions,
 } from '../db/schema';
 import {
@@ -403,6 +405,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         orgTrafficEvents,
         orgAuditEvents,
         latestBenchRow,
+        orgWatchdogRow,
+        orgThreatBulletins,
       ] = await Promise.all([
         deps.dbClient.db
           .select()
@@ -507,6 +511,16 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           .orderBy(desc(benchRuns.completedAt), desc(benchRuns.id))
           .limit(1)
           .get(),
+        deps.dbClient.db
+          .select()
+          .from(watchdogConfigs)
+          .where(eq(watchdogConfigs.orgId, orgId))
+          .limit(1)
+          .get(),
+        deps.dbClient.db
+          .select({ id: threatBulletins.id })
+          .from(threatBulletins)
+          .where(eq(threatBulletins.orgId, orgId)),
       ]);
 
       const incidentMap = new Map(orgIncidents.map((inc) => [inc.id, inc]));
@@ -1128,7 +1142,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           aud.action.startsWith('publisher.') ||
           aud.action.startsWith('policy.') ||
           aud.action.startsWith('containment.') ||
-          aud.action.startsWith('rollout.');
+          aud.action.startsWith('rollout.') ||
+          aud.action.startsWith('security:watchdog:');
         if (!isGovernanceOrDenied) continue;
         const classified = classifyAuditEvent(aud, evidence, workerNameById);
         const evIncidentId =
@@ -1305,8 +1320,10 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             currentRps,
           },
           watchdog: {
-            enabled: deps.watchdogEnabled,
-            trackedAdvisoriesCount: orgAdvisories.length,
+            enabled:
+              Boolean(deps.watchdogEnabled) ||
+              Boolean(orgWatchdogRow && orgWatchdogRow.enabled === 1 && orgWatchdogRow.paused === 0),
+            trackedAdvisoriesCount: orgAdvisories.length + orgThreatBulletins.length,
           },
           anomalyDetector: {
             enabled: deps.anomalyEnabled,

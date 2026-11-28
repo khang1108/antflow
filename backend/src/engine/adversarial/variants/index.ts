@@ -17,9 +17,24 @@ function parseAll(raw: readonly unknown[] | undefined): VariantScenario[] {
   return (raw ?? []).map((entry) => variantScenarioSchema.parse(entry));
 }
 
-/** Variants Red and Blue may see and the engagement loop may replay. */
-export function loadPublicVariants(vulnClass: VulnClass): VariantScenario[] {
-  return parseAll(PUBLIC_RAW[vulnClass]);
+/**
+ * Variants Red and Blue may see and the engagement loop may replay.
+ * When `originalExploit` is provided, route-specific static fixtures (e.g. `/me/preferences`)
+ * are included only if `originalExploit` targets that route.
+ */
+export function loadPublicVariants(
+  vulnClass: VulnClass,
+  originalExploit?: VariantScenario,
+): VariantScenario[] {
+  const all = parseAll(PUBLIC_RAW[vulnClass]);
+  if (!originalExploit) return all;
+  const targetPaths = new Set(
+    originalExploit.requests.map((r) => r.path.split('?')[0] ?? r.path),
+  );
+  const matchedStatic = all.filter((scenario) =>
+    scenario.requests.every((r) => targetPaths.has(r.path.split('?')[0] ?? r.path)),
+  );
+  return matchedStatic.length > 0 ? matchedStatic : mutateExploit(originalExploit, vulnClass);
 }
 
 /** Deterministic, LLM-free mutations of a winning exploit across all supported vuln classes. */

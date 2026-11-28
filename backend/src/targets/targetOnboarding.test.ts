@@ -24,11 +24,15 @@ import {
   rollouts,
   securityFindings,
   securityIncidents,
+  threatBulletins,
+  threatHuntRuns,
 } from '../db/schema';
 import { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
+import { createTargetArchitectureProfileStore } from '../engine/runtime/architectureMemory';
 import { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import { createGatewayControl } from '../gateway/gatewayControl';
-import { createFindingWorktree } from './targetRegistry';
+import { computeCommittedDiffSha256 } from './findingWorktreeResolver';
+import { createFindingWorktree, GIT_SAFE_ARGS } from './targetRegistry';
 import { TargetOnboardingService, type GitExecFn } from './targetOnboarding.service';
 import { createSecurityTargetsRepository } from './targets.repository';
 
@@ -515,5 +519,228 @@ gateway:
     expect(existsSync(wt.worktreePath)).toBe(false);
     expect(gateway.status('org-1', 'payments-svc')).toBeNull();
     await expect(service.getConfig(ctx, 'payments-svc')).rejects.toThrow(NotFoundError);
+  });
+
+  it('switches baseBranch with refs/heads/<nextBranch> intact for finding worktrees, blocks resync/branch-switch on inFlightIncidents, and cleans up threat_hunt_runs + architectureMemory', async () => {
+    const bareOrigin = makeRoot('antflow-bare-origin-');
+    const seedWork = makeRoot('antflow-seed-work-');
+    const gitEnv = {
+      PATH: process.env.PATH,
+      HOME: seedWork,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'Dev',
+      GIT_AUTHOR_EMAIL: 'dev@example.com',
+      GIT_COMMITTER_NAME: 'Dev',
+      GIT_COMMITTER_EMAIL: 'dev@example.com',
+    };
+    execFileSync('git', [...GIT_SAFE_ARGS, 'init', '--bare', '-b', 'main', bareOrigin], { env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'init', '-b', 'main', seedWork], { env: gitEnv });
+    writeFileSync(path.join(seedWork, 'package.json'), '{"name":"branch-svc"}\n');
+    writeFileSync(path.join(seedWork, 'index.ts'), 'export const branch = "main";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'main init'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'remote', 'add', 'origin', bareOrigin], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'push', 'origin', 'main'], { cwd: seedWork, env: gitEnv });
+
+    execFileSync('git', [...GIT_SAFE_ARGS, 'checkout', '-b', 'release/v2'], { cwd: seedWork, env: gitEnv });
+    writeFileSync(path.join(seedWork, 'index.ts'), 'export const branch = "release/v2";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'release v2'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'push', 'origin', 'release/v2'], { cwd: seedWork, env: gitEnv });
+
+    const remoteUrl = 'https://github.com/acme/branch-svc.git';
+    const archStore = createTargetArchitectureProfileStore();
+
+    // Rewrite remote HTTPS URL to local bareOrigin inside gitExecImpl while running real git!
+    const realGitWithLocalBare: GitExecFn = (args, options) => {
+      const stripped: string[] = [];
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i] === '-c' && args[i + 1]?.startsWith('protocol.')) {
+          i += 1;
+          continue;
+        }
+        stripped.push(args[i] === remoteUrl ? bareOrigin : args[i]!);
+      }
+      const { GIT_ALLOW_PROTOCOL: _drop, ...restEnv } = options.env;
+      return execFileSync('git', stripped, {
+        cwd: options.cwd,
+        env: restEnv,
+        encoding: 'utf-8',
+      });
+    };
+
+    const harness = await setupHarness({ gitExecImpl: realGitWithLocalBare });
+    const service = new TargetOnboardingService({
+      targetsRepo: harness.targetsRepo,
+      orgRepo: harness.orgRepo,
+      audits: harness.audits,
+      clock: new SystemClock(),
+      fixturesRoot: harness.fixturesRoot,
+      worktreesRoot: harness.worktreesRoot,
+      vaultCrypto: harness.vaultCrypto,
+      gateway: harness.gateway,
+      fleetGraphService: harness.fleetGraphService,
+      fleetCoordinationService: harness.fleetCoordinationService,
+      architectureMemory: archStore,
+      gitExecImpl: realGitWithLocalBare,
+    });
+
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-branch' };
+    await service.onboard(ctx, {
+      repoUrl: remoteUrl,
+      baseBranch: 'main',
+      pipelineYaml: `
+version: 1
+service:
+  name: Branch Svc
+  language: node_ts
+run:
+  command: npm start
+test:
+  command: npm test
+`,
+    });
+
+    archStore.put({
+      schemaVersion: '1.0',
+      orgId: 'org-1',
+      targetId: 'branch-svc',
+      commitSha: '1111111',
+      synthesizedAt: new Date().toISOString(),
+      detectedStack: { language: 'node_ts', frameworks: ['express'] },
+      authMechanism: [],
+      principalSource: [],
+      ormAndTxIdiom: [],
+      trustBoundaries: [],
+      entryConventions: [],
+      verifiedNotes: ['cached on main'],
+    });
+    expect(archStore.getLatestForTarget({ orgId: 'org-1', targetId: 'branch-svc' })).not.toBeNull();
+
+    // Switch baseBranch -> release/v2
+    const switched = await service.updateConfig(ctx, 'branch-svc', {
+      baseBranch: 'release/v2',
+      pipelineYaml: `
+version: 1
+service:
+  name: Branch Svc
+  language: node_ts
+run:
+  command: npm start
+test:
+  command: npm test
+`,
+    });
+    expect(switched.target.baseBranch).toBe('release/v2');
+    // Architecture memory evicted on branch change!
+    expect(archStore.getLatestForTarget({ orgId: 'org-1', targetId: 'branch-svc' })).toBeNull();
+
+    // Prove refs/heads/release/v2 exists so createFindingWorktree & computeCommittedDiffSha256 work!
+    const targetDir = path.join(harness.fixturesRoot, 'branch-svc');
+    const wt = createFindingWorktree({
+      repoRoot: targetDir,
+      worktreesRoot: harness.worktreesRoot,
+      sessionShort: 'sessbr',
+      findingId: 'fnd1',
+      baseBranch: 'release/v2',
+    });
+    writeFileSync(path.join(wt.worktreePath, 'index.ts'), 'export const branch = "patched";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: wt.worktreePath, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'patch'], { cwd: wt.worktreePath, env: gitEnv });
+    const diffSha = await computeCommittedDiffSha256(wt.worktreePath, 'release/v2');
+    expect(diffSha).toMatch(/^[a-f0-9]{64}$/);
+
+    // Seed an in-flight incident and verify resync(pullRemote: true) + branch switch reject with ConflictError!
+    const nowIso = new Date().toISOString();
+    await harness.dbClient.db.insert(digitalWorkers).values({
+      id: 'wrk-br',
+      orgId: 'org-1',
+      displayName: 'Red',
+      roleTitle: 'Red',
+      accountableHumanId: 'admin-1',
+      lifecycleState: 'active',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await harness.dbClient.db.insert(assignments).values({
+      id: 'asgn-br',
+      orgId: 'org-1',
+      workerId: 'wrk-br',
+      requesterPrincipalId: 'admin-1',
+      title: 'Audit',
+      goal: 'Audit',
+      acceptanceCriteriaJson: '[]',
+      priority: 'high',
+      status: 'running',
+      ownerPrincipalId: 'admin-1',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    harness.dbClient.raw
+      .prepare(
+        `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, event_cursor, created_by, created_at, updated_at)
+         VALUES ('sess-br', 'org-1', 'asgn-br', 'wrk-br', 'bedrock', 'running', 0, 'admin-1', ?, ?)`,
+      )
+      .run(nowIso, nowIso);
+    await harness.dbClient.db.insert(securityIncidents).values({
+      id: 'inc-inflight',
+      orgId: 'org-1',
+      source: 'audit',
+      targetId: 'branch-svc',
+      assignmentId: 'asgn-br',
+      sessionId: 'sess-br',
+      accountableHumanId: 'admin-1',
+      status: 'contained_remediating',
+      severity: 'HIGH',
+      title: 'Active incident',
+      openedAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    await expect(service.resync(ctx, 'branch-svc', { pullRemote: true })).rejects.toThrow(ConflictError);
+    await expect(
+      service.updateConfig(ctx, 'branch-svc', {
+        baseBranch: 'main',
+        pipelineYaml: switched.target.pipelineYaml!,
+      }),
+    ).rejects.toThrow(ConflictError);
+
+    // Seed a threat_hunt_runs row and resolve the incident -> deboard cleans up threat_hunt_runs!
+    await harness.dbClient.db.insert(threatBulletins).values({
+      id: 'bul-1',
+      orgId: 'org-1',
+      bulletinKey: 'CVE-2026-9999',
+      sourceKind: 'nvd',
+      title: 'Test bulletin',
+      severity: 'HIGH',
+      rawSummary: 'Summary',
+      patternCardJson: '{}',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await harness.dbClient.db.insert(threatHuntRuns).values({
+      id: 'hunt-1',
+      orgId: 'org-1',
+      bulletinId: 'bul-1',
+      targetId: 'branch-svc',
+      headCommit: 'HEAD',
+      trigger: 'auto',
+      prefilterMatched: 1,
+      prefilterReason: 'match',
+      outcome: 'clean',
+      createdAt: nowIso,
+    });
+    harness.dbClient.raw
+      .prepare("UPDATE security_incidents SET status = 'resolved' WHERE id = 'inc-inflight'")
+      .run();
+
+    await service.deboard(ctx, 'branch-svc');
+    const remainingHunts = await harness.dbClient.db.select().from(threatHuntRuns);
+    expect(remainingHunts).toHaveLength(0);
   });
 });

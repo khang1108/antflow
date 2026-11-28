@@ -4,7 +4,10 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, ValidationError } from '../core/errors';
 import { createVaultCrypto } from '../core/security';
-import { TargetSandboxImageBuilder } from '../engine/runtime/targetImageBuilder';
+import {
+  bindSandboxToTargetBuilder,
+  TargetSandboxImageBuilder,
+} from '../engine/runtime/targetImageBuilder';
 import {
   compilePipelineYamlToManifest,
   inspectWorkspaceStarterYaml,
@@ -388,11 +391,44 @@ test:
     expect(capturedDockerfile).toContain('ENV NODE_PATH=/opt/antflow-deps/app/node_modules');
     expect(capturedDockerfile).toContain('USER 65534:65534');
 
-    // Second run with modified source code (.ts) but identical lockfile -> instant cache hit!
+    // Second run with modified source code (.ts) but identical lockfile -> instant in-memory cache hit!
+    const callCountAfterFirst = calls.length;
     writeFileSync(path.join(dir, 'index.ts'), 'export const patched = true;\n');
     const second = await builder.ensureTargetImage(dir, manifest);
     expect(second.cacheHit).toBe(true);
     expect(second.built).toBe(false);
     expect(second.imageTag).toBe(first.imageTag);
+    expect(calls.length).toBe(callCountAfterFirst);
+
+    // bindSandboxToTargetBuilder reads trustedWorkspaceDir (ignoring tampered worktree package.json)
+    // and falls back cleanly when an offline Docker build fails.
+    const worktreeDir = mkdtempSync(path.join(tmpdir(), 'antflow-mut-wt-'));
+    tempDirs.push(worktreeDir);
+    writeFileSync(path.join(worktreeDir, 'package.json'), '{"name":"svc","dependencies":{"lodash":"4.17.22"}}\n');
+    writeFileSync(path.join(worktreeDir, 'package-lock.json'), '{"name":"svc","lockfileVersion":3,"bumped":true}\n');
+
+    const seenImages: Array<string | undefined> = [];
+    const baseSandbox = {
+      checkHealth: async () => ({ status: 'ok' as const }),
+      run: async (opts: { image?: string }) => {
+        seenImages.push(opts.image);
+        return { exitCode: 0, stdout: 'ok', stderr: '', timedOut: false, durationMs: 1, isolated: true };
+      },
+    };
+
+    const trustedWrapped = bindSandboxToTargetBuilder(baseSandbox, builder, manifest, dir);
+    await trustedWrapped.run({ command: ['npm', 'test'], hostWorkdir: worktreeDir });
+    expect(seenImages[0]).toBe(first.imageTag);
+
+    const offlineFailingBuilder = new TargetSandboxImageBuilder({
+      dockerExec: async (args) => {
+        if (args[0] === 'info') return { stdout: 'ok', stderr: '' };
+        throw new Error('network unreachable during offline dependency bump');
+      },
+    });
+    const offlineWrapped = bindSandboxToTargetBuilder(baseSandbox, offlineFailingBuilder, manifest);
+    const fallbackRes = await offlineWrapped.run({ command: ['npm', 'test'], hostWorkdir: worktreeDir });
+    expect(fallbackRes.exitCode).toBe(0);
+    expect(seenImages[1]).toBeUndefined();
   });
 });

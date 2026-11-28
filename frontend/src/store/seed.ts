@@ -1,15 +1,11 @@
 import type {
-  ApprovalRequest,
   DigitalWorker,
   HumanPrincipal,
-  JobDescriptionVersion,
   Organization,
 } from '@domain/index';
 
 export interface WorkspaceDataset {
   workers: DigitalWorker[];
-  jobDescriptions: JobDescriptionVersion[];
-  approvals: ApprovalRequest[];
 }
 
 export const DEFAULT_ORGANIZATION: Organization = {
@@ -31,6 +27,4 @@ export const DEFAULT_PRINCIPAL: HumanPrincipal = {
 
 export const EMPTY_DATASET: WorkspaceDataset = {
   workers: [],
-  jobDescriptions: [],
-  approvals: [],
 };

@@ -7,7 +7,7 @@ import {
   detectBehavioralAnomalies,
   type RouteBehavioralHints,
 } from './behavioralDetectors';
-import { buildRequestExcerpt, sliceRequest } from './requestExcerpt';
+import { buildRequestExcerpt, parseRequestExcerpt, sliceRequest } from './requestExcerpt';
 
 const BASE_MS = Date.parse('2026-11-28T02:00:00.000Z');
 const redactor = createSecretRedactor();
@@ -20,6 +20,7 @@ interface MakeEventInput {
   principal?: string;
   query?: string;
   body?: string;
+  headers?: Record<string, string>;
   atMs?: number;
 }
 
@@ -31,6 +32,7 @@ function makeEvent(input: MakeEventInput): WindowEvent {
     contentType: 'application/json',
     body: Buffer.from(input.body ?? ''),
     authorization: input.principal ? `Bearer ${input.principal}` : undefined,
+    headers: input.headers,
     clientIp: '10.0.0.15',
     salt: 'behavioral-test-salt',
   });
@@ -168,6 +170,91 @@ describe('Graph-Guided 2xx Behavioral Detectors (Flow C)', () => {
       expect(clusters).toHaveLength(1);
       expect(clusters[0]?.evidence.unprotectedWriteInGraph).toBe(true);
       expect(clusters[0]?.evidence.behavioralSignals).toContain('unprotected_graph_write');
+    });
+
+    it('suppresses false-positive race bursts when attackPaths.txScoped proves the route is transactional', () => {
+      const txGraph: SecurityCodeGraph = {
+        artifact: {
+          targetId: 'shop-svc',
+          auditScope: 'full_service',
+          stats: { files: 1, symbols: 2, entrypoints: 1, sinks: 1, attackPaths: 1, sharedStateContentions: 0 },
+          godNodes: [],
+          attackPaths: [
+            {
+              entrypoint: 'POST /wallets/:id/debit',
+              sink: 'SINK_LEDGER_WRITE:ledgerStore.debit',
+              guards: ['requireAuth'],
+              sharedStateWith: [],
+              filesInPath: ['src/routes/wallets.ts'],
+              sinkCategory: 'SINK_LEDGER_WRITE',
+              txScoped: true,
+              ioEffects: ['DB_READ', 'DB_WRITE', 'TX_SCOPE'],
+            },
+          ],
+          sharedStateContention: [],
+          surprisingConnections: [],
+          diffBlastRadiusFiles: [],
+        },
+        nodes: [
+          {
+            id: 'entry_debit',
+            label: 'POST /wallets/:id/debit',
+            kind: 'entry_http',
+            sourceFile: 'src/routes/wallets.ts',
+            line: 10,
+            metadata: { httpMethod: 'POST', routePath: '/wallets/:id/debit' },
+          },
+          {
+            id: 'fn_debit',
+            label: 'debit()',
+            kind: 'function',
+            sourceFile: 'src/store/ledgerStore.ts',
+            line: 25,
+            metadata: { txScoped: true, ioEffects: ['DB_WRITE', 'TX_SCOPE'] },
+          },
+          {
+            id: 'store_ledger',
+            label: 'ledgerStore',
+            kind: 'state_store',
+            sourceFile: 'src/store/ledgerStore.ts',
+            line: 5,
+            metadata: { storeName: 'ledgerStore' },
+          },
+        ],
+        edges: [
+          {
+            source: 'entry_debit',
+            target: 'fn_debit',
+            relation: 'calls',
+            confidence: 'EXTRACTED',
+            location: 'src/routes/wallets.ts:12',
+          },
+          {
+            source: 'entry_debit',
+            target: 'store_ledger',
+            relation: 'writes_state',
+            confidence: 'EXTRACTED',
+            location: 'src/routes/wallets.ts:12',
+          },
+        ],
+        externalCalls: [],
+      };
+
+      const graphHints = deriveRouteBehavioralHints(txGraph);
+      expect(graphHints.routes).toContainEqual(
+        expect.objectContaining({
+          path: '/wallets/:id/debit',
+          method: 'POST',
+          writesState: true,
+          transactional: true,
+        }),
+      );
+
+      const txBurst = [
+        makeEvent({ method: 'POST', path: '/wallets/w1/debit', principal: 'user-1', atMs: 12_000 }),
+        makeEvent({ method: 'POST', path: '/wallets/w1/debit', principal: 'user-1', atMs: 12_020 }),
+      ];
+      expect(detectBehavioralAnomalies({ targetId: 'shop-svc', events: txBurst, graphHints })).toEqual([]);
     });
   });
 
@@ -405,6 +492,77 @@ describe('Graph-Guided 2xx Behavioral Detectors (Flow C)', () => {
         eventCount: 1,
       });
       expect(clusters[0]?.evidence.behavioralSignals).toContain('workflow_sequence_bypass');
+    });
+
+    it('detects v:1 buildRequestExcerpt carrying x-middleware-subrequest while stripping credential headers', () => {
+      const spoofedSubrequest = makeEvent({
+        method: 'POST',
+        path: '/v1/transfers/high-value',
+        status: 200,
+        principal: 'mallory',
+        body: '{"amount":50000000}',
+        headers: {
+          'X-Middleware-Subrequest': 'middleware:middleware:middleware:middleware:middleware',
+          'X-Role': 'EDGE_SUPER_ADMIN',
+          Authorization: 'Bearer super-secret-jwt-token',
+          Cookie: 'sid=secret-cookie-12345',
+          'X-Api-Key': 'sk-live-raw-secret-key',
+          'X-Service-Token': 'internal-secret-service-token-9999',
+        },
+        atMs: 95_000,
+      });
+
+      const parsedExcerpt = parseRequestExcerpt(spoofedSubrequest.requestExcerpt);
+      expect(parsedExcerpt?.v).toBe(1);
+      expect(parsedExcerpt?.headers?.['x-middleware-subrequest']).toBeDefined();
+      expect(parsedExcerpt?.headers?.['x-role']).toBe('EDGE_SUPER_ADMIN');
+      expect(parsedExcerpt?.headers?.['x-service-token']).toBe('[REDACTED]');
+      expect(parsedExcerpt?.headers?.authorization).toBeUndefined();
+      expect(parsedExcerpt?.headers?.cookie).toBeUndefined();
+      expect(parsedExcerpt?.headers?.['x-api-key']).toBeUndefined();
+      expect(spoofedSubrequest.requestExcerpt).not.toContain('super-secret-jwt-token');
+      expect(spoofedSubrequest.requestExcerpt).not.toContain('secret-cookie-12345');
+      expect(spoofedSubrequest.requestExcerpt).not.toContain('sk-live-raw-secret-key');
+      expect(spoofedSubrequest.requestExcerpt).not.toContain('internal-secret-service-token-9999');
+
+      const clusters = detectAnomalies(makeWindow([spoofedSubrequest], { invariants: [] }));
+      expect(clusters).toHaveLength(1);
+      expect(clusters[0]).toMatchObject({
+        key: 'shop-svc:trust_sequence_drift:/v1/transfers/high-value',
+        kind: 'trust_sequence_drift',
+        path: '/v1/transfers/high-value',
+        method: 'POST',
+        eventCount: 1,
+      });
+      expect(clusters[0]?.evidence.behavioralSignals).toContain('spoofed_internal_trust_indicator');
+      expect(clusters[0]?.evidence.bypassReason).toContain('x-middleware-subrequest');
+    });
+
+    it('consolidates multi-signal behavioral bursts on the same path into a single cluster', () => {
+      const e1 = makeEvent({
+        method: 'POST',
+        path: '/v1/transfers/high-value',
+        status: 200,
+        principal: 'mallory',
+        headers: { 'x-middleware-subrequest': 'middleware:subrequest' },
+        atMs: 98_000,
+      });
+      const e2 = makeEvent({
+        method: 'POST',
+        path: '/v1/transfers/high-value',
+        status: 200,
+        principal: 'mallory',
+        headers: { 'x-middleware-subrequest': 'middleware:subrequest' },
+        atMs: 98_030,
+      });
+
+      const clusters = detectAnomalies(makeWindow([e1, e2], { invariants: [] }));
+      expect(clusters).toHaveLength(1);
+      expect(clusters[0]?.kind).toBe('trust_sequence_drift');
+      expect(clusters[0]?.evidence.behavioralSignals).toEqual(
+        expect.arrayContaining(['spoofed_internal_trust_indicator', 'sub_100ms_mutating_2xx_burst']),
+      );
+      expect(clusters[0]?.evidence.raceBurstCount).toBe(2);
     });
   });
 });

@@ -1,7 +1,7 @@
 import type { SecurityCodeGraph } from '../code-graph/types';
 import type { VulnClass } from '../contracts/incident';
 import {
-  sinkCategorySchema,
+  SINK_STATE_WRITE,
   type SinkCategory,
   type TechnicalIoEffect,
 } from '../contracts/types';
@@ -63,7 +63,7 @@ export class LeafOnlyViolationError extends Error {
   }
 }
 
-const STATE_WRITE_SINK_CATEGORY: SinkCategory = sinkCategorySchema.options[0]!;
+const STATE_WRITE_SINK_CATEGORY: SinkCategory = SINK_STATE_WRITE;
 
 const LANE_LABELS: Record<PttLane, string> = {
   http_routes: 'HTTP Routes',

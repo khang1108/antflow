@@ -1,44 +1,30 @@
 import { create } from 'zustand';
-import {
-  transitionApprovalState,
-  type DigitalWorker,
-  type HumanPrincipal,
-  type Organization,
+import type {
+  DigitalWorker,
+  HumanPrincipal,
+  Organization,
 } from '@domain/index';
-import {
-  approvalDecisionInputSchema,
-  type AuthSession,
-  type OAuthProviderId,
-  type SignInInput,
-  type SignUpInput,
+import type {
+  AuthSession,
+  OAuthProviderId,
+  SignInInput,
+  SignUpInput,
 } from '@contracts/index';
 import { authClient } from '@/shared/auth/authClient';
+import type { SecurityGraphLens } from '@/shared/api/fleetGraphApi';
+import type {
+  RegisteredTargetDto,
+  SkillPackDto,
+} from '@/shared/api/securityApi';
 import { workersApi } from '@/shared/api/workersApi';
 import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
-import type {
-  AdvisoryReviewDto,
-  ApprovalDecisionResponseDto,
-  CodeGraphDto,
-  DualOracleDto,
-  FindingApprovalDto,
-  PatchDto,
-  RegisteredTargetDto,
-  SecurityHealthDto,
-  SecuritySessionDetailDto,
-  SecuritySseEventDto,
-  SkillPackDto,
-  SseConnectionStatus,
-  ThreatModelDto,
-  VerificationDto,
-} from '@/shared/api/securityApi';
 import {
   DEFAULT_ORGANIZATION,
   DEFAULT_PRINCIPAL,
   EMPTY_DATASET,
   type WorkspaceDataset,
 } from './seed';
-
-import type { SecurityGraphLens } from '@/shared/api/fleetGraphApi';
+import { useIncidentsStore } from './useIncidentsStore';
 
 export type AppRoute =
   | 'office'
@@ -89,8 +75,6 @@ function loadInitialDataset(): StoredWorkspace {
         ? parsed.principal
         : structuredClone(DEFAULT_PRINCIPAL),
       workers: Array.isArray(parsed.workers) ? parsed.workers : [],
-      jobDescriptions: Array.isArray(parsed.jobDescriptions) ? parsed.jobDescriptions : [],
-      approvals: Array.isArray(parsed.approvals) ? parsed.approvals : [],
     };
   } catch {
     // Fall back to empty local workspace
@@ -109,6 +93,16 @@ function persistDataset(workspace: StoredWorkspace): void {
     // Ignore storage quota errors in preview
   }
 }
+
+export interface SecuritySliceState {
+  targets: RegisteredTargetDto[];
+  skillPacks: SkillPackDto[];
+}
+
+const INITIAL_SECURITY_STATE: SecuritySliceState = {
+  targets: [],
+  skillPacks: [],
+};
 
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
@@ -148,99 +142,14 @@ interface WorkforceState extends StoredWorkspace {
     workerId: string,
     runtimeBindingRef: string | null,
   ) => void;
-  decideApproval: (approvalId: string, decision: 'approved' | 'rejected') => void;
   clearWorkspaceData: () => void;
 
-  // AntFlow Security Engine Slice (U01)
   security: SecuritySliceState;
-  setSecurityHealth: (health: SecurityHealthDto | null) => void;
   setSecurityTargets: (
     targets: RegisteredTargetDto[],
     skillPacks: SkillPackDto[],
   ) => void;
-  hydrateSecuritySession: (detail: SecuritySessionDetailDto) => void;
-  applyApprovalDecisionResult: (
-    res: ApprovalDecisionResponseDto,
-    rejectionReason?: string,
-  ) => void;
-  setSecuritySseStatus: (status: SseConnectionStatus) => void;
-  ingestSecurityEvent: (event: SecuritySseEventDto) => void;
-  resetSecuritySessionState: () => void;
 }
-
-export type DagNodeExecutionStatus =
-  | 'idle'
-  | 'running'
-  | 'completed'
-  | 'skipped'
-  | 'error';
-
-export interface SecuritySliceState {
-  health: SecurityHealthDto | null;
-  targets: RegisteredTargetDto[];
-  skillPacks: SkillPackDto[];
-  activeSessionId: string | null;
-  sessionStatus: SecuritySessionDetailDto['session']['status'] | null;
-  queuePosition?: number;
-  codeGraph: CodeGraphDto | null;
-  threatModel: ThreatModelDto | null;
-  verifications: VerificationDto[];
-  patches: PatchDto[];
-  dualOracles: DualOracleDto[];
-  advisoryReviews: AdvisoryReviewDto[];
-  findingApprovals: FindingApprovalDto[];
-  events: SecuritySseEventDto[];
-  lastEventCursor: number;
-  dagNodeStatuses: Record<string, DagNodeExecutionStatus>;
-  workerLiveStatuses: Record<string, string>;
-  sseStatus: SseConnectionStatus;
-}
-
-const ACTIVE_SECURITY_SESSION_KEY = 'antflow-active-security-session-v1';
-
-function readStoredActiveSecuritySessionId(): string | null {
-  try {
-    return typeof sessionStorage !== 'undefined'
-      ? sessionStorage.getItem(ACTIVE_SECURITY_SESSION_KEY)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function persistActiveSecuritySessionId(sessionId: string | null): void {
-  try {
-    if (typeof sessionStorage === 'undefined') return;
-    if (sessionId) {
-      sessionStorage.setItem(ACTIVE_SECURITY_SESSION_KEY, sessionId);
-    } else {
-      sessionStorage.removeItem(ACTIVE_SECURITY_SESSION_KEY);
-    }
-  } catch {
-    // Ignore storage errors in non-browser/test environments
-  }
-}
-
-const INITIAL_SECURITY_STATE: SecuritySliceState = {
-  health: null,
-  targets: [],
-  skillPacks: [],
-  activeSessionId: readStoredActiveSecuritySessionId(),
-  sessionStatus: null,
-  queuePosition: undefined,
-  codeGraph: null,
-  threatModel: null,
-  verifications: [],
-  patches: [],
-  dualOracles: [],
-  advisoryReviews: [],
-  findingApprovals: [],
-  events: [],
-  lastEventCursor: 0,
-  dagNodeStatuses: {},
-  workerLiveStatuses: {},
-  sseStatus: 'idle',
-};
 
 const initial = loadInitialDataset();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -337,13 +246,31 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     await authClient.signInWithOAuth(provider);
   },
 
-
   signOut: async () => {
     await authClient.signOut();
-    set({
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors in non-browser/test environments
+    }
+    useIncidentsStore.setState({
+      incidents: [],
+      byId: {},
+      selectedIncidentId: null,
+      error: null,
+    });
+    set((state) => ({
       authSession: null,
       authInitialized: true,
-    });
+      organization: structuredClone(DEFAULT_ORGANIZATION),
+      principal: structuredClone(DEFAULT_PRINCIPAL),
+      workers: [],
+      selectedWorkerId: '',
+      security: {
+        ...state.security,
+        targets: [],
+      },
+    }));
     get().showToast('Signed out');
   },
 
@@ -381,8 +308,6 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         organization: session.organization,
         principal: session.principal,
         workers: current.workers,
-        jobDescriptions: current.jobDescriptions,
-        approvals: current.approvals,
       });
       return {
         authSession: session,
@@ -408,28 +333,28 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       const synced = backendWorkers
         .filter((bw) => bw.lifecycleState !== 'retired')
         .map((bw): DigitalWorker => {
-        const local = localById.get(bw.id);
-        return {
-          id: bw.id,
-          orgId: bw.orgId,
-          name: bw.displayName,
-          role: bw.roleTitle,
-          department: bw.department || 'General',
-          accountableHumanId: bw.accountableHumanId,
-          accountableHumanName:
-            humanNames.get(bw.accountableHumanId) ?? local?.accountableHumanName ?? 'Unassigned',
-          lifecycle: bw.lifecycleState,
-          activeJobDescriptionVersion: local?.activeJobDescriptionVersion ?? 1,
-          runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
-          accentColor: bw.accentColor,
-          avatarUrl: local?.avatarUrl ?? avatarSrcForRole(bw.roleTitle),
-          initials: bw.displayName.slice(0, 2).toUpperCase(),
-          summary: bw.summary || local?.summary || bw.roleTitle,
-          demoMetrics: local?.demoMetrics ?? { successRate: 0 },
-          createdAt: bw.createdAt,
-          updatedAt: bw.updatedAt,
-        };
-      });
+          const local = localById.get(bw.id);
+          return {
+            id: bw.id,
+            orgId: bw.orgId,
+            name: bw.displayName,
+            role: bw.roleTitle,
+            department: bw.department || 'General',
+            accountableHumanId: bw.accountableHumanId,
+            accountableHumanName:
+              humanNames.get(bw.accountableHumanId) ?? local?.accountableHumanName ?? 'Unassigned',
+            lifecycle: bw.lifecycleState,
+            activeJobDescriptionVersion: local?.activeJobDescriptionVersion ?? 1,
+            runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
+            accentColor: bw.accentColor,
+            avatarUrl: local?.avatarUrl ?? avatarSrcForRole(bw.roleTitle),
+            initials: bw.displayName.slice(0, 2).toUpperCase(),
+            summary: bw.summary || local?.summary || bw.roleTitle,
+            demoMetrics: local?.demoMetrics ?? { successRate: 0 },
+            createdAt: bw.createdAt,
+            updatedAt: bw.updatedAt,
+          };
+        });
       // Keep local-only workers of the current org; drop ones left over from another org.
       const localOnly = state.workers.filter(
         (w) => !backendIds.has(w.id) && w.orgId === state.organization.id,
@@ -438,8 +363,6 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         organization: state.organization,
         principal: state.principal,
         workers: [...synced, ...localOnly],
-        jobDescriptions: state.jobDescriptions,
-        approvals: state.approvals,
       };
       persistDataset(next);
       return next;
@@ -462,42 +385,10 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
         organization: state.organization,
         principal: state.principal,
         workers,
-        jobDescriptions: state.jobDescriptions,
-        approvals: state.approvals,
       };
       persistDataset(next);
       return next;
     });
-  },
-
-  decideApproval: (approvalId, decision) => {
-    const parsed = approvalDecisionInputSchema.parse({ approvalId, decision });
-    const now = new Date().toISOString();
-
-    set((state) => {
-      const approvals = state.approvals.map((a) => {
-        if (a.id !== parsed.approvalId) return a;
-        const nextState = transitionApprovalState(a.state, parsed.decision);
-        return {
-          ...a,
-          state: nextState,
-          decidedByHumanId: state.principal.id,
-          decidedAt: now,
-        };
-      });
-
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: state.workers,
-        jobDescriptions: state.jobDescriptions,
-        approvals,
-      };
-      persistDataset(next);
-      return next;
-    });
-
-    get().showToast(`Approval request marked ${parsed.decision}.`);
   },
 
   clearWorkspaceData: () => {
@@ -511,232 +402,16 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       ...empty,
       selectedWorkerId: '',
     });
+    void get()
+      .syncBackendWorkers()
+      .catch(() => undefined);
     get().showToast(`Cleared local workspace data for ${empty.organization.name}.`);
   },
 
   security: structuredClone(INITIAL_SECURITY_STATE),
 
-  setSecurityHealth: (health) =>
-    set((state) => ({
-      security: { ...state.security, health },
-    })),
-
   setSecurityTargets: (targets, skillPacks) =>
     set((state) => ({
       security: { ...state.security, targets, skillPacks },
     })),
-
-  hydrateSecuritySession: (detail) => {
-    persistActiveSecuritySessionId(detail.session.id);
-    set((state) => ({
-      security: {
-        ...state.security,
-        activeSessionId: detail.session.id,
-        sessionStatus: detail.session.status,
-        queuePosition: detail.session.queuePosition,
-        codeGraph: detail.codeGraph ?? null,
-        threatModel: detail.threatModel ?? null,
-        verifications: detail.verifications ?? [],
-        patches: detail.patches ?? [],
-        dualOracles: detail.dualOracles ?? [],
-        advisoryReviews: detail.advisoryReviews ?? [],
-        findingApprovals: detail.approvals ?? [],
-      },
-    }));
-  },
-
-  applyApprovalDecisionResult: (res, rejectionReason) =>
-    set((state) => ({
-      security: {
-        ...state.security,
-        findingApprovals: state.security.findingApprovals.map((apr) =>
-          apr.id === res.approvalId
-            ? {
-                ...apr,
-                status: res.status,
-                prMode: res.prMode,
-                prUrl: res.prUrl ?? apr.prUrl,
-                prNumber: res.prNumber ?? apr.prNumber,
-                branchName: res.branchName ?? apr.branchName,
-                patchDownloadUrl: res.patchDownloadUrl ?? apr.patchDownloadUrl,
-                rejectionReason: rejectionReason ?? apr.rejectionReason,
-              }
-            : apr,
-        ),
-      },
-    })),
-
-  setSecuritySseStatus: (sseStatus) =>
-    set((state) => ({
-      security: { ...state.security, sseStatus },
-    })),
-
-  ingestSecurityEvent: (event) =>
-    set((state) => {
-      const prev = state.security;
-      const isNewSession =
-        prev.activeSessionId !== null && prev.activeSessionId !== event.sessionId;
-
-      // Deduplicate by sequenceNumber for idempotent cursor replay
-      if (
-        !isNewSession &&
-        prev.activeSessionId === event.sessionId &&
-        event.sequenceNumber <= prev.lastEventCursor &&
-        prev.events.some((e) => e.sequenceNumber === event.sequenceNumber)
-      ) {
-        return state;
-      }
-
-      persistActiveSecuritySessionId(event.sessionId);
-
-      const base: SecuritySliceState = isNewSession
-        ? {
-            ...structuredClone(INITIAL_SECURITY_STATE),
-            health: prev.health,
-            targets: prev.targets,
-            skillPacks: prev.skillPacks,
-            sseStatus: prev.sseStatus,
-          }
-        : prev;
-
-      const next: SecuritySliceState = {
-        ...base,
-        activeSessionId: event.sessionId,
-        lastEventCursor: Math.max(base.lastEventCursor, event.sequenceNumber),
-        events: [...base.events, event],
-        dagNodeStatuses: { ...base.dagNodeStatuses },
-        workerLiveStatuses: { ...base.workerLiveStatuses },
-      };
-
-      const payload = event.payload;
-
-      switch (event.eventType) {
-        case 'AUDIT_QUEUED':
-          next.sessionStatus = 'queued';
-          if (typeof payload.queuePosition === 'number') {
-            next.queuePosition = payload.queuePosition;
-          }
-          break;
-        case 'AUDIT_STARTED':
-          next.sessionStatus = 'running';
-          next.queuePosition = undefined;
-          break;
-        case 'CODE_GRAPH_BUILT':
-          if (payload.codeGraph && typeof payload.codeGraph === 'object') {
-            next.codeGraph = payload.codeGraph as CodeGraphDto;
-          }
-          break;
-        case 'NODE_STARTED':
-          if (typeof payload.nodeId === 'string') {
-            next.dagNodeStatuses[payload.nodeId] = 'running';
-          }
-          break;
-        case 'NODE_COMPLETED':
-          if (typeof payload.nodeId === 'string') {
-            next.dagNodeStatuses[payload.nodeId] = 'completed';
-          }
-          break;
-        case 'NODE_SKIPPED':
-          if (typeof payload.nodeId === 'string') {
-            next.dagNodeStatuses[payload.nodeId] = 'skipped';
-          }
-          break;
-        case 'WORKER_STATUS_CHANGED':
-          if (event.workerId && typeof payload.status === 'string') {
-            next.workerLiveStatuses[event.workerId] = payload.status;
-          }
-          break;
-        case 'THREAT_MODEL_READY':
-          if (payload.threatModel && typeof payload.threatModel === 'object') {
-            next.threatModel = payload.threatModel as ThreatModelDto;
-          }
-          break;
-        case 'HYPOTHESIS_VERIFIED':
-          if (payload.verification && typeof payload.verification === 'object') {
-            const v = payload.verification as VerificationDto;
-            next.verifications = [
-              ...next.verifications.filter((item) => item.hypothesisId !== v.hypothesisId),
-              v,
-            ];
-          }
-          break;
-        case 'PATCH_GENERATED':
-          if (payload.patch && typeof payload.patch === 'object') {
-            const p = payload.patch as PatchDto;
-            next.patches = [
-              ...next.patches.filter((item) => item.findingId !== p.findingId),
-              p,
-            ];
-          }
-          break;
-        case 'DUAL_ORACLE_RESULT':
-          if (payload.dualOracle && typeof payload.dualOracle === 'object') {
-            const o = payload.dualOracle as DualOracleDto;
-            next.dualOracles = [
-              ...next.dualOracles.filter((item) => item.findingId !== o.findingId),
-              o,
-            ];
-          }
-          break;
-        case 'ADVISORY_REVIEW_READY':
-          if (payload.advisoryReview && typeof payload.advisoryReview === 'object') {
-            next.advisoryReviews = [
-              ...next.advisoryReviews,
-              payload.advisoryReview as AdvisoryReviewDto,
-            ];
-          }
-          break;
-        case 'APPROVAL_REQUIRED':
-          next.sessionStatus = 'awaiting_approval';
-          if (payload.approval && typeof payload.approval === 'object') {
-            const apr = payload.approval as FindingApprovalDto;
-            next.findingApprovals = [
-              ...next.findingApprovals.filter((item) => item.id !== apr.id),
-              apr,
-            ];
-          }
-          break;
-        case 'DRAFT_PR_CREATED':
-          if (typeof payload.approvalId === 'string') {
-            next.findingApprovals = next.findingApprovals.map((apr) =>
-              apr.id === payload.approvalId
-                ? {
-                    ...apr,
-                    status: 'consumed',
-                    prUrl:
-                      typeof payload.prUrl === 'string' ? payload.prUrl : apr.prUrl,
-                    prNumber:
-                      typeof payload.prNumber === 'number'
-                        ? payload.prNumber
-                        : apr.prNumber,
-                  }
-                : apr,
-            );
-          }
-          break;
-        case 'AUDIT_COMPLETED':
-          next.sessionStatus = 'completed';
-          break;
-        case 'AUDIT_FAILED':
-          next.sessionStatus = 'failed';
-          break;
-        default:
-          break;
-      }
-
-      return { security: next };
-    }),
-
-  resetSecuritySessionState: () => {
-    persistActiveSecuritySessionId(null);
-    set((state) => ({
-      security: {
-        ...structuredClone(INITIAL_SECURITY_STATE),
-        activeSessionId: null,
-        health: state.security.health,
-        targets: state.security.targets,
-        skillPacks: state.security.skillPacks,
-      },
-    }));
-  },
 }));

@@ -151,33 +151,6 @@ export function sanitizeSingleInstallCommand(rawCommand: string): string {
   );
 }
 
-/**
- * Backward-compatible single-command sanitizer + polyglot default resolver.
- */
-export function sanitizeInstallCommand(
-  language: TargetLanguage,
-  customInstall: string | undefined,
-  hasPackageLock: boolean,
-  hasRequirementsTxt: boolean,
-): string | null {
-  if (customInstall?.trim()) {
-    if (language === 'other') return null;
-    return sanitizeSingleInstallCommand(customInstall);
-  }
-  if (language === 'node_ts') {
-    return hasPackageLock
-      ? 'npm ci --ignore-scripts --no-audit --no-fund'
-      : 'npm install --ignore-scripts --no-audit --no-fund';
-  }
-  if (language === 'python') {
-    if (hasRequirementsTxt) {
-      return 'python3 -m pip install --no-cache-dir --no-compile --target /opt/antflow-deps/site-packages -r requirements.txt';
-    }
-    return null;
-  }
-  return null;
-}
-
 export function resolvePolyglotInstallCommands(input: {
   language: TargetLanguage;
   hasCustomBaseImage: boolean;
@@ -309,6 +282,7 @@ export class TargetSandboxImageBuilder {
   private readonly dockerExec: DockerCliExecFn;
   private readonly timeoutMs: number;
   private readonly inFlightBuilds = new Map<string, Promise<TargetImageBuildResult>>();
+  private readonly verifiedImageTags = new Set<string>();
 
   constructor(options: TargetSandboxImageBuilderOptions = {}) {
     this.baseImage = options.baseImage ?? DEFAULT_BASE_IMAGE;
@@ -402,6 +376,15 @@ export class TargetSandboxImageBuilder {
       dependencyFiles: depFiles.map((f) => ({ name: f.name, content: f.content })),
     });
 
+    if (this.verifiedImageTags.has(imageTag)) {
+      return {
+        imageTag,
+        cacheHit: true,
+        built: false,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
     const existingInFlight = this.inFlightBuilds.get(imageTag);
     if (existingInFlight) {
       return existingInFlight;
@@ -455,6 +438,7 @@ export class TargetSandboxImageBuilder {
         env: safeEnv,
         timeoutMs: 5_000,
       });
+      this.verifiedImageTags.add(imageTag);
       return {
         imageTag,
         cacheHit: true,
@@ -487,6 +471,7 @@ export class TargetSandboxImageBuilder {
         env: safeEnv,
         timeoutMs: this.timeoutMs,
       });
+      this.verifiedImageTags.add(imageTag);
 
       return {
         imageTag,
@@ -502,12 +487,14 @@ export class TargetSandboxImageBuilder {
 
 /**
  * Wraps a `SandboxExecutor` so every run resolves the lockfile-addressed target image
- * for `options.hostWorkdir` (falling back to the executor's base image if skipped/unavailable).
+ * from `trustedWorkspaceDir` (when provided) or `options.hostWorkdir`, falling back cleanly
+ * to the base executor when skipped, unavailable, or when an offline Docker build fails.
  */
 export function bindSandboxToTargetBuilder(
   sandbox: SandboxExecutor,
   imageBuilder: TargetSandboxImageBuilder | undefined,
   manifest: TargetManifest,
+  trustedWorkspaceDir?: string,
 ): SandboxExecutor {
   if (!imageBuilder) return sandbox;
   return {
@@ -516,12 +503,20 @@ export function bindSandboxToTargetBuilder(
       if (options.image) {
         return sandbox.run(options);
       }
-      const prepared = await imageBuilder.ensureTargetImage(options.hostWorkdir, manifest);
-      const useCustomTag = !prepared.skippedReason || Boolean(manifest.sandboxBuild?.baseImage);
-      return sandbox.run({
-        ...options,
-        ...(useCustomTag ? { image: prepared.imageTag } : {}),
-      });
+      const buildDir = trustedWorkspaceDir ?? options.hostWorkdir;
+      try {
+        const prepared = await imageBuilder.ensureTargetImage(buildDir, manifest);
+        const useCustomTag = !prepared.skippedReason || Boolean(manifest.sandboxBuild?.baseImage);
+        return sandbox.run({
+          ...options,
+          ...(useCustomTag ? { image: prepared.imageTag } : {}),
+        });
+      } catch (error) {
+        if (error instanceof ValidationError) {
+          throw error;
+        }
+        return sandbox.run(options);
+      }
     },
   };
 }

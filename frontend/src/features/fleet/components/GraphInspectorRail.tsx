@@ -158,19 +158,50 @@ export function GraphInspectorRail({
                 <p className="text-zinc-500">No cross-service channels stitched for this target.</p>
               ) : (
                 <ul className="space-y-1.5 font-mono text-[0.76rem]">
-                  {selection.relatedLinks.map((l, idx) => (
-                    <li
-                      key={`${l.producerServiceId}-${l.consumerServiceId}-${idx}`}
-                      className="af-subcard px-3 py-2 text-zinc-300"
-                    >
-                      <div>
-                        {l.producerServiceId} → {l.consumerServiceId}
-                      </div>
-                      <div className="text-[0.72rem] text-[#fb923c]">
-                        {l.protocol}:{l.channelName} ({l.source})
-                      </div>
-                    </li>
-                  ))}
+                  {selection.relatedLinks.map((l, idx) => {
+                    const fwdHeaders = l.forwardedIdentityHeaders ?? [];
+                    const fwdFields = l.forwardedIdentityFields ?? [];
+                    return (
+                      <li
+                        key={`${l.producerServiceId}-${l.consumerServiceId}-${idx}`}
+                        className="af-subcard space-y-1 px-3 py-2 text-zinc-300"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span>
+                            {l.producerServiceId} → {l.consumerServiceId}
+                          </span>
+                          {l.trustGap && (
+                            <span className="rounded-full border border-rose-400/35 bg-rose-500/15 px-2 py-0.5 text-[0.68rem] font-semibold text-rose-300">
+                              TRUST GAP
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[0.72rem] text-[#fb923c]">
+                          {l.protocol}:{l.channelName} ({l.source})
+                        </div>
+                        {(fwdHeaders.length > 0 || fwdFields.length > 0) && (
+                          <div className="flex flex-wrap gap-1 pt-0.5 text-[0.68rem]">
+                            {fwdHeaders.map((h) => (
+                              <span
+                                key={`hdr-${h}`}
+                                className="rounded-full border border-rose-400/25 bg-rose-400/10 px-2 py-0.5 text-rose-200"
+                              >
+                                {h}
+                              </span>
+                            ))}
+                            {fwdFields.map((f) => (
+                              <span
+                                key={`fld-${f}`}
+                                className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-amber-200"
+                              >
+                                {f}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -213,6 +244,80 @@ export function GraphInspectorRail({
                 </div>
               )}
             </dl>
+
+            {(selection.node.metadata?.txScoped ||
+              selection.node.metadata?.hasAwaitBetweenReadAndWrite) && (
+              <div className="flex flex-wrap gap-1.5 font-mono text-[0.68rem]">
+                {selection.node.metadata?.txScoped && (
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-0.5 font-semibold text-emerald-300">
+                    TX SCOPED
+                  </span>
+                )}
+                {selection.node.metadata?.hasAwaitBetweenReadAndWrite && (
+                  <span className="rounded-full border border-rose-400/35 bg-rose-500/15 px-2.5 py-0.5 font-semibold text-rose-300">
+                    TOCTOU AWAIT
+                  </span>
+                )}
+              </div>
+            )}
+
+            {(selection.node.metadata?.ioEffects?.length ?? 0) > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+                  I/O Effects
+                </div>
+                <div className="flex flex-wrap gap-1.5 font-mono text-[0.7rem]">
+                  {selection.node.metadata!.ioEffects!.map((eff, idx) => {
+                    const label =
+                      typeof eff === 'string'
+                        ? eff
+                        : `${eff.kind}${eff.target ? `:${eff.target}` : ''}${eff.line ? `:${eff.line}` : ''}`;
+                    return (
+                      <span
+                        key={`${label}-${idx}`}
+                        className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2.5 py-0.5 text-zinc-200"
+                      >
+                        {label}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {(selection.node.kind === 'entry_http' ||
+              selection.node.metadata?.inputSchemaName ||
+              (selection.node.metadata?.inputSchemaFields?.length ?? 0) > 0) &&
+              (selection.node.metadata?.inputSchemaName ||
+                (selection.node.metadata?.inputSchemaFields?.length ?? 0) > 0) && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+                    <span>Input Schema</span>
+                    {selection.node.metadata?.inputSchemaName && (
+                      <span className="truncate font-semibold text-zinc-300 normal-case">
+                        {selection.node.metadata.inputSchemaName}
+                      </span>
+                    )}
+                  </div>
+                  {(selection.node.metadata?.inputSchemaFields?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap gap-1.5 font-mono text-[0.7rem]">
+                      {selection.node.metadata!.inputSchemaFields!.map((field, idx) => {
+                        const loc = field.location ?? field.source;
+                        return (
+                          <span
+                            key={`${field.name}-${idx}`}
+                            className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2.5 py-0.5 text-zinc-200"
+                          >
+                            {field.name}
+                            {field.type ? `: ${field.type}` : ''}
+                            {loc ? ` (${loc})` : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
             {selection.node.peerServiceId && onJumpToPeer && (
               <Button
