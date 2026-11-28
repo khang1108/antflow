@@ -1,6 +1,6 @@
-# Danh mục 24 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
+# Danh mục 26 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
 
-Toàn bộ **24 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) và [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **26 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -53,7 +53,14 @@ Toàn bộ **24 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`v64-cicd-onboarding-highlevel.svg`](v64-cicd-onboarding-highlevel.svg) ([HTML](src/v64-cicd-onboarding-highlevel.html)) | High-Level (*Parametric 5×3*) | Luồng tổng quan 5 pha ngang (`CI/CD Inputs` → `Onboard & Graph` → `Image Build` → `Isolated PoC` → `Gateway & PR`) kết hợp 3 dải dọc (`Orchestration`, `Security`, `Observability`) cho CI/CD Target Onboarding &amp; Git-Native Sandbox |
 | [`v64-cicd-sandbox-architecture.svg`](v64-cicd-sandbox-architecture.svg) ([HTML](src/v64-cicd-sandbox-architecture.html)) | Architecture (*Secure Paved Road*) | Kiến trúc 3 vùng tin cậy cho `pipeline.yaml`, kho `.env` mã hóa `AES-256-GCM` (`Secret-Blind`), Docker Runner hai pha (`/opt/antflow-deps` → `--network=none`), đồng bộ Shield Gateway và 2 ranh giới chặn cứng (`BLOCK SSRF`, `HARD DENY`) |
 
-## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
+## 6. PayMesh 2026 Microservices Security Benchmark
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`paymesh-2026-architecture.svg`](paymesh-2026-architecture.svg) ([HTML](src/paymesh-2026-architecture.html)) | Architecture (*3-Service Polyglot Mesh*) | Tam giác `paymesh-edge` (`:4111` TS), `paymesh-ledger` (`:4112` TS) và `paymesh-partner-hub` (`:4113` Python) qua HTTP, Kafka (`paymesh.settlement.events`) &amp; RabbitMQ (`paymesh.partner.webhook`) dưới Shield Gateway (`:4330`) và `FleetKnowledgeGraph` |
+| [`paymesh-2026-vuln-map.svg`](paymesh-2026-vuln-map.svg) ([HTML](src/paymesh-2026-vuln-map.html)) | Architecture (*Attack &amp; Verification Map*) | Ánh xạ 4 lớp lỗ hổng thực chiến (`CVE-2025-29927`, `CVE-2026-25223`, `OWASP MCP03:2025` / `CVE-2025-54136`, Split-Lock Saga Race) tới `FleetKnowledgeGraph`, Red↔Blue PoC, Shield `:4330`, `Trust Gate G1–G7` &amp; Draft PR |
+
+## 7. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
 - [`p3-shield.md`](p3-shield.md): Sơ đồ tuần tự Shield Gateway, chặn tạm cần duyệt và Staging Canary.
 - [`p4-completion.md`](p4-completion.md): Sơ đồ hội tụ P4 và Khuôn viên 3D hợp nhất kèm War Room.
@@ -89,6 +96,8 @@ DIAGRAMS=(
   v64-ab-benchmark-results
   v64-cicd-onboarding-highlevel
   v64-cicd-sandbox-architecture
+  paymesh-2026-architecture
+  paymesh-2026-vuln-map
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"

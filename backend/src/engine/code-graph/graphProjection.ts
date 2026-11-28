@@ -244,8 +244,20 @@ export function projectSecurityCodeGraph(
   let allowedEdgeRelations: ReadonlySet<RawCodeGraphEdge['relation']> = FLOW_RELATIONS;
 
   if (lens === 'attack_surface') {
+    const inboundChannelIds = new Set<string>();
+    for (const e of workingEdges) {
+      if (e.relation === 'consumes_from') {
+        inboundChannelIds.add(e.source);
+      }
+    }
     const entryIds = workingNodes
-      .filter((n) => isEntryKind(n.kind) && (includeGuarded || !guardedEntryIds.has(n.id)))
+      .filter(
+        (n) =>
+          (isEntryKind(n.kind) && (includeGuarded || !guardedEntryIds.has(n.id))) ||
+          (n.kind === 'channel' &&
+            inboundChannelIds.has(n.id) &&
+            (includeGuarded || !guardedEntryIds.has(n.id))),
+      )
       .map((n) => n.id);
     const sinkOrChannelIds = workingNodes
       .filter((n) => n.kind === 'sink' || n.kind === 'channel')
