@@ -1,15 +1,31 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { authClient } from '@/shared/auth/authClient';
+import { workersApi } from '@/shared/api/workersApi';
+import { useIncidentsStore } from '@/store/useIncidentsStore';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
+import type { HttpClient } from './httpClient';
 import {
+  createSecurityApi,
   securitySseEventSchema,
-  type SecuritySseEventDto,
+  type UpdateWatchdogConfigInputDto,
 } from './securityApi';
-import { useWorkforceStore } from '../../store/useWorkforceStore';
 
-describe('U01 — Security API Contract & SSE Store Ingestion', () => {
-  beforeEach(() => {
-    useWorkforceStore.getState().resetSecuritySessionState();
-  });
+function createMockHttpClient() {
+  return {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+    delete: vi.fn(),
+  } as unknown as HttpClient & {
+    get: ReturnType<typeof vi.fn>;
+    post: ReturnType<typeof vi.fn>;
+    put: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+}
 
+describe('Security API Contract & Workforce Store Hygiene', () => {
   it('validates SSE event schema and rejects unknown eventType', () => {
     const parsed = securitySseEventSchema.parse({
       id: 'evt-1',
@@ -17,7 +33,7 @@ describe('U01 — Security API Contract & SSE Store Ingestion', () => {
       sequenceNumber: 1,
       eventType: 'CODE_GRAPH_BUILT',
       payload: { codeGraph: { targetId: 'finledger-pay' } },
-      occurredAt: '2026-11-21T12:00:00.000Z',
+      occurredAt: '2026-11-28T12:00:00.000Z',
     });
     expect(parsed.eventType).toBe('CODE_GRAPH_BUILT');
 
@@ -28,170 +44,126 @@ describe('U01 — Security API Contract & SSE Store Ingestion', () => {
         sequenceNumber: 2,
         eventType: 'NOT_A_REAL_EVENT',
         payload: {},
-        occurredAt: '2026-11-21T12:00:00.000Z',
+        occurredAt: '2026-11-28T12:00:00.000Z',
       }),
     ).toThrow();
   });
 
-  it('ingests mock SSE events into useWorkforceStore and deduplicates cursor replays', () => {
-    const store = useWorkforceStore.getState();
+  it('calls live securityApi endpoints for targets, onboarding, strict watchdog config, and nullable bulletins', async () => {
+    const mock = createMockHttpClient();
+    const api = createSecurityApi(mock);
 
-    const events: SecuritySseEventDto[] = [
-      {
-        id: 'e1',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 1,
-        eventType: 'AUDIT_STARTED',
-        payload: {},
-        occurredAt: '2026-11-21T12:00:00.000Z',
-      },
-      {
-        id: 'e2',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 2,
-        eventType: 'CODE_GRAPH_BUILT',
-        payload: {
-          codeGraph: {
-            targetId: 'finledger-pay',
-            stats: {
-              files: 18,
-              symbols: 74,
-              entrypoints: 7,
-              sinks: 9,
-              attackPaths: 5,
-            },
-            godNodes: [{ id: 'transfer', label: 'transfer()', edges: 9 }],
-            attackPaths: [
-              {
-                entrypoint: 'POST /settlements/:txId/refund',
-                sink: 'SINK_LEDGER_WRITE',
-                guards: ['requireAuth'],
-                sharedStateWith: ['POST /wallets/:id/withdraw'],
-                filesInPath: ['src/app.ts', 'src/routes/settlement.ts'],
-              },
-            ],
-          },
-        },
-        occurredAt: '2026-11-21T12:00:01.000Z',
-      },
-      {
-        id: 'e3',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 3,
-        eventType: 'NODE_STARTED',
-        workerId: 'worker-recon',
-        payload: { nodeId: 'node-recon' },
-        occurredAt: '2026-11-21T12:00:02.000Z',
-      },
-      {
-        id: 'e4',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 4,
-        eventType: 'NODE_COMPLETED',
-        workerId: 'worker-recon',
-        payload: { nodeId: 'node-recon' },
-        occurredAt: '2026-11-21T12:00:03.000Z',
-      },
-      {
-        id: 'e5',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 5,
-        eventType: 'APPROVAL_REQUIRED',
-        payload: {
-          approval: {
-            id: 'appr_v1_001',
-            findingId: 'V1-FL',
-            findingTitle: 'Cross-Endpoint Saga Race (CWE-362)',
-            branchName: 'antflow/fix-demo01-v1-fl',
-            sessionId: 'sess_demo_01',
-            status: 'pending',
-            actionFingerprint: 'e'.repeat(64),
-            prMode: 'github_sandbox_draft_pr',
-          },
-        },
-        occurredAt: '2026-11-21T12:00:04.000Z',
-      },
-      {
-        id: 'e6',
-        sessionId: 'sess_demo_01',
-        sequenceNumber: 6,
-        eventType: 'DRAFT_PR_CREATED',
-        payload: {
-          approvalId: 'appr_v1_001',
-          prUrl: 'https://github.com/acme/sandbox/pull/42',
-          prNumber: 42,
-        },
-        occurredAt: '2026-11-21T12:00:05.000Z',
-      },
-    ];
+    mock.get.mockResolvedValueOnce({ targets: [], skillPacks: [] });
+    await api.listTargets();
+    expect(mock.get).toHaveBeenCalledWith('/security/targets');
 
-    for (const evt of events) {
-      store.ingestSecurityEvent(evt);
-    }
-    // Replay event #2 — should be ignored
-    store.ingestSecurityEvent(events[1]!);
+    mock.post.mockResolvedValueOnce({
+      target: {
+        targetId: 'paymesh-ledger',
+        displayName: 'PayMesh Ledger',
+        language: 'node_ts',
+        repoRef: 'https://github.com/acme/paymesh-ledger.git',
+        baseBranch: 'main',
+        defaultSkillPacks: ['owasp-deep'],
+      },
+      onboarding: {
+        targetId: 'paymesh-ledger',
+        departmentId: 'dept:paymesh-ledger',
+        departmentName: 'PayMesh Ledger',
+        workerCount: 8,
+        graphStats: { files: 12, symbols: 40, entrypoints: 4, sinks: 5, attackPaths: 2 },
+        crossServiceLinksCount: 1,
+        connectedServices: ['paymesh-gateway'],
+      },
+    });
+    await api.onboardTarget({ repoUrl: 'https://github.com/acme/paymesh-ledger.git' });
+    expect(mock.post).toHaveBeenCalledWith('/security/targets/onboard', {
+      repoUrl: 'https://github.com/acme/paymesh-ledger.git',
+    });
 
-    const sec = useWorkforceStore.getState().security;
-    expect(sec.activeSessionId).toBe('sess_demo_01');
-    expect(sec.lastEventCursor).toBe(6);
-    expect(sec.events).toHaveLength(6);
-    expect(sec.codeGraph?.targetId).toBe('finledger-pay');
-    expect(sec.dagNodeStatuses['node-recon']).toBe('completed');
-    expect(sec.findingApprovals).toHaveLength(1);
-    expect(sec.findingApprovals[0]?.status).toBe('consumed');
-    expect(sec.findingApprovals[0]?.prNumber).toBe(42);
+    const patch: UpdateWatchdogConfigInputDto = {
+      enabled: true,
+      gitSyncEnabled: true,
+      intervalMinutes: 60,
+    };
+    mock.put.mockResolvedValueOnce({ config: { orgId: 'org-1', ...patch } });
+    await api.updateWatchdogConfig(patch);
+    expect(mock.put).toHaveBeenCalledWith('/security/watchdog/config', patch);
+
+    mock.post.mockResolvedValueOnce({ bulletin: null, huntRuns: [] });
+    const bulRes = await api.submitWatchdogBulletin({ presetKey: 'preset-1' });
+    expect(bulRes.bulletin).toBeNull();
   });
 
-  it('clears previous session artifacts when a new sessionId arrives and applies approval decision without bumping cursor', () => {
-    const store = useWorkforceStore.getState();
-
-    store.ingestSecurityEvent({
-      id: 's1-e1',
-      sessionId: 'sess_1',
-      sequenceNumber: 1,
-      eventType: 'APPROVAL_REQUIRED',
-      payload: {
-        approval: {
-          id: 'appr_1',
-          findingId: 'V1-FL',
-          findingTitle: 'Saga Race',
-          branchName: 'antflow/fix-1-v1',
-          sessionId: 'sess_1',
-          status: 'pending',
-          actionFingerprint: 'a'.repeat(64),
-          prMode: 'github_sandbox_draft_pr',
+  it('re-syncs backend workers on clearWorkspaceData and scrubs org state on signOut', async () => {
+    const listWorkersSpy = vi.spyOn(workersApi, 'listWorkers').mockResolvedValueOnce({
+      workers: [
+        {
+          id: 'w-red',
+          orgId: 'org-local',
+          displayName: 'Rex',
+          roleTitle: 'Red Team Operator',
+          department: 'Offensive Security',
+          accountableHumanId: 'human-owner',
+          lifecycleState: 'active',
+          activeJdVersionId: 'jd-1',
+          runtimeBindingRef: 'strong',
+          accentColor: 'pink',
+          summary: 'Proves exploits in sandbox',
+          version: 1,
+          createdBy: 'system',
+          updatedBy: 'system',
+          createdAt: '2026-11-28T00:00:00.000Z',
+          updatedAt: '2026-11-28T00:00:00.000Z',
         },
-      },
-      occurredAt: '2026-11-21T12:00:00.000Z',
+      ],
+    });
+    const listPrincipalsSpy = vi.spyOn(workersApi, 'listPrincipals').mockResolvedValueOnce({
+      principals: [
+        {
+          id: 'human-owner',
+          displayName: 'Workspace Owner',
+          email: 'owner@local',
+          roles: ['org_admin'],
+        },
+      ],
     });
 
-    store.applyApprovalDecisionResult({
-      approvalId: 'appr_1',
-      findingId: 'V1-FL',
-      status: 'consumed',
-      prMode: 'github_sandbox_draft_pr',
-      prUrl: 'https://github.com/acme/sandbox/pull/7',
-      prNumber: 7,
+    useWorkforceStore.getState().clearWorkspaceData();
+    await vi.waitFor(() => {
+      expect(useWorkforceStore.getState().workers).toHaveLength(1);
+    });
+    expect(useWorkforceStore.getState().workers[0]?.name).toBe('Rex');
+
+    listWorkersSpy.mockRestore();
+    listPrincipalsSpy.mockRestore();
+
+    // Seed targets & incidents, then signOut -> must reset targets, workers, and incidents store
+    useWorkforceStore.getState().setSecurityTargets(
+      [
+        {
+          targetId: 'finledger-pay',
+          displayName: 'FinLedger Pay',
+          language: 'node_ts',
+          repoRef: 'fixtures/finledger-pay',
+          baseBranch: 'main',
+          defaultSkillPacks: [],
+        },
+      ],
+      [],
+    );
+    useIncidentsStore.setState({
+      selectedIncidentId: 'inc-secret-1',
     });
 
-    let sec = useWorkforceStore.getState().security;
-    expect(sec.lastEventCursor).toBe(1);
-    expect(sec.findingApprovals[0]?.status).toBe('consumed');
-    expect(sec.findingApprovals[0]?.prNumber).toBe(7);
+    const signOutSpy = vi.spyOn(authClient, 'signOut').mockResolvedValueOnce(undefined);
+    await useWorkforceStore.getState().signOut();
+    signOutSpy.mockRestore();
 
-    store.ingestSecurityEvent({
-      id: 's2-e1',
-      sessionId: 'sess_2',
-      sequenceNumber: 1,
-      eventType: 'AUDIT_STARTED',
-      payload: {},
-      occurredAt: '2026-11-21T12:01:00.000Z',
-    });
-
-    sec = useWorkforceStore.getState().security;
-    expect(sec.activeSessionId).toBe('sess_2');
-    expect(sec.findingApprovals).toHaveLength(0);
-    expect(sec.events).toHaveLength(1);
-    expect(sec.sessionStatus).toBe('running');
+    expect(useWorkforceStore.getState().workers).toEqual([]);
+    expect(useWorkforceStore.getState().security.targets).toEqual([]);
+    expect(useIncidentsStore.getState().selectedIncidentId).toBeNull();
+    expect(useIncidentsStore.getState().incidents).toEqual([]);
+    expect(useIncidentsStore.getState().byId).toEqual({});
   });
 });

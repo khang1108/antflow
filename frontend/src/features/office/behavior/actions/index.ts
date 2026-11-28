@@ -5,16 +5,8 @@ import {
   type CharacterRigParts,
   type OfficeActionDefinition,
 } from '../types';
-import {
-  createDropFallState,
-  DROP_PHYSICS_CONFIG,
-  fallAction,
-  stepDropFall,
-  type DropFallState,
-} from './fall';
 import { idleAction, stepIdleWandering } from './idle';
 import { sitAction } from './sit';
-import { struggleAction } from './struggle';
 import { talkAction } from './talk';
 import { advanceAgentMovement, lerpAngle, walkAction } from './walk';
 import { workAction } from './work';
@@ -25,8 +17,6 @@ export const ACTION_REGISTRY: Record<LogicalAction, OfficeActionDefinition> = {
   sit: sitAction,
   work: workAction,
   talk: talkAction,
-  struggle: struggleAction,
-  fall: fallAction,
 };
 
 export function quantizeAnimationTime(
@@ -56,7 +46,6 @@ export function applyCharacterAnimationPose(
   t: number,
   reducedMotion: boolean,
 ): void {
-  // Clear cross-action rotations so tilted limbs/pelvis from struggle or fall don't bleed
   rig.pelvisGroup.rotation.set(0, 0, 0);
   rig.headGroup.rotation.set(0, 0, 0);
   rig.leftArmPivot.rotation.set(0, 0, 0);
@@ -69,17 +58,11 @@ export function applyCharacterAnimationPose(
 
 export {
   advanceAgentMovement,
-  createDropFallState,
-  DROP_PHYSICS_CONFIG,
-  fallAction,
   idleAction,
   lerpAngle,
   sitAction,
-  stepDropFall,
   stepIdleWandering,
-  struggleAction,
   talkAction,
   walkAction,
   workAction,
-  type DropFallState,
 };

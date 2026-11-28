@@ -20,6 +20,7 @@ import {
   type CuratedThreatPresetDto,
   type RuntimeStatusDto,
   type ThreatBulletinDto,
+  type UpdateWatchdogConfigInputDto,
   type WatchdogConfigDto,
   type WatchdogTickDto,
 } from '@/shared/api/securityApi';
@@ -213,7 +214,7 @@ export function AdvisoryImportPage() {
     }
   };
 
-  const handleUpdateWatchdogConfig = async (patch: Partial<WatchdogConfigDto>) => {
+  const handleUpdateWatchdogConfig = async (patch: UpdateWatchdogConfigInputDto) => {
     setSavingConfig(true);
     try {
       const res = await securityApi.updateWatchdogConfig(patch);
@@ -264,7 +265,8 @@ export function AdvisoryImportPage() {
       const bulRes = await securityApi.listWatchdogBulletins();
       setBulletins(bulRes.bulletins);
       const opened = res.huntRuns.filter((r) => r.outcome === 'incident_opened').length;
-      showToast(`Hunted ${res.bulletin.bulletinKey}: ${opened} incident(s) opened.`);
+      const label = res.bulletin?.bulletinKey ?? (bulletinKey.trim() || 'bulletin');
+      showToast(`Hunted ${label}: ${opened} incident(s) opened.`);
       setBulletinKey('');
       setBulletinTitle('');
       setBulletinSummary('');
@@ -283,7 +285,8 @@ export function AdvisoryImportPage() {
       const bulRes = await securityApi.listWatchdogBulletins();
       setBulletins(bulRes.bulletins);
       const opened = res.huntRuns.filter((r) => r.outcome === 'incident_opened').length;
-      showToast(`Hunted ${res.bulletin.bulletinKey}: ${opened} incident(s) opened.`);
+      const label = res.bulletin?.bulletinKey ?? presetKey;
+      showToast(`Hunted ${label}: ${opened} incident(s) opened.`);
     } catch (err) {
       setBulletinError(err instanceof Error ? err.message : 'Failed to run preset');
     } finally {
@@ -341,10 +344,21 @@ export function AdvisoryImportPage() {
         subtitle="Import OSV security advisories or launch a targeted code audit across registered product targets."
         actions={
           <>
-            <Button variant="secondary" onClick={() => setRawJson(SAMPLE_OSV_JSON)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setManualTab('osv');
+                setRawJson(SAMPLE_OSV_JSON);
+              }}
+            >
               Load Sample OSV
             </Button>
-            <Button variant="primary" onClick={() => setAuditModalOpen(true)}>
+            <Button
+              variant="primary"
+              disabled={!isOrgAdmin}
+              title={isOrgAdmin ? undefined : 'org_admin required'}
+              onClick={() => setAuditModalOpen(true)}
+            >
               <ShieldCheck className="h-3.5 w-3.5" />
               New Code Audit
             </Button>
@@ -416,6 +430,20 @@ export function AdvisoryImportPage() {
               </Button>
             )}
             <Button
+              variant="secondary"
+              size="xs"
+              disabled={!isOrgAdmin || pollingWatchdog}
+              onClick={() => void handlePollWatchdog()}
+              title={
+                isOrgAdmin
+                  ? 'Query api.osv.dev for locked target packages'
+                  : 'org_admin required'
+              }
+            >
+              <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
+              {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Only'}
+            </Button>
+            <Button
               variant="primary"
               size="xs"
               disabled={!isOrgAdmin || runningWatchdogNow}
@@ -428,7 +456,7 @@ export function AdvisoryImportPage() {
         </div>
 
         {watchdogConfig && (
-          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
             <label className="af-subcard flex items-center justify-between px-3.5 py-2.5">
               <span className="text-zinc-300">Track 1: OSV Lockfile</span>
               <input
@@ -449,6 +477,18 @@ export function AdvisoryImportPage() {
                 disabled={!isOrgAdmin || savingConfig}
                 onChange={(e) =>
                   void handleUpdateWatchdogConfig({ threatIntelEnabled: e.target.checked })
+                }
+                className="accent-sky-400"
+              />
+            </label>
+            <label className="af-subcard flex items-center justify-between px-3.5 py-2.5">
+              <span className="text-zinc-300">Git Auto-Sync</span>
+              <input
+                type="checkbox"
+                checked={watchdogConfig.gitSyncEnabled}
+                disabled={!isOrgAdmin || savingConfig}
+                onChange={(e) =>
+                  void handleUpdateWatchdogConfig({ gitSyncEnabled: e.target.checked })
                 }
                 className="accent-sky-400"
               />
@@ -491,100 +531,69 @@ export function AdvisoryImportPage() {
             </label>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem]">
+          <span className="text-zinc-400">
+            Last OSV Lockfile Poll (<code className="font-mono text-zinc-300">api.osv.dev</code>):
+          </span>
+          {lastTick ? (
+            <div className="flex flex-wrap items-center gap-3 font-mono text-zinc-300 tabular-nums">
+              <span>{lastTick.packagesQueried} pkg(s)</span>
+              <span>· {lastTick.advisoriesFetched} fetched</span>
+              <span>· {lastTick.incidentsOpened} opened</span>
+              <span>· {lastTick.skippedKnown} known</span>
+            </div>
+          ) : (
+            <span className="text-zinc-500">No OSV poll recorded in this process yet.</span>
+          )}
+        </div>
+        {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
       </section>
 
-      <section
-        data-testid="signal-automation-panel"
-        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
-      >
-        <div className="af-island space-y-3 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
-            <div className="flex items-center gap-2">
-              <Radar className="h-3.5 w-3.5 text-sky-400" />
-              <h2 className="text-xs font-semibold text-zinc-100">OSV Watchdog (Flow A)</h2>
-              <StatusPill
-                status={runtimeStatus?.watchdog.enabled ? 'active' : 'off'}
-                subtle
-              />
-            </div>
-            <Button
-              variant="secondary"
-              size="xs"
-              disabled={!isOrgAdmin || pollingWatchdog}
-              onClick={() => void handlePollWatchdog()}
-              title={
-                isOrgAdmin
-                  ? 'Query api.osv.dev for locked target packages'
-                  : 'org_admin required'
-              }
-            >
-              <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
-              {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Now'}
-            </Button>
+      <section data-testid="signal-automation-panel" className="af-island space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+          <div className="flex items-center gap-2">
+            <Clock className="h-3.5 w-3.5 text-zinc-400" />
+            <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
           </div>
-          <p className="text-[0.75rem] text-zinc-400">
-            Polls <code className="font-mono text-zinc-300">api.osv.dev</code> every{' '}
-            {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact
-            locked dependency matches across registered targets.
-          </p>
-          {lastTick ? (
-            <div className="af-subcard grid grid-cols-2 gap-2 p-3 font-mono text-[0.75rem] text-zinc-300 tabular-nums sm:grid-cols-4">
-              <span>{lastTick.packagesQueried} pkg(s)</span>
-              <span>{lastTick.advisoriesFetched} fetched</span>
-              <span>{lastTick.incidentsOpened} opened</span>
-              <span>{lastTick.skippedKnown} known</span>
-            </div>
-          ) : (
-            <p className="text-[0.75rem] text-zinc-500">No poll recorded in this process yet.</p>
-          )}
-          {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
+          <span className="font-mono text-[0.6875rem] text-zinc-500">
+            Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
+          </span>
         </div>
-
-        <div className="af-island space-y-3 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
-            <div className="flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-zinc-400" />
-              <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
-            </div>
-            <span className="font-mono text-[0.6875rem] text-zinc-500">
-              Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
-            </span>
-          </div>
-          {targets.length === 0 ? (
-            <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
-          ) : (
-            <div className="divide-y divide-dashed divide-[#26262f]">
-              {targets.map((target) => {
-                const mode = schedules[target.targetId] ?? 'off';
-                return (
-                  <div
-                    key={target.targetId}
-                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
+        {targets.length === 0 ? (
+          <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
+        ) : (
+          <div className="divide-y divide-dashed divide-[#26262f]">
+            {targets.map((target) => {
+              const mode = schedules[target.targetId] ?? 'off';
+              return (
+                <div
+                  key={target.targetId}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
+                  <select
+                    aria-label={`Audit schedule for ${target.targetId}`}
+                    value={mode}
+                    disabled={!isOrgAdmin || savingScheduleFor === target.targetId}
+                    onChange={(e) =>
+                      void handleScheduleChange(
+                        target.targetId,
+                        e.target.value as AuditScheduleMode,
+                      )
+                    }
+                    className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
                   >
-                    <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
-                    <select
-                      aria-label={`Audit schedule for ${target.targetId}`}
-                      value={mode}
-                      disabled={!isOrgAdmin || savingScheduleFor === target.targetId}
-                      onChange={(e) =>
-                        void handleScheduleChange(
-                          target.targetId,
-                          e.target.value as AuditScheduleMode,
-                        )
-                      }
-                      className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
-                    >
-                      <option value="off">off</option>
-                      <option value="nightly_diff">nightly_diff</option>
-                      <option value="weekly_full">weekly_full</option>
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
-        </div>
+                    <option value="off">off</option>
+                    <option value="nightly_diff">nightly_diff</option>
+                    <option value="weekly_full">weekly_full</option>
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
       </section>
 
       <GatewayMonitorPanel onOpenIncident={openIncident} />

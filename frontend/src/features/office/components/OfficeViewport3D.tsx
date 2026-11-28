@@ -110,8 +110,9 @@ export function OfficeViewport3D({
     const container = containerRef.current;
     if (!container) return;
 
+    const backgroundColor = scrollPassthrough ? '#09090b' : '#0d0d12';
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0d0d12');
+    scene.background = new THREE.Color(backgroundColor);
     const gradientMap = createToonGradientMap();
     const officeScene = buildModernTechOfficeScene(scene, gradientMap, {
       includeLights: true,
@@ -120,6 +121,7 @@ export function OfficeViewport3D({
     const pipeline = new PixelRenderPipeline({
       container,
       scene,
+      backgroundColor,
       reducedMotion: reducedMotionRef.current,
       scrollPassthrough,
       horizontalBiasRatio,
@@ -214,7 +216,7 @@ export function OfficeViewport3D({
     const animate = () => {
       if (document.hidden) return;
       timer.update();
-      if (isUiMotionActive() && downPos === null) {
+      if (isUiMotionActive() && downPos === null && !pipeline.isFocusTweenActive()) {
         return;
       }
       const delta = timer.getDelta();

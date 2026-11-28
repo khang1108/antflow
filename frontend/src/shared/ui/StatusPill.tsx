@@ -31,6 +31,11 @@ function getStatusTone(status: string): StatusTone {
     case 'expiring_soon':
     case 'paused':
     case 'incident_opened':
+    case 'suspicious':
+    case 'concurrency_race_burst':
+    case 'schema_payload_drift':
+    case 'bola_enumeration':
+    case 'trust_sequence_drift':
     case 'HIGH':
     case 'MEDIUM':
       return 'amber';
@@ -57,6 +62,7 @@ function getStatusTone(status: string): StatusTone {
     case 'already_open':
     case 'LOW':
       return 'sky';
+    case 'noise':
     default:
       return 'zinc';
   }

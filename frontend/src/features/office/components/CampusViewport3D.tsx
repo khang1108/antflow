@@ -540,6 +540,9 @@ export function CampusViewport3D({
   const prevFlyKeyRef = useRef<string | null>(null);
   useEffect(() => {
     activeDeptIdRef.current = activeDepartmentId;
+    if (!cameraRef.current || !controlsRef.current) {
+      return;
+    }
     const targetPlacement =
       activeDepartmentId === 'all'
         ? undefined
@@ -735,11 +738,29 @@ export function CampusViewport3D({
     scene.add(hemiLight, keyLight, rimLight, frontFillLight);
 
     const initialOverview = overviewCameraRef.current;
-    const initialTarget = new THREE.Vector3(
-      initialOverview.targetX,
-      0,
-      initialOverview.targetZ,
-    );
+    const initialDeptPlacement =
+      activeDeptIdRef.current !== 'all'
+        ? placementsRef.current.find((p) => p.dept.id === activeDeptIdRef.current)
+        : undefined;
+    const initialTarget = initialDeptPlacement
+      ? new THREE.Vector3(
+          initialDeptPlacement.x - 1.8,
+          0,
+          initialDeptPlacement.z + 1.2,
+        )
+      : new THREE.Vector3(
+          initialOverview.targetX,
+          0,
+          initialOverview.targetZ,
+        );
+    const initialZoom = initialDeptPlacement
+      ? FOCUS_ROOM_ZOOM
+      : initialOverview.zoom;
+    if (initialDeptPlacement) {
+      prevFlyKeyRef.current = `${activeDeptIdRef.current}:${initialDeptPlacement.x}:${initialDeptPlacement.z}`;
+    } else if (activeDeptIdRef.current === 'all') {
+      prevFlyKeyRef.current = 'all';
+    }
     const camera = new THREE.OrthographicCamera(
       (-BASE_FRUSTUM_HEIGHT * aspect) / 2,
       (BASE_FRUSTUM_HEIGHT * aspect) / 2,
@@ -749,7 +770,7 @@ export function CampusViewport3D({
       260,
     );
     camera.position.copy(initialTarget).add(ISO_OFFSET);
-    camera.zoom = initialOverview.zoom;
+    camera.zoom = initialZoom;
     camera.lookAt(initialTarget);
     camera.updateProjectionMatrix();
     cameraRef.current = camera;

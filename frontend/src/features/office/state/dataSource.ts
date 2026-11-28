@@ -3,7 +3,7 @@ import { parseRuntimeBindingModel } from '@/shared/api/workersApi';
 import { WORKSTATION_PAIRS } from '../simulation/floorPlan';
 import { DESK_BY_SLUG, SLUG_BY_ROLE_TITLE } from './placements';
 import { CHARACTER_VISUAL_PRESETS } from '../model/tokens';
-import type { OfficeWorker, OfficeWorkerEvent, WorkerStatus } from '../model/types';
+import type { OfficeWorker, WorkerStatus } from '../model/types';
 
 function mapLifecycleToStatus(lifecycle: WorkerLifecycle): WorkerStatus {
   switch (lifecycle) {
@@ -91,8 +91,6 @@ export function buildOfficeWorkersFromRoster(
 export interface OfficeDataSource {
   getSnapshot: () => OfficeWorker[];
   syncStudioState: (studioWorkers: readonly DigitalWorker[]) => OfficeWorker[];
-  subscribe: (listener: (event: OfficeWorkerEvent) => void) => () => void;
-  publishEvent: (event: OfficeWorkerEvent) => void;
   setDisconnected: (disconnected: boolean) => void;
   isDisconnected: () => boolean;
 }
@@ -105,30 +103,7 @@ export function createStudioOfficeDataSource(
   deps: StudioOfficeDataSourceDeps,
 ): OfficeDataSource {
   let workersSnapshot = buildOfficeWorkersFromRoster(deps.initialStudioWorkers);
-  const listeners = new Set<(event: OfficeWorkerEvent) => void>();
   let disconnected = false;
-
-  const publishEvent = (event: OfficeWorkerEvent) => {
-    workersSnapshot = workersSnapshot.map((w) => {
-      if (w.workerId !== event.workerId) return w;
-      return {
-        ...w,
-        status: event.status,
-        activeTaskId: event.taskId ?? w.activeTaskId,
-        activeTaskTitle: event.taskTitle ?? w.activeTaskTitle,
-        activeSessionId: event.sessionId ?? w.activeSessionId,
-        activityLabel: event.activity ?? w.activityLabel,
-        errorMessage:
-          event.status === 'error'
-            ? (event.message ?? 'Runtime error reported')
-            : undefined,
-        lastUpdatedAt: event.timestamp,
-      };
-    });
-    for (const listener of listeners) {
-      listener(event);
-    }
-  };
 
   return {
     getSnapshot: () => workersSnapshot,
@@ -144,13 +119,6 @@ export function createStudioOfficeDataSource(
       });
       return workersSnapshot;
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    publishEvent,
     setDisconnected: (next) => {
       disconnected = next;
     },

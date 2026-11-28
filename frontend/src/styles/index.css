@@ -11,23 +11,6 @@
   --text-sm--line-height: 1.5;
 }
 
-.react-flow__controls-button {
-  background-color: var(--bg-elevated, #17171b) !important;
-  border-bottom: 1px solid var(--border-subtle, #1c1c20) !important;
-  color: var(--text-soft, #a1a1aa) !important;
-  fill: var(--text-soft, #a1a1aa) !important;
-}
-
-.react-flow__controls-button:hover {
-  background-color: var(--bg-surface, #1f1f24) !important;
-  color: var(--text-primary, #f4f4f5) !important;
-  fill: var(--text-primary, #f4f4f5) !important;
-}
-
-.react-flow__controls-button:last-child {
-  border-bottom: none !important;
-}
-
 .react-flow__edge-textbg {
   fill: var(--bg-elevated, #17171b) !important;
   stroke: var(--border-primary, #27272a) !important;
@@ -244,12 +227,6 @@
   100% {
     opacity: 0;
   }
-}
-
-.pixelated-canvas {
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
-  image-rendering: pixelated;
 }
 
 :root {

@@ -26,6 +26,9 @@ const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function RemediationPoliciesPage() {
   const showToast = useWorkforceStore((s) => s.showToast);
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
 
   const [policies, setPolicies] = useState<RemediationPolicy[]>([]);
   const [targets, setTargets] = useState<SecurityTargetSummary[]>([]);
@@ -282,7 +285,12 @@ export function RemediationPoliciesPage() {
             </div>
 
             <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3 sm:col-span-2">
-              <Button type="submit" variant="primary" disabled={submitting}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!isOrgAdmin || submitting}
+                title={isOrgAdmin ? undefined : 'org_admin required'}
+              >
                 {submitting ? 'Signing…' : 'Sign Policy'}
               </Button>
             </div>
@@ -352,7 +360,8 @@ export function RemediationPoliciesPage() {
                     <Button
                       variant="danger"
                       size="sm"
-                      disabled={revokingId === policy.id}
+                      disabled={!isOrgAdmin || revokingId === policy.id}
+                      title={isOrgAdmin ? undefined : 'org_admin required'}
                       onClick={() => void handleRevoke(policy)}
                     >
                       <XCircle className="h-3.5 w-3.5" />

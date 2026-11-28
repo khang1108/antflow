@@ -33,8 +33,6 @@ export const API_ENDPOINTS = {
     telemetryDashboard: '/security/telemetry/dashboard',
     audits: '/security/audits',
     auditDetail: (auditRunId: string) => `/security/audits/${encodeURIComponent(auditRunId)}`,
-    approvalDecision: (approvalId: string) =>
-      `/security/approvals/${encodeURIComponent(approvalId)}/decision`,
   },
   integrations: {
     githubStatus: '/integrations/github/status',
