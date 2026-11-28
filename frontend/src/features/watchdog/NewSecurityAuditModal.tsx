@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { GitBranch, PlusCircle, ShieldAlert } from 'lucide-react';
 import { Modal } from '@/shared/ui/Modal';
 import { Button } from '@/shared/ui/Button';
@@ -9,7 +9,10 @@ import {
   type ListTargetsResponseDto,
   type RegisteredTargetDto,
 } from '@/shared/api/securityApi';
-import { openRepoOnboardingModal } from '@/features/repositories/repositories.utils';
+import {
+  formatTargetStackSummary,
+  openRepoOnboardingModal,
+} from '@/features/repositories/repositories.utils';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
 
 interface NewSecurityAuditModalProps {
@@ -25,7 +28,8 @@ export function NewSecurityAuditModal({
   onClose,
   onAuditCreated,
 }: NewSecurityAuditModalProps) {
-  const { security, setSecurityTargets, showToast } = useWorkforceStore();
+  const { authSession, security, setSecurityTargets, showToast } = useWorkforceStore();
+  const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState('');
@@ -34,18 +38,21 @@ export function NewSecurityAuditModal({
   const [submittingAudit, setSubmittingAudit] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
+  const selectedTargetIdRef = useRef(selectedTargetId);
+  useEffect(() => {
+    selectedTargetIdRef.current = selectedTargetId;
+  }, [selectedTargetId]);
+
   const targets = security.targets;
 
   const applyTargetsResponse = useCallback(
     (res: ListTargetsResponseDto) => {
       setLoadError(null);
       setSecurityTargets(res.targets, res.skillPacks);
-      if (res.targets.length > 0) {
-        setSelectedTargetId((prev) => {
-          const existing = res.targets.find((t) => t.targetId === prev);
-          if (existing) return prev;
-          return res.targets[0]!.targetId;
-        });
+      const first = res.targets[0];
+      if (first && !res.targets.some((t) => t.targetId === selectedTargetIdRef.current)) {
+        setSelectedTargetId(first.targetId);
+        setBaseRef(first.baseBranch || 'main');
       }
     },
     [setSecurityTargets],
@@ -99,7 +106,7 @@ export function NewSecurityAuditModal({
 
       showToast(
         response.status === 'unsupported_runtime'
-          ? `${activeTarget?.displayName ?? selectedTargetId}: unsupported runtime, no audit run`
+          ? `${activeTarget?.displayName ?? selectedTargetId}: Graphify + Threat Model still run; sandbox PoC reports UNSUPPORTED_RUNTIME`
           : `Recon started for ${activeTarget?.displayName ?? selectedTargetId}`,
       );
       onAuditCreated?.(response.auditRunId);
@@ -126,7 +133,14 @@ export function NewSecurityAuditModal({
         <p className="text-xs text-zinc-400">
           Select an onboarded repository to launch Recon threat modeling and hypothesis generation.
         </p>
-        <Button type="button" variant="secondary" size="xs" onClick={handleOpenOnboardWizard}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          disabled={!isOrgAdmin}
+          title={isOrgAdmin ? undefined : 'org_admin required'}
+          onClick={handleOpenOnboardWizard}
+        >
           <PlusCircle className="h-3.5 w-3.5" />
           Add Repository
         </Button>
@@ -148,8 +162,9 @@ export function NewSecurityAuditModal({
               No repositories are onboarded yet. Click{' '}
               <button
                 type="button"
+                disabled={!isOrgAdmin}
                 onClick={handleOpenOnboardWizard}
-                className="font-medium text-zinc-200 underline underline-offset-2 hover:text-white"
+                className="font-medium text-zinc-200 underline underline-offset-2 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Add Repository
               </button>{' '}
@@ -172,8 +187,8 @@ export function NewSecurityAuditModal({
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate text-xs font-medium">{target.displayName}</span>
-                      <span className="font-mono text-[0.6875rem] uppercase text-zinc-500">
-                        {target.language}
+                      <span className="font-mono text-[0.6875rem] text-zinc-500">
+                        {formatTargetStackSummary(target.language, target.ecosystems)}
                       </span>
                     </div>
                     <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
@@ -187,9 +202,8 @@ export function NewSecurityAuditModal({
           {activeTarget?.language === 'other' && (
             <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-              Dynamic Docker verification supports Node.js/TS and Python only. This target is
-              reported as <code className="font-mono">UNSUPPORTED_RUNTIME</code> without running
-              Recon.
+              Dynamic Docker verification supports Node.js/TS and Python only; Graphify + Threat
+              Model still run; sandbox PoC reports <code className="font-mono">UNSUPPORTED_RUNTIME</code>.
             </p>
           )}
         </div>
@@ -247,7 +261,12 @@ export function NewSecurityAuditModal({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={submittingAudit || !selectedTargetId}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!isOrgAdmin || submittingAudit || !selectedTargetId}
+            title={isOrgAdmin ? undefined : 'org_admin required'}
+          >
             {submittingAudit ? 'Starting Audit…' : 'Launch Security Audit'}
           </Button>
         </div>

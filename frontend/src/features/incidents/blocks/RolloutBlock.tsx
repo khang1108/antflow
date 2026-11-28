@@ -6,6 +6,7 @@ import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 
 interface RolloutBlockProps {
   rollouts: Rollout[];
@@ -29,6 +30,9 @@ function metricCell(m: VariantMetrics | null) {
  * evidence and a human merge is still the only way the fix ships.
  */
 export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const latest = rollouts[0];
@@ -72,10 +76,20 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
           <StatusPill status={latest.status} />
           {active && (
             <>
-              <Button variant="ghost" disabled={busy} onClick={() => void act(() => shieldApi.abortRollout(latest.id, 'Stopped from Incident Command'))}>
+              <Button
+                variant="ghost"
+                disabled={!isOrgAdmin || busy}
+                title={isOrgAdmin ? undefined : 'org_admin required'}
+                onClick={() => void act(() => shieldApi.abortRollout(latest.id, 'Stopped from Incident Command'))}
+              >
                 <OctagonX className="h-3.5 w-3.5" /> Stop
               </Button>
-              <Button variant="danger" disabled={busy} onClick={() => void act(() => shieldApi.rollbackRollout(latest.id, 'Rolled back from Incident Command'))}>
+              <Button
+                variant="danger"
+                disabled={!isOrgAdmin || busy}
+                title={isOrgAdmin ? undefined : 'org_admin required'}
+                onClick={() => void act(() => shieldApi.rollbackRollout(latest.id, 'Rolled back from Incident Command'))}
+              >
                 <Undo2 className="h-3.5 w-3.5" /> Roll back now
               </Button>
             </>

@@ -80,7 +80,7 @@ export const useIncidentsStore = create<IncidentsState>((set, get) => ({
           ? {
               ...item,
               status: statusFromPayload as IncidentSummary['status'],
-              updatedAt: event.createdAt ?? item.updatedAt,
+              updatedAt: event.occurredAt ?? event.createdAt ?? item.updatedAt,
             }
           : item,
       );
@@ -93,7 +93,8 @@ export const useIncidentsStore = create<IncidentsState>((set, get) => ({
               incident: {
                 ...existingDetail.incident,
                 status: statusFromPayload as IncidentSummary['status'],
-                updatedAt: event.createdAt ?? existingDetail.incident.updatedAt,
+                updatedAt:
+                  event.occurredAt ?? event.createdAt ?? existingDetail.incident.updatedAt,
               },
             },
           }

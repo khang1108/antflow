@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Play, RefreshCw, XCircle } from 'lucide-react';
+import { openRepoConfigModal } from '@/features/repositories/repositories.utils';
 import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
@@ -47,6 +48,9 @@ export function IncidentCommandPage() {
   const loadDetail = useIncidentsStore((s) => s.loadDetail);
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const isOrgAdmin = useWorkforceStore((s) =>
+    (s.authSession?.principal.roles ?? []).includes('org_admin'),
+  );
 
   const [activeTab, setActiveTab] = useState<CommandTab>('summary');
   const [liveFeed, setLiveFeed] = useState<{
@@ -104,7 +108,8 @@ export function IncidentCommandPage() {
       const round = typeof payload.round === 'number' ? payload.round : undefined;
       const key = `${role}:${typeof payload.findingKey === 'string' ? payload.findingKey : ''}:${round ?? ''}`;
       if (ev.eventType === 'AGENT_THINKING_STARTED') {
-        const startedMs = ev.createdAt ? Date.parse(ev.createdAt) : Number.NaN;
+        const ts = ev.occurredAt ?? ev.createdAt;
+        const startedMs = ts ? Date.parse(ts) : Number.NaN;
         if (Number.isFinite(startedMs) && nowMs - startedMs > THINKING_TTL_MS) continue;
         activeByKey.set(key, { role, round });
       } else {
@@ -219,22 +224,10 @@ export function IncidentCommandPage() {
     }
   };
 
-  const handleResyncTarget = async () => {
+  const handleConfigureTarget = () => {
     if (!detail) return;
     setDismissedPublishReason(publishBlock?.reason ?? null);
-    setBusyAction(true);
-    try {
-      const target = await incidentsApi.resyncTarget(detail.incident.targetId);
-      setActionNotice(
-        target.githubRepo
-          ? { tone: 'ok', text: `Target re-synced: ${target.githubRepo} (base ${target.baseBranch}).` }
-          : { tone: 'error', text: 'Target re-synced, but its manifest still declares no githubRepo.' },
-      );
-    } catch (err) {
-      setActionNotice({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to re-sync target' });
-    } finally {
-      setBusyAction(false);
-    }
+    openRepoConfigModal(detail.incident.targetId);
   };
 
   const handleRetryPublish = async () => {
@@ -301,7 +294,8 @@ export function IncidentCommandPage() {
         <PublishBlockedBanner
           block={publishBlock}
           busy={busyAction}
-          onResyncTarget={() => void handleResyncTarget()}
+          canConfigure={isOrgAdmin}
+          onConfigureTarget={handleConfigureTarget}
           onRetryPublish={() => void handleRetryPublish()}
         />
       );

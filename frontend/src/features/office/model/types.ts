@@ -14,9 +14,7 @@ export type LogicalAction =
   | 'walk'
   | 'sit'
   | 'work'
-  | 'talk'
-  | 'struggle'
-  | 'fall';
+  | 'talk';
 
 export type ZoneId =
   | 'workstations_a'
@@ -84,19 +82,6 @@ export interface OfficeWorker {
   lastUpdatedAt: string;
   errorMessage?: string;
   recentEvents: OfficeActivityEntry[];
-}
-
-export interface OfficeWorkerEvent {
-  eventId: string;
-  timestamp: string;
-  workerId: string;
-  sessionId?: string;
-  taskId?: string;
-  taskTitle?: string;
-  status: WorkerStatus;
-  activity?: string;
-  message?: string;
-  source: 'studio';
 }
 
 export interface ProjectedWorkerLabel {

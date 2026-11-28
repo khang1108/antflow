@@ -54,7 +54,6 @@ export function WorkerProfilePage() {
 }
 
 function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
-  const jobDescriptions = useWorkforceStore((s) => s.jobDescriptions);
   const updateWorkerRuntimeBinding = useWorkforceStore((s) => s.updateWorkerRuntimeBinding);
   const showToast = useWorkforceStore((s) => s.showToast);
   const setRoute = useWorkforceStore((s) => s.setRoute);
@@ -99,26 +98,16 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
     showToast(message);
   };
 
-  const jd = jobDescriptions.find(
-    (j) => j.workerId === worker.id && j.version === worker.activeJobDescriptionVersion,
-  );
   const activeJd = backendDetail?.activeJd ?? null;
-  const useFallbackJd = !activeJd && (!backendDetail || backendMissing);
 
   const jdVersionNumber = activeJd?.versionNumber ?? worker.activeJobDescriptionVersion;
-  const jdMission =
-    activeJd?.mission ?? (useFallbackJd ? (jd?.mission ?? worker.summary) : worker.summary);
-  const jdResponsibilities =
-    activeJd?.responsibilities ?? (useFallbackJd ? (jd?.responsibilities ?? []) : []);
+  const jdMission = activeJd?.mission ?? worker.summary;
+  const jdResponsibilities = activeJd?.responsibilities ?? [];
   const jdDelegatedAuthority =
-    activeJd?.escalationPolicy ??
-    (useFallbackJd
-      ? (jd?.delegatedAuthoritySummary ?? 'Approvals required for all external actions.')
-      : 'Approvals required for all external actions.');
-  const jdCapabilities =
-    activeJd?.capabilities ?? (useFallbackJd ? (jd?.capabilityRequirements ?? []) : []);
-  const jdKpis = activeJd?.kpis ?? (useFallbackJd ? (jd?.kpiTargets ?? []) : []);
-  const jdPolicyRefs = activeJd?.policyRefs ?? (useFallbackJd ? (jd?.policyRefs ?? []) : []);
+    activeJd?.escalationPolicy ?? 'Approvals required for all external actions.';
+  const jdCapabilities = activeJd?.capabilities ?? [];
+  const jdKpis = activeJd?.kpis ?? [];
+  const jdPolicyRefs = activeJd?.policyRefs ?? [];
 
   const accountableHumanName =
     backendDetail?.accountableHuman?.displayName ?? worker.accountableHumanName;

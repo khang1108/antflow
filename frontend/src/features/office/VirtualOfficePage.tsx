@@ -21,7 +21,6 @@ import {
   resolveSelectedDepartmentWorker,
   resolveVisibleDepartmentWorkers,
 } from './state/departmentRoster';
-import { EventNormalizer } from './state/eventNormalizer';
 import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 import { OfficeInspectorPanel } from './components/OfficeInspectorPanel';
@@ -34,7 +33,6 @@ import {
 import type {
   OfficeActivityEntry,
   OfficeWorker,
-  OfficeWorkerEvent,
 } from './model/types';
 
 export function VirtualOfficePage() {
@@ -53,7 +51,6 @@ export function VirtualOfficePage() {
     connectionState,
   } = useIncidentActivity(true);
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
-  const [normalizer] = useState(() => new EventNormalizer());
   const [warRoomRoleFilter, setWarRoomRoleFilter] = useState<string | null>(null);
 
   const [dataSource] = useState(() => {
@@ -72,6 +69,7 @@ export function VirtualOfficePage() {
   const [departments, setDepartments] = useState<CampusDepartment[]>([]);
   const [crossServiceLinks, setCrossServiceLinks] = useState<CrossServiceLink[]>([]);
   const [activeDepartmentId, setActiveDepartmentId] = useState<string>('all');
+  const [campusLoaded, setCampusLoaded] = useState(false);
 
   const isMountedRef = useRef(true);
   const topologyRequestIdRef = useRef(0);
@@ -134,6 +132,11 @@ export function VirtualOfficePage() {
       })
       .catch(() => {
         // Offline / unauthenticated fallback
+      })
+      .finally(() => {
+        if (isMountedRef.current && reqId === topologyRequestIdRef.current) {
+          setCampusLoaded(true);
+        }
       });
   }, []);
 
@@ -173,67 +176,18 @@ export function VirtualOfficePage() {
       : false,
   );
 
-  const applyNormalizedEvent = useCallback(
-    (ev: OfficeWorkerEvent) => {
-      const check = normalizer.normalize(ev);
-      if (!check.accepted) return;
-
-      const snapshotTarget = dataSource
-        .getSnapshot()
-        .find((w) => w.workerId === ev.workerId);
-      const workerName = snapshotTarget?.displayName ?? ev.workerId;
-      const summary =
-        ev.activity || ev.message || `Status changed to ${ev.status}`;
-      const activityItem: OfficeActivityEntry = {
-        id: ev.eventId,
-        timestamp: ev.timestamp,
-        workerId: ev.workerId,
-        workerName,
-        status: ev.status,
-        summary,
-        source: ev.source,
-      };
-
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.workerId !== ev.workerId
-            ? w
-            : {
-                ...w,
-                status: ev.status,
-                activeTaskId: ev.taskId ?? w.activeTaskId,
-                activeTaskTitle: ev.taskTitle ?? w.activeTaskTitle,
-                activeSessionId: ev.sessionId ?? w.activeSessionId,
-                activityLabel: summary,
-                errorMessage:
-                  ev.status === 'error'
-                    ? (ev.message ?? 'Runtime error reported')
-                    : undefined,
-                lastUpdatedAt: ev.timestamp,
-                recentEvents: [activityItem, ...w.recentEvents].slice(0, 12),
-              },
-        ),
-      );
-    },
-    [dataSource, normalizer],
+  const prevStudioSignatureRef = useRef<string>(
+    [
+      organizationId,
+      studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
+    ].join('::'),
   );
-
-  useEffect(() => {
-    const unsubscribe = dataSource.subscribe(applyNormalizedEvent);
-    return unsubscribe;
-  }, [applyNormalizedEvent, dataSource]);
-
-  const prevStudioSignatureRef = useRef<string>('');
   useEffect(() => {
     const sig = [
       organizationId,
       studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
     ].join('::');
 
-    if (prevStudioSignatureRef.current === '') {
-      prevStudioSignatureRef.current = sig;
-      return;
-    }
     if (prevStudioSignatureRef.current !== sig) {
       prevStudioSignatureRef.current = sig;
       const next = dataSource.syncStudioState(studioWorkers);
@@ -396,7 +350,9 @@ export function VirtualOfficePage() {
       aria-label="3D Virtual Office Workspace"
       className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
     >
-      {hasCampus ? (
+      {!campusLoaded ? (
+        <div className="h-full w-full bg-[#09090b]" aria-busy="true" />
+      ) : hasCampus ? (
         <CampusViewport3D
           ref={viewportRef}
           departments={departments}

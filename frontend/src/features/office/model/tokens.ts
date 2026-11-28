@@ -1,7 +1,5 @@
 import type { WorkerStatus, ZoneId } from './types';
 
-export const OFFICE_PIXEL_SIZE = 2;
-
 export const OFFICE_TOKENS = {
   background: '#09090b',
   surface: '#2a2b36',
