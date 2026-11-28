@@ -1,4 +1,5 @@
 import { buildApp } from './app';
+import type { AppContainer } from './container';
 import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './gateway/gatewayServer';
@@ -7,7 +8,28 @@ import { createSandboxExecutor } from './engine/runtime/dockerSandbox';
 import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
 
 const env = loadBackendEnv();
-const deployment = createLocalDockerDeployment();
+const targetImageBuilder = new TargetSandboxImageBuilder({ baseImage: env.security.sandbox.image });
+let containerRef: AppContainer | undefined;
+const deployment = createLocalDockerDeployment({
+  defaultImage: env.security.sandbox.image,
+  targetImageBuilder,
+  targetsRepo: {
+    getByTargetId: (orgId, targetId) =>
+      containerRef ? containerRef.repositories.securityTargets.getByTargetId(orgId, targetId) : Promise.resolve(null),
+    getEncryptedEnv: (orgId, targetId) =>
+      containerRef ? containerRef.repositories.securityTargets.getEncryptedEnv(orgId, targetId) : Promise.resolve(null),
+  },
+  vaultCrypto: {
+    encrypt: (plaintext) => {
+      if (!containerRef) throw new Error('Container not initialized');
+      return containerRef.security.vaultCrypto.encrypt(plaintext);
+    },
+    decrypt: (ciphertext) => {
+      if (!containerRef) throw new Error('Container not initialized');
+      return containerRef.security.vaultCrypto.decrypt(ciphertext);
+    },
+  },
+});
 // Containers left by a previous process would hold ports and serve stale code.
 await deployment.cleanupOrphans();
 
@@ -17,7 +39,7 @@ const { app, container } = buildApp({
   oauth: env.oauth,
   github: env.security.github,
   sandbox: createSandboxExecutor(env.security.sandbox),
-  targetImageBuilder: new TargetSandboxImageBuilder({ baseImage: env.security.sandbox.image }),
+  targetImageBuilder,
   deployment,
   gatewayPort: env.gateway.port,
   demoEnabled: env.demoEnabled,
@@ -27,6 +49,7 @@ const { app, container } = buildApp({
   logger: true,
   loggerStream: createPrettyLogStream(),
 });
+containerRef = container;
 
 // Shield Gateway: separate Fastify instance, loopback only, closed before the container.
 const gateway = createGatewayServer({ control: container.gateway });
