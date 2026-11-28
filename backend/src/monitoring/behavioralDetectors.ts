@@ -383,14 +383,23 @@ export function deriveRouteBehavioralHints(graph: SecurityCodeGraph): RouteBehav
     if (rawMeta && typeof rawMeta.writesState === 'boolean' && rawMeta.writesState) {
       hint.writesState = true;
     }
-    if (rawMeta && typeof rawMeta.transactional === 'boolean') {
+    const txFlag =
+      typeof rawMeta?.transactional === 'boolean'
+        ? rawMeta.transactional
+        : typeof rawMeta?.txScoped === 'boolean'
+          ? rawMeta.txScoped
+          : undefined;
+    if (txFlag !== undefined) {
       hint.explicitTransactional =
-        hint.explicitTransactional === undefined
-          ? rawMeta.transactional
-          : hint.explicitTransactional && rawMeta.transactional;
+        hint.explicitTransactional === undefined ? txFlag : hint.explicitTransactional && txFlag;
     }
-    if (Array.isArray(rawMeta?.effects)) {
-      for (const eff of rawMeta.effects) {
+    const effectsList = Array.isArray(rawMeta?.effects)
+      ? rawMeta.effects
+      : Array.isArray(rawMeta?.ioEffects)
+        ? rawMeta.ioEffects
+        : null;
+    if (effectsList) {
+      for (const eff of effectsList) {
         if (eff === 'DB_WRITE') hint.writesState = true;
         if (eff === 'TX_SCOPE') hint.lockHints.push(true);
       }
