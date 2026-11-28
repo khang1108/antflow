@@ -1017,3 +1017,9 @@ Giữ 4 hạng mục MoMo Techday (hướng dẫn 1 trang A4, mã nguồn + READ
 - [`backend/README.md`](../backend/README.md): hướng dẫn đọc hệ thống backend (kiến trúc, pipeline, thuật toán, module phẳng, API, bộ test bất biến).
 
 ---
+
+## 13. Dual-Radar Autonomous Watchdog (`feat/auto-threat-watchdog` — PR #21)
+
+- **Track 1 — Exact OSV Lockfile Matching:** Định kỳ đối chiếu `package-lock.json` / `poetry.lock` / `requirements*.txt` / `composer.lock` / `gradle.lockfile` / `pom.xml` với `api.osv.dev` (khử trùng lặp theo `advisoryId` và `aliases`).
+- **Track 2 — Zero-Leakage Threat Pattern & Emerging Research Watchdog:** Chưng cất bản tin CVE/nghiên cứu mới (bao gồm 4 ca chuẩn không chứa tên hàm/biến đặc thù fixture: `CVE-2025-29927` Header Auth Bypass, `CVE-2026-25223` Content-Type `\t` Parser Differential, `OWASP MCP03 / CVE-2025-54136` Tool Poisoning, và `First-Sequence Sync` Async State-Machine TOCTOU Race) thành `AttackPatternCard`, sàng lọc **0-token** qua siêu dữ liệu cấu trúc `Security Graphify` (`prefilterTargetForPattern` có đối chiếu `guardIndicators` và gắn `entrypoints` thật), và mở `source: 'audit'` incident có `AuditHypothesis` neo vào file thật trên đĩa (khử trùng lặp theo `(orgId, bulletinId, targetId, headCommit)` SHA thật, trả `already_open` khi lặp lại trên cùng commit).
+- **Web Control Center & Manual Intake:** Quản trị viên (`org_admin`) cấu hình Bật/Tắt, Emergency Pause, chu kỳ (`15m`/`60m`/`6h`/`24h`), ngưỡng severity và chạy ngay qua `/api/v1/security/watchdog/{config,run-now,bulletins}` (cô lập `inFlight` theo từng `orgId` kèm `409 Conflict` & `audit_events`); đồng thời giữ nguyên 100% luồng nhập tay OSV JSON (`POST /advisories`) song song tab nhập tay Threat Bulletin / Research.

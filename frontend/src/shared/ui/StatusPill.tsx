@@ -16,6 +16,7 @@ function getDotClass(status: string): string {
     case 'held':
     case 'confirmed':
     case 'passed':
+    case 'immune':
       return 'bg-emerald-400';
     case 'awaiting_approval':
     case 'pending':
@@ -26,6 +27,10 @@ function getDotClass(status: string): string {
     case 'contained_remediating':
     case 'pending_approval':
     case 'expiring_soon':
+    case 'paused':
+    case 'incident_opened':
+    case 'HIGH':
+    case 'MEDIUM':
       return 'bg-amber-400';
     case 'expired_unprotected':
     case 'rolled_back':
@@ -39,6 +44,7 @@ function getDotClass(status: string): string {
     case 'revoked':
     case 'bypassed':
     case 'likely_attack':
+    case 'CRITICAL':
       return 'bg-rose-400';
     case 'running':
     case 'rolling_out':
@@ -46,6 +52,8 @@ function getDotClass(status: string): string {
     case 'starting':
     case 'triaging':
     case 'received':
+    case 'already_open':
+    case 'LOW':
       return 'bg-sky-400';
     default:
       return 'bg-zinc-500';
