@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import { ConflictError, NotFoundError } from '../core/errors';
+import type { VaultCrypto } from '../core/security';
 import type { Clock } from '../core/security/ports';
 import { runReconPhase, type ReconDiagnostics, type ReconPhaseOptions } from '../engine/audit-dag/dagExecutor';
 import type { FleetKnowledgeGraph } from '../engine/code-graph';
@@ -18,6 +19,7 @@ import type { IncidentPipeline } from '../incidents/pipeline/incidentPipeline';
 import { gitToplevel } from '../incidents/pipeline/03-exploit.step';
 import { bestEffortCostTelemetry, estimateLlmCostUsd, type CostTelemetry } from '../integrations/llm/costRecorder';
 import type { WorkerModelResolver } from '../integrations/llm/modelRegistry';
+import { decryptTargetDotEnv } from '../targets/targetEnvVault';
 import { createFindingWorktree, GIT_SAFE_ARGS, removeFindingWorktree } from '../targets/targetRegistry';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../targets/targets.repository';
 import type { CapabilityGrantRepository } from '../workers/capabilityGrant.repository';
@@ -161,6 +163,7 @@ export interface AuditServiceDeps {
   clock: Clock;
   resolveWorkerModel: WorkerModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
+  vaultCrypto?: VaultCrypto;
   fixturesRoot: string;
   worktreesRoot: string;
   costRecorder?: CostTelemetry;
@@ -250,6 +253,10 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       });
       let hypotheses: AuditHypothesis[];
       let threatModel: ThreatModelArtifact | null;
+      const encryptedEnv = deps.vaultCrypto
+        ? await deps.targets.getEncryptedEnv(ctx.orgId, target.targetId)
+        : null;
+      const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
       const fleetGraphProvider = deps.fleetGraphProvider
         ? () => deps.fleetGraphProvider!(ctx.orgId)
         : deps.fleetGraphService
@@ -282,6 +289,9 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
           targetId: target.targetId,
           auditScope: run.auditScope === 'diff_scoped' ? 'diff_scoped' : 'full_service',
           baseRef: run.baseRef ?? undefined,
+          ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
+          envFile: manifest.runtime.envFile,
+          ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
           timeoutMs: RECON_TIMEOUT_MS,
           stepTimeoutMs: RECON_STEP_TIMEOUT_MS,
           onDiagnostics: (value) => {

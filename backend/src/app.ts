@@ -10,7 +10,6 @@ export interface AppDependencies {
   workers: AppContainer['repositories']['workers'];
   assignments: AppContainer['repositories']['assignments'];
   audits: AppContainer['repositories']['audits'];
-  canvas: AppContainer['repositories']['canvas'];
   authRepo: AppContainer['repositories']['auth'];
   authService: AppContainer['services']['auth'];
   authGuard: AppContainer['guards'];
@@ -59,7 +58,6 @@ export function buildApp(options: BuildAppOptions = {}): {
     workers: container.repositories.workers,
     assignments: container.repositories.assignments,
     audits: container.repositories.audits,
-    canvas: container.repositories.canvas,
     authRepo: container.repositories.auth,
     authService: container.services.auth,
     authGuard: container.guards,

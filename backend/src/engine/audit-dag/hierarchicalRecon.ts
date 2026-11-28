@@ -47,6 +47,7 @@ export interface ReconInvestigationTrack {
     entrypoint: string;
     sink: string;
     sinkCategory?: string;
+    txScoped?: boolean;
     guards: string[];
     filesInPath: string[];
   }>;
@@ -267,6 +268,7 @@ export function planReconInvestigationTracks(
       entrypoint: p.entrypoint,
       sink: p.sink,
       ...(p.sinkCategory ? { sinkCategory: p.sinkCategory } : {}),
+      ...(p.txScoped !== undefined ? { txScoped: p.txScoped } : {}),
       guards: [...p.guards],
       filesInPath: [...p.filesInPath],
     }));
@@ -302,7 +304,7 @@ export function planReconInvestigationTracks(
     codeGraph.artifact.sharedStateContention.map((cont) => ({
       storeName: cont.storeName,
       writersCount: cont.writers.length,
-      unlockedWritersCount: cont.writers.filter((w) => !w.hasAtomicLockHint).length,
+      unlockedWritersCount: cont.writers.filter((w) => !(w.txScoped ?? w.hasAtomicLockHint)).length,
       files: uniqueNonEmpty(cont.writers.map((w) => w.file)),
     }));
   const seenStoreNames = new Set(contentionStores.map((s) => s.storeName));
@@ -322,7 +324,9 @@ export function planReconInvestigationTracks(
     for (const edge of storeWriteEdges) {
       const caller = nodeMap.get(edge.source);
       if (caller?.sourceFile) files.push(caller.sourceFile);
-      if (!caller?.metadata?.hasAtomicLockHint) unlocked += 1;
+      const protectedWrite =
+        edge.txScoped ?? caller?.metadata?.txScoped ?? caller?.metadata?.hasAtomicLockHint;
+      if (!protectedWrite) unlocked += 1;
     }
     seenStoreNames.add(storeName);
     contentionStores.push({
@@ -337,13 +341,15 @@ export function planReconInvestigationTracks(
     .filter(
       (p) =>
         (p.sinkCategory !== undefined && STATE_MUTATION_SINK_CATEGORIES.has(p.sinkCategory)) ||
-        p.sharedStateWith.length > 0,
+        p.sharedStateWith.length > 0 ||
+        p.txScoped === false,
     )
     .slice(0, MAX_TRACK_ATTACK_PATHS)
     .map((p) => ({
       entrypoint: p.entrypoint,
       sink: p.sink,
       ...(p.sinkCategory ? { sinkCategory: p.sinkCategory } : {}),
+      ...(p.txScoped !== undefined ? { txScoped: p.txScoped } : {}),
       guards: [...p.guards],
       filesInPath: [...p.filesInPath],
     }));
@@ -411,6 +417,7 @@ export function planReconInvestigationTracks(
       entrypoint: p.entrypoint,
       sink: p.sink,
       ...(p.sinkCategory ? { sinkCategory: p.sinkCategory } : {}),
+      ...(p.txScoped !== undefined ? { txScoped: p.txScoped } : {}),
       guards: [...p.guards],
       filesInPath: [...p.filesInPath],
     }));
@@ -899,11 +906,15 @@ export async function runHierarchicalRecon(
     if (options.abortSignal?.aborted) {
       break;
     }
-    const remainingTimeoutMs =
-      deadline !== undefined ? Math.max(1, deadline - Date.now()) : undefined;
     if (deadline !== undefined && Date.now() >= deadline && idx > 0) {
       break;
     }
+    const tracksLeft = Math.max(1, tracks.length - idx);
+    const remainingMs = deadline !== undefined ? Math.max(1, deadline - Date.now()) : undefined;
+    const remainingTimeoutMs =
+      remainingMs !== undefined
+        ? Math.min(remainingMs, Math.max(30_000, Math.floor(remainingMs / tracksLeft)))
+        : undefined;
 
     const emitTrackFindings = tool({
       description:

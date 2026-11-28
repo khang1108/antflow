@@ -103,8 +103,9 @@ export function computeSharedStateContention(
       const list = directWrites.get(edge.target) ?? [];
       list.push({
         callerId: edge.source,
-        hasLock: nodeHasTxScope(caller) || calleeSynchronized,
-        hasAwaitRace: Boolean(caller?.metadata?.hasAwaitBetweenReadAndWrite),
+        hasLock: (edge.txScoped ?? nodeHasTxScope(caller)) || calleeSynchronized,
+        hasAwaitRace:
+          edge.txScoped === true ? false : Boolean(caller?.metadata?.hasAwaitBetweenReadAndWrite),
       });
       directWrites.set(edge.target, list);
     }

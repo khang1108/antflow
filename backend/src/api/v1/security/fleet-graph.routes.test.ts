@@ -208,6 +208,16 @@ async def handle_order(consumer):
       expect.arrayContaining(['worker-py', 'orders-ts']),
     );
 
+    // 5b. POST /fleet-graph/query supports v7.0 trust_gaps mode
+    const trustGapsRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/security/fleet-graph/query',
+      headers: { authorization: 'Bearer token-org-1' },
+      payload: { query: 'trust_gaps', targetId: 'orders-ts' },
+    });
+    expect(trustGapsRes.statusCode).toBe(200);
+    expect(Array.isArray(trustGapsRes.json().trustGaps)).toBe(true);
+
     // 6. L2 /targets/:id/code-graph enforces orgId isolation (org-2 -> 404; org-1 -> 200)
     const org2L2 = await app.inject({
       method: 'GET',

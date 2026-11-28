@@ -9,6 +9,7 @@ import {
   securityFindings,
   securityIncidents,
   securityTargets,
+  threatHuntRuns,
 } from '../db/schema';
 import type { RequestContext } from '../core/context';
 import { ConflictError, NotFoundError } from '../core/errors';
@@ -439,6 +440,16 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
               eq(securityIncidents.targetId, targetId),
             ),
           );
+
+        try {
+          await client.db
+            .delete(threatHuntRuns)
+            .where(and(eq(threatHuntRuns.orgId, ctx.orgId), eq(threatHuntRuns.targetId, targetId)));
+        } catch (err) {
+          if (!(err instanceof Error && /no such table/i.test(err.message))) {
+            throw err;
+          }
+        }
 
         await client.db
           .delete(securityTargets)

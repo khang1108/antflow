@@ -4,7 +4,7 @@ import { createSecretRedactor } from '../guardrails/secretRedactor';
 
 const envRedactor = createSecretRedactor();
 
-function resolveContainedEnvFilePath(workspaceRoot: string, envFile: string): string | null {
+export function resolveContainedEnvFilePath(workspaceRoot: string, envFile: string): string | null {
   if (!envFile || envFile.includes('\0') || envFile.includes('\\')) {
     return null;
   }

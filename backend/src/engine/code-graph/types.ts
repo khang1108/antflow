@@ -64,6 +64,7 @@ export interface RawCodeGraphEdge {
   relation: CodeGraphEdgeRelation;
   confidence: CodeGraphConfidence;
   location?: string;
+  txScoped?: boolean;
 }
 
 export interface ExtractedImport {

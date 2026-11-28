@@ -305,6 +305,9 @@ export interface ReconPhaseOptions {
   targetId: string;
   auditScope: AuditScope;
   baseRef?: string;
+  sourceRoots?: readonly string[];
+  envFile?: string;
+  envOverrides?: Readonly<Record<string, string>>;
   maxSteps?: number;
   timeoutMs?: number;
   stepTimeoutMs?: number;
@@ -337,6 +340,9 @@ export async function runReconPhase(options: ReconPhaseOptions): Promise<ReconPh
     targetId: options.targetId,
     auditScope: options.auditScope,
     baseRef: options.baseRef,
+    ...(options.sourceRoots ? { sourceRoots: options.sourceRoots } : {}),
+    ...(options.envFile ? { envFile: options.envFile } : {}),
+    ...(options.envOverrides ? { envOverrides: options.envOverrides } : {}),
   });
 
   const store = options.architectureMemory ?? defaultArchitectureProfileStore;

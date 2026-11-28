@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
 import {
-  sinkCategorySchema,
+  SINK_STATE_WRITE,
   type ChannelProtocol,
   type RouteInputField,
   type SinkCategory,
@@ -24,7 +24,7 @@ import type {
   UnresolvedCallHint,
 } from './types';
 
-const STATE_WRITE_SINK_CATEGORY: SinkCategory = sinkCategorySchema.options[0]!;
+const STATE_WRITE_SINK_CATEGORY: SinkCategory = SINK_STATE_WRITE;
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'all']);
 const NEXT_ROUTE_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -1900,6 +1900,9 @@ function createScopeTracker(nodeId: string, initialTxScoped = false): ScopeExecu
   };
 }
 
+const AUXILIARY_LOG_STORE_RE =
+  /^(?:audit|audits|audit_?logs?|audit_?events?|logs?|logger|telemetry|metrics?)$/i;
+
 function finalizeScopeMetadata(
   targetNode: RawCodeGraphNode | undefined,
   tracker: ScopeExecutionTracker,
@@ -1912,7 +1915,13 @@ function finalizeScopeMetadata(
     tracker.ioEffects.add('TX_SCOPE');
   }
 
-  if (tracker.sawNonTxWrite) {
+  const hasNonTxPrimaryWrite = tracker.emittedWriteHints.some(
+    (h) => !h.txScoped && !AUXILIARY_LOG_STORE_RE.test(h.storeName),
+  );
+  const hasTxProtection =
+    tracker.sawTxWrite || tracker.sawTxScopeWrapper || tracker.activeSequentialTx;
+
+  if (tracker.sawNonTxWrite && (hasNonTxPrimaryWrite || !hasTxProtection)) {
     meta.txScoped = false;
     meta.hasAtomicLockHint = false;
     if (tracker.hasAwaitBetweenReadAndWrite) {
@@ -1927,7 +1936,7 @@ function finalizeScopeMetadata(
         }
       }
     }
-  } else if (tracker.sawTxWrite || tracker.sawTxScopeWrapper || tracker.activeSequentialTx) {
+  } else if (hasTxProtection) {
     meta.txScoped = true;
     meta.hasAtomicLockHint = true;
   } else {
@@ -2125,6 +2134,7 @@ export function extractTypeScriptFile(
       relation: 'writes_state',
       confidence,
       location: `${relativePath}:${line}`,
+      txScoped: effectiveTx,
     });
     const awaitRace = !effectiveTx && tracker.sawAwaitAfterNonTxRead;
     if (effectiveTx) {

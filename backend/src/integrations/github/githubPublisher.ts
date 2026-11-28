@@ -334,6 +334,63 @@ export function createGitHubPublisher(deps: {
           await incidents.transitionFinding(ctx, resource.incidentId, resource.findingId, 'rejected', { reason: 'Human rejected publication' });
           await dbClient.db.update(approvalRequests).set({ status: 'rejected', decidedAt: nowIso, decisionByPrincipalId: ctx.actorId, decisionReason: redactor.redact(input.note ?? '') }).where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.id, approvalId), eq(approvalRequests.status, 'pending')));
           await audits.append(ctx, { action: 'publisher.approval.rejected', targetType: 'approval_request', targetId: approvalId, outcome: 'success', evidence: { actionFingerprint: approval.actionFingerprint } });
+
+          const afterReject = await incidents.get(ctx, resource.incidentId);
+          const pendingApprovalRows = await dbClient.db
+            .select({ id: approvalRequests.id, resource: approvalRequests.resource, expiresAt: approvalRequests.expiresAt })
+            .from(approvalRequests)
+            .where(and(eq(approvalRequests.orgId, ctx.orgId), eq(approvalRequests.scope, 'github_draft_pr'), eq(approvalRequests.status, 'pending')));
+          const hasLiveSiblingApproval = pendingApprovalRows.some((row) => {
+            if (Date.parse(row.expiresAt) <= Date.parse(nowIso)) return false;
+            try {
+              const parsed = approvalResourceSchema.safeParse(JSON.parse(row.resource) as unknown);
+              return parsed.success && parsed.data.incidentId === resource.incidentId && parsed.data.findingId !== resource.findingId;
+            } catch {
+              return false;
+            }
+          });
+          const hasInProgressSibling = afterReject.findings.some(
+            (f) =>
+              f.status === 'confirmed' ||
+              f.status === 'engaging' ||
+              f.status === 'verified' ||
+              f.status === 'rolling_out' ||
+              f.status === 'reverted',
+          );
+
+          if (!hasInProgressSibling && !hasLiveSiblingApproval) {
+            if (afterReject.incident.status === 'awaiting_approval') {
+              if (afterReject.findings.some((f) => f.status === 'published')) {
+                await incidents.transition(ctx, resource.incidentId, 'pr_opened', {
+                  reason: 'Sibling finding already has an open pull request',
+                });
+              } else if (afterReject.findings.some((f) => f.status === 'merged')) {
+                await incidents.transition(ctx, resource.incidentId, 'pr_opened', {
+                  reason: 'Sibling pull request was published',
+                });
+                await incidents.transition(ctx, resource.incidentId, 'resolved', {
+                  reason: 'All published pull requests were merged and remaining approval was rejected',
+                });
+              } else {
+                await incidents.transition(ctx, resource.incidentId, 'escalated', {
+                  reason: 'Human rejected Draft PR publication; no verified findings remain',
+                  eventType: 'INCIDENT_ESCALATED',
+                });
+              }
+            } else if (afterReject.incident.status === 'pr_opened' && !afterReject.findings.some((f) => f.status === 'published')) {
+              if (afterReject.findings.some((f) => f.status === 'merged')) {
+                await incidents.transition(ctx, resource.incidentId, 'resolved', {
+                  reason: 'All published pull requests have been merged and remaining approval was rejected',
+                });
+              } else {
+                await incidents.transition(ctx, resource.incidentId, 'escalated', {
+                  reason: 'Human rejected Draft PR publication; no open pull requests remain',
+                  eventType: 'INCIDENT_ESCALATED',
+                });
+              }
+            }
+          }
+
           return { kind: 'final', approval: approvalSchema.parse(await getApproval(ctx.orgId, approvalId)) } as const;
         }
         return { kind: 'proceed', resource, data, fingerprint: approval.actionFingerprint } as const;

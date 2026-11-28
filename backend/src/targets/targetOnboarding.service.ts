@@ -30,6 +30,10 @@ import {
 } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
+import {
+  defaultArchitectureProfileStore,
+  type TargetArchitectureProfileStore,
+} from '../engine/runtime/architectureMemory';
 import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../engine/runtime/targetImageBuilder';
 import type { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import type { GatewayControl } from '../gateway/gatewayControl';
@@ -185,6 +189,7 @@ export interface TargetOnboardingServiceDeps {
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
   githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
+  architectureMemory?: TargetArchitectureProfileStore;
   gitExecImpl?: GitExecFn;
   redactor?: SecretRedactor;
 }
@@ -337,10 +342,12 @@ function writeGitManagedMarker(
 export class TargetOnboardingService {
   private readonly gitExec: GitExecFn;
   private readonly redactor: SecretRedactor;
+  private readonly architectureMemory: TargetArchitectureProfileStore;
 
   constructor(private readonly deps: TargetOnboardingServiceDeps) {
     this.gitExec = deps.gitExecImpl ?? defaultGitExec;
     this.redactor = deps.redactor ?? createSecretRedactor();
+    this.architectureMemory = deps.architectureMemory ?? defaultArchitectureProfileStore;
   }
 
   private async resolveGitHubCloneToken(
@@ -453,16 +460,6 @@ export class TargetOnboardingService {
 
     if (currentStatus) {
       gateway.removeTarget(orgId, target.targetId);
-    }
-  }
-
-  async syncAllGatewayRoutes(): Promise<void> {
-    if (!this.deps.gateway) return;
-    const allTargets = await this.deps.targetsRepo.listAll();
-    for (const target of allTargets) {
-      if (target.manifest.production?.upstreamUrl) {
-        this.syncTargetGatewayRoute(target.orgId, target);
-      }
     }
   }
 
@@ -814,23 +811,36 @@ export class TargetOnboardingService {
       }
     }
 
-    const source = readManagedSource(this.deps.fixturesRoot, targetId);
-    if (source === 'git_clone' && workspaceDir && nextBranch !== existing.baseBranch) {
+    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const source = meta.source;
+    const branchChanged = nextBranch !== existing.baseBranch;
+    if (source === 'git_clone' && workspaceDir && branchChanged) {
+      if (meta.ownerOrgId !== null && meta.ownerOrgId !== ctx.orgId) {
+        throw new ForbiddenError('Target workspace belongs to another organization');
+      }
       const safety = await this.deps.targetsRepo.inspectDeboardSafety(ctx.orgId, targetId);
-      if (safety && (safety.blockers.activeRollouts > 0 || safety.blockers.runningAudits > 0)) {
+      if (
+        safety &&
+        (safety.blockers.activeRollouts > 0 ||
+          safety.blockers.runningAudits > 0 ||
+          safety.blockers.inFlightIncidents > 0)
+      ) {
         throw new ConflictError(
-          `Target '${targetId}' branch cannot be switched while rollouts or audits are running`,
+          `Target '${targetId}' branch cannot be switched while rollouts, audits, or incidents are active`,
           safety.blockers,
         );
       }
       validateGitHttpsUrl(existing.repoRef);
       const authToken = await this.resolveGitHubCloneToken(ctx.orgId, existing.repoRef);
       await this.runHardenedGit(
-        ['fetch', '--depth', '1', '--', existing.repoRef, nextBranch],
+        ['fetch', '--depth', '50', '--', existing.repoRef, `+refs/heads/${nextBranch}:refs/heads/${nextBranch}`],
         workspaceDir,
         { network: true, authToken },
       );
-      await this.runHardenedGit(['reset', '--hard', 'FETCH_HEAD'], workspaceDir);
+      await this.runHardenedGit(['checkout', '-B', nextBranch, `refs/heads/${nextBranch}`], workspaceDir);
+    }
+    if (branchChanged) {
+      this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
     }
 
     const nowIso = this.deps.clock.now().toISOString();
@@ -891,10 +901,18 @@ export class TargetOnboardingService {
     const willPullRemote = source === 'git_clone' && opts.pullRemote !== false;
 
     if (willPullRemote) {
+      if (meta.ownerOrgId !== null && meta.ownerOrgId !== ctx.orgId) {
+        throw new ForbiddenError('Target workspace belongs to another organization');
+      }
       const safety = await this.deps.targetsRepo.inspectDeboardSafety(ctx.orgId, targetId);
-      if (safety && (safety.blockers.activeRollouts > 0 || safety.blockers.runningAudits > 0)) {
+      if (
+        safety &&
+        (safety.blockers.activeRollouts > 0 ||
+          safety.blockers.runningAudits > 0 ||
+          safety.blockers.inFlightIncidents > 0)
+      ) {
         throw new ConflictError(
-          `Target '${targetId}' cannot be resynced while rollouts or security audits are running`,
+          `Target '${targetId}' cannot be resynced while rollouts, security audits, or incidents are active`,
           safety.blockers,
         );
       }
@@ -903,11 +921,12 @@ export class TargetOnboardingService {
       const branch = validateBranchName(existing.baseBranch);
       const authToken = await this.resolveGitHubCloneToken(ctx.orgId, existing.repoRef);
       await this.runHardenedGit(
-        ['fetch', '--depth', '1', '--', existing.repoRef, branch],
+        ['fetch', '--depth', '50', '--', existing.repoRef, `+refs/heads/${branch}:refs/heads/${branch}`],
         targetDirReal,
         { network: true, authToken },
       );
-      await this.runHardenedGit(['reset', '--hard', 'FETCH_HEAD'], targetDirReal);
+      await this.runHardenedGit(['reset', '--hard', `refs/heads/${branch}`], targetDirReal);
+      this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
     }
 
     const nextLockfiles = detectWorkspaceLockfiles(targetDirReal);
@@ -1005,6 +1024,13 @@ export class TargetOnboardingService {
     }
 
     const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const allTargets = await this.deps.targetsRepo.listAll();
+    const noOtherOrgReferencesTarget = allTargets.every(
+      (t) => t.targetId !== targetId || t.orgId === ctx.orgId,
+    );
+    const ownedByOrgOrLegacy = meta.ownerOrgId === null || meta.ownerOrgId === ctx.orgId;
+    const willDeleteManagedWorkspace =
+      meta.source !== 'fixture' && ownedByOrgOrLegacy && noOtherOrgReferencesTarget;
 
     return {
       targetId,
@@ -1014,7 +1040,7 @@ export class TargetOnboardingService {
       impact: {
         activePoliciesToRevoke: safety.activePoliciesToRevoke,
         historicalIncidentsPreserved: safety.historicalIncidentsPreserved,
-        willDeleteManagedWorkspace: meta.source !== 'fixture' && meta.ownerOrgId === ctx.orgId,
+        willDeleteManagedWorkspace,
       },
     };
   }
@@ -1123,6 +1149,7 @@ export class TargetOnboardingService {
     this.deps.gateway?.removeTarget(ctx.orgId, targetId);
     this.deps.fleetGraphService?.invalidate(ctx.orgId);
     this.deps.fleetCoordinationService?.removeDepartmentState(ctx.orgId, targetId);
+    this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
 
     await this.deps.audits.append(ctx, {
       action: 'security:target:delete',

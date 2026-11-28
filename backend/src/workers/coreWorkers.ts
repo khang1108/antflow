@@ -47,13 +47,34 @@ export function requireCoreProfile(slug: CoreWorkerSlug): CoreWorkerProfile {
 }
 
 const EFFECT_STRICTNESS = { allow: 0, require_approval: 1, deny: 2 } as const;
+const STALE_WORKSPACE_GRANT_RE = /^workspace:\/[^*]+\/\*$/;
+
+function isStaleWorkspaceGrant(
+  profile: CoreWorkerProfile,
+  grant: CapabilityGrantRecord,
+  workspaceRoot: string,
+): boolean {
+  if (grant.revokedAt || grant.effect === 'deny') return false;
+  if (!grant.actionScope.startsWith('workspace:') || !STALE_WORKSPACE_GRANT_RE.test(grant.resourceScope)) {
+    return false;
+  }
+  const template = profile.capabilities.find(
+    (capability) => capability.actionScope === grant.actionScope && capability.effect !== 'deny',
+  );
+  if (!template || EFFECT_STRICTNESS[grant.effect] < EFFECT_STRICTNESS[template.effect]) {
+    return false;
+  }
+  const expectedScopes = resourceScopesFor(template.actionScope, workspaceRoot);
+  return !expectedScopes.includes(grant.resourceScope);
+}
 
 /**
  * A pre-existing worker is only trusted as a core role if its live grants are no broader than
  * the profile: every allow/require_approval grant must be one the profile issues — same action
- * (no wildcards), same resource scope, and an effect at least as strict. Anyone can create a
- * worker titled "Red Team Operator"; matching the title alone would let it carry extra powers
- * into the pipeline. Extra deny grants only narrow the worker and are fine.
+ * (no wildcards), same resource scope (modulo stale host/container worktreesRoot grants healed
+ * below), and an effect at least as strict. Anyone can create a worker titled "Red Team Operator";
+ * matching the title alone would let it carry extra powers into the pipeline. Extra deny grants
+ * only narrow the worker and are fine.
  */
 function assertGrantsWithinProfile(
   profile: CoreWorkerProfile,
@@ -62,6 +83,7 @@ function assertGrantsWithinProfile(
 ): void {
   for (const grant of grants) {
     if (grant.revokedAt || grant.effect === 'deny') continue;
+    if (isStaleWorkspaceGrant(profile, grant, workspaceRoot)) continue;
     const template = profile.capabilities.find(
       (capability) => capability.actionScope === grant.actionScope && capability.effect !== 'deny',
     );
@@ -138,11 +160,26 @@ async function ensureCoreWorkerUnlocked(
     }
     const detail = await workers.getWorkerDetail(ctx, existing.id);
     assertGrantsWithinProfile(profile, detail.grants, scopes.workspaceRoot);
-    // A worker seeded before its profile gained a scope (e.g. `monitoring:cluster:anom_*`) is
-    // topped up to the current profile. Only (action, scope) pairs the worker has NEVER held are
-    // added: a grant a human revoked, or tightened to deny, is never re-issued.
+
+    const staleWorkspaceGrants = detail.grants.filter((grant) =>
+      isStaleWorkspaceGrant(profile, grant, scopes.workspaceRoot),
+    );
+    for (const stale of staleWorkspaceGrants) {
+      await workers.revokeCapability(ctx, existing.id, stale.id);
+    }
+    const effectiveGrants =
+      staleWorkspaceGrants.length > 0
+        ? (await workers.getWorkerDetail(ctx, existing.id)).grants
+        : detail.grants;
+
+    // A worker seeded before its profile gained a scope (e.g. `monitoring:cluster:anom_*`) or
+    // migrated from a different host/container `worktreesRoot` is topped up to the current profile.
+    // A grant a human explicitly revoked on the CURRENT resourceScope, or tightened to deny, is never re-issued.
     const missing = profileGrants(profile, scopes.workspaceRoot).filter(
-      (grant) => !detail.grants.some((held) => held.actionScope === grant.actionScope && held.resourceScope === grant.resourceScope),
+      (grant) =>
+        !effectiveGrants.some(
+          (held) => held.actionScope === grant.actionScope && held.resourceScope === grant.resourceScope,
+        ),
     );
     if (missing.length > 0) await workers.grantCapabilities(ctx, existing.id, { grants: missing });
     record = existing;

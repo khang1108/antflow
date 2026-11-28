@@ -408,7 +408,8 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
   const timeoutMs = deps.limits?.timeoutMs ?? ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS;
   const maxScenarios = deps.limits?.maxScenariosPerRound ?? ENGAGEMENT_LIMITS.MAX_SCENARIOS_PER_ROUND;
   const deadline = deps.clock.now().getTime() + timeoutMs;
-  const publicVariants = deps.publicVariants ?? loadPublicVariants(finding.vulnClass);
+  const publicVariants =
+    deps.publicVariants ?? loadPublicVariants(finding.vulnClass, finding.originalExploit);
   const { recorder, workspace } = deps;
   const ids = { incidentId: finding.incidentId, findingId: finding.findingId, findingKey: finding.findingKey };
 
@@ -481,7 +482,7 @@ export async function runEngagement(finding: EngagementFinding, deps: Engagement
           round: 0,
           commitSha: upgrade.commitSha,
           diffSha256: upgrade.diffSha256,
-          redScenarios: [],
+          redScenarios: mutateExploit(finding.originalExploit, finding.vulnClass),
           evaluateKnown: (scenario) => evaluate(upgrade.diffSha256, scenario),
           declaredChangeKind: 'stateless',
         });
