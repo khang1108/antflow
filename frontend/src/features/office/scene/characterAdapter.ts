@@ -626,8 +626,8 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       setTransform: (x, y, z, rotationY) => {
         root.position.set(x, y, z);
         root.rotation.y = rotationY;
-        shadowDisc.position.y = 0.025 - y;
-        shadowDisc.scale.setScalar(Math.max(0.45, 1 - y * 0.16));
+        shadowDisc.position.y = 0.025;
+        shadowDisc.scale.setScalar(1);
       },
       setBodyScale: (sx, sy, sz) => {
         bodyScaleGroup.scale.set(sx, sy, sz);
@@ -681,16 +681,12 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
           bodyScaleGroup.position.y = 0;
         }
 
-        if (root.position.y > 0.05) {
-          ringMesh.visible = false;
-        } else {
-          applySelectionRingEffect(ringMesh, ringMat, {
-            isSelected,
-            isHovered,
-            status: currentStatus,
-            elapsedSec: animElapsed,
-          });
-        }
+        applySelectionRingEffect(ringMesh, ringMat, {
+          isSelected,
+          isHovered,
+          status: currentStatus,
+          elapsedSec: animElapsed,
+        });
       },
       getLabelWorldPosition: (target) => {
         root.updateWorldMatrix(true, false);

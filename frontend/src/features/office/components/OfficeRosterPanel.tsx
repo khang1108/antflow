@@ -5,7 +5,7 @@ import { markUiMotionActive } from '@/shared/lib/uiMotionGate';
 import { Avatar } from '@/shared/ui/Avatar';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
-import { OFFICE_STATUS_META, ZONE_LABELS } from '../model/tokens';
+import { OFFICE_STATUS_META, STAGE_ROOM_META, ZONE_LABELS } from '../model/tokens';
 import type { OfficeWorker, WorkerStatus } from '../model/types';
 
 export interface OfficeRosterPanelProps {
@@ -336,34 +336,36 @@ export function OfficeRosterPanel({
                 const selected = worker.workerId === selectedWorkerId;
                 const meta = OFFICE_STATUS_META[worker.status];
                 const { isHolo, isField } = getDeploymentModeFlags(worker);
+                const stageMeta = worker.stageRoom ? STAGE_ROOM_META[worker.stageRoom] : undefined;
                 const anchorId = isField || isHolo ? worker.seatAnchorId : worker.deskAnchorId;
                 const zoneId = OFFICE_ANCHORS_BY_ID.get(anchorId)?.zoneId ?? 'workstations_a';
-                const locationLabel =
-                  zoneId === 'service_pod'
+                const locationLabel = stageMeta
+                  ? stageMeta.shortLabel
+                  : zoneId === 'service_pod'
                     ? anchorId
                     : `${anchorId} · ${ZONE_LABELS[zoneId].replace('Workstations ', '')}`;
 
-                const deploymentTag = isHolo
+                const deploymentTag = worker.assignedTargetId && worker.stageRoom !== 'lounge'
                   ? {
-                      text: `HOLO · ${worker.assignedTargetId ?? worker.department}`,
-                      className: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
-                      title: `Holo-Relay projection in ${worker.assignedTargetId ?? worker.department}`,
-                    }
-                  : isField
-                    ? {
-                        text: `→ ${worker.assignedTargetId ?? worker.department}`,
-                        className:
-                          worker.status === 'waiting'
-                            ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+                      text: `→ ${worker.assignedTargetId}`,
+                      className:
+                        worker.status === 'waiting'
+                          ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+                          : worker.status === 'error'
+                            ? 'border-rose-400/35 bg-rose-400/10 text-rose-300'
                             : 'border-emerald-400/35 bg-emerald-400/10 text-emerald-300',
-                        title: `Field specialist deployed to ${worker.assignedTargetId ?? worker.department}`,
+                      title: `Handling ${worker.assignedTargetId} in ${stageMeta?.label ?? locationLabel}`,
+                    }
+                  : stageMeta
+                    ? {
+                        text: stageMeta.shortLabel,
+                        className: 'border-[#2c2c35] bg-[#18181f] text-zinc-300',
+                        title: `${stageMeta.label} — ${stageMeta.subtitle}`,
                       }
                     : {
-                        text: 'HQ',
+                        text: 'Lounge',
                         className: 'border-[#2c2c35] bg-[#18181f] text-zinc-400',
-                        title: worker.assignedTargetId
-                          ? `Stationed at Security HQ · assisting ${worker.assignedTargetId}`
-                          : 'Stationed at Security HQ',
+                        title: 'Standing by at Central Lounge',
                       };
 
                 const deploymentBadge = isHolo

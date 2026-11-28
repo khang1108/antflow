@@ -30,6 +30,7 @@ import {
   deriveDisplayNameFromSlug,
   deriveGithubRepoFromUrl,
   deriveSlugFromGitUrl,
+  dispatchSandboxPreparing,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
   formatTargetStackSummary,
@@ -211,6 +212,7 @@ function OnboardRepositoryContent({
   async function handlePrepareSandboxImage(forTargetId: string) {
     setPreparingSandbox(true);
     setSubmitError(null);
+    dispatchSandboxPreparing(forTargetId, true);
     try {
       const res = await securityApi.prepareTargetSandbox(forTargetId);
       setSandboxPrepResult(res);
@@ -226,6 +228,7 @@ function OnboardRepositoryContent({
         err instanceof Error ? err.message : 'Failed to prepare sandbox image.',
       );
     } finally {
+      dispatchSandboxPreparing(forTargetId, false);
       setPreparingSandbox(false);
     }
   }
@@ -403,7 +406,7 @@ function OnboardRepositoryContent({
               }}
             >
               <Building2 className="h-3.5 w-3.5" />
-              Fly to 3D Pod
+              View in 3D Campus
             </Button>
             <Button
               variant="secondary"

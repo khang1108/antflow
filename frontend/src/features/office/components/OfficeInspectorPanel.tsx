@@ -3,7 +3,7 @@ import { cn } from '@/shared/lib/cn';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
-import { OFFICE_STATUS_META, ZONE_LABELS } from '../model/tokens';
+import { OFFICE_STATUS_META, STAGE_ROOM_META, ZONE_LABELS } from '../model/tokens';
 import type { ConnectionState, OfficeWorker } from '../model/types';
 
 interface OfficeInspectorPanelProps {
@@ -24,24 +24,22 @@ export function OfficeInspectorPanel({
   const statusMeta = OFFICE_STATUS_META[worker.status];
   const deskAnchor = OFFICE_ANCHORS_BY_ID.get(worker.deskAnchorId);
   const isOffline = connectionState === 'disconnected' || connectionState === 'reconnecting';
-  const isHolo = Boolean(worker.isHoloRelay || worker.deploymentMode === 'holo_relay');
-  const isField = !isHolo && worker.deploymentMode === 'field';
-  const podTarget = worker.assignedTargetId ?? worker.department;
-  const currentLocationLabel = isHolo || isField ? `Service Pod · ${podTarget}` : 'Security HQ';
-  const deploymentBadge = isHolo
+  const stageMeta = worker.stageRoom ? STAGE_ROOM_META[worker.stageRoom] : STAGE_ROOM_META.lounge;
+  const currentLocationLabel = stageMeta.label;
+  const deploymentBadge = worker.assignedTargetId && worker.stageRoom !== 'lounge'
     ? {
-        label: 'Holo-Relay',
-        className: 'border-sky-400/35 bg-sky-400/12 text-sky-300',
+        label: worker.assignedTargetId,
+        className:
+          worker.status === 'waiting'
+            ? 'border-amber-400/35 bg-amber-400/12 text-amber-300'
+            : worker.status === 'error'
+              ? 'border-rose-400/35 bg-rose-400/12 text-rose-300'
+              : 'border-emerald-400/35 bg-emerald-400/12 text-emerald-300',
       }
-    : isField
-      ? {
-          label: 'Physical Field',
-          className: 'border-emerald-400/35 bg-emerald-400/12 text-emerald-300',
-        }
-      : {
-          label: 'HQ',
-          className: 'border-[#2c2c35] bg-[#1d1d25] text-zinc-300',
-        };
+    : {
+        label: stageMeta.shortLabel,
+        className: 'border-[#2c2c35] bg-[#1d1d25] text-zinc-300',
+      };
 
   const formattedUpdated = (() => {
     const dt = new Date(worker.lastUpdatedAt);
@@ -131,11 +129,9 @@ export function OfficeInspectorPanel({
                   {deploymentBadge.label}
                 </span>
               </div>
-              {!isField && !isHolo && worker.assignedTargetId && (
-                <p className="mt-0.5 font-mono text-[0.6875rem] text-zinc-400">
-                  Coordinating target {worker.assignedTargetId}
-                </p>
-              )}
+              <p className="mt-0.5 text-[0.6875rem] text-zinc-400">
+                {stageMeta.subtitle}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-0.5">

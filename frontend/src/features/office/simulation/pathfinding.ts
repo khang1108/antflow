@@ -200,8 +200,15 @@ export function findGridPath(
 }
 
 export class OccupancyManager {
+  private readonly anchors: readonly WorldAnchor[];
+  private readonly anchorsById: ReadonlyMap<string, WorldAnchor>;
   private readonly anchorToWorker = new Map<string, string>();
   private readonly workerToAnchor = new Map<string, string>();
+
+  constructor(anchors: readonly WorldAnchor[] = OFFICE_ANCHORS) {
+    this.anchors = anchors;
+    this.anchorsById = new Map(anchors.map((a) => [a.id, a]));
+  }
 
   isOccupiedByOther(anchorId: string, workerId: string): boolean {
     const holder = this.anchorToWorker.get(anchorId);
@@ -211,7 +218,7 @@ export class OccupancyManager {
   getOccupiedAnchor(workerId: string): WorldAnchor | null {
     const anchorId = this.workerToAnchor.get(workerId);
     if (!anchorId) return null;
-    return OFFICE_ANCHORS_BY_ID.get(anchorId) ?? null;
+    return this.anchorsById.get(anchorId) ?? OFFICE_ANCHORS_BY_ID.get(anchorId) ?? null;
   }
 
   release(workerId: string): void {
@@ -224,7 +231,7 @@ export class OccupancyManager {
 
   acquire(workerId: string, preferredAnchorIds: readonly string[]): WorldAnchor | null {
     for (const anchorId of preferredAnchorIds) {
-      const anchor = OFFICE_ANCHORS_BY_ID.get(anchorId);
+      const anchor = this.anchorsById.get(anchorId) ?? OFFICE_ANCHORS_BY_ID.get(anchorId);
       if (!anchor) continue;
       if (!this.isOccupiedByOther(anchor.id, workerId)) {
         this.release(workerId);
@@ -241,17 +248,17 @@ export class OccupancyManager {
     zoneId: ZoneId,
     fallbackQueue = true,
   ): WorldAnchor | null {
-    const zoneAnchorIds = OFFICE_ANCHORS.filter(
-      (a) => a.zoneId === zoneId && a.interactionType !== 'desk',
-    ).map((a) => a.id);
+    const zoneAnchorIds = this.anchors
+      .filter((a) => a.zoneId === zoneId && a.interactionType !== 'desk')
+      .map((a) => a.id);
 
     const acquired = this.acquire(workerId, zoneAnchorIds);
     if (acquired) return acquired;
 
     if (fallbackQueue) {
-      const queueIds = OFFICE_ANCHORS.filter(
-        (a) => a.interactionType === 'queue',
-      ).map((a) => a.id);
+      const queueIds = this.anchors
+        .filter((a) => a.interactionType === 'queue')
+        .map((a) => a.id);
       return this.acquire(workerId, queueIds);
     }
     return null;
@@ -294,5 +301,15 @@ export function clampToFloorBounds(pos: { x: number; z: number }): { x: number; 
   return {
     x: Math.max(FLOOR_MIN_X + 0.85, Math.min(FLOOR_MAX_X - 0.85, pos.x)),
     z: Math.max(FLOOR_MIN_Z + 0.85, Math.min(FLOOR_MAX_Z - 0.85, pos.z)),
+  };
+}
+
+export function clampToGridBounds(
+  grid: WalkableGrid,
+  pos: { x: number; z: number },
+): { x: number; z: number } {
+  return {
+    x: Math.max(grid.minX + 0.75, Math.min(grid.maxX - 0.75, pos.x)),
+    z: Math.max(grid.minZ + 0.75, Math.min(grid.maxZ - 0.75, pos.z)),
   };
 }

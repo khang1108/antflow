@@ -1,4 +1,4 @@
-import type { WorkerStatus, ZoneId } from './types';
+import type { StageRoomId, WorkerStatus, ZoneId } from './types';
 
 export const OFFICE_TOKENS = {
   background: '#09090b',
@@ -77,7 +77,131 @@ export const OFFICE_STATUS_META: Record<
   },
 };
 
+export interface StageRoomMeta {
+  id: StageRoomId;
+  badgeNumber?: number;
+  shortLabel: string;
+  label: string;
+  subtitle: string;
+  accentColor: string;
+  floorTint: string;
+  borderTint: string;
+}
+
+export const STAGE_ROOM_ORDER: readonly StageRoomId[] = [
+  'lounge',
+  'radar_tower',
+  'briefing_room',
+  'knowledge_lab',
+  'shield_post',
+  'coding_bay',
+  'docker_station',
+  'duel_arena',
+  'approval_hub',
+];
+
+export const STAGE_ROOM_META: Readonly<Record<StageRoomId, StageRoomMeta>> = {
+  lounge: {
+    id: 'lounge',
+    shortLabel: 'Lounge',
+    label: 'Lounge & Recreation',
+    subtitle: 'Idle & standby social hub',
+    accentColor: '#fbbf24',
+    floorTint: '#2b2824',
+    borderTint: '#fbbf24',
+  },
+  radar_tower: {
+    id: 'radar_tower',
+    badgeNumber: 1,
+    shortLabel: '1. Radar',
+    label: 'Threat Radar Tower',
+    subtitle: '24/7 Watchdog & anomaly detection',
+    accentColor: '#38bdf8',
+    floorTint: '#222833',
+    borderTint: '#38bdf8',
+  },
+  briefing_room: {
+    id: 'briefing_room',
+    badgeNumber: 2,
+    shortLabel: '2. Briefing',
+    label: 'Briefing & Triage Room',
+    subtitle: 'Bug intake, exposure & task assignment',
+    accentColor: '#e4e4e7',
+    floorTint: '#262934',
+    borderTint: '#a1a1aa',
+  },
+  knowledge_lab: {
+    id: 'knowledge_lab',
+    badgeNumber: 3,
+    shortLabel: '3. Graph Lab',
+    label: 'Knowledge Graph Lab',
+    subtitle: 'CPG reachability & fleet topology',
+    accentColor: '#2dd4bf',
+    floorTint: '#202d2d',
+    borderTint: '#2dd4bf',
+  },
+  shield_post: {
+    id: 'shield_post',
+    badgeNumber: 4,
+    shortLabel: '4. Shield',
+    label: 'Shield Gateway Post',
+    subtitle: 'WAF rules & historical traffic hunt',
+    accentColor: '#fbbf24',
+    floorTint: '#2d2821',
+    borderTint: '#fbbf24',
+  },
+  coding_bay: {
+    id: 'coding_bay',
+    badgeNumber: 5,
+    shortLabel: '5. Coding',
+    label: 'Engineering Coding Bay',
+    subtitle: 'Worktree patches & exploit scripting',
+    accentColor: '#34d399',
+    floorTint: '#212c29',
+    borderTint: '#34d399',
+  },
+  docker_station: {
+    id: 'docker_station',
+    badgeNumber: 6,
+    shortLabel: '6. Docker',
+    label: 'Docker & Server Station',
+    subtitle: 'Isolated sandbox & staging canary',
+    accentColor: '#38bdf8',
+    floorTint: '#212732',
+    borderTint: '#38bdf8',
+  },
+  duel_arena: {
+    id: 'duel_arena',
+    badgeNumber: 7,
+    shortLabel: '7. Arena',
+    label: 'Red vs Blue Arena',
+    subtitle: 'Adversarial duel & Arbiter dais',
+    accentColor: '#fb7185',
+    floorTint: '#28222a',
+    borderTint: '#fb7185',
+  },
+  approval_hub: {
+    id: 'approval_hub',
+    badgeNumber: 8,
+    shortLabel: '8. Approval',
+    label: 'Approval & Release Hub',
+    subtitle: 'Human sign-off & Draft PR launch',
+    accentColor: '#34d399',
+    floorTint: '#1f2e29',
+    borderTint: '#34d399',
+  },
+};
+
 export const ZONE_LABELS: Record<ZoneId, string> = {
+  lounge: STAGE_ROOM_META.lounge.label,
+  radar_tower: STAGE_ROOM_META.radar_tower.label,
+  briefing_room: STAGE_ROOM_META.briefing_room.label,
+  knowledge_lab: STAGE_ROOM_META.knowledge_lab.label,
+  shield_post: STAGE_ROOM_META.shield_post.label,
+  coding_bay: STAGE_ROOM_META.coding_bay.label,
+  docker_station: STAGE_ROOM_META.docker_station.label,
+  duel_arena: STAGE_ROOM_META.duel_arena.label,
+  approval_hub: STAGE_ROOM_META.approval_hub.label,
   workstations_a: 'Workstations A',
   workstations_b: 'Workstations B',
   meeting_room: 'Meeting Room',
