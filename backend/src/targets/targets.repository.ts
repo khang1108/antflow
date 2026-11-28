@@ -9,6 +9,7 @@ import {
   securityFindings,
   securityIncidents,
   securityTargets,
+  threatHuntRuns,
 } from '../db/schema';
 import type { RequestContext } from '../core/context';
 import { ConflictError, NotFoundError } from '../core/errors';
@@ -57,6 +58,9 @@ export interface SecurityTargetRecord {
   ownerPrincipalId: string;
   auditSchedule: TargetManifest['auditSchedule'];
   manifest: TargetManifest;
+  pipelineYaml: string | null;
+  envKeys: string[];
+  hasEnvVars: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -65,6 +69,18 @@ export interface SecurityTargetRecord {
 export interface CreateSecurityTargetInput {
   manifest: TargetManifest;
   ownerPrincipalId: string;
+  nowIso: string;
+  pipelineYaml?: string | null;
+  encryptedEnvText?: string | null;
+  envKeys?: readonly string[];
+}
+
+export interface UpdateSecurityTargetConfigInput {
+  manifest: TargetManifest;
+  pipelineYaml: string;
+  encryptedEnvText?: string | null;
+  envKeys?: readonly string[];
+  updateEnv: boolean;
   nowIso: string;
 }
 
@@ -76,6 +92,16 @@ export interface SecurityTargetsRepository {
   listAll(): Promise<SecurityTargetRecord[]>;
   /** Replaces the stored manifest snapshot (and its denormalized columns) of a registered target. */
   updateManifest(orgId: string, targetId: string, manifest: TargetManifest, nowIso: string): Promise<SecurityTargetRecord | null>;
+  /** Updates the CI/CD pipeline YAML, compiled manifest, and optionally the vaulted .env of an org-scoped target. */
+  updateConfig(
+    orgId: string,
+    targetId: string,
+    input: UpdateSecurityTargetConfigInput,
+  ): Promise<SecurityTargetRecord | null>;
+  /** Internal backend-only read of AES-256-GCM encrypted .env text; never expose over HTTP. */
+  getEncryptedEnv(orgId: string, targetId: string): Promise<string | null>;
+  /** Internal backend-only list of encrypted .env blobs for an org (used by SecretRedactor & FleetGraph). */
+  listEncryptedEnvsByOrg(orgId: string): Promise<Array<{ targetId: string; encryptedEnvText: string }>>;
   /** Updates the persisted audit schedule column and manifest snapshot for an org-scoped target. */
   updateAuditSchedule(
     orgId: string,
@@ -89,9 +115,21 @@ export interface SecurityTargetsRepository {
   deboardTarget(ctx: RequestContext, targetId: string, nowIso: string): Promise<DeboardTargetResult>;
 }
 
+function parseEnvKeysJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord {
   const manifest = targetManifestSchema.parse(JSON.parse(row.manifestJson));
   const auditSchedule = targetManifestSchema.shape.auditSchedule.catch(manifest.auditSchedule).parse(row.auditSchedule);
+  const envKeys = parseEnvKeysJson(row.envKeysJson);
   return {
     id: row.id,
     orgId: row.orgId,
@@ -103,6 +141,9 @@ function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord 
     ownerPrincipalId: row.ownerPrincipalId,
     auditSchedule,
     manifest,
+    pipelineYaml: row.pipelineYaml ?? null,
+    envKeys,
+    hasEnvVars: Boolean(row.encryptedEnvText) && envKeys.length > 0,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -113,6 +154,7 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
   return {
     async create(ctx, input) {
       const id = `tgt_${randomUUID()}`;
+      const envKeys = input.envKeys ? [...input.envKeys] : [];
       await client.db.insert(securityTargets).values({
         id,
         orgId: ctx.orgId,
@@ -123,6 +165,9 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         baseBranch: input.manifest.baseBranch,
         ownerPrincipalId: input.ownerPrincipalId,
         manifestJson: JSON.stringify(input.manifest),
+        pipelineYaml: input.pipelineYaml ?? null,
+        encryptedEnvText: input.encryptedEnvText ?? null,
+        envKeysJson: JSON.stringify(envKeys),
         auditSchedule: input.manifest.auditSchedule,
         createdBy: ctx.actorId,
         createdAt: input.nowIso,
@@ -159,6 +204,54 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         })
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
       return this.getByTargetId(orgId, targetId);
+    },
+
+    async updateConfig(orgId, targetId, input) {
+      const envPatch = input.updateEnv
+        ? {
+            encryptedEnvText: input.encryptedEnvText ?? null,
+            envKeysJson: JSON.stringify(input.envKeys ? [...input.envKeys] : []),
+          }
+        : {};
+      await client.db
+        .update(securityTargets)
+        .set({
+          displayName: input.manifest.displayName,
+          repoRef: input.manifest.repoRef,
+          githubRepo: input.manifest.githubRepo ?? null,
+          baseBranch: input.manifest.baseBranch,
+          manifestJson: JSON.stringify(input.manifest),
+          pipelineYaml: input.pipelineYaml,
+          auditSchedule: input.manifest.auditSchedule,
+          ...envPatch,
+          updatedAt: input.nowIso,
+        })
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
+      return this.getByTargetId(orgId, targetId);
+    },
+
+    async getEncryptedEnv(orgId, targetId) {
+      const row = await client.db
+        .select({ encryptedEnvText: securityTargets.encryptedEnvText })
+        .from(securityTargets)
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)))
+        .get();
+      return row?.encryptedEnvText ?? null;
+    },
+
+    async listEncryptedEnvsByOrg(orgId) {
+      const rows = await client.db
+        .select({
+          targetId: securityTargets.targetId,
+          encryptedEnvText: securityTargets.encryptedEnvText,
+        })
+        .from(securityTargets)
+        .where(eq(securityTargets.orgId, orgId))
+        .orderBy(asc(securityTargets.targetId));
+      return rows.filter(
+        (r): r is { targetId: string; encryptedEnvText: string } =>
+          typeof r.encryptedEnvText === 'string' && r.encryptedEnvText.length > 0,
+      );
     },
 
     async updateAuditSchedule(orgId, targetId, schedule, nowIso) {
@@ -347,6 +440,16 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
               eq(securityIncidents.targetId, targetId),
             ),
           );
+
+        try {
+          await client.db
+            .delete(threatHuntRuns)
+            .where(and(eq(threatHuntRuns.orgId, ctx.orgId), eq(threatHuntRuns.targetId, targetId)));
+        } catch (err) {
+          if (!(err instanceof Error && /no such table/i.test(err.message))) {
+            throw err;
+          }
+        }
 
         await client.db
           .delete(securityTargets)

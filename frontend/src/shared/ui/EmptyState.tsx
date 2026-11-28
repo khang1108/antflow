@@ -9,8 +9,12 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 px-6 py-12 text-center">
-      {icon && <div className="mb-2.5 flex justify-center text-zinc-500">{icon}</div>}
+    <div className="rounded-[20px] border border-dashed border-[#282830] bg-[#131318]/75 px-6 py-12 text-center">
+      {icon && (
+        <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400">
+          {icon}
+        </div>
+      )}
       <strong className="block text-sm font-medium text-zinc-200">{title}</strong>
       <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
         {description}

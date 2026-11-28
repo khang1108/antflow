@@ -8,6 +8,7 @@ import type { AppRoute } from '@/store/useWorkforceStore';
 import { SLUG_BY_ROLE_TITLE } from '@/features/office/state/placements';
 import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
 import { Avatar } from '@/shared/ui/Avatar';
+import { SegmentedMeter, type SegmentedMeterTone } from '@/shared/ui/SegmentedMeter';
 import { formatStatusLabel } from '@/shared/ui/statusLabels';
 import { formatShortDate } from './telemetryFormatters';
 
@@ -28,19 +29,19 @@ function sourceBadgeMeta(source: TelemetryRecentOperation['source']) {
     case 'cve':
       return {
         label: 'CVE Watchdog',
-        boxClass: 'border border-zinc-800 bg-[#17171b] text-amber-400',
+        boxClass: 'border border-amber-400/25 bg-amber-400/10 text-amber-300',
         Icon: Radar,
       };
     case 'audit':
       return {
         label: 'Code Audit',
-        boxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-300',
+        boxClass: 'border border-[#2b2b34] bg-[#181820] text-zinc-200',
         Icon: FileSearch,
       };
     case 'runtime':
       return {
         label: 'Runtime Signal',
-        boxClass: 'border border-zinc-800 bg-[#17171b] text-emerald-400',
+        boxClass: 'border border-emerald-400/25 bg-emerald-400/10 text-emerald-300',
         Icon: Activity,
       };
   }
@@ -52,29 +53,29 @@ function statusPillClass(status: string): string {
     case 'verified':
     case 'passed':
     case 'completed':
-      return 'border-zinc-800 bg-[#17171b] text-emerald-400';
+      return 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300';
     case 'escalated':
     case 'failed':
     case 'rolled_back':
     case 'reverted':
     case 'aborted':
-      return 'border-zinc-800 bg-[#17171b] text-rose-400';
+      return 'border-rose-400/25 bg-rose-400/10 text-rose-300';
     case 'contained_remediating':
     case 'pr_opened':
     case 'awaiting_approval':
     case 'review':
-      return 'border-zinc-800 bg-[#17171b] text-amber-400';
+      return 'border-amber-400/25 bg-amber-400/10 text-amber-300';
     case 'rolling_out':
     case 'exploiting':
     case 'triaging':
     case 'running':
-      return 'border-zinc-800 bg-[#17171b] text-zinc-300';
+      return 'border-sky-400/25 bg-sky-400/10 text-sky-300';
     default:
-      return 'border-zinc-800 bg-[#17171b] text-zinc-300';
+      return 'border-zinc-700/70 bg-zinc-800/70 text-zinc-300';
   }
 }
 
-function progressBarClass(status: string, progressPct: number): string {
+function progressMeterTone(status: string, progressPct: number): SegmentedMeterTone {
   if (
     progressPct >= 100 ||
     status === 'resolved' ||
@@ -82,7 +83,7 @@ function progressBarClass(status: string, progressPct: number): string {
     status === 'passed' ||
     status === 'completed'
   ) {
-    return 'bg-emerald-400';
+    return 'emerald';
   }
   if (
     status === 'escalated' ||
@@ -91,7 +92,7 @@ function progressBarClass(status: string, progressPct: number): string {
     status === 'reverted' ||
     status === 'aborted'
   ) {
-    return 'bg-rose-400';
+    return 'rose';
   }
   if (
     status === 'contained_remediating' ||
@@ -99,9 +100,9 @@ function progressBarClass(status: string, progressPct: number): string {
     status === 'awaiting_approval' ||
     status === 'review'
   ) {
-    return 'bg-amber-400';
+    return 'amber';
   }
-  return 'bg-zinc-300';
+  return 'zinc';
 }
 
 function initialsFromSlug(slug: string): string {
@@ -152,7 +153,7 @@ export function RecentOperationsTable({
   };
 
   return (
-    <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
+    <section className="af-island af-island-hover flex flex-col p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
           Recent Security Operations
@@ -160,14 +161,14 @@ export function RecentOperationsTable({
         <button
           type="button"
           onClick={() => onNavigate('incidents')}
-          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
+          className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
         >
           View all <ArrowRight className="h-3 w-3" />
         </button>
       </div>
 
       {operations.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-[#09090b] px-5 py-10 text-center">
+        <div className="af-subcard flex flex-1 flex-col items-center justify-center border-dashed px-5 py-10 text-center">
           <ShieldCheck className="mb-2 h-6 w-6 text-zinc-400" />
           <p className="text-xs font-medium text-zinc-200">No recent security operations</p>
           <p className="mt-1 text-[0.72rem] text-zinc-400">
@@ -178,7 +179,7 @@ export function RecentOperationsTable({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-zinc-800 text-[0.7rem] font-medium text-zinc-400">
+              <tr className="border-b border-dashed border-[#26262f] text-[0.7rem] font-medium text-zinc-400">
                 <th className="py-2.5 pr-3 font-medium">Operation</th>
                 <th className="px-3 py-2.5 font-medium">Status</th>
                 <th className="px-3 py-2.5 font-medium">Progress</th>
@@ -186,7 +187,7 @@ export function RecentOperationsTable({
                 <th className="py-2.5 pl-3 text-right font-medium">Updated</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/80">
+            <tbody className="divide-y divide-dashed divide-[#26262f]">
               {operations.map((op) => {
                 const badge = sourceBadgeMeta(op.source);
                 const SourceIcon = badge.Icon;
@@ -197,12 +198,12 @@ export function RecentOperationsTable({
                   <tr
                     key={op.id}
                     onClick={() => onOpenIncident(op.id)}
-                    className="group cursor-pointer transition-colors hover:bg-[#17171b]/70"
+                    className="group cursor-pointer transition-colors hover:bg-[#191922]"
                   >
                     <td className="py-3 pr-3">
                       <div className="flex items-center gap-3">
                         <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${badge.boxClass}`}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${badge.boxClass}`}
                         >
                           <SourceIcon className="h-4 w-4" />
                         </div>
@@ -219,7 +220,7 @@ export function RecentOperationsTable({
 
                     <td className="px-3 py-3 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[0.68rem] font-medium ${statusPillClass(
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[0.74rem] font-medium ${statusPillClass(
                           op.status,
                         )}`}
                       >
@@ -232,13 +233,12 @@ export function RecentOperationsTable({
                         <span className="w-8 text-[0.72rem] font-medium text-zinc-200 tabular-nums">
                           {op.progressPct}%
                         </span>
-                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-800">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${progressBarClass(
-                              op.status,
-                              op.progressPct,
-                            )}`}
-                            style={{ width: `${Math.max(4, Math.min(100, op.progressPct))}%` }}
+                        <div className="w-24">
+                          <SegmentedMeter
+                            value={Math.max(4, Math.min(100, op.progressPct))}
+                            segments={14}
+                            tone={progressMeterTone(op.status, op.progressPct)}
+                            compact
                           />
                         </div>
                       </div>

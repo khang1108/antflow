@@ -22,6 +22,10 @@ const fleetGraphQuerySchema = z.discriminatedUnion('query', [
     query: z.literal('cross_service_attack_paths'),
     targetId: z.string().trim().min(1).max(120).optional(),
   }),
+  z.object({
+    query: z.literal('trust_gaps'),
+    targetId: z.string().trim().min(1).max(120).optional(),
+  }),
 ]);
 
 const fleetDispatchPlanSchema = z.object({

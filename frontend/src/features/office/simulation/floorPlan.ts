@@ -23,50 +23,50 @@ export const OFFICE_ZONES: readonly OfficeZoneMeta[] = [
     id: 'workstations_a',
     label: 'Workstations Pod A',
     bounds: { minX: -11.4, maxX: 0.9, minZ: -7.2, maxZ: -4.1 },
-    floorTint: '#19263D',
-    borderTint: '#2E456B',
+    floorTint: '#292b36',
+    borderTint: '#525568',
   },
   {
     id: 'workstations_b',
     label: 'Workstations Pod B',
     bounds: { minX: -11.4, maxX: 0.9, minZ: -2.4, maxZ: 0.7 },
-    floorTint: '#19263D',
-    borderTint: '#2E456B',
+    floorTint: '#292b36',
+    borderTint: '#525568',
   },
   {
     id: 'meeting_room',
     label: 'Meeting Room',
     bounds: { minX: 3.2, maxX: 12.1, minZ: -8.3, maxZ: 1.2 },
-    floorTint: '#15233B',
-    borderTint: '#3B82F6',
+    floorTint: '#262b37',
+    borderTint: '#38bdf8',
   },
   {
     id: 'review_corner',
     label: 'Review & Approval Corner',
     bounds: { minX: -11.2, maxX: -5.4, minZ: 4.1, maxZ: 7.7 },
-    floorTint: '#132A2D',
-    borderTint: '#34D399',
+    floorTint: '#1f302c',
+    borderTint: '#34d399',
   },
   {
     id: 'collab_hub',
     label: 'Collaboration Hub',
     bounds: { minX: -2.4, maxX: 3.5, minZ: 3.7, maxZ: 8.1 },
-    floorTint: '#1B2542',
-    borderTint: '#60A5FA',
+    floorTint: '#282a38',
+    borderTint: '#8e90a2',
   },
   {
     id: 'coffee_corner',
     label: 'Coffee & Break Corner',
     bounds: { minX: 5.8, maxX: 12.2, minZ: 3.9, maxZ: 8.0 },
-    floorTint: '#232234',
-    borderTint: '#F4BE69',
+    floorTint: '#2f2a22',
+    borderTint: '#fbbf24',
   },
   {
     id: 'entrance_corridor',
     label: 'Main Corridor',
     bounds: { minX: -11.5, maxX: 11.5, minZ: 1.6, maxZ: 3.6 },
-    floorTint: '#152033',
-    borderTint: '#253754',
+    floorTint: '#23252f',
+    borderTint: '#3f4152',
   },
 ];
 
@@ -246,6 +246,58 @@ export const WORKSTATION_PAIRS: readonly { deskAnchorId: string; seatAnchorId: s
   })),
 ];
 
+export const SERVICE_POD_STATIONS: readonly WorldAnchor[] = [
+  {
+    id: 'pod-graphify',
+    zoneId: 'service_pod',
+    position: { x: 0, y: 0, z: -0.5 },
+    rotationY: 0,
+    interactionType: 'collab',
+  },
+  {
+    id: 'pod-sandbox',
+    zoneId: 'service_pod',
+    position: { x: -7.2, y: 0, z: -4.2 },
+    rotationY: Math.PI / 4,
+    interactionType: 'seat',
+  },
+  {
+    id: 'pod-worktree',
+    zoneId: 'service_pod',
+    position: { x: 7.2, y: 0, z: -4.2 },
+    rotationY: -Math.PI / 4,
+    interactionType: 'seat',
+  },
+  {
+    id: 'pod-gateway',
+    zoneId: 'service_pod',
+    position: { x: 7.2, y: 0, z: 4.2 },
+    rotationY: (-3 * Math.PI) / 4,
+    interactionType: 'seat',
+  },
+  {
+    id: 'pod-canary',
+    zoneId: 'service_pod',
+    position: { x: -7.2, y: 0, z: 4.2 },
+    rotationY: (3 * Math.PI) / 4,
+    interactionType: 'seat',
+  },
+  {
+    id: 'pod-duel-red',
+    zoneId: 'service_pod',
+    position: { x: -1.6, y: 0, z: 4.2 },
+    rotationY: Math.PI / 2,
+    interactionType: 'collab',
+  },
+  {
+    id: 'pod-duel-blue',
+    zoneId: 'service_pod',
+    position: { x: 1.6, y: 0, z: 4.2 },
+    rotationY: -Math.PI / 2,
+    interactionType: 'collab',
+  },
+];
+
 export const OFFICE_ANCHORS: readonly WorldAnchor[] = [
   ...podADesks,
   ...podASeats,
@@ -256,6 +308,7 @@ export const OFFICE_ANCHORS: readonly WorldAnchor[] = [
   ...reviewSlots,
   ...breakSlots,
   ...queueSlots,
+  ...SERVICE_POD_STATIONS,
 ];
 
 export const OFFICE_ANCHORS_BY_ID: ReadonlyMap<string, WorldAnchor> = new Map(
@@ -322,6 +375,21 @@ export const OFFICE_OBSTACLES: readonly ObstacleBox[] = [
   { id: 'plant-mid', minX: 2.15, maxX: 2.95, minZ: -8.25, maxZ: -7.45 },
 ];
 
+export const SERVICE_POD_OBSTACLES: readonly ObstacleBox[] = [
+  { id: 'wall-north', minX: -13.0, maxX: 13.0, minZ: -9.0, maxZ: -8.35 },
+  { id: 'wall-west', minX: -13.0, maxX: -12.35, minZ: -9.0, maxZ: 9.0 },
+  { id: 'edge-south', minX: -13.0, maxX: 13.0, minZ: 8.45, maxZ: 9.0 },
+  { id: 'edge-east', minX: 12.45, maxX: 13.0, minZ: -9.0, maxZ: 9.0 },
+  { id: 'pod-center-holo', minX: -1.5, maxX: 1.5, minZ: -3.1, maxZ: -1.5 },
+  { id: 'pod-duel-console', minX: -0.65, maxX: 0.65, minZ: 3.65, maxZ: 4.75 },
+  { id: 'pod-pad-nw', minX: -10.8, maxX: -8.6, minZ: -7.4, maxZ: -5.4 },
+  { id: 'pod-pad-ne', minX: 8.6, maxX: 10.8, minZ: -7.4, maxZ: -5.4 },
+  { id: 'pod-pad-sw', minX: -10.8, maxX: -8.6, minZ: 5.4, maxZ: 7.4 },
+  { id: 'pod-pad-se', minX: 8.6, maxX: 10.8, minZ: 5.4, maxZ: 7.4 },
+];
+
+export type OfficeRoomKind = 'hq' | 'service_pod';
+
 export interface WalkableGrid {
   cols: number;
   rows: number;
@@ -334,8 +402,12 @@ export interface WalkableGrid {
   isWalkable: (col: number, row: number) => boolean;
 }
 
-export function createWalkableGrid(padding = 0.14): WalkableGrid {
+export function createWalkableGrid(
+  roomKind: OfficeRoomKind = 'hq',
+  padding = 0.14,
+): WalkableGrid {
   const blocked = new Uint8Array(GRID_COLS * GRID_ROWS);
+  const obstacles = roomKind === 'service_pod' ? SERVICE_POD_OBSTACLES : OFFICE_OBSTACLES;
 
   const worldToGrid = (x: number, z: number) => {
     const col = Math.max(0, Math.min(GRID_COLS - 1, Math.floor((x - FLOOR_MIN_X) / GRID_CELL_SIZE)));
@@ -351,7 +423,7 @@ export function createWalkableGrid(padding = 0.14): WalkableGrid {
   for (let row = 0; row < GRID_ROWS; row++) {
     for (let col = 0; col < GRID_COLS; col++) {
       const { x, z } = gridToWorld(col, row);
-      const hitsObstacle = OFFICE_OBSTACLES.some(
+      const hitsObstacle = obstacles.some(
         (obs) =>
           x >= obs.minX - padding &&
           x <= obs.maxX + padding &&
@@ -364,9 +436,11 @@ export function createWalkableGrid(padding = 0.14): WalkableGrid {
     }
   }
 
-  // Ensure every interactive walkable anchor cell itself is explicitly open
+  // Ensure every interactive walkable anchor cell for this room kind is explicitly open
   for (const anchor of OFFICE_ANCHORS) {
     if (anchor.interactionType === 'desk') continue;
+    if (roomKind === 'hq' && anchor.zoneId === 'service_pod') continue;
+    if (roomKind === 'service_pod' && anchor.zoneId !== 'service_pod') continue;
     const { col, row } = worldToGrid(anchor.position.x, anchor.position.z);
     blocked[row * GRID_COLS + col] = 0;
   }
@@ -387,64 +461,4 @@ export function createWalkableGrid(padding = 0.14): WalkableGrid {
     gridToWorld,
     isWalkable,
   };
-}
-
-export interface WorkstationDropTarget {
-  deskAnchorId: string;
-  seatAnchorId: string;
-  deskX: number;
-  deskZ: number;
-  seatX: number;
-  seatZ: number;
-}
-
-export function findNearestAvailableWorkstation(
-  worldX: number,
-  worldZ: number,
-  occupiedDeskIds: ReadonlySet<string>,
-  allowDeskId?: string,
-): WorkstationDropTarget | null {
-  let best: WorkstationDropTarget | null = null;
-  let bestDistSq = Infinity;
-
-  for (const pair of WORKSTATION_PAIRS) {
-    if (occupiedDeskIds.has(pair.deskAnchorId) && pair.deskAnchorId !== allowDeskId) {
-      continue;
-    }
-    const desk = OFFICE_ANCHORS_BY_ID.get(pair.deskAnchorId);
-    const seat = OFFICE_ANCHORS_BY_ID.get(pair.seatAnchorId);
-    if (!desk || !seat) continue;
-
-    // Compare distance against center between desk & chair so dropping on either feels natural
-    const midX = (desk.position.x + seat.position.x) / 2;
-    const midZ = (desk.position.z + seat.position.z) / 2;
-    const dx = worldX - midX;
-    const dz = worldZ - midZ;
-    const distSq = dx * dx + dz * dz;
-
-    if (distSq < bestDistSq) {
-      bestDistSq = distSq;
-      best = {
-        deskAnchorId: desk.id,
-        seatAnchorId: seat.id,
-        deskX: desk.position.x,
-        deskZ: desk.position.z,
-        seatX: seat.position.x,
-        seatZ: seat.position.z,
-      };
-    }
-  }
-
-  return best;
-}
-
-export function findFirstAvailableWorkstation(
-  occupiedDeskIds: ReadonlySet<string>,
-): { deskAnchorId: string; seatAnchorId: string } | null {
-  for (const pair of WORKSTATION_PAIRS) {
-    if (!occupiedDeskIds.has(pair.deskAnchorId)) {
-      return pair;
-    }
-  }
-  return null;
 }

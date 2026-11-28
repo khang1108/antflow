@@ -1,7 +1,13 @@
-import type { CodeGraphArtifact, CodeGraphConfidence, SinkCategory } from '../contracts/types';
+import type {
+  CodeGraphArtifact,
+  CodeGraphConfidence,
+  SinkCategory,
+  TechnicalIoEffect,
+} from '../contracts/types';
 import type { RawCodeGraphEdge, RawCodeGraphNode } from './types';
 
 const MAX_ATTACK_PATH_DEPTH = 6;
+const MAX_CONTENTION_DEPTH = 6;
 
 const SINK_PRIORITY: Record<SinkCategory, number> = {
   SINK_VULN_DEP_CALL: 0,
@@ -24,10 +30,14 @@ const FLOW_RELATIONS = new Set(['calls', 'reads_state', 'writes_state', 'reaches
 
 function isFileOrMethodStub(node: RawCodeGraphNode, degree: number): boolean {
   if (node.kind === 'file') return true;
-  // A function/method is only a "stub" (and excluded from God Nodes) when it has
-  // at most one edge, regardless of whether it's a plain function or a class method.
   if (node.label.endsWith('()') && degree <= 1) return true;
   return false;
+}
+
+function nodeHasTxScope(node: RawCodeGraphNode | undefined): boolean {
+  if (!node?.metadata) return false;
+  if (node.metadata.txScoped !== undefined) return node.metadata.txScoped;
+  return Boolean(node.metadata.hasAtomicLockHint);
 }
 
 export function computeGodNodes(
@@ -61,19 +71,41 @@ export function computeSharedStateContention(
 ): CodeGraphArtifact['sharedStateContention'] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const callAdj = new Map<string, string[]>();
-  const directWrites = new Map<string, Array<{ callerId: string; hasLock: boolean }>>();
-
+  const callsByLocation = new Map<string, string[]>();
   for (const edge of edges) {
     if (edge.relation === 'calls') {
       const list = callAdj.get(edge.source) ?? [];
       list.push(edge.target);
       callAdj.set(edge.source, list);
-    } else if (edge.relation === 'writes_state') {
+      if (edge.location) {
+        const locKey = `${edge.source}@${edge.location}`;
+        const locList = callsByLocation.get(locKey) ?? [];
+        locList.push(edge.target);
+        callsByLocation.set(locKey, locList);
+      }
+    }
+  }
+
+  const directWrites = new Map<
+    string,
+    Array<{ callerId: string; hasLock: boolean; hasAwaitRace: boolean }>
+  >();
+
+  for (const edge of edges) {
+    if (edge.relation === 'writes_state') {
       const caller = nodeMap.get(edge.source);
+      const calleesAtSite = edge.location
+        ? (callsByLocation.get(`${edge.source}@${edge.location}`) ?? [])
+        : [];
+      const calleeSynchronized =
+        calleesAtSite.length > 0 &&
+        calleesAtSite.every((calleeId) => nodeHasTxScope(nodeMap.get(calleeId)));
       const list = directWrites.get(edge.target) ?? [];
       list.push({
         callerId: edge.source,
-        hasLock: Boolean(caller?.metadata?.hasAtomicLockHint),
+        hasLock: (edge.txScoped ?? nodeHasTxScope(caller)) || calleeSynchronized,
+        hasAwaitRace:
+          edge.txScoped === true ? false : Boolean(caller?.metadata?.hasAwaitBetweenReadAndWrite),
       });
       directWrites.set(edge.target, list);
     }
@@ -83,38 +115,46 @@ export function computeSharedStateContention(
   const results: CodeGraphArtifact['sharedStateContention'] = [];
 
   for (const storeNode of nodes.filter((n) => n.kind === 'state_store')) {
-    const writers: Array<{
-      entrypoint: string;
-      file: string;
-      line: number;
-      hasAtomicLockHint: boolean;
-    }> = [];
+    const writers: CodeGraphArtifact['sharedStateContention'][number]['writers'] = [];
     const seenEntrypoints = new Set<string>();
+    const storeWriters = directWrites.get(storeNode.id) ?? [];
+    if (storeWriters.length === 0) continue;
+    const writerMap = new Map(
+      storeWriters.map((w) => [w.callerId, { hasLock: w.hasLock, hasAwaitRace: w.hasAwaitRace }]),
+    );
 
     for (const entry of entryNodes) {
-      // BFS along `calls` up to depth 5 to see if this entrypoint reaches any direct writer of storeNode
       const queue: Array<{ id: string; depth: number; pathHasLock: boolean }> = [
-        { id: entry.id, depth: 0, pathHasLock: Boolean(entry.metadata?.hasAtomicLockHint) },
+        { id: entry.id, depth: 0, pathHasLock: nodeHasTxScope(entry) },
       ];
       const visited = new Set<string>([entry.id]);
-      let matchedWriter: { file: string; line: number; hasAtomicLockHint: boolean } | null = null;
-
-      const storeWriters = directWrites.get(storeNode.id) ?? [];
-      const writerMap = new Map(storeWriters.map((w) => [w.callerId, w.hasLock]));
+      let matchedWriter: {
+        file: string;
+        line: number;
+        hasAtomicLockHint: boolean;
+        txScoped: boolean;
+        hasAwaitBetweenReadAndWrite?: boolean;
+      } | null = null;
 
       while (queue.length > 0 && !matchedWriter) {
         const current = queue.shift()!;
-        const directLock = writerMap.get(current.id);
-        if (directLock !== undefined) {
+        const directInfo = writerMap.get(current.id);
+        if (directInfo !== undefined) {
           const writerNode = nodeMap.get(current.id);
+          const txScoped = current.pathHasLock || directInfo.hasLock;
+          const awaitRace =
+            !txScoped &&
+            (directInfo.hasAwaitRace || Boolean(entry.metadata?.hasAwaitBetweenReadAndWrite));
           matchedWriter = {
             file: writerNode?.sourceFile ?? entry.sourceFile,
             line: writerNode?.line ?? entry.line,
-            hasAtomicLockHint: current.pathHasLock || directLock,
+            hasAtomicLockHint: txScoped,
+            txScoped,
+            ...(awaitRace ? { hasAwaitBetweenReadAndWrite: true } : {}),
           };
           break;
         }
-        if (current.depth >= 5) continue;
+        if (current.depth >= MAX_CONTENTION_DEPTH) continue;
         for (const nextId of callAdj.get(current.id) ?? []) {
           if (!visited.has(nextId)) {
             visited.add(nextId);
@@ -122,7 +162,7 @@ export function computeSharedStateContention(
             queue.push({
               id: nextId,
               depth: current.depth + 1,
-              pathHasLock: current.pathHasLock || Boolean(nextNode?.metadata?.hasAtomicLockHint),
+              pathHasLock: current.pathHasLock || nodeHasTxScope(nextNode),
             });
           }
         }
@@ -137,7 +177,10 @@ export function computeSharedStateContention(
       }
     }
 
-    if (writers.length >= 2) {
+    if (
+      (writers.length >= 2 && writers.some((w) => !w.hasAtomicLockHint)) ||
+      writers.some((w) => w.hasAwaitBetweenReadAndWrite === true && !w.hasAtomicLockHint)
+    ) {
       results.push({
         storeName: storeNode.metadata?.storeName ?? storeNode.label,
         storeId: storeNode.id,
@@ -195,12 +238,16 @@ export function computeAttackPaths(
       depth: number;
       files: string[];
       guards: Set<string>;
+      pathTxProtected: boolean;
+      pathEffects: Set<TechnicalIoEffect>;
     }> = [
       {
         id: entry.id,
         depth: 0,
         files: [entry.sourceFile],
         guards: new Set(guardsByNode.get(entry.id) ?? []),
+        pathTxProtected: nodeHasTxScope(entry),
+        pathEffects: new Set(entry.metadata?.ioEffects ?? []),
       },
     ];
     const visited = new Set<string>([entry.id]);
@@ -214,6 +261,11 @@ export function computeAttackPaths(
         const key = `${entry.label}|${curNode.label}`;
         if (!seenEntrySink.has(key)) {
           seenEntrySink.add(key);
+          const effectiveTx =
+            entry.metadata?.txScoped !== undefined
+              ? entry.metadata.txScoped
+              : current.pathTxProtected;
+          const ioList = Array.from(current.pathEffects);
           paths.push({
             entrypoint: entry.label,
             sink: curNode.label,
@@ -222,6 +274,11 @@ export function computeAttackPaths(
             sharedStateWith: Array.from(sharedPeersByEntrypoint.get(entry.label) ?? []),
             filesInPath: Array.from(new Set(current.files)),
             hopCount: Math.max(1, current.depth),
+            ...(entry.metadata?.txScoped !== undefined ||
+            curNode.metadata?.sinkCategory === 'SINK_LEDGER_WRITE'
+              ? { txScoped: effectiveTx }
+              : {}),
+            ...(ioList.length > 0 ? { ioEffects: ioList } : {}),
           });
         }
         continue;
@@ -238,11 +295,17 @@ export function computeAttackPaths(
         for (const g of guardsByNode.get(nextId) ?? []) {
           mergedGuards.add(g);
         }
+        const mergedEffects = new Set(current.pathEffects);
+        for (const eff of nextNode.metadata?.ioEffects ?? []) {
+          mergedEffects.add(eff);
+        }
         queue.push({
           id: nextId,
           depth: current.depth + 1,
           files: [...current.files, nextNode.sourceFile],
           guards: mergedGuards,
+          pathTxProtected: current.pathTxProtected || nodeHasTxScope(nextNode),
+          pathEffects: mergedEffects,
         });
       }
     }
@@ -274,7 +337,12 @@ export function computeSurprisingConnections(
     const src = nodeMap.get(edge.source);
     const tgt = nodeMap.get(edge.target);
     if (!src || !tgt) continue;
-    if (src.kind === 'file' || tgt.kind === 'file' || src.kind === 'middleware' || tgt.kind === 'middleware') {
+    if (
+      src.kind === 'file' ||
+      tgt.kind === 'file' ||
+      src.kind === 'middleware' ||
+      tgt.kind === 'middleware'
+    ) {
       continue;
     }
     if (!src.sourceFile || !tgt.sourceFile || src.sourceFile === tgt.sourceFile) {

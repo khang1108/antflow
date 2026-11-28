@@ -1,11 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { MockLanguageModelV3 } from 'ai/test';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createContainer, type AppContainer } from '../container';
 import { createDatabaseClient } from '../db/client';
 import { organizations } from '../db/schema';
 import { hypothesisSubject } from '../engine/adversarial/exploitSubject';
 import type { GatewayRule, IncidentStatus } from '../engine/contracts/incident';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { SecurityTargetRecord } from '../targets/targets.repository';
-import { createAnomalyService, summarizeProbeValue, type AnomalyServiceDeps } from './anomaly.job';
+import { createAnomalyPorts, createAnomalyService, summarizeProbeValue, type AnomalyServiceDeps } from './anomaly.job';
 import { createAnomalyClustersRepository } from './anomalyClusters.repository';
 import { ANOMALY_THRESHOLDS, detectAnomalies, routeShape, type AnomalyWindow, type WindowEvent } from './anomalyHeuristics';
 import { buildRequestExcerpt, sliceRequest } from './requestExcerpt';
@@ -240,5 +245,281 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
     const hypothesis = verdictToHypothesis(cluster!, LIKELY, files);
     expect(hypothesis).toMatchObject({ origin: 'triage', cweId: 'CWE-639', severity: 'HIGH', affectedFiles: ['src/routes/accounts.ts'] });
     expect(hypothesisSubject(hypothesis)).toMatchObject({ kind: 'hypothesis', vulnClass: 'auth_bypass' });
+  });
+});
+
+describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents and deduplicate against invariant_violation', () => {
+  const tempDirs: string[] = [];
+  const containers: AppContainer[] = [];
+
+  afterEach(async () => {
+    while (containers.length > 0) await containers.pop()!.close();
+    while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  });
+
+  function timedEvent(input: {
+    method: string;
+    path: string;
+    status?: number;
+    principal?: string;
+    body?: string;
+    atMs: number;
+  }): WindowEvent {
+    seq += 1;
+    const raw = sliceRequest({
+      query: '',
+      contentType: 'application/json',
+      body: Buffer.from(input.body ?? ''),
+      authorization: input.principal ? `Bearer ${input.principal}` : undefined,
+      clientIp: '10.0.0.21',
+      salt: 'salt',
+    });
+    return {
+      id: `tev-${seq}`,
+      method: input.method,
+      path: input.path,
+      status: input.status ?? 200,
+      blockedByRuleId: null,
+      occurredAt: new Date(T0 + input.atMs).toISOString(),
+      requestExcerpt: buildRequestExcerpt(raw, redactor),
+    };
+  }
+
+  async function createRuntimeHarness() {
+    const tempBase = mkdtempSync(path.join(tmpdir(), 'antflow-behavioral-flowc-'));
+    tempDirs.push(tempBase);
+    const fixturesRoot = path.join(tempBase, 'targets');
+    const targetDir = path.join(fixturesRoot, 'minibank');
+    mkdirSync(path.join(targetDir, 'src', 'routes'), { recursive: true });
+    writeFileSync(
+      path.join(targetDir, 'src', 'routes', 'runtimeHandlers.ts'),
+      [
+        'export function registerRoutes(app: { get: (p: string, h: unknown) => void; post: (p: string, h: unknown) => void }) {',
+        '  app.post("/orders/:id/redeem", () => ({ ok: true }));',
+        '  app.post("/cart/items", () => ({ ok: true }));',
+        '  app.get("/workspaces/:id", () => ({ ok: true }));',
+        '  app.post("/checkout/confirm", () => ({ ok: true }));',
+        '  app.get("/ledger/balance", () => ({ total: 1000 }));',
+        '}',
+        '',
+      ].join('\n'),
+      'utf-8',
+    );
+
+    let callSeq = 0;
+    const triageModel = new MockLanguageModelV3({
+      doGenerate: async () => {
+        callSeq += 1;
+        return {
+          content: [
+            {
+              type: 'tool-call' as const,
+              toolCallId: `tv_${callSeq}`,
+              toolName: 'emit_verdict',
+              input: JSON.stringify({
+                label: 'likely_attack',
+                rationale: 'Stealthy 2xx behavioral exploit telemetry confirmed',
+                severity: 'HIGH',
+              }),
+            },
+          ],
+          finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+          usage: {
+            inputTokens: { total: 60, noCache: 60, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 25, text: 25, reasoning: 0 },
+          },
+          warnings: [],
+        };
+      },
+    });
+
+    const container = createContainer({
+      dbPath: ':memory:',
+      fixturesRoot,
+      resolveWorkerModel: async () => ({
+        model: triageModel,
+        providerConfigId: 'cfg_behavioral',
+        provider: 'bedrock',
+        modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+        callSettings: {},
+      }),
+    });
+    containers.push(container);
+    await container.jobs.outboxDispatcher.stop();
+
+    const signed = await container.services.auth.signUp(
+      {
+        orgName: 'Behavioral Org',
+        email: 'sec@behavioral.dev',
+        displayName: 'Sec Lead',
+        password: 'StrongPassword!123',
+      },
+      { correlationId: 'corr-behavioral' },
+    );
+    const ctx = {
+      orgId: signed.session.organization.id,
+      actorId: signed.session.principal.id,
+      correlationId: 'corr-behavioral',
+    };
+
+    const target = await container.repositories.securityTargets.create(ctx, {
+      ownerPrincipalId: ctx.actorId,
+      nowIso: '2026-11-25T10:00:00.000Z',
+      manifest: {
+        targetId: 'minibank',
+        displayName: 'MiniBank',
+        repoRef: 'https://example.com/minibank.git',
+        baseBranch: 'main',
+        runtime: {
+          language: 'node_ts',
+          startCommand: 'npm start',
+          testCommand: 'npm test',
+          envFile: '.env.sandbox',
+        },
+        defaultSkillPacks: ['owasp-deep'],
+        dependencyManifests: [],
+        statePaths: [],
+        invariantProbes: [],
+        notificationRoutes: [],
+        auditSchedule: 'off',
+      },
+    });
+
+    const enqueuedIncidentIds: string[] = [];
+    const repo = createAnomalyClustersRepository(container.dbClient);
+    const ports = createAnomalyPorts({
+      dbClient: container.dbClient,
+      clock: container.security.clock,
+      gateway: container.gateway,
+      targets: container.repositories.securityTargets,
+      repo,
+      incidents: container.services.incidents,
+      pipeline: {
+        runNow: async () => {},
+        enqueue: (_orgId, incidentId) => {
+          enqueuedIncidentIds.push(incidentId);
+          return true;
+        },
+        isQueued: () => false,
+      },
+      workers: container.services.workers,
+      capabilityGrantRepository: container.repositories.capabilityGrants,
+      auditRepository: container.repositories.audits,
+      resolveWorkerModel: async () => ({
+        model: triageModel,
+        providerConfigId: 'cfg_behavioral',
+        provider: 'bedrock',
+        modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+        callSettings: {},
+      }),
+      fixturesRoot,
+      worktreesRoot: container.worktreesRoot,
+    });
+
+    return {
+      container,
+      ctx,
+      target,
+      service: createAnomalyService(ports),
+      enqueuedIncidentIds,
+    };
+  }
+
+  it('catches all 4 200 OK behavioral kinds with invariants: [] and opens 1 source=runtime incident per cluster key', async () => {
+    const { container, ctx, target, service, enqueuedIncidentIds } = await createRuntimeHarness();
+
+    const events: WindowEvent[] = [
+      timedEvent({ method: 'POST', path: '/orders/42/redeem', principal: 'racer', atMs: 10_000 }),
+      timedEvent({ method: 'POST', path: '/orders/42/redeem', principal: 'racer', atMs: 10_040 }),
+      timedEvent({ method: 'POST', path: '/cart/items', principal: 'injector', body: '{"filter":{"$ne":null}}', atMs: 12_000 }),
+      ...Array.from({ length: 8 }, (_, idx) =>
+        timedEvent({ method: 'GET', path: `/workspaces/ws_${101 + idx}`, principal: 'scraper', atMs: 15_000 + idx * 300 }),
+      ),
+      timedEvent({ method: 'POST', path: '/checkout/confirm', principal: 'spoofer', body: '{"x-internal-service":"billing"}', atMs: 25_000 }),
+    ];
+
+    const clusters = detectAnomalies(window(events, { invariants: [] }));
+    expect(clusters.map((c) => c.kind)).toEqual([
+      'concurrency_race_burst',
+      'schema_payload_drift',
+      'bola_enumeration',
+      'trust_sequence_drift',
+    ]);
+
+    const firstOutcomes = await service.processClusters(target, clusters, events);
+    expect(firstOutcomes.map((o) => o.outcome)).toEqual([
+      'incident_opened',
+      'incident_opened',
+      'incident_opened',
+      'incident_opened',
+    ]);
+    expect(enqueuedIncidentIds).toHaveLength(4);
+
+    const openedCwes: string[] = [];
+    for (const outcome of firstOutcomes) {
+      expect(outcome.incidentId).toBeDefined();
+      const fetched = await container.services.incidents.get(ctx, outcome.incidentId!);
+      expect(fetched.incident.source).toBe('runtime');
+      expect(fetched.incident.detail.hypothesis?.origin).toBe('triage');
+      openedCwes.push(fetched.incident.detail.hypothesis?.cweId ?? '');
+    }
+    expect(openedCwes).toEqual(['CWE-362', 'CWE-20', 'CWE-639', 'CWE-841']);
+
+    // Re-processing the same cluster keys while runtime incidents remain open tracks them without opening duplicates.
+    const secondOutcomes = await service.processClusters(target, clusters, events);
+    expect(secondOutcomes.map((o) => o.outcome)).toEqual([
+      'tracked_open_incident',
+      'tracked_open_incident',
+      'tracked_open_incident',
+      'tracked_open_incident',
+    ]);
+    expect(enqueuedIncidentIds).toHaveLength(4);
+  });
+
+  it('deduplicates write-route behavioral clusters when invariant_violation already covers the write route', async () => {
+    const { container, ctx, target, service } = await createRuntimeHarness();
+
+    const events: WindowEvent[] = [
+      timedEvent({ method: 'GET', path: '/ledger/balance', principal: 'probe', atMs: 30_000 }),
+      timedEvent({ method: 'POST', path: '/orders/42/redeem', principal: 'racer', atMs: 31_000 }),
+      timedEvent({ method: 'POST', path: '/orders/42/redeem', principal: 'racer', atMs: 31_040 }),
+      timedEvent({ method: 'POST', path: '/cart/items', principal: 'injector', body: '{"filter":{"$ne":null}}', atMs: 32_000 }),
+      ...Array.from({ length: 8 }, (_, idx) =>
+        timedEvent({ method: 'GET', path: `/workspaces/ws_${201 + idx}`, principal: 'scraper', atMs: 35_000 + idx * 300 }),
+      ),
+    ];
+
+    const clusters = detectAnomalies(
+      window(events, {
+        invariants: [
+          {
+            probePath: '/ledger/balance',
+            holds: false,
+            violation: { probePath: '/ledger/balance', jsonPath: '$.total', op: 'eq', expected: 1000, actual: 900 },
+          },
+        ],
+      }),
+    );
+
+    // /orders/:id/redeem and /cart/items are write routes covered by invariant_violation suspectWrites;
+    // read-only bola_enumeration on /workspaces/:id is preserved.
+    expect(clusters.map((c) => c.key)).toEqual([
+      'minibank:invariant_violation:/ledger/balance',
+      'minibank:bola_enumeration:/workspaces/:id',
+    ]);
+    expect(clusters[0]?.evidence.suspectWrites).toEqual([
+      { method: 'POST', path: '/orders/:id/redeem', count: 2 },
+      { method: 'POST', path: '/cart/items', count: 1 },
+    ]);
+
+    const outcomes = await service.processClusters(target, clusters, events);
+    expect(outcomes.map((o) => [o.key, o.outcome])).toEqual([
+      ['minibank:invariant_violation:/ledger/balance', 'incident_opened'],
+      ['minibank:bola_enumeration:/workspaces/:id', 'incident_opened'],
+    ]);
+    for (const outcome of outcomes) {
+      const fetched = await container.services.incidents.get(ctx, outcome.incidentId!);
+      expect(fetched.incident.source).toBe('runtime');
+    }
   });
 });

@@ -29,6 +29,7 @@ export interface CharacterVisualInstance {
   setSelected: (selected: boolean) => void;
   setHovered: (hovered: boolean) => void;
   setStatusTint: (status: WorkerStatus) => void;
+  setHologramMode: (enabled: boolean, accentHex?: string) => void;
   update: (
     delta: number,
     opts: { steppedRetro: boolean; reducedMotion: boolean },
@@ -53,11 +54,11 @@ function createPixelFaceTexture(skinColor: string, hairColor: string): THREE.Can
     ctx.fillRect(0, 3, 2, 2);
     ctx.fillRect(size - 2, 3, 2, 2);
 
-    // Crisp 16-bit eyes (dark navy + 1px highlight)
-    ctx.fillStyle = '#16283E';
+    // Crisp 16-bit eyes (carbon obsidian + 1px ivory highlight)
+    ctx.fillStyle = '#18181b';
     ctx.fillRect(3, 6, 3, 4);
     ctx.fillRect(10, 6, 3, 4);
-    ctx.fillStyle = '#F8FAFC';
+    ctx.fillStyle = '#f4f4f5';
     ctx.fillRect(3, 6, 1, 1);
     ctx.fillRect(10, 6, 1, 1);
 
@@ -298,7 +299,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       new THREE.MeshToonMaterial({ color: preset.accentColor, gradientMap }),
     );
     const matDark = trackMat(
-      new THREE.MeshToonMaterial({ color: '#10192A', gradientMap }),
+      new THREE.MeshToonMaterial({ color: '#18181b', gradientMap }),
     );
 
     const faceTex = createPixelFaceTexture(preset.skinColor, preset.hairColor);
@@ -307,10 +308,20 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       new THREE.MeshToonMaterial({ map: faceTex, color: 0xffffff, gradientMap }),
     );
 
+    const bodyMaterials: THREE.MeshToonMaterial[] = [
+      matSkin,
+      matOutfit,
+      matPants,
+      matHair,
+      matAccent,
+      matDark,
+      matFace,
+    ];
+
     // Contact shadow disc
     const shadowMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: '#060A14',
+        color: '#09090b',
         transparent: true,
         opacity: 0.42,
         depthWrite: false,
@@ -342,9 +353,46 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
     ringMesh.visible = false;
     root.add(ringMesh);
 
-    // Body scale wrapper for landing squash-and-stretch without distorting shadow or ring
+    // Holo-Relay luminous emitter base ring
+    const holoBaseMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const holoBaseRing = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(0.34, 0.41, 16)),
+      holoBaseMat,
+    );
+    holoBaseRing.rotation.x = -Math.PI / 2;
+    holoBaseRing.position.y = 0.04;
+    holoBaseRing.visible = false;
+    root.add(holoBaseRing);
+
+    // Body scale wrapper for landing squash-and-stretch & holo hover without distorting shadow or ring
     const bodyScaleGroup = new THREE.Group();
     root.add(bodyScaleGroup);
+
+    // Subtle floating wire halo around Holo-Relay projections
+    const holoOrbitMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.54,
+        depthWrite: false,
+      }),
+    );
+    const holoOrbitHalo = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.41, 0.012, 6, 20)),
+      holoOrbitMat,
+    );
+    holoOrbitHalo.rotation.x = Math.PI / 2;
+    holoOrbitHalo.position.y = 0.66;
+    holoOrbitHalo.visible = false;
+    bodyScaleGroup.add(holoOrbitHalo);
 
     // Procedural 16-bit mini-rig (~1.24u total standing height)
     const proceduralRig = new THREE.Group();
@@ -425,7 +473,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
     const rightLegPivot = makeLimbPivot(0.11, 0.44, 0, 0.14, 0.42, 0.16, matPants);
     proceduralRig.add(leftLegPivot, rightLegPivot);
 
-    // Dedicated invisible raycast proxy (visible = false hides it from RenderPixelatedPass normal override)
+    // Dedicated invisible raycast proxy
     const pickProxy = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 1.48, 8)),
       trackMat(new THREE.MeshBasicMaterial({ visible: false })),
@@ -441,6 +489,8 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
     let isSelected = false;
     let isHovered = false;
     let currentStatus: WorkerStatus = 'idle';
+    let isHologram = false;
+    let holoAccentHex = '#38bdf8';
     let disposed = false;
 
     // Optional GLB + AnimationMixer support when Quaternius assets are present
@@ -448,6 +498,48 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
     let mixer: THREE.AnimationMixer | null = null;
     let clips: THREE.AnimationClip[] = [];
     let activeMixerAction: THREE.AnimationAction | null = null;
+    const glbMaterials: THREE.Material[] = [];
+
+    const syncMaterialAppearance = () => {
+      const allMats: THREE.Material[] = [...bodyMaterials, ...glbMaterials];
+      if (isHologram) {
+        holoBaseMat.color.set(holoAccentHex);
+        holoOrbitMat.color.set(holoAccentHex);
+        holoBaseRing.visible = true;
+        holoOrbitHalo.visible = true;
+        shadowMat.opacity = 0.18;
+
+        for (const mat of allMats) {
+          mat.transparent = true;
+          mat.opacity = 0.48;
+          mat.depthWrite = false;
+          if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
+            mat.emissive.set(holoAccentHex);
+            if ('emissiveIntensity' in mat) {
+              (mat as THREE.MeshToonMaterial).emissiveIntensity = 0.42;
+            }
+          }
+          mat.needsUpdate = true;
+        }
+      } else {
+        holoBaseRing.visible = false;
+        holoOrbitHalo.visible = false;
+        shadowMat.opacity = 0.42;
+        bodyScaleGroup.position.y = 0;
+
+        for (const mat of allMats) {
+          mat.depthWrite = true;
+          if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
+            mat.emissive.setHex(0x000000);
+            if ('emissiveIntensity' in mat) {
+              (mat as THREE.MeshToonMaterial).emissiveIntensity = 0;
+            }
+          }
+          mat.needsUpdate = true;
+        }
+        applyStatusMaterialEffect(allMats, currentStatus);
+      }
+    };
 
     const syncMixerAction = (
       action: LogicalAction,
@@ -473,6 +565,15 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
           if (disposed) return;
           const cloned = cloneSkinned(gltf.scene);
           applyRetroTextureFilter(cloned);
+          cloned.traverse((node) => {
+            if (!(node instanceof THREE.Mesh)) return;
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            for (const mat of mats) {
+              if (mat && !glbMaterials.includes(mat)) {
+                glbMaterials.push(mat);
+              }
+            }
+          });
 
           cloned.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(cloned);
@@ -496,6 +597,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
           proceduralRig.visible = false;
           bodyScaleGroup.add(cloned);
           syncMixerAction(currentAction, 120);
+          syncMaterialAppearance();
         })
         .catch(() => {
           // Verified fallback stays on procedural 16-bit rig
@@ -538,10 +640,14 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       },
       setStatusTint: (status) => {
         currentStatus = status;
-        applyStatusMaterialEffect(
-          [matSkin, matOutfit, matPants, matHair, matAccent, matFace],
-          status,
-        );
+        syncMaterialAppearance();
+      },
+      setHologramMode: (enabled, accentHex) => {
+        isHologram = enabled;
+        if (accentHex) {
+          holoAccentHex = accentHex;
+        }
+        syncMaterialAppearance();
       },
       update: (delta, opts) => {
         animElapsed += delta * currentSpeed;
@@ -560,6 +666,21 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
           );
         }
 
+        if (isHologram) {
+          if (opts.reducedMotion) {
+            bodyScaleGroup.position.y = 0.08;
+            holoOrbitMat.opacity = 0.56;
+            holoBaseMat.opacity = 0.68;
+          } else {
+            bodyScaleGroup.position.y = 0.1 + Math.sin(animElapsed * 2.8) * 0.045;
+            holoOrbitHalo.rotation.z = animElapsed * 0.9;
+            holoOrbitMat.opacity = 0.44 + Math.sin(animElapsed * 3.6) * 0.18;
+            holoBaseMat.opacity = 0.54 + Math.sin(animElapsed * 3.2) * 0.18;
+          }
+        } else {
+          bodyScaleGroup.position.y = 0;
+        }
+
         if (root.position.y > 0.05) {
           ringMesh.visible = false;
         } else {
@@ -574,15 +695,18 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       getLabelWorldPosition: (target) => {
         root.updateWorldMatrix(true, false);
         root.getWorldPosition(target);
-        target.y += 1.56;
+        target.y += isHologram ? 1.66 : 1.56;
         return target;
       },
       dispose: () => {
         disposed = true;
+        isHologram = false;
+        syncMaterialAppearance();
         mixer?.stopAllAction();
         for (const g of geometries) g.dispose();
         for (const m of materials) m.dispose();
         for (const t of textures) t.dispose();
+        root.clear();
       },
     };
   };

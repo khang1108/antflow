@@ -114,14 +114,20 @@ export function createRolloutController(deps: RolloutControllerDeps) {
     const { incident, findings } = await incidents.get(ctx, rollout.incidentId);
     const finding = findings.find((f) => f.id === rollout.findingId);
     if (!finding) throw new NotFoundError('Finding not found in incident');
-    const frozen = finding.oracle ?? (incident.detail.oracles ?? []).find((o) => o.findingId === finding.id);
+    const frozen =
+      finding.oracle ??
+      (incident.detail.oracles ?? []).find(
+        (o) => o.findingId === finding.id || o.findingId === finding.findingKey,
+      );
     if (!frozen) throw new ValidationError('Finding has no frozen impact oracle to replay against');
     const oracle = assertSpecMatchesFrozenOracle(frozen, JSON.parse(frozen.script) as unknown);
-    const exploits = (incident.detail.winningExploits ?? []).filter((w) => w.findingId === finding.id).map((w) => w.exploit);
+    const exploits = (incident.detail.winningExploits ?? [])
+      .filter((w) => w.findingId === finding.id || w.findingId === finding.findingKey)
+      .map((w) => w.exploit);
     if (exploits.length === 0) throw new ValidationError('No confirmed exploit recorded for the finding');
     const kit: ReplayKit = {
       manifest: await loadManifest(rollout.orgId, rollout.targetId),
-      scenarios: [...exploits, ...loadPublicVariants(finding.vulnClass)],
+      scenarios: [...exploits, ...loadPublicVariants(finding.vulnClass, exploits[0])],
       oracle,
     };
     kits.set(rollout.id, kit);

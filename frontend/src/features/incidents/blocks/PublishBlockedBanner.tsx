@@ -1,4 +1,4 @@
-import { RefreshCw, Upload } from 'lucide-react';
+import { SlidersHorizontal, Upload } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import type { PublishBlock } from './publishBlock';
@@ -6,12 +6,14 @@ import type { PublishBlock } from './publishBlock';
 export function PublishBlockedBanner({
   block,
   busy,
-  onResyncTarget,
+  canConfigure = true,
+  onConfigureTarget,
   onRetryPublish,
 }: {
   block: PublishBlock;
   busy: boolean;
-  onResyncTarget: () => void;
+  canConfigure?: boolean;
+  onConfigureTarget: () => void;
   onRetryPublish: () => void;
 }) {
   return (
@@ -20,9 +22,15 @@ export function PublishBlockedBanner({
       title="Publish blocked — verified patch was not sent to GitHub"
       actions={
         <>
-          <Button variant="secondary" size="xs" onClick={onResyncTarget} disabled={busy}>
-            <RefreshCw className="h-3 w-3" />
-            Re-sync target
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={onConfigureTarget}
+            disabled={busy || !canConfigure}
+            title={canConfigure ? undefined : 'org_admin required'}
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            Configure Pipeline &amp; GitHub
           </Button>
           <Button variant="primary" size="xs" onClick={onRetryPublish} disabled={busy}>
             <Upload className="h-3 w-3" />
@@ -33,8 +41,8 @@ export function PublishBlockedBanner({
     >
       <p className="text-zinc-200">{block.reason}</p>
       <p className="mt-1 text-[0.75rem] text-zinc-500">
-        Connect GitHub or declare <code className="font-mono text-zinc-300">githubRepo</code> in
-        the target manifest and re-sync, then retry publish. The patch is not re-verified.
+        Connect the GitHub App or configure <code className="font-mono text-zinc-300">githubRepo</code> in
+        Pipeline &amp; .env, then retry publish. The verified patch is preserved.
       </p>
     </InlineAlert>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Save, ShieldCheck } from 'lucide-react';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import type { DigitalWorker } from '@domain/index';
 import { ApiError } from '@/shared/api/httpClient';
@@ -17,7 +17,9 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { WorkerGovernancePanel } from './WorkerGovernancePanel';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
@@ -52,7 +54,6 @@ export function WorkerProfilePage() {
 }
 
 function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
-  const jobDescriptions = useWorkforceStore((s) => s.jobDescriptions);
   const updateWorkerRuntimeBinding = useWorkforceStore((s) => s.updateWorkerRuntimeBinding);
   const showToast = useWorkforceStore((s) => s.showToast);
   const setRoute = useWorkforceStore((s) => s.setRoute);
@@ -97,26 +98,16 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
     showToast(message);
   };
 
-  const jd = jobDescriptions.find(
-    (j) => j.workerId === worker.id && j.version === worker.activeJobDescriptionVersion,
-  );
   const activeJd = backendDetail?.activeJd ?? null;
-  const useFallbackJd = !activeJd && (!backendDetail || backendMissing);
 
   const jdVersionNumber = activeJd?.versionNumber ?? worker.activeJobDescriptionVersion;
-  const jdMission =
-    activeJd?.mission ?? (useFallbackJd ? (jd?.mission ?? worker.summary) : worker.summary);
-  const jdResponsibilities =
-    activeJd?.responsibilities ?? (useFallbackJd ? (jd?.responsibilities ?? []) : []);
+  const jdMission = activeJd?.mission ?? worker.summary;
+  const jdResponsibilities = activeJd?.responsibilities ?? [];
   const jdDelegatedAuthority =
-    activeJd?.escalationPolicy ??
-    (useFallbackJd
-      ? (jd?.delegatedAuthoritySummary ?? 'Approvals required for all external actions.')
-      : 'Approvals required for all external actions.');
-  const jdCapabilities =
-    activeJd?.capabilities ?? (useFallbackJd ? (jd?.capabilityRequirements ?? []) : []);
-  const jdKpis = activeJd?.kpis ?? (useFallbackJd ? (jd?.kpiTargets ?? []) : []);
-  const jdPolicyRefs = activeJd?.policyRefs ?? (useFallbackJd ? (jd?.policyRefs ?? []) : []);
+    activeJd?.escalationPolicy ?? 'Approvals required for all external actions.';
+  const jdCapabilities = activeJd?.capabilities ?? [];
+  const jdKpis = activeJd?.kpis ?? [];
+  const jdPolicyRefs = activeJd?.policyRefs ?? [];
 
   const accountableHumanName =
     backendDetail?.accountableHuman?.displayName ?? worker.accountableHumanName;
@@ -155,11 +146,10 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
     }
   };
 
-  const inputClass =
-    'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+  const inputClass = 'af-capsule-select w-full';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title={worker.name}
         subtitle={`${worker.role} · ${worker.department} · ${worker.id}`}
@@ -171,7 +161,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
         }
       />
 
-      <div className="flex items-center gap-4">
+      <div className="af-island flex flex-wrap items-center gap-4 p-5">
         <Avatar
           initials={worker.initials}
           src={worker.avatarUrl}
@@ -179,8 +169,8 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           size="lg"
         />
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <span className="text-sm font-medium text-zinc-200">{worker.role}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm font-semibold text-zinc-100">{worker.role}</span>
             <StatusPill status={backendDetail?.worker.lifecycleState ?? worker.lifecycle} />
           </div>
           <p className="text-xs text-zinc-400">
@@ -192,8 +182,8 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
         <div className="space-y-5">
-          <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <div className="border-b border-zinc-800/80 pb-3">
+          <section className="af-island space-y-4 p-5">
+            <div className="border-b border-dashed border-[#26262f] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">
                 Job Description · v{jdVersionNumber}
               </h2>
@@ -214,10 +204,13 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
               </div>
             )}
 
-            <div>
-              <h3 className="mb-1 text-[0.75rem] font-medium text-zinc-400">Delegated authority</h3>
-              <p className="text-xs leading-relaxed text-zinc-300">{jdDelegatedAuthority}</p>
-            </div>
+            <InsightCard
+              tone="neutral"
+              icon={<ShieldCheck className="h-3.5 w-3.5" />}
+              title="Delegated Authority"
+            >
+              {jdDelegatedAuthority}
+            </InsightCard>
 
             {jdCapabilities.length > 0 && (
               <div>
@@ -226,7 +219,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                   {jdCapabilities.map((cap) => (
                     <span
                       key={cap}
-                      className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                      className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                     >
                       {cap}
                     </span>
@@ -244,7 +237,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                   {jdPolicyRefs.map((ref) => (
                     <span
                       key={ref}
-                      className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                      className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
                     >
                       {ref}
                     </span>
@@ -254,10 +247,10 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             )}
           </section>
 
-          <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+          <section className="af-island space-y-4 p-5">
+            <div className="flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">Performance Contract</h2>
-              <span className="font-mono text-xs font-medium text-zinc-200 tabular-nums">
+              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs font-medium text-zinc-200 tabular-nums">
                 {metrics
                   ? metrics.runsCount > 0
                     ? `${metrics.runsCount} ${metrics.runsCount === 1 ? 'run' : 'runs'}`
@@ -270,65 +263,76 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
 
             {metrics ? (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
-                    <div className="text-[0.6875rem] text-zinc-500">Execution runs</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                      {metrics.runsCount > 0 ? metrics.runsCount.toLocaleString() : 'No runs yet'}
+                <div className="af-subcard overflow-hidden">
+                  <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                    <div className="p-3.5">
+                      <div className="text-[0.6875rem] text-zinc-500">Execution runs</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                        {metrics.runsCount > 0 ? metrics.runsCount.toLocaleString() : 'No runs yet'}
+                      </div>
                     </div>
-                  </div>
-                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
-                    <div className="text-[0.6875rem] text-zinc-500">Total tokens</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                      {totalTokens.toLocaleString()}
+                    <div className="p-3.5">
+                      <div className="text-[0.6875rem] text-zinc-500">Total tokens</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                        {totalTokens.toLocaleString()}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                        {metrics.inputTokens.toLocaleString()} in ·{' '}
+                        {metrics.outputTokens.toLocaleString()} out
+                      </div>
                     </div>
-                    <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
-                      {metrics.inputTokens.toLocaleString()} in ·{' '}
-                      {metrics.outputTokens.toLocaleString()} out
+                    <div className="p-3.5">
+                      <div className="text-[0.6875rem] text-zinc-500">Estimated USD</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                        ${metrics.estimatedUsd.toFixed(4)}
+                      </div>
                     </div>
-                  </div>
-                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
-                    <div className="text-[0.6875rem] text-zinc-500">Estimated USD</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                      ${metrics.estimatedUsd.toFixed(4)}
-                    </div>
-                  </div>
-                  <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3">
-                    <div className="text-[0.6875rem] text-zinc-500">Sandbox runs</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                      {metrics.sandboxRuns.toLocaleString()}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
-                      {formatSandboxDuration(metrics.sandboxMs)}
+                    <div className="p-3.5">
+                      <div className="text-[0.6875rem] text-zinc-500">Sandbox runs</div>
+                      <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                        {metrics.sandboxRuns.toLocaleString()}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                        {formatSandboxDuration(metrics.sandboxMs)}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs">
-                  <span className="text-zinc-400">
-                    IAM denials enforced:{' '}
-                    <strong
-                      className={
-                        metrics.iamDeniedCount > 0
-                          ? 'font-mono font-semibold text-rose-400 tabular-nums'
-                          : 'font-mono font-medium text-zinc-200 tabular-nums'
-                      }
-                    >
-                      {metrics.iamDeniedCount}
-                    </strong>
-                  </span>
-                  {metrics.lastActiveAt && (
-                    <span className="text-zinc-400">
-                      Last active:{' '}
-                      <span className="font-mono text-zinc-200 tabular-nums">
-                        {formatTelemetryTimestamp(metrics.lastActiveAt)}
-                      </span>
-                    </span>
-                  )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="af-subcard p-3.5">
+                    <SegmentedMeter
+                      value={Math.min(100, metrics.runsCount * 15)}
+                      segments={18}
+                      tone={metrics.runsCount > 0 ? 'emerald' : 'zinc'}
+                      compact
+                      label="Execution Activity"
+                      valueLabel={`${metrics.runsCount} runs`}
+                    />
+                  </div>
+                  <div className="af-subcard p-3.5">
+                    <SegmentedMeter
+                      value={metrics.iamDeniedCount > 0 ? Math.min(100, metrics.iamDeniedCount * 20) : 0}
+                      segments={18}
+                      tone={metrics.iamDeniedCount > 0 ? 'rose' : 'emerald'}
+                      compact
+                      label="IAM Denials Enforced"
+                      valueLabel={metrics.iamDeniedCount}
+                    />
+                  </div>
                 </div>
+
+                {metrics.lastActiveAt && (
+                  <div className="text-right text-xs text-zinc-400">
+                    Last active:{' '}
+                    <span className="font-mono text-zinc-200 tabular-nums">
+                      {formatTelemetryTimestamp(metrics.lastActiveAt)}
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
-              <p className="rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2.5 text-xs text-zinc-500">
+              <p className="af-subcard px-3.5 py-3 text-xs text-zinc-500">
                 {backendMissing
                   ? 'Local preview worker — operational telemetry is only recorded for backend-managed workers.'
                   : 'Loading verified execution telemetry from backend…'}
@@ -353,11 +357,11 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
         </div>
 
         <div className="space-y-5">
-          <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <h2 className="border-b border-zinc-800/80 pb-3 text-xs font-semibold text-zinc-100">
+          <section className="af-island p-5">
+            <h2 className="border-b border-dashed border-[#26262f] pb-3 text-xs font-semibold text-zinc-100">
               Enterprise Identity
             </h2>
-            <dl className="divide-y divide-zinc-800/60 text-xs">
+            <dl className="divide-y divide-dashed divide-[#26262f] text-xs">
               {[
                 ['Worker ID', worker.id],
                 ['Organization', worker.orgId],
@@ -376,8 +380,8 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             </dl>
           </section>
 
-          <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+          <section className="af-island p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">AI Model</h2>
               {backendDetail && (
                 <Button variant="secondary" size="xs" onClick={toggleEditing}>
@@ -386,7 +390,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
               )}
             </div>
 
-            <dl className="divide-y divide-zinc-800/60 text-xs">
+            <dl className="divide-y divide-dashed divide-[#26262f] text-xs">
               {[
                 ['Provider', modelSummary.provider],
                 ['Model', modelSummary.model],
@@ -410,7 +414,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             {editingLlm && backendDetail && (
               <form
                 onSubmit={handleSaveWorkerLlm}
-                className="disclosure-enter mt-3 space-y-3 border-t border-zinc-800/80 pt-3"
+                className="disclosure-enter mt-3 space-y-3 border-t border-dashed border-[#26262f] pt-3"
               >
                 {llmError && <InlineAlert tone="danger">{llmError}</InlineAlert>}
 

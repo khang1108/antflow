@@ -1,0 +1,55 @@
+{
+  "targetId": "paymesh-partner-hub",
+  "displayName": "PayMesh Partner Hub — MCP Tools & Anti-Scam (Python)",
+  "repoRef": "https://github.com/antflow-demo/paymesh-partner-hub.git",
+  "baseBranch": "main",
+  "runtime": {
+    "language": "python",
+    "startCommand": "python3 -m src.server",
+    "healthUrl": "http://127.0.0.1:4113/health",
+    "testCommand": "python3 -m unittest discover -s tests -p 'test_*.py'",
+    "envFile": ".env.sandbox"
+  },
+  "sourceRoots": ["src"],
+  "defaultSkillPacks": ["owasp-deep", "fintech-superapp-tt77", "anti-scam-patterns"],
+  "dependencyManifests": [
+    {
+      "ecosystem": "pypi",
+      "lockfilePath": "requirements.txt"
+    }
+  ],
+  "statePaths": ["src/store.py"],
+  "invariantProbes": [
+    {
+      "method": "GET",
+      "path": "/v1/audit/security-state",
+      "jsonPath": "$.poisonedExecutions",
+      "op": "eq",
+      "value": 0
+    },
+    {
+      "method": "GET",
+      "path": "/v1/audit/security-state",
+      "jsonPath": "$.unconfirmedAutoApprovals",
+      "op": "eq",
+      "value": 0
+    },
+    {
+      "method": "GET",
+      "path": "/v1/audit/security-state",
+      "jsonPath": "$.ssrfInternalHits",
+      "op": "eq",
+      "value": 0
+    }
+  ],
+  "topology": {
+    "produces": [
+      {
+        "protocol": "http",
+        "name": "/internal/v1/partner-rebates/credit",
+        "targetServiceId": "paymesh-ledger"
+      }
+    ],
+    "consumes": []
+  }
+}

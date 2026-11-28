@@ -31,6 +31,9 @@ export interface CrossServiceLink {
   confidence: CodeGraphConfidence;
   producerLocation?: string;
   consumerLocation?: string;
+  forwardedIdentityHeaders?: string[];
+  forwardedIdentityFields?: string[];
+  trustGap?: boolean;
 }
 
 export interface FleetDependencyUsage {
@@ -48,6 +51,24 @@ export interface CrossServiceAttackPath {
   consumerServiceId: string;
   consumerSink: string;
   consumerGuarded: boolean;
+  forwardedIdentityHeaders?: string[];
+  forwardedIdentityFields?: string[];
+  trustGap?: boolean;
+}
+
+export interface CrossServiceTrustGap {
+  producerServiceId: string;
+  producerEntry?: string;
+  producerLocation?: string;
+  consumerServiceId: string;
+  consumerRoute: string;
+  consumerLocation?: string;
+  protocol: ChannelProtocol;
+  forwardedIdentityHeaders: string[];
+  forwardedIdentityFields: string[];
+  acceptedIdentityInputs: string[];
+  consumerGuarded: false;
+  reason: string;
 }
 
 export interface FleetKnowledgeGraph {
@@ -55,13 +76,15 @@ export interface FleetKnowledgeGraph {
   crossServiceLinks: CrossServiceLink[];
   fleetDependencyIndex: Record<string, FleetDependencyUsage[]>;
   crossServiceAttackPaths: CrossServiceAttackPath[];
+  trustGaps: CrossServiceTrustGap[];
 }
 
 export type FleetGraphQueryInput =
   | { query: 'overview' }
   | { query: 'related_services'; targetId?: string; channel?: string }
   | { query: 'cve_impact'; package: string; symbols?: readonly string[] }
-  | { query: 'cross_service_attack_paths'; targetId?: string };
+  | { query: 'cross_service_attack_paths'; targetId?: string }
+  | { query: 'trust_gaps'; targetId?: string };
 
 interface ChannelEndpoint {
   serviceId: string;
@@ -72,6 +95,9 @@ interface ChannelEndpoint {
   confidence: CodeGraphConfidence;
   handlerId?: string;
   location?: string;
+  forwardedHeaders?: string[];
+  forwardedFields?: string[];
+  targetServiceId?: string;
 }
 
 function stripHttpPath(raw: string): string {
@@ -83,13 +109,13 @@ function stripHttpPath(raw: string): string {
       return decoded.replace(/\/+$/, '') || '/';
     }
   } catch {
-    // Template expressions that fail URL parse:
-    const schemeHostReplaced = trimmed.replace(/^https?:\/\/[^/]+/i, '');
-    if (schemeHostReplaced.startsWith('/')) {
-      return (schemeHostReplaced.split('?')[0] ?? '/').replace(/\/+$/, '') || '/';
-    }
+    // Template expressions that fail URL parse fall through to regex stripping below.
   }
-  const stripped = (trimmed.replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '').split('?')[0] ?? '');
+  const stripped =
+    trimmed
+      .replace(/^(GET|POST|PUT|PATCH|DELETE)\s+/i, '')
+      .replace(/^(?:https?:\/\/[^/]+|\$\{[^}]+\})(?=\/|$)/i, '')
+      .split('?')[0] ?? '';
   return stripped.replace(/\/+$/, '') || '/';
 }
 
@@ -189,6 +215,104 @@ function findSinksReachedFromConsumer(
   return sinks.filter((s) => reachable.has(s.id));
 }
 
+const IDENTITY_HEADER_NAMES = new Set([
+  'x-user-id',
+  'x-userid',
+  'x-tenant-id',
+  'x-org-id',
+  'x-organization-id',
+  'x-principal-id',
+  'x-role',
+  'x-roles',
+  'x-account-id',
+  'x-actor-id',
+  'x-member-id',
+  'x-internal-user',
+  'x-auth-user',
+  'x-caller-id',
+  'x-customer-id',
+]);
+
+const IDENTITY_FIELD_NORMALIZED = new Set([
+  'userid',
+  'tenantid',
+  'orgid',
+  'organizationid',
+  'principalid',
+  'role',
+  'roles',
+  'accountid',
+  'actorid',
+  'ownerid',
+  'memberid',
+  'internaluser',
+]);
+
+function isSpoofableIdentityHeader(rawHeader: string): boolean {
+  const lower = rawHeader.trim().toLowerCase();
+  if (!lower || lower === 'authorization' || lower === 'cookie') return false;
+  return IDENTITY_HEADER_NAMES.has(lower);
+}
+
+function isIdentityPayloadField(rawField: string): boolean {
+  const trimmed = rawField.trim();
+  if (!trimmed) return false;
+  const normalized = trimmed.replace(/[-_]/g, '').toLowerCase();
+  return IDENTITY_FIELD_NORMALIZED.has(normalized);
+}
+
+function collectConsumerAcceptedIdentityInputs(
+  graph: SecurityCodeGraph,
+  consumerHandlerId: string | undefined,
+): string[] {
+  if (!consumerHandlerId) return [];
+  const reachable = collectForwardReachableIds(graph, consumerHandlerId);
+  const out = new Set<string>();
+
+  for (const node of graph.nodes) {
+    if (!reachable.has(node.id)) continue;
+    for (const h of node.metadata?.acceptedHeaders ?? []) {
+      if (isSpoofableIdentityHeader(h)) {
+        out.add(h.trim().toLowerCase());
+      }
+    }
+    for (const field of node.metadata?.inputSchemaFields ?? []) {
+      if (field.source === 'headers') {
+        if (isSpoofableIdentityHeader(field.name)) {
+          out.add(field.name.trim().toLowerCase());
+        }
+      } else if (isIdentityPayloadField(field.name)) {
+        out.add(field.name.trim());
+      } else if (isSpoofableIdentityHeader(field.name)) {
+        out.add(field.name.trim().toLowerCase());
+      }
+    }
+  }
+
+  return [...out];
+}
+
+function formatTrustGapReason(
+  producerServiceId: string,
+  consumerServiceId: string,
+  consumerRoute: string,
+  forwardedHeaders: readonly string[],
+  forwardedFields: readonly string[],
+  acceptedInputs: readonly string[],
+): string {
+  const clauses: string[] = [];
+  if (forwardedHeaders.length > 0) {
+    clauses.push(`forwards identity header(s) [${forwardedHeaders.join(', ')}]`);
+  }
+  if (forwardedFields.length > 0) {
+    clauses.push(`forwards identity field(s) [${forwardedFields.join(', ')}]`);
+  }
+  if (acceptedInputs.length > 0) {
+    clauses.push(`accepts unverified identity input(s) [${acceptedInputs.join(', ')}]`);
+  }
+  return `Unguarded route '${consumerRoute}' in '${consumerServiceId}' lacks authentication middleware while cross-service traffic from '${producerServiceId}' ${clauses.join(' and ')}.`;
+}
+
 /**
  * Checks whether the specific consumer handler (`consumerHandlerId`) is protected by a
  * `guarded_by` middleware edge. Never marks an unguarded consumer guarded just because
@@ -254,6 +378,7 @@ export function buildFleetKnowledgeGraph(
           displayChannel: normalizeDisplayChannel(pub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
+          ...(pub.targetServiceId ? { targetServiceId: pub.targetServiceId } : {}),
         });
       }
       for (const sub of svc.topology.consumes) {
@@ -265,11 +390,13 @@ export function buildFleetKnowledgeGraph(
           displayChannel: normalizeDisplayChannel(sub.protocol, resolved),
           source: 'declared',
           confidence: 'EXTRACTED',
+          ...(sub.targetServiceId ? { targetServiceId: sub.targetServiceId } : {}),
         });
       }
     }
 
     // 3. Collect static AST channel nodes & edges
+    const nodeById = new Map(svc.graph.nodes.map((n) => [n.id, n]));
     const channelNodes = new Map(
       svc.graph.nodes
         .filter((n) => n.kind === 'channel' && n.metadata?.channelProtocol && n.metadata.channelName)
@@ -282,6 +409,15 @@ export function buildFleetKnowledgeGraph(
         if (chNode?.metadata?.channelProtocol && chNode.metadata.channelName) {
           const proto = chNode.metadata.channelProtocol;
           const raw = chNode.metadata.channelName;
+          const callerNode = nodeById.get(edge.source);
+          const rawHeaders = [
+            ...(chNode.metadata.forwardedHeaders ?? []),
+            ...(callerNode?.metadata?.forwardedHeaders ?? []),
+          ];
+          const rawFields = [
+            ...(chNode.metadata.forwardedFields ?? []),
+            ...(callerNode?.metadata?.forwardedFields ?? []),
+          ];
           producers.push({
             serviceId: svc.targetId,
             protocol: proto,
@@ -291,6 +427,8 @@ export function buildFleetKnowledgeGraph(
             confidence: edge.confidence,
             handlerId: edge.source,
             ...(edge.location ? { location: edge.location } : {}),
+            ...(rawHeaders.length > 0 ? { forwardedHeaders: rawHeaders } : {}),
+            ...(rawFields.length > 0 ? { forwardedFields: rawFields } : {}),
           });
         }
       } else if (edge.relation === 'consumes_from') {
@@ -329,17 +467,45 @@ export function buildFleetKnowledgeGraph(
     }
   }
 
-  // Stitch producers -> consumers and compute handler-scoped cross-service attack paths
+  // Stitch producers -> consumers and compute handler-scoped cross-service attack paths & trust gaps
   const crossServiceLinks: CrossServiceLink[] = [];
   const crossServiceAttackPaths: CrossServiceAttackPath[] = [];
-  const seenLinks = new Set<string>();
-  const seenPaths = new Set<string>();
+  const trustGaps: CrossServiceTrustGap[] = [];
+  const linkByKey = new Map<string, CrossServiceLink>();
+  const pathByKey = new Map<string, CrossServiceAttackPath>();
+  const trustGapByKey = new Map<string, CrossServiceTrustGap>();
 
-  for (const pub of producers) {
-    for (const sub of consumers) {
+  const staticProducerKeys = new Set(
+    producers
+      .filter((p) => p.source === 'static_ast' && p.handlerId !== undefined)
+      .map((p) => `${p.serviceId}:${p.protocol}:${p.matchKey}`),
+  );
+  const effectiveProducers = producers.filter(
+    (p) =>
+      p.source !== 'declared' ||
+      p.handlerId !== undefined ||
+      !staticProducerKeys.has(`${p.serviceId}:${p.protocol}:${p.matchKey}`),
+  );
+
+  const staticConsumerKeys = new Set(
+    consumers
+      .filter((c) => c.source === 'static_ast' && c.handlerId !== undefined)
+      .map((c) => `${c.serviceId}:${c.protocol}:${c.matchKey}`),
+  );
+  const effectiveConsumers = consumers.filter(
+    (c) =>
+      c.source !== 'declared' ||
+      c.handlerId !== undefined ||
+      !staticConsumerKeys.has(`${c.serviceId}:${c.protocol}:${c.matchKey}`),
+  );
+
+  for (const pub of effectiveProducers) {
+    for (const sub of effectiveConsumers) {
       if (pub.serviceId === sub.serviceId) continue;
       if (pub.protocol !== sub.protocol) continue;
       if (pub.matchKey !== sub.matchKey) continue;
+      if (pub.targetServiceId && pub.targetServiceId !== sub.serviceId) continue;
+      if (sub.targetServiceId && sub.targetServiceId !== pub.serviceId) continue;
 
       // Prefer the consumer's canonical route display (e.g. `/wallets/:id/withdraw`) over `${walletId}`.
       const channelName =
@@ -347,22 +513,54 @@ export function buildFleetKnowledgeGraph(
           ? sub.displayChannel
           : pub.displayChannel;
 
+      const forwardedIdentityHeaders = [
+        ...new Set(
+          (pub.forwardedHeaders ?? [])
+            .filter(isSpoofableIdentityHeader)
+            .map((h) => h.trim().toLowerCase()),
+        ),
+      ];
+      const forwardedIdentityFields = [
+        ...new Set(
+          (pub.forwardedFields ?? [])
+            .filter(isIdentityPayloadField)
+            .map((f) => f.trim()),
+        ),
+      ];
+
       const linkKey = `${pub.serviceId}->${sub.serviceId}:${pub.protocol}:${pub.matchKey}`;
-      if (!seenLinks.has(linkKey)) {
-        seenLinks.add(linkKey);
-        crossServiceLinks.push({
+      const resolvedSource: 'declared' | 'static_ast' =
+        pub.source === 'declared' || sub.source === 'declared' ? 'declared' : 'static_ast';
+      let link = linkByKey.get(linkKey);
+      if (!link) {
+        link = {
           producerServiceId: pub.serviceId,
           consumerServiceId: sub.serviceId,
           protocol: pub.protocol,
           channelName,
-          source:
-            pub.source === 'declared' || sub.source === 'declared'
-              ? 'declared'
-              : 'static_ast',
+          source: resolvedSource,
           confidence: pub.confidence,
           ...(pub.location ? { producerLocation: pub.location } : {}),
           ...(sub.location ? { consumerLocation: sub.location } : {}),
-        });
+        };
+        linkByKey.set(linkKey, link);
+        crossServiceLinks.push(link);
+      } else if (resolvedSource === 'static_ast' && link.source === 'declared') {
+        link.source = 'static_ast';
+        link.confidence = pub.confidence;
+        if (pub.location) link.producerLocation = pub.location;
+        if (sub.location) link.consumerLocation = sub.location;
+      }
+
+      if (forwardedIdentityHeaders.length > 0) {
+        link.forwardedIdentityHeaders = [
+          ...new Set([...(link.forwardedIdentityHeaders ?? []), ...forwardedIdentityHeaders]),
+        ];
+      }
+      if (forwardedIdentityFields.length > 0) {
+        link.forwardedIdentityFields = [
+          ...new Set([...(link.forwardedIdentityFields ?? []), ...forwardedIdentityFields]),
+        ];
       }
 
       const prodGraph = graphByService.get(pub.serviceId);
@@ -372,21 +570,93 @@ export function buildFleetKnowledgeGraph(
       const prodEntries = findEntrypointsReachingHandler(prodGraph, pub.handlerId);
       const consSinks = findSinksReachedFromConsumer(consGraph, sub.handlerId);
       const consumerGuarded = isConsumerHandlerGuarded(consGraph, sub.handlerId);
+      const acceptedIdentityInputs = collectConsumerAcceptedIdentityInputs(consGraph, sub.handlerId);
+
+      const isTrustGap =
+        !consumerGuarded &&
+        (forwardedIdentityHeaders.length > 0 ||
+          forwardedIdentityFields.length > 0 ||
+          acceptedIdentityInputs.length > 0);
+
+      if (isTrustGap) {
+        link.trustGap = true;
+        const gapKey = `${pub.serviceId}->${sub.serviceId}:${pub.protocol}:${pub.matchKey}`;
+        const existingGap = trustGapByKey.get(gapKey);
+        if (existingGap) {
+          existingGap.forwardedIdentityHeaders = [
+            ...new Set([...existingGap.forwardedIdentityHeaders, ...forwardedIdentityHeaders]),
+          ];
+          existingGap.forwardedIdentityFields = [
+            ...new Set([...existingGap.forwardedIdentityFields, ...forwardedIdentityFields]),
+          ];
+          existingGap.acceptedIdentityInputs = [
+            ...new Set([...existingGap.acceptedIdentityInputs, ...acceptedIdentityInputs]),
+          ];
+          existingGap.reason = formatTrustGapReason(
+            existingGap.producerServiceId,
+            existingGap.consumerServiceId,
+            existingGap.consumerRoute,
+            existingGap.forwardedIdentityHeaders,
+            existingGap.forwardedIdentityFields,
+            existingGap.acceptedIdentityInputs,
+          );
+        } else {
+          const gap: CrossServiceTrustGap = {
+            producerServiceId: pub.serviceId,
+            ...(prodEntries[0] ? { producerEntry: prodEntries[0].label } : {}),
+            ...(pub.location ? { producerLocation: pub.location } : {}),
+            consumerServiceId: sub.serviceId,
+            consumerRoute: channelName,
+            ...(sub.location ? { consumerLocation: sub.location } : {}),
+            protocol: pub.protocol,
+            forwardedIdentityHeaders,
+            forwardedIdentityFields,
+            acceptedIdentityInputs,
+            consumerGuarded: false,
+            reason: formatTrustGapReason(
+              pub.serviceId,
+              sub.serviceId,
+              channelName,
+              forwardedIdentityHeaders,
+              forwardedIdentityFields,
+              acceptedIdentityInputs,
+            ),
+          };
+          trustGapByKey.set(gapKey, gap);
+          trustGaps.push(gap);
+        }
+      }
 
       for (const entry of prodEntries) {
         for (const sink of consSinks) {
           const pKey = `${pub.serviceId}:${entry.label}:${pub.protocol}:${channelName}:${sub.serviceId}:${sink.label}`;
-          if (seenPaths.has(pKey)) continue;
-          seenPaths.add(pKey);
-          crossServiceAttackPaths.push({
-            producerServiceId: pub.serviceId,
-            producerEntry: entry.label,
-            protocol: pub.protocol,
-            channelName,
-            consumerServiceId: sub.serviceId,
-            consumerSink: sink.label,
-            consumerGuarded,
-          });
+          let pathItem = pathByKey.get(pKey);
+          if (!pathItem) {
+            pathItem = {
+              producerServiceId: pub.serviceId,
+              producerEntry: entry.label,
+              protocol: pub.protocol,
+              channelName,
+              consumerServiceId: sub.serviceId,
+              consumerSink: sink.label,
+              consumerGuarded,
+            };
+            pathByKey.set(pKey, pathItem);
+            crossServiceAttackPaths.push(pathItem);
+          }
+          if (forwardedIdentityHeaders.length > 0) {
+            pathItem.forwardedIdentityHeaders = [
+              ...new Set([...(pathItem.forwardedIdentityHeaders ?? []), ...forwardedIdentityHeaders]),
+            ];
+          }
+          if (forwardedIdentityFields.length > 0) {
+            pathItem.forwardedIdentityFields = [
+              ...new Set([...(pathItem.forwardedIdentityFields ?? []), ...forwardedIdentityFields]),
+            ];
+          }
+          if (isTrustGap) {
+            pathItem.trustGap = true;
+          }
         }
       }
     }
@@ -397,6 +667,7 @@ export function buildFleetKnowledgeGraph(
     crossServiceLinks,
     fleetDependencyIndex,
     crossServiceAttackPaths,
+    trustGaps,
   };
 }
 
@@ -411,6 +682,7 @@ export function queryFleetKnowledgeGraph(
         crossServiceLinks: fleet.crossServiceLinks.length,
         indexedPackages: Object.keys(fleet.fleetDependencyIndex).length,
         crossServiceAttackPaths: fleet.crossServiceAttackPaths.length,
+        trustGaps: fleet.trustGaps.length,
       };
     case 'related_services': {
       const links = fleet.crossServiceLinks.filter((l) => {
@@ -447,6 +719,16 @@ export function queryFleetKnowledgeGraph(
         : fleet.crossServiceAttackPaths;
       return { paths };
     }
+    case 'trust_gaps': {
+      const gaps = input.targetId
+        ? fleet.trustGaps.filter(
+            (g) =>
+              g.producerServiceId === input.targetId ||
+              g.consumerServiceId === input.targetId,
+          )
+        : fleet.trustGaps;
+      return { total: gaps.length, trustGaps: gaps };
+    }
   }
 }
 
@@ -467,5 +749,17 @@ export function renderFleetGraphReport(fleet: FleetKnowledgeGraph): string {
         `- [${p.producerServiceId}] ${p.producerEntry} --[${p.protocol}:${p.channelName}]--> [${p.consumerServiceId}] ${p.consumerSink} (consumerGuarded=${p.consumerGuarded})`,
     ),
   ];
+
+  if (fleet.trustGaps.length > 0) {
+    lines.push(
+      '',
+      '## Cross-Service Trust Boundary Gaps',
+      ...fleet.trustGaps.map(
+        (g) =>
+          `- [${g.producerServiceId}${g.producerEntry ? ` ${g.producerEntry}` : ''}] --[${g.protocol}:${g.consumerRoute}]--> [${g.consumerServiceId}] (consumerGuarded=false): ${g.reason}`,
+      ),
+    );
+  }
+
   return lines.join('\n');
 }

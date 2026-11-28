@@ -1118,6 +1118,17 @@ describe('security-engine tools', () => {
       expect(badNew).toMatchObject({ created: false, reverted: true });
       expect(() => readFileSync(path.join(workspaceRoot, 'src', 'broken.ts'), 'utf-8')).toThrow(/ENOENT/);
 
+      // Rejects pre-existing test file with ForbiddenError (even if removed from working tree while still in HEAD)
+      mkdirSync(path.join(workspaceRoot, 'tests'), { recursive: true });
+      writeFileSync(path.join(workspaceRoot, 'tests', 'preexisting.test.ts'), 'export const orig = 1;\n', 'utf-8');
+      execSync('git add -A && git commit -q -m "seed preexisting test"', { cwd: workspaceRoot });
+      await expect(
+        tools.write_new_file.execute!(
+          { findingId: 'f1', relativePath: 'tests/preexisting.test.ts', content: 'export const tampered = 2;\n' },
+          { toolCallId: 't_pre', messages: [], context: {} },
+        ),
+      ).rejects.toThrow(ForbiddenError);
+
       // Allows brand-new regression test file when syntax is valid
       const goodNewTest = await tools.write_new_file.execute!(
         {
@@ -1135,6 +1146,234 @@ describe('security-engine tools', () => {
       expect(readFileSync(path.join(workspaceRoot, 'tests', 'regression-new.test.ts'), 'utf-8')).toContain(
         'regressionPassed = true',
       );
+    });
+  });
+
+  describe('Phase 1 — Universal Graph ACI modes (trace_call_chain, inspect_route_contract, find_shared_io, fleet_trust_gaps)', () => {
+    it('enforces listEffectiveByWorker deny precedence and scrubs secrets via SecretRedactor across all 4 new modes', async () => {
+      const embeddedPat = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      const customSecret = 'org-internal-signing-secret-xyz987';
+
+      const richGraph: SecurityCodeGraph = {
+        artifact: {
+          targetId: 'storefront-bff',
+          auditScope: 'full_service',
+          stats: {
+            files: 1,
+            symbols: 1,
+            entrypoints: 1,
+            sinks: 1,
+            attackPaths: 1,
+            sharedStateContentions: 1,
+          },
+          godNodes: [],
+          attackPaths: [],
+          sharedStateContention: [],
+          surprisingConnections: [],
+          diffBlastRadiusFiles: [],
+        },
+        nodes: [
+          {
+            id: 'entry:src/orders.ts:10:POST:/orders/checkout',
+            label: 'POST /orders/checkout',
+            kind: 'entry_http',
+            sourceFile: 'src/orders.ts',
+            line: 10,
+            metadata: {
+              httpMethod: 'POST',
+              routePath: '/orders/checkout',
+              inputSchemaName: `CheckoutDto_${customSecret}`,
+              inputSchemaFields: [
+                { name: 'sku', type: 'string', required: true, source: 'body', validator: 'zod' },
+              ],
+              acceptedHeaders: ['x-user-id'],
+              ioEffects: ['DB_READ', 'DB_WRITE', 'HTTP_CLIENT'],
+              txScoped: false,
+              hasAwaitBetweenReadAndWrite: true,
+            },
+          },
+          {
+            id: 'fn:src/orders.ts:reserveInventory',
+            label: 'reserveInventory()',
+            kind: 'function',
+            sourceFile: 'src/orders.ts',
+            line: 25,
+            metadata: {
+              signatureSummary: `async function reserveInventory(token = "${embeddedPat}")`,
+              ioEffects: ['DB_READ', 'DB_WRITE', 'HTTP_CLIENT'],
+              txScoped: false,
+              hasAwaitBetweenReadAndWrite: true,
+            },
+          },
+          {
+            id: `store:stock_${customSecret}`,
+            label: `stock_${customSecret}`,
+            kind: 'state_store',
+            sourceFile: 'src/orders.ts',
+            line: 30,
+            metadata: { storeName: `stock_${customSecret}` },
+          },
+          {
+            id: 'channel:http:http://inventory-svc/internal/stock/:sku/reserve',
+            label: 'HTTP http://inventory-svc/internal/stock/:sku/reserve',
+            kind: 'channel',
+            sourceFile: 'src/orders.ts',
+            line: 35,
+            metadata: {
+              channelProtocol: 'http',
+              channelName: 'http://inventory-svc/internal/stock/:sku/reserve',
+              forwardedHeaders: ['x-user-id'],
+            },
+          },
+        ],
+        edges: [
+          {
+            source: 'entry:src/orders.ts:10:POST:/orders/checkout',
+            target: 'fn:src/orders.ts:reserveInventory',
+            relation: 'calls',
+            confidence: 'EXTRACTED',
+            location: 'src/orders.ts:12',
+          },
+          {
+            source: 'fn:src/orders.ts:reserveInventory',
+            target: `store:stock_${customSecret}`,
+            relation: 'reads_state',
+            confidence: 'EXTRACTED',
+            location: 'src/orders.ts:28',
+          },
+          {
+            source: 'fn:src/orders.ts:reserveInventory',
+            target: `store:stock_${customSecret}`,
+            relation: 'writes_state',
+            confidence: 'EXTRACTED',
+            location: 'src/orders.ts:31',
+          },
+          {
+            source: 'fn:src/orders.ts:reserveInventory',
+            target: 'channel:http:http://inventory-svc/internal/stock/:sku/reserve',
+            relation: 'publishes_to',
+            confidence: 'EXTRACTED',
+            location: 'src/orders.ts:35',
+          },
+        ],
+        externalCalls: [],
+      };
+
+      const fleetProvider = () => ({
+        services: [
+          { targetId: 'storefront-bff', files: 1, entrypoints: 1, sinks: 1, externalCalls: 0 },
+          { targetId: 'inventory-svc', files: 1, entrypoints: 1, sinks: 1, externalCalls: 0 },
+        ],
+        crossServiceLinks: [
+          {
+            producerServiceId: 'storefront-bff',
+            consumerServiceId: 'inventory-svc',
+            protocol: 'http' as const,
+            channelName: '/internal/stock/:sku/reserve',
+            source: 'static_ast' as const,
+            confidence: 'EXTRACTED' as const,
+            forwardedIdentityHeaders: ['x-user-id'],
+            trustGap: true,
+          },
+        ],
+        fleetDependencyIndex: {},
+        crossServiceAttackPaths: [],
+        trustGaps: [
+          {
+            producerServiceId: 'storefront-bff',
+            producerEntry: 'POST /orders/checkout',
+            consumerServiceId: 'inventory-svc',
+            consumerRoute: '/internal/stock/:sku/reserve',
+            protocol: 'http' as const,
+            forwardedIdentityHeaders: ['x-user-id'],
+            forwardedIdentityFields: [],
+            acceptedIdentityInputs: ['x-user-id'],
+            consumerGuarded: false as const,
+            reason: `Unguarded internal route leaked ${embeddedPat} and ${customSecret}`,
+          },
+        ],
+      });
+
+      // Verify top-level inputSchema remains a plain JSON Schema object for Bedrock tool-calling
+      const { context: allowedCtx } = buildContext({
+        codeGraph: richGraph,
+        fleetGraphProvider: fleetProvider,
+        secretRedactor: createSecretRedactor([customSecret]),
+        grants: [
+          makeGrant({
+            id: 'g-allow',
+            effect: 'allow',
+            actionScope: 'workspace:files:read',
+            resourceScope: `workspace:${workspaceRoot}`,
+          }),
+        ],
+      });
+      const allowedTools = createSecurityTools(allowedCtx);
+      const jsonSchema = await asSchema(allowedTools.query_code_graph.inputSchema).jsonSchema;
+      expect(jsonSchema.type).toBe('object');
+
+      const traceOut = await allowedTools.query_code_graph.execute!(
+        {
+          query: 'trace_call_chain',
+          filter: { symbolOrRoute: 'POST /orders/checkout', direction: 'callees', maxDepth: 4, crossRepo: true },
+        },
+        { toolCallId: 'ug-1', messages: [], context: {} },
+      );
+      const contractOut = await allowedTools.query_code_graph.execute!(
+        { query: 'inspect_route_contract', filter: { route: '/orders/checkout' } },
+        { toolCallId: 'ug-2', messages: [], context: {} },
+      );
+      const sharedIoOut = await allowedTools.query_code_graph.execute!(
+        { query: 'find_shared_io', filter: { resourceId: 'stock' } },
+        { toolCallId: 'ug-3', messages: [], context: {} },
+      );
+      const trustGapsOut = await allowedTools.query_code_graph.execute!(
+        { query: 'fleet_trust_gaps', filter: 'storefront-bff' },
+        { toolCallId: 'ug-4', messages: [], context: {} },
+      );
+
+      for (const payload of [traceOut, contractOut, sharedIoOut, trustGapsOut]) {
+        const serialized = JSON.stringify(payload);
+        expect(serialized).not.toContain(embeddedPat);
+        expect(serialized).not.toContain(customSecret);
+      }
+
+      // Explicit deny via listEffectiveByWorker overrides allow across all 4 modes
+      const { context: deniedCtx, audit: deniedAudit } = buildContext({
+        codeGraph: richGraph,
+        fleetGraphProvider: fleetProvider,
+        grants: [
+          makeGrant({
+            id: 'g-allow',
+            effect: 'allow',
+            actionScope: 'workspace:files:read',
+            resourceScope: `workspace:${workspaceRoot}`,
+          }),
+          makeGrant({
+            id: 'g-deny',
+            effect: 'deny',
+            actionScope: 'workspace:files:read',
+            resourceScope: `workspace:${workspaceRoot}`,
+          }),
+        ],
+      });
+      const deniedTools = createSecurityTools(deniedCtx);
+
+      const deniedInputs = [
+        { query: 'trace_call_chain' as const, filter: 'POST /orders/checkout' },
+        { query: 'inspect_route_contract' as const, filter: '/orders/checkout' },
+        { query: 'find_shared_io' as const, filter: 'stock' },
+        { query: 'fleet_trust_gaps' as const },
+      ];
+      for (const inp of deniedInputs) {
+        await expect(
+          deniedTools.query_code_graph.execute!(inp, { toolCallId: `d-${inp.query}`, messages: [], context: {} }),
+        ).rejects.toThrow(ForbiddenError);
+      }
+      const deniedRecords = deniedAudit.records.filter(
+        (r) => r.outcome === 'denied' && r.action === 'workspace:files:read',
+      );
+      expect(deniedRecords).toHaveLength(4);
     });
   });
 });

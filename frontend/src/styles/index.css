@@ -1,28 +1,14 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
+@import "./floating-islands.css";
 
 @theme {
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.45;
+  --text-xs--line-height: 1.48;
   --text-sm: 0.9375rem;
-  --text-sm--line-height: 1.45;
-}
-
-.react-flow__controls-button {
-  background-color: var(--bg-elevated, #17171b) !important;
-  border-bottom: 1px solid var(--border-subtle, #1c1c20) !important;
-  color: var(--text-soft, #a1a1aa) !important;
-  fill: var(--text-soft, #a1a1aa) !important;
-}
-
-.react-flow__controls-button:hover {
-  background-color: var(--bg-surface, #1f1f24) !important;
-  color: var(--text-primary, #f4f4f5) !important;
-  fill: var(--text-primary, #f4f4f5) !important;
-}
-
-.react-flow__controls-button:last-child {
-  border-bottom: none !important;
+  --text-sm--line-height: 1.5;
 }
 
 .react-flow__edge-textbg {
@@ -65,13 +51,13 @@
   #root {
     height: 100%;
     margin: 0;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
   }
 
   html {
-    font-size: 16.5px;
+    font-size: 16.25px;
   }
 
   body {
@@ -79,6 +65,16 @@
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.015em;
   }
 
   *:focus-visible {
@@ -231,12 +227,6 @@
   100% {
     opacity: 0;
   }
-}
-
-.pixelated-canvas {
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
-  image-rendering: pixelated;
 }
 
 :root {
@@ -492,14 +482,14 @@
   }
 }
 
-/* Telegram-style SOC War Room floating chat window & bubble choreography */
+/* Obsidian Zinc SOC War Room floating chat window & bubble choreography */
 .war-room-chat-wallpaper {
-  background-color: #0b0d11;
+  background-color: #09090b;
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.055), transparent 46%),
-    radial-gradient(circle at 84% 88%, rgba(52, 211, 153, 0.045), transparent 48%),
-    radial-gradient(rgba(244, 244, 245, 0.045) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 18px 18px;
+    radial-gradient(ellipse 64% 46% at 14% 4%, rgba(244, 244, 245, 0.036), transparent 62%),
+    radial-gradient(ellipse 52% 42% at 88% 10%, rgba(161, 161, 170, 0.026), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 20px 20px;
 }
 
 .war-room-dock {

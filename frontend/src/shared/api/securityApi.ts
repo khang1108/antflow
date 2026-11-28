@@ -79,35 +79,13 @@ export const securitySseEventSchema = z.object({
 
 export type SecuritySseEventDto = z.infer<typeof securitySseEventSchema>;
 
-export type SseConnectionStatus =
-  | 'idle'
-  | 'connecting'
-  | 'open'
-  | 'reconnecting'
-  | 'closed';
-
 // ---------------------------------------------------------------------------
 // Domain DTOs (Contract Section 1)
 // ---------------------------------------------------------------------------
 
-export interface SecurityHealthDto {
-  llm: {
-    fast?: string;
-    strong?: string;
-  };
-  docker: {
-    available: boolean;
-    image: string;
-    message?: string;
-  };
-  github: {
-    status: 'connected' | 'not_connected';
-    repo?: string;
-  };
-}
-
 export type TargetLanguage = 'node_ts' | 'python' | 'other';
-export type TargetSource = 'fixture' | 'git_clone' | 'custom_manifest';
+export type TargetEcosystem = 'node_ts' | 'python' | 'go' | 'java' | 'rust' | 'php' | 'other';
+export type TargetSource = 'fixture' | 'git_clone';
 export type AuditScope = 'full_service' | 'diff_scoped';
 export type AuditScheduleMode = 'off' | 'nightly_diff' | 'weekly_full';
 
@@ -118,6 +96,94 @@ export interface WatchdogTickDto {
   skippedKnown: number;
   truncated: boolean;
   completedAt?: string;
+}
+
+export interface WatchdogConfigDto {
+  orgId: string;
+  enabled: boolean;
+  paused: boolean;
+  osvEnabled: boolean;
+  threatIntelEnabled: boolean;
+  gitSyncEnabled: boolean;
+  intervalMinutes: number;
+  minSeverity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  maxCampaignsPerTick: number;
+  lastTickAt: string | null;
+  nextTickAt: string | null;
+  updatedAt: string;
+  updatedBy: string;
+  inFlight?: boolean;
+}
+
+export interface UpdateWatchdogConfigInputDto {
+  enabled?: boolean;
+  paused?: boolean;
+  osvEnabled?: boolean;
+  threatIntelEnabled?: boolean;
+  gitSyncEnabled?: boolean;
+  intervalMinutes?: number;
+  minSeverity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  maxCampaignsPerTick?: number;
+}
+
+export interface CuratedThreatPresetDto {
+  presetKey: string;
+  bulletinKey: string;
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string;
+  summary: string;
+}
+
+export interface ThreatHuntRunDto {
+  id: string;
+  orgId: string;
+  bulletinId: string;
+  targetId: string;
+  headCommit: string;
+  trigger: 'auto' | 'manual';
+  prefilterMatched: boolean;
+  prefilterReason: string;
+  outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'already_open' | 'failed';
+  incidentId: string | null;
+  matchedFiles: string[];
+  createdAt: string;
+}
+
+export interface ThreatBulletinDto {
+  id: string;
+  orgId: string;
+  bulletinKey: string;
+  sourceKind: 'cve_advisory' | 'security_research' | 'curated_feed' | 'manual_bulletin';
+  title: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId: string;
+  sourceUrl: string | null;
+  rawSummary: string;
+  patternCard: {
+    patternSummary: string;
+    mechanism: string;
+    graphSignals: string[];
+    codeIndicators: string[];
+    guardIndicators: string[];
+    attackVector: string;
+  };
+  status: 'new' | 'distilled' | 'hunted' | 'dismissed';
+  createdAt: string;
+  updatedAt: string;
+  huntRuns?: ThreatHuntRunDto[];
+}
+
+export interface SubmitThreatBulletinInputDto {
+  presetKey?: string;
+  bulletinKey?: string;
+  title?: string;
+  severity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  cweId?: string;
+  sourceUrl?: string;
+  summary?: string;
+  targetIds?: string[];
 }
 
 export interface RuntimeStatusDto {
@@ -156,14 +222,6 @@ export interface TargetAuditScheduleDto {
   lastScheduledRun: AuditRunDto | null;
 }
 
-export interface TargetRuntimeConfigDto {
-  language: TargetLanguage;
-  startCommand: string;
-  healthUrl?: string;
-  testCommand: string;
-  envFile?: string;
-}
-
 export interface TargetGraphStatsDto {
   files: number;
   symbols: number;
@@ -177,26 +235,31 @@ export interface RegisteredTargetDto {
   targetId: string;
   displayName: string;
   language: TargetLanguage;
+  ecosystems?: TargetEcosystem[];
   repoRef: string;
-  githubRepo?: string;
+  githubRepo?: string | null;
   baseBranch: string;
   defaultSkillPacks: string[];
+  pipelineYaml?: string | null;
+  envKeys?: string[];
+  hasEnvVars?: boolean;
+  gatewayUpstreamUrl?: string | null;
   bugCount?: number;
   decoyCount?: number;
   source?: TargetSource;
   graphStats?: TargetGraphStatsDto;
 }
 
-export interface TargetCatalogEntryDto {
+export interface TargetConfigDto {
   targetId: string;
   displayName: string;
   repoRef: string;
-  githubRepo?: string | null;
   baseBranch: string;
-  language: TargetLanguage;
-  defaultSkillPacks: string[];
-  source: TargetSource;
-  registered: boolean;
+  githubRepo: string | null;
+  pipelineYaml: string;
+  envKeys: string[];
+  hasEnvVars: boolean;
+  gatewayUpstreamUrl: string | null;
 }
 
 export interface TargetOnboardingSummaryDto {
@@ -215,33 +278,33 @@ export interface TargetOnboardingSummaryDto {
   connectedServices: string[];
 }
 
-export type OnboardTargetInputDto =
-  | {
-      mode: 'catalog';
-      targetId: string;
-      githubRepo?: string;
-      ownerPrincipalId?: string;
-    }
-  | {
-      mode: 'git_clone';
-      repoUrl: string;
-      targetId?: string;
-      displayName?: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      runtime?: Partial<TargetRuntimeConfigDto>;
-      defaultSkillPacks?: string[];
-    }
-  | {
-      mode: 'manifest_init';
-      targetId: string;
-      displayName: string;
-      repoRef: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      runtime: TargetRuntimeConfigDto;
-      defaultSkillPacks?: string[];
-    };
+export interface OnboardTargetInputDto {
+  repoUrl: string;
+  targetId?: string;
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string;
+  pipelineYaml?: string;
+  envText?: string;
+}
+
+export interface UpdateTargetConfigInputDto {
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string | null;
+  pipelineYaml: string;
+  envText?: string;
+  clearEnv?: boolean;
+}
+
+export interface PrepareTargetSandboxResponseDto {
+  targetId: string;
+  imageTag: string;
+  cacheHit: boolean;
+  built: boolean;
+  durationMs: number;
+  skippedReason?: string;
+}
 
 export interface OnboardTargetResponseDto {
   target: RegisteredTargetDto;
@@ -282,159 +345,10 @@ export interface SkillPackDto {
   description: string;
 }
 
-export interface AvailableTargetManifestDto {
-  targetId: string;
-  displayName: string;
-  repoRef: string;
-  githubRepo?: string;
-  baseBranch: string;
-  language: TargetLanguage;
-  startCommand: string;
-  healthUrl?: string;
-  testCommand: string;
-  envFile: string;
-  defaultSkillPacks: string[];
-  alreadyRegistered: boolean;
-}
-
 export interface ListTargetsResponseDto {
   targets: RegisteredTargetDto[];
-  availableManifests?: AvailableTargetManifestDto[];
   fleetCrossServiceLinksCount?: number;
   skillPacks: SkillPackDto[];
-}
-
-export interface RegisterTargetInputDto {
-  targetId: string;
-  githubRepo?: string;
-  ownerPrincipalId?: string;
-}
-
-export interface CodeGraphDto {
-  targetId: string;
-  auditScope?: AuditScope;
-  stats: {
-    files: number;
-    symbols: number;
-    entrypoints: number;
-    sinks: number;
-    attackPaths: number;
-  };
-  godNodes: Array<{ id: string; label: string; edges: number }>;
-  attackPaths: Array<{
-    entrypoint: string;
-    sink: string;
-    guards: string[];
-    sharedStateWith: string[];
-    filesInPath: string[];
-  }>;
-  diffBlastRadiusFiles?: string[];
-}
-
-export interface ThreatHypothesisDto {
-  id: string;
-  title: string;
-  cweId: string;
-  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
-  tt77ControlRef?: string;
-  affectedFiles: string[];
-  attackVector: string;
-  whyStaticScannerMisses: string;
-}
-
-export interface ThreatModelDto {
-  artifactVersion: '1.0';
-  targetId: string;
-  detectedStack: {
-    language: TargetLanguage;
-    framework: string;
-    runtimeSupport: 'supported' | 'unsupported_runtime';
-    hasPackageTests: boolean;
-  };
-  entrypoints: Array<{
-    kind: 'http_route' | 'bridge_handler' | 'cli_job' | 'ai_tool';
-    methodOrAction: string;
-    location: string;
-  }>;
-  trustBoundaries: string[];
-  hypotheses: ThreatHypothesisDto[];
-}
-
-export type VerificationVerdict =
-  | 'CONFIRMED_EXPLOITABLE'
-  | 'DISPROVED_FALSE_POSITIVE'
-  | 'UNSUPPORTED_RUNTIME'
-  | 'INCONCLUSIVE';
-
-export interface VerificationDto {
-  hypothesisId: string;
-  verdict: VerificationVerdict;
-  executionMode: 'full_boot' | 'none';
-  pocLanguage: 'node' | 'python' | 'none';
-  pocScript?: string;
-  oracleRedTrace: string;
-  stateDiffSummary: string;
-  durationMs: number;
-}
-
-export interface PatchDto {
-  findingId: string;
-  hypothesisId: string;
-  branchName: string;
-  baseCommitSha: string;
-  filesChanged: string[];
-  unifiedDiff: string;
-  diffSha256: string;
-  regressionTestPath: string;
-  rootCauseSummary: string;
-}
-
-export interface DualOracleDto {
-  findingId: string;
-  phase: 'phase1_deterministic' | 'phase2_anti_reward_hacking';
-  passed: boolean;
-  securityPocRedToGreen: boolean;
-  regressionTestsPassed: boolean;
-  existingTestsUnmodified: boolean;
-  retriesUsed: number;
-  evidenceSummary: string;
-}
-
-export interface AdvisoryReviewDto {
-  workerId?: string;
-  workerDisplayName: string;
-  focusPolicyRef: string;
-  verdict: 'PASS_ADVISORY' | 'WARN_NEEDS_ATTENTION' | 'BLOCK_RECOMMENDED';
-  findings?: Array<{
-    ruleRef: string;
-    severity: 'INFO' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-    rationale: string;
-    recommendedAction: string;
-  }>;
-  summaryMarkdown: string;
-}
-
-export type PrDeliveryMode =
-  | 'github_sandbox_draft_pr'
-  | 'read_only_patch_export'
-  | 'github_not_connected';
-
-export interface FindingApprovalDto {
-  id: string;
-  findingId: string;
-  findingTitle: string;
-  branchName: string;
-  sessionId: string;
-  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed';
-  actionFingerprint: string;
-  prMode: PrDeliveryMode;
-  pocSummary?: string;
-  unifiedDiff?: string;
-  advisoryReviews?: AdvisoryReviewDto[];
-  prUrl?: string;
-  prNumber?: number;
-  patchDownloadUrl?: string;
-  rejectionReason?: string;
 }
 
 export interface CreateAuditInputDto {
@@ -481,54 +395,6 @@ export interface AuditRunDto {
   estimatedUsd: number | null;
 }
 
-export interface ApprovalDecisionInputDto {
-  decision: 'approve' | 'reject';
-  reason?: string;
-}
-
-export interface ApprovalDecisionResponseDto {
-  approvalId: string;
-  findingId: string;
-  status: FindingApprovalDto['status'];
-  prMode: PrDeliveryMode;
-  prUrl?: string;
-  prNumber?: number;
-  branchName?: string;
-  patchDownloadUrl?: string;
-}
-
-export interface SecuritySessionDetailDto {
-  session: {
-    id: string;
-    targetId?: string;
-    auditScope?: AuditScope;
-    status:
-      | 'queued'
-      | 'running'
-      | 'awaiting_approval'
-      | 'completed'
-      | 'failed'
-      | 'cancelled';
-    queuePosition?: number;
-    startedAt?: string;
-    completedAt?: string;
-  };
-  assignment?: {
-    id: string;
-    title: string;
-    status: string;
-  };
-  snapshot?: unknown;
-  codeGraph?: CodeGraphDto | null;
-  threatModel?: ThreatModelDto | null;
-  verifications: VerificationDto[];
-  patches: PatchDto[];
-  dualOracles: DualOracleDto[];
-  advisoryReviews: AdvisoryReviewDto[];
-  approvals: FindingApprovalDto[];
-  artifacts?: unknown[];
-}
-
 // ---------------------------------------------------------------------------
 // Typed REST Client
 // ---------------------------------------------------------------------------
@@ -538,11 +404,25 @@ export function createSecurityApi(client: HttpClient) {
     listTargets: () =>
       client.get<ListTargetsResponseDto>(API_ENDPOINTS.security.targets),
 
-    listTargetCatalog: () =>
-      client.get<{ catalog: TargetCatalogEntryDto[] }>('/security/targets/catalog'),
-
     onboardTarget: (input: OnboardTargetInputDto) =>
       client.post<OnboardTargetResponseDto>('/security/targets/onboard', input),
+
+    getTargetConfig: (targetId: string) =>
+      client.get<TargetConfigDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/config`,
+      ),
+
+    updateTargetConfig: (targetId: string, input: UpdateTargetConfigInputDto) =>
+      client.put<OnboardTargetResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/config`,
+        input,
+      ),
+
+    prepareTargetSandbox: (targetId: string) =>
+      client.post<PrepareTargetSandboxResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/prepare-sandbox`,
+        {},
+      ),
 
     resyncTarget: (targetId: string, input?: { pullRemote?: boolean }) =>
       client.post<ResyncTargetResponseDto>(
@@ -558,12 +438,6 @@ export function createSecurityApi(client: HttpClient) {
     deleteTarget: (targetId: string) =>
       client.delete<DeleteTargetResponseDto>(
         `/security/targets/${encodeURIComponent(targetId)}`,
-      ),
-
-    registerTarget: (input: RegisterTargetInputDto) =>
-      client.post<{ target: RegisteredTargetDto }>(
-        API_ENDPOINTS.security.targets,
-        input,
       ),
 
     createAudit: (input: CreateAuditInputDto) =>
@@ -592,14 +466,30 @@ export function createSecurityApi(client: HttpClient) {
     pollWatchdog: () =>
       client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
 
-    submitApprovalDecision: (
-      approvalId: string,
-      input: ApprovalDecisionInputDto,
-    ) =>
-      client.post<ApprovalDecisionResponseDto>(
-        API_ENDPOINTS.security.approvalDecision(approvalId),
-        input,
-      ),
+    getWatchdogConfig: () =>
+      client.get<{ config: WatchdogConfigDto }>('/security/watchdog/config'),
+
+    updateWatchdogConfig: (patch: UpdateWatchdogConfigInputDto) =>
+      client.put<{ config: WatchdogConfigDto }>('/security/watchdog/config', patch),
+
+    runWatchdogNow: () =>
+      client.post<{
+        osvTick: WatchdogTickDto | null;
+        bulletinsProcessed: number;
+        incidentsOpened: number;
+      }>('/security/watchdog/run-now', {}),
+
+    listWatchdogBulletins: () =>
+      client.get<{
+        bulletins: ThreatBulletinDto[];
+        curatedPresets: CuratedThreatPresetDto[];
+      }>('/security/watchdog/bulletins'),
+
+    submitWatchdogBulletin: (input: SubmitThreatBulletinInputDto) =>
+      client.post<{
+        bulletin: ThreatBulletinDto | null;
+        huntRuns: ThreatHuntRunDto[];
+      }>('/security/watchdog/bulletins', input),
   };
 }
 

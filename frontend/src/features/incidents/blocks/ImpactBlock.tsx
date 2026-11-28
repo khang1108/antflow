@@ -24,12 +24,12 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
       : (hypothesis?.entrypoints.length ?? 0);
 
   return (
-    <section className="flex h-full flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+    <section className="af-island flex h-full flex-col justify-between gap-4 p-5">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
           <h2 className="text-xs font-semibold text-zinc-100">Impact & Exposure</h2>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[0.75rem] text-zinc-400">
+            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] text-zinc-400">
               TT-77: <span className="text-zinc-200">{tt77SeverityRef ?? incident.severity ?? '—'}</span>
             </span>
             <Button
@@ -75,7 +75,7 @@ export function ImpactBlock({ detail }: ImpactBlockProps) {
         </dl>
       </div>
 
-      <div className="space-y-2 border-t border-zinc-800/70 pt-3 text-xs">
+      <div className="space-y-2 border-t border-dashed border-[#26262f] pt-3 text-xs">
         <div className="flex items-center justify-between">
           <span className="text-zinc-500">Exposure Window</span>
           <span className="font-mono text-[0.75rem] text-zinc-300">

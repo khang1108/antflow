@@ -53,6 +53,25 @@ const LABEL_MAP: Record<string, string> = {
   held: 'Held',
   bypassed: 'Bypassed',
   abandoned: 'Abandoned',
+  // Watchdog & Threat Intel statuses
+  paused: 'Paused',
+  off: 'Off',
+  immune: 'Immune',
+  not_applicable: 'Not applicable',
+  incident_opened: 'Incident opened',
+  already_open: 'Already open',
+  // Flow C 2xx Behavioral Anomaly kinds & triage labels
+  concurrency_race_burst: 'Race Burst',
+  schema_payload_drift: 'Schema Drift',
+  bola_enumeration: 'BOLA Sweep',
+  trust_sequence_drift: 'Trust Drift',
+  likely_attack: 'Likely Attack',
+  suspicious: 'Suspicious',
+  noise: 'Benign Noise',
+  CRITICAL: 'Critical',
+  HIGH: 'High',
+  MEDIUM: 'Medium',
+  LOW: 'Low',
 };
 
 export function formatStatusLabel(status: string): string {

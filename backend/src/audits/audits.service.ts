@@ -4,8 +4,11 @@ import path from 'node:path';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import { ConflictError, NotFoundError } from '../core/errors';
+import type { VaultCrypto } from '../core/security';
 import type { Clock } from '../core/security/ports';
 import { runReconPhase, type ReconDiagnostics, type ReconPhaseOptions } from '../engine/audit-dag/dagExecutor';
+import type { FleetKnowledgeGraph } from '../engine/code-graph';
+import type { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
 import type { AdvisorySeverity, AuditHypothesis } from '../engine/contracts/incident';
 import type { ThreatModelArtifact } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
@@ -16,6 +19,7 @@ import type { IncidentPipeline } from '../incidents/pipeline/incidentPipeline';
 import { gitToplevel } from '../incidents/pipeline/03-exploit.step';
 import { bestEffortCostTelemetry, estimateLlmCostUsd, type CostTelemetry } from '../integrations/llm/costRecorder';
 import type { WorkerModelResolver } from '../integrations/llm/modelRegistry';
+import { decryptTargetDotEnv } from '../targets/targetEnvVault';
 import { createFindingWorktree, GIT_SAFE_ARGS, removeFindingWorktree } from '../targets/targetRegistry';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../targets/targets.repository';
 import type { CapabilityGrantRepository } from '../workers/capabilityGrant.repository';
@@ -159,9 +163,12 @@ export interface AuditServiceDeps {
   clock: Clock;
   resolveWorkerModel: WorkerModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
+  vaultCrypto?: VaultCrypto;
   fixturesRoot: string;
   worktreesRoot: string;
   costRecorder?: CostTelemetry;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   onError?: (scope: string, summary: string) => void;
   /** Seams for tests; production uses the real Recon phase and git worktree. */
   runRecon?: (options: ReconPhaseOptions) => Promise<{ threatModel: ThreatModelArtifact | null }>;
@@ -246,6 +253,15 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       });
       let hypotheses: AuditHypothesis[];
       let threatModel: ThreatModelArtifact | null;
+      const encryptedEnv = deps.vaultCrypto
+        ? await deps.targets.getEncryptedEnv(ctx.orgId, target.targetId)
+        : null;
+      const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
+      const fleetGraphProvider = deps.fleetGraphProvider
+        ? () => deps.fleetGraphProvider!(ctx.orgId)
+        : deps.fleetGraphService
+          ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
+          : undefined;
       try {
         await deps.repo.setHeadCommit(ctx.orgId, run.id, workspace.headCommit);
         ({ threatModel } = await runRecon({
@@ -268,10 +284,14 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             sandboxExecutor: refusingSandbox,
             secretRedactor: redactor,
             findingWorktrees: new Map(),
+            ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
           },
           targetId: target.targetId,
           auditScope: run.auditScope === 'diff_scoped' ? 'diff_scoped' : 'full_service',
           baseRef: run.baseRef ?? undefined,
+          ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
+          envFile: manifest.runtime.envFile,
+          ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
           timeoutMs: RECON_TIMEOUT_MS,
           stepTimeoutMs: RECON_STEP_TIMEOUT_MS,
           onDiagnostics: (value) => {

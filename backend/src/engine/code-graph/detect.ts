@@ -33,6 +33,20 @@ function classifyLanguage(relPath: string): DetectedFileLanguage {
   return 'other';
 }
 
+function hasAncestorGitDir(startDir: string): boolean {
+  let current = startDir;
+  while (true) {
+    if (existsSync(path.join(current, '.git'))) {
+      return true;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return false;
+    }
+    current = parent;
+  }
+}
+
 function runSafeGitDiff(workspaceRootReal: string, baseRef: string): string[] {
   const gitBaseArgs = [
     '-c',
@@ -60,7 +74,11 @@ function runSafeGitDiff(workspaceRootReal: string, baseRef: string): string[] {
     }
   };
 
-  return tryDiff(['diff', '--name-only', `${baseRef}...HEAD`]) ?? tryDiff(['diff', '--name-only', 'HEAD']) ?? [];
+  return (
+    tryDiff(['diff', '--name-only', '--relative', `${baseRef}...HEAD`, '--', '.']) ??
+    tryDiff(['diff', '--name-only', '--relative', 'HEAD', '--', '.']) ??
+    []
+  );
 }
 
 function normalizeSourceRoots(sourceRoots?: readonly string[]): string[] | null {
@@ -161,7 +179,7 @@ export function detectRepositoryFiles(options: {
       diffChangedFiles = options.diffChangedFiles
         .map((f) => f.trim().replace(/\\/g, '/'))
         .filter((f) => f.length > 0 && !isBlockedSensitivePath(f));
-    } else if (existsSync(path.join(rootReal, '.git'))) {
+    } else if (hasAncestorGitDir(rootReal)) {
       diffChangedFiles = runSafeGitDiff(rootReal, options.baseRef ?? 'main');
     }
   }

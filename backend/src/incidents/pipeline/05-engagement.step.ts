@@ -7,6 +7,7 @@ import * as ts from 'typescript';
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
+import type { VaultCrypto } from '../../core/security';
 import type { IncidentPipelineStep } from './incidentPipeline';
 import type { AuditRepository } from '../../core/audit/auditRepository';
 import type { CapabilityGrantRepository } from '../../workers/capabilityGrant.repository';
@@ -16,7 +17,14 @@ import type { IncidentService } from '../incidents.service';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import { computeCommittedDiffSha256 } from '../../targets/findingWorktreeResolver';
 import type { WorkerService } from '../../workers/workers.service';
-import { buildSecurityCodeGraph, type SecurityCodeGraph } from '../../engine/code-graph';
+import {
+  buildSecurityCodeGraph,
+  querySecurityCodeGraph,
+  type FleetKnowledgeGraph,
+  type RouteInputField,
+  type SecurityCodeGraph,
+} from '../../engine/code-graph';
+import type { FleetGraphService } from '../../engine/code-graph/fleetGraph.service';
 import {
   changeClassSchema,
   remediationPlanSchema,
@@ -61,6 +69,7 @@ import {
   selectNextBreadthTask,
 } from '../../engine/adversarial/pttAttackTree';
 import {
+  classifyPipelineError,
   extractSemanticAstDiff,
   projectForRed,
   type IncidentBlackboard,
@@ -68,7 +77,17 @@ import {
 } from './incidentBlackboard';
 import { gitToplevel } from './03-exploit.step';
 import { applyGatekeeperReview, type GatekeeperReviewer } from '../../engine/adversarial/gatekeeperReview';
-import { createGitTrustGateRepo, runTrustGate } from '../../engine/adversarial/trustGate';
+import {
+  createGitTrustGateRepo,
+  runTrustGate,
+  type BlindFieldSchemaHint,
+  type BlindRouteSchemaHints,
+} from '../../engine/adversarial/trustGate';
+import {
+  bindSandboxToTargetBuilder,
+  type TargetSandboxImageBuilder,
+} from '../../engine/runtime/targetImageBuilder';
+import { decryptTargetDotEnv, withMaterializedTargetEnvFile } from '../../targets/targetEnvVault';
 import { compileSystemPrompt, encodeRuntimeBindingRef, type CoreWorkerSlug } from '../../workers/workerProfiles';
 
 const run = promisify(execFile);
@@ -86,6 +105,8 @@ export interface EngagementStepDeps {
   resolveWorkerModel: WorkerModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   sandbox: SandboxExecutor;
+  targetImageBuilder?: TargetSandboxImageBuilder;
+  vaultCrypto?: VaultCrypto;
   fixturesRoot: string;
   worktreesRoot: string;
   /** Per-finding cap override (defaults to ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS). */
@@ -96,6 +117,8 @@ export interface EngagementStepDeps {
   costRecorder?: CostTelemetry;
   /** Security Gatekeeper advisory review of verified patches; it can only lower autonomy (D4). */
   gatekeeper?: GatekeeperReviewer;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
 }
 
 // ---------------------------------------------------------------------------
@@ -342,8 +365,12 @@ interface AgentRuntime {
   findingKey: string;
   subject: ExploitSubject;
   codeGraph: SecurityCodeGraph;
+  sourceRoots?: readonly string[];
+  envFile?: string;
+  envOverrides?: Readonly<Record<string, string>>;
   scenarioRuntime: ScenarioRuntime;
   blackboard: IncidentBlackboard;
+  lastActivePttLeafId?: string | null;
   getRounds: () => readonly ContextPackRoundInput[];
   /** Sandbox for the agent's own tool runs, cost-recorded under the agent's role. */
   sandboxFor: (role: 'patch-engineer' | 'red-team-verifier') => SandboxExecutor;
@@ -361,6 +388,11 @@ async function buildAgentTools(
   contextPack?: ContextPack,
 ) {
   const sandbox = runtime.sandboxFor(role);
+  const fleetGraphProvider = deps.fleetGraphProvider
+    ? () => deps.fleetGraphProvider!(runtime.ctx.orgId)
+    : deps.fleetGraphService
+      ? async () => (await deps.fleetGraphService!.getFleetGraph(runtime.ctx.orgId)).fleet
+      : undefined;
   return createSecurityTools({
     orgId: runtime.ctx.orgId,
     workerId,
@@ -375,6 +407,7 @@ async function buildAgentTools(
     sandboxEnvFilePath: runtime.envFilePath,
     findingWorktrees: new Map([[runtime.findingKey, runtime.appRoot]]),
     contextPack,
+    ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
     httpProber: ({ requests }) =>
       probeSandboxHttp(
         sandbox,
@@ -455,6 +488,75 @@ async function detectHunkModifiedFunctions(
   return out;
 }
 
+function mapRouteFieldToBlindHint(field: RouteInputField): BlindFieldSchemaHint {
+  const lower = field.type.trim().toLowerCase();
+  let type: BlindFieldSchemaHint['type'];
+  if (lower.includes('[]') || lower === 'array' || lower.startsWith('array<') || lower.startsWith('list')) {
+    type = 'array';
+  } else if (lower === 'number' || lower === 'int' || lower === 'integer' || lower === 'float' || lower === 'decimal') {
+    type = 'number';
+  } else if (lower === 'boolean' || lower === 'bool') {
+    type = 'boolean';
+  } else if (lower === 'object' || lower === 'record' || lower.startsWith('record<') || lower === 'dict') {
+    type = 'object';
+  } else if (lower === 'string' || lower === 'uuid' || lower === 'email' || lower === 'url') {
+    type = 'string';
+  }
+
+  let location: BlindFieldSchemaHint['location'];
+  if (field.source === 'body' || field.source === 'dto') location = 'body';
+  else if (field.source === 'query') location = 'query';
+  else if (field.source === 'headers') location = 'header';
+  else if (field.source === 'params') location = 'path';
+
+  return {
+    name: field.name,
+    ...(type ? { type } : {}),
+    ...(location ? { location } : {}),
+  };
+}
+
+function extractRouteSchemaHintsForExploit(
+  codeGraph: SecurityCodeGraph,
+  originalExploit: VariantScenario,
+): BlindRouteSchemaHints | undefined {
+  const seen = new Set<string>();
+  const fields: BlindFieldSchemaHint[] = [];
+
+  for (const req of originalExploit.requests) {
+    const barePath = req.path.split('?')[0] ?? req.path;
+    const raw = querySecurityCodeGraph(codeGraph, {
+      query: 'inspect_route_contract',
+      filter: `${req.method} ${barePath}`,
+      limit: 5,
+    }) as {
+      contracts?: Array<{
+        inputSchemaFields?: RouteInputField[];
+        acceptedHeaders?: string[];
+      }>;
+    };
+    for (const contract of raw.contracts ?? []) {
+      for (const f of contract.inputSchemaFields ?? []) {
+        const mapped = mapRouteFieldToBlindHint(f);
+        const key = `${mapped.location ?? 'any'}:${mapped.name}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          fields.push(mapped);
+        }
+      }
+      for (const header of contract.acceptedHeaders ?? []) {
+        const key = `header:${header.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          fields.push({ name: header, type: 'string', location: 'header' });
+        }
+      }
+    }
+  }
+
+  return fields.length > 0 ? { fields } : undefined;
+}
+
 async function computeRoundSemanticAstDiff(
   runtime: AgentRuntime,
   patchedFiles: readonly string[],
@@ -463,6 +565,9 @@ async function computeRoundSemanticAstDiff(
     workspaceRoot: runtime.appRoot,
     targetId: runtime.targetId,
     auditScope: 'full_service',
+    ...(runtime.sourceRoots ? { sourceRoots: runtime.sourceRoots } : {}),
+    ...(runtime.envFile ? { envFile: runtime.envFile } : {}),
+    ...(runtime.envOverrides ? { envOverrides: runtime.envOverrides } : {}),
   });
   const baseDiff = extractSemanticAstDiff({
     beforeGraph: runtime.codeGraph,
@@ -604,6 +709,8 @@ function createBlueAgent(deps: EngagementStepDeps, runtime: AgentRuntime, accoun
             submitRunwaySteps: 2,
           },
           maxSteps: MAX_STEPS,
+          progressBudget: { baseSteps: 12, maxExtendedSteps: 20, extendPerNovelStep: 2 },
+          enableScratchpad: true,
           timeoutMs,
           ...(runtime.abortSignal ? { abortSignal: runtime.abortSignal } : {}),
           redactor: runtime.redactor,
@@ -756,6 +863,8 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
             submitRunwaySteps: 2,
           },
           maxSteps: MAX_STEPS,
+          progressBudget: { baseSteps: 12, maxExtendedSteps: 20, extendPerNovelStep: 2 },
+          enableScratchpad: true,
           timeoutMs,
           ...(runtime.abortSignal ? { abortSignal: runtime.abortSignal } : {}),
           redactor: runtime.redactor,
@@ -779,6 +888,8 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
       } catch (error) {
         // Red's LLM tier is optional: the deterministic tier still runs.
         if (isBudgetError(error)) return [];
+        const errClass = classifyPipelineError(error);
+        if (errClass === 'infra_retryable' || errClass === 'silent_refusal') return [];
         throw error;
       } finally {
         await runtime.costRecorder?.emitThinking(runtime.ctx, {
@@ -806,14 +917,18 @@ function createRedAgent(deps: EngagementStepDeps, runtime: AgentRuntime, account
           if (parsed.success && output.data.accepted.includes(parsed.data.id)) variants.push(parsed.data);
         }
       }
-      if (runtime.blackboard.redPtt && nextTask && variants.length === 0) {
+      if (runtime.blackboard.redPtt && nextTask) {
         const node = runtime.blackboard.redPtt.nodes[nextTask.nodeId];
         if (node && node.id !== runtime.blackboard.redPtt.rootId && node.children.length === 0 && node.status !== 'confirmed') {
+          runtime.lastActivePttLeafId = nextTask.nodeId;
           runtime.blackboard.redPtt = applyLeafOnlyUpdate(runtime.blackboard.redPtt, {
             op: 'update_leaf',
             nodeId: nextTask.nodeId,
-            status: 'failed',
-            evidence: `Round ${round}: no bypass variants proposed`,
+            status: variants.length === 0 ? 'failed' : 'in_progress',
+            evidence:
+              variants.length === 0
+                ? `Round ${round}: no bypass variants proposed`
+                : `Round ${round}: proposed ${variants.length} variant(s)`,
           });
         }
       }
@@ -974,23 +1089,43 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
       const { manifest } = target;
       const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, { mustExist: true, allowRoot: false });
       const subPath = path.relative(gitToplevel(targetRoot), realpathSync(targetRoot));
-      const envFile = path.join(targetRoot, manifest.runtime.envFile);
-      const envFilePath = existsSync(envFile) ? envFile : undefined;
       const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
-      const runtime: ScenarioRuntime = {
-        startCommand: manifest.runtime.startCommand,
-        healthUrl: manifest.runtime.healthUrl,
-        envFilePath,
-      };
       const telemetry = bestEffortCostTelemetry(deps.costRecorder);
+      const targetSandbox = bindSandboxToTargetBuilder(
+        deps.sandbox,
+        deps.targetImageBuilder,
+        manifest,
+        targetRoot,
+      );
+      const encryptedEnv = deps.vaultCrypto
+        ? await deps.targets.getEncryptedEnv(ctx.orgId, incident.targetId)
+        : null;
+      const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
       // Sandbox cost per role (I5): each agent / gate gets its own recorded executor.
       const sandboxFor = (role: string): SandboxExecutor =>
-        wrapSandboxWithCostRecorder(deps.sandbox, telemetry, ctx, incident.id, role);
+        wrapSandboxWithCostRecorder(targetSandbox, telemetry, ctx, incident.id, role);
       const arbiterSandbox = sandboxFor('arbiter');
       const trustGateSandbox = sandboxFor('trust-gate');
       const lockfileRelPath =
         manifest.dependencyManifests.find((m) => m.ecosystem === 'npm')?.lockfilePath ?? 'package-lock.json';
       const baseModulesDir = path.join(targetRoot, 'node_modules');
+
+      return withMaterializedTargetEnvFile(
+        {
+          orgId: ctx.orgId,
+          targetId: incident.targetId,
+          targetRoot,
+          fallbackEnvFile: manifest.runtime.envFile,
+          worktreesRoot: deps.worktreesRoot,
+          targetsRepo: deps.targets,
+          vaultCrypto: deps.vaultCrypto,
+        },
+        async (envFilePath) => {
+          const runtime: ScenarioRuntime = {
+            startCommand: manifest.runtime.startCommand,
+            healthUrl: manifest.runtime.healthUrl,
+            envFilePath,
+          };
 
       // Pre-ensure core engagement workers before launching concurrent finding loops.
       await ensureCoreWorker(deps.workers, ctx, 'patch-engineer', incident.accountableHumanId, {
@@ -1069,7 +1204,11 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           workspaceRoot: appRoot,
           targetId: incident.targetId,
           auditScope: 'full_service',
+          ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
+          envFile: manifest.runtime.envFile,
+          ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
         });
+        const schemaHints = extractRouteSchemaHintsForExploit(codeGraph, original.exploit);
         const trackedRecorder = createTrackedRecorder(
           serializedIncidents,
           ctx,
@@ -1096,8 +1235,12 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           findingKey: finding.findingKey,
           subject,
           codeGraph,
+          ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
+          envFile: manifest.runtime.envFile,
+          ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
           scenarioRuntime: runtime,
           blackboard,
+          lastActivePttLeafId: null,
           getRounds: trackedRecorder.getRounds,
           sandboxFor,
           costRecorder: telemetry,
@@ -1169,6 +1312,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               clock: deps.clock,
               redScenarios,
               evaluateKnown,
+              ...(schemaHints ? { schemaHints } : {}),
               classification: {
                 advisoryPackage: npmPackage,
                 declaredChangeKind: declaredChangeKind ?? null,
@@ -1185,7 +1329,11 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                 findingId: finding.id,
                 findingTitle: finding.title,
                 vulnClass: finding.vulnClass,
-                worktreePath,
+                targetId: incident.targetId,
+                ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
+                envFile: manifest.runtime.envFile,
+                ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
+                worktreePath: appRoot,
                 accountableHumanId: incident.accountableHumanId,
                 diff,
                 report,
@@ -1314,6 +1462,8 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         return { kind: 'terminal', status: 'escalated', reason: escalations.join('; ').slice(0, 1000) };
       }
       return { kind: 'continue' };
+        },
+      );
     },
   };
 }

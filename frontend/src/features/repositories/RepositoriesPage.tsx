@@ -3,10 +3,13 @@ import {
   Building2,
   FolderGit2,
   GitBranch,
+  KeyRound,
   Network,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import {
@@ -22,6 +25,7 @@ import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
@@ -29,8 +33,10 @@ import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
+  formatEcosystemLabel,
   formatLanguageLabel,
   formatTargetSourceLabel,
+  openRepoConfigModal,
   openRepoOnboardingModal,
 } from './repositories.utils';
 
@@ -159,18 +165,12 @@ export function RepositoriesPage() {
         t.targetId.toLowerCase().includes(q) ||
         t.repoRef.toLowerCase().includes(q) ||
         t.language.toLowerCase().includes(q) ||
+        (t.ecosystems ?? []).some((eco) => eco.toLowerCase().includes(q)) ||
         (t.source ?? '').toLowerCase().includes(q),
     );
   }, [targets, searchQuery]);
 
   const kpi = useMemo(() => {
-    const repoDepts = departments.filter((d) => d.kind === 'repo_department');
-    const deptCount = repoDepts.length > 0 ? repoDepts.length : targets.length;
-    const workerCount =
-      repoDepts.length > 0
-        ? repoDepts.reduce((sum, d) => sum + d.workers.length, 0)
-        : targets.length * 8;
-
     let entrypoints = 0;
     let sinks = 0;
     let perTargetCrossSum = 0;
@@ -186,13 +186,11 @@ export function RepositoriesPage() {
 
     return {
       repoCount: targets.length,
-      deptCount,
-      workerCount,
       entrypoints,
       sinks,
       crossLinks,
     };
-  }, [departments, targets, fleetCrossLinksCount]);
+  }, [targets, fleetCrossLinksCount]);
 
   async function handleResync(target: RegisteredTargetDto) {
     setResyncingId(target.targetId);
@@ -240,8 +238,8 @@ export function RepositoriesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Repositories & Departments"
-        subtitle="Manage onboarded repositories, deterministic Security Graphify indexes, scheduled audits, and 3D department workspaces."
+        title="Repositories & Service Pods"
+        subtitle="Manage onboarded Git repositories, CI/CD build & run YAML, vaulted sandbox .env variables, Shield Gateway routes, and 3D service pods."
         actions={
           <>
             <Button
@@ -267,68 +265,61 @@ export function RepositoriesPage() {
 
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
-      {/* KPI Strip */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
-            Registered Repos
+      {/* Unified Dashed-Divider KPI Island */}
+      <section className="af-island overflow-hidden">
+        <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+          <div className="p-5 transition-colors hover:bg-[#16161d]/60">
+            <div className="af-kpi-label">Registered Repos</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-100">
+              {kpi.repoCount}
+            </div>
+            <div className="mt-1 text-[0.75rem] text-zinc-500">
+              Active CI/CD pipeline targets
+            </div>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
-            {kpi.repoCount}
-          </div>
-          <div className="mt-1 text-[0.75rem] text-zinc-500">
-            Active antflow.target.json targets
-          </div>
-        </div>
 
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
-            3D Departments &amp; Workforce
+          <div className="p-5 transition-colors hover:bg-[#16161d]/60">
+            <div className="af-kpi-label">Service Pods &amp; Shared Team</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-100">
+              {kpi.repoCount} <span className="text-sm font-normal text-zinc-500">·</span> 8
+            </div>
+            <div className="mt-1 text-[0.75rem] text-zinc-500 tabular-nums">
+              8 shared HQ workers across service pods
+            </div>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
-            {kpi.deptCount} <span className="text-sm font-normal text-zinc-500">·</span>{' '}
-            {kpi.workerCount}
-          </div>
-          <div className="mt-1 text-[0.75rem] text-zinc-500 tabular-nums">
-            {kpi.deptCount} × 8 Chibi digital workers
-          </div>
-        </div>
 
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
-            Graphify Entrypoints &amp; Sinks
+          <div className="p-5 transition-colors hover:bg-[#16161d]/60">
+            <div className="af-kpi-label">Graphify Entrypoints &amp; Sinks</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-100">
+              {kpi.entrypoints} <span className="text-sm font-normal text-zinc-500">/</span>{' '}
+              {kpi.sinks}
+            </div>
+            <div className="mt-1 text-[0.75rem] text-zinc-500">
+              AST routes &amp; sensitive sinks
+            </div>
           </div>
-          <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
-            {kpi.entrypoints} <span className="text-sm font-normal text-zinc-500">/</span>{' '}
-            {kpi.sinks}
-          </div>
-          <div className="mt-1 text-[0.75rem] text-zinc-500">
-            AST routes &amp; sensitive sinks
-          </div>
-        </div>
 
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
-            Cross-Service Channels
-          </div>
-          <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-100 tabular-nums">
-            {kpi.crossLinks}
-          </div>
-          <div className="mt-1 text-[0.75rem] text-zinc-500">
-            HTTP, Kafka, MQ, gRPC links
+          <div className="p-5 transition-colors hover:bg-[#16161d]/60">
+            <div className="af-kpi-label">Cross-Service Channels</div>
+            <div className="mt-1.5 af-kpi-value text-zinc-100">
+              {kpi.crossLinks}
+            </div>
+            <div className="mt-1 text-[0.75rem] text-zinc-500">
+              HTTP, Kafka, MQ, gRPC links
+            </div>
           </div>
         </div>
       </section>
 
       {loading ? (
-        <div className="rounded-lg border border-zinc-800 bg-[#111114] px-6 py-14 text-center text-xs text-zinc-500">
-          Loading repositories and 3D department topology…
+        <div className="af-island px-6 py-14 text-center text-xs text-zinc-500">
+          Loading repositories and 3D service pod topology…
         </div>
       ) : targets.length === 0 ? (
         <EmptyState
           icon={<FolderGit2 className="h-6 w-6" />}
           title="No repositories onboarded yet"
-          description="Onboard a catalog fixture, clone a Git HTTPS repository, or initialize a custom manifest to stitch the Knowledge Graph and provision a 3D department."
+          description="Clone a Git HTTPS repository with a CI/CD build & run YAML and vaulted .env variables to stitch the Knowledge Graph and provision a 3D service pod."
           action={
             <Button
               variant="primary"
@@ -342,55 +333,90 @@ export function RepositoriesPage() {
           }
         />
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative min-w-[240px] flex-1 max-w-md">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+        <div className="space-y-4">
+          <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="relative min-w-[240px] max-w-md flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter repositories by name, targetId, language, or source…"
-                className="h-8 w-full rounded-md border border-zinc-800 bg-[#111114] pr-3 pl-8 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                placeholder="Filter repositories by name, targetId, stack, or source…"
+                className="af-capsule-input w-full pl-9"
               />
             </div>
-            <span className="font-mono text-[0.75rem] text-zinc-500 tabular-nums">
+            <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 font-mono text-[0.72rem] text-zinc-400 tabular-nums">
               {filteredTargets.length} of {targets.length} shown
             </span>
           </div>
 
           {filteredTargets.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 px-6 py-10 text-center text-xs text-zinc-500">
+            <div className="af-subcard border-dashed px-6 py-10 text-center text-xs text-zinc-500">
               No repositories match &ldquo;{searchQuery}&rdquo;.
             </div>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid gap-4">
               {filteredTargets.map((target) => {
                 const dept = departmentByTargetId.get(target.targetId);
                 const schedule = schedules[target.targetId] ?? 'off';
                 const stats = target.graphStats;
                 const resyncing = resyncingId === target.targetId;
+                const surfaceRatio = stats
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        ((stats.entrypoints + stats.sinks) / Math.max(1, stats.symbols)) * 180,
+                      ),
+                    )
+                  : 0;
 
                 return (
                   <article
                     key={target.targetId}
                     data-testid={`repo-card-${target.targetId}`}
-                    className="rounded-lg border border-zinc-800 bg-[#111114] p-4 transition-colors hover:border-zinc-700"
+                    className="af-island af-island-hover p-5"
                   >
                     <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-                      <div className="min-w-0 flex-1 space-y-2">
+                      <div className="min-w-0 flex-1 space-y-2.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
                             {target.displayName}
                           </h2>
-                          <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                             {target.targetId}
                           </span>
-                          <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
-                          <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
-                            {formatLanguageLabel(target.language)}
-                          </span>
+                          {(target.ecosystems && target.ecosystems.length > 0
+                            ? target.ecosystems
+                            : null
+                          )?.map((eco) => (
+                            <span
+                              key={eco}
+                              className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                            >
+                              {formatEcosystemLabel(eco)}
+                            </span>
+                          )) ?? (
+                            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                              {formatLanguageLabel(target.language)}
+                            </span>
+                          )}
+                          {target.hasEnvVars && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                              <KeyRound className="h-3 w-3 text-zinc-400" />
+                              {target.envKeys?.length ?? 0} env
+                            </span>
+                          )}
+                          {target.gatewayUpstreamUrl && (
+                            <span
+                              title={target.gatewayUpstreamUrl}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[0.6875rem] text-emerald-300"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              Shield Gateway
+                            </span>
+                          )}
                           {dept && <StatusPill status={dept.status} />}
                         </div>
 
@@ -404,32 +430,39 @@ export function RepositoriesPage() {
                             <span className="text-zinc-400">GitHub: {target.githubRepo}</span>
                           )}
                           <span className="text-zinc-400">
-                            Dept: {dept?.id ?? `dept:${target.targetId}`} (
-                            {dept?.workers.length ?? 8} workers)
+                            Pod: {target.targetId} · Shared 8-worker HQ team
                           </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[0.75rem] tabular-nums">
                           {stats ? (
                             <>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.files} files
                               </span>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.symbols} symbols
                               </span>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.entrypoints} entrypoints
                               </span>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.sinks} sinks
                               </span>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.attackPaths} attack paths
                               </span>
-                              <span className="rounded border border-zinc-800/80 bg-[#09090b] px-2 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.crossServiceLinksCount} cross-links
                               </span>
+                              <div className="ml-auto hidden w-36 sm:block">
+                                <SegmentedMeter
+                                  value={surfaceRatio}
+                                  segments={14}
+                                  tone={stats.attackPaths > 0 ? 'amber' : 'emerald'}
+                                  compact
+                                />
+                              </div>
                             </>
                           ) : (
                             <span className="text-zinc-500">
@@ -457,7 +490,7 @@ export function RepositoriesPage() {
                                 e.target.value as AuditScheduleMode,
                               )
                             }
-                            className="h-7 rounded-md border border-zinc-800 bg-[#09090b] px-2 font-mono text-[0.75rem] text-zinc-200 outline-none focus:border-zinc-600 disabled:opacity-55"
+                            className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
                           >
                             <option value="off">off</option>
                             <option value="nightly_diff">nightly_diff</option>
@@ -485,7 +518,22 @@ export function RepositoriesPage() {
                           onClick={() => flyToOfficeDepartment(target.targetId, setRoute)}
                         >
                           <Building2 className="h-3 w-3" />
-                          3D Room
+                          3D Pod
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          disabled={!isOrgAdmin}
+                          title={
+                            isOrgAdmin
+                              ? 'Configure CI/CD pipeline YAML, Shield Gateway upstream, and vaulted .env'
+                              : 'org_admin required'
+                          }
+                          onClick={() => openRepoConfigModal(target.targetId)}
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          Pipeline &amp; .env
                         </Button>
 
                         <Button
@@ -494,7 +542,7 @@ export function RepositoriesPage() {
                           disabled={!isOrgAdmin || resyncing}
                           title={
                             isOrgAdmin
-                              ? 'Re-read manifest, pull remote if cloned, and rebuild Security Graphify'
+                              ? 'Pull latest remote commit and rebuild Security Graphify'
                               : 'org_admin required'
                           }
                           onClick={() => void handleResync(target)}

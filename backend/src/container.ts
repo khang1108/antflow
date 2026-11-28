@@ -2,7 +2,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
 import type { RequestContext } from './core/context';
-import { ConflictError } from './core/errors';
 import { createAuthGuard } from './core/http';
 import {
   createVaultCrypto,
@@ -37,6 +36,9 @@ import { createEngagementStep } from './incidents/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './engine/adversarial/gatekeeperReview';
 import { provisionResponseTeam } from './workers/coreWorkers';
 import type { SandboxExecutor } from './engine/runtime/dockerSandbox';
+import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
+import { validateGatewayUpstreamUrl } from './targets/pipelineConfig';
+import { collectTargetSecretsForOrg } from './targets/targetEnvVault';
 import { createIntakeStep } from './incidents/pipeline/01-intake.step';
 import {
   createIntelService,
@@ -58,6 +60,11 @@ import {
   type WatchdogStatusSnapshot,
   type WatchdogTickResult,
 } from './intel/osvWatchdog.job';
+import { createWatchdogRepository } from './intel/watchdogConfig.repository';
+import {
+  createThreatWatchdogService,
+  type ThreatWatchdogService,
+} from './intel/threatWatchdog.service';
 import {
   createSecurityAdvisoriesRepository,
   type SecurityAdvisoriesRepository,
@@ -93,12 +100,15 @@ import {
   createCapabilityGrantRepository,
   type CapabilityGrantRepository,
 } from './workers/capabilityGrant.repository';
-import { createCanvasRepository, type CanvasRepository } from './workers/canvas.repository';
 import {
   createOrganizationRepository,
   type OrganizationRepository,
 } from './auth/organization.repository';
 import { createWorkerRepository, type WorkerRepository } from './workers/worker.repository';
+import {
+  readManagedSource,
+  TargetOnboardingService,
+} from './targets/targetOnboarding.service';
 
 export interface ContainerOptions {
   dbPath?: string;
@@ -116,6 +126,7 @@ export interface ContainerOptions {
   resolveWorkerModel?: WorkerModelResolver;
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
+  targetImageBuilder?: TargetSandboxImageBuilder;
   pipelineSteps?: readonly IncidentPipelineStep[];
   githubPublisherPort?: GitHubPublisherPort;
   worktreeResolver?: WorktreeResolver;
@@ -133,6 +144,7 @@ export interface ContainerOptions {
   osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
   slackWebhookUrl?: string;
+  fleetGraphService?: FleetGraphService;
 }
 
 export interface RuntimeStatusSnapshot {
@@ -184,6 +196,10 @@ import { createAuditRunsRepository } from './audits/audits.repository';
 import { createAuditScheduler } from './audits/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
 import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
+import {
+  FleetGraphService,
+  registerSharedFleetGraphService,
+} from './engine/code-graph/fleetGraph.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -199,7 +215,6 @@ export interface AppContainer {
     capabilityGrants: CapabilityGrantRepository;
     assignments: AssignmentRepository;
     audits: AuditRepository;
-    canvas: CanvasRepository;
     auth: AuthRepository;
     githubIntegration: GitHubIntegrationRepository;
     llmProviders: LlmProviderRepository;
@@ -228,8 +243,10 @@ export interface AppContainer {
     metrics: IncidentMetricsService;
     trafficMonitor: TrafficMonitor;
     telemetry: TelemetryService;
+    fleetGraph: FleetGraphService;
     runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
     triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
+    threatWatchdog: ThreatWatchdogService;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
   };
@@ -238,6 +255,7 @@ export interface AppContainer {
   gateway: GatewayControl;
   /** Marks whether the loopback Shield Gateway HTTP server is currently listening. */
   setGatewayListening: (listening: boolean) => void;
+  targetImageBuilder: TargetSandboxImageBuilder | undefined;
   deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
@@ -262,7 +280,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const capabilityGrants = createCapabilityGrantRepository(dbClient);
   const assignments = createAssignmentRepository(dbClient);
   const audits = createAuditRepository(dbClient);
-  const canvas = createCanvasRepository(dbClient);
   const authRepo = createAuthRepository(dbClient);
   const githubIntegrationRepo = createGitHubIntegrationRepository(dbClient);
   const llmProvidersRepo = createLlmProviderRepository(dbClient);
@@ -373,6 +390,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     options.fixturesRoot ??
     join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
   const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  const fleetGraphService =
+    options.fleetGraphService ??
+    new FleetGraphService({
+      fixturesRoot,
+      targetsRepo: securityTargetsRepo,
+      vaultCrypto,
+    });
+  registerSharedFleetGraphService(securityTargetsRepo, fleetGraphService);
   provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
     const { failures } = await provisionResponseTeam(
       workerService,
@@ -433,6 +458,25 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
   });
   onRuleHit = (hit) => containment.recordHit(hit);
+  void securityTargetsRepo
+    .listAll()
+    .then((allTargets) => {
+      for (const target of allTargets) {
+        const upstream = target.manifest.production?.upstreamUrl;
+        if (!upstream) continue;
+        try {
+          const validated = validateGatewayUpstreamUrl(upstream);
+          gateway.setUpstreams(target.orgId, target.targetId, {
+            stable: new URL(validated),
+            candidate: null,
+            businessRoutes: target.manifest.deployment?.businessRoutes,
+          });
+        } catch {
+          // Ignore invalid/internal upstream URLs on startup
+        }
+      }
+    })
+    .catch(() => undefined);
   void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
   const containmentJob = createContainmentJob(containment, clock);
   containmentJob.start();
@@ -455,6 +499,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const resolveWorkerModel: WorkerModelResolver =
     options.resolveWorkerModel ??
     ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
+  const targetImageBuilder = options.targetImageBuilder;
+  const collectOrgSecrets = async (orgId: string): Promise<string[]> => {
+    const [llmSecrets, targetSecrets] = await Promise.all([
+      llmProviderService.collectOrgSecrets(orgId),
+      collectTargetSecretsForOrg(orgId, securityTargetsRepo, vaultCrypto),
+    ]);
+    return [...new Set([...llmSecrets, ...targetSecrets])];
+  };
   const jobQueue = createJobQueue({ concurrency: 2 });
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
@@ -471,7 +523,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         resolveWorkerModel,
         costRecorder,
       }),
-      createReachabilityStep({ fixturesRoot, targets: securityTargetsRepo }),
+      createReachabilityStep({ fixturesRoot, targets: securityTargetsRepo, vaultCrypto }),
       ...(options.sandbox
         ? [
             createExploitStep({
@@ -481,11 +533,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
+              targetImageBuilder,
+              vaultCrypto,
               fixturesRoot,
               worktreesRoot,
-              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              collectOrgSecrets,
               resolveWorkerModel,
               costRecorder,
+              fleetGraphService,
             }),
             // P3 level 1: arm gateway containment right after the exploit is confirmed.
             createContainStep({ containment }),
@@ -497,16 +552,19 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
+              targetImageBuilder,
+              vaultCrypto,
               fixturesRoot,
               worktreesRoot,
-              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              collectOrgSecrets,
               resolveWorkerModel,
               costRecorder,
+              fleetGraphService,
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
                 workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock,
-                worktreesRoot, resolveWorkerModel, costRecorder,
+                worktreesRoot, resolveWorkerModel, costRecorder, fleetGraphService, collectOrgSecrets,
                 onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
               }),
             }),
@@ -531,14 +589,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fixturesRoot,
     worktreesRoot,
     benchRoot: join(benchSourceRoot, 'bad-patches'),
-    collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+    collectOrgSecrets,
   });
   const canaryScenarios = options.demoEnabled
     ? createCanaryScenarioService({
         queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts, containment,
         autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
         benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
-        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+        collectOrgSecrets,
       })
     : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
@@ -557,7 +615,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
         incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
         capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
-        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+        collectOrgSecrets, vaultCrypto, fleetGraphService,
         fixturesRoot, worktreesRoot,
         onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
       })
@@ -567,8 +625,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const auditRunsService = createAuditService({
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
-    clock, resolveWorkerModel, collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
-    fixturesRoot, worktreesRoot, costRecorder,
+    clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
+    fixturesRoot, worktreesRoot, costRecorder, fleetGraphService,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
@@ -604,26 +662,38 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     gatewayListening = listening;
   };
 
-  const runtimeStatus = (orgId?: string): RuntimeStatusSnapshot => ({
-    watchdog: { enabled: Boolean(options.watchdog?.enabled), ...osvWatchdogJob.status() },
-    anomaly: { enabled: Boolean(options.anomalyEnabled), windowSeconds: 120 },
-    auditScheduler: { enabled: true, scheduledHour: 2 },
-    gateway: {
-      port: options.gatewayPort ?? 4330,
-      listening: gatewayListening,
-      servingTargetsCount: orgId
-        ? gateway.listRoutes().filter((r) => r.orgId === orgId).length
-        : gateway.listRoutes().length,
-    },
-    sandbox: { enabled: Boolean(options.sandbox) },
-    notifications: { inApp: true, slackConfigured: slackChannel !== null },
-  });
+  const runtimeStatus = (orgId?: string): RuntimeStatusSnapshot => {
+    const orgWatchdogCfg = orgId
+      ? (dbClient.raw
+          .prepare('SELECT enabled, paused, interval_minutes FROM watchdog_configs WHERE org_id = ? LIMIT 1')
+          .get(orgId) as { enabled: number; paused: number; interval_minutes: number } | undefined)
+      : undefined;
+    const osvStatus = osvWatchdogJob.status(orgId);
+    const orgAutoActive = Boolean(orgWatchdogCfg && orgWatchdogCfg.enabled === 1 && orgWatchdogCfg.paused === 0);
+    return {
+      watchdog: {
+        enabled: Boolean(options.watchdog?.enabled) || orgAutoActive,
+        ...osvStatus,
+        ...(orgAutoActive && !options.watchdog?.enabled && orgWatchdogCfg
+          ? { intervalMs: orgWatchdogCfg.interval_minutes * 60_000 }
+          : {}),
+      },
+      anomaly: { enabled: Boolean(options.anomalyEnabled), windowSeconds: 120 },
+      auditScheduler: { enabled: true, scheduledHour: 2 },
+      gateway: {
+        port: options.gatewayPort ?? 4330,
+        listening: gatewayListening,
+        servingTargetsCount: orgId
+          ? gateway.listRoutes().filter((r) => r.orgId === orgId).length
+          : gateway.listRoutes().length,
+      },
+      sandbox: { enabled: Boolean(options.sandbox) },
+      notifications: { inApp: true, slackConfigured: slackChannel !== null },
+    };
+  };
 
   const triggerWatchdogPoll = async (ctx: RequestContext): Promise<WatchdogTickResult> => {
-    const tick = await osvWatchdogJob.tick();
-    if (!tick) {
-      throw new ConflictError('OSV watchdog poll is already in progress');
-    }
+    const tick = await osvWatchdogJob.tickForOrg(ctx.orgId);
     await audits.append(ctx, {
       action: 'security:watchdog:poll',
       targetType: 'security_watchdog',
@@ -633,6 +703,46 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     });
     return tick;
   };
+
+  const targetOnboardingForWatchdog = new TargetOnboardingService({
+    targetsRepo: securityTargetsRepo,
+    orgRepo: organizations,
+    audits,
+    clock,
+    fixturesRoot,
+    worktreesRoot,
+    vaultCrypto,
+    gateway,
+    targetImageBuilder,
+    fleetGraphService,
+    githubIntegration: githubIntegrationService,
+  });
+  const syncOrgTargetsGit = async (ctx: RequestContext): Promise<void> => {
+    const orgTargets = await securityTargetsRepo.listByOrg(ctx.orgId);
+    for (const target of orgTargets) {
+      if (readManagedSource(fixturesRoot, target.targetId) !== 'git_clone') continue;
+      await targetOnboardingForWatchdog.resync(ctx, target.targetId, { pullRemote: true }).catch(() => undefined);
+    }
+  };
+
+  const watchdogRepo = createWatchdogRepository(dbClient);
+  const threatWatchdog = createThreatWatchdogService({
+    repo: watchdogRepo,
+    targets: securityTargetsRepo,
+    incidents: incidentService,
+    pipeline: incidentPipeline,
+    workers: workerService,
+    audits,
+    clock,
+    fixturesRoot,
+    worktreesRoot,
+    vaultCrypto,
+    collectOrgSecrets,
+    syncOrgTargetsGit,
+    triggerOsvPoll: triggerWatchdogPoll,
+    log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'auto-watchdog' }),
+  });
+  threatWatchdog.start();
 
   const notificationDispatcher = createNotificationDispatcher({
     dbClient, channels: slackChannel ? [createInAppChannel(), slackChannel] : [createInAppChannel()], incidents: incidentService, audits, clock,
@@ -654,7 +764,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       capabilityGrants,
       assignments,
       audits,
-      canvas,
       auth: authRepo,
       githubIntegration: githubIntegrationRepo,
       llmProviders: llmProvidersRepo,
@@ -683,20 +792,23 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       metrics,
       trafficMonitor,
       telemetry,
+      fleetGraph: fleetGraphService,
       runtimeStatus,
       triggerWatchdogPoll,
+      threatWatchdog,
       canaryScenarios,
     },
     guards,
     gateway,
     setGatewayListening,
+    targetImageBuilder,
     deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
       gatewayListening = false;
-      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop()]);
+      await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop(), threatWatchdog.stop()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

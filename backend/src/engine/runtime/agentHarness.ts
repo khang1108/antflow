@@ -3,16 +3,45 @@ import type { LanguageModelV3 } from '@ai-sdk/provider';
 import {
   generateText,
   stepCountIs,
+  tool,
   type ModelMessage,
   type ToolExecutionOptions,
   type ToolResultPart,
   type ToolSet,
 } from 'ai';
+import { z } from 'zod';
 import type { ModelCallSettings } from '../../integrations/llm/modelRegistry';
 import { createSecretRedactor, type SecretRedactor } from '../guardrails/secretRedactor';
 
 export const AUTHORIZED_SECURITY_FRAMING =
   'AUTHORIZATION CONTEXT: You are operating as an authorized defensive security verification agent inside an isolated, network-disabled sandbox on a registered product target with explicit owner authorization. All analysis, PoC validation, and remediation actions are scoped exclusively to defensive vulnerability verification and patching.';
+
+export const UPDATE_SCRATCHPAD_TOOL_NAME = 'update_scratchpad' as const;
+
+export interface InvestigationScratchpad {
+  verifiedGuards: string[];
+  ruledOutPaths: string[];
+  activeHypotheses: string[];
+  probeObservations: string[];
+  notes: string[];
+  updatedAtStep: number;
+  revision: number;
+}
+
+export interface InvestigationScratchpadPatch {
+  mode?: 'merge' | 'replace';
+  verifiedGuards?: string[];
+  ruledOutPaths?: string[];
+  activeHypotheses?: string[];
+  probeObservations?: string[];
+  notes?: string[];
+}
+
+export interface ProgressStepBudget {
+  baseSteps: number;
+  maxExtendedSteps: number;
+  extendPerNovelStep?: number;
+}
 
 export class SilentModelRefusalError extends Error {
   constructor(message = 'Model returned an empty response with zero output tokens and no tool calls') {
@@ -97,6 +126,9 @@ export interface WorkerAttemptTrace {
   offloadedArtifacts: OffloadedArtifact[];
   totalInputTokens: number;
   totalOutputTokens: number;
+  scratchpad?: InvestigationScratchpad;
+  effectiveMaxSteps?: number;
+  novelStepsCount?: number;
 }
 
 export interface WorkerLoopExtractedStepResult {
@@ -114,6 +146,11 @@ export interface WorkerLoopOptions<TOOLS extends ToolSet = ToolSet, OUT = unknow
   tools: TOOLS;
   fsm: WorkerFsmConfig;
   maxSteps: number;
+  progressBudget?: ProgressStepBudget;
+  enableScratchpad?: boolean;
+  initialScratchpad?:
+    | Partial<Omit<InvestigationScratchpad, 'updatedAtStep' | 'revision'>>
+    | InvestigationScratchpad;
   timeoutMs?: number;
   redactor?: SecretRedactor;
   keepLastObservations?: number;
@@ -122,6 +159,7 @@ export interface WorkerLoopOptions<TOOLS extends ToolSet = ToolSet, OUT = unknow
     text: string;
     toolResults: WorkerLoopExtractedStepResult[];
     steps: unknown[];
+    scratchpad?: InvestigationScratchpad;
   }) => OUT;
   onStepUsage?: (usage: StepUsageEvent) => Promise<void> | void;
   abortSignal?: AbortSignal;
@@ -131,7 +169,374 @@ export interface WorkerLoopResult<OUT> {
   output: OUT;
   text: string;
   finalPhase: string;
+  scratchpad?: InvestigationScratchpad;
   trace: WorkerAttemptTrace;
+}
+
+const SCRATCHPAD_SECTION_KEYS = [
+  'verifiedGuards',
+  'ruledOutPaths',
+  'activeHypotheses',
+  'probeObservations',
+  'notes',
+] as const;
+type ScratchpadSectionKey = (typeof SCRATCHPAD_SECTION_KEYS)[number];
+
+const MAX_SCRATCHPAD_ITEMS_PER_SECTION = 12;
+const MAX_SCRATCHPAD_ITEM_CHARS = 280;
+const MAX_RENDERED_SCRATCHPAD_CHARS = 3200;
+const SCRATCHPAD_FOOTER = '[/PINNED INVESTIGATION SCRATCHPAD]';
+const CLOSED_SCRATCHPAD_BLOCK_REGEX =
+  /\[PINNED INVESTIGATION SCRATCHPAD\b[^\]]*\][\s\S]*?\[\/PINNED INVESTIGATION SCRATCHPAD\]/g;
+const OPEN_SCRATCHPAD_BLOCK_REGEX =
+  /\[PINNED INVESTIGATION SCRATCHPAD\b[^\]]*\][\s\S]*?(?=\n\n\[[A-Z][^\]]*\]|$)/;
+
+const scratchpadPatchInputSchema = z.object({
+  mode: z
+    .enum(['merge', 'replace'])
+    .optional()
+    .describe('Use "merge" (default) to append unique items or "replace" to overwrite provided sections.'),
+  verifiedGuards: z
+    .array(z.string())
+    .optional()
+    .describe('Verified authentication, authorization, or validation guards observed in code.'),
+  ruledOutPaths: z
+    .array(z.string())
+    .optional()
+    .describe('Routes, sinks, or attack vectors proven safe or unreachable.'),
+  activeHypotheses: z
+    .array(z.string())
+    .optional()
+    .describe('Current candidate vulnerability or remediation hypotheses under investigation.'),
+  probeObservations: z
+    .array(z.string())
+    .optional()
+    .describe('Key concrete findings from code slices, sandbox runs, or HTTP probes.'),
+  notes: z
+    .array(z.string())
+    .optional()
+    .describe('Additional concise engineering deductions that must survive history compaction.'),
+});
+
+export function createEmptyScratchpad(): InvestigationScratchpad {
+  return {
+    verifiedGuards: [],
+    ruledOutPaths: [],
+    activeHypotheses: [],
+    probeObservations: [],
+    notes: [],
+    updatedAtStep: 0,
+    revision: 0,
+  };
+}
+
+function cloneScratchpad(scratchpad: InvestigationScratchpad): InvestigationScratchpad {
+  return {
+    verifiedGuards: [...scratchpad.verifiedGuards],
+    ruledOutPaths: [...scratchpad.ruledOutPaths],
+    activeHypotheses: [...scratchpad.activeHypotheses],
+    probeObservations: [...scratchpad.probeObservations],
+    notes: [...scratchpad.notes],
+    updatedAtStep: scratchpad.updatedAtStep,
+    revision: scratchpad.revision,
+  };
+}
+
+export function hasScratchpadEntries(scratchpad: InvestigationScratchpad | undefined): boolean {
+  if (!scratchpad) return false;
+  return SCRATCHPAD_SECTION_KEYS.some((key) => scratchpad[key].length > 0);
+}
+
+function normalizeScratchpadEntry(raw: string, redactor: SecretRedactor): string {
+  const scrubbed = redactor.redact(raw).trim();
+  if (scrubbed.length === 0) {
+    return '';
+  }
+  const clipped =
+    scrubbed.length > MAX_SCRATCHPAD_ITEM_CHARS
+      ? scrubbed.slice(0, MAX_SCRATCHPAD_ITEM_CHARS).trimEnd()
+      : scrubbed;
+  const reScrubbed = redactor.redact(clipped);
+  return reScrubbed.length > MAX_SCRATCHPAD_ITEM_CHARS
+    ? reScrubbed.slice(0, MAX_SCRATCHPAD_ITEM_CHARS).trimEnd()
+    : reScrubbed;
+}
+
+function normalizeScratchpadSection(
+  existing: readonly string[],
+  incoming: readonly string[] | undefined,
+  mode: 'merge' | 'replace',
+  redactor: SecretRedactor,
+): string[] {
+  if (incoming === undefined) {
+    return normalizeScratchpadList(existing, redactor);
+  }
+  if (mode === 'replace') {
+    return normalizeScratchpadList(incoming, redactor);
+  }
+  const normExisting = normalizeScratchpadList(existing, redactor);
+  const normIncoming = incoming
+    .map((item) => normalizeScratchpadEntry(item, redactor))
+    .filter((item) => item.length > 0);
+  if (normIncoming.length === 0) {
+    return normExisting;
+  }
+
+  const combined = [...normExisting, ...normIncoming];
+  const distinctSet = new Set(combined);
+  if (distinctSet.size <= MAX_SCRATCHPAD_ITEMS_PER_SECTION) {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const item of combined) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      unique.push(item);
+    }
+    return unique;
+  }
+
+  // Overflow (> 12 unique items): keep the 12 newest unique entries.
+  const newestReversed: string[] = [];
+  const seenFromRight = new Set<string>();
+  for (let i = combined.length - 1; i >= 0; i -= 1) {
+    const item = combined[i]!;
+    if (seenFromRight.has(item)) continue;
+    seenFromRight.add(item);
+    newestReversed.push(item);
+    if (newestReversed.length >= MAX_SCRATCHPAD_ITEMS_PER_SECTION) {
+      break;
+    }
+  }
+  return newestReversed.reverse();
+}
+
+function normalizeScratchpadList(items: readonly string[], redactor: SecretRedactor): string[] {
+  const normalized = items
+    .map((item) => normalizeScratchpadEntry(item, redactor))
+    .filter((item) => item.length > 0);
+  const distinctSet = new Set(normalized);
+  if (distinctSet.size <= MAX_SCRATCHPAD_ITEMS_PER_SECTION) {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const item of normalized) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      unique.push(item);
+    }
+    return unique;
+  }
+
+  const newestReversed: string[] = [];
+  const seenFromRight = new Set<string>();
+  for (let i = normalized.length - 1; i >= 0; i -= 1) {
+    const item = normalized[i]!;
+    if (seenFromRight.has(item)) continue;
+    seenFromRight.add(item);
+    newestReversed.push(item);
+    if (newestReversed.length >= MAX_SCRATCHPAD_ITEMS_PER_SECTION) {
+      break;
+    }
+  }
+  return newestReversed.reverse();
+}
+
+function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export function applyScratchpadPatch(
+  current: InvestigationScratchpad,
+  patch: InvestigationScratchpadPatch,
+  stepNumber: number,
+  redactor: SecretRedactor,
+): { next: InvestigationScratchpad; changed: boolean } {
+  const mode = patch.mode ?? 'merge';
+  const nextSections: Record<ScratchpadSectionKey, string[]> = {
+    verifiedGuards: normalizeScratchpadSection(
+      current.verifiedGuards,
+      patch.verifiedGuards,
+      mode,
+      redactor,
+    ),
+    ruledOutPaths: normalizeScratchpadSection(
+      current.ruledOutPaths,
+      patch.ruledOutPaths,
+      mode,
+      redactor,
+    ),
+    activeHypotheses: normalizeScratchpadSection(
+      current.activeHypotheses,
+      patch.activeHypotheses,
+      mode,
+      redactor,
+    ),
+    probeObservations: normalizeScratchpadSection(
+      current.probeObservations,
+      patch.probeObservations,
+      mode,
+      redactor,
+    ),
+    notes: normalizeScratchpadSection(current.notes, patch.notes, mode, redactor),
+  };
+
+  const changed = SCRATCHPAD_SECTION_KEYS.some(
+    (key) => !stringArraysEqual(current[key], nextSections[key]),
+  );
+
+  return {
+    next: {
+      ...nextSections,
+      updatedAtStep: changed ? stepNumber : current.updatedAtStep,
+      revision: changed ? current.revision + 1 : current.revision,
+    },
+    changed,
+  };
+}
+
+function initializeScratchpad(
+  initial:
+    | Partial<Omit<InvestigationScratchpad, 'updatedAtStep' | 'revision'>>
+    | InvestigationScratchpad
+    | undefined,
+  redactor: SecretRedactor,
+): InvestigationScratchpad {
+  const empty = createEmptyScratchpad();
+  if (!initial) {
+    return empty;
+  }
+  const applied = applyScratchpadPatch(
+    empty,
+    {
+      mode: 'replace',
+      verifiedGuards: initial.verifiedGuards,
+      ruledOutPaths: initial.ruledOutPaths,
+      activeHypotheses: initial.activeHypotheses,
+      probeObservations: initial.probeObservations,
+      notes: initial.notes,
+    },
+    0,
+    redactor,
+  );
+  const explicitRevision =
+    'revision' in initial && typeof initial.revision === 'number' ? initial.revision : undefined;
+  const explicitUpdatedAtStep =
+    'updatedAtStep' in initial && typeof initial.updatedAtStep === 'number'
+      ? initial.updatedAtStep
+      : undefined;
+  return {
+    ...applied.next,
+    revision: explicitRevision ?? applied.next.revision,
+    updatedAtStep: explicitUpdatedAtStep ?? applied.next.updatedAtStep,
+  };
+}
+
+export function renderScratchpadBlock(scratchpad: InvestigationScratchpad | undefined): string {
+  if (!scratchpad || !hasScratchpadEntries(scratchpad)) {
+    return '';
+  }
+
+  const header = `[PINNED INVESTIGATION SCRATCHPAD (rev ${scratchpad.revision}, step ${scratchpad.updatedAtStep})]`;
+  const nonEmptySections = SCRATCHPAD_SECTION_KEYS.filter((key) => scratchpad[key].length > 0);
+
+  const fullSectionBlocks = nonEmptySections.map((key) => {
+    const lines = scratchpad[key].map((item) => `- ${item}`);
+    return `${key}:\n${lines.join('\n')}`;
+  });
+  const fullRendered = `${header}\n${fullSectionBlocks.join('\n')}\n${SCRATCHPAD_FOOTER}`;
+  if (fullRendered.length <= MAX_RENDERED_SCRATCHPAD_CHARS) {
+    return fullRendered;
+  }
+
+  const structuralOverhead =
+    header.length + 1 + SCRATCHPAD_FOOTER.length + 1 + Math.max(0, nonEmptySections.length - 1);
+  const totalSectionBudget = Math.max(
+    nonEmptySections.length * 32,
+    MAX_RENDERED_SCRATCHPAD_CHARS - structuralOverhead,
+  );
+  const perSectionBudget = Math.floor(totalSectionBudget / nonEmptySections.length);
+
+  const boundedBlocks = nonEmptySections.map((key) => {
+    const items = scratchpad[key];
+    const sectionHeader = `${key}:`;
+    let remaining = perSectionBudget - sectionHeader.length - 1;
+    const keptNewestReversed: string[] = [];
+
+    for (let idx = items.length - 1; idx >= 0; idx -= 1) {
+      const omissionReserve = idx > 0 ? 36 : 0;
+      const availableForLine = remaining - omissionReserve - (keptNewestReversed.length > 0 ? 1 : 0);
+      if (availableForLine < 6) {
+        if (keptNewestReversed.length === 0) {
+          const forcedMax = Math.max(4, remaining - omissionReserve - 2);
+          const clippedItem =
+            items[idx]!.length > forcedMax
+              ? `${items[idx]!.slice(0, Math.max(1, forcedMax - 3))}...`
+              : items[idx]!;
+          const bullet = `- ${clippedItem}`;
+          keptNewestReversed.push(bullet);
+          remaining -= bullet.length;
+        }
+        break;
+      }
+
+      const maxItemLen = availableForLine - 2;
+      if (items[idx]!.length <= maxItemLen) {
+        const bullet = `- ${items[idx]!}`;
+        keptNewestReversed.push(bullet);
+        remaining -= bullet.length + (keptNewestReversed.length > 1 ? 1 : 0);
+      } else if (keptNewestReversed.length === 0) {
+        const clippedItem = `${items[idx]!.slice(0, Math.max(1, maxItemLen - 3))}...`;
+        const bullet = `- ${clippedItem}`;
+        keptNewestReversed.push(bullet);
+        remaining -= bullet.length;
+        break;
+      } else {
+        break;
+      }
+    }
+
+    const omittedCount = items.length - keptNewestReversed.length;
+    const orderedBullets = keptNewestReversed.reverse();
+    if (omittedCount > 0) {
+      orderedBullets.unshift(`- ... (${omittedCount} earlier items omitted)`);
+    }
+    return `${sectionHeader}\n${orderedBullets.join('\n')}`;
+  });
+
+  const bounded = `${header}\n${boundedBlocks.join('\n')}\n${SCRATCHPAD_FOOTER}`;
+  if (bounded.length <= MAX_RENDERED_SCRATCHPAD_CHARS) {
+    return bounded;
+  }
+
+  const maxBodyChars = Math.max(
+    0,
+    MAX_RENDERED_SCRATCHPAD_CHARS - header.length - SCRATCHPAD_FOOTER.length - 6,
+  );
+  return `${header}\n${boundedBlocks.join('\n').slice(0, maxBodyChars)}\n...\n${SCRATCHPAD_FOOTER}`;
+}
+
+function upsertPinnedScratchpadInSystemContent(existingContent: string, block: string): string {
+  if (CLOSED_SCRATCHPAD_BLOCK_REGEX.test(existingContent)) {
+    CLOSED_SCRATCHPAD_BLOCK_REGEX.lastIndex = 0;
+    let replacedFirst = false;
+    return existingContent
+      .replace(CLOSED_SCRATCHPAD_BLOCK_REGEX, () => {
+        if (!replacedFirst) {
+          replacedFirst = true;
+          return block;
+        }
+        return '';
+      })
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  if (OPEN_SCRATCHPAD_BLOCK_REGEX.test(existingContent)) {
+    return existingContent.replace(OPEN_SCRATCHPAD_BLOCK_REGEX, block);
+  }
+  return existingContent.trim().length > 0 ? `${existingContent}\n\n${block}` : block;
 }
 
 const ANSI_CSI_REGEX = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -199,10 +604,53 @@ function stringifyToolResultOutput(output: ToolResultPart['output']): string {
   }
 }
 
+function redactAssistantMessage(
+  msg: Extract<ModelMessage, { role: 'assistant' }>,
+  redactor: SecretRedactor,
+): ModelMessage {
+  if (typeof msg.content === 'string') {
+    const scrubbed = redactor.redact(msg.content);
+    return scrubbed === msg.content ? msg : { ...msg, content: scrubbed };
+  }
+  if (!Array.isArray(msg.content)) {
+    return msg;
+  }
+
+  let changed = false;
+  const nextParts = msg.content.map((part) => {
+    if ((part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string') {
+      const scrubbedText = redactor.redact(part.text);
+      if (scrubbedText === part.text) {
+        return part;
+      }
+      changed = true;
+      return { ...part, text: scrubbedText };
+    }
+    if (part.type === 'tool-call') {
+      const scrubbedInput = redactor.redactObject(part.input);
+      if (stableSerialize(scrubbedInput) === stableSerialize(part.input)) {
+        return part;
+      }
+      changed = true;
+      return { ...part, input: scrubbedInput };
+    }
+    return part;
+  });
+
+  if (!changed) {
+    return msg;
+  }
+  return {
+    ...msg,
+    content: nextParts,
+  };
+}
+
 export function compactMessageHistory(
   messages: ModelMessage[],
   keepLastObservations = 5,
   redactor?: SecretRedactor,
+  pinnedScratchpad?: InvestigationScratchpad,
 ): { messages: ModelMessage[]; offloadedArtifacts: OffloadedArtifact[] } {
   const observationCoords: Array<{ msgIdx: number; partIdx: number }> = [];
   for (let msgIdx = 0; msgIdx < messages.length; msgIdx += 1) {
@@ -224,6 +672,9 @@ export function compactMessageHistory(
 
   const offloadedArtifacts: OffloadedArtifact[] = [];
   const compactedMessages = messages.map((msg, msgIdx): ModelMessage => {
+    if (msg.role === 'assistant') {
+      return redactor ? redactAssistantMessage(msg, redactor) : msg;
+    }
     if (msg.role !== 'tool' || !Array.isArray(msg.content)) {
       return msg;
     }
@@ -267,6 +718,26 @@ export function compactMessageHistory(
       content: newContent,
     };
   });
+
+  if (pinnedScratchpad && hasScratchpadEntries(pinnedScratchpad) && compactCutoff > 0) {
+    const rawBlock = renderScratchpadBlock(pinnedScratchpad);
+    const block = redactor ? redactor.redact(rawBlock) : rawBlock;
+    const firstMsg = compactedMessages[0];
+    if (firstMsg && firstMsg.role === 'system' && typeof firstMsg.content === 'string') {
+      const clonedSystemMsg: ModelMessage = {
+        ...firstMsg,
+        content: upsertPinnedScratchpadInSystemContent(firstMsg.content, block),
+      };
+      return {
+        messages: [clonedSystemMsg, ...compactedMessages.slice(1)],
+        offloadedArtifacts,
+      };
+    }
+    return {
+      messages: [{ role: 'system', content: block }, ...compactedMessages],
+      offloadedArtifacts,
+    };
+  }
 
   return { messages: compactedMessages, offloadedArtifacts };
 }
@@ -369,10 +840,45 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
   const offloadedArtifacts: OffloadedArtifact[] = [];
   const seenOffloadedCallIds = new Set<string>();
   const rawOutputsByCallId = new Map<string, unknown>();
-  const allToolNames = Object.keys(options.tools);
+
+  let scratchpad = initializeScratchpad(options.initialScratchpad, redactor);
+  let currentStepNumber = 0;
+  const scratchpadChangedCallIds = new Set<string>();
+
+  const effectiveTools: ToolSet = { ...options.tools };
+  const usedBuiltInScratchpadTool =
+    Boolean(options.enableScratchpad) && !(UPDATE_SCRATCHPAD_TOOL_NAME in effectiveTools);
+
+  if (usedBuiltInScratchpadTool) {
+    effectiveTools[UPDATE_SCRATCHPAD_TOOL_NAME] = tool({
+      description:
+        'Pin concise, verified investigation findings (verifiedGuards, ruledOutPaths, activeHypotheses, probeObservations, notes) so key deductions survive history compaction.',
+      inputSchema: scratchpadPatchInputSchema,
+      execute: async (input, execOptions) => {
+        const applied = applyScratchpadPatch(scratchpad, input, currentStepNumber, redactor);
+        scratchpad = applied.next;
+        if (applied.changed) {
+          scratchpadChangedCallIds.add(execOptions.toolCallId);
+        }
+        return {
+          ok: true,
+          revision: scratchpad.revision,
+          counts: {
+            verifiedGuards: scratchpad.verifiedGuards.length,
+            ruledOutPaths: scratchpad.ruledOutPaths.length,
+            activeHypotheses: scratchpad.activeHypotheses.length,
+            probeObservations: scratchpad.probeObservations.length,
+            notes: scratchpad.notes.length,
+          },
+        };
+      },
+    });
+  }
+
+  const allToolNames = Object.keys(effectiveTools);
   const terminalToolsSet = new Set(options.fsm.terminalTools);
   const wrappedTools = wrapToolsWithRedactionAndOffload(
-    options.tools,
+    effectiveTools,
     redactor,
     offloadedArtifacts,
     seenOffloadedCallIds,
@@ -381,6 +887,19 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
   );
   const runwaySteps = options.fsm.submitRunwaySteps ?? 2;
   const keepLastObservations = options.keepLastObservations ?? 5;
+
+  const baseSteps = options.progressBudget
+    ? Math.max(1, options.progressBudget.baseSteps)
+    : options.maxSteps;
+  const maxExtendedSteps = options.progressBudget
+    ? Math.max(baseSteps, options.progressBudget.maxExtendedSteps)
+    : options.maxSteps;
+  const extendPerNovelStep = options.progressBudget
+    ? Math.max(1, options.progressBudget.extendPerNovelStep ?? 1)
+    : 0;
+  let effectiveMaxSteps = baseSteps;
+  const seenNovelCallKeys = new Set<string>();
+  let novelStepsCount = 0;
 
   const baseInstructions = options.includeAuthorizedSecurityFraming
     ? `${options.instructions}\n\n${AUTHORIZED_SECURITY_FRAMING}`
@@ -415,6 +934,7 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
     ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
     ...(options.abortSignal !== undefined ? { abortSignal: options.abortSignal } : {}),
     prepareStep: ({ stepNumber, messages }) => {
+      currentStepNumber = stepNumber;
       const compacted = compactMessageHistory(messages, keepLastObservations, redactor);
       for (const art of compacted.offloadedArtifacts) {
         if (!seenOffloadedCallIds.has(art.toolCallId)) {
@@ -428,7 +948,7 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
         allToolNames.includes(name),
       );
       const runwayActive =
-        stepNumber >= options.maxSteps - runwaySteps &&
+        stepNumber >= effectiveMaxSteps - runwaySteps &&
         options.fsm.terminalTools.length > 0 &&
         !terminalSucceeded;
 
@@ -438,12 +958,12 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
       if (runwayActive) {
         activeTools = options.fsm.terminalTools.filter((name) => allToolNames.includes(name));
         reminders.push(
-          `SUBMIT RUNWAY: Step budget is nearly exhausted (step ${stepNumber + 1} of ${options.maxSteps}). Call a terminal tool (${activeTools.join(', ')}) immediately to submit your final result.`,
+          `SUBMIT RUNWAY: Step budget is nearly exhausted (step ${stepNumber + 1} of ${effectiveMaxSteps}). Call a terminal tool (${activeTools.join(', ')}) immediately to submit your final result.`,
         );
       } else {
         const snapshot: FsmRuntimeSnapshot = {
           stepNumber,
-          maxSteps: options.maxSteps,
+          maxSteps: effectiveMaxSteps,
           currentPhase,
           succeededTools: new Set(succeededTools),
           toolCallCounts: new Map(toolCallCounts),
@@ -451,11 +971,28 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
         };
         const lockedTools = phaseCfg?.unlockRequires ? phaseCfg.unlockRequires(snapshot) : [];
         const lockedSet = new Set(lockedTools);
-        activeTools = phaseAllowed.filter((name) => !lockedSet.has(name));
-        const activeLockedNames = lockedTools.filter((name) => phaseAllowed.includes(name));
+        const phaseAllowsNonTerminal = phaseAllowed.some((t) => !terminalToolsSet.has(t));
+        const phaseCandidates =
+          options.enableScratchpad &&
+          phaseAllowsNonTerminal &&
+          allToolNames.includes(UPDATE_SCRATCHPAD_TOOL_NAME) &&
+          !phaseAllowed.includes(UPDATE_SCRATCHPAD_TOOL_NAME)
+            ? [...phaseAllowed, UPDATE_SCRATCHPAD_TOOL_NAME]
+            : phaseAllowed;
+        activeTools = phaseCandidates.filter((name) => !lockedSet.has(name));
+        const activeLockedNames = lockedTools.filter((name) => phaseCandidates.includes(name));
         if (activeLockedNames.length > 0) {
           reminders.push(
             `Precondition notice: Tools [${activeLockedNames.join(', ')}] are currently locked until required precondition tools succeed.`,
+          );
+        }
+        if (
+          options.enableScratchpad &&
+          !hasScratchpadEntries(scratchpad) &&
+          activeTools.includes(UPDATE_SCRATCHPAD_TOOL_NAME)
+        ) {
+          reminders.push(
+            `Scratchpad available: Call ${UPDATE_SCRATCHPAD_TOOL_NAME} to pin verifiedGuards, ruledOutPaths, activeHypotheses, and probeObservations across history compaction.`,
           );
         }
       }
@@ -465,19 +1002,31 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
       }
 
       stepActiveToolsMap.set(stepNumber, activeTools);
-      const stepInstructions =
-        reminders.length > 0
-          ? `${baseInstructions}\n\n[RUNTIME GUIDANCE]\n${reminders.join('\n')}`
-          : baseInstructions;
+      const instructionParts = [baseInstructions];
+      if (options.enableScratchpad && hasScratchpadEntries(scratchpad)) {
+        const pinnedBlock = renderScratchpadBlock(scratchpad);
+        if (pinnedBlock) {
+          instructionParts.push(pinnedBlock);
+        }
+      }
+      if (reminders.length > 0) {
+        instructionParts.push(`[RUNTIME GUIDANCE]\n${reminders.join('\n')}`);
+      }
+      const stepInstructions = instructionParts.join('\n\n');
+      const messagesChanged =
+        compacted.offloadedArtifacts.length > 0 ||
+        compacted.messages.length !== messages.length ||
+        compacted.messages.some((m, idx) => m !== messages[idx]);
 
       return {
         activeTools,
         instructions: stepInstructions,
-        ...(compacted.offloadedArtifacts.length > 0 ? { messages: compacted.messages } : {}),
+        ...(messagesChanged ? { messages: compacted.messages } : {}),
       };
     },
     stopWhen: [
-      stepCountIs(options.maxSteps),
+      stepCountIs(maxExtendedSteps),
+      ({ steps }) => steps.length >= effectiveMaxSteps,
       () => doomLoopTriggered || terminalSucceeded,
     ],
     onStepFinish: async (step) => {
@@ -600,6 +1149,37 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
         }
       }
 
+      if (options.progressBudget !== undefined && !doomLoopTriggered && !terminalSucceeded) {
+        let stepMadeNovelProgress = false;
+        for (const outcome of stepOutcomes) {
+          if (outcome.isError || terminalToolsSet.has(outcome.toolName)) {
+            continue;
+          }
+          if (outcome.toolName === UPDATE_SCRATCHPAD_TOOL_NAME) {
+            const mutated = usedBuiltInScratchpadTool
+              ? outcome.toolCallId !== undefined && scratchpadChangedCallIds.has(outcome.toolCallId)
+              : typeof outcome.output === 'object' &&
+                  outcome.output !== null &&
+                  'changed' in outcome.output
+                ? (outcome.output as { changed?: unknown }).changed === true
+                : true;
+            if (mutated) {
+              stepMadeNovelProgress = true;
+            }
+          } else {
+            const callKey = `${outcome.toolName}:${hashToolInput(outcome.input)}`;
+            if (!seenNovelCallKeys.has(callKey)) {
+              seenNovelCallKeys.add(callKey);
+              stepMadeNovelProgress = true;
+            }
+          }
+        }
+        if (stepMadeNovelProgress) {
+          novelStepsCount += 1;
+          effectiveMaxSteps = Math.min(maxExtendedSteps, effectiveMaxSteps + extendPerNovelStep);
+        }
+      }
+
       if (!doomLoopTriggered) {
         const phaseCfg = options.fsm.phases[currentPhase];
         for (const outcome of stepOutcomes) {
@@ -643,18 +1223,21 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
     ? 'doom_loop'
     : terminalSucceeded
       ? 'completed'
-      : traceSteps.length >= options.maxSteps
+      : traceSteps.length >= effectiveMaxSteps
         ? 'max_steps'
         : 'completed';
 
   const lastStep = result.steps[result.steps.length - 1];
   const finishReason = String(lastStep?.finishReason ?? result.finishReason ?? 'stop');
 
+  const finalScratchpad = options.enableScratchpad ? cloneScratchpad(scratchpad) : undefined;
+
   const output = options.extractOutput
     ? options.extractOutput({
         text: result.text,
         toolResults: allExtractedResults,
         steps: result.steps,
+        ...(finalScratchpad ? { scratchpad: cloneScratchpad(finalScratchpad) } : {}),
       })
     : (result.text as OUT);
 
@@ -662,6 +1245,7 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
     output,
     text: result.text,
     finalPhase: currentPhase,
+    ...(finalScratchpad ? { scratchpad: cloneScratchpad(finalScratchpad) } : {}),
     trace: {
       steps: traceSteps,
       phaseTransitions,
@@ -670,6 +1254,10 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
       offloadedArtifacts,
       totalInputTokens,
       totalOutputTokens,
+      ...(finalScratchpad ? { scratchpad: finalScratchpad } : {}),
+      ...(options.progressBudget !== undefined
+        ? { effectiveMaxSteps, novelStepsCount }
+        : {}),
     },
   };
 }

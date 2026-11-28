@@ -17,7 +17,7 @@ export function ChannelBridgeNode({ data }: NodeProps) {
   return (
     <div
       data-testid="kg-node-channel"
-      className={`w-[244px] rounded-lg border border-dashed border-[#fb923c]/70 bg-[#17171b] px-3 py-2 text-left ${
+      className={`w-[244px] rounded-2xl border border-dashed border-[#fb923c]/70 bg-[#17171d] px-3.5 py-2.5 text-left shadow-md ${
         isSelected ? 'ring-2 ring-zinc-200' : ''
       }`}
     >
@@ -48,7 +48,7 @@ export function ChannelBridgeNode({ data }: NodeProps) {
             e.stopPropagation();
             onJumpToPeer(peer);
           }}
-          className="mt-1.5 inline-flex items-center gap-1 rounded border border-zinc-700 bg-[#09090b] px-2 py-0.5 font-mono text-[10px] text-[#fb923c] hover:border-[#fb923c]"
+          className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-[#0d0d11] px-2.5 py-0.5 font-mono text-[10px] text-[#fb923c] hover:border-[#fb923c]"
         >
           Jump to {peer}
           <ArrowRight className="h-2.5 w-2.5" />

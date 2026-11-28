@@ -1,20 +1,84 @@
 import type { FleetDepartment } from '@/shared/api/fleetCoordinationApi';
 import type { OfficeWorker, WorkerStatus } from '../model/types';
+import { roleActivityKey, type WorkerIncidentActivity } from './incidentActivity';
+
+export type DeploymentMode = 'hq' | 'field' | 'holo_relay';
+export type ConduitTone = 'emerald' | 'amber' | 'rose' | 'sky' | 'idle';
+
+export type TargetActivityByRole = Readonly<Record<string, WorkerIncidentActivity>>;
+export type ActivitiesByTargetMap = Readonly<Record<string, TargetActivityByRole>>;
 
 export interface ScopedWorkerEntry {
   scopedId: string;
   deptId: string;
+  targetId?: string;
   baseWorkerId: string;
+  isHoloRelay: boolean;
+  deploymentMode: DeploymentMode;
   worker: OfficeWorker;
 }
 
-export const ELEVATED_WORK_ROLES: ReadonlySet<string> = new Set([
+export interface CampusPodSummary {
+  deptId: string;
+  targetId?: string;
+  solidCount: number;
+  holoCount: number;
+  totalCount: number;
+  hasActiveConduit: boolean;
+  conduitTone: ConduitTone;
+  activeWorkerRoles: string[];
+}
+
+export interface CampusDeploymentPlan {
+  entriesByDeptId: ReadonlyMap<string, ScopedWorkerEntry[]>;
+  allEntries: ScopedWorkerEntry[];
+  metaByScopedId: ReadonlyMap<string, ScopedWorkerEntry>;
+  hqWorkerIds: ReadonlySet<string>;
+  podSummaryByDeptId: ReadonlyMap<string, CampusPodSummary>;
+}
+
+export const FIELD_POD_STATION_BY_ROLE: Readonly<Record<string, string>> = {
+  'Recon & Threat Modeler': 'pod-graphify',
+  'Red Team Operator': 'pod-sandbox',
+  'Blue Team Engineer': 'pod-worktree',
+  'Containment Officer': 'pod-gateway',
+  'Security Gatekeeper': 'pod-canary',
+};
+
+export const FALLBACK_DISPATCH_ROLES: ReadonlySet<string> = new Set([
   'Red Team Operator',
   'Blue Team Engineer',
-  'Triage & Hunt Analyst',
+  'Recon & Threat Modeler',
 ]);
 
-export const ELEVATED_WAIT_ROLES: ReadonlySet<string> = new Set(['Arbiter']);
+const ACTIVE_POD_EXECUTION_STATUSES: ReadonlySet<WorkerStatus> = new Set([
+  'working',
+  'collaborating',
+  'meeting',
+  'error',
+]);
+
+const ACTIVE_HQ_TARGET_STATUSES: ReadonlySet<WorkerStatus> = new Set([
+  'working',
+  'collaborating',
+  'meeting',
+  'waiting',
+  'error',
+]);
+
+const STATUS_PRIORITY: Readonly<Record<WorkerStatus, number>> = {
+  error: 100,
+  waiting: 90,
+  working: 80,
+  collaborating: 75,
+  meeting: 70,
+  completed: 50,
+  idle: 10,
+  offline: 5,
+  unknown: 0,
+};
+
+const DEFAULT_HQ_DEPT_ID = 'dept:fleet-command';
 
 export function isDepartmentDispatchActive(
   dept: FleetDepartment | null | undefined,
@@ -28,142 +92,485 @@ export function formatDepartmentDispatchActivity(dept: FleetDepartment): string 
   return `Department ${dept.name}: ${dept.status} dispatch`;
 }
 
-export function selectFleetCommandWorkers(
-  workers: readonly OfficeWorker[],
-): OfficeWorker[] {
-  if (workers.length === 0) return [];
-  const arbiters = workers.filter((w) => w.role === 'Arbiter').slice(0, 1);
-  return arbiters.length > 0 ? arbiters : workers.slice(0, 1);
+function parseTimestampMs(raw: string | undefined): number {
+  if (!raw) return 0;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/**
- * Applies department-scoped desk/department metadata and honest status elevation
- * when a department is `active` or `negotiating` while the worker's own runtime
- * status is still `idle`. Shared between 3D campus chibis, OfficeRosterPanel,
- * and OfficeInspectorPanel so they never diverge.
- */
-export function elevateWorkerForDepartment(
+function isRoleLiveActiveForPod(
+  role: string,
+  activity: WorkerIncidentActivity | undefined,
+): activity is WorkerIncidentActivity {
+  if (!activity) return false;
+  if (role === 'Security Gatekeeper') {
+    return activity.status === 'working' || activity.status === 'error';
+  }
+  return ACTIVE_POD_EXECUTION_STATUSES.has(activity.status);
+}
+
+function hasPodLiveFieldExecution(
+  dept: FleetDepartment,
+  activitiesByTarget: ActivitiesByTargetMap | undefined,
+): boolean {
+  if (!dept.targetId || !activitiesByTarget) return false;
+  const targetMap = activitiesByTarget[dept.targetId];
+  if (!targetMap) return false;
+
+  for (const role of Object.keys(FIELD_POD_STATION_BY_ROLE)) {
+    if (isRoleLiveActiveForPod(role, targetMap[roleActivityKey(role)])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface DeploymentCandidate {
+  dept: FleetDepartment;
+  podStation: string;
+  isLive: boolean;
+  status: WorkerStatus;
+  activityLabel: string | undefined;
+  activeTaskId: string | undefined;
+  activeTaskTitle: string | undefined;
+  errorMessage: string | undefined;
+  updatedAtMs: number;
+}
+
+function compareCandidates(a: DeploymentCandidate, b: DeploymentCandidate): number {
+  const priorityDiff = STATUS_PRIORITY[b.status] - STATUS_PRIORITY[a.status];
+  if (priorityDiff !== 0) return priorityDiff;
+  if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+  const timeDiff = b.updatedAtMs - a.updatedAtMs;
+  if (timeDiff !== 0) return timeDiff;
+  return a.dept.id < b.dept.id ? -1 : a.dept.id > b.dept.id ? 1 : 0;
+}
+
+function resolveActiveHqTargetActivity(
+  role: string,
+  repoDepts: readonly FleetDepartment[],
+  activitiesByTarget: ActivitiesByTargetMap | undefined,
+): { targetId: string; activity: WorkerIncidentActivity } | null {
+  if (!activitiesByTarget) return null;
+
+  const key = roleActivityKey(role);
+  const matches: Array<{ dept: FleetDepartment; targetId: string; activity: WorkerIncidentActivity; updatedAtMs: number }> = [];
+
+  for (const dept of repoDepts) {
+    if (!dept.targetId) continue;
+    const activity = activitiesByTarget[dept.targetId]?.[key];
+    if (!activity || !ACTIVE_HQ_TARGET_STATUSES.has(activity.status)) continue;
+    matches.push({
+      dept,
+      targetId: dept.targetId,
+      activity,
+      updatedAtMs: parseTimestampMs(activity.updatedAt),
+    });
+  }
+
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => {
+    const pDiff = STATUS_PRIORITY[b.activity.status] - STATUS_PRIORITY[a.activity.status];
+    if (pDiff !== 0) return pDiff;
+    const tDiff = b.updatedAtMs - a.updatedAtMs;
+    if (tDiff !== 0) return tDiff;
+    return a.dept.id < b.dept.id ? -1 : a.dept.id > b.dept.id ? 1 : 0;
+  });
+
+  const best = matches[0]!;
+  return { targetId: best.targetId, activity: best.activity };
+}
+
+function buildPodConduitTone(
+  dept: FleetDepartment,
+  entries: readonly ScopedWorkerEntry[],
+  hasActiveConduit: boolean,
+): ConduitTone {
+  if (!hasActiveConduit) return 'idle';
+  if (entries.some((e) => e.worker.status === 'error')) return 'rose';
+  if (
+    entries.some((e) => e.worker.status === 'waiting') ||
+    dept.status === 'negotiating'
+  ) {
+    return 'amber';
+  }
+  if (
+    entries.some(
+      (e) =>
+        e.worker.status === 'collaborating' || e.worker.status === 'meeting',
+    )
+  ) {
+    return 'sky';
+  }
+  return 'emerald';
+}
+
+function buildPodDeploymentEntry(
   worker: OfficeWorker,
-  dept: FleetDepartment | null,
-): OfficeWorker {
-  if (!dept) return worker;
-
-  const dispatchActive = isDepartmentDispatchActive(dept);
-
-  if (dept.kind === 'fleet_command') {
-    const elevated = dispatchActive && worker.status === 'idle';
-    return {
-      ...worker,
-      department: dept.name,
-      seatAnchorId: 'collab-02',
-      deskAnchorId: 'collab-02',
-      ...(elevated
-        ? {
-            status: 'working' as WorkerStatus,
-            activityLabel: formatDepartmentDispatchActivity(dept),
-            activeTaskId: undefined,
-            activeTaskTitle: undefined,
-          }
-        : {}),
-    };
-  }
-
-  if (dispatchActive && worker.status === 'idle') {
-    let nextStatus: WorkerStatus | null = null;
-    if (ELEVATED_WAIT_ROLES.has(worker.role)) {
-      nextStatus = 'waiting';
-    } else if (ELEVATED_WORK_ROLES.has(worker.role)) {
-      nextStatus = 'working';
-    }
-
-    if (nextStatus) {
-      return {
-        ...worker,
-        department: dept.name,
-        status: nextStatus,
-        activityLabel: formatDepartmentDispatchActivity(dept),
-        activeTaskId: undefined,
-        activeTaskTitle: undefined,
-      };
-    }
-  }
+  candidate: DeploymentCandidate,
+  isHoloRelay: boolean,
+): ScopedWorkerEntry {
+  const deploymentMode: DeploymentMode = isHoloRelay ? 'holo_relay' : 'field';
+  const scopedId = isHoloRelay
+    ? `holo::${candidate.dept.id}::${worker.workerId}`
+    : `${candidate.dept.id}::${worker.workerId}`;
 
   return {
-    ...worker,
-    department: dept.name,
+    scopedId,
+    deptId: candidate.dept.id,
+    targetId: candidate.dept.targetId,
+    baseWorkerId: worker.workerId,
+    isHoloRelay,
+    deploymentMode,
+    worker: {
+      ...worker,
+      workerId: scopedId,
+      baseWorkerId: worker.workerId,
+      assignedDeptId: candidate.dept.id,
+      assignedTargetId: candidate.dept.targetId,
+      deploymentMode,
+      isHoloRelay,
+      department: candidate.dept.name,
+      seatAnchorId: candidate.podStation,
+      status: candidate.status,
+      activityLabel: candidate.activityLabel,
+      activeTaskId: candidate.activeTaskId,
+      activeTaskTitle: candidate.activeTaskTitle,
+      errorMessage: candidate.errorMessage,
+    },
   };
 }
 
-export function buildScopedWorkersForDepartment(
-  dept: FleetDepartment,
+function buildHqEntry(
+  worker: OfficeWorker,
+  hqDept: FleetDepartment | null,
+  hqDeptId: string,
+  hqTarget: { targetId: string; activity: WorkerIncidentActivity } | null,
+): ScopedWorkerEntry {
+  const scopedId = `${hqDeptId}::${worker.workerId}`;
+  const liveActivity = hqTarget?.activity;
+  const nextStatus = liveActivity?.status ?? worker.status;
+
+  return {
+    scopedId,
+    deptId: hqDeptId,
+    ...(hqTarget ? { targetId: hqTarget.targetId } : {}),
+    baseWorkerId: worker.workerId,
+    isHoloRelay: false,
+    deploymentMode: 'hq',
+    worker: {
+      ...worker,
+      workerId: scopedId,
+      baseWorkerId: worker.workerId,
+      assignedDeptId: hqDept?.id ?? hqDeptId,
+      ...(hqTarget ? { assignedTargetId: hqTarget.targetId } : { assignedTargetId: undefined }),
+      deploymentMode: 'hq',
+      isHoloRelay: false,
+      department: hqDept?.name ?? worker.department,
+      status: nextStatus,
+      activityLabel: liveActivity?.label ?? worker.activityLabel,
+      activeTaskId: liveActivity?.incidentId ?? worker.activeTaskId,
+      activeTaskTitle: liveActivity?.incidentTitle ?? worker.activeTaskTitle,
+      errorMessage:
+        nextStatus === 'error'
+          ? (liveActivity?.message ?? worker.errorMessage)
+          : undefined,
+    },
+  };
+}
+
+/**
+ * Concept C campus deployment planner:
+ * Guarantees strictly `workers.length` solid Chibis across Security HQ (`fleet_command`) and
+ * all Service Pods (`repo_department`), deploying field specialists into active pods while
+ * projecting secondary concurrent pods as `holo_relay` instances.
+ */
+export function buildCampusDeploymentPlan(
+  departments: readonly FleetDepartment[],
   workers: readonly OfficeWorker[],
-): ScopedWorkerEntry[] {
-  if (workers.length === 0) return [];
+  activitiesByTarget?: ActivitiesByTargetMap,
+): CampusDeploymentPlan {
+  const entriesByDeptId = new Map<string, ScopedWorkerEntry[]>();
+  const allEntries: ScopedWorkerEntry[] = [];
+  const metaByScopedId = new Map<string, ScopedWorkerEntry>();
+  const hqWorkerIds = new Set<string>();
+  const podSummaryByDeptId = new Map<string, CampusPodSummary>();
 
-  const deptWorkers =
-    dept.kind === 'fleet_command'
-      ? selectFleetCommandWorkers(workers)
-      : workers;
+  const fleetCommandDept =
+    departments.find((d) => d.kind === 'fleet_command') ?? null;
+  const repoDepts = departments.filter((d) => d.kind === 'repo_department');
+  const hqDeptId = fleetCommandDept?.id ?? DEFAULT_HQ_DEPT_ID;
 
-  return deptWorkers.map((baseWorker) => {
-    const elevated = elevateWorkerForDepartment(baseWorker, dept);
-    const scopedId = `${dept.id}::${baseWorker.workerId}`;
-    return {
-      scopedId,
+  for (const dept of departments) {
+    entriesByDeptId.set(dept.id, []);
+  }
+  if (departments.length > 0 && !entriesByDeptId.has(hqDeptId)) {
+    entriesByDeptId.set(hqDeptId, []);
+  }
+
+  const liveFieldByDeptId = new Map<string, boolean>();
+  for (const dept of repoDepts) {
+    liveFieldByDeptId.set(
+      dept.id,
+      hasPodLiveFieldExecution(dept, activitiesByTarget),
+    );
+  }
+
+  const pushEntry = (entry: ScopedWorkerEntry) => {
+    const bucket = entriesByDeptId.get(entry.deptId) ?? [];
+    bucket.push(entry);
+    entriesByDeptId.set(entry.deptId, bucket);
+    allEntries.push(entry);
+    metaByScopedId.set(entry.scopedId, entry);
+  };
+
+  for (const worker of workers) {
+    const podStation = FIELD_POD_STATION_BY_ROLE[worker.role];
+    const candidates: DeploymentCandidate[] = [];
+
+    if (podStation && departments.length > 0) {
+      for (const dept of repoDepts) {
+        const targetMap = dept.targetId
+          ? activitiesByTarget?.[dept.targetId]
+          : undefined;
+        const liveActivity = targetMap?.[roleActivityKey(worker.role)];
+
+        if (isRoleLiveActiveForPod(worker.role, liveActivity)) {
+          candidates.push({
+            dept,
+            podStation,
+            isLive: true,
+            status: liveActivity.status,
+            activityLabel: liveActivity.label,
+            activeTaskId: liveActivity.incidentId ?? worker.activeTaskId,
+            activeTaskTitle: liveActivity.incidentTitle ?? worker.activeTaskTitle,
+            errorMessage:
+              liveActivity.status === 'error'
+                ? (liveActivity.message ?? worker.errorMessage)
+                : undefined,
+            updatedAtMs:
+              parseTimestampMs(liveActivity.updatedAt) ||
+              parseTimestampMs(worker.lastUpdatedAt),
+          });
+          continue;
+        }
+
+        const podHasLive = liveFieldByDeptId.get(dept.id) ?? false;
+        if (
+          !podHasLive &&
+          isDepartmentDispatchActive(dept) &&
+          FALLBACK_DISPATCH_ROLES.has(worker.role) &&
+          worker.status !== 'offline' &&
+          worker.status !== 'unknown'
+        ) {
+          const fallbackStatus: WorkerStatus =
+            worker.status === 'idle' || worker.status === 'completed'
+              ? 'working'
+              : worker.status;
+          candidates.push({
+            dept,
+            podStation,
+            isLive: false,
+            status: fallbackStatus,
+            activityLabel:
+              worker.status === 'idle' || worker.status === 'completed'
+                ? formatDepartmentDispatchActivity(dept)
+                : (worker.activityLabel ?? formatDepartmentDispatchActivity(dept)),
+            activeTaskId:
+              worker.status === 'idle' || worker.status === 'completed'
+                ? undefined
+                : worker.activeTaskId,
+            activeTaskTitle:
+              worker.status === 'idle' || worker.status === 'completed'
+                ? undefined
+                : worker.activeTaskTitle,
+            errorMessage:
+              worker.status === 'error' ? worker.errorMessage : undefined,
+            updatedAtMs: 0,
+          });
+        }
+      }
+    }
+
+    if (candidates.length === 0) {
+      hqWorkerIds.add(worker.workerId);
+      if (departments.length > 0) {
+        const hqTarget = resolveActiveHqTargetActivity(
+          worker.role,
+          repoDepts,
+          activitiesByTarget,
+        );
+        pushEntry(buildHqEntry(worker, fleetCommandDept, hqDeptId, hqTarget));
+      }
+      continue;
+    }
+
+    candidates.sort(compareCandidates);
+    const primary = candidates[0]!;
+    pushEntry(buildPodDeploymentEntry(worker, primary, false));
+
+    for (let i = 1; i < candidates.length; i++) {
+      pushEntry(buildPodDeploymentEntry(worker, candidates[i]!, true));
+    }
+  }
+
+  let anyRepoConduit = false;
+  let hasRoseRepo = false;
+  let hasAmberRepo = false;
+  let hasSkyRepo = false;
+
+  for (const dept of repoDepts) {
+    const entries = entriesByDeptId.get(dept.id) ?? [];
+    const solidCount = entries.filter((e) => !e.isHoloRelay).length;
+    const holoCount = entries.filter((e) => e.isHoloRelay).length;
+    const totalCount = entries.length;
+    const hasActiveConduit = totalCount >= 1 || isDepartmentDispatchActive(dept);
+    const conduitTone = buildPodConduitTone(dept, entries, hasActiveConduit);
+
+    if (hasActiveConduit) anyRepoConduit = true;
+    if (conduitTone === 'rose') hasRoseRepo = true;
+    else if (conduitTone === 'amber') hasAmberRepo = true;
+    else if (conduitTone === 'sky') hasSkyRepo = true;
+
+    podSummaryByDeptId.set(dept.id, {
       deptId: dept.id,
-      baseWorkerId: baseWorker.workerId,
-      worker: {
-        ...elevated,
-        workerId: scopedId,
-      },
-    };
-  });
+      targetId: dept.targetId,
+      solidCount,
+      holoCount,
+      totalCount,
+      hasActiveConduit,
+      conduitTone,
+      activeWorkerRoles: entries.map((e) => e.worker.role),
+    });
+  }
+
+  if (fleetCommandDept) {
+    const hqEntries = entriesByDeptId.get(fleetCommandDept.id) ?? [];
+    const hasActiveConduit =
+      anyRepoConduit || isDepartmentDispatchActive(fleetCommandDept);
+    const hasWaitingHq = hqEntries.some((e) => e.worker.status === 'waiting');
+    const hasErrorHq = hqEntries.some((e) => e.worker.status === 'error');
+    const conduitTone: ConduitTone = !hasActiveConduit
+      ? 'idle'
+      : hasRoseRepo || hasErrorHq
+        ? 'rose'
+        : hasAmberRepo ||
+            hasWaitingHq ||
+            fleetCommandDept.status === 'negotiating'
+          ? 'amber'
+          : hasSkyRepo
+            ? 'sky'
+            : 'emerald';
+
+    podSummaryByDeptId.set(fleetCommandDept.id, {
+      deptId: fleetCommandDept.id,
+      targetId: fleetCommandDept.targetId,
+      solidCount: hqEntries.length,
+      holoCount: 0,
+      totalCount: hqEntries.length,
+      hasActiveConduit,
+      conduitTone,
+      activeWorkerRoles: hqEntries.map((e) => e.worker.role),
+    });
+  }
+
+  return {
+    entriesByDeptId,
+    allEntries,
+    metaByScopedId,
+    hqWorkerIds,
+    podSummaryByDeptId,
+  };
+}
+
+function toBaseOfficeWorker(entry: ScopedWorkerEntry): OfficeWorker {
+  return {
+    ...entry.worker,
+    workerId: entry.baseWorkerId,
+    baseWorkerId: entry.baseWorkerId,
+    assignedDeptId: entry.worker.assignedDeptId ?? entry.deptId,
+    assignedTargetId: entry.worker.assignedTargetId ?? entry.targetId,
+    deploymentMode: entry.deploymentMode,
+    isHoloRelay: entry.isHoloRelay,
+  };
 }
 
 export function resolveVisibleDepartmentWorkers(
   displayWorkers: readonly OfficeWorker[],
   departments: readonly FleetDepartment[],
   activeDepartmentId: string,
+  activitiesByTarget?: ActivitiesByTargetMap,
 ): OfficeWorker[] {
-  const activeDept =
-    departments.find((d) => d.id === activeDepartmentId) ?? null;
+  if (activeDepartmentId === 'all') {
+    if (departments.length === 0) {
+      return displayWorkers.map((worker) => ({
+        ...worker,
+        baseWorkerId: worker.workerId,
+        assignedDeptId: worker.assignedDeptId,
+        assignedTargetId: worker.assignedTargetId,
+        deploymentMode: worker.deploymentMode ?? 'hq',
+        isHoloRelay: false,
+      }));
+    }
 
-  const baseWorkers =
-    !activeDept || activeDept.kind === 'repo_department'
-      ? displayWorkers
-      : selectFleetCommandWorkers(displayWorkers);
-
-  if (activeDept) {
-    return baseWorkers.map((worker) =>
-      elevateWorkerForDepartment(worker, activeDept),
+    const plan = buildCampusDeploymentPlan(
+      departments,
+      displayWorkers,
+      activitiesByTarget,
     );
+    const solidByBaseId = new Map<string, ScopedWorkerEntry>();
+    for (const entry of plan.allEntries) {
+      if (!entry.isHoloRelay) {
+        solidByBaseId.set(entry.baseWorkerId, entry);
+      }
+    }
+
+    return displayWorkers.map((worker) => {
+      const solid = solidByBaseId.get(worker.workerId);
+      return solid
+        ? toBaseOfficeWorker(solid)
+        : {
+            ...worker,
+            baseWorkerId: worker.workerId,
+            deploymentMode: 'hq',
+            isHoloRelay: false,
+          };
+    });
   }
 
-  // Overview ('all'): reflect active/negotiating repo dispatch if any, else active fleet command on commander
-  const activeRepoDept =
-    departments.find(
-      (d) => d.kind === 'repo_department' && isDepartmentDispatchActive(d),
-    ) ?? null;
-  if (activeRepoDept) {
-    return baseWorkers.map((worker) =>
-      elevateWorkerForDepartment(worker, activeRepoDept),
-    );
+  const matchedDept =
+    departments.find((d) => d.id === activeDepartmentId) ??
+    (activeDepartmentId === 'fleet-command'
+      ? departments.find((d) => d.kind === 'fleet_command')
+      : undefined) ??
+    null;
+
+  const plan = buildCampusDeploymentPlan(
+    departments,
+    displayWorkers,
+    activitiesByTarget,
+  );
+
+  if (
+    activeDepartmentId === 'fleet-command' ||
+    matchedDept?.kind === 'fleet_command'
+  ) {
+    const hqDeptId = matchedDept?.id ?? DEFAULT_HQ_DEPT_ID;
+    const entries = plan.entriesByDeptId.get(hqDeptId) ?? [];
+    return entries.filter((e) => !e.isHoloRelay).map(toBaseOfficeWorker);
   }
 
-  const activeFleetCmd =
-    departments.find(
-      (d) => d.kind === 'fleet_command' && isDepartmentDispatchActive(d),
-    ) ?? null;
-  if (activeFleetCmd) {
-    const commanderId = selectFleetCommandWorkers(baseWorkers)[0]?.workerId;
-    return baseWorkers.map((worker) =>
-      worker.workerId === commanderId
-        ? elevateWorkerForDepartment(worker, activeFleetCmd)
-        : worker,
-    );
+  if (!matchedDept) {
+    return [];
   }
 
-  return [...baseWorkers];
+  const podEntries = plan.entriesByDeptId.get(matchedDept.id) ?? [];
+  return podEntries.map(toBaseOfficeWorker);
+}
+
+function stripScopedWorkerPrefix(workerId: string): string {
+  const idx = workerId.lastIndexOf('::');
+  return idx >= 0 ? workerId.slice(idx + 2) : workerId;
 }
 
 export function resolveSelectedDepartmentWorker(params: {
@@ -173,6 +580,7 @@ export function resolveSelectedDepartmentWorker(params: {
   activeDepartmentId: string;
   selectedWorkerId: string | null;
   selectedWorkerDeptId: string | null;
+  activitiesByTarget?: ActivitiesByTargetMap;
 }): OfficeWorker | null {
   const {
     displayWorkers,
@@ -181,28 +589,44 @@ export function resolveSelectedDepartmentWorker(params: {
     activeDepartmentId,
     selectedWorkerId,
     selectedWorkerDeptId,
+    activitiesByTarget,
   } = params;
 
   if (!selectedWorkerId) return null;
 
+  const normalizedSelectedId = stripScopedWorkerPrefix(selectedWorkerId);
   const visibleMatch =
-    visibleDepartmentWorkers.find((w) => w.workerId === selectedWorkerId) ??
-    null;
+    visibleDepartmentWorkers.find(
+      (w) =>
+        w.workerId === selectedWorkerId ||
+        w.baseWorkerId === normalizedSelectedId ||
+        w.workerId === normalizedSelectedId,
+    ) ?? null;
   if (!visibleMatch) return null;
 
-  if (activeDepartmentId !== 'all' || !selectedWorkerDeptId) {
-    return visibleMatch;
+  const baseWorkerId = visibleMatch.baseWorkerId ?? visibleMatch.workerId;
+
+  if (activeDepartmentId === 'all' && selectedWorkerDeptId && departments.length > 0) {
+    const plan = buildCampusDeploymentPlan(
+      departments,
+      displayWorkers,
+      activitiesByTarget,
+    );
+    const deptMatch = (plan.entriesByDeptId.get(selectedWorkerDeptId) ?? []).find(
+      (entry) => entry.baseWorkerId === baseWorkerId,
+    );
+    if (deptMatch) {
+      return toBaseOfficeWorker(deptMatch);
+    }
   }
 
-  const clickedDept =
-    departments.find((d) => d.id === selectedWorkerDeptId) ?? null;
-  const rawWorker =
-    displayWorkers.find((w) => w.workerId === selectedWorkerId) ?? null;
-  if (!clickedDept || !rawWorker) {
-    return visibleMatch;
-  }
-
-  return elevateWorkerForDepartment(rawWorker, clickedDept);
+  return {
+    ...visibleMatch,
+    workerId: baseWorkerId,
+    baseWorkerId,
+    deploymentMode: visibleMatch.deploymentMode ?? 'hq',
+    isHoloRelay: visibleMatch.isHoloRelay ?? false,
+  };
 }
 
 export function resolvePreferredScopedWorkerId(
@@ -213,8 +637,15 @@ export function resolvePreferredScopedWorkerId(
   allEntries: readonly ScopedWorkerEntry[],
 ): string | null {
   if (activeDepartmentId !== 'all') {
-    const candidate = `${activeDepartmentId}::${baseWorkerId}`;
-    return metaByScopedId.has(candidate) ? candidate : null;
+    const solidCandidate = `${activeDepartmentId}::${baseWorkerId}`;
+    if (metaByScopedId.has(solidCandidate)) {
+      return solidCandidate;
+    }
+    const holoCandidate = `holo::${activeDepartmentId}::${baseWorkerId}`;
+    if (metaByScopedId.has(holoCandidate)) {
+      return holoCandidate;
+    }
+    return null;
   }
 
   const activeRepo = departments.find(
@@ -227,20 +658,15 @@ export function resolvePreferredScopedWorkerId(
     return `${activeRepo.id}::${baseWorkerId}`;
   }
 
-  const activeCmd = departments.find(
-    (dept) =>
-      dept.kind === 'fleet_command' &&
-      isDepartmentDispatchActive(dept) &&
-      metaByScopedId.has(`${dept.id}::${baseWorkerId}`),
+  const primarySolid = allEntries.find(
+    (entry) => entry.baseWorkerId === baseWorkerId && !entry.isHoloRelay,
   );
-  if (activeCmd) {
-    return `${activeCmd.id}::${baseWorkerId}`;
+  if (primarySolid) {
+    return primarySolid.scopedId;
   }
 
-  for (const entry of allEntries) {
-    if (entry.baseWorkerId === baseWorkerId) {
-      return entry.scopedId;
-    }
-  }
-  return null;
+  const fallbackAny = allEntries.find(
+    (entry) => entry.baseWorkerId === baseWorkerId,
+  );
+  return fallbackAny ? fallbackAny.scopedId : null;
 }

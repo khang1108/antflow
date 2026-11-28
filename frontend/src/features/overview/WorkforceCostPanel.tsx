@@ -6,6 +6,7 @@ import type {
 } from '@/shared/api/telemetryApi';
 import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
 import { Avatar } from '@/shared/ui/Avatar';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import {
   formatCompactNumber,
@@ -73,58 +74,60 @@ export function WorkforceCostPanel({
   return (
     <div className="space-y-4">
       {/* Deterministic 0-Token vs LLM summary + IAM Guard */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
-          <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
-          <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-bold text-emerald-400">
-              {m7m8 ? `${m7m8.deterministicZeroTokenFixes}` : '—'}
-            </span>
-            <span className="text-xs text-zinc-400">
-              of {m7m8 ? m7m8.totalVerifiedFixes : '—'} verified fixes
-            </span>
+      <div className="af-island overflow-hidden">
+        <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
+            <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
+            <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-bold text-emerald-400">
+                {m7m8 ? `${m7m8.deterministicZeroTokenFixes}` : '—'}
+              </span>
+              <span className="text-xs text-zinc-400">
+                of {m7m8 ? m7m8.totalVerifiedFixes : '—'} verified fixes
+              </span>
+            </div>
+            <p className="mt-1 text-[0.72rem] text-zinc-400">
+              Resolved via rules &amp; AST codemods without LLM inference
+            </p>
           </div>
-          <p className="mt-1 text-[0.72rem] text-zinc-400">
-            Resolved via rules &amp; AST codemods without LLM inference
-          </p>
-        </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
-          <div className="text-xs font-medium text-zinc-400">Token &amp; Sandbox Footprint</div>
-          <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-bold text-zinc-100">
-              {m7m8 ? formatCompactNumber(m7m8.inputTokens + m7m8.outputTokens) : '—'}
-            </span>
-            <span className="text-xs text-zinc-400">
-              tokens · {m7m8 ? `${m7m8.sandboxRuns} sandbox runs` : '—'}
-            </span>
+          <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
+            <div className="text-xs font-medium text-zinc-400">Token &amp; Sandbox Footprint</div>
+            <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-bold text-zinc-100">
+                {m7m8 ? formatCompactNumber(m7m8.inputTokens + m7m8.outputTokens) : '—'}
+              </span>
+              <span className="text-xs text-zinc-400">
+                tokens · {m7m8 ? `${m7m8.sandboxRuns} sandbox runs` : '—'}
+              </span>
+            </div>
+            <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
+              {m7m8
+                ? `In ${formatCompactNumber(m7m8.inputTokens)} / Out ${formatCompactNumber(
+                    m7m8.outputTokens,
+                  )} · ${formatDurationMs(m7m8.sandboxMs)}`
+                : 'Loading compute metrics…'}
+            </p>
           </div>
-          <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
-            {m7m8
-              ? `In ${formatCompactNumber(m7m8.inputTokens)} / Out ${formatCompactNumber(
-                  m7m8.outputTokens,
-                )} · ${formatDurationMs(m7m8.sandboxMs)}`
-              : 'Loading compute metrics…'}
-          </p>
-        </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-[#111114] px-5 py-4 transition-colors hover:border-zinc-700">
-          <div className="text-xs font-medium text-zinc-400">IAM Capability Guard · M8</div>
-          <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-2xl font-bold text-emerald-400">
-              {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
-            </span>
-            <span className="text-xs text-zinc-400">unauthorized tool executions</span>
+          <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
+            <div className="text-xs font-medium text-zinc-400">IAM Capability Guard · M8</div>
+            <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-bold text-emerald-400">
+                {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
+              </span>
+              <span className="text-xs text-zinc-400">unauthorized tool executions</span>
+            </div>
+            <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
+              {m7m8 ? `${m7m8.iamDeniedCount} policy denial(s) enforced` : '—'}
+            </p>
           </div>
-          <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
-            {m7m8 ? `${m7m8.iamDeniedCount} policy denial(s) enforced` : '—'}
-          </p>
         </div>
       </div>
 
       {/* 8 Core Digital Workers Cost & Activity Breakdown */}
-      <section className="rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-5 py-4">
+      <section className="af-island af-island-hover">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <Cpu className="h-4 w-4 text-zinc-300" />
@@ -134,7 +137,7 @@ export function WorkforceCostPanel({
               Per-worker token spend, sandbox runtime, and active incident assignment
             </p>
           </div>
-          <span className="rounded-md border border-zinc-800 bg-[#17171b] px-2 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+          <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
             {workforceTelemetry.length} workers
           </span>
         </div>
@@ -144,7 +147,7 @@ export function WorkforceCostPanel({
             No worker telemetry recorded for this window.
           </div>
         ) : (
-          <div className="divide-y divide-zinc-800/80">
+          <div className="divide-y divide-dashed divide-[#26262f]">
             {workforceTelemetry.map((wt) => {
               const matchedWorker = workers.find(
                 (w) =>
@@ -181,7 +184,7 @@ export function WorkforceCostPanel({
                           {wt.displayName}
                         </button>
                         <span
-                          className={`rounded border px-1.5 py-0.25 font-mono text-[0.625rem] uppercase ${tierBadgeClass(
+                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${tierBadgeClass(
                             wt.tier,
                           )}`}
                         >
@@ -204,43 +207,29 @@ export function WorkforceCostPanel({
                     </div>
                   </div>
 
-                  {/* Cost + Token bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[0.72rem] tabular-nums">
-                      <span className="text-zinc-400">
-                        {formatCompactNumber(totalTokens)} tok
-                      </span>
-                      <span className="font-mono font-semibold text-zinc-100">
-                        {formatUsd(wt.estimatedUsd)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                      <div
-                        className="h-full rounded-full bg-emerald-400"
-                        style={{
-                          width: `${wt.estimatedUsd > 0 ? Math.max(4, costWidth) : tokenWidth > 0 ? Math.max(4, tokenWidth) : 0}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
+                  {/* Cost + Token meter */}
+                  <SegmentedMeter
+                    value={wt.estimatedUsd > 0 ? Math.max(6, costWidth) : tokenWidth > 0 ? Math.max(6, tokenWidth) : 0}
+                    segments={18}
+                    tone="emerald"
+                    compact
+                    label={<span className="text-[0.72rem] text-zinc-400">{formatCompactNumber(totalTokens)} tok</span>}
+                    valueLabel={formatUsd(wt.estimatedUsd)}
+                  />
 
-                  {/* Sandbox runs + duration bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[0.72rem] tabular-nums">
-                      <span className="text-zinc-400">
+                  {/* Sandbox runs + duration meter */}
+                  <SegmentedMeter
+                    value={wt.sandboxMs > 0 ? Math.max(6, sandboxWidth) : 0}
+                    segments={18}
+                    tone="zinc"
+                    compact
+                    label={
+                      <span className="text-[0.72rem] text-zinc-400">
                         {wt.sandboxRuns} sandbox run{wt.sandboxRuns === 1 ? '' : 's'}
                       </span>
-                      <span className="font-mono text-zinc-200">
-                        {formatDurationMs(wt.sandboxMs)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                      <div
-                        className="h-full rounded-full bg-zinc-300"
-                        style={{ width: `${wt.sandboxMs > 0 ? Math.max(4, sandboxWidth) : 0}%` }}
-                      />
-                    </div>
-                  </div>
+                    }
+                    valueLabel={formatDurationMs(wt.sandboxMs)}
+                  />
                 </div>
               );
             })}
@@ -249,8 +238,8 @@ export function WorkforceCostPanel({
       </section>
 
       {/* Trust Gate G1-G7 Catch Matrix */}
-      <section className="rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+      <section className="af-island af-island-hover p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
@@ -282,7 +271,7 @@ export function WorkforceCostPanel({
             return (
               <div
                 key={gate.id}
-                className="rounded-lg border border-zinc-800 bg-[#17171b] p-3"
+                className="af-subcard p-3.5"
               >
                 <div className="flex items-baseline justify-between gap-1">
                   <span className="font-mono text-xs font-semibold text-zinc-200">{gate.id}</span>
@@ -290,15 +279,15 @@ export function WorkforceCostPanel({
                     {gateCounts ? count : '—'}
                   </span>
                 </div>
-                <div className="mt-0.5 truncate text-[0.68rem] text-zinc-400" title={gate.label}>
+                <div className="mt-0.5 mb-2.5 truncate text-[0.74rem] text-zinc-400" title={gate.label}>
                   {gate.label}
                 </div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    className={`h-full rounded-full ${count > 0 ? 'bg-amber-400' : 'bg-zinc-700'}`}
-                    style={{ width: `${count > 0 ? Math.max(8, barPct) : 0}%` }}
-                  />
-                </div>
+                <SegmentedMeter
+                  value={count > 0 ? Math.max(10, barPct) : 0}
+                  segments={12}
+                  tone={count > 0 ? 'amber' : 'zinc'}
+                  compact
+                />
               </div>
             );
           })}

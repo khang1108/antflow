@@ -1,16 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
+import { existsSync, mkdirSync } from 'node:fs';
+import { ConflictError, ForbiddenError, ValidationError } from '../core/errors';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../engine/guardrails/secretRedactor';
-import { targetManifestSchema, type TargetManifest } from '../engine/contracts/types';
-
-const MANIFEST_FILENAME = 'antflow.target.json';
 
 // Mirrors the hardened git-exec convention from code-graph/detect.ts's
 // runSafeGitDiff(): disable fsmonitor/hooks/submodule recursion so a
-// Registered Product Target's repo can never run arbitrary hooks on us.
+// cloned repository can never run arbitrary hooks on the control plane.
 export const GIT_SAFE_ARGS = [
   '-c',
   'core.fsmonitor=false',
@@ -21,11 +17,8 @@ export const GIT_SAFE_ARGS = [
 ];
 const GIT_EXEC_TIMEOUT_MS = 10_000;
 
-// Literal-IP / hostname based SSRF guard. No DNS resolution is performed —
-// this only rejects repoRef values that are *already* internal-looking
-// (loopback, RFC1918, link-local/cloud-metadata, CGNAT). It is a defense
-// against a malicious antflow.target.json pointing the worktree manager's
-// `git` calls at an internal network target, not a general-purpose fetch guard.
+// Literal-IP / hostname based SSRF guard. Rejects URLs that target loopback,
+// RFC1918, link-local/cloud-metadata, CGNAT, or local file:// schemes.
 const PRIVATE_IPV4_PATTERNS: RegExp[] = [
   /^127\./,
   /^10\./,
@@ -37,8 +30,6 @@ const PRIVATE_IPV4_PATTERNS: RegExp[] = [
 ];
 const BLOCKED_HOSTNAMES = new Set(['localhost', 'metadata.google.internal']);
 const SCP_LIKE_GIT_URL_REGEX = /^[\w.-]+@([^:/]+):/;
-// fc00::/7 (Unique Local Address) and fe80::/10 (link-local) — URL#hostname keeps
-// the brackets for IPv6 literals (e.g. "[fc00::1]"), so match through them.
 const PRIVATE_IPV6_PATTERNS: RegExp[] = [/^\[?f[cd][0-9a-f]{0,2}:/i, /^\[?fe[89ab][0-9a-f]?:/i];
 
 export function assertRepoRefIsNotInternal(repoRef: string): void {
@@ -52,9 +43,6 @@ export function assertRepoRefIsNotInternal(repoRef: string): void {
   }
 
   if (parsedUrl) {
-    // `file:` reads the local filesystem rather than cloning over the network —
-    // the same SSRF-adjacent risk this guard exists to prevent, and one that a
-    // hostname check alone can't catch since `file:///etc/passwd` has no host.
     if (parsedUrl.protocol === 'file:') {
       throw new ForbiddenError(`repoRef scheme 'file:' is not allowed`);
     }
@@ -85,74 +73,6 @@ export function assertRepoRefIsNotInternal(repoRef: string): void {
   ) {
     throw new ForbiddenError(`repoRef host '${hostname}' resolves to a private/internal IP range`);
   }
-}
-
-export interface LoadTargetManifestOptions {
-  fixturesRoot: string;
-  targetId: string;
-}
-
-export function loadTargetManifest(options: LoadTargetManifestOptions): TargetManifest {
-  const { fixturesRoot, targetId } = options;
-
-  const targetDirReal = resolveContainedPath(fixturesRoot, targetId, {
-    mustExist: true,
-    allowRoot: false,
-  });
-  const manifestPath = path.join(targetDirReal, MANIFEST_FILENAME);
-  if (!existsSync(manifestPath)) {
-    throw new NotFoundError(`Target manifest '${MANIFEST_FILENAME}' not found for target '${targetId}'`);
-  }
-
-  const raw = readFileSync(manifestPath, 'utf-8');
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(raw);
-  } catch {
-    throw new ValidationError(`Target manifest for '${targetId}' is not valid JSON`);
-  }
-
-  const result = targetManifestSchema.safeParse(parsedJson);
-  if (!result.success) {
-    throw new ValidationError(
-      `Target manifest for '${targetId}' failed schema validation`,
-      result.error.issues,
-    );
-  }
-
-  if (result.data.targetId !== targetId) {
-    throw new ValidationError(
-      `Target manifest targetId '${result.data.targetId}' does not match directory '${targetId}'`,
-    );
-  }
-
-  assertRepoRefIsNotInternal(result.data.repoRef);
-
-  return result.data;
-}
-
-export function listRegisteredTargets(fixturesRoot: string): TargetManifest[] {
-  if (!existsSync(fixturesRoot)) {
-    return [];
-  }
-
-  const entries = readdirSync(fixturesRoot, { withFileTypes: true });
-  const manifests: TargetManifest[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    try {
-      manifests.push(loadTargetManifest({ fixturesRoot, targetId: entry.name }));
-    } catch {
-      // A broken/incomplete target directory is skipped rather than failing
-      // the whole registry listing — callers that need the rejection reason
-      // should call loadTargetManifest() directly for that one target.
-      continue;
-    }
-  }
-  return manifests;
 }
 
 function runGit(args: string[], cwd: string): string {
@@ -198,8 +118,7 @@ export interface CreateFindingWorktreeOptions {
 /**
  * Creates one isolated git worktree + branch per finding needing a patch
  * (`antflow/fix-<sessionShort>-<findingId>`), so multiple findings from the
- * same or different WorkSessions can be patched concurrently without any of
- * them touching the repo's checked-out branch (main).
+ * same or different WorkSessions can be patched concurrently without touching `main`.
  */
 export function createFindingWorktree(options: CreateFindingWorktreeOptions): FindingWorktree {
   const sessionShort = sanitizeIdentifierSegment(options.sessionShort, 'sessionShort');

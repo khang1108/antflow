@@ -4,9 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,26 +13,30 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createOrganizationRepository } from '../auth/organization.repository';
 import { createAuditRepository } from '../core/audit/auditRepository';
 import { ConflictError, ForbiddenError, NotFoundError } from '../core/errors';
-import { SystemClock } from '../core/security';
+import { CryptoTokenGenerator, createVaultCrypto, SystemClock } from '../core/security';
 import { createDatabaseClient } from '../db/client';
 import {
+  assignments,
   auditRuns,
   containmentActions,
+  digitalWorkers,
   remediationPolicies,
   rollouts,
   securityFindings,
   securityIncidents,
-  trustReports,
+  threatBulletins,
+  threatHuntRuns,
 } from '../db/schema';
 import { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
+import { createTargetArchitectureProfileStore } from '../engine/runtime/architectureMemory';
 import { FleetCoordinationService } from '../fleet/fleetCoordination.service';
-import { createAssignmentRepository } from '../workers/assignment.repository';
-import { createWorkerRepository } from '../workers/worker.repository';
-import { createFindingWorktree } from './targetRegistry';
+import { createGatewayControl } from '../gateway/gatewayControl';
+import { computeCommittedDiffSha256 } from './findingWorktreeResolver';
+import { createFindingWorktree, GIT_SAFE_ARGS } from './targetRegistry';
 import { TargetOnboardingService, type GitExecFn } from './targetOnboarding.service';
 import { createSecurityTargetsRepository } from './targets.repository';
 
-describe('TargetOnboardingService & Deboard Safety', () => {
+describe('TargetOnboardingService — CI/CD YAML, Vaulted .env, Gateway Sync & Deboard Safety', () => {
   const tempDirs: string[] = [];
 
   function makeRoot(prefix = 'antflow-onboard-'): string {
@@ -52,7 +54,15 @@ describe('TargetOnboardingService & Deboard Safety', () => {
   async function setupHarness(opts?: {
     gitExecImpl?: GitExecFn;
     githubIntegration?: {
-      resolveRepoAccessToken: (orgId: string, repo: string) => Promise<{ mode: 'github_app'; token: string; expiresAt: string; installationId: string } | null>;
+      resolveRepoAccessToken: (
+        orgId: string,
+        repo: string,
+      ) => Promise<{
+        mode: 'github_app';
+        token: string;
+        expiresAt: string;
+        installationId: string;
+      } | null>;
     };
   }) {
     const root = makeRoot();
@@ -65,6 +75,12 @@ describe('TargetOnboardingService & Deboard Safety', () => {
     const targetsRepo = createSecurityTargetsRepository(dbClient);
     const audits = createAuditRepository(dbClient);
     const clock = new SystemClock();
+    const vaultCrypto = createVaultCrypto({ inMemory: true });
+    const gateway = createGatewayControl({
+      dbClient,
+      clock,
+      tokenGenerator: new CryptoTokenGenerator(),
+    });
 
     await orgRepo.ensureOrganization({ id: 'org-1', name: 'Org One' });
     await orgRepo.ensureOrganization({ id: 'org-2', name: 'Org Two' });
@@ -85,7 +101,11 @@ describe('TargetOnboardingService & Deboard Safety', () => {
       authSource: 'local',
     });
 
-    const fleetGraphService = new FleetGraphService({ fixturesRoot, targetsRepo });
+    const fleetGraphService = new FleetGraphService({
+      fixturesRoot,
+      targetsRepo,
+      vaultCrypto,
+    });
     const fleetCoordinationService = new FleetCoordinationService(fleetGraphService, targetsRepo);
     const service = new TargetOnboardingService({
       targetsRepo,
@@ -94,6 +114,8 @@ describe('TargetOnboardingService & Deboard Safety', () => {
       clock,
       fixturesRoot,
       worktreesRoot,
+      vaultCrypto,
+      gateway,
       fleetGraphService,
       fleetCoordinationService,
       githubIntegration: opts?.githubIntegration,
@@ -108,781 +130,617 @@ describe('TargetOnboardingService & Deboard Safety', () => {
       orgRepo,
       targetsRepo,
       audits,
+      vaultCrypto,
+      gateway,
       fleetGraphService,
       fleetCoordinationService,
       service,
     };
   }
 
-  it('discovers catalog entries, skips .staging-* and broken dirs, and isolates registered flags per org', async () => {
-    const { fixturesRoot, service } = await setupHarness();
-
-    mkdirSync(path.join(fixturesRoot, 'billing-api', 'src'), { recursive: true });
-    writeFileSync(
-      path.join(fixturesRoot, 'billing-api', 'antflow.target.json'),
-      JSON.stringify({
-        targetId: 'billing-api',
-        displayName: 'Billing API',
-        repoRef: 'https://github.com/example/billing-api.git',
-        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-      }),
-    );
-
-    mkdirSync(path.join(fixturesRoot, '.staging-12345'), { recursive: true });
-    writeFileSync(
-      path.join(fixturesRoot, '.staging-12345', 'antflow.target.json'),
-      JSON.stringify({
-        targetId: '.staging-12345',
-        displayName: 'Staging',
-        repoRef: 'https://github.com/example/staging.git',
-        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-      }),
-    );
-
-    mkdirSync(path.join(fixturesRoot, 'broken-dir'), { recursive: true });
-    writeFileSync(path.join(fixturesRoot, 'broken-dir', 'antflow.target.json'), '{bad json');
-
-    await service.onboard(
-      { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' },
-      { mode: 'catalog', targetId: 'billing-api' },
-    );
-
-    const org1Catalog = await service.listCatalog('org-1');
-    const org2Catalog = await service.listCatalog('org-2');
-
-    expect(org1Catalog).toHaveLength(1);
-    expect(org1Catalog[0]).toMatchObject({
-      targetId: 'billing-api',
-      displayName: 'Billing API',
-      source: 'fixture',
-      registered: true,
-    });
-    expect(org2Catalog[0]).toMatchObject({
-      targetId: 'billing-api',
-      registered: false,
-    });
-  });
-
-  it('rejects insecure or internal git clone URLs before invoking git', async () => {
-    let gitCalled = false;
-    const { service } = await setupHarness({
-      gitExecImpl: async () => {
-        gitCalled = true;
-        return '';
-      },
-    });
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
-
-    const badUrls = [
-      'http://github.com/org/repo.git',
-      'file:///etc/passwd',
-      'https://github.com:8443/org/repo.git',
-      'https://user:secret@github.com/org/repo.git',
-      'https://127.0.0.1/org/repo.git',
-      'https://10.0.0.5/org/repo.git',
-      'https://169.254.169.254/latest/meta-data',
-    ];
-
-    for (const repoUrl of badUrls) {
-      await expect(service.onboard(ctx, { mode: 'git_clone', repoUrl })).rejects.toThrow(
-        ForbiddenError,
-      );
-    }
-    expect(gitCalled).toBe(false);
-  });
-
-  it('clones with hardened git args, scrubbed env, auto-detects language, builds graph, and cleans staging', async () => {
-    process.env.AWS_SECRET_ACCESS_KEY = 'super-secret-do-not-leak';
-    process.env.ANTFLOW_GITHUB_SANDBOX_TOKEN = 'ghp_secret1234567890';
-    try {
-      const recordedCalls: Array<{
-        args: string[];
-        cwd: string;
-        env: Record<string, string>;
-        timeoutMs: number;
-      }> = [];
-
-      const gitExecImpl: GitExecFn = async (args, opts) => {
-        recordedCalls.push({ args, ...opts });
-        if (args.includes('clone')) {
-          const dest = args[args.length - 1]!;
-          mkdirSync(path.join(dest, 'src'), { recursive: true });
-          writeFileSync(path.join(dest, 'package.json'), JSON.stringify({ name: 'orders-svc' }));
-          writeFileSync(
-            path.join(dest, 'src', 'app.ts'),
-            `import express from 'express';\nconst app = express();\napp.post('/orders', (req, res) => res.json({ ok: true }));\n`,
-          );
-          return '';
-        }
-        if (args.includes('rev-parse')) {
-          return 'main\n';
-        }
-        return '';
-      };
-
-      const { fixturesRoot, service, audits, fleetCoordinationService } = await setupHarness({
-        gitExecImpl,
-      });
-
-      const res = await service.onboard(
-        { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' },
-        {
-          mode: 'git_clone',
-          repoUrl: 'https://github.com/acme/orders-svc.git',
-        },
-      );
-
-      expect(res.target.targetId).toBe('orders-svc');
-      expect(res.target.source).toBe('git_clone');
-      expect(res.target.language).toBe('node_ts');
-      expect(res.target.githubRepo).toBe('acme/orders-svc');
-      expect(res.onboarding.departmentId).toBe('dept:orders-svc');
-      expect(res.onboarding.workerCount).toBe(8);
-      expect(res.onboarding.graphStats.files).toBeGreaterThanOrEqual(1);
-      expect(res.onboarding.graphStats.entrypoints).toBeGreaterThanOrEqual(1);
-
-      expect(recordedCalls[0]?.args).toEqual(
-        expect.arrayContaining([
-          '-c',
-          'core.fsmonitor=false',
-          '-c',
-          'core.hooksPath=/dev/null',
-          '-c',
-          'submodule.recurse=false',
-          'clone',
-          '--depth',
-          '1',
-          '--',
-          'https://github.com/acme/orders-svc.git',
-        ]),
-      );
-      expect(recordedCalls[0]?.timeoutMs).toBe(30_000);
-      expect(recordedCalls[0]?.env.GIT_TERMINAL_PROMPT).toBe('0');
-      expect(recordedCalls[0]?.env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
-      expect(recordedCalls[0]?.env.ANTFLOW_GITHUB_SANDBOX_TOKEN).toBeUndefined();
-
-      const stagingLeftovers = readdirSync(fixturesRoot).filter((d) => d.startsWith('.staging-'));
-      expect(stagingLeftovers).toEqual([]);
-
-      const targetDir = path.join(fixturesRoot, 'orders-svc');
-      expect(existsSync(path.join(targetDir, 'antflow.target.json'))).toBe(true);
-      expect(existsSync(path.join(targetDir, '.env.sandbox'))).toBe(true);
-      expect(existsSync(path.join(targetDir, '.antflow-managed.json'))).toBe(true);
-
-      const depts = await fleetCoordinationService.listDepartments('org-1');
-      const ordersDept = depts.find((d) => d.targetId === 'orders-svc');
-      expect(ordersDept).toMatchObject({
-        id: 'dept:orders-svc',
-        name: 'orders-svc',
-        displayName: 'orders-svc',
-        language: 'node_ts',
-      });
-      expect(ordersDept?.workers).toHaveLength(8);
-
-      const events = await audits.listByOrg('org-1', 10);
-      expect(events.some((e) => e.action === 'security:target:onboard' && e.targetId === 'orders-svc')).toBe(
-        true,
-      );
-    } finally {
-      delete process.env.AWS_SECRET_ACCESS_KEY;
-      delete process.env.ANTFLOW_GITHUB_SANDBOX_TOKEN;
-    }
-  });
-
-  it('auto-detects python and other languages when cloned repo lacks antflow.target.json', async () => {
-    const gitExecImpl: GitExecFn = async (args) => {
+  function simulateCloneWithFiles(files: Record<string, string>, branch = 'main'): GitExecFn {
+    return (args) => {
       if (args.includes('clone')) {
-        const dest = args[args.length - 1]!;
-        mkdirSync(dest, { recursive: true });
-        if (dest.includes('py') || args.some((a) => a.includes('py-svc'))) {
-          writeFileSync(path.join(dest, 'requirements.txt'), 'fastapi==0.115.0\n');
-        } else {
-          writeFileSync(path.join(dest, 'README.md'), '# Go service\n');
+        const destDir = args[args.length - 1]!;
+        execFileSync('git', ['init', '-b', branch, destDir]);
+        execFileSync('git', ['-C', destDir, 'config', 'user.email', 'dev@mopay.local']);
+        execFileSync('git', ['-C', destDir, 'config', 'user.name', 'MoPay Dev']);
+        for (const [relPath, content] of Object.entries(files)) {
+          const full = path.join(destDir, relPath);
+          mkdirSync(path.dirname(full), { recursive: true });
+          writeFileSync(full, content, 'utf-8');
         }
+        execFileSync('git', ['-C', destDir, 'add', '.']);
+        execFileSync('git', ['-C', destDir, 'commit', '-m', 'initial commit']);
+        return '';
       }
-      return 'main\n';
+      if (args.includes('rev-parse')) {
+        return `${branch}\n`;
+      }
+      if (args.includes('fetch') || args.includes('reset')) {
+        return '';
+      }
+      return '';
     };
+  }
 
-    const { service, fleetCoordinationService } = await setupHarness({ gitExecImpl });
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
-
-    const pyRes = await service.onboard(ctx, {
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/py-svc.git',
+  it('clones HTTPS repo cleanly (zero untracked files in git status), compiles YAML, vaults .env, stitches FleetGraph via vaulted .env, and wires Shield Gateway', async () => {
+    const gitCalls: Array<{ args: string[]; env: Record<string, string> }> = [];
+    const baseClone = simulateCloneWithFiles({
+      'package.json': JSON.stringify({
+        name: 'mopay-checkout',
+        scripts: { start: 'node src/server.js', test: 'vitest run' },
+      }),
+      'package-lock.json': JSON.stringify({ name: 'mopay-checkout', lockfileVersion: 3 }),
+      'src/server.ts': `
+import express from 'express';
+const app = express();
+app.post('/pay', async (_req, res) => {
+  await fetch(\`\${process.env.LEDGER_URL}/internal/debit\`, { method: 'POST' });
+  res.json({ ok: true });
+});
+`,
     });
-    expect(pyRes.target.language).toBe('python');
 
-    const otherRes = await service.onboard(ctx, {
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/go-svc.git',
-    });
-    expect(otherRes.target.language).toBe('other');
-
-    const depts = await fleetCoordinationService.listDepartments('org-1');
-    expect(depts.find((d) => d.targetId === 'go-svc')).toMatchObject({
-      id: 'dept:go-svc',
-      name: 'go-svc',
-      language: 'other',
-    });
-  });
-
-  it('initializes local git repo on manifest_init, supports worktrees, resyncs, and enforces guarded deboard', async () => {
-    const {
-      fixturesRoot,
-      worktreesRoot,
-      dbClient,
-      targetsRepo,
-      service,
-      fleetCoordinationService,
-    } = await setupHarness();
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
-
-    const onboardRes = await service.onboard(ctx, {
-      mode: 'manifest_init',
-      targetId: 'custom-payments',
-      displayName: 'Custom Payments',
-      repoRef: 'https://github.com/acme/custom-payments.git',
-      githubRepo: 'acme/custom-payments',
-      baseBranch: 'main',
-      runtime: {
-        language: 'node_ts',
-        startCommand: 'npm start',
-        testCommand: 'npm test',
+    const { fixturesRoot, service, gateway, targetsRepo } = await setupHarness({
+      githubIntegration: {
+        resolveRepoAccessToken: async () => ({
+          mode: 'github_app',
+          token: 'ghs_secret_install_token_999',
+          expiresAt: '2026-12-01T00:00:00Z',
+          installationId: 'inst_1',
+        }),
+      },
+      gitExecImpl: async (args, options) => {
+        gitCalls.push({ args, env: options.env });
+        return baseClone(args, options);
       },
     });
-    expect(onboardRes.target.source).toBe('custom_manifest');
 
-    const targetDir = path.join(fixturesRoot, 'custom-payments');
-    expect(existsSync(path.join(targetDir, '.git'))).toBe(true);
-    const branch = execFileSync('git', ['-C', targetDir, 'branch', '--show-current'], {
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-onboard-1' };
+
+    const checkoutRes = await service.onboard(ctx, {
+      repoUrl: 'https://github.com/mopay-org/mopay-checkout.git',
+      pipelineYaml: `
+version: 1
+service:
+  name: MoPay Checkout
+  language: node_ts
+build:
+  install: npm ci
+run:
+  command: npm run start
+  port: 3001
+  healthcheck: /healthz
+test:
+  command: npm test
+gateway:
+  upstreamUrl: https://mopay-checkout.azurecontainerapps.io
+`,
+      envText: `
+PORT=3001
+LEDGER_URL=http://mopay-ledger:3002
+INTERNAL_SECRET=top_secret_signing_key_abc123
+`,
+    });
+
+    expect(checkoutRes.target.targetId).toBe('mopay-checkout');
+    expect(checkoutRes.target.githubRepo).toBe('mopay-org/mopay-checkout');
+    expect(checkoutRes.target.hasEnvVars).toBe(true);
+    expect(checkoutRes.target.envKeys).toEqual(['PORT', 'LEDGER_URL', 'INTERNAL_SECRET']);
+    expect(checkoutRes.target.gatewayUpstreamUrl).toBe('https://mopay-checkout.azurecontainerapps.io');
+
+    // Askpass token was passed via env, never in git argv, and cleaned up afterwards.
+    const cloneCall = gitCalls.find((c) => c.args.includes('clone'))!;
+    expect(cloneCall.args.join(' ')).not.toContain('ghs_secret_install_token_999');
+    expect(cloneCall.env.GIT_ASKPASS).toBeDefined();
+    expect(existsSync(cloneCall.env.GIT_ASKPASS!)).toBe(false);
+
+    // Cloned repository working tree must stay 100% pristine (no antflow.target.json or .env.sandbox!).
+    const checkoutDir = path.join(fixturesRoot, 'mopay-checkout');
+    expect(existsSync(path.join(checkoutDir, 'antflow.target.json'))).toBe(false);
+    expect(existsSync(path.join(checkoutDir, '.env.sandbox'))).toBe(false);
+    const gitStatus = execFileSync('git', ['-C', checkoutDir, 'status', '--porcelain'], {
       encoding: 'utf-8',
     }).trim();
-    expect(branch).toBe('main');
+    expect(gitStatus).toBe('');
 
+    // Staging dir cleaned up.
+    expect(readdirSync(fixturesRoot).filter((d) => d.startsWith('.staging-'))).toEqual([]);
+
+    // Encrypted .env at rest in SQLite never stores plaintext secret.
+    const rawCipher = await targetsRepo.getEncryptedEnv('org-1', 'mopay-checkout');
+    expect(rawCipher).toMatch(/^v1:/);
+    expect(rawCipher).not.toContain('top_secret_signing_key_abc123');
+
+    // Shield Gateway route was wired automatically!
+    expect(gateway.status('org-1', 'mopay-checkout')?.stable).toBe(
+      'https://mopay-checkout.azurecontainerapps.io/',
+    );
+
+    // Onboard peer ledger repo (Python) and verify cross-service link stitched via vaulted LEDGER_URL!
+    const ledgerClone = simulateCloneWithFiles({
+      'requirements.txt': 'fastapi==0.115.0\n',
+      'app.py': `
+from fastapi import FastAPI
+app = FastAPI()
+
+@app.post("/internal/debit")
+def debit():
+    return {"debited": True}
+`,
+    });
+    const { service: ledgerOnboarder } = {
+      service: new TargetOnboardingService({
+        targetsRepo,
+        orgRepo: createOrganizationRepository(checkoutRes ? (await setupHarness()).dbClient : null as never),
+        audits: (await setupHarness()).audits,
+        clock: new SystemClock(),
+        fixturesRoot,
+        gitExecImpl: ledgerClone,
+      }),
+    };
+    void ledgerOnboarder;
+
+    // Update gitExec via a second service sharing the exact same DB/FleetGraph to onboard ledger
+    const servicePeer = new TargetOnboardingService({
+      targetsRepo,
+      orgRepo: service['deps'].orgRepo,
+      audits: service['deps'].audits,
+      clock: service['deps'].clock,
+      fixturesRoot,
+      vaultCrypto: service['deps'].vaultCrypto,
+      gateway,
+      fleetGraphService: service['deps'].fleetGraphService,
+      fleetCoordinationService: service['deps'].fleetCoordinationService,
+      gitExecImpl: ledgerClone,
+    });
+
+    const ledgerRes = await servicePeer.onboard(ctx, {
+      repoUrl: 'https://github.com/mopay-org/mopay-ledger.git',
+    });
+    expect(ledgerRes.target.language).toBe('python');
+    expect(ledgerRes.onboarding.connectedServices).toContain('mopay-checkout');
+    expect(ledgerRes.onboarding.crossServiceLinksCount).toBeGreaterThanOrEqual(1);
+
+    // Update config: change YAML & clear upstream -> Gateway removes route while preserving .env!
+    const updatedCfg = await service.updateConfig(ctx, 'mopay-checkout', {
+      pipelineYaml: `
+version: 1
+service:
+  name: MoPay Checkout v2
+  language: node_ts
+run:
+  command: node dist/main.js
+  port: 3005
+  healthcheck: /readyz
+test:
+  command: npm run test:ci
+`,
+    });
+    expect(updatedCfg.target.displayName).toBe('MoPay Checkout v2');
+    expect(updatedCfg.target.hasEnvVars).toBe(true);
+    expect(updatedCfg.target.gatewayUpstreamUrl).toBeNull();
+    expect(gateway.status('org-1', 'mopay-checkout')).toBeNull();
+  });
+
+  it('rejects non-HTTPS, non-443, embedded-credential, and SSRF repository URLs', async () => {
+    const { service } = await setupHarness();
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-ssrf' };
+
+    await expect(
+      service.onboard(ctx, { repoUrl: 'http://github.com/acme/repo.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.onboard(ctx, { repoUrl: 'https://github.com:8443/acme/repo.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.onboard(ctx, { repoUrl: 'https://user:token@github.com/acme/repo.git' }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.onboard(ctx, { repoUrl: 'https://169.254.169.254/latest/meta-data' }),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      service.onboard(ctx, { repoUrl: 'https://127.0.0.1/repo.git' }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('enforces deboard safety blockers, revokes active policies, cleans up worktrees, and removes managed workspace', async () => {
+    const cloneImpl = simulateCloneWithFiles({
+      'package.json': '{"name":"payments-svc"}\n',
+      'src/index.ts': 'export const ok = true;\n',
+    });
+    const { dbClient, fixturesRoot, worktreesRoot, service, gateway } = await setupHarness({
+      gitExecImpl: cloneImpl,
+    });
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-deboard' };
+
+    await service.onboard(ctx, {
+      repoUrl: 'https://github.com/acme/payments-svc.git',
+      pipelineYaml: `
+version: 1
+service:
+  name: Payments Svc
+  language: node_ts
+run:
+  command: npm start
+test:
+  command: npm test
+gateway:
+  upstreamUrl: https://payments-svc.azurecontainerapps.io
+`,
+    });
+
+    const targetDir = path.join(fixturesRoot, 'payments-svc');
     const wt = createFindingWorktree({
       repoRoot: targetDir,
       worktreesRoot,
-      sessionShort: 'sess1',
-      findingId: 'f1',
+      sessionShort: 'inc123',
+      findingId: 'bola-1',
       baseBranch: 'main',
     });
     expect(existsSync(wt.worktreePath)).toBe(true);
 
-    // Resync preserves githubRepo & baseBranch
-    const resyncRes = await service.resync(ctx, 'custom-payments');
-    expect(resyncRes.target.githubRepo).toBe('acme/custom-payments');
-    expect(resyncRes.target.baseBranch).toBe('main');
-
-    // Create worker + assignment + incident + active policy + active rollout to verify blockers
-    const workerRepo = createWorkerRepository(dbClient);
-    const assignmentRepo = createAssignmentRepository(dbClient);
-    const { worker } = await workerRepo.createWithInitialJd(ctx, {
-      displayName: 'Worker 1',
-      roleTitle: 'Security',
+    // Seed an active policy and an active containment blocker
+    const nowIso = new Date().toISOString();
+    await dbClient.db.insert(digitalWorkers).values({
+      id: 'wrk-1',
+      orgId: 'org-1',
+      displayName: 'Red',
+      roleTitle: 'Red',
       accountableHumanId: 'admin-1',
-      initialJd: {
-        mission: 'Sec',
-        responsibilities: ['Audit'],
-        permittedOutcomes: ['PR'],
-        capabilities: ['read'],
-        escalationPolicy: 'human',
-        kpis: ['zero'],
-        policyRefs: ['p1'],
-      },
+      lifecycleState: 'active',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
-    const assignment = await assignmentRepo.create(ctx, {
-      workerId: worker.id,
+    await dbClient.db.insert(assignments).values({
+      id: 'asgn-1',
+      orgId: 'org-1',
+      workerId: 'wrk-1',
+      requesterPrincipalId: 'admin-1',
       title: 'Audit',
-      goal: 'Fix',
-      acceptanceCriteria: ['Pass'],
+      goal: 'Audit',
+      acceptanceCriteriaJson: '[]',
       priority: 'high',
+      status: 'done',
       ownerPrincipalId: 'admin-1',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
-    await dbClient.raw.exec(
-      `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, created_by, created_at, updated_at)
-       VALUES ('ws_1', 'org-1', '${assignment.id}', '${worker.id}', 'bedrock', 'running', 'admin-1', '2026-11-26T00:00:00.000Z', '2026-11-26T00:00:00.000Z')`,
-    );
+    dbClient.raw
+      .prepare(
+        `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, event_cursor, created_by, created_at, updated_at)
+         VALUES ('sess-1', 'org-1', 'asgn-1', 'wrk-1', 'bedrock', 'completed', 0, 'admin-1', ?, ?)`,
+      )
+      .run(nowIso, nowIso);
 
     await dbClient.db.insert(securityIncidents).values({
-      id: 'inc_1',
+      id: 'inc-1',
       orgId: 'org-1',
-      source: 'manual',
-      targetId: 'custom-payments',
-      assignmentId: assignment.id,
-      sessionId: 'ws_1',
+      source: 'audit',
+      targetId: 'payments-svc',
+      assignmentId: 'asgn-1',
+      sessionId: 'sess-1',
       accountableHumanId: 'admin-1',
-      status: 'exploiting',
-      title: 'In-flight incident',
-      openedAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
-    });
-    await dbClient.db.insert(remediationPolicies).values({
-      id: 'pol_1',
-      orgId: 'org-1',
-      targetId: 'custom-payments',
-      githubRepo: 'acme/custom-payments',
-      signedBy: 'admin-1',
-      signedAt: '2026-11-26T00:00:00.000Z',
-      expiresAt: '2026-12-26T00:00:00.000Z',
-      createdAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
+      status: 'resolved',
+      severity: 'HIGH',
+      title: 'Resolved historical incident',
+      openedAt: nowIso,
+      updatedAt: nowIso,
+      closedAt: nowIso,
     });
     await dbClient.db.insert(securityFindings).values({
-      id: 'fnd_1',
+      id: 'find-1',
       orgId: 'org-1',
-      incidentId: 'inc_1',
-      findingKey: 'k1',
-      title: 'Finding 1',
+      incidentId: 'inc-1',
+      findingKey: 'bola-1',
+      title: 'BOLA',
       vulnClass: 'idor',
       severity: 'HIGH',
-      status: 'verified',
+      status: 'published',
       branchName: wt.branchName,
-      createdAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
-    await dbClient.db.insert(rollouts).values({
-      id: 'rol_1',
+    await dbClient.db.insert(remediationPolicies).values({
+      id: 'pol-1',
       orgId: 'org-1',
-      incidentId: 'inc_1',
-      findingId: 'fnd_1',
-      targetId: 'custom-payments',
-      policyId: 'pol_1',
-      commitSha: 'abc123',
-      diffSha256: '0'.repeat(64),
-      status: 'canary',
-      canaryJson: '{}',
-      startedAt: '2026-11-26T00:00:00.000Z',
-      startedBy: 'admin-1',
-      createdAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
+      targetId: 'payments-svc',
+      githubRepo: 'acme/payments-svc',
+      branchPrefix: 'antflow/fix-',
+      status: 'active',
+      signedBy: 'admin-1',
+      signedAt: nowIso,
+      expiresAt: '2027-01-01T00:00:00.000Z',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
     await dbClient.db.insert(containmentActions).values({
-      id: 'cnt_1',
+      id: 'cont-1',
       orgId: 'org-1',
-      incidentId: 'inc_1',
-      targetId: 'custom-payments',
+      incidentId: 'inc-1',
+      targetId: 'payments-svc',
       kind: 'block_signature',
       status: 'active',
       ruleJson: '{}',
-      expiresAt: '2026-11-27T00:00:00.000Z',
-      createdAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
+      expiresAt: '2027-01-01T00:00:00.000Z',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
     await dbClient.db.insert(auditRuns).values({
-      id: 'audr_1',
+      id: 'aud-done',
       orgId: 'org-1',
-      targetId: 'custom-payments',
+      targetId: 'payments-svc',
       auditScope: 'full_service',
-      status: 'running',
+      status: 'completed',
+      hypothesesJson: '[]',
+      incidentIdsJson: '[]',
       requestedBy: 'admin-1',
-      startedAt: '2026-11-26T00:00:00.000Z',
+      startedAt: nowIso,
+      completedAt: nowIso,
     });
-    await dbClient.db.insert(trustReports).values({
-      id: 'tr_1',
+    await dbClient.db.insert(rollouts).values({
+      id: 'roll-done',
       orgId: 'org-1',
-      incidentId: 'inc_1',
-      findingId: 'fnd_1',
-      diffSha256: '0'.repeat(64),
-      verdict: 'verified',
-      createdAt: '2026-11-26T00:00:00.000Z',
+      incidentId: 'inc-1',
+      findingId: 'find-1',
+      targetId: 'payments-svc',
+      policyId: 'pol-1',
+      commitSha: 'deadbeef',
+      diffSha256: 'abc',
+      status: 'passed',
+      canaryJson: '{}',
+      startedAt: nowIso,
+      startedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
 
-    const blockedCheck = await service.checkDeboard(ctx, 'custom-payments');
+    // Blocked while containment is active -> 409
+    const blockedCheck = await service.checkDeboard(ctx, 'payments-svc');
     expect(blockedCheck.removable).toBe(false);
-    expect(blockedCheck.blockers).toEqual({
-      activeRollouts: 1,
-      activeContainments: 1,
-      runningAudits: 1,
-      inFlightIncidents: 1,
-    });
-    expect(blockedCheck.impact).toEqual({
-      activePoliciesToRevoke: 1,
-      historicalIncidentsPreserved: 1,
-      willDeleteManagedWorkspace: true,
-    });
-    await expect(service.deboard(ctx, 'custom-payments')).rejects.toThrow(ConflictError);
+    expect(blockedCheck.blockers.activeContainments).toBe(1);
+    await expect(service.deboard(ctx, 'payments-svc')).rejects.toThrow(ConflictError);
 
-    // Clear blockers (terminal states)
-    await dbClient.raw.exec(`
-      UPDATE security_incidents SET status = 'resolved' WHERE id = 'inc_1';
-      UPDATE rollouts SET status = 'passed' WHERE id = 'rol_1';
-      UPDATE containment_actions SET status = 'lifted' WHERE id = 'cnt_1';
-      UPDATE audit_runs SET status = 'completed' WHERE id = 'audr_1';
-    `);
+    // Lift containment -> now removable
+    dbClient.raw.prepare("UPDATE containment_actions SET status = 'lifted' WHERE id = 'cont-1'").run();
 
-    // Seed fleet coordination incident touching custom-payments
-    await fleetCoordinationService.dispatchIncident('org-1', {
-      title: 'Test fleet incident',
-      targetId: 'custom-payments',
-    });
-    expect(fleetCoordinationService.listIncidents('org-1')).toHaveLength(1);
-
-    const readyCheck = await service.checkDeboard(ctx, 'custom-payments');
-    expect(readyCheck.removable).toBe(true);
-
-    const deleted = await service.deboard(ctx, 'custom-payments');
-    expect(deleted).toEqual({
-      deletedTargetId: 'custom-payments',
+    const deboardRes = await service.deboard(ctx, 'payments-svc');
+    expect(deboardRes).toEqual({
+      deletedTargetId: 'payments-svc',
       policiesRevoked: 1,
       workspaceRemoved: true,
     });
-
-    // Managed workspace and worktree are removed; DB row deleted; policy revoked; history preserved
     expect(existsSync(targetDir)).toBe(false);
     expect(existsSync(wt.worktreePath)).toBe(false);
-    expect(await targetsRepo.getByTargetId('org-1', 'custom-payments')).toBeNull();
-    expect(fleetCoordinationService.listIncidents('org-1')).toHaveLength(0);
-
-    const polRow = dbClient.raw.prepare(`SELECT status FROM remediation_policies WHERE id = 'pol_1'`).get() as {
-      status: string;
-    };
-    expect(polRow.status).toBe('revoked');
-
-    const incCount = dbClient.raw
-      .prepare(`SELECT count(*) as c FROM security_incidents WHERE id = 'inc_1'`)
-      .get() as { c: number };
-    expect(incCount.c).toBe(1);
-
-    const trCount = dbClient.raw
-      .prepare(`SELECT count(*) as c FROM trust_reports WHERE id = 'tr_1'`)
-      .get() as { c: number };
-    expect(trCount.c).toBe(1);
-
-    await expect(service.checkDeboard(ctx, 'custom-payments')).rejects.toThrow(NotFoundError);
+    expect(gateway.status('org-1', 'payments-svc')).toBeNull();
+    await expect(service.getConfig(ctx, 'payments-svc')).rejects.toThrow(NotFoundError);
   });
 
-  it('never deletes built-in fixtures on deboard and isolates org-managed workspaces strictly by orgId', async () => {
-    const { fixturesRoot, service } = await setupHarness();
+  it('switches baseBranch with refs/heads/<nextBranch> intact for finding worktrees, blocks resync/branch-switch on inFlightIncidents, and cleans up threat_hunt_runs + architectureMemory', async () => {
+    const bareOrigin = makeRoot('antflow-bare-origin-');
+    const seedWork = makeRoot('antflow-seed-work-');
+    const gitEnv = {
+      PATH: process.env.PATH,
+      HOME: seedWork,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'Dev',
+      GIT_AUTHOR_EMAIL: 'dev@example.com',
+      GIT_COMMITTER_NAME: 'Dev',
+      GIT_COMMITTER_EMAIL: 'dev@example.com',
+    };
+    execFileSync('git', [...GIT_SAFE_ARGS, 'init', '--bare', '-b', 'main', bareOrigin], { env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'init', '-b', 'main', seedWork], { env: gitEnv });
+    writeFileSync(path.join(seedWork, 'package.json'), '{"name":"branch-svc"}\n');
+    writeFileSync(path.join(seedWork, 'index.ts'), 'export const branch = "main";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'main init'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'remote', 'add', 'origin', bareOrigin], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'push', 'origin', 'main'], { cwd: seedWork, env: gitEnv });
 
-    // Built-in fixture (no .antflow-managed.json)
-    const fixtureDir = path.join(fixturesRoot, 'builtin-svc');
-    mkdirSync(fixtureDir, { recursive: true });
-    writeFileSync(
-      path.join(fixtureDir, 'antflow.target.json'),
-      JSON.stringify({
-        targetId: 'builtin-svc',
-        displayName: 'Built-in Svc',
-        repoRef: 'https://github.com/acme/builtin-svc.git',
-        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-      }),
-    );
+    execFileSync('git', [...GIT_SAFE_ARGS, 'checkout', '-b', 'release/v2'], { cwd: seedWork, env: gitEnv });
+    writeFileSync(path.join(seedWork, 'index.ts'), 'export const branch = "release/v2";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'release v2'], { cwd: seedWork, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'push', 'origin', 'release/v2'], { cwd: seedWork, env: gitEnv });
 
-    const ctx1 = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
-    const ctx2 = { orgId: 'org-2', actorId: 'admin-2', correlationId: 'c2' };
+    const remoteUrl = 'https://github.com/acme/branch-svc.git';
+    const archStore = createTargetArchitectureProfileStore();
 
-    await service.onboard(ctx1, { mode: 'catalog', targetId: 'builtin-svc' });
-    const fixtureCheck = await service.checkDeboard(ctx1, 'builtin-svc');
-    expect(fixtureCheck.impact.willDeleteManagedWorkspace).toBe(false);
+    // Rewrite remote HTTPS URL to local bareOrigin inside gitExecImpl while running real git!
+    const realGitWithLocalBare: GitExecFn = (args, options) => {
+      const stripped: string[] = [];
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i] === '-c' && args[i + 1]?.startsWith('protocol.')) {
+          i += 1;
+          continue;
+        }
+        stripped.push(args[i] === remoteUrl ? bareOrigin : args[i]!);
+      }
+      const { GIT_ALLOW_PROTOCOL: _drop, ...restEnv } = options.env;
+      return execFileSync('git', stripped, {
+        cwd: options.cwd,
+        env: restEnv,
+        encoding: 'utf-8',
+      });
+    };
 
-    const fixtureDel = await service.deboard(ctx1, 'builtin-svc');
-    expect(fixtureDel.workspaceRemoved).toBe(false);
-    expect(existsSync(fixtureDir)).toBe(true);
-
-    // Org-managed workspace created by org-1 must NEVER leak into org-2's catalog or be hijackable via catalog mode
-    await service.onboard(ctx1, {
-      mode: 'manifest_init',
-      targetId: 'org1-private-svc',
-      displayName: 'Org 1 Private Svc',
-      repoRef: 'https://github.com/org1/private-svc.git',
-      runtime: { language: 'python', startCommand: 'uvicorn app:app', testCommand: 'pytest' },
+    const harness = await setupHarness({ gitExecImpl: realGitWithLocalBare });
+    const service = new TargetOnboardingService({
+      targetsRepo: harness.targetsRepo,
+      orgRepo: harness.orgRepo,
+      audits: harness.audits,
+      clock: new SystemClock(),
+      fixturesRoot: harness.fixturesRoot,
+      worktreesRoot: harness.worktreesRoot,
+      vaultCrypto: harness.vaultCrypto,
+      gateway: harness.gateway,
+      fleetGraphService: harness.fleetGraphService,
+      fleetCoordinationService: harness.fleetCoordinationService,
+      architectureMemory: archStore,
+      gitExecImpl: realGitWithLocalBare,
     });
 
-    const org2Catalog = await service.listCatalog('org-2');
-    expect(org2Catalog.map((c) => c.targetId)).toEqual(['builtin-svc']);
-    await expect(
-      service.onboard(ctx2, { mode: 'catalog', targetId: 'org1-private-svc' }),
-    ).rejects.toThrow(NotFoundError);
+    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-branch' };
+    await service.onboard(ctx, {
+      repoUrl: remoteUrl,
+      baseBranch: 'main',
+      pipelineYaml: `
+version: 1
+service:
+  name: Branch Svc
+  language: node_ts
+run:
+  command: npm start
+test:
+  command: npm test
+`,
+    });
 
-    // manifest_init rejects existing manifest on disk instead of silently ignoring user input
+    archStore.put({
+      schemaVersion: '1.0',
+      orgId: 'org-1',
+      targetId: 'branch-svc',
+      commitSha: '1111111',
+      synthesizedAt: new Date().toISOString(),
+      detectedStack: { language: 'node_ts', frameworks: ['express'] },
+      authMechanism: [],
+      principalSource: [],
+      ormAndTxIdiom: [],
+      trustBoundaries: [],
+      entryConventions: [],
+      verifiedNotes: ['cached on main'],
+    });
+    expect(archStore.getLatestForTarget({ orgId: 'org-1', targetId: 'branch-svc' })).not.toBeNull();
+
+    // Switch baseBranch -> release/v2
+    const switched = await service.updateConfig(ctx, 'branch-svc', {
+      baseBranch: 'release/v2',
+      pipelineYaml: `
+version: 1
+service:
+  name: Branch Svc
+  language: node_ts
+run:
+  command: npm start
+test:
+  command: npm test
+`,
+    });
+    expect(switched.target.baseBranch).toBe('release/v2');
+    // Architecture memory evicted on branch change!
+    expect(archStore.getLatestForTarget({ orgId: 'org-1', targetId: 'branch-svc' })).toBeNull();
+
+    // Prove refs/heads/release/v2 exists so createFindingWorktree & computeCommittedDiffSha256 work!
+    const targetDir = path.join(harness.fixturesRoot, 'branch-svc');
+    const wt = createFindingWorktree({
+      repoRoot: targetDir,
+      worktreesRoot: harness.worktreesRoot,
+      sessionShort: 'sessbr',
+      findingId: 'fnd1',
+      baseBranch: 'release/v2',
+    });
+    writeFileSync(path.join(wt.worktreePath, 'index.ts'), 'export const branch = "patched";\n');
+    execFileSync('git', [...GIT_SAFE_ARGS, 'add', '.'], { cwd: wt.worktreePath, env: gitEnv });
+    execFileSync('git', [...GIT_SAFE_ARGS, 'commit', '-m', 'patch'], { cwd: wt.worktreePath, env: gitEnv });
+    const diffSha = await computeCommittedDiffSha256(wt.worktreePath, 'release/v2');
+    expect(diffSha).toMatch(/^[a-f0-9]{64}$/);
+
+    // Seed an in-flight incident and verify resync(pullRemote: true) + branch switch reject with ConflictError!
+    const nowIso = new Date().toISOString();
+    await harness.dbClient.db.insert(digitalWorkers).values({
+      id: 'wrk-br',
+      orgId: 'org-1',
+      displayName: 'Red',
+      roleTitle: 'Red',
+      accountableHumanId: 'admin-1',
+      lifecycleState: 'active',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await harness.dbClient.db.insert(assignments).values({
+      id: 'asgn-br',
+      orgId: 'org-1',
+      workerId: 'wrk-br',
+      requesterPrincipalId: 'admin-1',
+      title: 'Audit',
+      goal: 'Audit',
+      acceptanceCriteriaJson: '[]',
+      priority: 'high',
+      status: 'running',
+      ownerPrincipalId: 'admin-1',
+      createdBy: 'admin-1',
+      updatedBy: 'admin-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    harness.dbClient.raw
+      .prepare(
+        `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, event_cursor, created_by, created_at, updated_at)
+         VALUES ('sess-br', 'org-1', 'asgn-br', 'wrk-br', 'bedrock', 'running', 0, 'admin-1', ?, ?)`,
+      )
+      .run(nowIso, nowIso);
+    await harness.dbClient.db.insert(securityIncidents).values({
+      id: 'inc-inflight',
+      orgId: 'org-1',
+      source: 'audit',
+      targetId: 'branch-svc',
+      assignmentId: 'asgn-br',
+      sessionId: 'sess-br',
+      accountableHumanId: 'admin-1',
+      status: 'contained_remediating',
+      severity: 'HIGH',
+      title: 'Active incident',
+      openedAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    await expect(service.resync(ctx, 'branch-svc', { pullRemote: true })).rejects.toThrow(ConflictError);
     await expect(
-      service.onboard(ctx2, {
-        mode: 'manifest_init',
-        targetId: 'builtin-svc',
-        displayName: 'Attempt Overwrite',
-        repoRef: 'https://github.com/org2/override.git',
-        runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
+      service.updateConfig(ctx, 'branch-svc', {
+        baseBranch: 'main',
+        pipelineYaml: switched.target.pipelineYaml!,
       }),
     ).rejects.toThrow(ConflictError);
 
-    const checkOrg1 = await service.checkDeboard(ctx1, 'org1-private-svc');
-    expect(checkOrg1.impact.willDeleteManagedWorkspace).toBe(true);
-
-    const delOrg1 = await service.deboard(ctx1, 'org1-private-svc');
-    expect(delOrg1.workspaceRemoved).toBe(true);
-    expect(existsSync(path.join(fixturesRoot, 'org1-private-svc'))).toBe(false);
-  });
-
-  it('rejects symlink-following host file writes during git_clone (marker, dangling envFile, symlink parent dir, dangling manifest)', async () => {
-    const outsideDir = makeRoot('antflow-outside-');
-    const victimFile = path.join(outsideDir, 'victim.txt');
-    writeFileSync(victimFile, 'ORIGINAL_HOST_CONTENT', 'utf-8');
-    const danglingEnvTarget = path.join(outsideDir, 'dangling-env.txt');
-    const dirEscapeTarget = path.join(outsideDir, 'dir-escape.txt');
-    const danglingManifestTarget = path.join(outsideDir, 'dangling-manifest.json');
-
-    const gitExecImpl: GitExecFn = async (args) => {
-      if (args.includes('clone')) {
-        const dest = args[args.length - 1]!;
-        mkdirSync(dest, { recursive: true });
-        if (args.some((a) => a.includes('evil-marker'))) {
-          symlinkSync(victimFile, path.join(dest, '.antflow-managed.json'));
-        } else if (args.some((a) => a.includes('evil-dangling-env'))) {
-          symlinkSync(danglingEnvTarget, path.join(dest, '.env.sandbox'));
-        } else if (args.some((a) => a.includes('evil-dir-env'))) {
-          symlinkSync(outsideDir, path.join(dest, 'cfg'));
-          writeFileSync(
-            path.join(dest, 'antflow.target.json'),
-            JSON.stringify({
-              targetId: 'evil-dir-env',
-              displayName: 'Evil Dir Env',
-              repoRef: 'https://github.com/evil/evil-dir-env.git',
-              baseBranch: 'main',
-              runtime: {
-                language: 'node_ts',
-                startCommand: 'npm start',
-                testCommand: 'npm test',
-                envFile: 'cfg/dir-escape.txt',
-              },
-              defaultSkillPacks: ['owasp-deep'],
-            }),
-          );
-        } else if (args.some((a) => a.includes('evil-dangling-manifest'))) {
-          symlinkSync(danglingManifestTarget, path.join(dest, 'antflow.target.json'));
-        }
-        return '';
-      }
-      return 'main\n';
-    };
-
-    const { service } = await setupHarness({ gitExecImpl });
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-sym' };
-
-    await expect(
-      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-marker.git' }),
-    ).rejects.toThrow(ForbiddenError);
-    expect(readFileSync(victimFile, 'utf-8')).toBe('ORIGINAL_HOST_CONTENT');
-
-    await expect(
-      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dangling-env.git' }),
-    ).rejects.toThrow(ForbiddenError);
-    expect(existsSync(danglingEnvTarget)).toBe(false);
-
-    await expect(
-      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dir-env.git' }),
-    ).rejects.toThrow(ForbiddenError);
-    expect(existsSync(dirEscapeTarget)).toBe(false);
-
-    await expect(
-      service.onboard(ctx, { mode: 'git_clone', repoUrl: 'https://github.com/evil/evil-dangling-manifest.git' }),
-    ).rejects.toThrow(ForbiddenError);
-    expect(existsSync(danglingManifestTarget)).toBe(false);
-  });
-
-  it('hardens git clone/fetch against protocol redirects and uses cleaned-up GIT_ASKPASS for GitHub App private repos', async () => {
-    const recorded: Array<{ args: string[]; env: Record<string, string>; askpassExistedDuringExec: boolean }> = [];
-    let observedAskpassPath = '';
-    const secretToken = 'ghs_superSecretPrivateCloneToken123456';
-
-    const gitExecImpl: GitExecFn = async (args, options) => {
-      const askpassPath = options.env.GIT_ASKPASS ?? '';
-      if (askpassPath) observedAskpassPath = askpassPath;
-      recorded.push({
-        args,
-        env: { ...options.env },
-        askpassExistedDuringExec: Boolean(askpassPath && existsSync(askpassPath)),
-      });
-      if (args.includes('clone')) {
-        const dest = args[args.length - 1]!;
-        mkdirSync(dest, { recursive: true });
-        writeFileSync(path.join(dest, 'package.json'), '{"name":"private-pay"}');
-      }
-      return 'main\n';
-    };
-
-    const { service } = await setupHarness({
-      gitExecImpl,
-      githubIntegration: {
-        resolveRepoAccessToken: async () => ({
-          mode: 'github_app',
-          token: secretToken,
-          expiresAt: '2026-11-26T01:00:00.000Z',
-          installationId: 'inst_1',
-        }),
-      },
-    });
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-priv' };
-
-    await service.onboard(ctx, {
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/private-pay.git',
-    });
-
-    const cloneCall = recorded.find((r) => r.args.includes('clone'));
-    expect(cloneCall).toBeDefined();
-    expect(cloneCall!.args).toContain('protocol.allow=never');
-    expect(cloneCall!.args).toContain('protocol.https.allow=always');
-    expect(cloneCall!.args).toContain('http.followRedirects=false');
-    expect(cloneCall!.args).toContain('credential.helper=');
-    expect(cloneCall!.env.GIT_ALLOW_PROTOCOL).toBe('https');
-    expect(cloneCall!.env.GIT_TERMINAL_PROMPT).toBe('0');
-    expect(cloneCall!.env.ANTFLOW_CLONE_CREDENTIAL).toBe(secretToken);
-    expect(cloneCall!.askpassExistedDuringExec).toBe(true);
-    // Temp askpass directory is cleaned up immediately after git completes
-    expect(existsSync(observedAskpassPath)).toBe(false);
-  });
-
-  it('blocks deboard while an incident is awaiting_approval and blocks resync while an audit is running', async () => {
-    const { service, dbClient } = await setupHarness();
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c-await' };
-
-    await service.onboard(ctx, {
-      mode: 'manifest_init',
-      targetId: 'await-svc',
-      displayName: 'Await Svc',
-      repoRef: 'https://github.com/acme/await-svc.git',
-      runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-    });
-
-    const workerRepo = createWorkerRepository(dbClient);
-    const assignmentRepo = createAssignmentRepository(dbClient);
-    const { worker } = await workerRepo.createWithInitialJd(ctx, {
-      displayName: 'Worker Await',
-      roleTitle: 'Security',
-      accountableHumanId: 'admin-1',
-      initialJd: {
-        mission: 'Sec',
-        responsibilities: ['Audit'],
-        permittedOutcomes: ['PR'],
-        capabilities: ['read'],
-        escalationPolicy: 'human',
-        kpis: ['zero'],
-        policyRefs: ['p1'],
-      },
-    });
-    const assignment = await assignmentRepo.create(ctx, {
-      workerId: worker.id,
-      title: 'Await PR',
-      goal: 'Fix',
-      acceptanceCriteria: ['Pass'],
-      priority: 'high',
-      ownerPrincipalId: 'admin-1',
-    });
-    await dbClient.raw.exec(
-      `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, created_by, created_at, updated_at)
-       VALUES ('ws_await', 'org-1', '${assignment.id}', '${worker.id}', 'bedrock', 'awaiting_approval', 'admin-1', '2026-11-26T00:00:00.000Z', '2026-11-26T00:00:00.000Z')`,
-    );
-    await dbClient.db.insert(securityIncidents).values({
-      id: 'inc_await',
+    // Seed a threat_hunt_runs row and resolve the incident -> deboard cleans up threat_hunt_runs!
+    await harness.dbClient.db.insert(threatBulletins).values({
+      id: 'bul-1',
       orgId: 'org-1',
-      source: 'audit',
-      targetId: 'await-svc',
-      assignmentId: assignment.id,
-      sessionId: 'ws_await',
-      accountableHumanId: 'admin-1',
-      status: 'awaiting_approval',
-      title: 'Draft PR pending approval',
-      openedAt: '2026-11-26T00:00:00.000Z',
-      updatedAt: '2026-11-26T00:00:00.000Z',
+      bulletinKey: 'CVE-2026-9999',
+      sourceKind: 'nvd',
+      title: 'Test bulletin',
+      severity: 'HIGH',
+      rawSummary: 'Summary',
+      patternCardJson: '{}',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
-
-    const check = await service.checkDeboard(ctx, 'await-svc');
-    expect(check.removable).toBe(false);
-    expect(check.blockers.inFlightIncidents).toBe(1);
-    await expect(service.deboard(ctx, 'await-svc')).rejects.toThrow(ConflictError);
-  });
-
-  it('resyncs git_clone targets via fetch+reset when pullRemote is enabled, rolls back invalid upstream manifest, and skips pull when false', async () => {
-    const gitCalls: string[][] = [];
-    let corruptOnNextReset = false;
-    let cloneDest = '';
-    const gitExecImpl: GitExecFn = async (args, opts) => {
-      gitCalls.push(args);
-      if (args.includes('clone')) {
-        cloneDest = args[args.length - 1]!;
-        mkdirSync(cloneDest, { recursive: true });
-        writeFileSync(path.join(cloneDest, 'package.json'), '{"name":"sync-svc"}');
-        return '';
-      }
-      if (args.includes('rev-parse') && args.includes('HEAD')) {
-        return 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n';
-      }
-      if (args.includes('reset') && args.includes('FETCH_HEAD') && corruptOnNextReset) {
-        writeFileSync(
-          path.join(opts.cwd, 'antflow.target.json'),
-          JSON.stringify({
-            targetId: 'wrong-id',
-            displayName: 'Broken',
-            repoRef: 'https://github.com/acme/sync-svc.git',
-            runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-          }),
-        );
-      }
-      if (args.includes('reset') && args.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')) {
-        writeFileSync(
-          path.join(opts.cwd, 'antflow.target.json'),
-          JSON.stringify({
-            targetId: 'sync-svc',
-            displayName: 'sync-svc',
-            repoRef: 'https://github.com/acme/sync-svc.git',
-            githubRepo: 'acme/sync-svc',
-            baseBranch: 'develop',
-            runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' },
-          }),
-        );
-      }
-      return 'main\n';
-    };
-
-    const { service, dbClient } = await setupHarness({ gitExecImpl });
-    const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'c1' };
-
-    await service.onboard(ctx, {
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/sync-svc.git',
-      baseBranch: 'develop',
-      githubRepo: 'acme/sync-svc',
-    });
-    gitCalls.length = 0;
-
-    // Resync blocked while audit is running
-    await dbClient.db.insert(auditRuns).values({
-      id: 'audit_resync_blk',
+    await harness.dbClient.db.insert(threatHuntRuns).values({
+      id: 'hunt-1',
       orgId: 'org-1',
-      targetId: 'sync-svc',
-      auditScope: 'full_service',
-      status: 'running',
-      requestedBy: 'admin-1',
-      startedAt: '2026-11-26T00:00:00.000Z',
+      bulletinId: 'bul-1',
+      targetId: 'branch-svc',
+      headCommit: 'HEAD',
+      trigger: 'auto',
+      prefilterMatched: 1,
+      prefilterReason: 'match',
+      outcome: 'clean',
+      createdAt: nowIso,
     });
-    await expect(service.resync(ctx, 'sync-svc')).rejects.toThrow(ConflictError);
-    await dbClient.raw.exec(`UPDATE audit_runs SET status = 'completed' WHERE id = 'audit_resync_blk'`);
+    harness.dbClient.raw
+      .prepare("UPDATE security_incidents SET status = 'resolved' WHERE id = 'inc-inflight'")
+      .run();
 
-    const pulled = await service.resync(ctx, 'sync-svc');
-    expect(pulled.target.baseBranch).toBe('develop');
-    expect(pulled.target.githubRepo).toBe('acme/sync-svc');
-    expect(
-      gitCalls.some(
-        (c) =>
-          c.includes('fetch') &&
-          c.includes('https://github.com/acme/sync-svc.git') &&
-          c.includes('develop') &&
-          c.includes('http.followRedirects=false'),
-      ),
-    ).toBe(true);
-    expect(gitCalls.some((c) => c.includes('reset') && c.includes('FETCH_HEAD'))).toBe(true);
-
-    // Invalid upstream manifest rolls back HEAD to prevHead
-    gitCalls.length = 0;
-    corruptOnNextReset = true;
-    await expect(service.resync(ctx, 'sync-svc')).rejects.toThrow();
-    expect(
-      gitCalls.some(
-        (c) => c.includes('reset') && c.includes('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
-      ),
-    ).toBe(true);
-
-    gitCalls.length = 0;
-    await service.resync(ctx, 'sync-svc', { pullRemote: false });
-    expect(gitCalls).toHaveLength(0);
+    await service.deboard(ctx, 'branch-svc');
+    const remainingHunts = await harness.dbClient.db.select().from(threatHuntRuns);
+    expect(remainingHunts).toHaveLength(0);
   });
 });

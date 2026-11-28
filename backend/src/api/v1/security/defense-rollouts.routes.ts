@@ -165,6 +165,6 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
       };
     }
     const tick = await options.triggerWatchdogPoll(toCtx(request));
-    return { tick };
+    return responseRedactor.redactObject({ tick });
   });
 };

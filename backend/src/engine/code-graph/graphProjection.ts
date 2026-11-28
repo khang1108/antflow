@@ -6,8 +6,10 @@ import {
   codeGraphConfidenceSchema,
   codeGraphEdgeRelationSchema,
   codeGraphNodeKindSchema,
+  routeInputFieldSchema,
   sinkCategorySchema,
   targetLanguageSchema,
+  technicalIoEffectSchema,
   type TargetLanguage,
 } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
@@ -55,9 +57,18 @@ export const projectedGraphNodeSchema = z.object({
       sinkCategory: sinkCategorySchema.optional(),
       storeName: z.string().optional(),
       hasAtomicLockHint: z.boolean().optional(),
+      txScoped: z.boolean().optional(),
+      hasAwaitBetweenReadAndWrite: z.boolean().optional(),
+      ioEffects: z.array(technicalIoEffectSchema).optional(),
+      inputSchemaName: z.string().optional(),
+      inputSchemaFields: z.array(routeInputFieldSchema).optional(),
+      acceptedHeaders: z.array(z.string()).optional(),
+      forwardedHeaders: z.array(z.string()).optional(),
+      forwardedFields: z.array(z.string()).optional(),
       guardName: z.string().optional(),
       channelProtocol: channelProtocolSchema.optional(),
       channelName: z.string().optional(),
+      signatureSummary: z.string().optional(),
     })
     .optional(),
 });
@@ -221,7 +232,7 @@ export function projectSecurityCodeGraph(
   const highlightedEdgeKeys = new Set<string>();
   const raceCandidateStoreIds = new Set<string>(
     graph.artifact.sharedStateContention
-      .filter((c) => c.writers.some((w) => !w.hasAtomicLockHint))
+      .filter((c) => c.writers.some((w) => !(w.txScoped ?? w.hasAtomicLockHint)))
       .map((c) => c.storeId),
   );
 
@@ -244,8 +255,20 @@ export function projectSecurityCodeGraph(
   let allowedEdgeRelations: ReadonlySet<RawCodeGraphEdge['relation']> = FLOW_RELATIONS;
 
   if (lens === 'attack_surface') {
+    const inboundChannelIds = new Set<string>();
+    for (const e of workingEdges) {
+      if (e.relation === 'consumes_from') {
+        inboundChannelIds.add(e.source);
+      }
+    }
     const entryIds = workingNodes
-      .filter((n) => isEntryKind(n.kind) && (includeGuarded || !guardedEntryIds.has(n.id)))
+      .filter(
+        (n) =>
+          (isEntryKind(n.kind) && (includeGuarded || !guardedEntryIds.has(n.id))) ||
+          (n.kind === 'channel' &&
+            inboundChannelIds.has(n.id) &&
+            (includeGuarded || !guardedEntryIds.has(n.id))),
+      )
       .map((n) => n.id);
     const sinkOrChannelIds = workingNodes
       .filter((n) => n.kind === 'sink' || n.kind === 'channel')

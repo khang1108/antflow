@@ -58,6 +58,25 @@ export function createRolloutHooks(deps: {
     async onRolledBack(ctx: RequestContext, rollout: Rollout) {
       const reason = `Staging canary ${rollout.status === 'aborted' ? 'aborted' : 'rolled back'}: ${rollout.rollbackReason ?? 'see rollout'}. No Draft PR for this fix; human review required.`;
       try { await deps.incidents.transitionFinding(ctx, rollout.incidentId, rollout.findingId, 'escalated', { reason }); } catch { /* already moved */ }
+      try {
+        const { incident, findings } = await deps.incidents.get(ctx, rollout.incidentId);
+        const hasSiblingVerified = findings.some((f) => f.id !== rollout.findingId && f.status === 'verified');
+        if (hasSiblingVerified) {
+          if (incident.status !== 'contained_remediating') {
+            try {
+              await deps.incidents.transition(ctx, rollout.incidentId, 'contained_remediating', {
+                reason: 'Sibling verified findings remain ready for staging/publication',
+              });
+            } catch {
+              /* already in contained_remediating */
+            }
+          }
+          deps.resumePipeline(rollout.orgId, rollout.incidentId);
+          return;
+        }
+      } catch {
+        /* fall through to escalation */
+      }
       try { await deps.incidents.transition(ctx, rollout.incidentId, 'escalated', { reason, eventType: 'INCIDENT_ESCALATED' }); } catch { /* already moved */ }
     },
   };

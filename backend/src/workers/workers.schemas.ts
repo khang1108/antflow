@@ -40,10 +40,7 @@ export const capabilityGrantInputSchema = z.object({
  */
 const modelSelectionInputSchema = workerModelSelectionSchema.nullable().optional();
 
-/**
- * Unified worker creation schema used by both the detailed UI form and JSON import.
- */
-export const createWorkerSchema = z.object({
+const createWorkerInputSchema = z.object({
   displayName: z.string().trim().min(1).max(80),
   roleTitle: z.string().trim().min(1).max(100),
   department: z.string().trim().max(80).default(''),
@@ -102,7 +99,7 @@ export const workerGrantParamsSchema = z.object({
   grantId: z.string().trim().min(1).max(120),
 });
 
-export type CreateWorkerInput = z.infer<typeof createWorkerSchema>;
+export type CreateWorkerInput = z.infer<typeof createWorkerInputSchema>;
 export type UpdateWorkerProfileInput = z.infer<typeof updateWorkerProfileSchema>;
 export type TransitionWorkerLifecycleInput = z.infer<typeof transitionWorkerLifecycleSchema>;
 export type CreateJdVersionBodyInput = z.infer<typeof createJdVersionBodySchema>;

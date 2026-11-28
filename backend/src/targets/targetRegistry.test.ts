@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,28 +8,8 @@ import {
   assertRepoRefIsNotInternal,
   createFindingWorktree,
   listFindingWorktrees,
-  listRegisteredTargets,
-  loadTargetManifest,
   removeFindingWorktree,
 } from './targetRegistry';
-
-function writeManifest(targetDir: string, overrides: Record<string, unknown> = {}): void {
-  const manifest = {
-    targetId: 'finledger-pay',
-    displayName: 'FinLedger Pay',
-    repoRef: 'https://github.com/example-org/finledger-pay.git',
-    baseBranch: 'main',
-    runtime: {
-      language: 'node_ts',
-      startCommand: 'npm run start',
-      testCommand: 'npm test',
-      envFile: '.env.sandbox',
-    },
-    defaultSkillPacks: ['owasp-deep'],
-    ...overrides,
-  };
-  writeFileSync(path.join(targetDir, 'antflow.target.json'), JSON.stringify(manifest, null, 2));
-}
 
 function initGitRepo(dir: string): void {
   execFileSync('git', ['init', '-b', 'main', dir]);
@@ -41,87 +21,6 @@ function initGitRepo(dir: string): void {
 }
 
 describe('targetRegistry', () => {
-  let fixturesRoot: string;
-
-  afterEach(() => {
-    if (fixturesRoot) {
-      rmSync(fixturesRoot, { recursive: true, force: true });
-    }
-  });
-
-  describe('loadTargetManifest', () => {
-    it('loads and validates a well-formed manifest', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-      const targetDir = path.join(fixturesRoot, 'finledger-pay');
-      mkdirSync(targetDir);
-      writeManifest(targetDir);
-
-      const manifest = loadTargetManifest({ fixturesRoot, targetId: 'finledger-pay' });
-
-      expect(manifest.targetId).toBe('finledger-pay');
-      expect(manifest.runtime.language).toBe('node_ts');
-    });
-
-    it('rejects a manifest missing a required field', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-      const targetDir = path.join(fixturesRoot, 'finledger-pay');
-      mkdirSync(targetDir);
-      writeFileSync(
-        path.join(targetDir, 'antflow.target.json'),
-        JSON.stringify({ targetId: 'finledger-pay', displayName: 'FinLedger Pay' }),
-      );
-
-      expect(() => loadTargetManifest({ fixturesRoot, targetId: 'finledger-pay' })).toThrow(
-        ValidationError,
-      );
-    });
-
-    it('rejects a manifest whose targetId does not match its directory', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-      const targetDir = path.join(fixturesRoot, 'finledger-pay');
-      mkdirSync(targetDir);
-      writeManifest(targetDir, { targetId: 'some-other-id' });
-
-      expect(() => loadTargetManifest({ fixturesRoot, targetId: 'finledger-pay' })).toThrow(
-        ValidationError,
-      );
-    });
-
-    it('rejects a targetId that attempts to escape the fixtures root', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-
-      expect(() =>
-        loadTargetManifest({ fixturesRoot, targetId: '../../../etc' }),
-      ).toThrow();
-    });
-
-    it('rejects a manifest whose repoRef points to an internal address', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-      const targetDir = path.join(fixturesRoot, 'finledger-pay');
-      mkdirSync(targetDir);
-      writeManifest(targetDir, { repoRef: 'https://169.254.169.254/latest/meta-data/' });
-
-      expect(() => loadTargetManifest({ fixturesRoot, targetId: 'finledger-pay' })).toThrow(
-        ForbiddenError,
-      );
-    });
-
-    it('lists only the valid targets under fixturesRoot, skipping broken ones', () => {
-      fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-'));
-      const goodDir = path.join(fixturesRoot, 'finledger-pay');
-      mkdirSync(goodDir);
-      writeManifest(goodDir);
-
-      const brokenDir = path.join(fixturesRoot, 'broken-target');
-      mkdirSync(brokenDir);
-      writeFileSync(path.join(brokenDir, 'antflow.target.json'), '{ not valid json');
-
-      const targets = listRegisteredTargets(fixturesRoot);
-
-      expect(targets.map((t) => t.targetId)).toEqual(['finledger-pay']);
-    });
-  });
-
   describe('assertRepoRefIsNotInternal', () => {
     it('allows a public github URL', () => {
       expect(() =>
@@ -145,6 +44,12 @@ describe('targetRegistry', () => {
       );
     });
 
+    it('blocks cloud metadata endpoints', () => {
+      expect(() =>
+        assertRepoRefIsNotInternal('https://169.254.169.254/latest/meta-data/'),
+      ).toThrow(ForbiddenError);
+    });
+
     it('blocks an scp-style internal git URL', () => {
       expect(() => assertRepoRefIsNotInternal('git@192.168.1.50:internal/repo.git')).toThrow(
         ForbiddenError,
@@ -152,7 +57,9 @@ describe('targetRegistry', () => {
     });
 
     it('allows an scp-style public git URL', () => {
-      expect(() => assertRepoRefIsNotInternal('git@github.com:example-org/finledger-pay.git')).not.toThrow();
+      expect(() =>
+        assertRepoRefIsNotInternal('git@github.com:example-org/finledger-pay.git'),
+      ).not.toThrow();
     });
 
     it('blocks file:// URLs', () => {

@@ -80,7 +80,7 @@ export function HeroWelcomeBanner({
   return (
     <section
       aria-label="Workspace overview banner"
-      className="relative overflow-hidden rounded-xl border border-zinc-800 bg-gradient-to-br from-[#16161a] via-[#111114] to-[#0c0c0e] px-6 py-6 sm:px-8 sm:py-7"
+      className="af-island relative overflow-hidden px-6 py-6 sm:px-8 sm:py-7"
     >
       {/* Subtle neutral architectural glows */}
       <div
@@ -237,15 +237,15 @@ export function HeroWelcomeBanner({
       {/* Foreground Content */}
       <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="max-w-xl space-y-2">
-          <div className="text-xs font-medium text-zinc-400">
+          <div className="text-[0.8rem] font-medium text-zinc-400">
             {greeting}, {firstName} <span aria-hidden="true">👋</span>
           </div>
-          <h1 className="text-2xl leading-[1.15] font-bold tracking-tight text-zinc-100 sm:text-[1.85rem]">
+          <h1 className="text-[1.65rem] leading-[1.12] font-bold tracking-[-0.028em] text-zinc-50 sm:text-[2rem]">
             Guard every release.
             <br />
             Prove every patch.
           </h1>
-          <p className="text-xs text-zinc-400 sm:text-[0.84rem]">
+          <p className="text-[0.84rem] text-zinc-400">
             Here&apos;s what&apos;s happening across your registered targets &amp; AI workforce.
           </p>
         </div>
@@ -265,7 +265,7 @@ export function HeroWelcomeBanner({
             {pills.map(({ id, label, value, dotClass, Icon }) => (
               <div
                 key={id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#17171b]/90 px-2.5 py-1 text-[0.72rem] text-zinc-300"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#2a2a33] bg-[#181820]/90 px-3 py-1 text-[0.75rem] text-zinc-300 shadow-sm"
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
                 <Icon className="h-3 w-3 text-zinc-300" />

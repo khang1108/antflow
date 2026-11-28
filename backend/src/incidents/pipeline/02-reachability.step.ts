@@ -1,15 +1,19 @@
 import { ValidationError } from '../../core/errors';
+import type { VaultCrypto } from '../../core/security';
 import type { IncidentPipelineStep } from './incidentPipeline';
 import { exposureReportSchema } from '../../engine/contracts/incident';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/dependencyReachability';
 import { buildSecurityCodeGraph } from '../../engine/code-graph/index';
+import { decryptTargetDotEnv } from '../../targets/targetEnvVault';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 
 export interface ReachabilityStepDeps {
   fixturesRoot: string;
-  /** Used to read the target's declared runtime; without it only the ecosystem is checked. */
-  targets?: Pick<SecurityTargetsRepository, 'getByTargetId'>;
+  /** Used to read the target's declared runtime and vaulted env; without it only the ecosystem is checked. */
+  targets?: Pick<SecurityTargetsRepository, 'getByTargetId'> &
+    Partial<Pick<SecurityTargetsRepository, 'getEncryptedEnv'>>;
+  vaultCrypto?: VaultCrypto;
 }
 
 /** Ecosystems whose code we cannot graph: matching is real, reachability is not provable. */
@@ -54,10 +58,18 @@ export function createReachabilityStep(deps: ReachabilityStepDeps): IncidentPipe
         mustExist: true,
         allowRoot: false,
       });
+      const encryptedEnv =
+        deps.vaultCrypto && deps.targets?.getEncryptedEnv
+          ? await deps.targets.getEncryptedEnv(ctx.orgId, incident.targetId)
+          : null;
+      const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
       const graph = buildSecurityCodeGraph({
         workspaceRoot: targetRoot,
         targetId: incident.targetId,
         auditScope: 'full_service',
+        ...(target?.manifest.sourceRoots ? { sourceRoots: target.manifest.sourceRoots } : {}),
+        ...(target?.manifest.runtime.envFile ? { envFile: target.manifest.runtime.envFile } : {}),
+        ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
       });
 
       const reachablePaths = findDependencyReachability(graph, {

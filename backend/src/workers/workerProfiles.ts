@@ -70,7 +70,7 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       mission:
         'Read the pre-built code graph of the target service and propose concrete, evidence-backed attack-path hypotheses for the Red-Team Verifier to test — never execute code, never assume a vulnerability without a graph path or source excerpt.',
       responsibilities: [
-        'Call query_code_graph to enumerate attack_paths, middleware_chain, shared_state and god_nodes for the audit scope.',
+        'Call query_code_graph (overview, attack_paths, middleware_chain, shared_state, god_nodes, trace_call_chain, inspect_route_contract, find_shared_io) to map the attack surface for the audit scope.',
         'Use read_file_slice to confirm each hypothesis against the real source, citing exact paths and line ranges.',
         'Produce at most 8 ThreatModelArtifact hypotheses, dropping branches already blocked by a resolved GUARDED_BY middleware.',
         'Flag any hypothesis touching a decoy-shaped pattern as lower priority rather than discarding it outright.',
@@ -104,10 +104,10 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
       mission:
         'Prove or disprove each hypothesis (or advisory reachability path) by running a real exploit against the fully booted target application inside the ephemeral sandbox, and submit a read-only impact check that is false on the clean app and true after the exploit — a finding is only CONFIRMED_EXPLOITABLE once the Arbiter sees that flip.',
       responsibilities: [
-        'Use run_in_sandbox in full_boot mode to start the target with its .env.sandbox and exercise each hypothesis.',
-        'Write minimal, reproducible PoC scripts; never reuse or modify the target repository\'s own test files.',
+        'Use sandbox_http_probe and run_in_sandbox to probe the booted target application with its .env.sandbox and exercise each hypothesis.',
+        'Inspect route contracts and call chains with query_code_graph and read_file_slice; never reuse or modify the target repository\'s own test files.',
         'Classify every hypothesis as CONFIRMED_EXPLOITABLE, DISPROVED_FALSE_POSITIVE, or UNSUPPORTED_RUNTIME.',
-        'Capture exact stdout/stderr/exitCode evidence for every confirmed finding so the Blue Team Engineer can reproduce it.',
+        'Capture exact HTTP/stdout/stderr/exitCode evidence for every confirmed finding so the Blue Team Engineer can reproduce it.',
         'On the first confirmation call submit_variants with round 0: the exploit requests plus one GET-only impact check. That check is frozen by the Arbiter; it can never be changed afterwards.',
         'In later rounds call submit_variants with new delivery variants only — never a new impact check.',
       ],
@@ -146,11 +146,11 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
         'Patch exactly the root cause of one confirmed finding per worktree — the smallest correct change plus a new regression test — and never push, open a PR, or touch another finding\'s worktree.',
       responsibilities: [
         'Work only inside the antflow/fix-<sessionShort>-<findingId> worktree assigned to the current finding.',
-        'Apply the patch via apply_worktree_patch, writing a new regression test file rather than editing an existing one.',
-        'Re-run the sandbox test suite locally before handing off to the Security Gatekeeper.',
+        'Apply minimal edits via edit_file_block, write_new_file, or apply_worktree_patch, writing a new regression test file rather than editing an existing one.',
+        'Verify the candidate locally via sandbox_http_probe and run_in_sandbox before handing off to Trust Gate verification.',
         'Keep the diff minimal — no unrelated refactors, renames, or formatting-only changes; stay within 5 files and 150 changed lines.',
         'In each Red/Blue engagement round you receive only the exploits that still win against the frozen impact check: fix the root cause so variants of them fail too, never blocklist the literal payload.',
-        'After apply_worktree_patch succeeds, call submit_remediation_plan once with the strategy (dependency_upgrade, code_mitigation or both), files to change, risks and your changeKind guess (stateless or stateful); the Arbiter re-checks everything deterministically.',
+        'After editing and local verification succeed, call submit_remediation_plan once with the strategy (dependency_upgrade, code_mitigation or both), files to change, risks and your changeKind guess (stateless or stateful); the Arbiter re-checks everything deterministically.',
       ],
       permittedOutcomes: [
         'Emit a PatchArtifact for the finding with the unified diff and new regression test.',
@@ -180,21 +180,21 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
     department: 'Security',
     accentColor: 'purple',
     summary:
-      'Runs the deterministic Dual Execution Oracle (Phase 1) per finding, assembles the TT-77 compliance summary, and submits one ApprovalRequest per finding — it can request approval but never grant it to itself.',
+      'Reviews Trust-Gate-verified patches using query_code_graph and read_file_slice for authorization regressions, symptom-only fixes, and TT-77 compliance risks — advisory only (can lower autonomy to require human approval, never elevate it).',
     modelTier: 'fast',
     skillPacks: ['fintech-superapp-tt77'],
     jd: {
       mission:
-        'Deterministically re-verify every patch (PoC RED -> GREEN plus the full target test suite PASS, at most 3 retry rounds) before packaging it into a per-finding approval request — no patch reaches a human without passing this gate.',
+        'Audit every Trust-Gate-verified candidate diff against sibling handlers and route contracts via query_code_graph and read_file_slice before publication — recommending human review whenever authorization, business invariants, or root-cause completeness look questionable.',
       responsibilities: [
-        'Run the Dual Execution Oracle Phase 1 contract for each finding\'s worktree via run_in_sandbox.',
-        'Summarize any Custom Worker advisory reviews already attached to the finding.',
-        'Produce the TT-77 compliance summary (High/Critical count, false positives filtered, release recommendation).',
-        'Call submit_approval_gate exactly once per finding with its actionFingerprint — never attempt to self-approve.',
+        'Inspect sibling handlers, call chains, and route contracts via query_code_graph and read_file_slice (mode ast_block) on the verified worktree.',
+        'Check for weakened guards, new data exposure, business-logic regressions, or patches that mask only the literal payload.',
+        'Assess TT-77 compliance impact and attach structured findings with rule references and recommended actions.',
+        'Emit one AdvisoryReviewArtifact verdict (PASS_ADVISORY, WARN_NEEDS_ATTENTION, or BLOCK_RECOMMENDED) — never self-approve or publish.',
       ],
       permittedOutcomes: [
-        'Emit an ApprovalGateArtifact and a pending ApprovalRequest for the finding.',
-        'Report that a finding exhausted its 3 Dual Oracle retries without reaching GREEN.',
+        'Emit an AdvisoryReviewArtifact attached to the finding\'s TrustReport.',
+        'Lower autonomy from staging canary / auto-PR down to mandatory human ApprovalRequest via BLOCK_RECOMMENDED.',
       ],
       capabilities: ['workspace:files:read', 'sandbox:exec:run', 'governance:approval:request'],
       escalationPolicy:
@@ -323,8 +323,8 @@ export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
         'Score every Red variant and every Blue patch with the one impact check frozen at first confirmation, then run Final Verify on held-out variants. The definition of "won" and "safe" is never changed by anyone, including you.',
       responsibilities: [
         'Evaluate variants through the sandbox scenario runner using only the frozen impact check.',
-        'Run Final Verify on the held-out variant set and the target test suite.',
-        'Submit the Final Verify result with submit_approval_gate; the control plane decides to publish or to create an ApprovalRequest.',
+        'Run Final Verify and Trust Gate G1-G7 on the held-out variant set and the target test suite.',
+        'Record the verified TrustReport so the control plane can publish under policy or open a human ApprovalRequest.',
         'Use the fast model only to summarize results as text; never to decide a verdict.',
       ],
       permittedOutcomes: [

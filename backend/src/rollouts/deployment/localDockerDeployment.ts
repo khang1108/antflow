@@ -1,17 +1,28 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { ConflictError, ValidationError } from '../../core/errors';
+import type { VaultCrypto } from '../../core/security';
+import { resolveContainedEnvFilePath } from '../../engine/code-graph/envResolver';
+import type { TargetManifest } from '../../engine/contracts/types';
+import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../../engine/guardrails/secretRedactor';
+import type { TargetSandboxImageBuilder } from '../../engine/runtime/targetImageBuilder';
+import { decryptTargetDotEnv } from '../../targets/targetEnvVault';
+import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
+import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import type { DeploymentConfig, DeploymentPort, DeploymentTarget, Upstream } from './deploymentPort';
 
 const execFileAsync = promisify(execFile);
 
 export const DEPLOYMENT_LABEL = 'antflow.deployment=1';
 const CONTAINER_APP_DIR = '/app';
-const DEFAULT_IMAGE = 'node:22-alpine';
+const DEFAULT_IMAGE = 'antflow-sandbox:latest';
 const HEALTH_TIMEOUT_MS = 45_000;
+const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,160}(?::[A-Za-z0-9._-]{1,80})?$/;
 
 /**
  * Hard-coded isolation (decision 6 of the P3 plan); never configurable per target. Unlike the
@@ -35,9 +46,10 @@ export interface BuildDeploymentRunArgsInput {
   hostDir: string;
   deployment: DeploymentConfig;
   labels: Record<string, string>;
+  envFilePath?: string;
 }
 
-/** Pure: the exact `docker run` argv. Env carries no secrets; the port binds to loopback only. */
+/** Pure: the exact `docker run` argv. The port binds to loopback only. */
 export function buildDeploymentRunArgs(input: BuildDeploymentRunArgsInput): string[] {
   const command = input.deployment.buildCommand
     ? `${input.deployment.buildCommand} && ${input.deployment.startCommand}`
@@ -50,6 +62,7 @@ export function buildDeploymentRunArgs(input: BuildDeploymentRunArgsInput): stri
     '--label', DEPLOYMENT_LABEL,
     '-v', `${input.hostDir}:${CONTAINER_APP_DIR}:ro`,
     '-w', CONTAINER_APP_DIR,
+    ...(input.envFilePath ? ['--env-file', input.envFilePath] : []),
     '-e', 'HOST=0.0.0.0',
     '-e', `PORT=${input.deployment.port}`,
     '-e', 'NODE_ENV=production',
@@ -69,24 +82,43 @@ interface Running {
 
 export interface LocalDockerDeploymentOptions {
   image?: string;
+  defaultImage?: string;
+  targetImageBuilder?: TargetSandboxImageBuilder;
+  targetsRepo?: Pick<SecurityTargetsRepository, 'getByTargetId' | 'getEncryptedEnv'>;
+  vaultCrypto?: VaultCrypto;
+  fixturesRoot?: string;
   fetchImpl?: typeof fetch;
+  dockerExec?: (args: string[], timeoutMs?: number) => Promise<string>;
+  gitExec?: (cwd: string, args: string[]) => Promise<string>;
 }
 
-async function docker(args: string[], timeoutMs = 60_000): Promise<string> {
+async function defaultDocker(args: string[], timeoutMs = 60_000): Promise<string> {
   const { stdout } = await execFileAsync('docker', args, { env: buildSafeChildEnv(), timeout: timeoutMs, maxBuffer: 1024 * 1024 });
   return stdout.trim();
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env: buildSafeChildEnv(), timeout: 15_000 });
+async function defaultGit(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', [...GIT_SAFE_ARGS, ...args], { cwd, env: buildSafeChildEnv(), timeout: 15_000 });
   return stdout.trim();
 }
 
+function validateSafeImageTag(candidate: string | undefined, fallback: string): string {
+  const trimmed = candidate?.trim();
+  if (!trimmed) return fallback;
+  if (!SAFE_DOCKER_IMAGE_RE.test(trimmed) || trimmed.includes('..')) {
+    throw new ValidationError(`Unsafe Docker image '${trimmed}'`);
+  }
+  return trimmed;
+}
+
 export function createLocalDockerDeployment(options: LocalDockerDeploymentOptions = {}): DeploymentPort & { cleanupOrphans(): Promise<void> } {
-  const image = options.image ?? DEFAULT_IMAGE;
+  const fallbackImage = options.defaultImage ?? options.image ?? DEFAULT_IMAGE;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const docker = options.dockerExec ?? defaultDocker;
+  const git = options.gitExec ?? defaultGit;
   const running = new Map<string, Running>();
   const locks = new Map<string, Promise<unknown>>();
+  const tempEnvDirs = new Map<string, string>();
 
   const key = (t: Pick<DeploymentTarget, 'orgId' | 'targetId'>) => `${t.orgId}\u0000${t.targetId}`;
   const slot = (t: Pick<DeploymentTarget, 'orgId' | 'targetId'>) => {
@@ -108,9 +140,20 @@ export function createLocalDockerDeployment(options: LocalDockerDeploymentOption
     return next;
   }
 
+  function cleanupTempEnvForContainer(containerId: string) {
+    const tempDir = tempEnvDirs.get(containerId);
+    if (!tempDir) return;
+    tempEnvDirs.delete(containerId);
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+
   async function stopContainer(upstream: Upstream | null) {
     if (!upstream) return;
-    await docker(['rm', '-f', upstream.containerId], 30_000).catch(() => undefined);
+    try {
+      await docker(['rm', '-f', upstream.containerId], 30_000).catch(() => undefined);
+    } finally {
+      cleanupTempEnvForContainer(upstream.containerId);
+    }
   }
 
   async function waitHealthy(url: URL, healthPath: string, containerId: string) {
@@ -128,14 +171,117 @@ export function createLocalDockerDeployment(options: LocalDockerDeploymentOption
     throw new ConflictError(`Deployment did not become healthy at ${healthPath} within ${HEALTH_TIMEOUT_MS / 1000}s`);
   }
 
+  async function resolveTargetManifest(target: DeploymentTarget): Promise<TargetManifest | null> {
+    if (!options.targetsRepo) return null;
+    try {
+      const record = await options.targetsRepo.getByTargetId(target.orgId, target.targetId);
+      return record?.manifest ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveDeploymentImage(
+    target: DeploymentTarget,
+    manifest: TargetManifest | null,
+    hostDir: string,
+  ): Promise<string> {
+    const manifestBaseImage = validateSafeImageTag(manifest?.sandboxBuild?.baseImage, fallbackImage);
+    if (manifest && options.targetImageBuilder) {
+      let trustedWorkspaceDir = hostDir;
+      if (options.fixturesRoot) {
+        try {
+          trustedWorkspaceDir = resolveContainedPath(options.fixturesRoot, target.targetId, {
+            mustExist: true,
+            allowRoot: false,
+          });
+        } catch {
+          trustedWorkspaceDir = realpathSync(target.repoRoot);
+        }
+      } else {
+        try {
+          trustedWorkspaceDir = realpathSync(target.repoRoot);
+        } catch {
+          trustedWorkspaceDir = hostDir;
+        }
+      }
+      try {
+        const built = await options.targetImageBuilder.ensureTargetImage(trustedWorkspaceDir, manifest);
+        if (!built.skippedReason || Boolean(manifest.sandboxBuild?.baseImage)) {
+          return built.imageTag;
+        }
+      } catch {
+        return manifestBaseImage;
+      }
+    }
+    return manifestBaseImage;
+  }
+
+  async function resolveDeploymentEnvFile(
+    target: DeploymentTarget,
+    manifest: TargetManifest | null,
+    hostDir: string,
+  ): Promise<{ envFilePath?: string; tempDir?: string }> {
+    if (options.targetsRepo && options.vaultCrypto) {
+      const encrypted = await options.targetsRepo.getEncryptedEnv(target.orgId, target.targetId);
+      if (encrypted) {
+        const parsed = decryptTargetDotEnv(options.vaultCrypto, encrypted);
+        if (parsed && parsed.normalizedText.length > 0) {
+          const tempDir = mkdtempSync(path.join(os.tmpdir(), 'antflow-dep-env-'));
+          try {
+            chmodSync(tempDir, 0o700);
+          } catch {
+            // Best-effort on filesystems without POSIX chmod.
+          }
+          const envFilePath = path.join(tempDir, 'target.env');
+          writeFileSync(envFilePath, parsed.normalizedText, { encoding: 'utf-8', mode: 0o600 });
+          try {
+            chmodSync(envFilePath, 0o600);
+          } catch {
+            // Best-effort on filesystems without POSIX chmod.
+          }
+          return { envFilePath, tempDir };
+        }
+      }
+    }
+
+    const envRel = manifest?.runtime.envFile ?? '.env.sandbox';
+    const contained =
+      resolveContainedEnvFilePath(hostDir, envRel) ??
+      resolveContainedEnvFilePath(target.repoRoot, envRel);
+    return contained ? { envFilePath: contained } : {};
+  }
+
   async function start(target: DeploymentTarget, hostDir: string, variant: 'stable' | 'candidate', commitSha: string | null): Promise<Upstream> {
     const scope = createHash('sha256').update(key(target)).digest('hex').slice(0, 10);
     const containerName = `antflow-dep-${scope}-${variant}-${randomBytes(3).toString('hex')}`;
-    const containerId = await docker(buildDeploymentRunArgs({
-      image, containerName, hostDir, deployment: target.deployment,
-      labels: { 'antflow.variant': variant, 'antflow.scope': scope },
-    }), 180_000);
-    const mapping = await docker(['port', containerId, `${target.deployment.port}/tcp`]);
+    const manifest = await resolveTargetManifest(target);
+    const resolvedImage = await resolveDeploymentImage(target, manifest, hostDir);
+    const { envFilePath, tempDir } = await resolveDeploymentEnvFile(target, manifest, hostDir);
+
+    let containerId: string;
+    try {
+      containerId = await docker(buildDeploymentRunArgs({
+        image: resolvedImage,
+        containerName,
+        hostDir,
+        deployment: target.deployment,
+        labels: { 'antflow.variant': variant, 'antflow.scope': scope },
+        ...(envFilePath ? { envFilePath } : {}),
+      }), 180_000);
+    } catch (error) {
+      if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+      throw error;
+    }
+
+    if (tempDir) {
+      tempEnvDirs.set(containerId, tempDir);
+    }
+
+    const mapping = await docker(['port', containerId, `${target.deployment.port}/tcp`]).catch(async (error) => {
+      await stopContainer({ url: new URL('http://127.0.0.1'), containerId, commitSha });
+      throw error;
+    });
     const hostPort = /127\.0\.0\.1:(\d+)/.exec(mapping)?.[1];
     if (!hostPort) {
       await stopContainer({ url: new URL('http://127.0.0.1'), containerId, commitSha });
@@ -206,6 +352,9 @@ export function createLocalDockerDeployment(options: LocalDockerDeploymentOption
       const all = [...running.values()].flatMap((r) => [r.stable, r.candidate]);
       running.clear();
       await Promise.all(all.map(stopContainer));
+      for (const [containerId] of [...tempEnvDirs.entries()]) {
+        cleanupTempEnvForContainer(containerId);
+      }
     },
     /** Boot: remove containers a previous backend process left behind. */
     async cleanupOrphans() {

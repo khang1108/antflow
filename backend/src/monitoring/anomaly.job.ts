@@ -1,12 +1,23 @@
 import { tool } from 'ai';
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
+import { ValidationError } from '../core/errors';
+import type { VaultCrypto } from '../core/security';
 import type { Clock } from '../core/security/ports';
 import type { DatabaseClient } from '../db/client';
 import { detectionRules, trafficEvents } from '../db/schema';
-import { buildSecurityCodeGraph, querySecurityCodeGraph, type CodeGraphQueryMode } from '../engine/code-graph';
+import {
+  buildSecurityCodeGraph,
+  queryFleetKnowledgeGraph,
+  querySecurityCodeGraph,
+  type CodeGraphQueryMode,
+} from '../engine/code-graph';
+import {
+  getSharedFleetGraphService,
+  type FleetGraphService,
+} from '../engine/code-graph/fleetGraph.service';
 import { gatewayRuleSchema, type ImpactCheckProbe } from '../engine/contracts/incident';
 import { enforceWorkerGate } from '../engine/guardrails/iamGate';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
@@ -18,12 +29,14 @@ import { isTerminalIncidentStatus } from '../incidents/incidents.stateMachine';
 import type { IncidentPipeline } from '../incidents/pipeline/incidentPipeline';
 import type { WorkerModelResolver } from '../integrations/llm/modelRegistry';
 import { evaluateOp, readJsonPath } from '../rollouts/rolloutProbes';
+import { decryptTargetDotEnv } from '../targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../targets/targets.repository';
 import type { CapabilityGrantRepository } from '../workers/capabilityGrant.repository';
 import { ensureCoreWorker } from '../workers/coreWorkers';
 import type { WorkerService } from '../workers/workers.service';
 import {
   decideClusterAction,
+  deriveRouteBehavioralHints,
   detectAnomalies,
   matchKnownSignature,
   type AnomalyCluster,
@@ -31,6 +44,7 @@ import {
   type InvariantResult,
   type KnownSignature,
   type ProbeValue,
+  type RouteBehavioralHints,
   type WindowEvent,
 } from './anomalyHeuristics';
 import { maskRequestText } from './requestExcerpt';
@@ -153,6 +167,8 @@ export type AnomalyService = ReturnType<typeof createAnomalyService>;
 const WINDOW_MS = 2 * 60_000;
 const BASELINE_MS = 60 * 60_000;
 const MAX_WINDOW_EVENTS = 20_000;
+const MAX_BASELINE_EVENTS = 500;
+const GRAPH_HINTS_TTL_MS = 5 * 60_000;
 const INVARIANT_TIMEOUT_MS = 3000;
 const INVARIANT_MAX_CHARS = 256 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -170,6 +186,8 @@ export interface AnomalyJobDeps {
   auditRepository: AuditRepository;
   resolveWorkerModel: WorkerModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
+  vaultCrypto?: VaultCrypto;
+  fleetGraphService?: FleetGraphService;
   fixturesRoot: string;
   worktreesRoot: string;
   fetchImpl?: typeof fetch;
@@ -331,22 +349,9 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
             },
           }) as SecurityToolSet['query_traffic'],
           query_code_graph: tool({
-            description: 'Query the target security code graph (overview, attack_paths, middleware_chain, shared_state, sibling_handlers).',
-            inputSchema: z.object({
-              query: z.enum([
-                'overview',
-                'attack_paths',
-                'middleware_chain',
-                'shared_state',
-                'god_nodes',
-                'blast_radius',
-                'search_symbol',
-                'symbol_skeleton',
-                'sibling_handlers',
-              ]),
-              filter: z.string().trim().min(1).max(200).optional(),
-              limit: z.number().int().min(1).max(50).optional(),
-            }),
+            description:
+              'Query the target security code graph (overview, attack_paths, middleware_chain, shared_state, god_nodes, blast_radius, search_symbol, symbol_skeleton, sibling_handlers, trace_call_chain, inspect_route_contract, find_shared_io, dependency_reachability) or org Fleet Knowledge Graph (fleet_overview, fleet_related_services, fleet_cve_impact, fleet_attack_paths, fleet_trust_gaps).',
+            inputSchema: triageQueryCodeGraphInputSchema,
             execute: async (input) => {
               await enforceWorkerGate(gateBaseCtx, {
                 actionScope: 'workspace:files:read',
@@ -355,23 +360,204 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
                 targetId: target.targetId,
               });
               try {
-                const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
-                  mustExist: true,
-                  allowRoot: false,
-                });
-                const graph = buildSecurityCodeGraph({
-                  workspaceRoot: root,
-                  targetId: target.targetId,
-                  auditScope: 'full_service',
-                });
+                const mode = input.query;
+                const fleetService =
+                  deps.fleetGraphService ?? getSharedFleetGraphService(deps.targets);
+                if (
+                  mode === 'fleet_overview' ||
+                  mode === 'fleet_related_services' ||
+                  mode === 'fleet_cve_impact' ||
+                  mode === 'fleet_attack_paths' ||
+                  mode === 'fleet_trust_gaps'
+                ) {
+                  if (!fleetService) {
+                    return { status: 'not_available' as const };
+                  }
+                  const { fleet } = await fleetService.getFleetGraph(ctx.orgId);
+                  if (mode === 'fleet_overview') {
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, { query: 'overview' }),
+                    );
+                  }
+                  if (mode === 'fleet_related_services') {
+                    if (typeof input.filter === 'object') {
+                      throw new ValidationError("Query 'fleet_related_services' takes an optional string filter");
+                    }
+                    const targetOrChannel = typeof input.filter === 'string' ? input.filter : undefined;
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, {
+                        query: 'related_services',
+                        ...(targetOrChannel ? { targetId: targetOrChannel } : {}),
+                      }),
+                    );
+                  }
+                  if (mode === 'fleet_attack_paths') {
+                    if (typeof input.filter === 'object') {
+                      throw new ValidationError("Query 'fleet_attack_paths' takes an optional string filter");
+                    }
+                    const filterTargetId = typeof input.filter === 'string' ? input.filter : undefined;
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, {
+                        query: 'cross_service_attack_paths',
+                        ...(filterTargetId ? { targetId: filterTargetId } : {}),
+                      }),
+                    );
+                  }
+                  if (mode === 'fleet_trust_gaps') {
+                    if (typeof input.filter === 'object') {
+                      throw new ValidationError("Query 'fleet_trust_gaps' takes an optional string filter");
+                    }
+                    const filterTargetId = typeof input.filter === 'string' ? input.filter : undefined;
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, {
+                        query: 'trust_gaps',
+                        ...(filterTargetId ? { targetId: filterTargetId } : {}),
+                      }),
+                    );
+                  }
+                  if (typeof input.filter === 'string') {
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, { query: 'cve_impact', package: input.filter }),
+                    );
+                  }
+                  if (input.filter && typeof input.filter === 'object' && 'package' in input.filter) {
+                    return redactor.redactObject(
+                      queryFleetKnowledgeGraph(fleet, {
+                        query: 'cve_impact',
+                        package: input.filter.package,
+                        ...(input.filter.symbols ? { symbols: input.filter.symbols } : {}),
+                      }),
+                    );
+                  }
+                  throw new ValidationError('fleet_cve_impact requires a package string or {package, symbols}');
+                }
+
+                const graph = await buildTargetCodeGraph(deps, target);
+                if (mode === 'dependency_reachability') {
+                  if (
+                    !input.filter ||
+                    typeof input.filter !== 'object' ||
+                    !('symbolsVerified' in input.filter) ||
+                    typeof input.filter.symbolsVerified !== 'boolean' ||
+                    !Array.isArray(input.filter.symbols)
+                  ) {
+                    throw new ValidationError(
+                      'dependency_reachability needs filter {package, symbols, symbolsVerified}',
+                    );
+                  }
+                  return redactor.redactObject(
+                    querySecurityCodeGraph(graph, {
+                      query: mode,
+                      filter: {
+                        package: input.filter.package,
+                        symbols: input.filter.symbols,
+                        symbolsVerified: input.filter.symbolsVerified,
+                      },
+                      limit: input.limit,
+                    }),
+                  );
+                }
+
+                if (mode === 'trace_call_chain') {
+                  let symbolOrRoute: string | undefined;
+                  let direction = input.direction;
+                  let maxDepth = input.maxDepth;
+                  let crossRepo = input.crossRepo;
+                  if (typeof input.filter === 'string') {
+                    symbolOrRoute = input.filter;
+                  } else if (
+                    input.filter &&
+                    typeof input.filter === 'object' &&
+                    'symbolOrRoute' in input.filter &&
+                    typeof input.filter.symbolOrRoute === 'string'
+                  ) {
+                    symbolOrRoute = input.filter.symbolOrRoute;
+                    if (input.filter.direction !== undefined) direction = input.filter.direction;
+                    if (input.filter.maxDepth !== undefined) maxDepth = input.filter.maxDepth;
+                    if (input.filter.crossRepo !== undefined) crossRepo = input.filter.crossRepo;
+                  } else {
+                    throw new ValidationError(
+                      'trace_call_chain requires a symbolOrRoute string or {symbolOrRoute, direction?, maxDepth?, crossRepo?}',
+                    );
+                  }
+                  const effectiveCrossRepo = crossRepo ?? true;
+                  const fleet =
+                    effectiveCrossRepo && fleetService
+                      ? (await fleetService.getFleetGraph(ctx.orgId)).fleet
+                      : undefined;
+                  return redactor.redactObject(
+                    querySecurityCodeGraph(
+                      graph,
+                      {
+                        query: 'trace_call_chain',
+                        filter: {
+                          symbolOrRoute,
+                          ...(direction ? { direction } : {}),
+                          ...(maxDepth !== undefined ? { maxDepth } : {}),
+                          crossRepo: effectiveCrossRepo,
+                        },
+                        limit: input.limit,
+                      },
+                      fleet ? { fleet } : undefined,
+                    ),
+                  );
+                }
+
+                if (mode === 'inspect_route_contract') {
+                  let routeFilter: string | { route: string } | undefined;
+                  if (input.filter === undefined || typeof input.filter === 'string') {
+                    routeFilter = input.filter;
+                  } else if ('route' in input.filter && typeof input.filter.route === 'string') {
+                    routeFilter = { route: input.filter.route };
+                  } else {
+                    throw new ValidationError('inspect_route_contract takes an optional route string or {route}');
+                  }
+                  const fleet = fleetService
+                    ? (await fleetService.getFleetGraph(ctx.orgId)).fleet
+                    : undefined;
+                  return redactor.redactObject(
+                    querySecurityCodeGraph(
+                      graph,
+                      {
+                        query: 'inspect_route_contract',
+                        ...(routeFilter !== undefined ? { filter: routeFilter } : {}),
+                        limit: input.limit,
+                      },
+                      fleet ? { fleet } : undefined,
+                    ),
+                  );
+                }
+
+                if (mode === 'find_shared_io') {
+                  let resourceFilter: string | { resourceId: string } | undefined;
+                  if (input.filter === undefined || typeof input.filter === 'string') {
+                    resourceFilter = input.filter;
+                  } else if ('resourceId' in input.filter && typeof input.filter.resourceId === 'string') {
+                    resourceFilter = { resourceId: input.filter.resourceId };
+                  } else {
+                    throw new ValidationError('find_shared_io takes an optional resourceId string or {resourceId}');
+                  }
+                  return redactor.redactObject(
+                    querySecurityCodeGraph(graph, {
+                      query: 'find_shared_io',
+                      ...(resourceFilter !== undefined ? { filter: resourceFilter } : {}),
+                      limit: input.limit,
+                    }),
+                  );
+                }
+
+                if (typeof input.filter === 'object') {
+                  throw new ValidationError(`Query '${mode}' takes a string filter`);
+                }
                 return redactor.redactObject(
                   querySecurityCodeGraph(graph, {
-                    query: input.query as Exclude<CodeGraphQueryMode, 'dependency_reachability'>,
+                    query: mode as CodeGraphQueryMode,
                     filter: input.filter,
                     limit: input.limit,
                   }),
                 );
-              } catch {
+              } catch (err) {
+                if (err instanceof ValidationError) throw err;
                 return { status: 'not_available' as const };
               }
             },
@@ -381,6 +567,7 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         return await runTriage(resolved.model, cluster, samples, {
           callSettings: resolved.callSettings,
           tools: triageTools,
+          redactor,
         });
       } catch (error) {
         // Denied / suspended analyst (audited by the gate), no model, or an invalid verdict:
@@ -391,8 +578,7 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
     },
     async routeFiles(target, cluster) {
       try {
-        const root = resolveContainedPath(deps.fixturesRoot, target.targetId, { mustExist: true, allowRoot: false });
-        const graph = buildSecurityCodeGraph({ workspaceRoot: root, targetId: target.targetId, auditScope: 'full_service' });
+        const graph = await buildTargetCodeGraph(deps, target);
         // The violated route first, then the writes that may have caused it.
         const routes = [{ method: cluster.method, path: cluster.path }, ...(cluster.evidence.suspectWrites ?? [])];
         return [...new Set(routes.flatMap((route) => resolveRouteFiles(graph, route.method, route.path)))].slice(0, 20);
@@ -426,8 +612,124 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
   };
 }
 
-/** Loads one detection window (plus its baseline) for a target from traffic_events. */
-async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fromIso: string, toIso: string): Promise<AnomalyWindow> {
+const triageQueryCodeGraphInputSchema = z.object({
+  query: z.enum([
+    'overview',
+    'attack_paths',
+    'middleware_chain',
+    'shared_state',
+    'god_nodes',
+    'blast_radius',
+    'search_symbol',
+    'symbol_skeleton',
+    'sibling_handlers',
+    'dependency_reachability',
+    'trace_call_chain',
+    'inspect_route_contract',
+    'find_shared_io',
+    'fleet_overview',
+    'fleet_related_services',
+    'fleet_cve_impact',
+    'fleet_attack_paths',
+    'fleet_trust_gaps',
+  ]),
+  filter: z
+    .union([
+      z.string().trim().min(1).max(300),
+      z.object({
+        package: z.string().trim().min(1).max(200),
+        symbols: z.array(z.string().trim().min(1).max(200)).max(50),
+        symbolsVerified: z.boolean(),
+      }),
+      z.object({
+        package: z.string().trim().min(1).max(200),
+        symbols: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+      }),
+      z.object({
+        symbolOrRoute: z.string().trim().min(1).max(300),
+        direction: z.enum(['callees', 'callers']).optional(),
+        maxDepth: z.number().int().min(1).max(6).optional(),
+        crossRepo: z.boolean().optional(),
+      }),
+      z.object({
+        route: z.string().trim().min(1).max(300),
+      }),
+      z.object({
+        resourceId: z.string().trim().min(1).max(300),
+      }),
+    ])
+    .optional(),
+  direction: z.enum(['callees', 'callers']).optional(),
+  maxDepth: z.number().int().min(1).max(6).optional(),
+  crossRepo: z.boolean().optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+async function resolveVaultedEnvOverrides(
+  deps: Pick<AnomalyJobDeps, 'targets' | 'vaultCrypto'>,
+  target: SecurityTargetRecord,
+): Promise<Readonly<Record<string, string>> | undefined> {
+  if (!deps.vaultCrypto || !deps.targets.getEncryptedEnv) return undefined;
+  try {
+    const encrypted = await deps.targets.getEncryptedEnv(target.orgId, target.targetId);
+    const parsed = decryptTargetDotEnv(deps.vaultCrypto, encrypted);
+    return parsed ? parsed.envMap : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function buildTargetCodeGraph(
+  deps: Pick<AnomalyJobDeps, 'fixturesRoot' | 'targets' | 'vaultCrypto'>,
+  target: SecurityTargetRecord,
+) {
+  const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+    mustExist: true,
+    allowRoot: false,
+  });
+  const envOverrides = await resolveVaultedEnvOverrides(deps, target);
+  return buildSecurityCodeGraph({
+    workspaceRoot: root,
+    targetId: target.targetId,
+    auditScope: 'full_service',
+    sourceRoots: target.manifest.sourceRoots,
+    envFile: target.manifest.runtime.envFile,
+    ...(envOverrides ? { envOverrides } : {}),
+  });
+}
+
+type GraphHintsCache = Map<string, { expiresAtMs: number; hints: RouteBehavioralHints | undefined }>;
+
+async function loadGraphHints(
+  deps: AnomalyJobDeps,
+  target: SecurityTargetRecord,
+  cache: GraphHintsCache,
+): Promise<RouteBehavioralHints | undefined> {
+  const cacheKey = `${deps.fixturesRoot}\u0000${target.orgId}\u0000${target.targetId}`;
+  const nowMs = deps.clock.now().getTime();
+  const cached = cache.get(cacheKey);
+  if (cached && nowMs < cached.expiresAtMs) {
+    return cached.hints;
+  }
+  let hints: RouteBehavioralHints | undefined;
+  try {
+    const graph = await buildTargetCodeGraph(deps, target);
+    hints = deriveRouteBehavioralHints(graph);
+  } catch {
+    hints = undefined;
+  }
+  cache.set(cacheKey, { expiresAtMs: nowMs + GRAPH_HINTS_TTL_MS, hints });
+  return hints;
+}
+
+/** Loads one detection window (plus its baseline and best-effort CPG route hints) for a target from traffic_events. */
+async function loadWindow(
+  deps: AnomalyJobDeps,
+  target: SecurityTargetRecord,
+  fromIso: string,
+  toIso: string,
+  graphHintsCache: GraphHintsCache,
+): Promise<AnomalyWindow> {
   const scope = and(eq(trafficEvents.orgId, target.orgId), eq(trafficEvents.targetId, target.targetId));
   const rows = await deps.dbClient.db
     .select({
@@ -450,6 +752,31 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
     })
     .from(trafficEvents)
     .where(and(scope, gte(trafficEvents.occurredAt, baselineFrom), lt(trafficEvents.occurredAt, fromIso)));
+  const recentBaselineRows = await deps.dbClient.db
+    .select({
+      id: trafficEvents.id,
+      method: trafficEvents.method,
+      path: trafficEvents.path,
+      status: trafficEvents.status,
+      blockedByRuleId: trafficEvents.blockedByRuleId,
+      occurredAt: trafficEvents.occurredAt,
+      requestExcerpt: trafficEvents.requestExcerpt,
+    })
+    .from(trafficEvents)
+    .where(
+      and(
+        scope,
+        gte(trafficEvents.occurredAt, baselineFrom),
+        lt(trafficEvents.occurredAt, fromIso),
+        gte(trafficEvents.status, 200),
+        lt(trafficEvents.status, 300),
+        isNull(trafficEvents.blockedByRuleId),
+      ),
+    )
+    .orderBy(desc(trafficEvents.occurredAt))
+    .limit(MAX_BASELINE_EVENTS);
+  const baselineEvents = [...recentBaselineRows].reverse();
+  const graphHints = await loadGraphHints(deps, target, graphHintsCache);
   const stable = deps.gateway.status(target.orgId, target.targetId)?.stable;
   const invariants = stable
     ? await Promise.all(target.manifest.invariantProbes.map((probe) => checkInvariant(stable, probe, deps.fetchImpl ?? fetch)))
@@ -459,6 +786,8 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
     events: rows,
     baseline: { requests: Number(baseline?.requests ?? 0), errors5xx: Number(baseline?.errors ?? 0) },
     invariants,
+    baselineEvents,
+    ...(graphHints ? { graphHints } : {}),
   };
 }
 
@@ -466,6 +795,7 @@ async function loadWindow(deps: AnomalyJobDeps, target: SecurityTargetRecord, fr
 export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
   const service = createAnomalyService(createAnomalyPorts(deps));
   const lastTick = new Map<string, string>();
+  const graphHintsCache: GraphHintsCache = new Map();
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
 
@@ -480,7 +810,7 @@ export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
         try {
           const target = await deps.targets.getByTargetId(route.orgId, route.targetId);
           if (!target) continue;
-          const window = await loadWindow(deps, target, fromIso, toIso);
+          const window = await loadWindow(deps, target, fromIso, toIso, graphHintsCache);
           const clusters = detectAnomalies(window);
           if (clusters.length > 0) await service.processClusters(target, clusters, window.events);
         } catch (error) {

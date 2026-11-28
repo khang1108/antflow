@@ -8,7 +8,8 @@ import { bestEffortCostTelemetry, type CostTelemetry } from '../../integrations/
 import type { CapabilityGrantRepository } from '../../workers/capabilityGrant.repository';
 import { ensureCoreWorker } from '../../workers/coreWorkers';
 import type { WorkerService } from '../../workers/workers.service';
-import { buildSecurityCodeGraph } from '../code-graph';
+import { buildSecurityCodeGraph, type FleetKnowledgeGraph } from '../code-graph';
+import type { FleetGraphService } from '../code-graph/fleetGraph.service';
 import type { AutonomyLevel, TrustReport } from '../contracts/incident';
 import { advisoryReviewArtifactSchema, type AdvisoryReviewArtifact } from '../contracts/types';
 import { encodeUntrustedData } from '../guardrails/dataBoundary';
@@ -56,7 +57,11 @@ export interface GatekeeperReviewInput {
   findingId: string;
   findingTitle: string;
   vulnClass: string;
-  /** Worktree of the candidate; the workspace read grant is checked against it. */
+  targetId?: string;
+  sourceRoots?: readonly string[];
+  envFile?: string;
+  envOverrides?: Readonly<Record<string, string>>;
+  /** Worktree (or app root inside the worktree) of the candidate; the workspace read grant is checked against it. */
   worktreePath: string;
   accountableHumanId: string;
   diff: string;
@@ -75,7 +80,10 @@ export interface GatekeeperReviewerDeps {
   clock: Clock;
   worktreesRoot: string;
   resolveWorkerModel: WorkerModelResolver;
+  collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   costRecorder?: CostTelemetry;
+  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
+  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   onError?: (scope: string, summary: string) => void;
 }
 
@@ -130,11 +138,12 @@ const REFUSING_SANDBOX: SandboxExecutor = {
 };
 
 export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): GatekeeperReviewer {
-  const redactor = createSecretRedactor();
   const telemetry = bestEffortCostTelemetry(deps.costRecorder);
   return {
     async review(ctx, input) {
       try {
+        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
+        const redactor = createSecretRedactor(orgSecrets);
         const gatekeeper = await ensureCoreWorker(deps.workers, ctx, 'security-gatekeeper', input.accountableHumanId, {
           workspaceRoot: deps.worktreesRoot,
         });
@@ -157,9 +166,17 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
         const resolved = await deps.resolveWorkerModel(ctx.orgId, gatekeeper.runtimeBindingRef);
         const codeGraph = buildSecurityCodeGraph({
           workspaceRoot: input.worktreePath,
-          targetId: 'gatekeeper-review',
+          targetId: input.targetId ?? 'gatekeeper-review',
           auditScope: 'full_service',
+          ...(input.sourceRoots ? { sourceRoots: input.sourceRoots } : {}),
+          ...(input.envFile ? { envFile: input.envFile } : {}),
+          ...(input.envOverrides ? { envOverrides: input.envOverrides } : {}),
         });
+        const fleetGraphProvider = deps.fleetGraphProvider
+          ? () => deps.fleetGraphProvider!(ctx.orgId)
+          : deps.fleetGraphService
+            ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
+            : undefined;
         const securityTools = createSecurityTools({
           orgId: ctx.orgId,
           workerId: gatekeeper.id,
@@ -172,6 +189,7 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
           sandboxExecutor: REFUSING_SANDBOX,
           secretRedactor: redactor,
           findingWorktrees: new Map(),
+          ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
         });
         const emit = tool({
           description: 'Submit the advisory review. Call exactly once.',

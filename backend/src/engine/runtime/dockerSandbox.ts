@@ -138,6 +138,8 @@ export interface SandboxRunOptions {
   hostWorkdir: string;
   containerWorkdir?: string;
   envFilePath?: string;
+  /** Optional lockfile-cached target runtime image built by TargetSandboxImageBuilder. */
+  image?: string;
 }
 
 export interface SandboxRunResult {
@@ -212,7 +214,7 @@ export class DockerSandboxExecutor implements SandboxExecutor {
   private runContained(options: SandboxRunOptions): Promise<SandboxRunResult> {
     const containerName = `antflow-sbx-${randomUUID()}`;
     const args = buildDockerRunArgs({
-      image: this.image,
+      image: options.image ?? this.image,
       command: options.command,
       hostWorkdir: options.hostWorkdir,
       containerWorkdir: options.containerWorkdir,

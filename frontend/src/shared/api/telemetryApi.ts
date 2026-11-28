@@ -207,6 +207,7 @@ export const telemetryDashboardResponseSchema = z.object({
         triageLabel: z.string().nullable(),
         incidentId: z.string().nullable(),
         lastSeenAt: z.string(),
+        evidence: z.record(z.string(), z.unknown()).optional(),
       }),
     ),
     pendingApprovals: z

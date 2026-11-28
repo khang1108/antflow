@@ -7,6 +7,17 @@ export type AuditScope = z.infer<typeof auditScopeSchema>;
 export const targetLanguageSchema = z.enum(['node_ts', 'python', 'other']);
 export type TargetLanguage = z.infer<typeof targetLanguageSchema>;
 
+export const targetEcosystemSchema = z.enum([
+  'node_ts',
+  'python',
+  'go',
+  'java',
+  'rust',
+  'php',
+  'other',
+]);
+export type TargetEcosystem = z.infer<typeof targetEcosystemSchema>;
+
 export const channelProtocolSchema = z.enum([
   'http',
   'kafka',
@@ -52,6 +63,15 @@ export const targetManifestSchema = z.object({
     testCommand: z.string().trim().min(1).max(300),
     envFile: z.string().trim().min(1).max(200).default('.env.sandbox'),
   }),
+  sandboxBuild: z
+    .object({
+      baseImage: z.string().trim().min(1).max(200).optional(),
+      installCommands: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+      installCommand: z.string().trim().min(1).max(300).optional(),
+      buildCommand: z.string().trim().min(1).max(300).optional(),
+      ecosystems: z.array(targetEcosystemSchema).max(10).optional(),
+    })
+    .optional(),
   defaultSkillPacks: z.array(z.string().trim().min(1).max(80)).default(['owasp-deep']),
   dependencyManifests: z
     .array(
@@ -173,6 +193,30 @@ export const sinkCategorySchema = z.enum([
   'SINK_VULN_DEP_CALL',
 ]);
 export type SinkCategory = z.infer<typeof sinkCategorySchema>;
+export const SINK_STATE_WRITE: SinkCategory = 'SINK_LEDGER_WRITE';
+
+export const technicalIoEffectSchema = z.enum([
+  'DB_READ',
+  'DB_WRITE',
+  'TX_SCOPE',
+  'HTTP_CLIENT',
+  'QUEUE_PUB',
+  'QUEUE_SUB',
+  'FS_IO',
+  'SUBPROCESS',
+  'LLM_CALL',
+]);
+export type TechnicalIoEffect = z.infer<typeof technicalIoEffectSchema>;
+
+export const routeInputFieldSchema = z.object({
+  name: z.string(),
+  type: z.string(),
+  required: z.boolean().optional(),
+  source: z.enum(['body', 'params', 'query', 'headers', 'dto', 'unknown']).optional(),
+  validator: z.string().optional(),
+  constraints: z.array(z.string()).optional(),
+});
+export type RouteInputField = z.infer<typeof routeInputFieldSchema>;
 
 export const codeGraphArtifactSchema = z.object({
   targetId: z.string().trim().min(1),
@@ -204,6 +248,8 @@ export const codeGraphArtifactSchema = z.object({
       filesInPath: z.array(z.string()),
       sinkCategory: sinkCategorySchema.optional(),
       hopCount: z.number().int().positive().optional(),
+      txScoped: z.boolean().optional(),
+      ioEffects: z.array(technicalIoEffectSchema).optional(),
     }),
   ),
   sharedStateContention: z
@@ -217,6 +263,8 @@ export const codeGraphArtifactSchema = z.object({
             file: z.string(),
             line: z.number().int().positive(),
             hasAtomicLockHint: z.boolean(),
+            txScoped: z.boolean().optional(),
+            hasAwaitBetweenReadAndWrite: z.boolean().optional(),
           }),
         ),
       }),

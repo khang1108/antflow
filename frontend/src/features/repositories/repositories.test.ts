@@ -4,17 +4,26 @@ import type { HttpClient } from '@/shared/api/httpClient';
 import {
   OFFICE_FOCUS_DEPT_EVENT,
   OFFICE_FOCUS_DEPT_STORAGE_KEY,
+  OPEN_REPO_ONBOARDING_EVENT,
   buildOnboardPayload,
+  buildStarterPipelineYaml,
+  buildUpdateConfigPayload,
   deriveDisplayNameFromSlug,
   deriveGithubRepoFromUrl,
   deriveSlugFromGitUrl,
   flyToOfficeDepartment,
   formatDeboardBlockers,
+  formatEcosystemLabel,
+  formatTargetStackSummary,
   isValidTargetSlug,
+  openRepoConfigModal,
+  openRepoOnboardingModal,
+  validatePipelineYamlBasic,
   type OfficeFocusDeptDetail,
+  type OpenRepoModalDetail,
 } from './repositories.utils';
 
-describe('repositories.utils', () => {
+describe('repositories.utils & CI/CD pipeline contracts', () => {
   it('derives clean kebab-case slugs from Git HTTPS and SSH URLs', () => {
     expect(deriveSlugFromGitUrl('https://github.com/acme/wallet-ledger-svc.git')).toBe(
       'wallet-ledger-svc',
@@ -57,77 +66,68 @@ describe('repositories.utils', () => {
     ]);
   });
 
-  it('validates and builds payloads for all 3 onboarding modes', () => {
-    const catalog = buildOnboardPayload({ mode: 'catalog', targetId: 'finledger-pay' });
-    expect(catalog).toEqual({
-      ok: true,
-      payload: { mode: 'catalog', targetId: 'finledger-pay' },
-    });
+  it('generates unified polyglot-ready starter CI/CD YAML templates and formats multi-ecosystem labels', () => {
+    const starterYaml = buildStarterPipelineYaml('MoPay Checkout');
+    expect(starterYaml).toContain('name: "MoPay Checkout"');
+    expect(starterYaml).toContain('language: auto');
+    expect(starterYaml).toContain('# image: antflow-sandbox:latest');
+    expect(validatePipelineYamlBasic(starterYaml)).toBeNull();
 
-    const badGit = buildOnboardPayload({
-      mode: 'git_clone',
+    expect(formatEcosystemLabel('go')).toBe('Go');
+    expect(formatEcosystemLabel('rust')).toBe('Rust');
+    expect(formatTargetStackSummary('node_ts', ['node_ts', 'python'])).toBe(
+      'Node.js / TS + Python',
+    );
+    expect(formatTargetStackSummary('other', ['go'])).toBe('Go');
+
+    expect(validatePipelineYamlBasic('')).toMatch(/required/i);
+    expect(validatePipelineYamlBasic('version: 1\n\tbad: tab\n')).toMatch(/spaces instead of tabs/i);
+    expect(validatePipelineYamlBasic('version: 1\nservice:\n  name: X\n')).toMatch(/run:/);
+  });
+
+  it('validates and builds CI/CD onboard and update payloads cleanly', () => {
+    const badUrl = buildOnboardPayload({
       repoUrl: 'file:///etc/passwd',
     });
-    expect(badGit.ok).toBe(false);
+    expect(badUrl.ok).toBe(false);
 
-    const goodGit = buildOnboardPayload({
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/pay-gw.git',
+    const yaml = buildStarterPipelineYaml('Pay Gateway');
+    const goodOnboard = buildOnboardPayload({
+      repoUrl: 'https://github.com/mopay-org/pay-gw.git',
       targetId: 'pay-gw',
-      language: 'auto',
-      startCommand: 'npm start',
+      baseBranch: '   ',
+      pipelineYaml: yaml,
+      envText: 'PORT=3001\nJWT_SECRET=test_secret_123456\n',
     });
-    expect(goodGit).toEqual({
-      ok: true,
-      payload: {
-        mode: 'git_clone',
-        repoUrl: 'https://github.com/acme/pay-gw.git',
+    expect(goodOnboard.ok).toBe(true);
+    if (goodOnboard.ok) {
+      expect(goodOnboard.payload).toEqual({
+        repoUrl: 'https://github.com/mopay-org/pay-gw.git',
         targetId: 'pay-gw',
-        runtime: { startCommand: 'npm start' },
-      },
-    });
+        pipelineYaml: yaml,
+        envText: 'PORT=3001\nJWT_SECRET=test_secret_123456',
+      });
+      expect('baseBranch' in goodOnboard.payload).toBe(false);
+    }
 
-    const badManifest = buildOnboardPayload({
-      mode: 'manifest_init',
-      targetId: 'Invalid_ID',
-      displayName: 'Test',
-      repoRef: '/tmp/repo',
-      language: 'node_ts',
-      startCommand: 'npm start',
-      testCommand: 'npm test',
+    const updateRes = buildUpdateConfigPayload({
+      displayName: 'Pay Gateway Prod',
+      baseBranch: 'main',
+      pipelineYaml: yaml,
+      clearEnv: true,
     });
-    expect(badManifest.ok).toBe(false);
-
-    const goodManifest = buildOnboardPayload({
-      mode: 'manifest_init',
-      targetId: 'wallet-svc',
-      displayName: 'Wallet Service',
-      repoRef: '/repos/wallet-svc',
-      language: 'python',
-      startCommand: 'uvicorn app:app',
-      testCommand: 'pytest',
-      defaultSkillPacks: ['owasp-deep'],
-    });
-    expect(goodManifest).toEqual({
+    expect(updateRes).toEqual({
       ok: true,
       payload: {
-        mode: 'manifest_init',
-        targetId: 'wallet-svc',
-        displayName: 'Wallet Service',
-        repoRef: '/repos/wallet-svc',
+        displayName: 'Pay Gateway Prod',
         baseBranch: 'main',
-        runtime: {
-          language: 'python',
-          startCommand: 'uvicorn app:app',
-          testCommand: 'pytest',
-          envFile: '.env.sandbox',
-        },
-        defaultSkillPacks: ['owasp-deep'],
+        pipelineYaml: yaml,
+        clearEnv: true,
       },
     });
   });
 
-  it('calls repository lifecycle endpoints on createSecurityApi with encoded targetId', async () => {
+  it('calls CI/CD repository lifecycle endpoints on createSecurityApi with encoded targetId', async () => {
     const client: HttpClient = {
       get: vi.fn().mockResolvedValue({}),
       post: vi.fn().mockResolvedValue({}),
@@ -137,14 +137,28 @@ describe('repositories.utils', () => {
     };
     const api = createSecurityApi(client);
 
-    await api.listTargetCatalog();
-    expect(client.get).toHaveBeenCalledWith('/security/targets/catalog');
-
-    await api.onboardTarget({ mode: 'catalog', targetId: 'finledger-pay' });
-    expect(client.post).toHaveBeenCalledWith('/security/targets/onboard', {
-      mode: 'catalog',
-      targetId: 'finledger-pay',
+    await api.onboardTarget({
+      repoUrl: 'https://github.com/mopay/checkout.git',
+      pipelineYaml: buildStarterPipelineYaml('Checkout'),
     });
+    expect(client.post).toHaveBeenCalledWith(
+      '/security/targets/onboard',
+      expect.objectContaining({ repoUrl: 'https://github.com/mopay/checkout.git' }),
+    );
+
+    await api.getTargetConfig('wallet svc');
+    expect(client.get).toHaveBeenCalledWith('/security/targets/wallet%20svc/config');
+
+    await api.updateTargetConfig('wallet svc', {
+      pipelineYaml: buildStarterPipelineYaml('Wallet'),
+    });
+    expect(client.put).toHaveBeenCalledWith(
+      '/security/targets/wallet%20svc/config',
+      expect.objectContaining({ pipelineYaml: expect.stringContaining('language: auto') }),
+    );
+
+    await api.prepareTargetSandbox('wallet svc');
+    expect(client.post).toHaveBeenCalledWith('/security/targets/wallet%20svc/prepare-sandbox', {});
 
     await api.resyncTarget('wallet svc', { pullRemote: true });
     expect(client.post).toHaveBeenCalledWith('/security/targets/wallet%20svc/resync', {
@@ -158,16 +172,26 @@ describe('repositories.utils', () => {
     expect(client.delete).toHaveBeenCalledWith('/security/targets/wallet%20svc');
   });
 
-  it('omits baseBranch in git_clone payload when blank so backend auto-detects HEAD', () => {
-    const res = buildOnboardPayload({
-      mode: 'git_clone',
-      repoUrl: 'https://github.com/acme/legacy-master-repo.git',
-      baseBranch: '   ',
+  it('dispatches add and edit modal custom events safely without leaking MouseEvent args', () => {
+    const dispatched: Array<{ type: string; detail?: OpenRepoModalDetail }> = [];
+    vi.stubGlobal('window', {
+      dispatchEvent: (event: Event) => {
+        dispatched.push({
+          type: event.type,
+          detail: (event as CustomEvent<OpenRepoModalDetail>).detail,
+        });
+        return true;
+      },
     });
-    expect(res.ok).toBe(true);
-    if (res.ok && res.payload.mode === 'git_clone') {
-      expect('baseBranch' in res.payload).toBe(false);
-    }
+
+    openRepoOnboardingModal();
+    openRepoConfigModal('mopay-checkout');
+
+    expect(dispatched).toEqual([
+      { type: OPEN_REPO_ONBOARDING_EVENT, detail: {} },
+      { type: OPEN_REPO_ONBOARDING_EVENT, detail: { editTargetId: 'mopay-checkout' } },
+    ]);
+    vi.unstubAllGlobals();
   });
 
   it('stores dept:<targetId>, switches route, and dispatches live focus event when flying to 3D department', () => {

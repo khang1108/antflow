@@ -191,3 +191,57 @@ it('provides no merge method on the publisher port or GitHub client', async () =
   const client = createGitHubAppClient({ appId: '', slug: '', privateKeyPem: '' });
   for (const object of [fake, client]) expect(Object.keys(object).some(k => /merge/i.test(k))).toBe(false);
 });
+
+it('transitions incident out of awaiting_approval on rejected approval (escalated when none published, keeps awaiting_approval while sibling verified)', async () => {
+  const { c, ctx, input, incident, diff, now } = await setup();
+  // Attach a second verified finding on the same incident
+  const f2 = await c.services.incidents.attachFinding(ctx, incident.id, {
+    findingKey: 'V2',
+    title: 'Second verified issue',
+    vulnClass: 'auth_bypass',
+    severity: 'HIGH',
+    branchName: 'antflow/fix-test-finding-2',
+  });
+  await c.services.incidents.transitionFinding(ctx, incident.id, f2.id, 'engaging');
+  await c.services.incidents.transitionFinding(ctx, incident.id, f2.id, 'verified', {
+    diffSha256: diff,
+    finalVerification: {
+      findingId: f2.id,
+      diffSha256: diff,
+      hiddenVariantsTried: 3,
+      hiddenVariantsWon: 0,
+      testCommandPassed: true,
+      existingTestsUnmodified: true,
+    },
+  });
+  await c.repositories.incidents.createTrustReport(ctx, {
+    incidentId: incident.id,
+    findingId: f2.id,
+    diffSha256: diff,
+    verdict: 'verified',
+    gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })),
+    changeClass: null,
+    changeClassReasons: [],
+    autonomyLevel: null,
+    autonomyReason: null,
+    warnings: [],
+    advisoryReview: null,
+    createdAt: now.toISOString(),
+  });
+
+  const pending1 = await c.services.githubPublisher.publishFinding(ctx, input);
+  expect((await c.services.incidents.get(ctx, incident.id)).incident.status).toBe('awaiting_approval');
+
+  // Rejecting finding 1 while finding 2 is still verified keeps incident in awaiting_approval
+  await c.services.githubPublisher.decideApproval(ctx, pending1.approvalRequestId!, 'rejected', 'Not ready');
+  expect((await c.services.incidents.get(ctx, incident.id)).incident.status).toBe('awaiting_approval');
+
+  // Once finding 2 is escalated (no verified/rolling_out/pending findings remain) — test single-finding rejection on a fresh setup:
+  const single = await setup();
+  const singlePending = await single.c.services.githubPublisher.publishFinding(single.ctx, single.input);
+  expect((await single.c.services.incidents.get(single.ctx, single.incident.id)).incident.status).toBe('awaiting_approval');
+  await single.c.services.githubPublisher.decideApproval(single.ctx, singlePending.approvalRequestId!, 'rejected', 'Decline fix');
+  const afterSingleReject = await single.c.services.incidents.get(single.ctx, single.incident.id);
+  expect(afterSingleReject.findings[0]?.status).toBe('rejected');
+  expect(afterSingleReject.incident.status).toBe('escalated');
+});

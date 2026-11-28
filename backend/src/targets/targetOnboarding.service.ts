@@ -20,18 +20,34 @@ import type { OrganizationRepository } from '../auth/organization.repository';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import type { RequestContext } from '../core/context';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
-import type { Clock } from '../core/security';
+import type { Clock, VaultCrypto } from '../core/security';
 import type { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
-import { targetManifestSchema, type TargetLanguage, type TargetManifest } from '../engine/contracts/types';
+import {
+  targetManifestSchema,
+  type TargetEcosystem,
+  type TargetLanguage,
+  type TargetManifest,
+} from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../engine/guardrails/secretRedactor';
+import {
+  defaultArchitectureProfileStore,
+  type TargetArchitectureProfileStore,
+} from '../engine/runtime/architectureMemory';
+import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../engine/runtime/targetImageBuilder';
 import type { FleetCoordinationService } from '../fleet/fleetCoordination.service';
+import type { GatewayControl } from '../gateway/gatewayControl';
 import type { GitHubIntegrationService } from '../integrations/github/githubIntegration.service';
 import {
-  assertRepoRefIsNotInternal,
-  GIT_SAFE_ARGS,
-  loadTargetManifest,
-} from './targetRegistry';
+  compilePipelineYamlToManifest,
+  detectWorkspaceLockfiles,
+  inspectWorkspaceStarterYaml,
+  manifestToPipelineYaml,
+  resolveTargetEcosystems,
+  validateGatewayUpstreamUrl,
+} from './pipelineConfig';
+import { encryptTargetDotEnv, parseDotEnvText } from './targetEnvVault';
+import { assertRepoRefIsNotInternal, GIT_SAFE_ARGS } from './targetRegistry';
 import type {
   SecurityTargetRecord,
   SecurityTargetsRepository,
@@ -40,8 +56,8 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
-const MANAGED_MARKER_FILENAME = '.antflow-managed.json';
-const MANIFEST_FILENAME = 'antflow.target.json';
+const GIT_MANAGED_MARKER_REL = path.join('.git', 'antflow-managed.json');
+const LEGACY_MANAGED_MARKER_FILENAME = '.antflow-managed.json';
 const GIT_CLONE_TIMEOUT_MS = 30_000;
 const SAFE_BRANCH_REGEX = /^[A-Za-z0-9._/-]{1,120}$/;
 const GITHUB_OWNER_REPO_REGEX = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
@@ -56,7 +72,7 @@ const GIT_NETWORK_HARDEN_ARGS = [
   'credential.helper=',
 ] as const;
 
-export type TargetSourceKind = 'fixture' | 'git_clone' | 'custom_manifest';
+export type TargetSourceKind = 'fixture' | 'git_clone';
 
 const managedMarkerSchema = z.object({
   source: z.enum(['git_clone', 'custom_manifest']),
@@ -71,19 +87,6 @@ export interface ManagedTargetMeta {
   ownerOrgId: string | null;
 }
 
-export const catalogTargetEntrySchema = z.object({
-  targetId: z.string(),
-  displayName: z.string(),
-  repoRef: z.string(),
-  githubRepo: z.string().nullable(),
-  baseBranch: z.string(),
-  language: z.enum(['node_ts', 'python', 'other']),
-  defaultSkillPacks: z.array(z.string()),
-  source: z.enum(['fixture', 'git_clone', 'custom_manifest']),
-  registered: z.boolean(),
-});
-export type TargetCatalogEntryDto = z.infer<typeof catalogTargetEntrySchema>;
-
 export interface TargetGraphStatsDto {
   files: number;
   symbols: number;
@@ -95,9 +98,23 @@ export interface TargetGraphStatsDto {
 
 export interface RegisteredTargetDto extends SecurityTargetRecord {
   language: TargetLanguage;
+  ecosystems: TargetEcosystem[];
   defaultSkillPacks: string[];
   source: TargetSourceKind;
+  gatewayUpstreamUrl: string | null;
   graphStats?: TargetGraphStatsDto;
+}
+
+export interface TargetConfigDto {
+  targetId: string;
+  displayName: string;
+  repoRef: string;
+  baseBranch: string;
+  githubRepo: string | null;
+  pipelineYaml: string;
+  envKeys: string[];
+  hasEnvVars: boolean;
+  gatewayUpstreamUrl: string | null;
 }
 
 export interface TargetOnboardingSummaryDto {
@@ -134,47 +151,25 @@ export interface TargetDeboardResultDto {
   workspaceRemoved: boolean;
 }
 
-export type OnboardTargetInput =
-  | {
-      mode: 'catalog';
-      targetId: string;
-      githubRepo?: string;
-      ownerPrincipalId?: string;
-    }
-  | {
-      mode: 'git_clone';
-      repoUrl: string;
-      targetId?: string;
-      displayName?: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      ownerPrincipalId?: string;
-      runtime?: {
-        language?: TargetLanguage;
-        startCommand?: string;
-        healthUrl?: string;
-        testCommand?: string;
-        envFile?: string;
-      };
-      defaultSkillPacks?: string[];
-    }
-  | {
-      mode: 'manifest_init';
-      targetId: string;
-      displayName: string;
-      repoRef: string;
-      baseBranch?: string;
-      githubRepo?: string;
-      ownerPrincipalId?: string;
-      runtime: {
-        language: TargetLanguage;
-        startCommand: string;
-        healthUrl?: string;
-        testCommand: string;
-        envFile?: string;
-      };
-      defaultSkillPacks?: string[];
-    };
+export interface OnboardTargetInput {
+  repoUrl: string;
+  targetId?: string;
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string;
+  ownerPrincipalId?: string;
+  pipelineYaml?: string;
+  envText?: string;
+}
+
+export interface UpdateTargetConfigInput {
+  displayName?: string;
+  baseBranch?: string;
+  githubRepo?: string | null;
+  pipelineYaml: string;
+  envText?: string;
+  clearEnv?: boolean;
+}
 
 export type GitExecFn = (
   args: string[],
@@ -188,21 +183,16 @@ export interface TargetOnboardingServiceDeps {
   clock: Clock;
   fixturesRoot: string;
   worktreesRoot?: string;
+  vaultCrypto?: VaultCrypto;
+  gateway?: GatewayControl;
+  targetImageBuilder?: TargetSandboxImageBuilder;
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
   githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
+  architectureMemory?: TargetArchitectureProfileStore;
   gitExecImpl?: GitExecFn;
   redactor?: SecretRedactor;
 }
-
-const DEFAULT_RUNTIME_BY_LANGUAGE: Record<
-  TargetLanguage,
-  { startCommand: string; testCommand: string }
-> = {
-  node_ts: { startCommand: 'npm start', testCommand: 'npm test' },
-  python: { startCommand: 'uvicorn app:app --host 0.0.0.0 --port 8000', testCommand: 'pytest' },
-  other: { startCommand: 'echo "manual runtime"', testCommand: 'echo "no automated test runner"' },
-};
 
 async function defaultGitExec(
   args: string[],
@@ -270,22 +260,6 @@ function deriveGitHubRepoFromUrl(url: URL): string | undefined {
   return GITHUB_OWNER_REPO_REGEX.test(candidate) ? candidate : undefined;
 }
 
-function detectLanguageInDir(repoDir: string): TargetLanguage {
-  if (
-    existsSync(path.join(repoDir, 'package.json')) ||
-    existsSync(path.join(repoDir, 'tsconfig.json'))
-  ) {
-    return 'node_ts';
-  }
-  if (
-    existsSync(path.join(repoDir, 'pyproject.toml')) ||
-    existsSync(path.join(repoDir, 'requirements.txt'))
-  ) {
-    return 'python';
-  }
-  return 'other';
-}
-
 function lstatIfPresent(targetPath: string): ReturnType<typeof lstatSync> | null {
   try {
     return lstatSync(targetPath);
@@ -297,75 +271,22 @@ function lstatIfPresent(targetPath: string): ReturnType<typeof lstatSync> | null
   }
 }
 
-/**
- * Validates that a relative path stays inside `rootReal` and that NO existing
- * path segment (including intermediate directories and dangling symlinks) is a symlink.
- */
-function assertSafeRelativeWorkspacePath(
-  rootReal: string,
-  relativePath: string,
-  label: string,
-): string {
-  const trimmed = relativePath.trim();
-  if (!trimmed || path.isAbsolute(trimmed) || trimmed.includes('\\') || trimmed.includes('\0')) {
-    throw new ValidationError(`Invalid ${label} '${relativePath}'`);
-  }
-  const normalized = path.posix.normalize(trimmed);
-  if (normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
-    throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
-  }
-  const candidate = path.resolve(rootReal, normalized);
-  const prefix = rootReal.endsWith(path.sep) ? rootReal : `${rootReal}${path.sep}`;
-  if (!candidate.startsWith(prefix)) {
-    throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
-  }
-
-  // Walk every path segment with lstatSync so both symlinked parent dirs and
-  // dangling symlinks (for which existsSync returns false) are rejected.
-  const segments = normalized.split('/').filter(Boolean);
-  let cursor = rootReal;
-  for (const segment of segments) {
-    cursor = path.join(cursor, segment);
-    const stat = lstatIfPresent(cursor);
-    if (!stat) break;
-    if (stat.isSymbolicLink()) {
-      throw new ForbiddenError(`${label} '${relativePath}' must not traverse or target a symlink`);
-    }
-    const resolved = realpathSync(cursor);
-    if (resolved !== rootReal && !resolved.startsWith(prefix)) {
-      throw new ForbiddenError(`${label} '${relativePath}' escapes target workspace`);
-    }
-  }
-
-  return candidate;
-}
-
-function ensureSyntheticEnvFile(workspaceDir: string, envFile: string): void {
-  const rootReal = realpathSync(workspaceDir);
-  const envPath = assertSafeRelativeWorkspacePath(rootReal, envFile, 'envFile');
-  const existing = lstatIfPresent(envPath);
-  if (existing) {
-    if (existing.isSymbolicLink()) {
-      throw new ForbiddenError(`envFile '${envFile}' must not be a symlink`);
-    }
-    if (existing.isDirectory()) {
-      throw new ValidationError(`envFile '${envFile}' must be a file, not a directory`);
-    }
-    return;
-  }
-  mkdirSync(path.dirname(envPath), { recursive: true });
-  writeFileSync(envPath, '', 'utf-8');
-}
-
-function readRawManifestBaseBranchPresent(targetDirReal: string): boolean {
-  const manifestPath = path.join(targetDirReal, MANIFEST_FILENAME);
-  const stat = lstatIfPresent(manifestPath);
-  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return false;
+function readMarkerFileSafe(targetDirReal: string, relativeMarker: string): ManagedTargetMeta | null {
+  const prefix = targetDirReal.endsWith(path.sep) ? targetDirReal : `${targetDirReal}${path.sep}`;
+  const markerPath = path.join(targetDirReal, relativeMarker);
+  const stat = lstatIfPresent(markerPath);
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
   try {
-    const parsed = JSON.parse(readFileSync(manifestPath, 'utf-8')) as Record<string, unknown>;
-    return typeof parsed.baseBranch === 'string' && parsed.baseBranch.trim().length > 0;
+    const markerReal = realpathSync(markerPath);
+    if (!markerReal.startsWith(prefix)) return null;
+    const parsed = managedMarkerSchema.safeParse(JSON.parse(readFileSync(markerReal, 'utf-8')));
+    if (!parsed.success) return null;
+    return {
+      source: 'git_clone',
+      ownerOrgId: parsed.data.ownerOrgId ?? null,
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -380,58 +301,53 @@ export function readManagedTargetMeta(fixturesRoot: string, targetId: string): M
   } catch {
     return { source: 'fixture', ownerOrgId: null };
   }
-  const markerPath = path.join(targetDirReal, MANAGED_MARKER_FILENAME);
-  const stat = lstatIfPresent(markerPath);
-  if (!stat) return { source: 'fixture', ownerOrgId: null };
-  try {
-    if (stat.isSymbolicLink()) return { source: 'fixture', ownerOrgId: null };
-    const markerReal = realpathSync(markerPath);
-    const prefix = targetDirReal.endsWith(path.sep) ? targetDirReal : `${targetDirReal}${path.sep}`;
-    if (!markerReal.startsWith(prefix)) return { source: 'fixture', ownerOrgId: null };
-    const parsed = managedMarkerSchema.safeParse(JSON.parse(readFileSync(markerReal, 'utf-8')));
-    if (!parsed.success) return { source: 'fixture', ownerOrgId: null };
-    return {
-      source: parsed.data.source,
-      ownerOrgId: parsed.data.ownerOrgId ?? null,
-    };
-  } catch {
-    return { source: 'fixture', ownerOrgId: null };
-  }
+
+  return (
+    readMarkerFileSafe(targetDirReal, GIT_MANAGED_MARKER_REL) ??
+    readMarkerFileSafe(targetDirReal, LEGACY_MANAGED_MARKER_FILENAME) ?? {
+      source: 'fixture',
+      ownerOrgId: null,
+    }
+  );
 }
 
 export function readManagedSource(fixturesRoot: string, targetId: string): TargetSourceKind {
   return readManagedTargetMeta(fixturesRoot, targetId).source;
 }
 
-/**
- * Built-in fixtures are shared catalog templates visible to every organization.
- * Org-managed workspaces (`git_clone`, `custom_manifest`) are strictly isolated
- * to their creating `ownerOrgId`.
- */
-export function isCatalogEntryVisibleToOrg(meta: ManagedTargetMeta, orgId: string): boolean {
-  if (meta.source === 'fixture') return true;
-  return meta.ownerOrgId === orgId;
-}
-
-function writeManagedMarker(
+function writeGitManagedMarker(
   targetDirReal: string,
-  marker: z.infer<typeof managedMarkerSchema>,
+  marker: { ownerOrgId: string; repoUrl: string; baseBranch: string; createdAt: string },
 ): void {
-  const markerPath = assertSafeRelativeWorkspacePath(
-    targetDirReal,
-    MANAGED_MARKER_FILENAME,
-    MANAGED_MARKER_FILENAME,
+  const gitDir = path.join(targetDirReal, '.git');
+  const gitStat = lstatIfPresent(gitDir);
+  if (gitStat && gitStat.isDirectory() && !gitStat.isSymbolicLink()) {
+    const markerPath = path.join(gitDir, 'antflow-managed.json');
+    writeFileSync(
+      markerPath,
+      `${JSON.stringify({ source: 'git_clone', ...marker }, null, 2)}\n`,
+      'utf-8',
+    );
+    return;
+  }
+  const fallbackDir = path.join(targetDirReal, '.git');
+  mkdirSync(fallbackDir, { recursive: true });
+  writeFileSync(
+    path.join(fallbackDir, 'antflow-managed.json'),
+    `${JSON.stringify({ source: 'git_clone', ...marker }, null, 2)}\n`,
+    'utf-8',
   );
-  writeFileSync(markerPath, `${JSON.stringify(marker, null, 2)}\n`, 'utf-8');
 }
 
 export class TargetOnboardingService {
   private readonly gitExec: GitExecFn;
   private readonly redactor: SecretRedactor;
+  private readonly architectureMemory: TargetArchitectureProfileStore;
 
   constructor(private readonly deps: TargetOnboardingServiceDeps) {
     this.gitExec = deps.gitExecImpl ?? defaultGitExec;
     this.redactor = deps.redactor ?? createSecretRedactor();
+    this.architectureMemory = deps.architectureMemory ?? defaultArchitectureProfileStore;
   }
 
   private async resolveGitHubCloneToken(
@@ -517,6 +433,52 @@ export class TargetOnboardingService {
     }
   }
 
+  private syncTargetGatewayRoute(orgId: string, target: SecurityTargetRecord): void {
+    const { gateway } = this.deps;
+    if (!gateway) return;
+
+    const currentStatus = gateway.status(orgId, target.targetId);
+    if (currentStatus?.rolloutId) {
+      // Never clobber an active staging canary rollout's upstreams.
+      return;
+    }
+
+    const upstreamUrl = target.manifest.production?.upstreamUrl;
+    if (upstreamUrl) {
+      try {
+        const validated = validateGatewayUpstreamUrl(upstreamUrl);
+        gateway.setUpstreams(orgId, target.targetId, {
+          stable: new URL(validated),
+          candidate: null,
+          businessRoutes: target.manifest.deployment?.businessRoutes,
+        });
+      } catch {
+        // Invalid/internal URL is skipped safely.
+      }
+      return;
+    }
+
+    if (currentStatus) {
+      gateway.removeTarget(orgId, target.targetId);
+    }
+  }
+
+  private toRegisteredDto(
+    record: SecurityTargetRecord,
+    source: TargetSourceKind,
+    graphStats?: TargetGraphStatsDto,
+  ): RegisteredTargetDto {
+    return {
+      ...record,
+      language: record.manifest.runtime.language,
+      ecosystems: resolveTargetEcosystems(record.manifest),
+      defaultSkillPacks: [...record.manifest.defaultSkillPacks],
+      source,
+      gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,
+      ...(graphStats ? { graphStats } : {}),
+    };
+  }
+
   private async rebuildFleetAndSummarize(
     orgId: string,
     target: SecurityTargetRecord,
@@ -569,45 +531,6 @@ export class TargetOnboardingService {
     };
   }
 
-  async listCatalog(orgId: string): Promise<TargetCatalogEntryDto[]> {
-    const { fixturesRoot, targetsRepo } = this.deps;
-    if (!existsSync(fixturesRoot)) {
-      return [];
-    }
-
-    const registered = await targetsRepo.listByOrg(orgId);
-    const registeredIds = new Set(registered.map((t) => t.targetId));
-
-    const entries = readdirSync(fixturesRoot, { withFileTypes: true });
-    const catalog: TargetCatalogEntryDto[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (entry.name.startsWith('.staging-') || entry.name.startsWith('.')) continue;
-
-      try {
-        const meta = readManagedTargetMeta(fixturesRoot, entry.name);
-        if (!isCatalogEntryVisibleToOrg(meta, orgId)) continue;
-        const manifest = loadTargetManifest({ fixturesRoot, targetId: entry.name });
-        catalog.push({
-          targetId: manifest.targetId,
-          displayName: manifest.displayName,
-          repoRef: manifest.repoRef,
-          githubRepo: manifest.githubRepo ?? null,
-          baseBranch: manifest.baseBranch,
-          language: manifest.runtime.language,
-          defaultSkillPacks: [...manifest.defaultSkillPacks],
-          source: meta.source,
-          registered: registeredIds.has(manifest.targetId),
-        });
-      } catch {
-        continue;
-      }
-    }
-
-    catalog.sort((a, b) => a.targetId.localeCompare(b.targetId));
-    return catalog;
-  }
-
   async listRegisteredTargetsWithMeta(orgId: string): Promise<{
     targets: RegisteredTargetDto[];
     fleetCrossServiceLinksCount: number;
@@ -631,20 +554,11 @@ export class TargetOnboardingService {
           ).length
         : 0;
 
-      return {
-        ...record,
-        language: record.manifest.runtime.language,
-        defaultSkillPacks: [...record.manifest.defaultSkillPacks],
+      return this.toRegisteredDto(
+        record,
         source,
-        ...(cachedStats
-          ? {
-              graphStats: {
-                ...cachedStats,
-                crossServiceLinksCount,
-              },
-            }
-          : {}),
-      };
+        cachedStats ? { ...cachedStats, crossServiceLinksCount } : undefined,
+      );
     });
 
     return {
@@ -658,6 +572,25 @@ export class TargetOnboardingService {
     return targets;
   }
 
+  async getConfig(ctx: RequestContext, targetId: string): Promise<TargetConfigDto> {
+    const record = await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId);
+    if (!record) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+    const pipelineYaml = record.pipelineYaml ?? manifestToPipelineYaml(record.manifest);
+    return {
+      targetId: record.targetId,
+      displayName: record.displayName,
+      repoRef: record.repoRef,
+      baseBranch: record.baseBranch,
+      githubRepo: record.githubRepo,
+      pipelineYaml,
+      envKeys: [...record.envKeys],
+      hasEnvVars: record.hasEnvVars,
+      gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,
+    };
+  }
+
   async onboard(
     ctx: RequestContext,
     input: OnboardTargetInput,
@@ -665,309 +598,131 @@ export class TargetOnboardingService {
     const ownerPrincipalId = input.ownerPrincipalId ?? ctx.actorId;
     await this.assertActivePrincipal(ctx.orgId, ownerPrincipalId);
 
-    const nowIso = this.deps.clock.now().toISOString();
-    let created: SecurityTargetRecord;
-    let source: TargetSourceKind;
+    const parsedUrl = validateGitHttpsUrl(input.repoUrl);
+    const targetId = input.targetId
+      ? targetManifestSchema.shape.targetId.parse(input.targetId)
+      : deriveSlugFromUrl(parsedUrl);
+    const requestedBranch = input.baseBranch ? validateBranchName(input.baseBranch) : undefined;
+    const derivedGitHubRepo = input.githubRepo ?? deriveGitHubRepoFromUrl(parsedUrl);
 
-    if (input.mode === 'catalog') {
-      const meta = readManagedTargetMeta(this.deps.fixturesRoot, input.targetId);
-      if (!isCatalogEntryVisibleToOrg(meta, ctx.orgId)) {
-        throw new NotFoundError(`Target '${input.targetId}' not found`);
-      }
+    if (await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId)) {
+      throw new ConflictError(`Target '${targetId}' is already registered`);
+    }
 
-      const manifest = loadTargetManifest({
-        fixturesRoot: this.deps.fixturesRoot,
-        targetId: input.targetId,
-      });
-      if (manifest.targetId !== input.targetId) {
-        throw new ValidationError('manifest.targetId must equal targetId');
-      }
-      assertRepoRefIsNotInternal(manifest.repoRef);
-      if (input.githubRepo && manifest.githubRepo && input.githubRepo !== manifest.githubRepo) {
-        throw new ValidationError(
-          'githubRepo conflicts with the githubRepo declared in the target manifest',
-        );
-      }
-      if (await this.deps.targetsRepo.getByTargetId(ctx.orgId, input.targetId)) {
-        throw new ConflictError(`Target '${input.targetId}' is already registered`);
-      }
-
-      const githubRepo = manifest.githubRepo ?? input.githubRepo;
-      created = await this.deps.targetsRepo.create(ctx, {
-        manifest: githubRepo ? { ...manifest, githubRepo } : manifest,
-        ownerPrincipalId,
-        nowIso,
-      });
-      source = meta.source;
-    } else if (input.mode === 'git_clone') {
-      const parsedUrl = validateGitHttpsUrl(input.repoUrl);
-      const targetId = input.targetId
-        ? targetManifestSchema.shape.targetId.parse(input.targetId)
-        : deriveSlugFromUrl(parsedUrl);
-      const requestedBranch = input.baseBranch ? validateBranchName(input.baseBranch) : undefined;
-      const derivedGitHubRepo = input.githubRepo ?? deriveGitHubRepoFromUrl(parsedUrl);
-
-      if (await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId)) {
-        throw new ConflictError(`Target '${targetId}' is already registered`);
-      }
-
-      mkdirSync(this.deps.fixturesRoot, { recursive: true });
-      const finalTargetDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
-        mustExist: false,
-        allowRoot: false,
-      });
-      if (lstatIfPresent(finalTargetDir)) {
-        throw new ConflictError(`Target workspace '${targetId}' is unavailable; specify a different targetId`);
-      }
-
-      const stagingDir = resolveContainedPath(
-        this.deps.fixturesRoot,
-        `.staging-${randomUUID()}`,
-        { mustExist: false, allowRoot: false },
-      );
-
-      let movedToFinal = false;
-      try {
-        const authToken = await this.resolveGitHubCloneToken(ctx.orgId, input.repoUrl);
-        const cloneArgs = [
-          'clone',
-          '--depth',
-          '1',
-          ...(requestedBranch ? ['--branch', requestedBranch] : []),
-          '--',
-          input.repoUrl,
-          stagingDir,
-        ];
-        await this.runHardenedGit(cloneArgs, this.deps.fixturesRoot, {
-          network: true,
-          authToken,
-        });
-        if (!existsSync(stagingDir)) {
-          mkdirSync(stagingDir, { recursive: true });
-        }
-
-        const stagingReal = realpathSync(stagingDir);
-        let baseBranch = requestedBranch;
-        if (!baseBranch) {
-          try {
-            const headBranch = (
-              await this.runHardenedGit(['rev-parse', '--abbrev-ref', 'HEAD'], stagingReal)
-            ).trim();
-            baseBranch =
-              headBranch && headBranch !== 'HEAD' && SAFE_BRANCH_REGEX.test(headBranch)
-                ? headBranch
-                : 'main';
-          } catch {
-            baseBranch = 'main';
-          }
-        }
-
-        const existingManifestPath = assertSafeRelativeWorkspacePath(
-          stagingReal,
-          MANIFEST_FILENAME,
-          MANIFEST_FILENAME,
-        );
-        const manifestStat = lstatIfPresent(existingManifestPath);
-        let manifest: TargetManifest;
-
-        if (manifestStat) {
-          if (manifestStat.isSymbolicLink()) {
-            throw new ForbiddenError('Cloned target manifest must not be a symlink');
-          }
-          if (!manifestStat.isFile()) {
-            throw new ValidationError(`Cloned '${MANIFEST_FILENAME}' must be a regular file`);
-          }
-          let rawJson: unknown;
-          try {
-            rawJson = JSON.parse(readFileSync(existingManifestPath, 'utf-8'));
-          } catch {
-            throw new ValidationError(`Cloned '${MANIFEST_FILENAME}' is not valid JSON`);
-          }
-          const parsed = targetManifestSchema.safeParse(rawJson);
-          if (!parsed.success) {
-            throw new ValidationError(
-              `Cloned '${MANIFEST_FILENAME}' failed schema validation`,
-              parsed.error.issues,
-            );
-          }
-          if (parsed.data.targetId !== targetId) {
-            throw new ValidationError(
-              `Cloned manifest targetId '${parsed.data.targetId}' does not match '${targetId}'`,
-            );
-          }
-          assertRepoRefIsNotInternal(parsed.data.repoRef);
-          if (
-            input.githubRepo &&
-            parsed.data.githubRepo &&
-            input.githubRepo !== parsed.data.githubRepo
-          ) {
-            throw new ValidationError(
-              'githubRepo conflicts with the githubRepo declared in the cloned manifest',
-            );
-          }
-          const hasExplicitBranch = readRawManifestBaseBranchPresent(stagingReal);
-          const mergedGitHubRepo = parsed.data.githubRepo ?? derivedGitHubRepo;
-          manifest = {
-            ...parsed.data,
-            ...(mergedGitHubRepo ? { githubRepo: mergedGitHubRepo } : {}),
-            ...(requestedBranch && !hasExplicitBranch ? { baseBranch: requestedBranch } : {}),
-          };
-        } else {
-          const detectedLanguage = input.runtime?.language ?? detectLanguageInDir(stagingReal);
-          const defaults = DEFAULT_RUNTIME_BY_LANGUAGE[detectedLanguage];
-          const displayName =
-            input.displayName?.trim() ||
-            derivedGitHubRepo?.split('/')[1] ||
-            targetId;
-
-          manifest = targetManifestSchema.parse({
-            targetId,
-            displayName,
-            repoRef: input.repoUrl,
-            ...(derivedGitHubRepo ? { githubRepo: derivedGitHubRepo } : {}),
-            baseBranch,
-            runtime: {
-              language: detectedLanguage,
-              startCommand: input.runtime?.startCommand ?? defaults.startCommand,
-              ...(input.runtime?.healthUrl ? { healthUrl: input.runtime.healthUrl } : {}),
-              testCommand: input.runtime?.testCommand ?? defaults.testCommand,
-              envFile: input.runtime?.envFile ?? '.env.sandbox',
-            },
-            defaultSkillPacks: input.defaultSkillPacks ?? ['owasp-deep'],
-          });
-
-          writeFileSync(
-            existingManifestPath,
-            `${JSON.stringify(manifest, null, 2)}\n`,
-            'utf-8',
-          );
-        }
-
-        ensureSyntheticEnvFile(stagingReal, manifest.runtime.envFile);
-        writeManagedMarker(stagingReal, {
-          source: 'git_clone',
-          ownerOrgId: ctx.orgId,
-          repoUrl: input.repoUrl,
-          baseBranch: manifest.baseBranch,
-          createdAt: nowIso,
-        });
-
-        renameSync(stagingReal, finalTargetDir);
-        movedToFinal = true;
-
-        const loaded = loadTargetManifest({ fixturesRoot: this.deps.fixturesRoot, targetId });
-        const finalManifest: TargetManifest = {
-          ...loaded,
-          ...(manifest.githubRepo ? { githubRepo: manifest.githubRepo } : {}),
-          baseBranch: manifest.baseBranch,
-        };
-
-        created = await this.deps.targetsRepo.create(ctx, {
-          manifest: finalManifest,
-          ownerPrincipalId,
-          nowIso,
-        });
-        source = 'git_clone';
-      } catch (error) {
-        if (movedToFinal && existsSync(finalTargetDir)) {
-          rmSync(finalTargetDir, { recursive: true, force: true });
-        }
-        throw error;
-      } finally {
-        if (existsSync(stagingDir)) {
-          rmSync(stagingDir, { recursive: true, force: true });
-        }
-      }
-    } else {
-      assertRepoRefIsNotInternal(input.repoRef);
-      const baseBranch = validateBranchName(input.baseBranch ?? 'main');
-      const targetId = targetManifestSchema.shape.targetId.parse(input.targetId);
-
-      if (await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId)) {
-        throw new ConflictError(`Target '${targetId}' is already registered`);
-      }
-
-      mkdirSync(this.deps.fixturesRoot, { recursive: true });
-      const targetDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
-        mustExist: false,
-        allowRoot: false,
-      });
-      const manifestPath = path.join(targetDir, MANIFEST_FILENAME);
-      if (lstatIfPresent(manifestPath)) {
-        throw new ConflictError(
-          `Target manifest for '${targetId}' already exists on disk; use catalog mode or choose another targetId`,
-        );
-      }
-
-      let createdDirOnDisk = false;
-      let manifest: TargetManifest;
-
-      try {
-        createdDirOnDisk = !existsSync(targetDir);
-        mkdirSync(targetDir, { recursive: true });
-        const targetDirReal = realpathSync(targetDir);
-        const safeManifestPath = assertSafeRelativeWorkspacePath(
-          targetDirReal,
-          MANIFEST_FILENAME,
-          MANIFEST_FILENAME,
-        );
-
-        manifest = targetManifestSchema.parse({
-          targetId,
-          displayName: input.displayName,
-          repoRef: input.repoRef,
-          ...(input.githubRepo ? { githubRepo: input.githubRepo } : {}),
-          baseBranch,
-          runtime: {
-            language: input.runtime.language,
-            startCommand: input.runtime.startCommand,
-            ...(input.runtime.healthUrl ? { healthUrl: input.runtime.healthUrl } : {}),
-            testCommand: input.runtime.testCommand,
-            envFile: input.runtime.envFile ?? '.env.sandbox',
-          },
-          defaultSkillPacks: input.defaultSkillPacks ?? ['owasp-deep'],
-        });
-
-        writeFileSync(safeManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
-        ensureSyntheticEnvFile(targetDirReal, manifest.runtime.envFile);
-        writeManagedMarker(targetDirReal, {
-          source: 'custom_manifest',
-          ownerOrgId: ctx.orgId,
-          baseBranch: manifest.baseBranch,
-          createdAt: nowIso,
-        });
-
-        if (!existsSync(path.join(targetDirReal, '.git'))) {
-          await this.runHardenedGit(['init', '-b', manifest.baseBranch], targetDirReal);
-          await this.runHardenedGit(['add', '.'], targetDirReal);
-          await this.runHardenedGit(
-            [
-              '-c',
-              'user.name=AntFlow',
-              '-c',
-              'user.email=sandbox@antflow.local',
-              'commit',
-              '-m',
-              'chore: initialize antflow target manifest',
-            ],
-            targetDirReal,
-          );
-        }
-        source = 'custom_manifest';
-
-        created = await this.deps.targetsRepo.create(ctx, {
-          manifest,
-          ownerPrincipalId,
-          nowIso,
-        });
-      } catch (error) {
-        if (createdDirOnDisk && existsSync(targetDir)) {
-          rmSync(targetDir, { recursive: true, force: true });
-        }
-        throw error;
+    // Validate .env syntax & blocked keys up front before incurring network git clone.
+    let encryptedEnvText: string | null = null;
+    let envKeys: string[] = [];
+    if (input.envText && input.envText.trim().length > 0) {
+      if (this.deps.vaultCrypto) {
+        const encrypted = encryptTargetDotEnv(this.deps.vaultCrypto, input.envText);
+        encryptedEnvText = encrypted.encryptedEnvText;
+        envKeys = encrypted.envKeys;
+      } else {
+        const parsedEnv = parseDotEnvText(input.envText);
+        envKeys = parsedEnv.envKeys;
       }
     }
 
+    mkdirSync(this.deps.fixturesRoot, { recursive: true });
+    const finalTargetDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+      mustExist: false,
+      allowRoot: false,
+    });
+    if (lstatIfPresent(finalTargetDir)) {
+      throw new ConflictError(`Target workspace '${targetId}' is unavailable; specify a different targetId`);
+    }
+
+    const stagingDir = resolveContainedPath(
+      this.deps.fixturesRoot,
+      `.staging-${randomUUID()}`,
+      { mustExist: false, allowRoot: false },
+    );
+
+    const nowIso = this.deps.clock.now().toISOString();
+    let movedToFinal = false;
+    let created: SecurityTargetRecord;
+
+    try {
+      const authToken = await this.resolveGitHubCloneToken(ctx.orgId, input.repoUrl);
+      const cloneArgs = [
+        'clone',
+        '--depth',
+        '1',
+        ...(requestedBranch ? ['--branch', requestedBranch] : []),
+        '--',
+        input.repoUrl,
+        stagingDir,
+      ];
+      await this.runHardenedGit(cloneArgs, this.deps.fixturesRoot, {
+        network: true,
+        authToken,
+      });
+      if (!existsSync(stagingDir)) {
+        mkdirSync(stagingDir, { recursive: true });
+      }
+
+      const stagingReal = realpathSync(stagingDir);
+      let baseBranch = requestedBranch;
+      if (!baseBranch) {
+        try {
+          const headBranch = (
+            await this.runHardenedGit(['rev-parse', '--abbrev-ref', 'HEAD'], stagingReal)
+          ).trim();
+          baseBranch =
+            headBranch && headBranch !== 'HEAD' && SAFE_BRANCH_REGEX.test(headBranch)
+              ? headBranch
+              : 'main';
+        } catch {
+          baseBranch = 'main';
+        }
+      }
+
+      const fallbackDisplayName =
+        input.displayName?.trim() || derivedGitHubRepo?.split('/')[1] || targetId;
+      const rawYaml = input.pipelineYaml?.trim()
+        ? input.pipelineYaml
+        : inspectWorkspaceStarterYaml(stagingReal, fallbackDisplayName);
+
+      const compiled = compilePipelineYamlToManifest({
+        targetId,
+        repoUrl: input.repoUrl,
+        baseBranch,
+        githubRepo: derivedGitHubRepo,
+        displayNameOverride: input.displayName?.trim() || undefined,
+        pipelineYaml: rawYaml,
+        workspaceDir: stagingReal,
+      });
+
+      writeGitManagedMarker(stagingReal, {
+        ownerOrgId: ctx.orgId,
+        repoUrl: input.repoUrl,
+        baseBranch: compiled.manifest.baseBranch,
+        createdAt: nowIso,
+      });
+
+      renameSync(stagingReal, finalTargetDir);
+      movedToFinal = true;
+
+      created = await this.deps.targetsRepo.create(ctx, {
+        manifest: compiled.manifest,
+        pipelineYaml: compiled.canonicalYaml,
+        encryptedEnvText,
+        envKeys,
+        ownerPrincipalId,
+        nowIso,
+      });
+    } catch (error) {
+      if (movedToFinal && existsSync(finalTargetDir)) {
+        rmSync(finalTargetDir, { recursive: true, force: true });
+      }
+      throw error;
+    } finally {
+      if (existsSync(stagingDir)) {
+        rmSync(stagingDir, { recursive: true, force: true });
+      }
+    }
+
+    this.syncTargetGatewayRoute(ctx.orgId, created);
     const onboarding = await this.rebuildFleetAndSummarize(ctx.orgId, created);
 
     await this.deps.audits.append(ctx, {
@@ -976,22 +731,153 @@ export class TargetOnboardingService {
       targetId: created.targetId,
       outcome: 'success',
       evidence: this.redactor.redactObject({
-        mode: input.mode,
-        source,
+        source: 'git_clone',
         repoRef: created.repoRef,
         githubRepo: created.githubRepo,
         baseBranch: created.baseBranch,
         language: created.manifest.runtime.language,
+        envKeysCount: created.envKeys.length,
+        gatewayUpstreamUrl: created.manifest.production?.upstreamUrl ?? null,
       }),
     });
 
     return {
-      target: {
-        ...created,
-        language: created.manifest.runtime.language,
-        defaultSkillPacks: [...created.manifest.defaultSkillPacks],
-        source,
-      },
+      target: this.toRegisteredDto(created, 'git_clone', {
+        ...onboarding.graphStats,
+        crossServiceLinksCount: onboarding.crossServiceLinksCount,
+      }),
+      onboarding,
+    };
+  }
+
+  async updateConfig(
+    ctx: RequestContext,
+    targetId: string,
+    input: UpdateTargetConfigInput,
+  ): Promise<{ target: RegisteredTargetDto; onboarding: TargetOnboardingSummaryDto }> {
+    const existing = await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId);
+    if (!existing) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+
+    const nextBranch = input.baseBranch
+      ? validateBranchName(input.baseBranch)
+      : existing.baseBranch;
+    const nextGitHubRepo =
+      input.githubRepo === null
+        ? undefined
+        : input.githubRepo !== undefined
+          ? targetManifestSchema.shape.githubRepo.parse(input.githubRepo)
+          : (existing.githubRepo ?? undefined);
+
+    let workspaceDir: string | undefined;
+    try {
+      workspaceDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+        mustExist: true,
+        allowRoot: false,
+      });
+    } catch {
+      workspaceDir = undefined;
+    }
+
+    const compiled = compilePipelineYamlToManifest({
+      targetId,
+      repoUrl: existing.repoRef,
+      baseBranch: nextBranch,
+      githubRepo: nextGitHubRepo,
+      displayNameOverride: input.displayName?.trim() || undefined,
+      pipelineYaml: input.pipelineYaml,
+      workspaceDir,
+      existingManifest: existing.manifest,
+    });
+
+    let updateEnv = false;
+    let encryptedEnvText: string | null = null;
+    let envKeys: string[] = [];
+
+    if (input.clearEnv) {
+      updateEnv = true;
+      encryptedEnvText = null;
+      envKeys = [];
+    } else if (input.envText !== undefined && input.envText.trim().length > 0) {
+      updateEnv = true;
+      if (this.deps.vaultCrypto) {
+        const encrypted = encryptTargetDotEnv(this.deps.vaultCrypto, input.envText);
+        encryptedEnvText = encrypted.encryptedEnvText;
+        envKeys = encrypted.envKeys;
+      } else {
+        const parsedEnv = parseDotEnvText(input.envText);
+        envKeys = parsedEnv.envKeys;
+      }
+    }
+
+    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const source = meta.source;
+    const branchChanged = nextBranch !== existing.baseBranch;
+    if (source === 'git_clone' && workspaceDir && branchChanged) {
+      if (meta.ownerOrgId !== null && meta.ownerOrgId !== ctx.orgId) {
+        throw new ForbiddenError('Target workspace belongs to another organization');
+      }
+      const safety = await this.deps.targetsRepo.inspectDeboardSafety(ctx.orgId, targetId);
+      if (
+        safety &&
+        (safety.blockers.activeRollouts > 0 ||
+          safety.blockers.runningAudits > 0 ||
+          safety.blockers.inFlightIncidents > 0)
+      ) {
+        throw new ConflictError(
+          `Target '${targetId}' branch cannot be switched while rollouts, audits, or incidents are active`,
+          safety.blockers,
+        );
+      }
+      validateGitHttpsUrl(existing.repoRef);
+      const authToken = await this.resolveGitHubCloneToken(ctx.orgId, existing.repoRef);
+      await this.runHardenedGit(
+        ['fetch', '--depth', '50', '--', existing.repoRef, `+refs/heads/${nextBranch}:refs/heads/${nextBranch}`],
+        workspaceDir,
+        { network: true, authToken },
+      );
+      await this.runHardenedGit(['checkout', '-B', nextBranch, `refs/heads/${nextBranch}`], workspaceDir);
+    }
+    if (branchChanged) {
+      this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
+    }
+
+    const nowIso = this.deps.clock.now().toISOString();
+    const updated = await this.deps.targetsRepo.updateConfig(ctx.orgId, targetId, {
+      manifest: compiled.manifest,
+      pipelineYaml: compiled.canonicalYaml,
+      encryptedEnvText,
+      envKeys,
+      updateEnv,
+      nowIso,
+    });
+    if (!updated) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+
+    this.syncTargetGatewayRoute(ctx.orgId, updated);
+    const onboarding = await this.rebuildFleetAndSummarize(ctx.orgId, updated);
+
+    await this.deps.audits.append(ctx, {
+      action: 'security:target:config_updated',
+      targetType: 'security_target',
+      targetId,
+      outcome: 'success',
+      evidence: this.redactor.redactObject({
+        baseBranch: updated.baseBranch,
+        language: updated.manifest.runtime.language,
+        updatedEnv: updateEnv,
+        envKeysCount: updated.envKeys.length,
+        gatewayUpstreamUrl: updated.manifest.production?.upstreamUrl ?? null,
+      }),
+    });
+
+    return {
+      target: this.toRegisteredDto(updated, source, {
+        ...onboarding.graphStats,
+        crossServiceLinksCount: onboarding.crossServiceLinksCount,
+      }),
       onboarding,
     };
   }
@@ -1014,75 +900,54 @@ export class TargetOnboardingService {
     const source = meta.source;
     const willPullRemote = source === 'git_clone' && opts.pullRemote !== false;
 
-    let prevHead: string | null = null;
     if (willPullRemote) {
+      if (meta.ownerOrgId !== null && meta.ownerOrgId !== ctx.orgId) {
+        throw new ForbiddenError('Target workspace belongs to another organization');
+      }
       const safety = await this.deps.targetsRepo.inspectDeboardSafety(ctx.orgId, targetId);
-      if (safety && (safety.blockers.activeRollouts > 0 || safety.blockers.runningAudits > 0)) {
+      if (
+        safety &&
+        (safety.blockers.activeRollouts > 0 ||
+          safety.blockers.runningAudits > 0 ||
+          safety.blockers.inFlightIncidents > 0)
+      ) {
         throw new ConflictError(
-          `Target '${targetId}' cannot be resynced while rollouts or security audits are running`,
+          `Target '${targetId}' cannot be resynced while rollouts, security audits, or incidents are active`,
           safety.blockers,
         );
       }
 
       validateGitHttpsUrl(existing.repoRef);
       const branch = validateBranchName(existing.baseBranch);
-      try {
-        const rev = (await this.runHardenedGit(['rev-parse', 'HEAD'], targetDirReal)).trim();
-        if (/^[a-f0-9]{40,64}$/i.test(rev)) {
-          prevHead = rev;
-        }
-      } catch {
-        prevHead = null;
-      }
-
       const authToken = await this.resolveGitHubCloneToken(ctx.orgId, existing.repoRef);
       await this.runHardenedGit(
-        ['fetch', '--depth', '1', '--', existing.repoRef, branch],
+        ['fetch', '--depth', '50', '--', existing.repoRef, `+refs/heads/${branch}:refs/heads/${branch}`],
         targetDirReal,
         { network: true, authToken },
       );
-      await this.runHardenedGit(['reset', '--hard', 'FETCH_HEAD'], targetDirReal);
+      await this.runHardenedGit(['reset', '--hard', `refs/heads/${branch}`], targetDirReal);
+      this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
     }
 
-    let manifest: TargetManifest;
-    try {
-      const manifestPath = assertSafeRelativeWorkspacePath(
-        targetDirReal,
-        MANIFEST_FILENAME,
-        MANIFEST_FILENAME,
-      );
-      const manifestStat = lstatIfPresent(manifestPath);
-      if (manifestStat?.isSymbolicLink()) {
-        throw new ForbiddenError('Target manifest must not be a symlink');
-      }
-      manifest = loadTargetManifest({ fixturesRoot: this.deps.fixturesRoot, targetId });
-      if (manifest.targetId !== targetId) {
-        throw new ValidationError('manifest.targetId must equal targetId');
-      }
-      assertRepoRefIsNotInternal(manifest.repoRef);
-      assertSafeRelativeWorkspacePath(targetDirReal, manifest.runtime.envFile, 'envFile');
-    } catch (error) {
-      if (willPullRemote && prevHead) {
-        await this.runHardenedGit(['reset', '--hard', prevHead], targetDirReal).catch(() => undefined);
-      }
-      throw error;
-    }
-
-    const githubRepo = manifest.githubRepo ?? existing.githubRepo ?? undefined;
-    const hasExplicitBranch = readRawManifestBaseBranchPresent(targetDirReal);
-    const baseBranch = hasExplicitBranch ? manifest.baseBranch : existing.baseBranch;
-    const next: TargetManifest = {
-      ...manifest,
-      ...(githubRepo ? { githubRepo } : {}),
-      baseBranch,
+    const nextLockfiles = detectWorkspaceLockfiles(targetDirReal);
+    const nextManifest: TargetManifest = {
+      ...existing.manifest,
+      dependencyManifests:
+        nextLockfiles.length > 0 ? nextLockfiles : existing.manifest.dependencyManifests,
     };
 
     const nowIso = this.deps.clock.now().toISOString();
-    const updated = await this.deps.targetsRepo.updateManifest(ctx.orgId, targetId, next, nowIso);
+    const updated = await this.deps.targetsRepo.updateManifest(
+      ctx.orgId,
+      targetId,
+      nextManifest,
+      nowIso,
+    );
     if (!updated) {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
+    this.syncTargetGatewayRoute(ctx.orgId, updated);
     const onboarding = await this.rebuildFleetAndSummarize(ctx.orgId, updated);
 
     await this.deps.audits.append(ctx, {
@@ -1093,28 +958,63 @@ export class TargetOnboardingService {
       evidence: this.redactor.redactObject({
         source,
         pulledRemote: willPullRemote,
-        before: {
-          repoRef: existing.repoRef,
-          githubRepo: existing.githubRepo,
-          baseBranch: existing.baseBranch,
-        },
-        after: {
-          repoRef: updated.repoRef,
-          githubRepo: updated.githubRepo,
-          baseBranch: updated.baseBranch,
-        },
+        baseBranch: updated.baseBranch,
+        lockfiles: updated.manifest.dependencyManifests.map((d) => d.lockfilePath),
       }),
     });
 
     return {
-      target: {
-        ...updated,
-        language: updated.manifest.runtime.language,
-        defaultSkillPacks: [...updated.manifest.defaultSkillPacks],
-        source,
-      },
+      target: this.toRegisteredDto(updated, source, {
+        ...onboarding.graphStats,
+        crossServiceLinksCount: onboarding.crossServiceLinksCount,
+      }),
       onboarding,
     };
+  }
+
+  async prepareSandboxImage(
+    ctx: RequestContext,
+    targetId: string,
+  ): Promise<{ targetId: string } & TargetImageBuildResult> {
+    const existing = await this.deps.targetsRepo.getByTargetId(ctx.orgId, targetId);
+    if (!existing) {
+      throw new NotFoundError(`Target '${targetId}' not found`);
+    }
+    const targetDirReal = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+      mustExist: true,
+      allowRoot: false,
+    });
+    if (!this.deps.targetImageBuilder) {
+      return {
+        targetId,
+        imageTag: 'antflow-sandbox:latest',
+        cacheHit: false,
+        built: false,
+        durationMs: 0,
+        skippedReason: 'docker_unavailable',
+      };
+    }
+
+    const result = await this.deps.targetImageBuilder.ensureTargetImage(
+      targetDirReal,
+      existing.manifest,
+    );
+
+    await this.deps.audits.append(ctx, {
+      action: 'security:target:prepare_sandbox',
+      targetType: 'security_target',
+      targetId,
+      outcome: 'success',
+      evidence: {
+        imageTag: result.imageTag,
+        cacheHit: result.cacheHit,
+        built: result.built,
+        durationMs: result.durationMs,
+        skippedReason: result.skippedReason ?? null,
+      },
+    });
+
+    return { targetId, ...result };
   }
 
   async checkDeboard(ctx: RequestContext, targetId: string): Promise<TargetDeboardCheckDto> {
@@ -1124,6 +1024,13 @@ export class TargetOnboardingService {
     }
 
     const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const allTargets = await this.deps.targetsRepo.listAll();
+    const noOtherOrgReferencesTarget = allTargets.every(
+      (t) => t.targetId !== targetId || t.orgId === ctx.orgId,
+    );
+    const ownedByOrgOrLegacy = meta.ownerOrgId === null || meta.ownerOrgId === ctx.orgId;
+    const willDeleteManagedWorkspace =
+      meta.source !== 'fixture' && ownedByOrgOrLegacy && noOtherOrgReferencesTarget;
 
     return {
       targetId,
@@ -1133,7 +1040,7 @@ export class TargetOnboardingService {
       impact: {
         activePoliciesToRevoke: safety.activePoliciesToRevoke,
         historicalIncidentsPreserved: safety.historicalIncidentsPreserved,
-        willDeleteManagedWorkspace: meta.source !== 'fixture' && meta.ownerOrgId === ctx.orgId,
+        willDeleteManagedWorkspace,
       },
     };
   }
@@ -1239,8 +1146,10 @@ export class TargetOnboardingService {
       await this.runHardenedGit(['worktree', 'prune'], targetDirReal).catch(() => undefined);
     }
 
+    this.deps.gateway?.removeTarget(ctx.orgId, targetId);
     this.deps.fleetGraphService?.invalidate(ctx.orgId);
     this.deps.fleetCoordinationService?.removeDepartmentState(ctx.orgId, targetId);
+    this.architectureMemory.deleteForTarget({ orgId: ctx.orgId, targetId });
 
     await this.deps.audits.append(ctx, {
       action: 'security:target:delete',

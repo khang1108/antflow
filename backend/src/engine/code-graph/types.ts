@@ -5,8 +5,12 @@ import type {
   CodeGraphConfidence,
   CodeGraphEdgeRelation,
   CodeGraphNodeKind,
+  RouteInputField,
   SinkCategory,
+  TechnicalIoEffect,
 } from '../contracts/types';
+
+export type { RouteInputField, TechnicalIoEffect } from '../contracts/types';
 
 export type DetectedFileLanguage = 'ts_js' | 'python' | 'other';
 
@@ -30,6 +34,14 @@ export interface GraphNodeMetadata {
   sinkCategory?: SinkCategory;
   storeName?: string;
   hasAtomicLockHint?: boolean;
+  txScoped?: boolean;
+  hasAwaitBetweenReadAndWrite?: boolean;
+  ioEffects?: TechnicalIoEffect[];
+  inputSchemaName?: string;
+  inputSchemaFields?: RouteInputField[];
+  forwardedHeaders?: string[];
+  forwardedFields?: string[];
+  acceptedHeaders?: string[];
   guardName?: string;
   enclosingFunctionId?: string;
   channelProtocol?: ChannelProtocol;
@@ -52,12 +64,33 @@ export interface RawCodeGraphEdge {
   relation: CodeGraphEdgeRelation;
   confidence: CodeGraphConfidence;
   location?: string;
+  txScoped?: boolean;
 }
 
 export interface ExtractedImport {
   fromFile: string;
   specifier: string;
   importedNames: Array<{ localName: string; exportedName: string }>;
+}
+
+export interface ExtractedReExport {
+  fromFile: string;
+  specifier: string;
+  exportedNames: Array<{ exportedName: string; sourceName: string }>;
+}
+
+export interface ExtractedPropertyType {
+  ownerId: string;
+  propertyName: string;
+  typeName: string;
+}
+
+export interface ExtractedSchemaDef {
+  name: string;
+  sourceFile: string;
+  line: number;
+  kind: 'zod' | 'typebox' | 'joi' | 'class_dto' | 'ts_type' | 'pydantic';
+  fields: RouteInputField[];
 }
 
 export interface RouterMountHint {
@@ -82,6 +115,8 @@ export interface StateAccessHint {
   storeName: string;
   line: number;
   hasAtomicLockHint: boolean;
+  txScoped?: boolean;
+  hasAwaitBetweenReadAndWrite?: boolean;
 }
 
 /**
@@ -101,6 +136,9 @@ export interface FileExtraction {
   nodes: RawCodeGraphNode[];
   edges: RawCodeGraphEdge[];
   imports: ExtractedImport[];
+  reExports?: ExtractedReExport[];
+  propertyTypes?: ExtractedPropertyType[];
+  schemas?: ExtractedSchemaDef[];
   mounts: RouterMountHint[];
   unresolvedCalls: UnresolvedCallHint[];
   writesState: StateAccessHint[];
@@ -124,7 +162,10 @@ export type CodeGraphQueryMode =
   | 'blast_radius'
   | 'search_symbol'
   | 'symbol_skeleton'
-  | 'sibling_handlers';
+  | 'sibling_handlers'
+  | 'trace_call_chain'
+  | 'inspect_route_contract'
+  | 'find_shared_io';
 
 export interface DependencyReachabilityFilter {
   package: string;
@@ -132,9 +173,27 @@ export interface DependencyReachabilityFilter {
   symbolsVerified: boolean;
 }
 
+export interface TraceCallChainFilter {
+  symbolOrRoute: string;
+  direction?: 'callees' | 'callers';
+  maxDepth?: number;
+  crossRepo?: boolean;
+}
+
+export interface InspectRouteContractFilter {
+  route: string;
+}
+
+export interface FindSharedIoFilter {
+  resourceId: string;
+}
+
 export type CodeGraphQueryInput =
   | { query: CodeGraphQueryMode; filter?: string; limit?: number }
-  | { query: 'dependency_reachability'; filter: DependencyReachabilityFilter; limit?: number };
+  | { query: 'dependency_reachability'; filter: DependencyReachabilityFilter; limit?: number }
+  | { query: 'trace_call_chain'; filter?: string | TraceCallChainFilter; limit?: number }
+  | { query: 'inspect_route_contract'; filter?: string | InspectRouteContractFilter; limit?: number }
+  | { query: 'find_shared_io'; filter?: string | FindSharedIoFilter; limit?: number };
 
 export interface BuildCodeGraphOptions {
   workspaceRoot: string;
@@ -145,4 +204,6 @@ export interface BuildCodeGraphOptions {
   includeTests?: boolean;
   sourceRoots?: readonly string[];
   envFile?: string;
+  /** Optional secret-redacted env map from AntFlow's vaulted target .env config. */
+  envOverrides?: Readonly<Record<string, string>>;
 }

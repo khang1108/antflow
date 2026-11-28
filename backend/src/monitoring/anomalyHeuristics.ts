@@ -1,13 +1,37 @@
 import type { GatewayRule } from '../engine/contracts/incident';
-import { compileRules, matchRules, normalizePath } from '../gateway/ruleEngine';
+import { compileRules, matchRules } from '../gateway/ruleEngine';
+import {
+  BEHAVIORAL_THRESHOLDS,
+  canonicalRouteShape,
+  deriveRouteBehavioralHints,
+  detectBehavioralAnomalies,
+  type BehavioralAnomalyKind,
+  type RouteBehavioralHint,
+  type RouteBehavioralHints,
+  type RouteDtoFieldHint,
+} from './behavioralDetectors';
 import { parseRequestExcerpt } from './requestExcerpt';
+
+export {
+  BEHAVIORAL_THRESHOLDS,
+  deriveRouteBehavioralHints,
+  detectBehavioralAnomalies,
+  type BehavioralAnomalyKind,
+  type RouteBehavioralHint,
+  type RouteBehavioralHints,
+  type RouteDtoFieldHint,
+};
 
 /**
  * Flow C, deterministic half: turns a window of gateway traffic into anomaly clusters. Pure — no
  * I/O, no LLM. Clusters are keyed `targetId:kind:routeShape`, so one route never yields two.
  */
 
-export type AnomalyKind = 'error_spike' | 'auth_failures' | 'invariant_violation';
+export type AnomalyKind =
+  | 'error_spike'
+  | 'auth_failures'
+  | 'invariant_violation'
+  | BehavioralAnomalyKind;
 
 export interface WindowEvent {
   id: string;
@@ -53,6 +77,10 @@ export interface AnomalyWindow {
   /** Same target over the preceding baseline period. */
   baseline: { requests: number; errors5xx: number };
   invariants: readonly InvariantResult[];
+  /** Optional recent 2xx baseline events preceding the window for behavioral baseline learning. */
+  baselineEvents?: readonly WindowEvent[];
+  /** Optional structural route hints derived from SecurityCodeGraph. */
+  graphHints?: RouteBehavioralHints;
 }
 
 export interface AnomalyCluster {
@@ -76,6 +104,13 @@ export interface AnomalyCluster {
     violations?: InvariantViolation[];
     /** Non-GET routes of the window, busiest first: the invariant is read-only, its cause is a write. */
     suspectWrites?: SuspectWrite[];
+    behavioralSignals?: string[];
+    driftFields?: string[];
+    distinctTargets?: number;
+    raceBurstCount?: number;
+    minInterArrivalMs?: number;
+    unprotectedWriteInGraph?: boolean;
+    bypassReason?: string;
   };
   /** Ids of up to SAMPLE_LIMIT member events (their excerpts feed signature matching and triage). */
   sampleEventIds: string[];
@@ -101,10 +136,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** `/accounts/12/cards/<num>` -> `/accounts/:id/cards/:id`. */
 export function routeShape(path: string): string {
-  return normalizePath(path)
-    .split('/')
-    .map((segment) => (/^(?:\d+|<num>|<token>|<email>|[0-9a-f]{8}-[0-9a-f-]{27,})$/i.test(segment) ? ':id' : segment))
-    .join('/');
+  return canonicalRouteShape(path);
 }
 
 export function clusterKey(targetId: string, kind: AnomalyKind, path: string): string {
@@ -146,6 +178,105 @@ function makeCluster(
 
 function pct(part: number, whole: number): number {
   return whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10;
+}
+
+const BEHAVIORAL_KIND_PRIORITY: Readonly<Record<BehavioralAnomalyKind, number>> = {
+  schema_payload_drift: 1,
+  trust_sequence_drift: 2,
+  bola_enumeration: 3,
+  concurrency_race_burst: 4,
+};
+
+function consolidateBehavioralClustersByPath(
+  behavioralClusters: readonly AnomalyCluster[],
+): AnomalyCluster[] {
+  const grouped = new Map<string, AnomalyCluster[]>();
+  for (const cluster of behavioralClusters) {
+    const list = grouped.get(cluster.path) ?? [];
+    list.push(cluster);
+    grouped.set(cluster.path, list);
+  }
+
+  const out: AnomalyCluster[] = [];
+  for (const [, group] of grouped) {
+    if (group.length === 1) {
+      out.push(group[0]!);
+      continue;
+    }
+    const sorted = [...group].sort(
+      (a, b) =>
+        (BEHAVIORAL_KIND_PRIORITY[a.kind as BehavioralAnomalyKind] ?? 99) -
+        (BEHAVIORAL_KIND_PRIORITY[b.kind as BehavioralAnomalyKind] ?? 99),
+    );
+    const primary = sorted[0]!;
+    const signals = new Set<string>(primary.evidence.behavioralSignals ?? []);
+    const driftFields = new Set<string>(primary.evidence.driftFields ?? []);
+    const sampleIds = new Set<string>(primary.sampleEventIds);
+    let firstSeenAt = primary.firstSeenAt;
+    let lastSeenAt = primary.lastSeenAt;
+    let eventCount = primary.eventCount;
+    let principals = primary.evidence.principals;
+    let distinctTargets = primary.evidence.distinctTargets;
+    let raceBurstCount = primary.evidence.raceBurstCount;
+    let minInterArrivalMs = primary.evidence.minInterArrivalMs;
+    let unprotectedWriteInGraph = primary.evidence.unprotectedWriteInGraph;
+    let bypassReason = primary.evidence.bypassReason;
+
+    for (const other of sorted.slice(1)) {
+      for (const sig of other.evidence.behavioralSignals ?? []) signals.add(sig);
+      for (const df of other.evidence.driftFields ?? []) {
+        if (driftFields.size < 20) driftFields.add(df);
+      }
+      for (const sid of other.sampleEventIds) {
+        if (sampleIds.size < SAMPLE_LIMIT) sampleIds.add(sid);
+      }
+      if (other.firstSeenAt && (!firstSeenAt || other.firstSeenAt < firstSeenAt)) {
+        firstSeenAt = other.firstSeenAt;
+      }
+      if (other.lastSeenAt && (!lastSeenAt || other.lastSeenAt > lastSeenAt)) {
+        lastSeenAt = other.lastSeenAt;
+      }
+      if (other.eventCount > eventCount) eventCount = other.eventCount;
+      if (other.evidence.principals !== undefined) {
+        principals = Math.max(principals ?? 0, other.evidence.principals);
+      }
+      if (distinctTargets === undefined && other.evidence.distinctTargets !== undefined) {
+        distinctTargets = other.evidence.distinctTargets;
+      }
+      if (raceBurstCount === undefined && other.evidence.raceBurstCount !== undefined) {
+        raceBurstCount = other.evidence.raceBurstCount;
+      }
+      if (minInterArrivalMs === undefined && other.evidence.minInterArrivalMs !== undefined) {
+        minInterArrivalMs = other.evidence.minInterArrivalMs;
+      }
+      if (unprotectedWriteInGraph === undefined && other.evidence.unprotectedWriteInGraph !== undefined) {
+        unprotectedWriteInGraph = other.evidence.unprotectedWriteInGraph;
+      }
+      if (!bypassReason && other.evidence.bypassReason) {
+        bypassReason = other.evidence.bypassReason;
+      }
+    }
+
+    out.push({
+      ...primary,
+      eventCount: Math.max(eventCount, sampleIds.size),
+      firstSeenAt,
+      lastSeenAt,
+      sampleEventIds: [...sampleIds],
+      evidence: {
+        ...primary.evidence,
+        ...(signals.size > 0 ? { behavioralSignals: [...signals] } : {}),
+        ...(driftFields.size > 0 ? { driftFields: [...driftFields] } : {}),
+        ...(principals !== undefined ? { principals } : {}),
+        ...(distinctTargets !== undefined ? { distinctTargets } : {}),
+        ...(raceBurstCount !== undefined ? { raceBurstCount } : {}),
+        ...(minInterArrivalMs !== undefined ? { minInterArrivalMs } : {}),
+        ...(unprotectedWriteInGraph !== undefined ? { unprotectedWriteInGraph } : {}),
+        ...(bypassReason ? { bypassReason } : {}),
+      },
+    });
+  }
+  return out;
 }
 
 export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
@@ -195,11 +326,15 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
     const shape = routeShape(result.probePath);
     failedByPath.set(shape, [...(failedByPath.get(shape) ?? []), result]);
   }
+  const coveredByInvariantProbe = new Set<string>();
+  const coveredByInvariantWrites = new Set<string>();
   if (failedByPath.size > 0) {
     // A probe only reads, so the write that broke the invariant is elsewhere in the window.
     const writes = events
       .filter((event) => !READ_METHODS.has(event.method.toUpperCase()))
       .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    const sampledWrites = writes.slice(-INVARIANT_WRITE_SAMPLES);
+    const sampledWritePaths = new Set(sampledWrites.map((event) => routeShape(event.path)));
     const byWriteRoute = new Map<string, SuspectWrite>();
     for (const event of writes) {
       const method = event.method.toUpperCase();
@@ -210,7 +345,18 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
       byWriteRoute.set(key, entry);
     }
     const suspectWrites = [...byWriteRoute.values()].sort((a, b) => b.count - a.count).slice(0, SUSPECT_WRITE_ROUTES);
+    const nonMutatingHintPaths = new Set(
+      (window.graphHints?.routes ?? [])
+        .filter((r) => r.writesState === false)
+        .map((r) => r.path),
+    );
+    for (const sw of suspectWrites) {
+      if (sampledWritePaths.has(sw.path) && !nonMutatingHintPaths.has(sw.path)) {
+        coveredByInvariantWrites.add(sw.path);
+      }
+    }
     for (const [path, results] of failedByPath) {
+      coveredByInvariantProbe.add(path);
       const violations = results.flatMap((result) => (result.violation ? [result.violation] : []));
       clusters.push(
         makeCluster(
@@ -223,11 +369,28 @@ export function detectAnomalies(window: AnomalyWindow): AnomalyCluster[] {
             ...(violations.length > 0 ? { violations } : {}),
             ...(suspectWrites.length > 0 ? { suspectWrites } : {}),
           },
-          writes.slice(-INVARIANT_WRITE_SAMPLES),
+          sampledWrites,
         ),
       );
     }
   }
+
+  const uncaughtBehavioral = detectBehavioralAnomalies(window).filter((behavioralCluster) => {
+    if (failedByPath.size === 0) return true;
+    if (coveredByInvariantProbe.has(behavioralCluster.path)) return false;
+    const isReadOnlyCluster =
+      behavioralCluster.method !== null &&
+      READ_METHODS.has(behavioralCluster.method.toUpperCase());
+    if (!isReadOnlyCluster && coveredByInvariantWrites.has(behavioralCluster.path)) {
+      return false;
+    }
+    return true;
+  });
+
+  for (const behavioralCluster of consolidateBehavioralClustersByPath(uncaughtBehavioral)) {
+    clusters.push(behavioralCluster);
+  }
+
   return clusters;
 }
 
@@ -259,7 +422,10 @@ export function matchKnownSignature(
         method: event.method,
         path: event.path,
         query: excerpt?.query ?? '',
-        headers: excerpt?.contentType ? { 'content-type': excerpt.contentType } : {},
+        headers: {
+          ...(excerpt?.headers ?? {}),
+          ...(excerpt?.contentType ? { 'content-type': excerpt.contentType } : {}),
+        },
         body: Buffer.from(excerpt?.body ?? ''),
       };
       if (matchRules(compiled, view)) return signature.incidentId;
