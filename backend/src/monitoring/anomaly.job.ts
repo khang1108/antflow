@@ -1,13 +1,13 @@
 import { tool } from 'ai';
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
-import { ValidationError } from '../core/errors';
+import { NotFoundError, ValidationError } from '../core/errors';
 import type { VaultCrypto } from '../core/security';
 import type { Clock } from '../core/security/ports';
 import type { DatabaseClient } from '../db/client';
-import { detectionRules, trafficEvents } from '../db/schema';
+import { anomalyClusters, detectionRules, trafficEvents } from '../db/schema';
 import {
   buildSecurityCodeGraph,
   queryFleetKnowledgeGraph,
@@ -39,7 +39,9 @@ import {
   deriveRouteBehavioralHints,
   detectAnomalies,
   matchKnownSignature,
+  routeShape,
   type AnomalyCluster,
+  type AnomalyKind,
   type AnomalyWindow,
   type InvariantResult,
   type KnownSignature,
@@ -48,8 +50,15 @@ import {
   type WindowEvent,
 } from './anomalyHeuristics';
 import { maskRequestText } from './requestExcerpt';
-import type { AnomalyClusterRecord, AnomalyClustersRepository } from './anomalyClusters.repository';
+import type {
+  AnomalyClusterRecord,
+  AnomalyClustersRepository,
+  AnomalyClusterStatus,
+  AnomalyClusterView,
+} from './anomalyClusters.repository';
 import { resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from './triage';
+
+export const TRANSIENT_TRIAGE_BACKOFF_MS = 120_000;
 
 /** Narrow ports so the decision flow (I-8) is testable without LLMs, sandboxes or the gateway. */
 export interface AnomalyServiceDeps {
@@ -66,6 +75,9 @@ export interface AnomalyServiceDeps {
     ctx: RequestContext,
     input: { target: SecurityTargetRecord; cluster: AnomalyCluster; verdict: TriageVerdict; files: string[] },
   ): Promise<string>;
+  getById?: (orgId: string, clusterId: string) => Promise<AnomalyClusterView | null>;
+  getTarget?: (orgId: string, targetId: string) => Promise<SecurityTargetRecord | null>;
+  loadClusterSamples?: (orgId: string, cluster: AnomalyClusterView) => Promise<WindowEvent[]>;
 }
 
 export type ClusterOutcome =
@@ -77,16 +89,53 @@ export type ClusterOutcome =
   | 'needs_human'
   | 'incident_opened';
 
+export interface ReTriageClusterResult {
+  outcome: ClusterOutcome;
+  incidentId: string | null;
+  cluster: AnomalyClusterView;
+}
+
+export type AnomalyRetriager = (
+  ctx: RequestContext,
+  clusterId: string,
+) => Promise<ReTriageClusterResult>;
+
+const sharedAnomalyRetriagers = new WeakMap<object, AnomalyRetriager>();
+
+export function registerSharedAnomalyRetriager(
+  repo: object,
+  retriager: AnomalyRetriager,
+): void {
+  sharedAnomalyRetriagers.set(repo, retriager);
+}
+
+export function getSharedAnomalyRetriager(
+  repo: object | undefined,
+): AnomalyRetriager | undefined {
+  return repo ? sharedAnomalyRetriagers.get(repo) : undefined;
+}
+
 function systemCtx(orgId: string, cluster: AnomalyCluster): RequestContext {
   return { orgId, actorId: 'system:anomaly-monitor', correlationId: `anomaly_${cluster.key}`.slice(0, 200) };
 }
 
 export function createAnomalyService(deps: AnomalyServiceDeps) {
+  const transientRetryAfterByKey = new Map<string, number>();
+
+  async function resolveClusterView(
+    orgId: string,
+    clusterId: string,
+  ): Promise<AnomalyClusterView | null> {
+    if (deps.getById) return deps.getById(orgId, clusterId);
+    const list = await deps.repo.listByOrg(orgId, { limit: 100 });
+    return list.find((c) => c.id === clusterId) ?? null;
+  }
+
   return {
     /**
      * Flow C decision per cluster: known signature -> attach; open incident for the key -> track;
-     * else triage (at most once per key per hour); `likely_attack` with a resolvable route -> one
-     * runtime incident carrying an AuditHypothesis.
+     * else triage (at most once per key per hour on success, 120s backoff on transient null);
+     * `likely_attack` with a resolvable route -> one runtime incident carrying an AuditHypothesis.
      */
     async processClusters(
       target: SecurityTargetRecord,
@@ -97,7 +146,9 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
       const results: { key: string; outcome: ClusterOutcome; incidentId?: string }[] = [];
       for (const cluster of clusters) {
         const ctx = systemCtx(target.orgId, cluster);
-        const nowIso = deps.clock.now().toISOString();
+        const now = deps.clock.now();
+        const nowIso = now.toISOString();
+        const nowMs = now.getTime();
         const previous = await deps.repo.getByKey(target.orgId, cluster.key);
         const status = previous?.incidentId ? await deps.incidentStatus(ctx, previous.incidentId) : null;
         const action = decideClusterAction({
@@ -105,7 +156,7 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
           state: previous
             ? { incidentId: previous.incidentId, incidentOpen: status !== null && !isTerminalIncidentStatus(status), lastTriagedAt: previous.lastTriagedAt }
             : null,
-          nowMs: deps.clock.now().getTime(),
+          nowMs,
         });
         const record = await deps.repo.observe(target.orgId, cluster, nowIso);
 
@@ -122,24 +173,43 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
           continue;
         }
 
-        // Stamp the attempt first: a failing or denied analyst still counts against the hourly budget.
-        await deps.repo.update(target.orgId, record.id, { lastTriagedAt: nowIso, nowIso });
+        const retryKey = `${target.orgId}\u0000${cluster.key}`;
+        const retryAfterMs = transientRetryAfterByKey.get(retryKey);
+        if (retryAfterMs !== undefined && nowMs < retryAfterMs) {
+          results.push({ key: cluster.key, outcome: 'tracked_rate_limited' });
+          continue;
+        }
+
         const verdict = await deps.triage(ctx, record, cluster, events.filter((e) => cluster.sampleEventIds.includes(e.id)));
         if (!verdict) {
+          transientRetryAfterByKey.set(retryKey, deps.clock.now().getTime() + TRANSIENT_TRIAGE_BACKOFF_MS);
           await deps.repo.update(target.orgId, record.id, { status: 'triage_unavailable', nowIso });
           results.push({ key: cluster.key, outcome: 'triage_unavailable' });
           continue;
         }
+        transientRetryAfterByKey.delete(retryKey);
         const triageJson = JSON.stringify(verdict);
         if (verdict.label !== 'likely_attack') {
-          await deps.repo.update(target.orgId, record.id, { status: 'triaged', triageLabel: verdict.label, triageJson, nowIso });
+          await deps.repo.update(target.orgId, record.id, {
+            status: 'triaged',
+            triageLabel: verdict.label,
+            triageJson,
+            lastTriagedAt: nowIso,
+            nowIso,
+          });
           results.push({ key: cluster.key, outcome: 'triaged' });
           continue;
         }
         const files = await deps.routeFiles(target, cluster);
         if (files.length === 0) {
           // No handler file to anchor a hypothesis on: a human decides, nothing is invented.
-          await deps.repo.update(target.orgId, record.id, { status: 'needs_human', triageLabel: verdict.label, triageJson, nowIso });
+          await deps.repo.update(target.orgId, record.id, {
+            status: 'needs_human',
+            triageLabel: verdict.label,
+            triageJson,
+            lastTriagedAt: nowIso,
+            nowIso,
+          });
           results.push({ key: cluster.key, outcome: 'needs_human' });
           continue;
         }
@@ -149,11 +219,122 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
           triageLabel: verdict.label,
           triageJson,
           incidentId,
+          lastTriagedAt: nowIso,
           nowIso,
         });
         results.push({ key: cluster.key, outcome: 'incident_opened', incidentId });
       }
       return results;
+    },
+
+    async reTriageCluster(
+      ctx: RequestContext,
+      clusterId: string,
+    ): Promise<ReTriageClusterResult> {
+      const record = await resolveClusterView(ctx.orgId, clusterId);
+      if (!record) {
+        throw new NotFoundError(`Anomaly cluster '${clusterId}' not found`);
+      }
+
+      const existingStatus = record.incidentId
+        ? await deps.incidentStatus(ctx, record.incidentId)
+        : null;
+      if (record.incidentId && existingStatus !== null && !isTerminalIncidentStatus(existingStatus)) {
+        return {
+          outcome: 'tracked_open_incident',
+          incidentId: record.incidentId,
+          cluster: record,
+        };
+      }
+
+      const target = deps.getTarget
+        ? await deps.getTarget(ctx.orgId, record.targetId)
+        : ({
+            orgId: ctx.orgId,
+            targetId: record.targetId,
+            ownerPrincipalId: ctx.actorId,
+          } as SecurityTargetRecord);
+      if (!target) {
+        throw new NotFoundError(`Target '${record.targetId}' not found`);
+      }
+
+      const samples = deps.loadClusterSamples
+        ? await deps.loadClusterSamples(ctx.orgId, record)
+        : [];
+      const matchingMethods = new Set(
+        samples
+          .filter((event) => routeShape(event.path) === record.path)
+          .map((event) => event.method),
+      );
+      const cluster: AnomalyCluster = {
+        key: record.clusterKey,
+        targetId: record.targetId,
+        kind: record.kind as AnomalyKind,
+        path: record.path,
+        method: matchingMethods.size === 1 ? [...matchingMethods][0]! : null,
+        eventCount: record.eventCount,
+        firstSeenAt: record.firstSeenAt,
+        lastSeenAt: record.lastSeenAt,
+        evidence: record.evidence as AnomalyCluster['evidence'],
+        sampleEventIds: samples.map((event) => event.id),
+      };
+
+      const nowIso = deps.clock.now().toISOString();
+      const retryKey = `${ctx.orgId}\u0000${record.clusterKey}`;
+      const verdict = await deps.triage(ctx, record, cluster, samples);
+      let outcome: ClusterOutcome;
+      let incidentId: string | null = null;
+
+      if (!verdict) {
+        transientRetryAfterByKey.set(
+          retryKey,
+          deps.clock.now().getTime() + TRANSIENT_TRIAGE_BACKOFF_MS,
+        );
+        await deps.repo.update(ctx.orgId, record.id, {
+          status: 'triage_unavailable',
+          nowIso,
+        });
+        outcome = 'triage_unavailable';
+      } else {
+        transientRetryAfterByKey.delete(retryKey);
+        const triageJson = JSON.stringify(verdict);
+        if (verdict.label !== 'likely_attack') {
+          await deps.repo.update(ctx.orgId, record.id, {
+            status: 'triaged',
+            triageLabel: verdict.label,
+            triageJson,
+            lastTriagedAt: nowIso,
+            nowIso,
+          });
+          outcome = 'triaged';
+        } else {
+          const files = await deps.routeFiles(target, cluster);
+          if (files.length === 0) {
+            await deps.repo.update(ctx.orgId, record.id, {
+              status: 'needs_human',
+              triageLabel: verdict.label,
+              triageJson,
+              lastTriagedAt: nowIso,
+              nowIso,
+            });
+            outcome = 'needs_human';
+          } else {
+            incidentId = await deps.openRuntimeIncident(ctx, { target, cluster, verdict, files });
+            await deps.repo.update(ctx.orgId, record.id, {
+              status: 'incident_opened',
+              triageLabel: verdict.label,
+              triageJson,
+              incidentId,
+              lastTriagedAt: nowIso,
+              nowIso,
+            });
+            outcome = 'incident_opened';
+          }
+        }
+      }
+
+      const updatedCluster = (await resolveClusterView(ctx.orgId, record.id)) ?? record;
+      return { outcome, incidentId, cluster: updatedCluster };
     },
   };
 }
@@ -246,11 +427,83 @@ async function checkInvariant(stable: string, probe: ImpactCheckProbe, fetchImpl
   }
 }
 
+function safeJsonObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
   const fetchImpl = deps.fetchImpl ?? fetch;
   return {
     repo: deps.repo,
     clock: deps.clock,
+    async getById(orgId, clusterId) {
+      const [row] = await deps.dbClient.db
+        .select()
+        .from(anomalyClusters)
+        .where(and(eq(anomalyClusters.orgId, orgId), eq(anomalyClusters.id, clusterId)))
+        .limit(1);
+      if (!row) return null;
+      return {
+        id: row.id,
+        orgId: row.orgId,
+        targetId: row.targetId,
+        clusterKey: row.clusterKey,
+        kind: row.kind,
+        path: row.path,
+        status: row.status as AnomalyClusterStatus,
+        eventCount: row.eventCount,
+        triageLabel: row.triageLabel,
+        lastTriagedAt: row.lastTriagedAt,
+        incidentId: row.incidentId,
+        firstSeenAt: row.firstSeenAt,
+        lastSeenAt: row.lastSeenAt,
+        evidence: safeJsonObject(row.evidenceJson) ?? {},
+        triage: safeJsonObject(row.triageJson),
+      };
+    },
+    async getTarget(orgId, targetId) {
+      return deps.targets.getByTargetId(orgId, targetId);
+    },
+    async loadClusterSamples(orgId, record) {
+      const rows = await deps.dbClient.db
+        .select({
+          id: trafficEvents.id,
+          method: trafficEvents.method,
+          path: trafficEvents.path,
+          status: trafficEvents.status,
+          blockedByRuleId: trafficEvents.blockedByRuleId,
+          occurredAt: trafficEvents.occurredAt,
+          requestExcerpt: trafficEvents.requestExcerpt,
+        })
+        .from(trafficEvents)
+        .where(
+          and(
+            eq(trafficEvents.orgId, orgId),
+            eq(trafficEvents.targetId, record.targetId),
+            gte(trafficEvents.occurredAt, record.firstSeenAt),
+            lte(trafficEvents.occurredAt, record.lastSeenAt),
+          ),
+        )
+        .orderBy(desc(trafficEvents.occurredAt))
+        .limit(100);
+      const pathMatched = rows.filter((row) => routeShape(row.path) === record.path).slice(0, 20);
+      if (record.kind !== 'invariant_violation') {
+        return [...pathMatched].reverse();
+      }
+      const writes = rows
+        .filter((row) => !['GET', 'HEAD', 'OPTIONS'].includes(row.method.toUpperCase()))
+        .slice(0, 12);
+      const seen = new Set(pathMatched.map((row) => row.id));
+      return [...pathMatched, ...writes.filter((row) => !seen.has(row.id))].reverse();
+    },
     async knownSignatures(orgId, targetId) {
       const rows = await deps.dbClient.db
         .select()
@@ -828,6 +1081,7 @@ export function createAnomalyJob(deps: AnomalyJobDeps, intervalMs = WINDOW_MS) {
 
   return {
     tick,
+    reTriageCluster: service.reTriageCluster,
     start() {
       if (timer) return;
       timer = setInterval(() => void tick().catch(() => undefined), intervalMs);

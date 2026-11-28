@@ -38,7 +38,11 @@ import { provisionResponseTeam } from './workers/coreWorkers';
 import type { SandboxExecutor } from './engine/runtime/dockerSandbox';
 import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
 import { validateGatewayUpstreamUrl } from './targets/pipelineConfig';
-import { collectTargetSecretsForOrg } from './targets/targetEnvVault';
+import { collectTargetSecretsForOrg, decryptTargetDotEnv } from './targets/targetEnvVault';
+import { buildSecurityCodeGraph } from './engine/code-graph';
+import type { SecurityCodeGraph } from './engine/code-graph/types';
+import type { ContextualTargetContext } from './intel/contextualRisk';
+import { registerSharedWatchdogRuntime } from './api/v1/security/shared';
 import { createIntakeStep } from './incidents/pipeline/01-intake.step';
 import {
   createIntelService,
@@ -60,7 +64,10 @@ import {
   type WatchdogStatusSnapshot,
   type WatchdogTickResult,
 } from './intel/osvWatchdog.job';
-import { createWatchdogRepository } from './intel/watchdogConfig.repository';
+import {
+  createWatchdogRepository,
+  type WatchdogPollTrigger,
+} from './intel/watchdogConfig.repository';
 import {
   createThreatWatchdogService,
   type ThreatWatchdogService,
@@ -71,6 +78,7 @@ import {
 } from './intel/advisories.repository';
 import {
   createSecurityTargetsRepository,
+  type SecurityTargetRecord,
   type SecurityTargetsRepository,
 } from './targets/targets.repository';
 import {
@@ -158,6 +166,7 @@ export interface RuntimeStatusSnapshot {
   };
   sandbox: { enabled: boolean };
   notifications: { inApp: boolean; slackConfigured: boolean };
+  demoEnabled: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
@@ -189,7 +198,7 @@ import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-r
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
 import { createTelemetryService, type TelemetryService } from './monitoring/telemetry.service';
-import { createAnomalyJob } from './monitoring/anomaly.job';
+import { createAnomalyJob, registerSharedAnomalyRetriager } from './monitoring/anomaly.job';
 import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
 import { createAuditRunsRepository } from './audits/audits.repository';
@@ -245,7 +254,10 @@ export interface AppContainer {
     telemetry: TelemetryService;
     fleetGraph: FleetGraphService;
     runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
-    triggerWatchdogPoll: (ctx: RequestContext) => Promise<WatchdogTickResult>;
+    triggerWatchdogPoll: (
+      ctx: RequestContext,
+      opts?: { trigger?: WatchdogPollTrigger; targetIds?: string[] },
+    ) => Promise<WatchdogTickResult>;
     threatWatchdog: ThreatWatchdogService;
     /** Null unless ANTFLOW_DEMO is on. */
     canaryScenarios: CanaryScenarioService | null;
@@ -610,17 +622,18 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     maxConcurrentSandboxes: 2,
   });
   const anomalyClusters = createAnomalyClustersRepository(dbClient);
-  const anomalyJob = options.anomalyEnabled
-    ? createAnomalyJob({
-        dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
-        incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
-        capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
-        collectOrgSecrets, vaultCrypto, fleetGraphService,
-        fixturesRoot, worktreesRoot,
-        onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
-      })
-    : null;
-  anomalyJob?.start();
+  const anomalyJob = createAnomalyJob({
+    dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
+    incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
+    capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
+    collectOrgSecrets, vaultCrypto, fleetGraphService,
+    fixturesRoot, worktreesRoot,
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
+  registerSharedAnomalyRetriager(anomalyClusters, anomalyJob.reTriageCluster);
+  if (options.anomalyEnabled) {
+    anomalyJob.start();
+  }
   const auditRunsRepo = createAuditRunsRepository(dbClient);
   const auditRunsService = createAuditService({
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
@@ -635,6 +648,67 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'audit-scheduler' }),
   });
   auditScheduler.start();
+  const watchdogRepo = createWatchdogRepository(dbClient);
+  const osvClient = options.osvClient ?? createOsvClient();
+  const resolveTargetContext = async (
+    orgId: string,
+    target: SecurityTargetRecord,
+    targetRoot: string,
+  ): Promise<ContextualTargetContext> => {
+    let graph: SecurityCodeGraph | null = null;
+    if (target.manifest.runtime.language !== 'other') {
+      try {
+        let envOverrides: Readonly<Record<string, string>> | undefined;
+        if (securityTargetsRepo.getEncryptedEnv) {
+          const encrypted = await securityTargetsRepo.getEncryptedEnv(orgId, target.targetId);
+          const parsed = decryptTargetDotEnv(vaultCrypto, encrypted);
+          if (parsed) envOverrides = parsed.envMap;
+        }
+        graph = buildSecurityCodeGraph({
+          workspaceRoot: targetRoot,
+          targetId: target.targetId,
+          auditScope: 'full_service',
+          sourceRoots: target.manifest.sourceRoots,
+          envFile: target.manifest.runtime.envFile,
+          ...(envOverrides ? { envOverrides } : {}),
+        });
+      } catch {
+        graph = null;
+      }
+    }
+
+    let crossServiceTrustGapCount = 0;
+    let crossServiceAttackPathCount = 0;
+    try {
+      const { fleet } = await fleetGraphService.getFleetGraph(orgId);
+      crossServiceTrustGapCount = fleet.trustGaps.filter(
+        (g) => g.producerServiceId === target.targetId || g.consumerServiceId === target.targetId,
+      ).length;
+      crossServiceAttackPathCount = fleet.crossServiceAttackPaths.filter(
+        (p) => p.producerServiceId === target.targetId || p.consumerServiceId === target.targetId,
+      ).length;
+    } catch {
+      // Fleet graph unavailable — keep cross-service blast radius counts at 0.
+    }
+
+    let recentGatewayRequests = 0;
+    try {
+      recentGatewayRequests = (await trafficMonitor.summary(orgId, target.targetId, 3600)).requests;
+    } catch {
+      recentGatewayRequests = 0;
+    }
+
+    return {
+      targetId: target.targetId,
+      targetRoot,
+      manifest: target.manifest,
+      graph,
+      crossServiceTrustGapCount,
+      crossServiceAttackPathCount,
+      recentGatewayRequests,
+    };
+  };
+
   const intelService = createIntelService({
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
@@ -644,15 +718,29 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fixturesRoot,
     workers: workerService,
     worktreesRoot,
+    watchdogRepo,
+    resolveTargetContext,
   });
   const osvWatchdogJob = createOsvWatchdogJob(
     {
-      targets: securityTargetsRepo, advisories: securityAdvisoriesRepo, incidents: incidentService,
-      intel: intelService, osv: options.osvClient ?? createOsvClient(), clock, fixturesRoot,
+      targets: securityTargetsRepo,
+      advisories: securityAdvisoriesRepo,
+      incidents: incidentService,
+      intel: intelService,
+      osv: osvClient,
+      clock,
+      fixturesRoot,
+      watchdogRepo,
+      resolveTargetContext,
       log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'osv-watchdog' }),
     },
     options.watchdog?.intervalMs ?? WATCHDOG_INTERVAL_MS,
   );
+  registerSharedWatchdogRuntime(securityTargetsRepo, {
+    watchdogRepo,
+    osvClient,
+    osvWatchdogJob,
+  });
   if (options.watchdog?.enabled) {
     osvWatchdogJob.start();
   }
@@ -689,15 +777,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       },
       sandbox: { enabled: Boolean(options.sandbox) },
       notifications: { inApp: true, slackConfigured: slackChannel !== null },
+      demoEnabled: Boolean(options.demoEnabled),
     };
   };
 
-  const triggerWatchdogPoll = async (ctx: RequestContext): Promise<WatchdogTickResult> => {
-    const tick = await osvWatchdogJob.tickForOrg(ctx.orgId);
+  const triggerWatchdogPoll = async (
+    ctx: RequestContext,
+    pollOpts?: { trigger?: WatchdogPollTrigger; targetIds?: string[] },
+  ): Promise<WatchdogTickResult> => {
+    const tick = await osvWatchdogJob.tickForOrg(ctx.orgId, {
+      trigger: pollOpts?.trigger ?? 'manual',
+      ...(pollOpts?.targetIds ? { targetIds: pollOpts.targetIds } : {}),
+    });
     await audits.append(ctx, {
       action: 'security:watchdog:poll',
       targetType: 'security_watchdog',
-      targetId: 'osv',
+      targetId: pollOpts?.targetIds?.join(',') || 'osv',
       outcome: 'success',
       evidence: { ...tick },
     });
@@ -725,7 +820,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     }
   };
 
-  const watchdogRepo = createWatchdogRepository(dbClient);
   const threatWatchdog = createThreatWatchdogService({
     repo: watchdogRepo,
     targets: securityTargetsRepo,
@@ -740,6 +834,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     collectOrgSecrets,
     syncOrgTargetsGit,
     triggerOsvPoll: triggerWatchdogPoll,
+    resolveTargetContext,
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'auto-watchdog' }),
   });
   threatWatchdog.start();

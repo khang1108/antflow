@@ -54,6 +54,26 @@ export const anomalyClusterSchema = z.object({
 });
 export type AnomalyClusterDto = z.infer<typeof anomalyClusterSchema>;
 
+export const retriageAnomalyResponseSchema = z.object({
+  outcome: z.string(),
+  incidentId: z.string().nullable(),
+  cluster: anomalyClusterSchema,
+});
+export type RetriageAnomalyResponse = z.infer<typeof retriageAnomalyResponseSchema>;
+
+export function extractAnomalyTriageRationale(
+  triage: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!triage) return null;
+  if (typeof triage.rationale === 'string' && triage.rationale.trim().length > 0) {
+    return triage.rationale.trim();
+  }
+  if (typeof triage.summary === 'string' && triage.summary.trim().length > 0) {
+    return triage.summary.trim();
+  }
+  return null;
+}
+
 const enc = encodeURIComponent;
 
 /** Shield Gateway surface: containment (level 1), staging canary rollouts, demo metrics, monitoring. */
@@ -100,6 +120,13 @@ export const shieldApi = {
   async getAnomalies(targetId?: string, limit = 10): Promise<AnomalyClusterDto[]> {
     const qs = new URLSearchParams({ limit: String(limit), ...(targetId ? { targetId } : {}) });
     return z.object({ clusters: z.array(anomalyClusterSchema) }).parse(await httpClient.get<unknown>(`/security/monitoring/anomalies?${qs}`)).clusters;
+  },
+  async retriageAnomaly(id: string): Promise<RetriageAnomalyResponse> {
+    const raw = await httpClient.post<unknown>(
+      `/security/monitoring/anomalies/${enc(id)}/retriage`,
+      {},
+    );
+    return retriageAnomalyResponseSchema.parse(raw);
   },
   async runCanaryScenario(name: string, targetId: string): Promise<{ incidentId: string; findingId: string }> {
     const raw = await httpClient.post<unknown>(`/security/demo/canary-scenarios/${enc(name)}/run`, { targetId });

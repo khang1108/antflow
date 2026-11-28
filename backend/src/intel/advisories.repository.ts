@@ -4,7 +4,7 @@ import type { DatabaseClient } from '../db/client';
 import { securityAdvisories } from '../db/schema';
 import type { RequestContext } from '../core/context';
 import { advisoryDigestSchema, type AdvisoryDigest } from '../engine/contracts/incident';
-import type { OsvAdvisoryCore } from './osv';
+import { extractOsvModifiedAt, type OsvAdvisoryCore } from './osv';
 
 export type AdvisoryStatus = 'received' | 'not_affected' | 'incident_opened';
 
@@ -49,6 +49,15 @@ function mapRow(row: typeof securityAdvisories.$inferSelect): SecurityAdvisoryRe
   };
 }
 
+function safeParseModifiedAt(rawJson: string): string | null {
+  if (!rawJson) return null;
+  try {
+    return extractOsvModifiedAt(JSON.parse(rawJson) as unknown);
+  } catch {
+    return null;
+  }
+}
+
 export function createSecurityAdvisoriesRepository(
   client: DatabaseClient,
 ): SecurityAdvisoriesRepository {
@@ -64,7 +73,30 @@ export function createSecurityAdvisoriesRepository(
   return {
     async upsertReceived(ctx, input) {
       const existing = await get(ctx.orgId, input.core.advisoryId);
-      if (existing) return { record: existing, created: false };
+      if (existing) {
+        const incomingModified = safeParseModifiedAt(input.rawPayloadJson);
+        const existingModified = safeParseModifiedAt(existing.rawPayloadJson);
+        const isNewerModified =
+          incomingModified !== null &&
+          (existingModified === null || incomingModified > existingModified);
+        const isOlderModified =
+          incomingModified !== null &&
+          existingModified !== null &&
+          incomingModified < existingModified;
+        const isPayloadChanged = existing.rawPayloadJson !== input.rawPayloadJson;
+        if (isNewerModified || (isPayloadChanged && !isOlderModified)) {
+          await client.db
+            .update(securityAdvisories)
+            .set({
+              aliasesJson: JSON.stringify(input.core.aliases),
+              severity: input.core.severity,
+              rawPayloadJson: input.rawPayloadJson,
+            })
+            .where(eq(securityAdvisories.id, existing.id));
+          return { record: (await get(ctx.orgId, input.core.advisoryId))!, created: false };
+        }
+        return { record: existing, created: false };
+      }
 
       await client.db.insert(securityAdvisories).values({
         id: `adv_${randomUUID()}`,

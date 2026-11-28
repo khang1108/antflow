@@ -209,6 +209,7 @@ export interface PrefilterResult {
   reason: string;
   candidateFiles: string[];
   entrypoints: AuditHypothesis['entrypoints'];
+  graph?: SecurityCodeGraph;
 }
 
 function stripLocationLine(loc: string): string {
@@ -312,6 +313,7 @@ function deriveEntrypointsFromGraph(
 
 export interface PrefilterOptions {
   envOverrides?: Readonly<Record<string, string>>;
+  graph?: SecurityCodeGraph;
 }
 
 /**
@@ -343,14 +345,16 @@ export function prefilterTargetForPattern(
     };
   }
 
-  const graph = buildSecurityCodeGraph({
-    workspaceRoot: targetRoot,
-    targetId: target.targetId,
-    auditScope: 'full_service',
-    sourceRoots: target.manifest.sourceRoots,
-    envFile: target.manifest.runtime.envFile,
-    ...(options?.envOverrides ? { envOverrides: options.envOverrides } : {}),
-  });
+  const graph =
+    options?.graph ??
+    buildSecurityCodeGraph({
+      workspaceRoot: targetRoot,
+      targetId: target.targetId,
+      auditScope: 'full_service',
+      sourceRoots: target.manifest.sourceRoots,
+      envFile: target.manifest.runtime.envFile,
+      ...(options?.envOverrides ? { envOverrides: options.envOverrides } : {}),
+    });
 
   const hasHttpEntry = graph.nodes.some((n) => n.kind === 'entry_http');
   const hasInboundSurface =
@@ -413,6 +417,7 @@ export function prefilterTargetForPattern(
       reason: `Graph pre-filter: no matching ${pattern.graphSignals.join(', ')} surface on ${target.targetId}`,
       candidateFiles: [],
       entrypoints: [],
+      graph,
     };
   }
 
@@ -466,6 +471,7 @@ export function prefilterTargetForPattern(
         reason: `No matching technical indicators found on ${target.targetId}`,
         candidateFiles: [],
         entrypoints: [],
+        graph,
       };
     }
     const guardNote =
@@ -479,6 +485,7 @@ export function prefilterTargetForPattern(
       reason: `Graph pre-filter matched [${matchedSignals.join(', ')}], ${guardNote} (immune)`,
       candidateFiles: [],
       entrypoints: [],
+      graph,
     };
   }
 
@@ -490,6 +497,7 @@ export function prefilterTargetForPattern(
     reason: `Graph pre-filter matched [${matchedSignals.length > 0 ? matchedSignals.join(', ') : 'code_indicators'}] across ${finalFiles.length} file(s)`,
     candidateFiles: finalFiles,
     entrypoints,
+    graph,
   };
 }
 
