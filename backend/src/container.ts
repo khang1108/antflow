@@ -37,6 +37,9 @@ import { createEngagementStep } from './incidents/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './engine/adversarial/gatekeeperReview';
 import { provisionResponseTeam } from './workers/coreWorkers';
 import type { SandboxExecutor } from './engine/runtime/dockerSandbox';
+import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
+import { validateGatewayUpstreamUrl } from './targets/pipelineConfig';
+import { collectTargetSecretsForOrg } from './targets/targetEnvVault';
 import { createIntakeStep } from './incidents/pipeline/01-intake.step';
 import {
   createIntelService,
@@ -116,6 +119,7 @@ export interface ContainerOptions {
   resolveWorkerModel?: WorkerModelResolver;
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
+  targetImageBuilder?: TargetSandboxImageBuilder;
   pipelineSteps?: readonly IncidentPipelineStep[];
   githubPublisherPort?: GitHubPublisherPort;
   worktreeResolver?: WorktreeResolver;
@@ -238,6 +242,7 @@ export interface AppContainer {
   gateway: GatewayControl;
   /** Marks whether the loopback Shield Gateway HTTP server is currently listening. */
   setGatewayListening: (listening: boolean) => void;
+  targetImageBuilder: TargetSandboxImageBuilder | undefined;
   deployment: DeploymentPort | null;
   fixturesRoot: string;
   worktreesRoot: string;
@@ -433,6 +438,25 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
   });
   onRuleHit = (hit) => containment.recordHit(hit);
+  void securityTargetsRepo
+    .listAll()
+    .then((allTargets) => {
+      for (const target of allTargets) {
+        const upstream = target.manifest.production?.upstreamUrl;
+        if (!upstream) continue;
+        try {
+          const validated = validateGatewayUpstreamUrl(upstream);
+          gateway.setUpstreams(target.orgId, target.targetId, {
+            stable: new URL(validated),
+            candidate: null,
+            businessRoutes: target.manifest.deployment?.businessRoutes,
+          });
+        } catch {
+          // Ignore invalid/internal upstream URLs on startup
+        }
+      }
+    })
+    .catch(() => undefined);
   void containment.restore().catch(() => { /* Gateway starts empty; the next activation re-syncs. */ });
   const containmentJob = createContainmentJob(containment, clock);
   containmentJob.start();
@@ -455,6 +479,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const resolveWorkerModel: WorkerModelResolver =
     options.resolveWorkerModel ??
     ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
+  const targetImageBuilder = options.targetImageBuilder;
+  const collectOrgSecrets = async (orgId: string): Promise<string[]> => {
+    const [llmSecrets, targetSecrets] = await Promise.all([
+      llmProviderService.collectOrgSecrets(orgId),
+      collectTargetSecretsForOrg(orgId, securityTargetsRepo, vaultCrypto),
+    ]);
+    return [...new Set([...llmSecrets, ...targetSecrets])];
+  };
   const jobQueue = createJobQueue({ concurrency: 2 });
   const incidentPipeline = createIncidentPipeline({
     incidents: incidentService,
@@ -481,9 +513,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
+              targetImageBuilder,
+              vaultCrypto,
               fixturesRoot,
               worktreesRoot,
-              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              collectOrgSecrets,
               resolveWorkerModel,
               costRecorder,
             }),
@@ -497,9 +531,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
+              targetImageBuilder,
+              vaultCrypto,
               fixturesRoot,
               worktreesRoot,
-              collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+              collectOrgSecrets,
               resolveWorkerModel,
               costRecorder,
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
@@ -531,14 +567,14 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fixturesRoot,
     worktreesRoot,
     benchRoot: join(benchSourceRoot, 'bad-patches'),
-    collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+    collectOrgSecrets,
   });
   const canaryScenarios = options.demoEnabled
     ? createCanaryScenarioService({
         queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts, containment,
         autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
         benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
-        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+        collectOrgSecrets,
       })
     : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
@@ -557,7 +593,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
         incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
         capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
-        collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+        collectOrgSecrets,
         fixturesRoot, worktreesRoot,
         onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
       })
@@ -567,7 +603,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const auditRunsService = createAuditService({
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
-    clock, resolveWorkerModel, collectOrgSecrets: (orgId) => llmProviderService.collectOrgSecrets(orgId),
+    clock, resolveWorkerModel, collectOrgSecrets,
     fixturesRoot, worktreesRoot, costRecorder,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
@@ -690,6 +726,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     guards,
     gateway,
     setGatewayListening,
+    targetImageBuilder,
     deployment: options.deployment ?? null,
     fixturesRoot,
     worktreesRoot,

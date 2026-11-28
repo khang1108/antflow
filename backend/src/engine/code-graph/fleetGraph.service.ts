@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { NotFoundError } from '../../core/errors';
+import type { VaultCrypto } from '../../core/security';
+import { decryptTargetDotEnv } from '../../targets/targetEnvVault';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import type { TargetLanguage, TargetManifest } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
@@ -35,12 +37,14 @@ export interface FleetTargetDescriptor {
   topology?: TargetManifest['topology'];
   sourceRoots?: readonly string[];
   envFile?: string;
+  envOverrides?: Readonly<Record<string, string>>;
 }
 
 export interface FleetGraphServiceOptions {
   fixturesRoot: string;
   targetsRepo?: Pick<SecurityTargetsRepository, 'listByOrg'> &
-    Partial<Pick<SecurityTargetsRepository, 'getByTargetId'>>;
+    Partial<Pick<SecurityTargetsRepository, 'getByTargetId' | 'getEncryptedEnv'>>;
+  vaultCrypto?: VaultCrypto;
   listOrgTargets?: (orgId: string) => Promise<FleetTargetDescriptor[]> | FleetTargetDescriptor[];
   redactor?: SecretRedactor;
 }
@@ -87,13 +91,20 @@ export class FleetGraphService {
     for (const target of targets) {
       if (!existsSync(target.workspaceRoot)) continue;
       try {
-        const envMap = loadSandboxEnv(target.workspaceRoot, target.envFile);
+        const diskEnvMap = loadSandboxEnv(target.workspaceRoot, target.envFile);
+        const envMap: Record<string, string> = { ...diskEnvMap };
+        if (target.envOverrides) {
+          for (const [k, v] of Object.entries(target.envOverrides)) {
+            envMap[k] = this.redactor.redact(v);
+          }
+        }
         const graph = buildSecurityCodeGraph({
           workspaceRoot: target.workspaceRoot,
           targetId: target.targetId,
           auditScope: 'full_service',
           sourceRoots: target.sourceRoots,
           envFile: target.envFile,
+          envOverrides: target.envOverrides,
         });
         this.targetCache.set(this.targetCacheKey(orgId, target.targetId), {
           language: target.language ?? 'node_ts',
@@ -153,6 +164,7 @@ export class FleetGraphService {
             auditScope: 'full_service',
             sourceRoots: target.sourceRoots,
             envFile: target.envFile,
+            envOverrides: target.envOverrides,
           })
         : {
             artifact: {
@@ -333,6 +345,22 @@ export class FleetGraphService {
     return map;
   }
 
+  private async resolveVaultedEnvOverrides(
+    orgId: string,
+    targetId: string,
+  ): Promise<Readonly<Record<string, string>> | undefined> {
+    if (!this.options.vaultCrypto || !this.options.targetsRepo?.getEncryptedEnv) {
+      return undefined;
+    }
+    try {
+      const encrypted = await this.options.targetsRepo.getEncryptedEnv(orgId, targetId);
+      const parsed = decryptTargetDotEnv(this.options.vaultCrypto, encrypted);
+      return parsed ? parsed.envMap : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async resolveSingleTarget(orgId: string, targetId: string): Promise<FleetTargetDescriptor> {
     if (this.options.listOrgTargets) {
       const targets = await this.options.listOrgTargets(orgId);
@@ -357,11 +385,13 @@ export class FleetGraphService {
       mustExist: true,
       allowRoot: false,
     });
+    const envOverrides = await this.resolveVaultedEnvOverrides(orgId, rec.targetId);
     return {
       targetId: rec.targetId,
       workspaceRoot,
       language: rec.manifest.runtime.language,
       envFile: rec.manifest.runtime.envFile,
+      ...(envOverrides ? { envOverrides } : {}),
       ...(rec.manifest.sourceRoots ? { sourceRoots: rec.manifest.sourceRoots } : {}),
       ...(rec.manifest.topology ? { topology: rec.manifest.topology } : {}),
     };
@@ -384,11 +414,13 @@ export class FleetGraphService {
           mustExist: true,
           allowRoot: false,
         });
+        const envOverrides = await this.resolveVaultedEnvOverrides(orgId, rec.targetId);
         out.push({
           targetId: rec.targetId,
           workspaceRoot,
           language: rec.manifest.runtime.language,
           envFile: rec.manifest.runtime.envFile,
+          ...(envOverrides ? { envOverrides } : {}),
           ...(rec.manifest.sourceRoots ? { sourceRoots: rec.manifest.sourceRoots } : {}),
           ...(rec.manifest.topology ? { topology: rec.manifest.topology } : {}),
         });

@@ -1,8 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { listRegisteredTargets, loadTargetManifest } from '../../targets/targetRegistry';
+import { targetManifestSchema, type TargetManifest } from '../contracts/types';
+import {
+  compilePipelineYamlToManifest,
+  inspectWorkspaceStarterYaml,
+} from '../../targets/pipelineConfig';
 import {
   buildFleetKnowledgeGraph,
   buildSecurityCodeGraph,
@@ -13,6 +17,19 @@ import {
 } from './index';
 
 const FIXTURES_ROOT = path.resolve(import.meta.dirname, '../../../fixtures/targets');
+
+function loadTargetManifest(options: { fixturesRoot: string; targetId: string }): TargetManifest {
+  const manifestPath = path.join(options.fixturesRoot, options.targetId, 'antflow.target.json');
+  return targetManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+}
+
+function listRegisteredTargets(fixturesRoot: string): TargetManifest[] {
+  return readdirSync(fixturesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(fixturesRoot, entry.name, 'antflow.target.json'))
+    .filter((manifestPath) => existsSync(manifestPath))
+    .map((manifestPath) => targetManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8'))));
+}
 const FORBIDDEN_HINT_REGEX =
   /CVE-2025|CVE-2026|Safe Decoy|D1-EDGE|D1-LEDGER|D1-HUB|VULNERABILITY/i;
 
@@ -146,6 +163,31 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
         '$.ssrfInternalHits',
       ]),
     );
+
+    // CI/CD `pipeline.yaml` auto-detector & compiler also resolves each PayMesh stack cleanly
+    const edgeDirPath = path.join(FIXTURES_ROOT, 'paymesh-edge');
+    const hubDirPath = path.join(FIXTURES_ROOT, 'paymesh-partner-hub');
+    const edgeStarterYaml = inspectWorkspaceStarterYaml(edgeDirPath, 'PayMesh Edge');
+    const hubStarterYaml = inspectWorkspaceStarterYaml(hubDirPath, 'PayMesh Partner Hub');
+    const compiledEdge = compilePipelineYamlToManifest({
+      targetId: 'paymesh-edge',
+      repoUrl: 'https://github.com/example/paymesh-edge.git',
+      baseBranch: 'main',
+      githubRepo: 'example/paymesh-edge',
+      pipelineYaml: edgeStarterYaml,
+      workspaceDir: edgeDirPath,
+    });
+    const compiledHub = compilePipelineYamlToManifest({
+      targetId: 'paymesh-partner-hub',
+      repoUrl: 'https://github.com/example/paymesh-partner-hub.git',
+      baseBranch: 'main',
+      githubRepo: 'example/paymesh-partner-hub',
+      pipelineYaml: hubStarterYaml,
+      workspaceDir: hubDirPath,
+    });
+    expect(compiledEdge.manifest.runtime.language).toBe('node_ts');
+    expect(compiledHub.manifest.runtime.language).toBe('python');
+    expect(compiledHub.manifest.sandboxBuild?.ecosystems).toContain('python');
 
     // Every PayMesh repo ships a committed `.env.sandbox` loaded cleanly by `loadSandboxEnv`
     const edgeEnv = loadSandboxEnv(path.join(FIXTURES_ROOT, 'paymesh-edge'), edge.runtime.envFile);

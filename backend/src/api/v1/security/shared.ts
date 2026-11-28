@@ -7,8 +7,10 @@ import type { SecurityTargetsRepository } from '../../../targets/targets.reposit
 import type { OrganizationRepository } from '../../../auth/organization.repository';
 import type { AuditRepository } from '../../../core/audit/auditRepository';
 import type { IntelService } from '../../../intel/intel.service';
-import type { Clock } from '../../../core/security';
+import type { Clock, VaultCrypto } from '../../../core/security';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
+import type { TargetSandboxImageBuilder } from '../../../engine/runtime/targetImageBuilder';
+import type { GatewayControl } from '../../../gateway/gatewayControl';
 import type { NotificationOutbox } from '../../../notifications/notifications.outbox';
 import type { PoliciesService } from '../../../policies/policies.service';
 import type { GitHubPublisher } from '../../../integrations/github/githubPublisher';
@@ -61,6 +63,9 @@ export interface SecurityRoutesOptions {
   auditRuns: AuditService;
   pipeline: IncidentPipeline;
   clock: Clock;
+  vaultCrypto?: VaultCrypto;
+  gateway?: GatewayControl;
+  targetImageBuilder?: TargetSandboxImageBuilder;
   fixturesRoot: string;
   worktreesRoot?: string;
   authenticate: preHandlerHookHandler;

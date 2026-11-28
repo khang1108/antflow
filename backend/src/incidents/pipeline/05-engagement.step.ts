@@ -7,6 +7,7 @@ import * as ts from 'typescript';
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
+import type { VaultCrypto } from '../../core/security';
 import type { IncidentPipelineStep } from './incidentPipeline';
 import type { AuditRepository } from '../../core/audit/auditRepository';
 import type { CapabilityGrantRepository } from '../../workers/capabilityGrant.repository';
@@ -69,6 +70,11 @@ import {
 import { gitToplevel } from './03-exploit.step';
 import { applyGatekeeperReview, type GatekeeperReviewer } from '../../engine/adversarial/gatekeeperReview';
 import { createGitTrustGateRepo, runTrustGate } from '../../engine/adversarial/trustGate';
+import {
+  bindSandboxToTargetBuilder,
+  type TargetSandboxImageBuilder,
+} from '../../engine/runtime/targetImageBuilder';
+import { withMaterializedTargetEnvFile } from '../../targets/targetEnvVault';
 import { compileSystemPrompt, encodeRuntimeBindingRef, type CoreWorkerSlug } from '../../workers/workerProfiles';
 
 const run = promisify(execFile);
@@ -86,6 +92,8 @@ export interface EngagementStepDeps {
   resolveWorkerModel: WorkerModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   sandbox: SandboxExecutor;
+  targetImageBuilder?: TargetSandboxImageBuilder;
+  vaultCrypto?: VaultCrypto;
   fixturesRoot: string;
   worktreesRoot: string;
   /** Per-finding cap override (defaults to ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS). */
@@ -974,23 +982,34 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
       const { manifest } = target;
       const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, { mustExist: true, allowRoot: false });
       const subPath = path.relative(gitToplevel(targetRoot), realpathSync(targetRoot));
-      const envFile = path.join(targetRoot, manifest.runtime.envFile);
-      const envFilePath = existsSync(envFile) ? envFile : undefined;
       const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
-      const runtime: ScenarioRuntime = {
-        startCommand: manifest.runtime.startCommand,
-        healthUrl: manifest.runtime.healthUrl,
-        envFilePath,
-      };
       const telemetry = bestEffortCostTelemetry(deps.costRecorder);
+      const targetSandbox = bindSandboxToTargetBuilder(deps.sandbox, deps.targetImageBuilder, manifest);
       // Sandbox cost per role (I5): each agent / gate gets its own recorded executor.
       const sandboxFor = (role: string): SandboxExecutor =>
-        wrapSandboxWithCostRecorder(deps.sandbox, telemetry, ctx, incident.id, role);
+        wrapSandboxWithCostRecorder(targetSandbox, telemetry, ctx, incident.id, role);
       const arbiterSandbox = sandboxFor('arbiter');
       const trustGateSandbox = sandboxFor('trust-gate');
       const lockfileRelPath =
         manifest.dependencyManifests.find((m) => m.ecosystem === 'npm')?.lockfilePath ?? 'package-lock.json';
       const baseModulesDir = path.join(targetRoot, 'node_modules');
+
+      return withMaterializedTargetEnvFile(
+        {
+          orgId: ctx.orgId,
+          targetId: incident.targetId,
+          targetRoot,
+          fallbackEnvFile: manifest.runtime.envFile,
+          worktreesRoot: deps.worktreesRoot,
+          targetsRepo: deps.targets,
+          vaultCrypto: deps.vaultCrypto,
+        },
+        async (envFilePath) => {
+          const runtime: ScenarioRuntime = {
+            startCommand: manifest.runtime.startCommand,
+            healthUrl: manifest.runtime.healthUrl,
+            envFilePath,
+          };
 
       // Pre-ensure core engagement workers before launching concurrent finding loops.
       await ensureCoreWorker(deps.workers, ctx, 'patch-engineer', incident.accountableHumanId, {
@@ -1314,6 +1333,8 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         return { kind: 'terminal', status: 'escalated', reason: escalations.join('; ').slice(0, 1000) };
       }
       return { kind: 'continue' };
+        },
+      );
     },
   };
 }
