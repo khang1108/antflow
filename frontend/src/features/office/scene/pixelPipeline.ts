@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPixelatedPass } from 'three/addons/postprocessing/RenderPixelatedPass.js';
-import { OFFICE_PIXEL_SIZE } from '../model/tokens';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 const OVERVIEW_POS = new THREE.Vector3(28, 23, 28);
 const OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0);
@@ -24,9 +24,11 @@ export class PixelRenderPipeline {
   readonly camera: THREE.OrthographicCamera;
   readonly controls: MapControls;
   readonly composer: EffectComposer;
-  readonly pixelPass: RenderPixelatedPass;
+  readonly renderPass: RenderPass;
+  readonly bloomPass: UnrealBloomPass;
   readonly outputPass: OutputPass;
 
+  private readonly renderTarget: THREE.WebGLRenderTarget;
   private aspect = 16 / 9;
   private focusTween: {
     targetPos: THREE.Vector3;
@@ -51,6 +53,7 @@ export class PixelRenderPipeline {
 
     const width = Math.max(64, container.clientWidth);
     const height = Math.max(64, container.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.aspect = width / height;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -58,15 +61,16 @@ export class PixelRenderPipeline {
       powerPreference: 'high-performance',
       alpha: false,
     });
-    this.renderer.setPixelRatio(1);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.renderer.setClearColor('#0d0d12', 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const canvas = this.renderer.domElement;
-    canvas.classList.add('pixelated-canvas');
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.display = 'block';
@@ -96,17 +100,31 @@ export class PixelRenderPipeline {
       canvas.style.touchAction = 'pan-y';
     }
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(1);
+    this.renderTarget = new THREE.WebGLRenderTarget(
+      Math.max(64, Math.floor(width * dpr)),
+      Math.max(64, Math.floor(height * dpr)),
+      {
+        samples: 4,
+        type: THREE.HalfFloatType,
+      },
+    );
+
+    this.composer = new EffectComposer(this.renderer, this.renderTarget);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
 
-    this.pixelPass = new RenderPixelatedPass(OFFICE_PIXEL_SIZE, scene, this.camera, {
-      normalEdgeStrength: 0.32,
-      depthEdgeStrength: 0.42,
-    });
+    this.renderPass = new RenderPass(scene, this.camera);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      0.12,
+      0.32,
+      0.98,
+    );
     this.outputPass = new OutputPass();
 
-    this.composer.addPass(this.pixelPass);
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.bloomPass);
+    this.bloomPass.setSize(width, height);
     this.composer.addPass(this.outputPass);
 
     this.handleUserInterrupt = () => {
@@ -140,12 +158,16 @@ export class PixelRenderPipeline {
   resize(width: number, height: number): void {
     const safeW = Math.max(64, Math.floor(width));
     const safeH = Math.max(64, Math.floor(height));
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
     this.aspect = safeW / safeH;
 
     this.applyCameraFrustum(safeW);
 
+    this.renderer.setPixelRatio(nextDpr);
     this.renderer.setSize(safeW, safeH, false);
+    this.composer.setPixelRatio(nextDpr);
     this.composer.setSize(safeW, safeH);
+    this.bloomPass.setSize(safeW, safeH);
   }
 
   focusWorldPoint(x: number, z: number, instant = false): void {
@@ -247,8 +269,10 @@ export class PixelRenderPipeline {
     }
 
     this.controls.dispose();
-    this.pixelPass.dispose();
+    this.renderPass.dispose?.();
+    this.bloomPass.dispose();
     this.outputPass.dispose?.();
+    this.renderTarget.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

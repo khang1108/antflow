@@ -23,7 +23,7 @@ function ContainmentReviewNote({ review }: { review: ContainmentReview }) {
   const pct = (review.falsePositiveRate * 100).toFixed(1);
   const tone = review.falsePositiveRate === 0 ? 'text-emerald-400' : review.falsePositiveRate < 0.01 ? 'text-amber-300' : 'text-rose-400';
   return (
-    <div className="space-y-1 rounded-md border border-zinc-800/80 bg-[#111114] px-3 py-2 text-[0.75rem]" data-testid="containment-review">
+    <div className="af-subcard space-y-1 px-3.5 py-2.5 text-[0.75rem]" data-testid="containment-review">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400">
         <span className="font-medium text-zinc-200">Containment Officer review</span>
         <span>
@@ -64,13 +64,15 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
   };
 
   return (
-    <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4" data-testid="containment-block">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+    <section className="af-island p-5" data-testid="containment-block">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
           Containment (Shield Gateway)
         </h2>
-        <span className="text-[0.75rem] text-zinc-500">Human-approved · expires automatically</span>
+        <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-0.5 text-[0.72rem] text-zinc-400">
+          Human-approved · expires automatically
+        </span>
       </div>
 
       {actions.length === 0 ? (
@@ -78,7 +80,7 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
       ) : (
         <ul className="space-y-3">
           {actions.map((a) => (
-            <li key={a.id} className="space-y-3 rounded-md border border-zinc-800/80 bg-[#09090b] p-3">
+            <li key={a.id} className="af-subcard space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="break-words text-xs font-medium text-zinc-100">{a.rule.description}</div>
@@ -117,7 +119,7 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
       )}
 
       {detectionRules.length > 0 && (
-        <div className="mt-3 border-t border-zinc-800/70 pt-3 text-[0.75rem] text-zinc-400">
+        <div className="mt-3 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-400">
           Detection rules:{' '}
           {detectionRules.map((d) => (
             <span key={d.id} className="mr-3 font-mono">{d.rule.id} · {d.hits} hits</span>

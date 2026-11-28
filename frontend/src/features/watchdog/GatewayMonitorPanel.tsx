@@ -4,10 +4,11 @@ import type { TrafficEvent } from '@contracts/index';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
 import { shieldApi, type AnomalyClusterDto, type TrafficSummary } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 const POLL_MS = 3000;
-const INPUT_CLASS = 'h-8 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600';
+const INPUT_CLASS = 'af-capsule-select h-8';
 
 interface GatewayMonitorPanelProps {
   onOpenIncident: (incidentId: string) => void;
@@ -75,8 +76,8 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
   };
 
   return (
-    <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4" data-testid="gateway-monitor">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+    <section className="af-island space-y-4 p-5" data-testid="gateway-monitor">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <Activity className="h-3.5 w-3.5 text-emerald-400" /> Shield Gateway monitoring
         </h2>
@@ -94,19 +95,54 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
       {scenarioNote && <p className="text-[0.75rem] text-amber-300">{scenarioNote}</p>}
 
       {traffic && (
-        <dl className="grid grid-cols-2 gap-3 text-xs md:grid-cols-5">
-          <div><dt className="text-zinc-500">Requests / s (60s)</dt><dd className="font-mono text-base text-zinc-100 tabular-nums" data-testid="monitor-rps">{traffic.rps}</dd></div>
-          <div><dt className="text-zinc-500">Blocked</dt><dd className="font-mono text-base text-zinc-100 tabular-nums">{traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}</dd></div>
-          <div><dt className="text-zinc-500">Attacker requests passed</dt><dd className="font-mono text-base text-rose-300 tabular-nums">{traffic.attacker.succeeded}/{traffic.attacker.requests}</dd></div>
-          <div><dt className="text-zinc-500">Legit blocked</dt><dd className="font-mono text-base text-zinc-100 tabular-nums">{traffic.legit.blocked}/{traffic.legit.requests}</dd></div>
-          <div>
-            <dt className="text-zinc-500">Route</dt>
-            <dd className="font-mono text-zinc-200">
-              {!traffic.route.serving ? 'not serving' : traffic.route.canaryActive ? `canary ${traffic.route.candidateWeightPct}%` : 'stable only'}
-              {traffic.activeRuleIds.length > 0 && ` · ${traffic.activeRuleIds.length} block rule(s)`}
-            </dd>
+        <div className="space-y-3">
+          <div className="af-subcard overflow-hidden">
+            <dl className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] text-xs md:grid-cols-5 md:divide-x md:divide-y-0">
+              <div className="p-3.5"><dt className="text-zinc-500">Requests / s (60s)</dt><dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums" data-testid="monitor-rps">{traffic.rps}</dd></div>
+              <div className="p-3.5"><dt className="text-zinc-500">Blocked</dt><dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">{traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}</dd></div>
+              <div className="p-3.5"><dt className="text-zinc-500">Attacker passed</dt><dd className="mt-1 font-mono text-base font-semibold text-rose-300 tabular-nums">{traffic.attacker.succeeded}/{traffic.attacker.requests}</dd></div>
+              <div className="p-3.5"><dt className="text-zinc-500">Legit blocked</dt><dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">{traffic.legit.blocked}/{traffic.legit.requests}</dd></div>
+              <div className="p-3.5">
+                <dt className="text-zinc-500">Route</dt>
+                <dd className="mt-1 font-mono text-xs text-zinc-200">
+                  {!traffic.route.serving ? 'not serving' : traffic.route.canaryActive ? `canary ${traffic.route.candidateWeightPct}%` : 'stable only'}
+                  {traffic.activeRuleIds.length > 0 && ` · ${traffic.activeRuleIds.length} block rule(s)`}
+                </dd>
+              </div>
+            </dl>
           </div>
-        </dl>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="af-subcard p-3.5">
+              <SegmentedMeter
+                value={traffic.blockedPct ?? 0}
+                segments={20}
+                tone={(traffic.blockedPct ?? 0) >= 95 ? 'emerald' : 'amber'}
+                compact
+                label="Attack Interception"
+                valueLabel={traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}
+              />
+            </div>
+            <div className="af-subcard p-3.5">
+              <SegmentedMeter
+                value={
+                  traffic.legit.requests > 0
+                    ? Math.round(((traffic.legit.requests - traffic.legit.blocked) / traffic.legit.requests) * 100)
+                    : 100
+                }
+                segments={20}
+                tone={traffic.legit.blocked === 0 ? 'emerald' : 'rose'}
+                compact
+                label="Legit Pass-Through"
+                valueLabel={
+                  traffic.legit.requests > 0
+                    ? `${(((traffic.legit.requests - traffic.legit.blocked) / traffic.legit.requests) * 100).toFixed(1)}%`
+                    : '100%'
+                }
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       <div>
@@ -114,9 +150,9 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
         {detections.length === 0 ? (
           <p className="text-[0.75rem] text-zinc-500">No blocked requests yet.</p>
         ) : (
-          <div className="max-h-56 overflow-auto font-mono text-[0.75rem] text-zinc-400">
+          <div className="af-subcard max-h-56 divide-y divide-dashed divide-[#26262f] overflow-auto px-3.5 py-2 font-mono text-[0.75rem] text-zinc-400">
             {detections.map((d) => (
-              <div key={d.id} className="flex gap-3 border-t border-zinc-800/50 py-1">
+              <div key={d.id} className="flex gap-3 py-1.5">
                 <span className="text-zinc-600">{new Date(d.occurredAt).toLocaleTimeString()}</span>
                 <span className="text-zinc-200">{d.method} {d.path}</span>
                 <span>{d.status}</span>
@@ -128,14 +164,14 @@ export function GatewayMonitorPanel({ onOpenIncident }: GatewayMonitorPanelProps
         )}
       </div>
 
-      <div className="border-t border-zinc-800/70 pt-3" data-testid="anomaly-clusters">
+      <div className="border-t border-dashed border-[#26262f] pt-3" data-testid="anomaly-clusters">
         <div className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
           Flow C Anomaly Clusters ({anomalies.length})
         </div>
         {anomalies.length === 0 ? (
           <p className="text-[0.75rem] text-zinc-500">No runtime anomaly clusters detected yet.</p>
         ) : (
-          <div className="divide-y divide-zinc-800/60 text-xs">
+          <div className="divide-y divide-dashed divide-[#26262f] text-xs">
             {anomalies.map((cluster) => (
               <div key={cluster.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div className="min-w-0 space-y-0.5">

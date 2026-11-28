@@ -53,7 +53,7 @@ export function InlineAlert({
     <div
       role={role}
       className={cn(
-        'flex flex-wrap items-start justify-between gap-3 rounded-lg border border-zinc-800 border-l-2 bg-[#111114] px-3.5 py-2.5 text-xs text-zinc-300',
+        'flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#27272f] border-l-2 bg-[#14141a]/95 px-4 py-3 text-xs text-zinc-300 shadow-[0_10px_28px_rgba(0,0,0,0.35)]',
         styles.border,
         className,
       )}
@@ -61,7 +61,7 @@ export function InlineAlert({
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <ToneIcon tone={tone} className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', styles.icon)} />
         <div className="min-w-0 flex-1">
-          {title && <div className="font-medium text-zinc-100">{title}</div>}
+          {title && <div className="font-semibold text-zinc-100">{title}</div>}
           <div className={cn('text-zinc-400', title && 'mt-0.5')}>{children}</div>
         </div>
       </div>

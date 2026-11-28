@@ -2,10 +2,10 @@ import type { WorkerAccentColor } from '@domain/index';
 import { cn } from '@/shared/lib/cn';
 
 const ACCENT_MAP: Record<WorkerAccentColor, string> = {
-  purple: 'bg-zinc-800 text-zinc-200 ring-1 ring-zinc-700',
-  teal: 'bg-zinc-800 text-emerald-300 ring-1 ring-zinc-700',
-  blue: 'bg-zinc-800 text-sky-300 ring-1 ring-zinc-700',
-  pink: 'bg-zinc-800 text-amber-300 ring-1 ring-zinc-700',
+  purple: 'bg-[#1b1b22] text-zinc-200 ring-1 ring-[#2c2c35]',
+  teal: 'bg-[#1b1b22] text-emerald-300 ring-1 ring-[#2c2c35]',
+  blue: 'bg-[#1b1b22] text-sky-300 ring-1 ring-[#2c2c35]',
+  pink: 'bg-[#1b1b22] text-amber-300 ring-1 ring-[#2c2c35]',
 };
 
 interface AvatarProps {
@@ -17,10 +17,10 @@ interface AvatarProps {
 }
 
 const SIZE_MAP = {
-  xs: 'h-6 w-6 rounded-md text-[0.6875rem]',
-  sm: 'h-7 w-7 rounded-md text-[0.6875rem]',
-  md: 'h-9 w-9 rounded-lg text-xs',
-  lg: 'h-14 w-14 rounded-lg text-xl',
+  xs: 'h-6 w-6 rounded-full text-[0.6875rem]',
+  sm: 'h-7 w-7 rounded-full text-[0.6875rem]',
+  md: 'h-9 w-9 rounded-full text-xs',
+  lg: 'h-14 w-14 rounded-full text-xl',
 };
 
 export function Avatar({
@@ -35,7 +35,7 @@ export function Avatar({
       className={cn(
         'inline-grid flex-none place-items-center overflow-hidden font-semibold select-none',
         !src && ACCENT_MAP[color],
-        src && 'bg-zinc-900 ring-1 ring-zinc-800',
+        src && 'bg-[#18181f] ring-1 ring-[#2c2c35]',
         SIZE_MAP[size],
         className,
       )}

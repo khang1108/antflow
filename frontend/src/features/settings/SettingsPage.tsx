@@ -1,17 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { LogOut, Save, Trash2 } from 'lucide-react';
+import { Lock, LogOut, Save, Trash2 } from 'lucide-react';
 import { ZodError } from 'zod';
 import {
   integrationsApi,
   type AvailableLlmModelProviderDto,
 } from '@/shared/api/integrationsApi';
+import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function SettingsPage() {
   const authSession = useWorkforceStore((s) => s.authSession);
@@ -81,7 +82,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Settings"
         subtitle="Workspace profile, assigned roles, and organization-approved AI models."
@@ -99,116 +100,133 @@ export function SettingsPage() {
         }
       />
 
-      <form
-        onSubmit={(event) => void handleSaveProfile(event)}
-        className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
-          <div>
-            <h2 className="text-xs font-semibold text-zinc-100">Account &amp; Workspace</h2>
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.15fr_1fr]">
+        {/* Left Island: Account & Workspace */}
+        <form
+          onSubmit={(event) => void handleSaveProfile(event)}
+          className="af-island space-y-4 p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <Avatar initials={principal.initials} size="md" />
+              <div className="min-w-0">
+                <h2 className="text-xs font-semibold text-zinc-100">Account &amp; Workspace</h2>
+                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-500">
+                  Identity and permissions within {organization.name}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {roles.map((role) => (
+                <span
+                  key={role}
+                  className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                >
+                  {role}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {saveError && (
+            <InlineAlert tone="danger" title="Could not save profile">
+              {saveError}
+            </InlineAlert>
+          )}
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="text-[0.75rem] font-medium text-zinc-400">Organization Name</span>
+              <input
+                value={orgName}
+                onChange={(e) => {
+                  setSaveError(null);
+                  setOrgNameDraft(e.target.value);
+                }}
+                disabled={!isOrgAdmin || saving}
+                className={INPUT_CLASS}
+              />
+              {!isOrgAdmin && (
+                <span className="block text-[0.6875rem] text-zinc-500">
+                  Only org_admin can rename the organization.
+                </span>
+              )}
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-[0.75rem] font-medium text-zinc-400">Display Name</span>
+              <input
+                value={principalName}
+                onChange={(e) => {
+                  setSaveError(null);
+                  setPrincipalNameDraft(e.target.value);
+                }}
+                disabled={saving}
+                className={INPUT_CLASS}
+              />
+            </label>
+          </div>
+
+          <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3">
+            <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Saving…' : 'Save profile'}
+            </Button>
+          </div>
+        </form>
+
+        {/* Right Island: Available AI Models + Security Boundary */}
+        <section className="af-island space-y-4 p-5">
+          <div className="border-b border-dashed border-[#26262f] pb-3.5">
+            <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
             <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-              Identity and permissions within {organization.name}.
+              Models enabled by your organization administrator for Digital Workers.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {roles.map((role) => (
-              <span
-                key={role}
-                className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
-              >
-                {role}
-              </span>
-            ))}
-          </div>
-        </div>
 
-        {saveError && (
-          <InlineAlert tone="danger" title="Could not save profile">
-            {saveError}
-          </InlineAlert>
-        )}
-
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-[0.75rem] font-medium text-zinc-400">Organization Name</span>
-            <input
-              value={orgName}
-              onChange={(e) => {
-                setSaveError(null);
-                setOrgNameDraft(e.target.value);
-              }}
-              disabled={!isOrgAdmin || saving}
-              className={INPUT_CLASS}
-            />
-            {!isOrgAdmin && (
-              <span className="block text-[0.6875rem] text-zinc-500">
-                Only org_admin can rename the organization.
-              </span>
-            )}
-          </label>
-          <label className="block space-y-1">
-            <span className="text-[0.75rem] font-medium text-zinc-400">Display Name</span>
-            <input
-              value={principalName}
-              onChange={(e) => {
-                setSaveError(null);
-                setPrincipalNameDraft(e.target.value);
-              }}
-              disabled={saving}
-              className={INPUT_CLASS}
-            />
-          </label>
-        </div>
-
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
-            <Save className="h-3.5 w-3.5" />
-            {saving ? 'Saving…' : 'Save profile'}
-          </Button>
-        </div>
-      </form>
-
-      <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-        <div className="border-b border-zinc-800/80 pb-3">
-          <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
-          <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-            Models enabled by your organization administrator for Digital Workers.
-          </p>
-        </div>
-
-        {!modelsLoaded ? (
-          <p className="text-xs text-zinc-500">Loading available models…</p>
-        ) : availableProviders.length === 0 ? (
-          <p className="rounded-md border border-dashed border-zinc-800 bg-[#09090b] px-4 py-3 text-xs text-zinc-500">
-            No AI models are enabled for your organization yet. Contact your administrator to
-            configure AI providers.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {availableProviders.map((provider) => (
-              <div
-                key={provider.id}
-                className="space-y-2 rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="font-medium text-zinc-100">{provider.displayName}</strong>
-                  <span className="font-mono text-[0.6875rem] text-zinc-500">{provider.provider}</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {provider.models.map((model) => (
-                    <span
-                      key={model}
-                      className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
-                    >
-                      {model}
+          {!modelsLoaded ? (
+            <p className="text-xs text-zinc-500">Loading available models…</p>
+          ) : availableProviders.length === 0 ? (
+            <p className="af-subcard border-dashed px-4 py-4 text-xs text-zinc-500">
+              No AI models are enabled for your organization yet. Contact your administrator to
+              configure AI providers.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {availableProviders.map((provider) => (
+                <div
+                  key={provider.id}
+                  className="af-subcard space-y-2 p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="font-semibold text-zinc-100">{provider.displayName}</strong>
+                    <span className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                      {provider.provider}
                     </span>
-                  ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {provider.models.map((model) => (
+                      <span
+                        key={model}
+                        className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                      >
+                        {model}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+
+          <InsightCard
+            tone="emerald"
+            icon={<Lock className="h-3.5 w-3.5" />}
+            title="Secret-Blind Execution Boundary"
+          >
+            Provider API keys and GitHub tokens remain encrypted in the backend control plane and are never exposed to the browser or Digital Worker contexts.
+          </InsightCard>
+        </section>
+      </div>
     </div>
   );
 }

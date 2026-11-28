@@ -105,19 +105,19 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      {/* Row 1: Luminous Bento Hero Welcome Banner */}
+      {/* Row 1: Floating Island Hero Banner */}
       <HeroWelcomeBanner
         displayName={authSession?.principal.displayName}
         subsystems={dashboard?.subsystems ?? null}
         loading={loading}
       />
 
-      {/* Compact Filter & View Switcher Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#111114] px-3.5 py-2.5">
+      {/* Floating Capsule Control & View Switcher Strip */}
+      <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div
           role="tablist"
           aria-label="Telemetry command sections"
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-zinc-800 bg-[#09090b] p-1"
+          className="af-pill-tabs"
         >
           {TABS.map((tab) => {
             const selected = activeTab === tab.id;
@@ -130,10 +130,10 @@ export function OverviewPage() {
                 aria-selected={selected}
                 aria-controls={`telemetry-panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   selected
-                    ? 'border border-zinc-700 bg-zinc-800 text-zinc-100'
-                    : 'border border-transparent text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
                 }`}
               >
                 {tab.label}
@@ -143,7 +143,7 @@ export function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-zinc-400">
               Target
             </label>
@@ -152,7 +152,7 @@ export function OverviewPage() {
               aria-label="Filter telemetry by target"
               value={selectedTargetId}
               onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="h-8 max-w-[200px] rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
+              className="af-capsule-select max-w-[210px]"
             >
               <option value="">All targets</option>
               {(dashboard?.targets ?? []).map((t) => (
@@ -163,7 +163,7 @@ export function OverviewPage() {
             </select>
           </div>
 
-          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-[0.72rem] text-zinc-300">
+          <div className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#282830] bg-[#17171d] px-3.5 text-[0.72rem] text-zinc-300">
             <span
               aria-hidden="true"
               className={`h-1.5 w-1.5 rounded-full ${
@@ -207,7 +207,7 @@ export function OverviewPage() {
         </InlineAlert>
       )}
 
-      {/* Row 2: 4 Bento Sparkline KPI Cards */}
+      {/* Row 2: Unified Floating Metric Island */}
       <HeroKpiStrip
         kpis={dashboard?.kpis ?? null}
         buckets={dashboard?.trafficSeries.buckets ?? []}
@@ -222,8 +222,8 @@ export function OverviewPage() {
       >
         {activeTab === 'dashboard' && (
           <div className="space-y-4">
-            {/* Row 3: Spline Area Chart + Priority Action Queue */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.85fr_1fr]">
+            {/* Row 3: Spline Area Chart Island + Priority Action Queue Island */}
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
               <GatewayTrafficChart
                 buckets={dashboard?.trafficSeries.buckets ?? []}
                 markers={dashboard?.trafficSeries.markers ?? []}
@@ -239,8 +239,8 @@ export function OverviewPage() {
               />
             </div>
 
-            {/* Row 4: Recent Security Operations + Security Intake & Triage Funnel */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.85fr_1fr]">
+            {/* Row 4: Recent Security Operations Island + Security Intake & Triage Funnel Island */}
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
                 workers={workers}

@@ -42,11 +42,10 @@ interface OnboardRepositoryModalProps {
   onOnboarded?: (response: OnboardTargetResponseDto) => void;
 }
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-60';
-
+const INPUT_CLASS = 'af-capsule-input w-full';
+const SELECT_CLASS = 'af-capsule-select w-full';
 const CODE_TEXTAREA_CLASS =
-  'w-full rounded-md border border-zinc-800 bg-[#09090b] p-3 font-mono text-[0.75rem] leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 font-mono text-[0.75rem] leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-60';
 
 interface OnboardRepositoryContentProps {
   editTargetId: string | null;
@@ -294,7 +293,7 @@ function OnboardRepositoryContent({
       setCompleted(res);
       onCompletedChange(true);
       dispatchTargetsUpdated('onboarded', res.target.targetId);
-      showToast(`Onboarded "${res.target.displayName}" & provisioned 3D department`);
+      showToast(`Onboarded "${res.target.displayName}" & provisioned 3D service pod`);
       onOnboarded?.(res);
     } catch (err) {
       setSubmitError(
@@ -310,23 +309,25 @@ function OnboardRepositoryContent({
     const stats = onboarding.graphStats;
 
     return (
-      <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+      <div className="space-y-4" data-testid="onboard-complete-summary">
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.045] p-4">
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-zinc-100">
-              {target.displayName}{' '}
-              <span className="font-mono text-xs font-normal text-zinc-400">
-                ({target.targetId})
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-zinc-100">{target.displayName}</h3>
+              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                {target.targetId}
+              </span>
+              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                {formatTargetStackSummary(target.language, target.ecosystems)}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-300">
+            <p className="mt-1 text-xs text-zinc-300">
               Cloned cleanly over HTTPS, compiled CI/CD pipeline, vaulted{' '}
               <span className="font-mono text-zinc-100">{target.envKeys?.length ?? 0}</span>{' '}
-              environment variable(s), indexed 0-token Security Graphify, and assigned{' '}
-              <span className="font-mono text-zinc-100">{onboarding.workerCount}</span> Chibi
-              Digital Workers in{' '}
-              <span className="font-mono text-zinc-100">{onboarding.departmentId}</span>.
+              environment variable(s), indexed 0-token Security Graphify, and provisioned 3D
+              Service Pod <span className="font-mono text-zinc-100">{onboarding.departmentId}</span>{' '}
+              linked to Security HQ&apos;s 8 shared specialists.
             </p>
           </div>
         </div>
@@ -343,10 +344,7 @@ function OnboardRepositoryContent({
             { label: 'Sensitive Sinks', value: String(stats.sinks) },
             { label: 'Attack Paths', value: String(stats.attackPaths) },
           ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2.5"
-            >
+            <div key={item.label} className="af-subcard px-3.5 py-3">
               <div className="text-[0.6875rem] tracking-wider text-zinc-500 uppercase">
                 {item.label}
               </div>
@@ -357,7 +355,7 @@ function OnboardRepositoryContent({
           ))}
         </div>
 
-        <div className="rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs text-zinc-300 space-y-1">
+        <div className="af-subcard space-y-1.5 p-3.5 text-xs text-zinc-300">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-zinc-400">Cross-Service Fleet Links</span>
             <span className="font-mono font-medium text-zinc-100 tabular-nums">
@@ -385,7 +383,7 @@ function OnboardRepositoryContent({
 
         {submitError && <InlineAlert tone="danger">{submitError}</InlineAlert>}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
@@ -405,7 +403,7 @@ function OnboardRepositoryContent({
               }}
             >
               <Building2 className="h-3.5 w-3.5" />
-              Fly to 3D Room
+              Fly to 3D Pod
             </Button>
             <Button
               variant="secondary"
@@ -437,14 +435,14 @@ function OnboardRepositoryContent({
       {submitError && <InlineAlert tone="danger">{submitError}</InlineAlert>}
 
       {/* Step 1: Repository & Branch */}
-      <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-3.5">
+      <section className="af-subcard space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
             <FolderGit2 className="h-3.5 w-3.5 text-zinc-400" />
             <span>1. Git Repository &amp; Branch</span>
           </div>
           {isEditMode && (
-            <span className="rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
               {targetId}
             </span>
           )}
@@ -458,7 +456,7 @@ function OnboardRepositoryContent({
             <select
               defaultValue=""
               onChange={(e) => handleSelectGithubRepo(e.target.value)}
-              className={INPUT_CLASS}
+              className={SELECT_CLASS}
             >
               <option value="">— Select an authorized GitHub repository —</option>
               {githubRepos.map((repo) => (
@@ -496,13 +494,13 @@ function OnboardRepositoryContent({
               Base Branch
             </label>
             <div className="relative">
-              <GitBranch className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <GitBranch className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
               <input
                 id="cicd-branch"
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
                 placeholder="main"
-                className={`${INPUT_CLASS} pl-8 font-mono`}
+                className={`${INPUT_CLASS} pl-9 font-mono`}
               />
             </div>
           </div>
@@ -551,7 +549,7 @@ function OnboardRepositoryContent({
       </section>
 
       {/* Step 2: Build & Run Pipeline YAML */}
-      <section className="space-y-2.5 rounded-lg border border-zinc-800 bg-[#111114] p-3.5">
+      <section className="af-subcard space-y-2.5 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
             <FileCode2 className="h-3.5 w-3.5 text-zinc-400" />
@@ -568,7 +566,7 @@ function OnboardRepositoryContent({
                 Reset template
               </button>
             )}
-            <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
               <Container className="h-3 w-3 text-zinc-400" />
               Auto-Detect Stack · Polyglot CI/CD
             </span>
@@ -597,20 +595,20 @@ function OnboardRepositoryContent({
       </section>
 
       {/* Step 3: Vaulted Sandbox Environment Variables (.env) */}
-      <section className="space-y-2.5 rounded-lg border border-zinc-800 bg-[#111114] p-3.5">
+      <section className="af-subcard space-y-2.5 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
             <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
             <span>3. Sandbox Environment Variables (`.env`)</span>
           </div>
-          <span className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
             <ShieldCheck className="h-3 w-3 text-emerald-400" />
             AES-256-GCM Vaulted · Secret-Blind
           </span>
         </div>
 
         {isEditMode && existingEnvKeys.length > 0 && !clearEnv && (
-          <div className="rounded-md border border-zinc-800 bg-[#09090b] p-2.5 space-y-2">
+          <div className="space-y-2 rounded-xl border border-[#26262f] bg-[#121217] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-zinc-400">
               <span>
                 Currently vaulted keys ({existingEnvKeys.length}) — leave textarea blank to keep
@@ -622,7 +620,7 @@ function OnboardRepositoryContent({
                   setClearEnv(true);
                   setEnvText('');
                 }}
-                className="text-red-400 hover:text-red-300 underline"
+                className="text-rose-400 underline hover:text-rose-300"
               >
                 Clear vaulted .env
               </button>
@@ -631,7 +629,7 @@ function OnboardRepositoryContent({
               {existingEnvKeys.map((key) => (
                 <span
                   key={key}
-                  className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                  className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                 >
                   {key}=••••••••
                 </span>
@@ -641,7 +639,7 @@ function OnboardRepositoryContent({
         )}
 
         {isEditMode && clearEnv && (
-          <div className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[0.75rem] text-amber-200">
+          <div className="flex items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[0.75rem] text-amber-200">
             <span>Vaulted .env variables will be cleared when you save.</span>
             <button
               type="button"
@@ -667,7 +665,7 @@ function OnboardRepositoryContent({
         />
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
         <div>
           {isEditMode && editTargetId && (
             <Button

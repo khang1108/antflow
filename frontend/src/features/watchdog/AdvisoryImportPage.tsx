@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock, FileWarning, Radar, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  FileWarning,
+  Radar,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   incidentsApi,
   type AdvisoryRecordSummary,
@@ -44,6 +52,9 @@ const SAMPLE_OSV_JSON = JSON.stringify(
   2,
 );
 
+const TEXTAREA_CLASS =
+  'w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400';
+
 export function AdvisoryImportPage() {
   const [rawJson, setRawJson] = useState('');
   const [targetIdsText, setTargetIdsText] = useState('');
@@ -69,7 +80,9 @@ export function AdvisoryImportPage() {
   const [manualTab, setManualTab] = useState<'osv' | 'threat'>('osv');
   const [bulletinKey, setBulletinKey] = useState('');
   const [bulletinTitle, setBulletinTitle] = useState('');
-  const [bulletinSeverity, setBulletinSeverity] = useState<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+  const [bulletinSeverity, setBulletinSeverity] = useState<
+    'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
+  >('HIGH');
   const [bulletinCwe, setBulletinCwe] = useState('CWE-287');
   const [bulletinSummary, setBulletinSummary] = useState('');
   const [submittingBulletin, setSubmittingBulletin] = useState(false);
@@ -353,17 +366,18 @@ export function AdvisoryImportPage() {
 
       <section
         data-testid="auto-watchdog-control-center"
-        className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+        className="af-island space-y-4 p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Radar className="h-4 w-4 text-sky-400" />
             <div>
               <h2 className="text-xs font-semibold text-zinc-100">
                 Dual-Radar Autonomous Watchdog
               </h2>
               <p className="text-[0.75rem] text-zinc-500">
-                Track 1: OSV Lockfile Matching · Track 2: Threat Pattern &amp; Emerging Research Hunting
+                Track 1: OSV Lockfile Matching · Track 2: Threat Pattern &amp; Emerging Research
+                Hunting
               </p>
             </div>
             <StatusPill
@@ -415,7 +429,7 @@ export function AdvisoryImportPage() {
 
         {watchdogConfig && (
           <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
-            <label className="flex items-center justify-between rounded-md border border-zinc-800/80 bg-[#09090b] px-3 py-2">
+            <label className="af-subcard flex items-center justify-between px-3.5 py-2.5">
               <span className="text-zinc-300">Track 1: OSV Lockfile</span>
               <input
                 type="checkbox"
@@ -427,7 +441,7 @@ export function AdvisoryImportPage() {
                 className="accent-sky-400"
               />
             </label>
-            <label className="flex items-center justify-between rounded-md border border-zinc-800/80 bg-[#09090b] px-3 py-2">
+            <label className="af-subcard flex items-center justify-between px-3.5 py-2.5">
               <span className="text-zinc-300">Track 2: Threat Pattern Intel</span>
               <input
                 type="checkbox"
@@ -439,7 +453,7 @@ export function AdvisoryImportPage() {
                 className="accent-sky-400"
               />
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#09090b] px-3 py-2">
+            <label className="af-subcard flex items-center justify-between gap-2 px-3.5 py-2">
               <span className="text-zinc-400">Interval</span>
               <select
                 aria-label="Watchdog interval"
@@ -448,7 +462,7 @@ export function AdvisoryImportPage() {
                 onChange={(e) =>
                   void handleUpdateWatchdogConfig({ intervalMinutes: Number(e.target.value) })
                 }
-                className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.75rem] text-zinc-200 outline-none"
+                className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
               >
                 <option value={15}>15m</option>
                 <option value={60}>60m</option>
@@ -456,7 +470,7 @@ export function AdvisoryImportPage() {
                 <option value={1440}>24h</option>
               </select>
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#09090b] px-3 py-2">
+            <label className="af-subcard flex items-center justify-between gap-2 px-3.5 py-2">
               <span className="text-zinc-400">Min Severity</span>
               <select
                 aria-label="Watchdog minimum severity"
@@ -467,7 +481,7 @@ export function AdvisoryImportPage() {
                     minSeverity: e.target.value as WatchdogConfigDto['minSeverity'],
                   })
                 }
-                className="rounded border border-zinc-800 bg-[#111114] px-2 py-0.5 font-mono text-[0.75rem] text-zinc-200 outline-none"
+                className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
               >
                 <option value="CRITICAL">CRITICAL</option>
                 <option value="HIGH">HIGH</option>
@@ -483,8 +497,8 @@ export function AdvisoryImportPage() {
         data-testid="signal-automation-panel"
         className="grid grid-cols-1 gap-4 lg:grid-cols-2"
       >
-        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <div className="af-island space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
             <div className="flex items-center gap-2">
               <Radar className="h-3.5 w-3.5 text-sky-400" />
               <h2 className="text-xs font-semibold text-zinc-100">OSV Watchdog (Flow A)</h2>
@@ -498,7 +512,11 @@ export function AdvisoryImportPage() {
               size="xs"
               disabled={!isOrgAdmin || pollingWatchdog}
               onClick={() => void handlePollWatchdog()}
-              title={isOrgAdmin ? 'Query api.osv.dev for locked target packages' : 'org_admin required'}
+              title={
+                isOrgAdmin
+                  ? 'Query api.osv.dev for locked target packages'
+                  : 'org_admin required'
+              }
             >
               <RefreshCw className={`h-3 w-3 ${pollingWatchdog ? 'animate-spin' : ''}`} />
               {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Now'}
@@ -506,10 +524,11 @@ export function AdvisoryImportPage() {
           </div>
           <p className="text-[0.75rem] text-zinc-400">
             Polls <code className="font-mono text-zinc-300">api.osv.dev</code> every{' '}
-            {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact locked dependency matches across registered targets.
+            {Math.round((runtimeStatus?.watchdog.intervalMs ?? 900_000) / 60_000)} min for exact
+            locked dependency matches across registered targets.
           </p>
           {lastTick ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-300 tabular-nums">
+            <div className="af-subcard grid grid-cols-2 gap-2 p-3 font-mono text-[0.75rem] text-zinc-300 tabular-nums sm:grid-cols-4">
               <span>{lastTick.packagesQueried} pkg(s)</span>
               <span>{lastTick.advisoriesFetched} fetched</span>
               <span>{lastTick.incidentsOpened} opened</span>
@@ -521,8 +540,8 @@ export function AdvisoryImportPage() {
           {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
         </div>
 
-        <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <div className="af-island space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
             <div className="flex items-center gap-2">
               <Clock className="h-3.5 w-3.5 text-zinc-400" />
               <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
@@ -534,13 +553,13 @@ export function AdvisoryImportPage() {
           {targets.length === 0 ? (
             <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
           ) : (
-            <div className="divide-y divide-zinc-800/70">
+            <div className="divide-y divide-dashed divide-[#26262f]">
               {targets.map((target) => {
                 const mode = schedules[target.targetId] ?? 'off';
                 return (
                   <div
                     key={target.targetId}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
                   >
                     <span className="truncate font-mono text-zinc-200">{target.targetId}</span>
                     <select
@@ -553,7 +572,7 @@ export function AdvisoryImportPage() {
                           e.target.value as AuditScheduleMode,
                         )
                       }
-                      className="h-7 rounded-md border border-zinc-800 bg-[#09090b] px-2 font-mono text-[0.75rem] text-zinc-200 outline-none focus:border-zinc-600 disabled:opacity-60"
+                      className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
                     >
                       <option value="off">off</option>
                       <option value="nightly_diff">nightly_diff</option>
@@ -572,15 +591,16 @@ export function AdvisoryImportPage() {
 
       <section
         data-testid="threat-bulletins-panel"
-        className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+        className="af-island space-y-3 p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
           <div>
             <h2 className="text-xs font-semibold text-zinc-100">
               Threat Pattern Intelligence &amp; Hunt Campaigns ({bulletins.length})
             </h2>
             <p className="text-[0.75rem] text-zinc-500">
-              Zero-token Knowledge Graph pre-filtering across registered targets before opening targeted incidents.
+              Zero-token Knowledge Graph pre-filtering across registered targets before opening
+              targeted incidents.
             </p>
           </div>
         </div>
@@ -589,7 +609,7 @@ export function AdvisoryImportPage() {
             No threat pattern bulletins hunted yet. Enable Auto-Watchdog or run a preset below.
           </p>
         ) : (
-          <div className="divide-y divide-zinc-800/70">
+          <div className="divide-y divide-dashed divide-[#26262f]">
             {bulletins.map((b) => (
               <div key={b.id} className="space-y-2 py-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -598,7 +618,9 @@ export function AdvisoryImportPage() {
                     <StatusPill status={b.severity} subtle />
                     <span className="font-mono text-[0.7rem] text-zinc-500">{b.cweId}</span>
                   </div>
-                  <span className="text-[0.7rem] text-zinc-500">{b.sourceKind}</span>
+                  <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                    {b.sourceKind}
+                  </span>
                 </div>
                 <div className="font-medium text-zinc-200">{b.title}</div>
                 <p className="text-[0.75rem] text-zinc-400">{b.patternCard.patternSummary}</p>
@@ -607,7 +629,7 @@ export function AdvisoryImportPage() {
                     {b.huntRuns.map((run) => (
                       <div
                         key={run.id}
-                        className="flex items-center gap-2 rounded border border-zinc-800 bg-[#09090b] px-2.5 py-1 text-[0.7rem]"
+                        className="flex items-center gap-2 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.7rem]"
                       >
                         <span className="font-mono text-zinc-300">{run.targetId}</span>
                         <StatusPill status={run.outcome} subtle />
@@ -630,21 +652,24 @@ export function AdvisoryImportPage() {
         )}
       </section>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]">
-        <div className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.35fr_1fr]">
+        <div className="af-island space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
             <div>
               <h2 className="text-xs font-semibold text-zinc-100">Manual Signal Intake</h2>
               <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-                Submit an OSV advisory JSON or a Threat Bulletin / Emerging Research pattern manually.
+                Submit an OSV advisory JSON or a Threat Bulletin / Emerging Research pattern
+                manually.
               </p>
             </div>
-            <div className="flex rounded-md border border-zinc-800 bg-[#09090b] p-0.5 text-[0.75rem]">
+            <div className="af-pill-tabs text-[0.75rem]">
               <button
                 type="button"
                 onClick={() => setManualTab('osv')}
-                className={`rounded px-2.5 py-1 font-medium transition ${
-                  manualTab === 'osv' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                  manualTab === 'osv'
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
                 }`}
               >
                 OSV Lockfile JSON
@@ -652,8 +677,10 @@ export function AdvisoryImportPage() {
               <button
                 type="button"
                 onClick={() => setManualTab('threat')}
-                className={`rounded px-2.5 py-1 font-medium transition ${
-                  manualTab === 'threat' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                  manualTab === 'threat'
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
                 }`}
               >
                 Threat Bulletin / Research
@@ -670,7 +697,7 @@ export function AdvisoryImportPage() {
                   value={rawJson}
                   onChange={(e) => setRawJson(e.target.value)}
                   placeholder='{"id":"GHSA-...","affected":[...]}'
-                  className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                  className={TEXTAREA_CLASS}
                 />
               </label>
 
@@ -683,7 +710,7 @@ export function AdvisoryImportPage() {
                   value={targetIdsText}
                   onChange={(e) => setTargetIdsText(e.target.value)}
                   placeholder="minibank-mobile"
-                  className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                  className="af-capsule-input w-full"
                 />
               </label>
 
@@ -709,7 +736,7 @@ export function AdvisoryImportPage() {
                         type="button"
                         disabled={!isOrgAdmin || submittingBulletin}
                         onClick={() => void handleRunPreset(preset.presetKey)}
-                        className="rounded-md border border-zinc-800 bg-[#09090b] p-2.5 text-left transition hover:border-zinc-600 disabled:opacity-60"
+                        className="af-subcard p-3 text-left transition hover:border-zinc-600 disabled:opacity-60"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[0.75rem] font-semibold text-zinc-100">
@@ -735,7 +762,7 @@ export function AdvisoryImportPage() {
                       value={bulletinKey}
                       onChange={(e) => setBulletinKey(e.target.value)}
                       placeholder="CVE-2025-29927"
-                      className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600"
+                      className="af-capsule-input w-full font-mono"
                     />
                   </label>
                   <label className="block space-y-1">
@@ -743,9 +770,11 @@ export function AdvisoryImportPage() {
                     <select
                       value={bulletinSeverity}
                       onChange={(e) =>
-                        setBulletinSeverity(e.target.value as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW')
+                        setBulletinSeverity(
+                          e.target.value as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+                        )
                       }
-                      className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2 text-xs text-zinc-100 outline-none"
+                      className="af-capsule-select w-full font-mono"
                     >
                       <option value="CRITICAL">CRITICAL</option>
                       <option value="HIGH">HIGH</option>
@@ -760,7 +789,7 @@ export function AdvisoryImportPage() {
                       value={bulletinCwe}
                       onChange={(e) => setBulletinCwe(e.target.value)}
                       placeholder="CWE-287"
-                      className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-600"
+                      className="af-capsule-input w-full font-mono"
                     />
                   </label>
                 </div>
@@ -772,7 +801,7 @@ export function AdvisoryImportPage() {
                     value={bulletinTitle}
                     onChange={(e) => setBulletinTitle(e.target.value)}
                     placeholder="Middleware Subrequest Header Auth Bypass"
-                    className="h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 text-xs text-zinc-100 outline-none focus:border-zinc-600"
+                    className="af-capsule-input w-full"
                   />
                 </label>
 
@@ -785,7 +814,7 @@ export function AdvisoryImportPage() {
                     value={bulletinSummary}
                     onChange={(e) => setBulletinSummary(e.target.value)}
                     placeholder="Describe the attack pattern, header/parser differential, or race condition..."
-                    className="w-full rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600"
+                    className="w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400"
                   />
                 </label>
 
@@ -807,17 +836,17 @@ export function AdvisoryImportPage() {
 
         <div className="space-y-5">
           {result && (
-            <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-              <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+            <section className="af-island space-y-3 p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
                 <h2 className="truncate text-xs font-semibold text-zinc-100">
                   {result.advisory.advisoryId} · {result.advisory.packageName}
                 </h2>
-                <span className="font-mono text-[0.75rem] font-medium text-rose-400">
+                <span className="rounded-full border border-rose-400/25 bg-rose-400/10 px-2.5 py-0.5 font-mono text-[0.72rem] font-medium text-rose-300">
                   {result.advisory.severity}
                 </span>
               </div>
 
-              <div className="divide-y divide-zinc-800/70">
+              <div className="divide-y divide-dashed divide-[#26262f]">
                 {result.results.map((item) => (
                   <div
                     key={item.targetId}
@@ -853,14 +882,14 @@ export function AdvisoryImportPage() {
             </section>
           )}
 
-          <section className="rounded-lg border border-zinc-800 bg-[#111114] p-4">
-            <h2 className="border-b border-zinc-800/80 pb-3 text-xs font-semibold text-zinc-100">
+          <section className="af-island p-5">
+            <h2 className="border-b border-dashed border-[#26262f] pb-3 text-xs font-semibold text-zinc-100">
               Received Advisories ({advisories.length})
             </h2>
             {advisories.length === 0 ? (
               <p className="pt-4 text-xs text-zinc-500">No advisories imported yet.</p>
             ) : (
-              <div className="divide-y divide-zinc-800/70 text-xs">
+              <div className="divide-y divide-dashed divide-[#26262f] text-xs">
                 {advisories.map((adv) => (
                   <div key={adv.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="min-w-0">
@@ -871,7 +900,7 @@ export function AdvisoryImportPage() {
                         {adv.ecosystem}/{adv.packageName}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[0.75rem] text-zinc-400">
+                    <span className="shrink-0 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] text-zinc-300">
                       {adv.severity}
                     </span>
                   </div>

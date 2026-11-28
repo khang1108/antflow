@@ -11,9 +11,9 @@ export function CveBlock({ detail }: CveBlockProps) {
   const hypothesis = !digest ? impactBlock.hypothesis : null;
 
   return (
-    <section className="flex h-full flex-col justify-between gap-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
+    <section className="af-island flex h-full flex-col justify-between gap-4 p-5">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
           <h2 className="text-xs font-semibold text-zinc-100">
             {hypothesis ? 'Signal & Hypothesis' : 'Advisory & State'}
           </h2>
@@ -44,7 +44,7 @@ export function CveBlock({ detail }: CveBlockProps) {
               </div>
             </dl>
 
-            <div className="border-t border-zinc-800/70 pt-3">
+            <div className="border-t border-dashed border-[#26262f] pt-3">
               <div className="text-[0.75rem] text-zinc-500">Attack Vector</div>
               <p className="mt-1 text-xs leading-relaxed text-zinc-300">{hypothesis.attackVector}</p>
             </div>
@@ -83,7 +83,7 @@ export function CveBlock({ detail }: CveBlockProps) {
             </dl>
 
             {digest && (
-              <div className="border-t border-zinc-800/70 pt-3">
+              <div className="border-t border-dashed border-[#26262f] pt-3">
                 <div className="text-[0.75rem] text-zinc-500">Summary</div>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-300">{digest.summary}</p>
               </div>
@@ -92,7 +92,7 @@ export function CveBlock({ detail }: CveBlockProps) {
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t border-zinc-800/70 pt-3 text-xs">
+      <div className="flex items-center justify-between border-t border-dashed border-[#26262f] pt-3 text-xs">
         <span className="text-zinc-500">Containment</span>
         {containment.mode === 'none' ? (
           <span className="text-[0.75rem] text-zinc-500">None</span>

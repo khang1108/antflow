@@ -10,8 +10,7 @@ interface LlmAllowedModelsEditorProps {
   onCancel: () => void;
 }
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+const INPUT_CLASS = 'af-capsule-input w-full font-mono';
 
 export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowedModelsEditorProps) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -76,7 +75,7 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
   };
 
   return (
-    <div className="space-y-3 rounded-md border border-zinc-800 bg-[#111114] p-3.5">
+    <div className="space-y-3 rounded-2xl border border-[#26262f] bg-[#121217] p-4">
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       {suggestionNote && <p className="text-[0.75rem] text-zinc-500">{suggestionNote}</p>}
 

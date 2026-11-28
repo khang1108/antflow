@@ -18,8 +18,7 @@ interface NewSecurityAuditModalProps {
   onAuditCreated?: (auditRunId: string) => void;
 }
 
-const INPUT_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-60';
+const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function NewSecurityAuditModal({
   open,
@@ -117,8 +116,13 @@ export function NewSecurityAuditModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Launch Security Audit" maxWidthClassName="max-w-2xl">
-      <div className="mb-4 flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Launch Security Audit"
+      maxWidthClassName="max-w-[46rem]"
+    >
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
         <p className="text-xs text-zinc-400">
           Select an onboarded repository to launch Recon threat modeling and hypothesis generation.
         </p>
@@ -140,7 +144,7 @@ export function NewSecurityAuditModal({
             Target Repository
           </label>
           {targets.length === 0 ? (
-            <div className="rounded-md border border-dashed border-zinc-800 bg-[#09090b] p-4 text-xs text-zinc-400">
+            <div className="af-subcard border-dashed p-4 text-xs text-zinc-400">
               No repositories are onboarded yet. Click{' '}
               <button
                 type="button"
@@ -160,10 +164,10 @@ export function NewSecurityAuditModal({
                     key={target.targetId}
                     type="button"
                     onClick={() => handleSelectTarget(target)}
-                    className={`rounded-md border p-2.5 text-left transition-colors ${
+                    className={`rounded-2xl border p-3 text-left transition-colors ${
                       selected
-                        ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                        : 'border-zinc-800 bg-[#09090b] text-zinc-300 hover:border-zinc-700'
+                        ? 'border-emerald-400/50 bg-emerald-400/[0.045] text-zinc-100'
+                        : 'border-[#26262f] bg-[#16161c] text-zinc-300 hover:border-zinc-600'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -199,10 +203,10 @@ export function NewSecurityAuditModal({
               <button
                 type="button"
                 onClick={() => setAuditScope('full_service')}
-                className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                   auditScope === 'full_service'
-                    ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                    : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                    ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
+                    : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Full Service (TT-77)
@@ -210,10 +214,10 @@ export function NewSecurityAuditModal({
               <button
                 type="button"
                 onClick={() => setAuditScope('diff_scoped')}
-                className={`h-8 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+                className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                   auditScope === 'diff_scoped'
-                    ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                    : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                    ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
+                    : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 PR / Diff Scope
@@ -239,7 +243,7 @@ export function NewSecurityAuditModal({
 
         {auditError && <InlineAlert tone="danger">{auditError}</InlineAlert>}
 
-        <div className="flex justify-end gap-2 border-t border-zinc-800/80 pt-3">
+        <div className="flex justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

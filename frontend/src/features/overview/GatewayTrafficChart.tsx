@@ -210,7 +210,7 @@ export function GatewayTrafficChart({
       : 50;
 
   return (
-    <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] p-5 transition-colors hover:border-zinc-700">
+    <section className="af-island af-island-hover flex flex-col p-5">
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -243,7 +243,7 @@ export function GatewayTrafficChart({
               aria-label="Chart time window"
               value={window}
               onChange={(e) => onWindowChange(e.target.value as TelemetryWindow)}
-              className="h-8 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
+              className="af-capsule-select h-8 font-medium"
             >
               {WINDOW_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -257,8 +257,8 @@ export function GatewayTrafficChart({
 
       {/* Empty / Calm Baseline vs Active Spline Chart */}
       {!hasTraffic && markers.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-[#09090b] px-6 py-10 text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-[#17171b] text-zinc-300">
+        <div className="af-subcard flex flex-1 flex-col items-center justify-center border-dashed px-6 py-10 text-center">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-[#2a2a33] bg-[#181820] text-zinc-300">
             <Activity className="h-5 w-5" />
           </div>
           <p className="text-xs font-medium text-zinc-200">
@@ -278,17 +278,17 @@ export function GatewayTrafficChart({
           </Button>
         </div>
       ) : geometry ? (
-        <div className="relative" onMouseLeave={() => setHoveredIndex(null)}>
+        <div className="af-subcard relative p-3.5" onMouseLeave={() => setHoveredIndex(null)}>
           {/* Floating tooltip card above active point */}
           {activeBucket && activePoint && (
             <div
               role="status"
               style={{ left: `${tooltipLeftPct}%` }}
-              className="pointer-events-none relative z-20 mb-2 rounded-lg border border-zinc-700 bg-[#17171b]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md sm:absolute sm:top-2 sm:mb-0 sm:-ml-26 sm:w-52"
+              className="pointer-events-none relative z-20 mb-2 rounded-2xl border border-[#2e2e38] bg-[#181820]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md sm:absolute sm:top-4 sm:mb-0 sm:-ml-26 sm:w-52"
             >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-1 text-[0.72rem] font-semibold text-zinc-100 tabular-nums">
                 <span>{formatBucketTime(activeBucket.bucketStart, window)}</span>
-                <span className="font-mono text-[0.68rem] font-normal text-zinc-400">
+                <span className="font-mono text-[0.74rem] font-normal text-zinc-400">
                   {activeBucket.p95LatencyMs !== null
                     ? `p95 ${Math.round(activeBucket.p95LatencyMs)}ms`
                     : `${activeBucket.totalRequests} req`}
@@ -328,7 +328,7 @@ export function GatewayTrafficChart({
                 </div>
               </div>
               {activeBucketMarkers.length > 0 && (
-                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.68rem] text-emerald-400">
+                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.74rem] text-emerald-400">
                   {activeBucketMarkers.map((m) => (
                     <div key={m.id} className="truncate">
                       • {m.label} ({m.targetId})
@@ -546,13 +546,13 @@ export function GatewayTrafficChart({
 
           {/* Interactive milestone chips */}
           {markers.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2 border-t border-zinc-800 pt-3">
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-dashed border-[#26262f] pt-3">
               {markers.slice(0, 6).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onOpenIncident(m.incidentId)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 py-1 text-[0.72rem] text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.72rem] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
                 >
                   <span
                     className="h-2 w-2 rounded-full"

@@ -3,8 +3,8 @@ import type { AgentTrace } from './agentTrace';
 export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
   if (traces.length === 0) return null;
   return (
-    <section className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-      <div className="border-b border-zinc-800/80 pb-2.5">
+    <section className="af-island space-y-3 p-5">
+      <div className="border-b border-dashed border-[#26262f] pb-3">
         <h2 className="text-xs font-semibold text-zinc-100">Agent Decision Trace</h2>
         <p className="mt-0.5 text-[0.75rem] text-zinc-500">
           Model outputs per attempt and Arbiter judgment
@@ -15,7 +15,7 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
         {traces.map((trace, index) => (
           <div
             key={`${trace.role}-${trace.attempt}-${index}`}
-            className="space-y-2 rounded-md border border-zinc-800 bg-[#09090b] p-3 text-xs"
+            className="af-subcard space-y-2.5 p-3.5 text-xs"
           >
             <div className="flex flex-wrap items-center gap-2 text-[0.75rem] text-zinc-400">
               <span className="font-medium text-zinc-100">
@@ -31,7 +31,7 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
               )}
             </div>
 
-            <div className="rounded border border-zinc-800 border-l-2 border-l-amber-400 bg-[#111114] px-2.5 py-1.5 text-[0.75rem] text-zinc-300">
+            <div className="rounded-2xl border border-[#26262f] border-l-2 border-l-amber-400 bg-[#121217] px-3 py-2 text-[0.75rem] text-zinc-300">
               <span className="font-medium text-zinc-200">Verdict: </span>
               {trace.verdict}
             </div>
@@ -45,7 +45,7 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
             {trace.steps.map((step, stepIndex) => (
               <details
                 key={stepIndex}
-                className="rounded border border-zinc-800/80 bg-[#111114] px-2.5 py-2"
+                className="rounded-2xl border border-[#26262f] bg-[#121217] px-3 py-2"
                 open={trace.steps.length <= 2}
               >
                 <summary className="cursor-pointer font-mono text-[0.75rem] text-zinc-400 hover:text-zinc-200">

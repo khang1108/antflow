@@ -11,11 +11,15 @@ import {
   type DropFallState,
   type MovableAgentState,
 } from '../behavior';
-import { CHARACTER_VISUAL_PRESETS } from '../model/tokens';
+import {
+  CHARACTER_VISUAL_PRESETS,
+  ROLE_ACCENT_COLOR,
+} from '../model/tokens';
 import type { OfficeWorker, ProjectedWorkerLabel } from '../model/types';
 import {
   createWalkableGrid,
   OFFICE_ANCHORS_BY_ID,
+  type OfficeRoomKind,
   type WalkableGrid,
 } from '../simulation/floorPlan';
 import { findGridPath, OccupancyManager } from '../simulation/pathfinding';
@@ -47,6 +51,7 @@ interface LandingRingEffect {
 
 export class OfficeAgentManager {
   private readonly scene: THREE.Object3D;
+  private readonly roomKind: OfficeRoomKind;
   private readonly grid: WalkableGrid;
   private readonly occupancy = new OccupancyManager();
   private readonly adapter: ReturnType<typeof createCharacterAdapter>;
@@ -66,9 +71,14 @@ export class OfficeAgentManager {
   private selectedWorkerId: string | null = null;
   private hoveredWorkerId: string | null = null;
 
-  constructor(scene: THREE.Object3D, gradientMap: THREE.DataTexture) {
+  constructor(
+    scene: THREE.Object3D,
+    gradientMap: THREE.DataTexture,
+    roomKind: OfficeRoomKind = 'hq',
+  ) {
     this.scene = scene;
-    this.grid = createWalkableGrid();
+    this.roomKind = roomKind;
+    this.grid = createWalkableGrid(roomKind);
     this.adapter = createCharacterAdapter(gradientMap);
   }
 
@@ -164,7 +174,7 @@ export class OfficeAgentManager {
   private spawnLandingRing(x: number, z: number): void {
     const geo = new THREE.RingGeometry(0.2, 0.36, 8);
     const mat = new THREE.MeshBasicMaterial({
-      color: '#93C5FD',
+      color: '#e4e4e7',
       transparent: true,
       opacity: 0.72,
       side: THREE.DoubleSide,
@@ -179,6 +189,7 @@ export class OfficeAgentManager {
 
   syncWorkers(workers: readonly OfficeWorker[], allowWandering: boolean): void {
     const incomingIds = new Set(workers.map((w) => w.workerId));
+    const canWander = allowWandering && this.roomKind === 'hq';
 
     // Remove agents no longer in roster
     for (const [id, agent] of this.agents) {
@@ -195,7 +206,8 @@ export class OfficeAgentManager {
 
     for (let idx = 0; idx < workers.length; idx++) {
       const worker = workers[idx]!;
-      const directive = mapStatusToBehavior(worker, allowWandering);
+      const directive = mapStatusToBehavior(worker, canWander);
+      const accentColor = ROLE_ACCENT_COLOR[worker.role] ?? '#38bdf8';
       const existing = this.agents.get(worker.workerId);
       const dropFrom = this.pendingDropFrom.get(worker.workerId);
       if (dropFrom) {
@@ -211,8 +223,16 @@ export class OfficeAgentManager {
 
         const initialAnchor = directive.preferredAnchorId
           ? this.occupancy.acquire(worker.workerId, [directive.preferredAnchorId]) ??
-            this.occupancy.acquireByZone(worker.workerId, directive.targetZone, true)
-          : this.occupancy.acquireByZone(worker.workerId, directive.targetZone, true);
+            this.occupancy.acquireByZone(
+              worker.workerId,
+              directive.targetZone,
+              this.roomKind === 'hq',
+            )
+          : this.occupancy.acquireByZone(
+              worker.workerId,
+              directive.targetZone,
+              this.roomKind === 'hq',
+            );
 
         const fallbackAnchor = OFFICE_ANCHORS_BY_ID.get(worker.seatAnchorId);
         const startAnchor = initialAnchor ?? fallbackAnchor;
@@ -233,6 +253,7 @@ export class OfficeAgentManager {
         }
 
         visual.setStatusTint(worker.status);
+        visual.setHologramMode(Boolean(worker.isHoloRelay), accentColor);
         visual.setSelected(worker.workerId === this.selectedWorkerId);
         visual.setHovered(worker.workerId === this.hoveredWorkerId);
 
@@ -265,6 +286,7 @@ export class OfficeAgentManager {
       existing.displayName = worker.displayName;
       existing.seatAnchorId = worker.seatAnchorId;
       existing.visual.setStatusTint(worker.status);
+      existing.visual.setHologramMode(Boolean(worker.isHoloRelay), accentColor);
       existing.badgeIcon = directive.badgeIcon;
 
       const statusChanged = existing.status !== worker.status;
@@ -304,8 +326,16 @@ export class OfficeAgentManager {
   ) {
     const nextAnchor = directive.preferredAnchorId
       ? this.occupancy.acquire(agent.workerId, [directive.preferredAnchorId]) ??
-        this.occupancy.acquireByZone(agent.workerId, directive.targetZone, true)
-      : this.occupancy.acquireByZone(agent.workerId, directive.targetZone, true);
+        this.occupancy.acquireByZone(
+          agent.workerId,
+          directive.targetZone,
+          this.roomKind === 'hq',
+        )
+      : this.occupancy.acquireByZone(
+          agent.workerId,
+          directive.targetZone,
+          this.roomKind === 'hq',
+        );
 
     agent.arrivalAction = directive.arrivalAction;
     agent.badgeIcon = directive.badgeIcon;
@@ -414,7 +444,7 @@ export class OfficeAgentManager {
       const nextPose = advanceAgentMovement(agent, clampedDelta, allPositions);
       agent.visual.playAction(nextPose.action, { speed: nextPose.speed });
 
-      if (opts.allowWandering && !opts.reducedMotion) {
+      if (opts.allowWandering && !opts.reducedMotion && this.roomKind === 'hq') {
         stepIdleWandering(agent, clampedDelta, {
           grid: this.grid,
           occupancy: this.occupancy,

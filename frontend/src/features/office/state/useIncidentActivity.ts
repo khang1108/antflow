@@ -6,8 +6,10 @@ import {
   FAILURE_VISIBLE_MS,
   deriveIncidentActivity,
   deriveRoleTimeline,
+  groupIncidentActivitiesByTarget,
   mergeIncidentActivities,
   type IncidentActivityMeta,
+  type TargetIncidentSlice,
   type WorkerIncidentActivity,
 } from './incidentActivity';
 import { buildWarRoomMessages, type WarRoomMessage } from './warRoomChat';
@@ -28,6 +30,7 @@ const TERMINAL: ReadonlySet<IncidentStatus> = new Set([
 
 export interface IncidentOfficeSyncResult {
   activityByRole: Record<string, WorkerIncidentActivity>;
+  activitiesByTarget: Record<string, Record<string, WorkerIncidentActivity>>;
   recentEventsByRole: Record<string, OfficeActivityEntry[]>;
   warRoomMessages: WarRoomMessage[];
   trackedIncidents: IncidentActivityMeta[];
@@ -92,6 +95,7 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
               incidentId: incident.id,
               incidentTitle: incident.title,
               incidentStatus: incident.status,
+              targetId: incident.targetId,
               updatedAt: incident.updatedAt,
             };
           }
@@ -108,6 +112,7 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
               incidentId: incident.id,
               incidentTitle: incident.title,
               incidentStatus: incident.status,
+              targetId: incident.targetId,
               updatedAt: incident.updatedAt,
             };
           }
@@ -145,6 +150,7 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
   return useMemo(() => {
     const incidentIds = new Set([...Object.keys(metaByIncident), ...Object.keys(eventsByIncident)]);
     const perIncidentActivities: Record<string, WorkerIncidentActivity>[] = [];
+    const targetSlices: TargetIncidentSlice[] = [];
     const combinedTimelines: Record<string, OfficeActivityEntry[]> = {};
 
     for (const id of incidentIds) {
@@ -153,6 +159,9 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
       );
       const meta = metaByIncident[id];
       perIncidentActivities.push(deriveIncidentActivity(sorted, nowMs, meta));
+      if (meta?.targetId) {
+        targetSlices.push({ meta, events: sorted });
+      }
 
       const roleTimeline = deriveRoleTimeline(sorted, id);
       for (const [roleKey, entries] of Object.entries(roleTimeline)) {
@@ -169,6 +178,7 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
 
     return {
       activityByRole: mergeIncidentActivities(perIncidentActivities),
+      activitiesByTarget: groupIncidentActivitiesByTarget(targetSlices, nowMs),
       recentEventsByRole: combinedTimelines,
       warRoomMessages: buildWarRoomMessages(eventsByIncident, metaByIncident),
       trackedIncidents: Object.values(metaByIncident),

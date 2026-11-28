@@ -173,39 +173,40 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
   return (
     <section
       aria-label="Key security metrics"
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      className="af-island overflow-hidden"
     >
-      {cards.map((card) => {
-        const spark = buildSparklineGeometry(card.values, 76, 34, 4);
-        const gradId = `kpi-spark-${card.id}`;
-        const Icon = card.Icon;
+      <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x xl:divide-dashed xl:divide-[#26262f]">
+        {cards.map((card) => {
+          const spark = buildSparklineGeometry(card.values, 76, 34, 4);
+          const gradId = `kpi-spark-${card.id}`;
+          const Icon = card.Icon;
 
-        return (
-          <div
-            key={card.id}
-            className="group relative flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#111114] p-4 transition-colors hover:border-zinc-700"
-          >
-            {/* Top row: tinted icon badge + full untruncated label */}
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${card.iconBoxClass}`}
-              >
-                <Icon className="h-4 w-4" />
+          return (
+            <div
+              key={card.id}
+              className="group relative flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#16161d]/70 sm:border-b sm:border-dashed sm:border-[#26262f] xl:border-b-0"
+            >
+              {/* Top row: circular icon badge + full untruncated label */}
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#2a2a33] bg-[#181820] text-zinc-200"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </div>
+                <div className="text-[0.78rem] font-medium text-zinc-300">
+                  {card.label}
+                </div>
               </div>
-              <div className="text-[0.75rem] font-medium text-zinc-300">
-                {card.label}
-              </div>
-            </div>
 
             {/* Bottom row: KPI value + trend on left, mini-sparkline on right */}
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
                 <div
-                  className={`text-2xl leading-tight font-bold tracking-tight tabular-nums ${card.valueClass}`}
+                  className={`af-kpi-value ${card.valueClass}`}
                 >
                   {card.value}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[0.7rem] tabular-nums">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[0.75rem] tabular-nums">
                   <span className={`font-medium ${SUBLINE_TONE_CLASS[card.sublineTone]}`}>
                     {card.subline}
                   </span>
@@ -257,21 +258,22 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
                     )}
                   </>
                 ) : (
-                  <path
-                    d={spark.linePath}
-                    fill="none"
-                    stroke="#3f3f46"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 3"
-                    strokeLinecap="round"
-                    strokeOpacity={0.75}
-                  />
-                )}
-              </svg>
-            </div>
+                <path
+                  d={spark.linePath}
+                  fill="none"
+                  stroke="#3f3f46"
+                  strokeWidth={1.5}
+                  strokeDasharray="3 3"
+                  strokeLinecap="round"
+                  strokeOpacity={0.75}
+                />
+              )}
+            </svg>
           </div>
+        </div>
         );
       })}
+      </div>
     </section>
   );
 }

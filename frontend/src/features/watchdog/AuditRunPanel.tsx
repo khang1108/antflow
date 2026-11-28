@@ -60,9 +60,9 @@ export function AuditRunPanel({ auditRunId, onOpenIncident, onViewAuditIncidents
   return (
     <section
       data-testid="audit-run-panel"
-      className="space-y-3 rounded-lg border border-zinc-800 bg-[#111114] p-4"
+      className="af-island space-y-3 p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
         <div className="flex min-w-0 items-center gap-2">
           <ScanSearch className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           <h2 className="truncate text-xs font-semibold text-zinc-100">
@@ -93,11 +93,11 @@ export function AuditRunPanel({ auditRunId, onOpenIncident, onViewAuditIncidents
       {run.status === 'failed' && <InlineAlert tone="danger">{run.error ?? 'Audit failed'}</InlineAlert>}
 
       {run.hypotheses.length > 0 && (
-        <div className="divide-y divide-zinc-800/70 text-xs">
+        <div className="divide-y divide-dashed divide-[#26262f] text-xs">
           {run.hypotheses.map((hypothesis, index) => {
             const incidentId = run.incidentIds[index];
             return (
-              <div key={`${hypothesis.id}-${index}`} className="flex items-center justify-between gap-3 py-2">
+              <div key={`${hypothesis.id}-${index}`} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className={`font-mono text-[0.6875rem] font-semibold ${SEVERITY_CLASS[hypothesis.severity] ?? ''}`}>
@@ -121,7 +121,7 @@ export function AuditRunPanel({ auditRunId, onOpenIncident, onViewAuditIncidents
       )}
 
       {run.status === 'completed' && (
-        <div className="flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-3 text-xs text-zinc-400">
+        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3 text-xs text-zinc-400">
           <span>
             {run.incidentIds.length} incident(s) opened · queued for Red Team exploit, most severe first
           </span>
