@@ -2,7 +2,7 @@ import semver from 'semver';
 import { ValidationError } from '../core/errors';
 import type { TargetManifest } from '../engine/contracts/types';
 import { normalizePypiName, readLockfile } from './lockfile';
-import type { OsvAdvisoryCore, OsvAffectedPackage } from './osv';
+import { normalizeEcosystemVersion, type OsvAdvisoryCore, type OsvAffectedPackage } from './osv';
 
 export type ExposureAssessment =
   | {
@@ -15,8 +15,77 @@ export type ExposureAssessment =
     }
   | { affected: false; reason: string };
 
+function buildPostRank(build: readonly string[]): [number, number] {
+  let fourth = 0;
+  let post = 0;
+  for (let i = 0; i < build.length; i += 1) {
+    const token = build[i]!;
+    if (i === 0 && /^\d+$/.test(token)) {
+      fourth = Number.parseInt(token, 10);
+      continue;
+    }
+    if (token === 'post' && i + 1 < build.length && /^\d+$/.test(build[i + 1]!)) {
+      post = Number.parseInt(build[i + 1]!, 10);
+      break;
+    }
+  }
+  return [fourth, post];
+}
+
+function compareTuples(a: [number, number], b: [number, number]): number {
+  if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+  return 0;
+}
+
+function sameBaseSemver(a: semver.SemVer, b: semver.SemVer): boolean {
+  if (a.major !== b.major || a.minor !== b.minor || a.patch !== b.patch) return false;
+  if (a.prerelease.length !== b.prerelease.length) return false;
+  return a.prerelease.every((part, idx) => part === b.prerelease[idx]);
+}
+
+function satisfiesWithPostMetadata(version: string, range: string): boolean {
+  if (!version.includes('+') && !range.includes('+')) {
+    return semver.satisfies(version, range, { includePrerelease: true });
+  }
+  const parsedVersion = semver.parse(version);
+  if (!parsedVersion) return false;
+  const parsedRange = new semver.Range(range, { includePrerelease: true });
+  const vRank = buildPostRank(parsedVersion.build);
+
+  return parsedRange.set.some((comparators) => {
+    if (comparators.length === 0) return true;
+    return comparators.every((comp) => {
+      if (!comp.value) return true;
+      if (!comp.semver || typeof comp.semver !== 'object' || !(comp.semver instanceof semver.SemVer)) {
+        return semver.satisfies(version, comp.value, { includePrerelease: true });
+      }
+      if (!sameBaseSemver(parsedVersion, comp.semver)) {
+        return semver.satisfies(version, comp.value, { includePrerelease: true });
+      }
+      const cRank = buildPostRank(comp.semver.build);
+      const cmp = compareTuples(vRank, cRank);
+      switch (comp.operator) {
+        case '':
+        case '=':
+          return cmp === 0;
+        case '<':
+          return cmp < 0;
+        case '<=':
+          return cmp <= 0;
+        case '>':
+          return cmp > 0;
+        case '>=':
+          return cmp >= 0;
+        default:
+          return comp.test(parsedVersion);
+      }
+    });
+  });
+}
+
 function inRanges(version: string, ranges: readonly string[]): boolean {
-  return ranges.some((range) => semver.satisfies(version, range, { includePrerelease: true }));
+  return ranges.some((range) => satisfiesWithPostMetadata(version, range));
 }
 
 /** Lockfile key for an advisory package name (PyPI compares PEP 503-normalized, Packagist lowercase). */
@@ -28,24 +97,18 @@ function lockfileKey(ecosystem: OsvAffectedPackage['ecosystem'], name: string): 
 
 /**
  * Comparable semver for a resolved version. npm versions must already be semver; other
- * ecosystems may pin short numeric versions (`2.31`, `5`), which are padded. Anything else
- * (`1.0.post1`, `2.0rc1`, `4.1.2.Final`) is not comparable and returns null (fail closed).
+ * ecosystems normalize short numeric, PEP 440, Maven, and Packagist versions via
+ * `normalizeEcosystemVersion`. Git/file/tarball specs return null (fail closed).
  */
 function comparableVersion(ecosystem: OsvAffectedPackage['ecosystem'], version: string): string | null {
-  if (semver.valid(version) !== null) return version;
-  if (ecosystem !== 'npm' && /^\d+(\.\d+){0,2}$/.test(version)) {
-    const parts = version.split('.');
-    while (parts.length < 3) parts.push('0');
-    return parts.join('.');
-  }
-  return null;
+  return normalizeEcosystemVersion(ecosystem, version);
 }
 
 /**
  * Deterministic exposure check: is any resolved version of any of the advisory's packages in
  * that package's affected range? Fails closed (throws) whenever it cannot tell — no lockfile
- * for the ecosystem, or a resolved version that cannot be compared (git/file/tarball specs,
- * PEP 440 pre/post releases). "Cannot tell" is never reported as "not affected".
+ * for the ecosystem, or a resolved version that cannot be compared (git/file/tarball specs).
+ * "Cannot tell" is never reported as "not affected".
  */
 export function assessExposure(
   core: OsvAdvisoryCore,
