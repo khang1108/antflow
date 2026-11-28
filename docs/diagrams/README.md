@@ -1,6 +1,6 @@
-# Danh mục 22 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
+# Danh mục 24 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3` &amp; `v6.4 / Blueprint v2`)
 
-Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md) và [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **24 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -51,7 +51,14 @@ Toàn bộ **22 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`v64-adversarial-ptt-loop.svg`](v64-adversarial-ptt-loop.svg) ([HTML](src/v64-adversarial-ptt-loop.html)) | Architecture (*I-6 Isolation Loop*) | Red `SurfaceAttackTree (PTT)` + `fintechMutators` + `scenarioRunner.mjs` v2 qua bức tường cô lập I-6 `IncidentBlackboard` (`projectForRed` vs `projectForBlue` + `CounterexampleRegistry` + `duplicate_diff`) và Blue `unlockRequires` FSM → `FrozenImpactOracle` → `TrustGate G1–G7` (3× `G4` &amp; `G6`) → Single-Use Approval → Draft PR |
 | [`v64-ab-benchmark-results.svg`](v64-ab-benchmark-results.svg) ([HTML](src/v64-ab-benchmark-results.html)) | Dumbbell Chart (*Empirical A/B*) | So sánh định lượng cặp `Without Blueprint v2 (v1)` vs `With Blueprint v2 (v2)` qua 8 chỉ số chuẩn hóa `0%→100%` trên 4 dataset học thuật (`SecBench.js`, `CyberSecEval v2`, `SWE-bench Lite`, `CVE-Bench`) |
 
-## 6. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
+## 6. PayMesh 2026 Microservices Security Benchmark
+
+| Sơ đồ | Loại / Mẫu ngữ nghĩa | Nội dung chính |
+| :--- | :--- | :--- |
+| [`paymesh-2026-architecture.svg`](paymesh-2026-architecture.svg) ([HTML](src/paymesh-2026-architecture.html)) | Architecture (*3-Service Polyglot Mesh*) | Tam giác `paymesh-edge` (`:4111` TS), `paymesh-ledger` (`:4112` TS) và `paymesh-partner-hub` (`:4113` Python) qua HTTP, Kafka (`paymesh.settlement.events`) &amp; RabbitMQ (`paymesh.partner.webhook`) dưới Shield Gateway (`:4330`) và `FleetKnowledgeGraph` |
+| [`paymesh-2026-vuln-map.svg`](paymesh-2026-vuln-map.svg) ([HTML](src/paymesh-2026-vuln-map.html)) | Architecture (*Attack &amp; Verification Map*) | Ánh xạ 4 lớp lỗ hổng thực chiến (`CVE-2025-29927`, `CVE-2026-25223`, `OWASP MCP03:2025` / `CVE-2025-54136`, Split-Lock Saga Race) tới `FleetKnowledgeGraph`, Red↔Blue PoC, Shield `:4330`, `Trust Gate G1–G7` &amp; Draft PR |
+
+## 7. Tài liệu Sơ đồ Tuần tự Mermaid bổ trợ
 
 - [`p3-shield.md`](p3-shield.md): Sơ đồ tuần tự Shield Gateway, chặn tạm cần duyệt và Staging Canary.
 - [`p4-completion.md`](p4-completion.md): Sơ đồ hội tụ P4 và Khuôn viên 3D hợp nhất kèm War Room.
@@ -85,6 +92,8 @@ DIAGRAMS=(
   v64-hybrid-fsm-harness
   v64-adversarial-ptt-loop
   v64-ab-benchmark-results
+  paymesh-2026-architecture
+  paymesh-2026-vuln-map
 )
 for f in "${DIAGRAMS[@]}"; do
   python3 "$SKILL/scripts/self_check.py" --offline "src/$f.html"

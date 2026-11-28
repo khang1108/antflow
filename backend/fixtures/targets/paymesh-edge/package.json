@@ -1,0 +1,15 @@
+{
+  "name": "paymesh-edge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PayMesh Edge — Payment Gateway & AI Checkout BFF service.",
+  "scripts": {
+    "start": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
