@@ -214,6 +214,7 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
         auditScheduler: { enabled: true, scheduledHour: 2 },
         gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
         notifications: { inApp: true, slackConfigured: true },
+        demoEnabled: false,
       });
 
       container.setGatewayListening(true);
@@ -303,6 +304,50 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
       });
       expect(pollRes.statusCode).toBe(200);
       expect(pollRes.json().tick).toMatchObject({ packagesQueried: 1, incidentsOpened: 0 });
+
+      // Manual Flow C cluster re-triage: org-isolated, org_admin only, audited.
+      const clusterId = anom1.json().clusters[0].id as string;
+      const crossRetriage = await app.inject({
+        method: 'POST',
+        url: `/api/v1/security/monitoring/anomalies/${clusterId}/retriage`,
+        headers: { authorization: `Bearer ${admin2.token}` },
+      });
+      expect(crossRetriage.statusCode).toBe(404);
+
+      const okRetriage = await app.inject({
+        method: 'POST',
+        url: `/api/v1/security/monitoring/anomalies/${clusterId}/retriage`,
+        headers: { authorization: `Bearer ${admin1.token}` },
+      });
+      expect(okRetriage.statusCode).toBe(200);
+      expect(okRetriage.json()).toMatchObject({
+        outcome: 'triage_unavailable',
+        incidentId: null,
+        cluster: { id: clusterId, status: 'triage_unavailable' },
+      });
+      const retriageAudits = await container.repositories.audits.listByOrg(admin1.session.principal.orgId, 20);
+      expect(
+        retriageAudits.some(
+          (e) => e.action === 'security:anomaly:retriage' && e.targetId === clusterId,
+        ),
+      ).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('exposes demoEnabled: true on runtime-status only when demo mode is enabled', async () => {
+    const fixturesRoot = createFixtureDir();
+    const { app } = buildApp({ fixturesRoot, demoEnabled: true });
+    try {
+      const admin = await signUpAdmin(app, 'demo-flag@org1.test', 'Demo Flag Org');
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/runtime-status',
+        headers: { authorization: `Bearer ${admin.token}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().demoEnabled).toBe(true);
     } finally {
       await app.close();
     }

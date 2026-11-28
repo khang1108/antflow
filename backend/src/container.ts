@@ -158,6 +158,7 @@ export interface RuntimeStatusSnapshot {
   };
   sandbox: { enabled: boolean };
   notifications: { inApp: boolean; slackConfigured: boolean };
+  demoEnabled: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
@@ -189,7 +190,7 @@ import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-r
 import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
 import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
 import { createTelemetryService, type TelemetryService } from './monitoring/telemetry.service';
-import { createAnomalyJob } from './monitoring/anomaly.job';
+import { createAnomalyJob, registerSharedAnomalyRetriager } from './monitoring/anomaly.job';
 import { createHuntService } from './monitoring/hunt';
 import { createAuditService, type AuditService } from './audits/audits.service';
 import { createAuditRunsRepository } from './audits/audits.repository';
@@ -610,17 +611,18 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     maxConcurrentSandboxes: 2,
   });
   const anomalyClusters = createAnomalyClustersRepository(dbClient);
-  const anomalyJob = options.anomalyEnabled
-    ? createAnomalyJob({
-        dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
-        incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
-        capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
-        collectOrgSecrets, vaultCrypto, fleetGraphService,
-        fixturesRoot, worktreesRoot,
-        onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
-      })
-    : null;
-  anomalyJob?.start();
+  const anomalyJob = createAnomalyJob({
+    dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
+    incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
+    capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
+    collectOrgSecrets, vaultCrypto, fleetGraphService,
+    fixturesRoot, worktreesRoot,
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
+  registerSharedAnomalyRetriager(anomalyClusters, anomalyJob.reTriageCluster);
+  if (options.anomalyEnabled) {
+    anomalyJob.start();
+  }
   const auditRunsRepo = createAuditRunsRepository(dbClient);
   const auditRunsService = createAuditService({
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
@@ -689,6 +691,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       },
       sandbox: { enabled: Boolean(options.sandbox) },
       notifications: { inApp: true, slackConfigured: slackChannel !== null },
+      demoEnabled: Boolean(options.demoEnabled),
     };
   };
 

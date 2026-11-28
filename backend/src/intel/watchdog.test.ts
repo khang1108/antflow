@@ -11,6 +11,9 @@ import type { AdvisoryImportResult } from './intel.service';
 import { parseOsvAdvisory } from './osv';
 import type { LockedPackage, OsvHit } from './osvClient';
 import { createOsvWatchdog, createOsvWatchdogJob, lockedPackagesOf } from './osvWatchdog.job';
+import { createWatchdogRepository } from './watchdogConfig.repository';
+import { createDatabaseClient } from '../db/client';
+import { organizations } from '../db/schema';
 import { createReachabilityStep } from '../incidents/pipeline/02-reachability.step';
 import { INCIDENT_TRANSITIONS } from '../incidents/incidents.stateMachine';
 
@@ -380,5 +383,130 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     expect(assessExposure(advisory('npm', 'lodash', '4.17.12'), t.manifest, t.targetRoot)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
     expect(() => assessExposure(advisory('PyPI', 'pyyaml', '5.4'), t.manifest, t.targetRoot)).toThrow(/declares no pypi lockfile/);
     expect(await reachability(t.fixturesRoot, 'npm', 'lodash', '4.17.11', 'other')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
+  });
+});
+
+describe('Watchdog repository — poll runs & contextual advisory assessments', () => {
+  it('records/lists poll runs (sync + async) and upserts/queries assessments ordered by system impact', async () => {
+    const dbClient = createDatabaseClient(':memory:');
+    try {
+      await dbClient.db.insert(organizations).values([
+        { id: 'org_1', name: 'Org 1', createdAt: '2026-11-28T00:00:00Z', updatedAt: '2026-11-28T00:00:00Z' },
+        { id: 'org_2', name: 'Org 2', createdAt: '2026-11-28T00:00:00Z', updatedAt: '2026-11-28T00:00:00Z' },
+      ]);
+      const repo = createWatchdogRepository(dbClient);
+
+      expect(await repo.getLatestPollRun('org_1')).toBeNull();
+      expect(repo.getLatestPollRunSync('org_1')).toBeNull();
+
+      await repo.recordPollRun({
+        orgId: 'org_1',
+        trigger: 'scheduled',
+        targetIds: ['svc-a'],
+        packagesQueried: 12,
+        advisoriesFetched: 2,
+        actionableFound: 1,
+        incidentsOpened: 1,
+        queuedCount: 0,
+        filteredDevOrUncalled: 1,
+        skippedKnown: 0,
+        truncated: false,
+        completedAt: '2026-11-28T01:00:00.000Z',
+      });
+      await repo.recordPollRun({
+        orgId: 'org_1',
+        trigger: 'manual',
+        targetIds: ['svc-a', 'svc-b'],
+        packagesQueried: 20,
+        advisoriesFetched: 3,
+        actionableFound: 2,
+        incidentsOpened: 1,
+        queuedCount: 1,
+        filteredDevOrUncalled: 1,
+        skippedKnown: 1,
+        truncated: true,
+        completedAt: '2026-11-28T02:00:00.000Z',
+      });
+
+      const history = await repo.listPollRuns('org_1', 15);
+      expect(history).toHaveLength(2);
+      expect(history[0]).toMatchObject({
+        trigger: 'manual',
+        targetIds: ['svc-a', 'svc-b'],
+        queuedCount: 1,
+        truncated: true,
+      });
+      expect(repo.getLatestPollRunSync('org_1')?.id).toBe(history[0]!.id);
+      expect(await repo.listPollRuns('org_2', 15)).toEqual([]);
+
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-1111',
+        targetId: 'svc-a',
+        packageName: 'axios',
+        resolvedVersion: '0.21.1',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'HIGH',
+        systemImpactScore: 76,
+        disposition: 'queued_by_impact',
+        incidentId: null,
+        matchedEntrypoints: ['POST /transfer'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint'],
+        rationale: 'Unauthenticated route calls axios',
+        assessedAt: '2026-11-28T02:00:00.000Z',
+      });
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-2222',
+        targetId: 'svc-b',
+        packageName: 'lodash',
+        resolvedVersion: '4.17.11',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'CRITICAL',
+        systemImpactScore: 89,
+        disposition: 'queued_by_impact',
+        incidentId: null,
+        matchedEntrypoints: ['POST /checkout'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint', 'state_mutation_or_contention'],
+        rationale: 'Critical state mutation route',
+        assessedAt: '2026-11-28T02:00:00.000Z',
+      });
+
+      const queued = await repo.listQueuedAssessments('org_1');
+      expect(queued.map((q) => [q.advisoryId, q.systemImpactScore])).toEqual([
+        ['GHSA-2222', 89],
+        ['GHSA-1111', 76],
+      ]);
+      expect(await repo.countQueuedAssessments('org_1')).toBe(2);
+
+      // Upsert on same (orgId, advisoryId, targetId) updates in place.
+      await repo.upsertAdvisoryAssessment({
+        orgId: 'org_1',
+        advisoryId: 'GHSA-2222',
+        targetId: 'svc-b',
+        packageName: 'lodash',
+        resolvedVersion: '4.17.11',
+        dependencyScope: 'prod',
+        reachabilityTier: 'entrypoint_reachable',
+        systemImpactLevel: 'CRITICAL',
+        systemImpactScore: 89,
+        disposition: 'incident_opened',
+        incidentId: null,
+        matchedEntrypoints: ['POST /checkout'],
+        hasAuthGuard: false,
+        structuralSignals: ['unauthenticated_entrypoint', 'state_mutation_or_contention'],
+        rationale: 'Opened on drain',
+        assessedAt: '2026-11-28T02:05:00.000Z',
+      });
+      expect(await repo.countQueuedAssessments('org_1')).toBe(1);
+      const grouped = await repo.listAssessmentsByAdvisoryIds('org_1', ['GHSA-1111', 'GHSA-2222']);
+      expect(grouped.get('GHSA-2222')?.[0]?.disposition).toBe('incident_opened');
+    } finally {
+      dbClient.close();
+    }
   });
 });

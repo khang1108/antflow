@@ -22,6 +22,7 @@ import type { IncidentMetricsService } from '../../../incidents/incidentMetrics'
 import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
 import type { TelemetryService } from '../../../monitoring/telemetry.service';
 import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
+import type { AnomalyRetriager } from '../../../monitoring/anomaly.job';
 import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
 import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
@@ -42,6 +43,7 @@ export interface SecurityRoutesOptions {
   trafficMonitor: TrafficMonitor;
   telemetry?: TelemetryService;
   anomalyClusters?: AnomalyClustersRepository;
+  reTriageAnomalyCluster?: AnomalyRetriager;
   runtimeStatus?: (orgId?: string) => RuntimeStatusSnapshot;
   triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
   threatWatchdog?: import('../../../intel/threatWatchdog.service').ThreatWatchdogService;

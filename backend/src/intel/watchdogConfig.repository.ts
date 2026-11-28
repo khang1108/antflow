@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client';
-import { threatBulletins, threatHuntRuns, watchdogConfigs } from '../db/schema';
+import {
+  threatBulletins,
+  threatHuntRuns,
+  watchdogAdvisoryAssessments,
+  watchdogConfigs,
+  watchdogPollRuns,
+} from '../db/schema';
 import type { AdvisorySeverity } from '../engine/contracts/incident';
 import type { AttackPatternCard } from './curatedBulletins';
 import type {
@@ -11,6 +17,103 @@ import type {
   UpdateWatchdogConfigInput,
   WatchdogConfig,
 } from './threatPatternEngine';
+
+export type WatchdogPollTrigger = 'scheduled' | 'manual' | 'onboard' | 'resync';
+
+export interface WatchdogPollRunRecord {
+  id: string;
+  orgId: string;
+  trigger: WatchdogPollTrigger;
+  targetIds: string[];
+  packagesQueried: number;
+  advisoriesFetched: number;
+  actionableFound: number;
+  incidentsOpened: number;
+  queuedCount: number;
+  filteredDevOrUncalled: number;
+  skippedKnown: number;
+  truncated: boolean;
+  completedAt: string;
+}
+
+export type WatchdogAssessmentDisposition =
+  | 'incident_opened'
+  | 'already_open'
+  | 'queued_by_impact'
+  | 'filtered_dev_only'
+  | 'filtered_uncalled'
+  | 'not_affected';
+
+export interface WatchdogAdvisoryAssessmentRecord {
+  id: string;
+  orgId: string;
+  advisoryId: string;
+  targetId: string;
+  packageName: string;
+  resolvedVersion: string;
+  dependencyScope: 'prod' | 'dev_only';
+  reachabilityTier: string;
+  systemImpactLevel: AdvisorySeverity | 'NONE';
+  systemImpactScore: number;
+  disposition: WatchdogAssessmentDisposition;
+  incidentId: string | null;
+  matchedEntrypoints: string[];
+  hasAuthGuard: boolean;
+  structuralSignals: string[];
+  rationale: string;
+  assessedAt: string;
+}
+
+function safeParseStringArray(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function toPollRun(row: typeof watchdogPollRuns.$inferSelect): WatchdogPollRunRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    trigger: row.trigger as WatchdogPollTrigger,
+    targetIds: safeParseStringArray(row.targetIdsJson),
+    packagesQueried: row.packagesQueried,
+    advisoriesFetched: row.advisoriesFetched,
+    actionableFound: row.actionableFound,
+    incidentsOpened: row.incidentsOpened,
+    queuedCount: row.queuedCount,
+    filteredDevOrUncalled: row.filteredDevOrUncalled,
+    skippedKnown: row.skippedKnown,
+    truncated: row.truncated === 1,
+    completedAt: row.completedAt,
+  };
+}
+
+function toAdvisoryAssessment(
+  row: typeof watchdogAdvisoryAssessments.$inferSelect,
+): WatchdogAdvisoryAssessmentRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    advisoryId: row.advisoryId,
+    targetId: row.targetId,
+    packageName: row.packageName,
+    resolvedVersion: row.resolvedVersion,
+    dependencyScope: row.dependencyScope as 'prod' | 'dev_only',
+    reachabilityTier: row.reachabilityTier,
+    systemImpactLevel: row.systemImpactLevel as AdvisorySeverity | 'NONE',
+    systemImpactScore: row.systemImpactScore,
+    disposition: row.disposition as WatchdogAssessmentDisposition,
+    incidentId: row.incidentId ?? null,
+    matchedEntrypoints: safeParseStringArray(row.matchedEntrypointsJson),
+    hasAuthGuard: row.hasAuthGuard === 1,
+    structuralSignals: safeParseStringArray(row.structuralSignalsJson),
+    rationale: row.rationale,
+    assessedAt: row.assessedAt,
+  };
+}
 
 function toConfig(row: typeof watchdogConfigs.$inferSelect): WatchdogConfig {
   return {
@@ -340,6 +443,253 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
         .where(and(eq(threatHuntRuns.orgId, orgId), eq(threatHuntRuns.bulletinId, bulletinId)))
         .orderBy(desc(threatHuntRuns.createdAt));
       return rows.map(toHuntRun);
+    },
+
+    async recordPollRun(input: Omit<WatchdogPollRunRecord, 'id'>): Promise<WatchdogPollRunRecord> {
+      const id = `wpr_${randomUUID().slice(0, 12)}`;
+      await dbClient.db.insert(watchdogPollRuns).values({
+        id,
+        orgId: input.orgId,
+        trigger: input.trigger,
+        targetIdsJson: JSON.stringify(input.targetIds),
+        packagesQueried: input.packagesQueried,
+        advisoriesFetched: input.advisoriesFetched,
+        actionableFound: input.actionableFound,
+        incidentsOpened: input.incidentsOpened,
+        queuedCount: input.queuedCount,
+        filteredDevOrUncalled: input.filteredDevOrUncalled,
+        skippedKnown: input.skippedKnown,
+        truncated: input.truncated ? 1 : 0,
+        completedAt: input.completedAt,
+      });
+      return { id, ...input };
+    },
+
+    async listPollRuns(orgId: string, limit = 15): Promise<WatchdogPollRunRecord[]> {
+      const boundedLimit = Math.min(Math.max(1, limit), 100);
+      const rows = await dbClient.db
+        .select()
+        .from(watchdogPollRuns)
+        .where(eq(watchdogPollRuns.orgId, orgId))
+        .orderBy(desc(watchdogPollRuns.completedAt), sql`rowid DESC`)
+        .limit(boundedLimit);
+      return rows.map(toPollRun);
+    },
+
+    async getLatestPollRun(orgId: string): Promise<WatchdogPollRunRecord | null> {
+      const runs = await this.listPollRuns(orgId, 1);
+      return runs[0] ?? null;
+    },
+
+    getLatestPollRunSync(orgId?: string): WatchdogPollRunRecord | null {
+      const stmt = orgId
+        ? dbClient.raw.prepare(
+            `SELECT id, org_id, trigger, target_ids_json, packages_queried, advisories_fetched,
+                    actionable_found, incidents_opened, queued_count, filtered_dev_or_uncalled,
+                    skipped_known, truncated, completed_at
+             FROM watchdog_poll_runs
+             WHERE org_id = ?
+             ORDER BY completed_at DESC, rowid DESC
+             LIMIT 1`,
+          )
+        : dbClient.raw.prepare(
+            `SELECT id, org_id, trigger, target_ids_json, packages_queried, advisories_fetched,
+                    actionable_found, incidents_opened, queued_count, filtered_dev_or_uncalled,
+                    skipped_known, truncated, completed_at
+             FROM watchdog_poll_runs
+             ORDER BY completed_at DESC, rowid DESC
+             LIMIT 1`,
+          );
+      const row = (orgId ? stmt.get(orgId) : stmt.get()) as
+        | {
+            id: string;
+            org_id: string;
+            trigger: string;
+            target_ids_json: string;
+            packages_queried: number;
+            advisories_fetched: number;
+            actionable_found: number;
+            incidents_opened: number;
+            queued_count: number;
+            filtered_dev_or_uncalled: number;
+            skipped_known: number;
+            truncated: number;
+            completed_at: string;
+          }
+        | undefined;
+      if (!row) return null;
+      return {
+        id: row.id,
+        orgId: row.org_id,
+        trigger: row.trigger as WatchdogPollTrigger,
+        targetIds: safeParseStringArray(row.target_ids_json),
+        packagesQueried: row.packages_queried,
+        advisoriesFetched: row.advisories_fetched,
+        actionableFound: row.actionable_found,
+        incidentsOpened: row.incidents_opened,
+        queuedCount: row.queued_count,
+        filteredDevOrUncalled: row.filtered_dev_or_uncalled,
+        skippedKnown: row.skipped_known,
+        truncated: row.truncated === 1,
+        completedAt: row.completed_at,
+      };
+    },
+
+    async upsertAdvisoryAssessment(
+      input: Omit<WatchdogAdvisoryAssessmentRecord, 'id'>,
+    ): Promise<WatchdogAdvisoryAssessmentRecord> {
+      return dbClient.withTransaction(async () => {
+        const [existing] = await dbClient.db
+          .select()
+          .from(watchdogAdvisoryAssessments)
+          .where(
+            and(
+              eq(watchdogAdvisoryAssessments.orgId, input.orgId),
+              eq(watchdogAdvisoryAssessments.advisoryId, input.advisoryId),
+              eq(watchdogAdvisoryAssessments.targetId, input.targetId),
+            ),
+          )
+          .limit(1);
+
+        const values = {
+          packageName: input.packageName,
+          resolvedVersion: input.resolvedVersion,
+          dependencyScope: input.dependencyScope,
+          reachabilityTier: input.reachabilityTier,
+          systemImpactLevel: input.systemImpactLevel,
+          systemImpactScore: input.systemImpactScore,
+          disposition: input.disposition,
+          incidentId: input.incidentId,
+          matchedEntrypointsJson: JSON.stringify(input.matchedEntrypoints),
+          hasAuthGuard: input.hasAuthGuard ? 1 : 0,
+          structuralSignalsJson: JSON.stringify(input.structuralSignals),
+          rationale: input.rationale,
+          assessedAt: input.assessedAt,
+        };
+
+        if (existing) {
+          await dbClient.db
+            .update(watchdogAdvisoryAssessments)
+            .set(values)
+            .where(eq(watchdogAdvisoryAssessments.id, existing.id));
+          const [updated] = await dbClient.db
+            .select()
+            .from(watchdogAdvisoryAssessments)
+            .where(eq(watchdogAdvisoryAssessments.id, existing.id))
+            .limit(1);
+          return toAdvisoryAssessment(updated!);
+        }
+
+        const id = `waa_${randomUUID().slice(0, 12)}`;
+        await dbClient.db.insert(watchdogAdvisoryAssessments).values({
+          id,
+          orgId: input.orgId,
+          advisoryId: input.advisoryId,
+          targetId: input.targetId,
+          ...values,
+        });
+        const [created] = await dbClient.db
+          .select()
+          .from(watchdogAdvisoryAssessments)
+          .where(eq(watchdogAdvisoryAssessments.id, id))
+          .limit(1);
+        return toAdvisoryAssessment(created!);
+      });
+    },
+
+    async listAdvisoryAssessments(
+      orgId: string,
+      options: {
+        advisoryId?: string;
+        targetId?: string;
+        disposition?: WatchdogAssessmentDisposition;
+        limit?: number;
+      } = {},
+    ): Promise<WatchdogAdvisoryAssessmentRecord[]> {
+      const conditions = [eq(watchdogAdvisoryAssessments.orgId, orgId)];
+      if (options.advisoryId) {
+        conditions.push(eq(watchdogAdvisoryAssessments.advisoryId, options.advisoryId));
+      }
+      if (options.targetId) {
+        conditions.push(eq(watchdogAdvisoryAssessments.targetId, options.targetId));
+      }
+      if (options.disposition) {
+        conditions.push(eq(watchdogAdvisoryAssessments.disposition, options.disposition));
+      }
+      const boundedLimit = Math.min(Math.max(1, options.limit ?? 200), 1000);
+      const rows = await dbClient.db
+        .select()
+        .from(watchdogAdvisoryAssessments)
+        .where(and(...conditions))
+        .orderBy(
+          desc(watchdogAdvisoryAssessments.systemImpactScore),
+          desc(watchdogAdvisoryAssessments.assessedAt),
+        )
+        .limit(boundedLimit);
+      return rows.map(toAdvisoryAssessment);
+    },
+
+    async listAssessmentsByAdvisoryIds(
+      orgId: string,
+      advisoryIds: readonly string[],
+    ): Promise<Map<string, WatchdogAdvisoryAssessmentRecord[]>> {
+      const grouped = new Map<string, WatchdogAdvisoryAssessmentRecord[]>();
+      if (advisoryIds.length === 0) return grouped;
+      const rows = await dbClient.db
+        .select()
+        .from(watchdogAdvisoryAssessments)
+        .where(
+          and(
+            eq(watchdogAdvisoryAssessments.orgId, orgId),
+            inArray(watchdogAdvisoryAssessments.advisoryId, [...advisoryIds]),
+          ),
+        )
+        .orderBy(
+          desc(watchdogAdvisoryAssessments.systemImpactScore),
+          desc(watchdogAdvisoryAssessments.assessedAt),
+        );
+      for (const row of rows) {
+        const record = toAdvisoryAssessment(row);
+        const list = grouped.get(record.advisoryId) ?? [];
+        list.push(record);
+        grouped.set(record.advisoryId, list);
+      }
+      return grouped;
+    },
+
+    async listQueuedAssessments(
+      orgId: string,
+      targetIds?: readonly string[],
+    ): Promise<WatchdogAdvisoryAssessmentRecord[]> {
+      const conditions = [
+        eq(watchdogAdvisoryAssessments.orgId, orgId),
+        eq(watchdogAdvisoryAssessments.disposition, 'queued_by_impact'),
+      ];
+      if (targetIds && targetIds.length > 0) {
+        conditions.push(inArray(watchdogAdvisoryAssessments.targetId, [...targetIds]));
+      }
+      const rows = await dbClient.db
+        .select()
+        .from(watchdogAdvisoryAssessments)
+        .where(and(...conditions))
+        .orderBy(
+          desc(watchdogAdvisoryAssessments.systemImpactScore),
+          asc(watchdogAdvisoryAssessments.assessedAt),
+        );
+      return rows.map(toAdvisoryAssessment);
+    },
+
+    async countQueuedAssessments(orgId: string): Promise<number> {
+      const [row] = await dbClient.db
+        .select({ count: sql<number>`count(*)` })
+        .from(watchdogAdvisoryAssessments)
+        .where(
+          and(
+            eq(watchdogAdvisoryAssessments.orgId, orgId),
+            eq(watchdogAdvisoryAssessments.disposition, 'queued_by_impact'),
+          ),
+        );
+      return Number(row?.count ?? 0);
     },
   };
 }

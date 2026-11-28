@@ -10,7 +10,13 @@ import { hypothesisSubject } from '../engine/adversarial/exploitSubject';
 import type { GatewayRule, IncidentStatus } from '../engine/contracts/incident';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { SecurityTargetRecord } from '../targets/targets.repository';
-import { createAnomalyPorts, createAnomalyService, summarizeProbeValue, type AnomalyServiceDeps } from './anomaly.job';
+import {
+  createAnomalyPorts,
+  createAnomalyService,
+  summarizeProbeValue,
+  TRANSIENT_TRIAGE_BACKOFF_MS,
+  type AnomalyServiceDeps,
+} from './anomaly.job';
 import { createAnomalyClustersRepository } from './anomalyClusters.repository';
 import { ANOMALY_THRESHOLDS, detectAnomalies, routeShape, type AnomalyWindow, type WindowEvent } from './anomalyHeuristics';
 import { buildRequestExcerpt, sliceRequest } from './requestExcerpt';
@@ -148,7 +154,7 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
     };
     const service = createAnomalyService(deps);
     const run = () => service.processClusters(TARGET, detectAnomalies(window([...healthy, ...enumeration])), [...healthy, ...enumeration]);
-    return { run, calls, statuses, advance: (ms: number) => (now += ms) };
+    return { run, service, repo: deps.repo, calls, statuses, advance: (ms: number) => (now += ms) };
   }
 
   it('opens one incident for a likely attack, then tracks the same cluster key instead of opening a second', async () => {
@@ -230,6 +236,77 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
       expect((await h.run())[0]?.outcome).toBe(outcome);
       expect(h.calls.opened).toEqual([]);
     }
+  });
+
+  it('uses 120s transient backoff without stamping lastTriagedAt on verdict=null, and allows manual reTriageCluster', async () => {
+    const dbClient = createDatabaseClient(':memory:');
+    await dbClient.db.insert(organizations).values({ id: 'org1', name: 'Org', createdAt: 'now', updatedAt: 'now' });
+    dbClient.raw.exec('PRAGMA foreign_keys = OFF;');
+    const repo = createAnomalyClustersRepository(dbClient);
+    let now = T0 + 60_000;
+    let verdictToReturn: TriageVerdict | null = null;
+    const calls = { triage: 0, opened: [] as string[] };
+    const statuses = new Map<string, IncidentStatus>();
+
+    const service = createAnomalyService({
+      repo,
+      clock: { now: () => new Date(now) },
+      knownSignatures: async () => [],
+      incidentStatus: async (_ctx, id) => statuses.get(id) ?? null,
+      attach: async () => {},
+      triage: async () => {
+        calls.triage += 1;
+        return verdictToReturn;
+      },
+      routeFiles: async () => ['src/routes/accounts.ts'],
+      openRuntimeIncident: async () => {
+        const id = `inc_${calls.opened.length + 1}`;
+        calls.opened.push(id);
+        statuses.set(id, 'exploiting');
+        return id;
+      },
+    });
+
+    const events = [...healthy, ...enumeration];
+    const clusters = detectAnomalies(window(events));
+
+    // Transient failure: returns triage_unavailable and does NOT stamp lastTriagedAt in SQLite.
+    expect((await service.processClusters(TARGET, clusters, events))[0]?.outcome).toBe('triage_unavailable');
+    const storedAfterFail = await repo.getByKey('org1', 'minibank:auth_failures:/accounts/:id');
+    expect(storedAfterFail?.lastTriagedAt).toBeNull();
+    expect(storedAfterFail?.status).toBe('triage_unavailable');
+
+    // Within 120s backoff, triage is not retried.
+    now += 30_000;
+    expect((await service.processClusters(TARGET, clusters, events))[0]?.outcome).toBe('tracked_rate_limited');
+    expect(calls.triage).toBe(1);
+
+    // After 120s (still well under 60 min!), triage retries automatically and stamps lastTriagedAt on success.
+    now += TRANSIENT_TRIAGE_BACKOFF_MS - 30_000;
+    verdictToReturn = { label: 'noise', rationale: 'synthetic load test' };
+    expect((await service.processClusters(TARGET, clusters, events))[0]?.outcome).toBe('triaged');
+    expect(calls.triage).toBe(2);
+    const storedAfterNoise = await repo.getByKey('org1', 'minibank:auth_failures:/accounts/:id');
+    expect(storedAfterNoise?.lastTriagedAt).toBe(new Date(now).toISOString());
+
+    // Operator can force immediate manual re-triage bypassing the 60-minute cooldown.
+    verdictToReturn = LIKELY;
+    const ctx = { orgId: 'org1', actorId: 'hp1', correlationId: 'corr-retriage' };
+    const retried = await service.reTriageCluster(ctx, storedAfterNoise!.id);
+    expect(retried.outcome).toBe('incident_opened');
+    expect(retried.incidentId).toBe('inc_1');
+    expect(retried.cluster.status).toBe('incident_opened');
+
+    // Re-triaging while an open incident exists tracks it without opening a duplicate.
+    const repeat = await service.reTriageCluster(ctx, storedAfterNoise!.id);
+    expect(repeat.outcome).toBe('tracked_open_incident');
+    expect(repeat.incidentId).toBe('inc_1');
+    expect(calls.opened).toEqual(['inc_1']);
+
+    // Cross-org retriage fails closed with NotFoundError.
+    await expect(
+      service.reTriageCluster({ orgId: 'org2', actorId: 'hp2', correlationId: 'corr-cross' }, storedAfterNoise!.id),
+    ).rejects.toThrow(/not found/i);
   });
 
   it('turns a likely_attack verdict into a triage hypothesis the exploit step accepts', () => {

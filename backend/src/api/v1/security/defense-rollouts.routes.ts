@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { NotFoundError } from '../../../core/errors';
 import { approvalDecisionSchema } from '../../../policies/policies.schemas';
+import { getSharedAnomalyRetriager } from '../../../monitoring/anomaly.job';
 import {
   containmentActionSchema,
   containmentDeploymentInputSchema,
@@ -146,6 +148,32 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
     return responseRedactor.redactObject({ clusters });
   });
 
+  app.post(
+    '/monitoring/anomalies/:id/retriage',
+    { preHandler: options.requireRoles('org_admin') },
+    async (request) => {
+      const ctx = toCtx(request);
+      const { id } = z.object({ id: z.string().trim().min(1).max(120) }).parse(request.params);
+      const retriager =
+        options.reTriageAnomalyCluster ?? getSharedAnomalyRetriager(options.anomalyClusters);
+      if (!retriager) {
+        throw new NotFoundError(`Anomaly cluster '${id}' not found`);
+      }
+      const result = await retriager(ctx, id);
+      await options.audits.append(ctx, {
+        action: 'security:anomaly:retriage',
+        targetType: 'anomaly_cluster',
+        targetId: id,
+        outcome: 'success',
+        evidence: {
+          outcome: result.outcome,
+          incidentId: result.incidentId,
+        },
+      });
+      return responseRedactor.redactObject(result);
+    },
+  );
+
   app.get('/runtime-status', async (request) => {
     if (options.runtimeStatus) return options.runtimeStatus(toCtx(request).orgId);
     return {
@@ -155,6 +183,7 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
       gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
       sandbox: { enabled: false },
       notifications: { inApp: true, slackConfigured: false },
+      demoEnabled: Boolean(options.canaryScenarios),
     };
   });
 
