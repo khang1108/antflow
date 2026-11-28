@@ -17,6 +17,7 @@ import type {
   BuildCodeGraphOptions,
   CodeGraphQueryInput,
   FileExtraction,
+  RawCodeGraphNode,
   SecurityCodeGraph,
 } from './types';
 
@@ -24,6 +25,7 @@ export * from './types';
 export * from './envResolver';
 export * from './fleetGraph';
 export * from './graphProjection';
+export * from './astContext';
 
 export function buildSecurityCodeGraph(options: BuildCodeGraphOptions): SecurityCodeGraph {
   const detected = detectRepositoryFiles({
@@ -192,7 +194,136 @@ export function querySecurityCodeGraph(
         .slice(0, limit * 2);
       return { matches, relatedEdges };
     }
+
+    case 'symbol_skeleton': {
+      const symbolKinds = new Set([
+        'function',
+        'class',
+        'entry_http',
+        'entry_bridge',
+        'entry_ai_tool',
+        'middleware',
+        'state_store',
+      ]);
+      const candidates = graph.nodes.filter((n) => {
+        if (!symbolKinds.has(n.kind)) return false;
+        if (!filter) return true;
+        return (
+          n.label.toLowerCase().includes(filter) ||
+          n.sourceFile.toLowerCase().includes(filter) ||
+          n.id.toLowerCase().includes(filter)
+        );
+      });
+      const matches = candidates.slice(0, limit).map((n) => ({
+        id: n.id,
+        label: n.label,
+        kind: n.kind,
+        sourceFile: n.sourceFile,
+        line: n.line,
+        signatureSummary: formatNodeSignatureSummary(n),
+      }));
+      return { total: candidates.length, matches };
+    }
+
+    case 'sibling_handlers': {
+      const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+      const entries = graph.nodes.filter((n) => n.kind.startsWith('entry_'));
+      const matchedEntries = filter
+        ? entries.filter(
+            (e) =>
+              e.label.toLowerCase().includes(filter) ||
+              (e.metadata?.routePath?.toLowerCase().includes(filter) ?? false) ||
+              e.sourceFile.toLowerCase().includes(filter) ||
+              (e.metadata?.routerVar?.toLowerCase().includes(filter) ?? false) ||
+              e.id.toLowerCase().includes(filter),
+          )
+        : entries;
+
+      let seedEntries = matchedEntries;
+      if (filter && seedEntries.length === 0) {
+        const matchedSymbolIds = new Set(
+          graph.nodes
+            .filter(
+              (n) =>
+                !n.kind.startsWith('entry_') &&
+                (n.label.toLowerCase().includes(filter) || n.id.toLowerCase().includes(filter)),
+            )
+            .map((n) => n.id),
+        );
+        const callerEntryIds = new Set(
+          graph.edges
+            .filter((e) => e.relation === 'calls' && matchedSymbolIds.has(e.target))
+            .map((e) => e.source),
+        );
+        seedEntries = entries.filter((e) => callerEntryIds.has(e.id));
+        if (seedEntries.length === 0) {
+          const matchedFiles = new Set(
+            graph.nodes.filter((n) => matchedSymbolIds.has(n.id)).map((n) => n.sourceFile),
+          );
+          seedEntries = entries.filter((e) => matchedFiles.has(e.sourceFile));
+        }
+      }
+
+      const siblingMap = new Map<string, RawCodeGraphNode>();
+      for (const seed of seedEntries) {
+        const directFileMatch = Boolean(filter && seed.sourceFile.toLowerCase().includes(filter));
+        for (const candidate of entries) {
+          if (candidate.sourceFile !== seed.sourceFile) continue;
+          if (
+            !directFileMatch &&
+            seed.metadata?.routerVar &&
+            candidate.metadata?.routerVar &&
+            candidate.metadata.routerVar !== seed.metadata.routerVar
+          ) {
+            continue;
+          }
+          siblingMap.set(candidate.id, candidate);
+        }
+      }
+
+      const ordered = Array.from(siblingMap.values()).sort(
+        (a, b) => a.sourceFile.localeCompare(b.sourceFile) || a.line - b.line,
+      );
+      const siblings = ordered.slice(0, limit).map((entry) => {
+        const guards = graph.edges
+          .filter((e) => e.source === entry.id && e.relation === 'guarded_by')
+          .map((e) => {
+            const mw = nodeMap.get(e.target);
+            return {
+              guard: mw?.metadata?.guardName ?? mw?.label ?? e.target,
+              location: e.location ?? entry.sourceFile,
+            };
+          });
+        return {
+          id: entry.id,
+          entrypoint: entry.label,
+          kind: entry.kind,
+          sourceFile: entry.sourceFile,
+          line: entry.line,
+          ...(entry.metadata?.routerVar ? { routerVar: entry.metadata.routerVar } : {}),
+          guards,
+        };
+      });
+      return { total: ordered.length, siblings };
+    }
   }
+}
+
+function formatNodeSignatureSummary(node: RawCodeGraphNode): string {
+  if (node.metadata?.signatureSummary) {
+    return node.metadata.signatureSummary;
+  }
+  if (node.kind === 'function') {
+    const clean = node.label.endsWith(')') ? node.label : `${node.label}()`;
+    return clean.startsWith('.') ? `method ${clean.slice(1)}` : `function ${clean}`;
+  }
+  if (node.kind === 'class') {
+    return `class ${node.label}`;
+  }
+  if (node.kind.startsWith('entry_')) {
+    return `entrypoint ${node.label}`;
+  }
+  return `${node.kind} ${node.label}`;
 }
 
 export function renderCodeGraphReport(graph: SecurityCodeGraph): string {

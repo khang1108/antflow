@@ -250,4 +250,36 @@ describe('Graph Projection & Contained Code Snippet', () => {
       extractContainedCodeSnippet(repo, 'demo', { relativePath: 'src/link.ts', line: 1 }, redactor),
     ).toThrow(ForbiddenError);
   });
+
+  it('retains inbound consumes_from Kafka/MQ channels and handlers in the attack_surface lens', () => {
+    const repo = makeRepo({
+      'src/consumer.ts': `
+        export function registerConsumer(consumer: any, ledgerStore: any) {
+          consumer.subscribe({ topic: 'paymesh.settlement.events' }, async (msg: any) => {
+            await ledgerStore.credit(msg.walletId, msg.amount);
+          });
+        }
+      `,
+    });
+    const graph = buildSecurityCodeGraph({
+      workspaceRoot: repo,
+      targetId: 'ledger-consumer',
+      auditScope: 'full_service',
+    });
+    const projected = projectSecurityCodeGraph({
+      orgId: 'org-1',
+      targetId: 'ledger-consumer',
+      language: 'node_ts',
+      graph,
+      lens: 'attack_surface',
+      cached: false,
+    });
+
+    expect(
+      projected.nodes.some(
+        (n) => n.kind === 'channel' && n.metadata?.channelName === 'paymesh.settlement.events',
+      ),
+    ).toBe(true);
+    expect(projected.edges.some((e) => e.relation === 'consumes_from')).toBe(true);
+  });
 });

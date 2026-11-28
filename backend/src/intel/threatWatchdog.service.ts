@@ -1,9 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import type { RequestContext } from '../core/context';
+import { ConflictError } from '../core/errors';
 import type { Clock } from '../core/security/ports';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
+import { buildSafeChildEnv } from '../engine/guardrails/secretRedactor';
 import type { IncidentService } from '../incidents/incidents.service';
 import type { IncidentPipeline } from '../incidents/pipeline/incidentPipeline';
+import { GIT_SAFE_ARGS } from '../targets/targetRegistry';
 import type { SecurityTargetsRepository } from '../targets/targets.repository';
 import { ensureCoreWorker } from '../workers/coreWorkers';
 import type { WorkerService } from '../workers/workers.service';
@@ -37,31 +41,41 @@ export interface ThreatWatchdogDeps {
   log?: (line: string) => void;
 }
 
+function resolveTargetHeadCommit(targetRoot: string): string {
+  try {
+    const sha = execFileSync('git', [...GIT_SAFE_ARGS, 'rev-parse', 'HEAD'], {
+      cwd: targetRoot,
+      env: buildSafeChildEnv(),
+      encoding: 'utf-8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : 'HEAD';
+  } catch {
+    return 'HEAD';
+  }
+}
+
 export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
-  let inFlight = false;
+  const inFlightOrgs = new Set<string>();
+  let tickerRunning = false;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function huntBulletin(
     ctx: RequestContext,
     bulletin: ThreatBulletinRecord,
     options: { trigger: 'auto' | 'manual'; targetIds?: string[] },
-  ): Promise<ThreatHuntRunRecord[]> {
+  ): Promise<{ runs: ThreatHuntRunRecord[]; newlyOpenedCount: number }> {
     const allTargets = await deps.targets.listByOrg(ctx.orgId);
     const selected = options.targetIds
       ? allTargets.filter((t) => options.targetIds!.includes(t.targetId))
       : allTargets;
 
     const runs: ThreatHuntRunRecord[] = [];
+    let newlyOpenedCount = 0;
     const nowIso = deps.clock.now().toISOString();
 
     for (const target of selected) {
-      const headCommit = 'HEAD';
-      const existingRun = await deps.repo.findHuntRun(ctx.orgId, bulletin.id, target.targetId, headCommit);
-      if (existingRun && options.trigger === 'auto') {
-        runs.push(existingRun);
-        continue;
-      }
-
       let targetRoot: string;
       try {
         targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, {
@@ -74,7 +88,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
             orgId: ctx.orgId,
             bulletinId: bulletin.id,
             targetId: target.targetId,
-            headCommit,
+            headCommit: 'HEAD',
             trigger: options.trigger,
             prefilterMatched: false,
             prefilterReason: `Target directory '${target.targetId}' not found`,
@@ -85,6 +99,42 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           }),
         );
         continue;
+      }
+
+      const headCommit = resolveTargetHeadCommit(targetRoot);
+      const existingRun = await deps.repo.findHuntRun(
+        ctx.orgId,
+        bulletin.id,
+        target.targetId,
+        headCommit,
+      );
+
+      if (existingRun) {
+        if (options.trigger === 'auto') {
+          runs.push(existingRun);
+          continue;
+        }
+        if (
+          existingRun.incidentId &&
+          (existingRun.outcome === 'incident_opened' || existingRun.outcome === 'already_open')
+        ) {
+          runs.push(
+            await deps.repo.recordHuntRun({
+              orgId: ctx.orgId,
+              bulletinId: bulletin.id,
+              targetId: target.targetId,
+              headCommit,
+              trigger: 'manual',
+              prefilterMatched: true,
+              prefilterReason: `Already hunted at commit ${headCommit.slice(0, 12)}`,
+              outcome: 'already_open',
+              incidentId: existingRun.incidentId,
+              matchedFiles: existingRun.matchedFiles,
+              createdAt: nowIso,
+            }),
+          );
+          continue;
+        }
       }
 
       const prefilter = prefilterTargetForPattern(target, targetRoot, bulletin.patternCard);
@@ -126,10 +176,18 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         continue;
       }
 
-      const hypothesis = buildHypothesisFromBulletin(bulletin, prefilter.candidateFiles);
-      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', target.ownerPrincipalId, {
-        workspaceRoot: deps.worktreesRoot,
-      });
+      const hypothesis = buildHypothesisFromBulletin(
+        bulletin,
+        prefilter.candidateFiles,
+        prefilter.entrypoints,
+      );
+      const arbiter = await ensureCoreWorker(
+        deps.workers,
+        ctx,
+        'arbiter',
+        target.ownerPrincipalId,
+        { workspaceRoot: deps.worktreesRoot },
+      );
       const incident = await deps.incidents.open(ctx, {
         source: 'audit',
         workerId: arbiter.id,
@@ -149,6 +207,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
       });
       deps.pipeline.enqueue(ctx.orgId, incident.id);
 
+      newlyOpenedCount += 1;
       runs.push(
         await deps.repo.recordHuntRun({
           orgId: ctx.orgId,
@@ -166,7 +225,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
       );
     }
 
-    return runs;
+    return { runs, newlyOpenedCount };
   }
 
   async function runOrgTick(ctx: RequestContext): Promise<{
@@ -204,16 +263,17 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           },
           nowIso,
         );
-        const runs = await huntBulletin(ctx, bulletin, { trigger: 'auto' });
-        incidentsOpened += runs.filter((r) => r.outcome === 'incident_opened').length;
+        const { newlyOpenedCount } = await huntBulletin(ctx, bulletin, { trigger: 'auto' });
+        incidentsOpened += newlyOpenedCount;
         bulletinsProcessed += 1;
       }
     }
 
-    const nextTickAt = config.enabled && !config.paused
-      ? new Date(Date.parse(nowIso) + config.intervalMinutes * 60_000).toISOString()
-      : null;
-    await deps.repo.markTickTimestamps(ctx.orgId, nowIso, nextTickAt);
+    const nextTickAt =
+      config.enabled && !config.paused
+        ? new Date(Date.parse(nowIso) + config.intervalMinutes * 60_000).toISOString()
+        : null;
+    await deps.repo.markTickTimestamps(ctx.orgId, nowIso, nextTickAt, ctx.actorId);
 
     return { osvTick, bulletinsProcessed, incidentsOpened };
   }
@@ -221,10 +281,13 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
   return {
     async getConfig(orgId: string): Promise<WatchdogConfig & { inFlight: boolean }> {
       const cfg = await deps.repo.getOrDefaultConfig(orgId, deps.clock.now().toISOString());
-      return { ...cfg, inFlight };
+      return { ...cfg, inFlight: inFlightOrgs.has(orgId) };
     },
 
-    async updateConfig(ctx: RequestContext, patch: UpdateWatchdogConfigInput): Promise<WatchdogConfig> {
+    async updateConfig(
+      ctx: RequestContext,
+      patch: UpdateWatchdogConfigInput,
+    ): Promise<WatchdogConfig> {
       const nowIso = deps.clock.now().toISOString();
       const updated = await deps.repo.upsertConfig(ctx.orgId, ctx.actorId, patch, nowIso);
       await deps.audits.append(ctx, {
@@ -238,14 +301,26 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
     },
 
     async runNow(ctx: RequestContext) {
-      if (inFlight) {
-        return { osvTick: null, bulletinsProcessed: 0, incidentsOpened: 0, skippedInFlight: true };
+      if (inFlightOrgs.has(ctx.orgId)) {
+        throw new ConflictError('Watchdog tick is already in progress for this organization');
       }
-      inFlight = true;
+      inFlightOrgs.add(ctx.orgId);
       try {
-        return await runOrgTick(ctx);
+        const result = await runOrgTick(ctx);
+        await deps.audits.append(ctx, {
+          action: 'security:watchdog:run_now',
+          targetType: 'security_watchdog',
+          targetId: ctx.orgId,
+          outcome: 'success',
+          evidence: {
+            bulletinsProcessed: result.bulletinsProcessed,
+            incidentsOpened: result.incidentsOpened,
+            osvPolled: result.osvTick !== null,
+          },
+        });
+        return result;
       } finally {
-        inFlight = false;
+        inFlightOrgs.delete(ctx.orgId);
       }
     },
 
@@ -292,9 +367,22 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         nowIso,
       );
 
-      const huntRuns = await huntBulletin(ctx, bulletin, {
+      const { runs: huntRuns, newlyOpenedCount } = await huntBulletin(ctx, bulletin, {
         trigger: 'manual',
         targetIds: input.targetIds,
+      });
+
+      await deps.audits.append(ctx, {
+        action: 'security:watchdog:bulletin_submitted',
+        targetType: 'threat_bulletin',
+        targetId: bulletin.id,
+        outcome: 'success',
+        evidence: {
+          bulletinKey: bulletin.bulletinKey,
+          sourceKind: bulletin.sourceKind,
+          targetsHunted: huntRuns.length,
+          incidentsOpened: newlyOpenedCount,
+        },
       });
 
       return { bulletin, huntRuns };
@@ -303,23 +391,29 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
     start() {
       if (timer) return;
       timer = setInterval(() => {
-        if (inFlight) return;
+        if (tickerRunning) return;
         void (async () => {
-          inFlight = true;
+          tickerRunning = true;
           try {
             const nowIso = deps.clock.now().toISOString();
             const due = await deps.repo.listDueConfigs(nowIso);
             for (const cfg of due) {
-              await runOrgTick({
-                orgId: cfg.orgId,
-                actorId: 'system:auto-watchdog',
-                correlationId: `auto_watchdog_${nowIso}`,
-              });
+              if (inFlightOrgs.has(cfg.orgId)) continue;
+              inFlightOrgs.add(cfg.orgId);
+              try {
+                await runOrgTick({
+                  orgId: cfg.orgId,
+                  actorId: 'system:auto-watchdog',
+                  correlationId: `auto_watchdog_${nowIso}`,
+                });
+              } finally {
+                inFlightOrgs.delete(cfg.orgId);
+              }
             }
           } catch {
             deps.log?.('auto-watchdog: tick failed');
           } finally {
-            inFlight = false;
+            tickerRunning = false;
           }
         })();
       }, 60_000);

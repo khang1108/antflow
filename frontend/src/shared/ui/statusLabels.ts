@@ -53,6 +53,17 @@ const LABEL_MAP: Record<string, string> = {
   held: 'Held',
   bypassed: 'Bypassed',
   abandoned: 'Abandoned',
+  // Watchdog & Threat Intel statuses
+  paused: 'Paused',
+  off: 'Off',
+  immune: 'Immune',
+  not_applicable: 'Not applicable',
+  incident_opened: 'Incident opened',
+  already_open: 'Already open',
+  CRITICAL: 'Critical',
+  HIGH: 'High',
+  MEDIUM: 'Medium',
+  LOW: 'Low',
 };
 
 export function formatStatusLabel(status: string): string {

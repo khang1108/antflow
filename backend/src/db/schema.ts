@@ -255,25 +255,6 @@ export const workArtifacts = sqliteTable('work_artifacts', {
   updatedAt: text('updated_at').notNull(),
 });
 
-export const evaluations = sqliteTable('evaluations', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  assignmentId: text('assignment_id')
-    .notNull()
-    .references(() => assignments.id, { onDelete: 'cascade' }),
-  criterion: text('criterion').notNull(),
-  outcome: text('outcome').notNull(),
-  evidenceJson: text('evidence_json').notNull(),
-  reviewerPrincipalId: text('reviewer_principal_id').notNull(),
-  measurementVersion: text('measurement_version').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
 export const auditEvents = sqliteTable('audit_events', {
   id: text('id').primaryKey(),
   orgId: text('org_id')
@@ -467,25 +448,6 @@ export const engagementRounds = sqliteTable('engagement_rounds', {
   updatedAt: text('updated_at').notNull(),
 });
 
-export const variantResults = sqliteTable('variant_results', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  incidentId: text('incident_id')
-    .notNull()
-    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
-  findingId: text('finding_id')
-    .notNull()
-    .references(() => securityFindings.id, { onDelete: 'cascade' }),
-  roundId: text('round_id').references(() => engagementRounds.id, { onDelete: 'cascade' }),
-  variantId: text('variant_id').notNull(),
-  pool: text('pool').notNull(),
-  won: integer('won', { mode: 'boolean' }).notNull().default(false),
-  evidenceSummary: text('evidence_summary').notNull().default(''),
-  executedAt: text('executed_at').notNull(),
-});
-
 export const remediationPolicies = sqliteTable('remediation_policies', {
   id: text('id').primaryKey(),
   orgId: text('org_id')
@@ -509,8 +471,6 @@ export const remediationPolicies = sqliteTable('remediation_policies', {
   level2Enabled: integer('level2_enabled', { mode: 'boolean' }).notNull().default(false),
   protectedPathsJson: text('protected_paths_json').notNull().default('[]'),
   canaryJson: text('canary_json'),
-  // confirm_window_minutes / containment_actions_json (0011) are unused since the staging-canary
-  // pivot: there is no provisional production fix, and containment always needs a human approval.
 });
 
 export const notificationOutbox = sqliteTable('notification_outbox', {

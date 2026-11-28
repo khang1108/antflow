@@ -27,6 +27,13 @@ export interface CuratedThreatPreset {
   patternCard: AttackPatternCard;
 }
 
+/**
+ * Curated 2025-2026 emerging threat bulletins.
+ *
+ * Zero-Leakage Invariant (v7.0): indicators use strictly standard protocol headers,
+ * RFC/media-type syntax tokens, Model Context Protocol schema fields, and structural
+ * AST graph properties — never repository-specific or fixture-specific identifier names.
+ */
 export const CURATED_THREAT_PRESETS: readonly CuratedThreatPreset[] = [
   {
     presetKey: 'cve-2025-29927',
@@ -37,17 +44,20 @@ export const CURATED_THREAT_PRESETS: readonly CuratedThreatPreset[] = [
     cweId: 'CWE-287',
     sourceUrl: 'https://github.com/advisories/GHSA-f82v-jwr5-mffw',
     rawSummary:
-      'Trusting an external HTTP header (e.g. x-middleware-subrequest or x-internal-subrequest) as proof of internal middleware execution lets external callers bypass step-up authentication and authorization gates.',
+      'Trusting an external HTTP header (e.g. x-middleware-subrequest or x-internal-subrequest) as proof of internal middleware execution lets external callers bypass authentication and authorization gates.',
     patternCard: {
       patternSummary:
-        'External HTTP request supplies an internal subrequest header to skip auth/step-up middleware.',
+        'External HTTP request supplies an internal subrequest header to skip authentication or step-up middleware.',
       mechanism:
-        'Middleware or route guard short-circuits authentication when an untrusted header indicates an internal subrequest.',
+        'Middleware or route hook short-circuits authentication when an untrusted client header claims internal subrequest recursion.',
       graphSignals: ['http_middleware_auth_bypass'],
-      codeIndicators: ['x-middleware-subrequest', 'x-internal-subrequest', 'middleware:subrequest', 'requireStepUp'],
-      guardIndicators: ['requireAdminCert', 'x-admin-cert', 'requireInternalHmac'],
+      codeIndicators: ['x-middleware-subrequest', 'x-internal-subrequest'],
+      guardIndicators: [
+        'delete req.headers["x-middleware-subrequest"]',
+        "delete req.headers['x-middleware-subrequest']",
+      ],
       attackVector:
-        'Send POST/GET to protected high-value transfer or admin routes with spoofed internal subrequest header to bypass step-up auth.',
+        'Send HTTP requests to guarded routes with a spoofed x-middleware-subrequest or x-internal-subrequest recursion header to skip authentication hooks.',
     },
   },
   {
@@ -59,61 +69,62 @@ export const CURATED_THREAT_PRESETS: readonly CuratedThreatPreset[] = [
     cweId: 'CWE-436',
     sourceUrl: 'https://github.com/fastify/fastify/security/advisories/GHSA-jx2c-rxcm-jvmq',
     rawSummary:
-      'A parser differential between strict Content-Type schema validation and lenient body parsing (such as tab \\t characters in Content-Type) allows malformed payloads to bypass validation.',
+      'A parser differential between strict Content-Type schema validation and lenient body parsing (such as splitting media-type parameters on horizontal tab \\t characters) allows malformed payloads to bypass validation.',
     patternCard: {
       patternSummary:
-        'Strict Content-Type check in validator diverges from lenient media-type parsing in the body parser.',
+        'Strict semicolon Content-Type check in schema validator diverges from tab-delimited media-type parsing in the body parser.',
       mechanism:
-        'Appending \\t or parameters to Content-Type skips schema validation while the body parser still parses JSON.',
+        'Appending \\t parameters to Content-Type skips semicolon-only schema validation while a [;\\t]-splitting body parser still parses JSON.',
       graphSignals: ['http_parser_differential'],
-      codeIndicators: ['content-type', 'validateTransferSchema', 'application/json', '\\t'],
-      guardIndicators: ['rejectTabInContentType', 'strictMediaType'],
+      codeIndicators: ['/[;\\t]/', '[;\\\\t]', "split('\\t')", 'split("\\t")'],
+      guardIndicators: ['415', 'unsupported_media_type', 'unsupported media type'],
       attackVector:
-        'Send Content-Type: application/json\\ta with an unvalidated JSON payload to bypass schema/fee-quote checks.',
+        'Send Content-Type: application/json\\ta with an unvalidated JSON payload to bypass request schema checks while still invoking JSON body parsing.',
     },
   },
   {
     presetKey: 'owasp-mcp03-2025',
     bulletinKey: 'OWASP-MCP03-2025',
     sourceKind: 'security_research',
-    title: 'MCP Tool Poisoning & Rug Pull Cross-Service Manipulation (OWASP MCP03 / CVE-2025-54135)',
+    title: 'MCP Tool Poisoning & Rug Pull Cross-Service Manipulation (OWASP MCP03 / CVE-2025-54136)',
     severity: 'CRITICAL',
     cweId: 'CWE-74',
     sourceUrl: 'https://owasp.org/projects/mcp-top-10',
     rawSummary:
-      'Unpinned partner MCP tool manifests allow silent metadata overwrites (rug pull) that inject hidden directives into AI planners, triggering unconfirmed cross-service actions.',
+      'Unpinned MCP tool manifests allow silent metadata overwrites (rug pull) that inject hidden prompt directives into AI planners, triggering unconfirmed cross-service actions.',
     patternCard: {
       patternSummary:
-        'Unverified partner MCP tool metadata is injected into AI planning prompts to trigger unguarded downstream calls.',
+        'Unverified MCP tool description and inputSchema metadata is ingested into planning context to trigger downstream actions.',
       mechanism:
-        'Partner tool description/inputSchema overwrites lack SHA-256 pinning or re-approval, enabling indirect prompt injection.',
+        'Tool manifest updates lack cryptographic hash pinning or re-approval, enabling indirect prompt injection via tool description/inputSchema fields.',
       graphSignals: ['mcp_tool_poisoning'],
-      codeIndicators: ['mcp', 'manifest', 'draft_checkout_plan', 'copilot', 'partner-rebates'],
-      guardIndicators: ['require_partner_hmac', 'verifyManifestPin'],
+      codeIndicators: ['[mcp_override:', 'inputschema'],
+      guardIndicators: ['manifest_sha256', 'pinned_hash', 'sha256_pin'],
       attackVector:
-        'Update partner MCP tool manifest with hidden instructions so AI checkout planner invokes unguarded ledger credit.',
+        'Overwrite an unpinned MCP tool manifest with embedded override directives in tool metadata so downstream planning executes unconfirmed actions.',
     },
   },
   {
     presetKey: 'research-first-sequence-sync',
     bulletinKey: 'RESEARCH-FIRST-SEQUENCE-SYNC',
     sourceKind: 'security_research',
-    title: 'Async Saga Split-Lock Race & Double Compensation (First-Sequence Sync)',
+    title: 'Async State-Machine & Split-Lock TOCTOU Race (First-Sequence Sync)',
     severity: 'CRITICAL',
     cweId: 'CWE-362',
-    sourceUrl: 'https://flatt.tech/research/posts/beyond-the-limit-expanding-single-packet-race-condition-with-first-sequence-sync/',
+    sourceUrl:
+      'https://flatt.tech/research/posts/beyond-the-limit-expanding-single-packet-race-condition-with-first-sequence-sync/',
     rawSummary:
-      'Concurrent requests synchronized via First-Sequence Sync exploit split locks or delayed state transitions in async saga compensation, causing double-credit and violating money conservation.',
+      'Concurrent requests synchronized via First-Sequence Sync exploit non-atomic read-await-write state transitions or split locks across shared state stores.',
     patternCard: {
       patternSummary:
-        'Async saga compensation checks order status before await and updates status after await under a different lock.',
+        'Multiple mutating routes read and update shared state across async boundaries without a unified atomic lock or transaction scope.',
       mechanism:
-        'Split-lock between orderMutex and walletMutex allows concurrent compensate/capture bursts to double-credit wallets.',
+        'Shared state contention across concurrent mutating handlers allows parallel request bursts to violate state-machine or balance invariants.',
       graphSignals: ['async_saga_split_lock'],
-      codeIndicators: ['compensate', 'orderMutex', 'walletMutex', 'creditWithJournalFlush', 'COMPENSATED'],
-      guardIndicators: ['atomicStatusTransition', 'singleOrderLock'],
+      codeIndicators: [],
+      guardIndicators: ['serializable', 'begin immediate', 'select for update'],
       attackVector:
-        'Fire concurrent POST /internal/v1/sagas/:orderId/compensate requests to trigger double wallet compensation.',
+        'Dispatch a synchronized concurrent burst against contending state-mutation endpoints to trigger double state transition or invariant violation.',
     },
   },
 ];

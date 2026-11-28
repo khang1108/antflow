@@ -1,13 +1,17 @@
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
+import { tool } from 'ai';
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { RequestContext } from '../core/context';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import type { Clock } from '../core/security/ports';
 import type { DatabaseClient } from '../db/client';
 import { detectionRules, trafficEvents } from '../db/schema';
-import { buildSecurityCodeGraph } from '../engine/code-graph';
+import { buildSecurityCodeGraph, querySecurityCodeGraph, type CodeGraphQueryMode } from '../engine/code-graph';
 import { gatewayRuleSchema, type ImpactCheckProbe } from '../engine/contracts/incident';
 import { enforceWorkerGate } from '../engine/guardrails/iamGate';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
+import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
+import type { SecurityToolSet } from '../engine/runtime/tools';
 import type { GatewayControl } from '../gateway/gatewayControl';
 import type { IncidentService } from '../incidents/incidents.service';
 import { isTerminalIncidentStatus } from '../incidents/incidents.stateMachine';
@@ -165,6 +169,7 @@ export interface AnomalyJobDeps {
   capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   resolveWorkerModel: WorkerModelResolver;
+  collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   fixturesRoot: string;
   worktreesRoot: string;
   fetchImpl?: typeof fetch;
@@ -263,20 +268,120 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         const analyst = await ensureCoreWorker(deps.workers, ctx, 'triage-hunt-analyst', target.ownerPrincipalId, {
           workspaceRoot: deps.worktreesRoot,
         });
-        await enforceWorkerGate(
-          {
-            orgId: ctx.orgId,
-            workerId: analyst.id,
-            correlationId: ctx.correlationId,
-            capabilityGrantRepository: deps.capabilityGrantRepository,
-            auditRepository: deps.auditRepository,
-            clock: deps.clock,
-          },
-          { actionScope: 'monitoring:traffic:read', resourceScope: `monitoring:cluster:${record.id}`, targetType: 'anomaly_cluster', targetId: record.id },
-        );
+        const gateBaseCtx = {
+          orgId: ctx.orgId,
+          workerId: analyst.id,
+          correlationId: ctx.correlationId,
+          capabilityGrantRepository: deps.capabilityGrantRepository,
+          auditRepository: deps.auditRepository,
+          clock: deps.clock,
+        };
+        const trafficGateReq = {
+          actionScope: 'monitoring:traffic:read',
+          resourceScope: `monitoring:cluster:${record.id}`,
+          targetType: 'anomaly_cluster',
+          targetId: record.id,
+        } as const;
+        await enforceWorkerGate(gateBaseCtx, trafficGateReq);
         const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
+        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
+        const redactor = createSecretRedactor(orgSecrets);
+        const triageTools: Partial<SecurityToolSet> = {
+          query_traffic: tool({
+            description: 'Read PII-masked and secret-redacted traffic events for this target within a time window.',
+            inputSchema: z.object({
+              route: z.string().trim().min(1).max(300).optional(),
+              ruleId: z.string().trim().min(1).max(120).optional(),
+              timeRange: z.object({
+                from: z.string().datetime({ offset: true }),
+                to: z.string().datetime({ offset: true }),
+              }),
+              limit: z.number().int().min(1).max(200).optional(),
+            }),
+            execute: async (input) => {
+              await enforceWorkerGate(gateBaseCtx, trafficGateReq);
+              const conditions = [
+                eq(trafficEvents.orgId, ctx.orgId),
+                eq(trafficEvents.targetId, target.targetId),
+                gte(trafficEvents.occurredAt, input.timeRange.from),
+                lt(trafficEvents.occurredAt, input.timeRange.to),
+              ];
+              if (input.route) conditions.push(eq(trafficEvents.path, input.route));
+              if (input.ruleId) conditions.push(eq(trafficEvents.blockedByRuleId, input.ruleId));
+              const rows = await deps.dbClient.db
+                .select({
+                  id: trafficEvents.id,
+                  method: trafficEvents.method,
+                  path: trafficEvents.path,
+                  status: trafficEvents.status,
+                  blockedByRuleId: trafficEvents.blockedByRuleId,
+                  occurredAt: trafficEvents.occurredAt,
+                  requestExcerpt: trafficEvents.requestExcerpt,
+                })
+                .from(trafficEvents)
+                .where(and(...conditions))
+                .orderBy(desc(trafficEvents.occurredAt))
+                .limit(Math.min(input.limit ?? 50, 50));
+              return {
+                events: rows.map((row) => ({
+                  ...row,
+                  requestExcerpt: row.requestExcerpt ? redactor.redact(maskRequestText(row.requestExcerpt)) : null,
+                })),
+              };
+            },
+          }) as SecurityToolSet['query_traffic'],
+          query_code_graph: tool({
+            description: 'Query the target security code graph (overview, attack_paths, middleware_chain, shared_state, sibling_handlers).',
+            inputSchema: z.object({
+              query: z.enum([
+                'overview',
+                'attack_paths',
+                'middleware_chain',
+                'shared_state',
+                'god_nodes',
+                'blast_radius',
+                'search_symbol',
+                'symbol_skeleton',
+                'sibling_handlers',
+              ]),
+              filter: z.string().trim().min(1).max(200).optional(),
+              limit: z.number().int().min(1).max(50).optional(),
+            }),
+            execute: async (input) => {
+              await enforceWorkerGate(gateBaseCtx, {
+                actionScope: 'workspace:files:read',
+                resourceScope: `workspace:${deps.worktreesRoot.replace(/\/+$/, '')}/${target.targetId}`,
+                targetType: 'security_target',
+                targetId: target.targetId,
+              });
+              try {
+                const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+                  mustExist: true,
+                  allowRoot: false,
+                });
+                const graph = buildSecurityCodeGraph({
+                  workspaceRoot: root,
+                  targetId: target.targetId,
+                  auditScope: 'full_service',
+                });
+                return redactor.redactObject(
+                  querySecurityCodeGraph(graph, {
+                    query: input.query as Exclude<CodeGraphQueryMode, 'dependency_reachability'>,
+                    filter: input.filter,
+                    limit: input.limit,
+                  }),
+                );
+              } catch {
+                return { status: 'not_available' as const };
+              }
+            },
+          }) as SecurityToolSet['query_code_graph'],
+        };
         // Cost rows are incident-scoped (cost_records.incident_id), so pre-incident triage is not costed.
-        return await runTriage(resolved.model, cluster, samples, { callSettings: resolved.callSettings });
+        return await runTriage(resolved.model, cluster, samples, {
+          callSettings: resolved.callSettings,
+          tools: triageTools,
+        });
       } catch (error) {
         // Denied / suspended analyst (audited by the gate), no model, or an invalid verdict:
         // no label, never a guess.

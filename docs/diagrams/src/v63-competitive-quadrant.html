@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Competitive Positioning · Vùng Sáng Độc nhất của AntFlow v6.3</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-soft:    #5a6580;
+      --color-rule:    rgba(45, 49, 66, 0.12);
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      padding: 2.5rem 2rem;
+    }
+    .frame { max-width: 1280px; margin: 0 auto; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.94rem;
+      color: var(--color-muted);
+      margin-bottom: 1.5rem;
+      max-width: 78ch;
+      line-height: 1.55;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.85fr;
+      gap: 1rem;
+      margin-top: 0.5rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--color-rule);
+      border-radius: 6px;
+      padding: 1.25rem;
+    }
+    .card-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-soft);
+      margin-bottom: 0.4rem;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(45, 49, 66, 0.08);
+    }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.muted { background: var(--color-muted); }
+    .card h3 { font-size: 0.9rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; display: grid; gap: 0.35rem; font-size: 0.82rem; color: var(--color-muted); line-height: 1.5; }
+    .card li { padding-left: 0.85rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45, 49, 66, 0.25); }
+    .colophon {
+      margin-top: 1.5rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Competitive Positioning · Quadrant 2×2 · Qualitative Synthesis</p>
+    <h1>Định vị Cạnh tranh &amp; Vùng Sáng Độc nhất của AntFlow v6.3</h1>
+    <p class="subtitle">Đối chiếu định tính trực tiếp từ mã nguồn 7 hệ thống mã nguồn mở và các nhóm công cụ hiện nay (không bịa điểm số): trục ngang là chiều sâu xử lý từ đơn repo/quét tĩnh (Siloed) tới đa dịch vụ khép kín (End-to-End); trục dọc là mức độ kiểm chứng tất định &amp; quản trị doanh nghiệp (Unbounded → Zero-Trust).</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="v63-competitive-quadrant-title v63-competitive-quadrant-desc">
+        <title id="v63-competitive-quadrant-title">AntFlow v6.3 Competitive Positioning Quadrant</title>
+        <desc id="v63-competitive-quadrant-desc">Ma trận 2x2 định vị định tính 8 đại diện công cụ bảo mật theo chiều sâu xử lý liên dịch vụ và mức độ kiểm chứng Zero-Trust, cho thấy AntFlow v6.3 là hệ thống duy nhất nằm tại góc trên phải kết hợp FleetGraph, Trust Gate G1-G7, Shield Gateway và cổng phê duyệt con người.</desc>
+        <defs>
+          <marker id="axis-end" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2d3142"/>
+          </marker>
+          <marker id="axis-start" markerWidth="8" markerHeight="6" refX="1" refY="3" orient="auto">
+            <polygon points="8 0, 0 3, 8 6" fill="#2d3142"/>
+          </marker>
+        </defs>
+
+        <!-- Clean editorial paper ground -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- =================================================================
+             1. FOCAL QUADRANT TINT (Top-Right ONLY)
+             ================================================================= -->
+        <rect x="640" y="80" width="480" height="252" fill="rgba(191,69,32,0.04)"/>
+
+        <!-- Subtle outer plot frame hairlines (dashed light bounds) -->
+        <rect x="160" y="80" width="960" height="504" fill="none" stroke="rgba(45,49,66,0.08)" stroke-width="1"/>
+
+        <!-- =================================================================
+             2. AXIS CROSS (double-ended arrows, 1.2px ink)
+             ================================================================= -->
+        <line x1="160" y1="332" x2="1120" y2="332" stroke="#2d3142" stroke-width="1.2" marker-start="url(#axis-start)" marker-end="url(#axis-end)"/>
+        <line x1="640" y1="80" x2="640" y2="584" stroke="#2d3142" stroke-width="1.2" marker-start="url(#axis-start)" marker-end="url(#axis-end)"/>
+
+        <!-- Jobs-minimal single-word axis labels beyond arrow tips -->
+        <text x="640" y="64" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.18em">ZERO-TRUST</text>
+        <text x="640" y="608" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.18em">UNBOUNDED</text>
+        <text x="144" y="335" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.18em">SILOED</text>
+        <text x="1136" y="335" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.18em">END-TO-END</text>
+
+        <!-- Quadrant corner labels -->
+        <text x="180" y="104" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">GOVERNED · SINGLE-STAGE</text>
+        <text x="1100" y="104" fill="#bf4520" font-size="8.5" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.16em">VERIFIED AUTONOMOUS SOC</text>
+        <text x="180" y="568" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">STATIC / FIND-ONLY</text>
+        <text x="1100" y="568" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.16em">AUTONOMOUS · UNGATED</text>
+
+        <!-- =================================================================
+             3. POSITIONED ITEMS (8 honest archetypes, 0 on axes)
+             ================================================================= -->
+
+        <!-- Top-Left: Governed · Single-Stage -->
+        <circle cx="224" cy="184" r="4" fill="#2d3142"/>
+        <text x="236" y="182" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">OpenRewrite</text>
+        <text x="236" y="198" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">javac LST · static recipes only</text>
+
+        <circle cx="384" cy="136" r="4" fill="#2d3142"/>
+        <text x="396" y="134" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Progressive Delivery</text>
+        <text x="396" y="150" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">canary rollback · no sec patch</text>
+
+        <circle cx="384" cy="264" r="4" fill="#2d3142"/>
+        <text x="396" y="262" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Shannon</text>
+        <text x="396" y="278" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Temporal DAG · read-only repo</text>
+
+        <!-- Bottom-Left: Static / Find-Only -->
+        <circle cx="224" cy="464" r="4" fill="#2d3142"/>
+        <text x="236" y="462" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Dependency Scanners</text>
+        <text x="236" y="478" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">lockfile version alert only</text>
+
+        <circle cx="348" cy="524" r="4" fill="#2d3142"/>
+        <text x="360" y="522" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">PentestGPT / CAI</text>
+        <text x="360" y="538" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">CLI agent · host shell access</text>
+
+        <circle cx="420" cy="404" r="4" fill="#2d3142"/>
+        <text x="432" y="402" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Strix</text>
+        <text x="432" y="418" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">shared Kali · no patch / PR</text>
+
+        <!-- Bottom-Right: Autonomous · Ungated -->
+        <circle cx="776" cy="444" r="4" fill="#2d3142"/>
+        <text x="788" y="442" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Buttercup (CRS)</text>
+        <text x="788" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">fuzz + patch · AIxCC auto · 1 repo</text>
+
+        <!-- Top-Right: FOCAL — AntFlow v6.3 -->
+        <circle cx="840" cy="184" r="14" fill="rgba(191,69,32,0.12)" stroke="rgba(191,69,32,0.45)" stroke-width="1"/>
+        <circle cx="840" cy="184" r="6" fill="#bf4520"/>
+        <text x="864" y="178" fill="#bf4520" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif">AntFlow v6.3</text>
+        <text x="864" y="196" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">FleetGraph · G1–G7 · Shield · Human Gates</text>
+        <text x="864" y="212" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace">3 sources · 8 Workers · 3D Campus · M1–M8</text>
+
+        <!-- =================================================================
+             4. LEGEND STRIP (y=648..700)
+             ================================================================= -->
+        <line x1="36" y1="648" x2="1244" y2="648" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="36" y="668" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">LEGEND</text>
+
+        <circle cx="44" cy="692" r="6" fill="#bf4520"/>
+        <text x="60" y="696" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">AntFlow v6.3 (Focal — góc phần tư trống)</text>
+
+        <circle cx="332" cy="692" r="4" fill="#2d3142"/>
+        <text x="348" y="696" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Hệ thống mã nguồn mở / nhóm công cụ đối chứng</text>
+
+        <text x="644" y="696" fill="#5a6580" font-size="9" font-style="italic" font-family="'Geist', system-ui, sans-serif">Vị trí phản ánh cấu trúc kỹ thuật thực tế trong docs/references/open-source-analysis.md, không phải điểm chuẩn.</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="card-eyebrow">KHOẢNG TRỐNG THỊ TRƯỜNG SỐ 1</p>
+        <div class="card-header">
+          <span class="card-dot coral"></span>
+          <h3>Đa dịch vụ + Chứng minh + Vá + Chặn tạm</h3>
+        </div>
+        <ul>
+          <li><code>Strix</code>, <code>Shannon</code>, <code>PentestGPT</code> dừng ở khâu tìm/chứng minh lỗi; <code>OpenRewrite</code> chỉ chạy công thức tĩnh không chứng minh khai thác.</li>
+          <li>AntFlow khép kín từ 3 nguồn tín hiệu → <code>FleetGraph</code> đa repo → Docker PoC → chặn tạm trên <code>Shield Gateway</code> → vá <code>Red ↔ Blue</code> → Draft PR.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">KHOẢNG TRỐNG THỊ TRƯỜNG SỐ 2</p>
+        <div class="card-header">
+          <span class="card-dot ink"></span>
+          <h3>Quản trị Doanh nghiệp thay vì Bot tự trị</h3>
+        </div>
+        <ul>
+          <li><code>Buttercup</code> mạnh về fuzz+patch nhưng chạy hoàn toàn tự trị cho 1 repo thi AIxCC, không có IAM, multi-tenant hay cổng duyệt con người.</li>
+          <li>AntFlow gắn đội hình 8 nhân viên số cố định với IAM <code>deny-first</code>, <code>Trust Gate G1–G7</code>, <code>Staging Canary &lt;5s</code> và phân quyền tuân thủ <code>TT 77/2025/TT-NHNN</code>.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">ĐIỂM KHÁC BIỆT CON NGƯỜI</p>
+        <div class="card-header">
+          <span class="card-dot muted"></span>
+          <h3>Quan sát trực quan mà không làm IDE</h3>
+        </div>
+        <ul>
+          <li>Kỹ sư trực nắm chỉ số thực chứng <code>M1–M8</code>, soi đồ thị 2 tầng <code>L1/L2</code>, theo dõi <code>3D Campus</code> + <code>War Room</code> một chiều.</li>
+          <li>Chưa một đối thủ OSS nào kết hợp lớp kiểm chứng Zero-Trust với không gian điều hành SOC trực quan như vậy.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow v6.3 · Competitive Positioning Quadrant (2×2)</span>
+      <span>doc-wide 1280×720 · nguồn đối chứng: docs/references/open-source-analysis.md &amp; Spec v6.3 §10</span>
+    </div>
+  </div>
+</body>
+</html>

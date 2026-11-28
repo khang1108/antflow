@@ -1,4 +1,3 @@
-import { generateText } from 'ai';
 import { and, between, desc, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import type { AuditRepository } from '../core/audit/auditRepository';
 import type { RequestContext } from '../core/context';
@@ -9,10 +8,13 @@ import type { ContainmentAction, ContainmentReview } from '../engine/contracts/i
 import { enforceWorkerGate } from '../engine/guardrails/iamGate';
 import { encodeUntrustedData } from '../engine/guardrails/dataBoundary';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
+import { runWorkerLoop } from '../engine/runtime/agentHarness';
 import type { WorkerModelResolver } from '../integrations/llm/modelRegistry';
+import { bestEffortCostTelemetry, type CostTelemetry } from '../integrations/llm/costRecorder';
 import { huntStoredEvents } from '../monitoring/hunt';
 import type { CapabilityGrantRepository } from '../workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../workers/coreWorkers';
+import { ensureCoreWorker, requireCoreProfile } from '../workers/coreWorkers';
+import { compileSystemPrompt, encodeRuntimeBindingRef } from '../workers/workerProfiles';
 import type { WorkerService } from '../workers/workers.service';
 import type { ContainmentRepository } from './containment.repository';
 
@@ -124,12 +126,40 @@ export interface ContainmentOfficerDeps {
   clock: Clock;
   worktreesRoot: string;
   resolveWorkerModel: WorkerModelResolver;
+  costRecorder?: CostTelemetry;
   /** Accountable human used when seeding the officer: the incident's owner. */
   accountableHumanOf(ctx: RequestContext, incidentId: string): Promise<string>;
 }
 
 export function createContainmentOfficerPort(deps: ContainmentOfficerDeps): ContainmentOfficerPort {
-  const runtimeRefs = new Map<string, string | null>();
+  const redactor = createSecretRedactor();
+  const telemetry = bestEffortCostTelemetry(deps.costRecorder);
+  const authorizedQueues = new Map<
+    string,
+    Array<{ runtimeBindingRef: string | null; incidentId: string }>
+  >();
+  const scopedKey = (workerId: string, correlationId: string): string => `${workerId}\0${correlationId}`;
+  const takeAuth = (
+    workerId: string,
+    correlationId: string,
+  ): { runtimeBindingRef: string | null; incidentId: string } | undefined => {
+    const exactKey = scopedKey(workerId, correlationId);
+    const exactQueue = authorizedQueues.get(exactKey);
+    if (exactQueue && exactQueue.length > 0) {
+      const entry = exactQueue.shift();
+      if (exactQueue.length === 0) authorizedQueues.delete(exactKey);
+      return entry;
+    }
+    const prefix = `${workerId}\0`;
+    for (const [candidateKey, queue] of authorizedQueues) {
+      if (candidateKey.startsWith(prefix) && queue.length > 0) {
+        const entry = queue.shift();
+        if (queue.length === 0) authorizedQueues.delete(candidateKey);
+        return entry;
+      }
+    }
+    return undefined;
+  };
   return {
     async authorize(ctx, action) {
       const owner = await deps.accountableHumanOf(ctx, action.incidentId);
@@ -150,21 +180,80 @@ export function createContainmentOfficerPort(deps: ContainmentOfficerDeps): Cont
           targetId: action.id,
         },
       );
-      runtimeRefs.set(officer.id, officer.runtimeBindingRef);
+      const key = scopedKey(officer.id, ctx.correlationId);
+      const queue = authorizedQueues.get(key) ?? [];
+      queue.push({
+        runtimeBindingRef: officer.runtimeBindingRef,
+        incidentId: action.incidentId,
+      });
+      authorizedQueues.set(key, queue);
       return officer.id;
     },
     async explain(ctx, workerId, data) {
-      if (!runtimeRefs.has(workerId)) throw new Error('Officer not authorized');
-      const ref = runtimeRefs.get(workerId);
-      const resolved = await deps.resolveWorkerModel(ctx.orgId, ref);
-      const result = await generateText({
-        ...resolved.callSettings,
-        model: resolved.model,
-        instructions: SYSTEM_PROMPT,
-        prompt: `${data}\nWrite the rationale now.`,
-        timeout: { totalMs: RATIONALE_TIMEOUT_MS },
+      const authState = takeAuth(workerId, ctx.correlationId);
+      if (!authState) throw new Error('Officer not authorized');
+      const profile = requireCoreProfile('containment-officer');
+      const resolved = await deps.resolveWorkerModel(ctx.orgId, authState.runtimeBindingRef);
+      const instructions = compileSystemPrompt({
+        displayName: profile.displayName,
+        roleTitle: profile.roleTitle,
+        jd: profile.jd,
+        runtimeBindingRef:
+          authState.runtimeBindingRef ?? encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
       });
-      return result.text;
+
+      let totalInputTokens = 0;
+      let totalOutputTokens = 0;
+      await telemetry?.emitThinking(ctx, {
+        incidentId: authState.incidentId,
+        phase: 'started',
+        role: 'containment-officer',
+        workerId,
+        modelId: resolved.modelId,
+      });
+      try {
+        const loopResult = await runWorkerLoop({
+          model: resolved.model,
+          callSettings: resolved.callSettings,
+          instructions: `${instructions}\n\n${SYSTEM_PROMPT}`,
+          prompt: `${data}\nWrite the rationale now.`,
+          tools: {},
+          fsm: {
+            initialPhase: 'EXPLAIN',
+            phases: {
+              EXPLAIN: { allowedTools: [] },
+            },
+            terminalTools: [],
+            submitRunwaySteps: 0,
+          },
+          maxSteps: 1,
+          timeoutMs: RATIONALE_TIMEOUT_MS,
+          redactor,
+          includeAuthorizedSecurityFraming: true,
+          onStepUsage: async ({ inputTokens, outputTokens }) => {
+            totalInputTokens += inputTokens;
+            totalOutputTokens += outputTokens;
+            await telemetry?.recordLlmUsage(ctx, {
+              incidentId: authState.incidentId,
+              role: 'containment-officer',
+              modelId: resolved.modelId,
+              inputTokens,
+              outputTokens,
+            });
+          },
+        });
+        return loopResult.text;
+      } finally {
+        await telemetry?.emitThinking(ctx, {
+          incidentId: authState.incidentId,
+          phase: 'finished',
+          role: 'containment-officer',
+          workerId,
+          modelId: resolved.modelId,
+          inputTokens: totalInputTokens,
+          outputTokens: totalOutputTokens,
+        });
+      }
     },
   };
 }

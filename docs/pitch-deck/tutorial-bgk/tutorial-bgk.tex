@@ -1,0 +1,158 @@
+% AntFlow — Hướng dẫn nhanh cho Ban Giám Khảo (1 trang A4)
+% Build:  cd docs/pitch-deck/tutorial-bgk && latexmk   (xem latexmkrc)
+%         -> ../AntFlow-Tutorial-BGK.pdf; `latexmk -pvc` tự build lại mỗi lần lưu.
+% Fonts:  Noto Sans + JetBrains Mono (cài sẵn trên máy; đổi ở mục FONT nếu cần).
+\documentclass[9pt]{extarticle}
+
+% ---------------------------------------------------------------- PAGE
+\usepackage[a4paper,top=10mm,bottom=9mm,left=13mm,right=13mm]{geometry}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% ---------------------------------------------------------------- FONT
+\usepackage{fontspec}
+\setmainfont{Noto Sans}
+\setmonofont{JetBrains Mono}[Scale=0.88]
+\newcommand{\headfont}{\bfseries}
+\usepackage{newunicodechar}
+\newunicodechar{→}{{\ttfamily\char"2192}}
+\newunicodechar{↔}{{\ttfamily\char"2194}}
+
+% ---------------------------------------------------------------- COLOR
+\usepackage{xcolor}
+\definecolor{ink}{HTML}{0A0A0C}
+\definecolor{ink2}{HTML}{3F3F46}
+\definecolor{muted}{HTML}{71717A}
+\definecolor{rule}{HTML}{E4E4E7}
+\definecolor{chip}{HTML}{F1F1F3}
+\definecolor{accent}{HTML}{EA580C}
+\definecolor{accenttint}{HTML}{FFF7ED}
+\color{ink2}
+\AtBeginDocument{\raggedright}
+
+% ---------------------------------------------------------------- BOXES
+\usepackage[most]{tcolorbox}
+\usepackage{tabularx}
+\usepackage{enumitem}
+
+\tcbset{
+  base/.style={enhanced, colback=white, colframe=rule, boxrule=0.6pt, arc=2pt, before upper=\raggedright,
+    left=3.2mm, right=3.2mm, top=2.6mm, bottom=2.6mm, before skip=0pt, after skip=0pt},
+  focal/.style={base, colframe=accent, colback=accenttint},
+}
+
+% ---------------------------------------------------------------- MACROS
+% \ui{Menu → Nút}: đường bấm trong giao diện
+\newcommand{\ui}[1]{{\setlength{\fboxsep}{0.9pt}\colorbox{chip}{\ttfamily\color{ink}#1}}}
+% \nut{Tên nút}: tên nút cần bấm
+\newcommand{\nut}[1]{\textbf{\color{ink}#1}}
+\newcommand{\eyebrow}[1]{{\ttfamily\footnotesize\color{muted}\MakeUppercase{#1}}}
+\newcommand{\blank}{\leavevmode\color{muted}\xleaders\hbox to 1.6mm{\hss.\hss}\hfill\kern0pt}
+
+% \buoc[focal]{số}{tiêu đề}{mô tả}{bạn sẽ thấy}
+% Thêm tuỳ chọn [focal] để tô viền cam cho bước quan trọng.
+\newcommand{\buoc}[5][base]{%
+  \begin{tcolorbox}[#1]
+    \begin{tabularx}{\linewidth}{@{}p{6mm}>{\raggedright\arraybackslash}X@{\hspace{3mm}}!{\color{rule}\vrule width 1pt}@{\hspace{3mm}}>{\raggedright\arraybackslash}p{44mm}@{}}
+      \smash{\headfont\fontsize{14}{14}\selectfont\color{\buoccolor{#1}}#2} &
+      \leavevmode{\headfont\fontsize{10.5}{12}\selectfont\color{ink}#3}\par\vspace{0.4mm}{\linespread{1.1}\selectfont #4} &
+      \leavevmode\eyebrow{Bạn sẽ thấy}\par\vspace{0.4mm}{\small\linespread{1.1}\selectfont #5}
+    \end{tabularx}
+  \end{tcolorbox}\par\vspace{3.4mm}}
+\makeatletter
+\newcommand{\buoccolor}[1]{\@ifundefined{buoc@#1}{ink}{\csname buoc@#1\endcsname}}
+\def\buoc@focal{accent}
+\makeatother
+
+% ================================================================ CONTENT
+\begin{document}
+
+% ---------- Header
+\begin{tabularx}{\linewidth}{@{}X r@{}}
+  \eyebrow{MoMo Techday Challenge · Hướng dẫn cho Ban Giám Khảo} & \\[1mm]
+  {\headfont\fontsize{20}{22}\selectfont\color{ink}Thử AntFlow trong \textcolor{accent}{10 phút}}
+    & {\ttfamily\bfseries\large\color{ink}antflow.iamphuckhang.dev} \\[1mm]
+  \parbox[t]{118mm}{\linespread{1.15}\selectfont
+    Một đội 8 Digital Worker tự xử lý lỗ hổng: tìm ra, chứng minh bằng exploit thật trong sandbox,
+    dựng khiên tạm thời, viết bản vá. Con người duyệt mọi quyết định quan trọng.}
+    & {\small\color{muted}Chrome / Edge trên laptop}
+\end{tabularx}
+\par\vspace{2.5mm}{\color{ink}\hrule height 1pt}\vspace{3.5mm}
+
+% ---------- Truy cập
+\begin{tcbraster}[raster columns=2, raster column skip=3.5mm, raster equal height,
+                  raster force size=false]
+\begin{tcolorbox}[focal, add to width=10mm]
+  {\headfont\color{ink}Cách 1 (khuyên dùng) · Tài khoản demo của đội}\par\vspace{0.8mm}
+  Đã có sẵn repo, model AI và một ca CRITICAL để xem ngay.\par\vspace{2.5mm}
+  {\color{muted}Email}\hspace{6mm}\blank\par\vspace{2.5mm}
+  {\color{muted}Mật khẩu}\hspace{2.2mm}\blank
+\end{tcolorbox}
+\begin{tcolorbox}[base, add to width=-10mm]
+  {\headfont\color{ink}Cách 2 · Tự tạo workspace mới}\par\vspace{0.8mm}
+  {\linespread{1.15}\selectfont
+  Bấm \nut{Create AntFlow Workspace}, nhập tên tổ chức, tên, email, mật khẩu.
+  Đội 8 worker được tạo tự động. Cần thêm model AI tại \ui{Admin → AI model providers}
+  trước khi chạy bước 3.}
+\end{tcolorbox}
+\end{tcbraster}
+\par\vspace{3.5mm}
+
+% ---------- Các bước
+\buoc{1}{Đưa một repo vào hệ thống}
+  {\ui{Repositories → + Add Repo → Available Catalog}, bấm \nut{Onboard} ở \ui{minibank-mobile}
+   (ứng dụng ví mẫu có sẵn lỗ hổng). Hệ thống dựng bản đồ mã nguồn ngay, không tốn token.}
+  {Repo xuất hiện trong danh sách kèm số file, endpoint và đường tấn công.}
+
+\buoc{2}{Gặp đội 8 worker trong Văn phòng 3D}
+  {\ui{3D Office}. Tòa cam ở giữa là \nut{Fleet Command} (chỉ có Arbiter điều phối). Mỗi repo đã
+   onboard có một phòng riêng với đủ 8 worker. Bấm vào một nhân vật để xem vai trò, quyền và việc
+   đang làm.}
+  {Trạng thái Idle / Working / Waiting của từng worker, cập nhật theo thời gian thực.}
+
+\buoc[focal]{3}{Bắn một tín hiệu lỗ hổng}
+  {\ui{Signal Sources → Load Sample OSV} (nạp CVE thật \nut{GHSA-jf85}, lodash), chọn repo
+   \ui{minibank-mobile}, bấm \nut{Import \& Assess}. Hoặc thử luồng khác:
+   \ui{New Code Audit → Launch Security Audit} để AI tự đọc mã tìm lỗi.}
+  {Một Incident mới được mở, các worker trong phòng 3D chuyển sang Working.}
+
+\buoc[focal]{4}{Theo dõi Red ↔ Blue trên Incident}
+  {\ui{Incidents} → mở ca vừa tạo. Dòng thời gian ghi từng bước: Red Team gửi request thật vào
+   sandbox để chứng minh exploit (PoC bị khóa bằng hash), Blue Team vá trên nhánh riêng, rồi
+   \nut{code} (không phải AI) chạy lại 7 bước kiểm tra.}
+  {PoC trước/sau bản vá, kết quả 7/7 kiểm tra, số token và thời gian (\textasciitilde 2 phút).}
+
+\buoc{5}{Ra quyết định ở Approvals}
+  {\ui{Approvals}. \nut{Approve block} để bật khiên tạm thời chặn kiểu tấn công này ngay ở gateway
+   (tối đa 7 ngày), và duyệt để mở \nut{Draft PR} chứa bản vá. Sau khi bật khiên, hệ thống quét lại
+   lưu lượng 30 ngày qua tìm lần tấn công cũ.}
+  {Khiên chuyển sang Active; Draft PR chờ người merge.}
+
+\buoc{6}{Xem tổng quan}
+  {\ui{Overview} cho các chỉ số bảo mật chính, biểu đồ lưu lượng bị chặn ở gateway và danh sách ca
+   gần đây; \ui{Fleet Graph} cho thấy các repo phụ thuộc nhau ra sao; \ui{SOC War Room} (góc phải
+   3D Office) là kênh trao đổi của đội worker.}
+  {Toàn bộ vòng đời ca vừa xử lý, có thể đối soát lại từng sự kiện.}
+
+\vfill
+
+% ---------- Footer
+\begin{tcbraster}[raster columns=2, raster column skip=4mm, raster force size=false]
+\begin{tcolorbox}[base, colframe=ink, boxrule=1pt, add to width=12mm]
+  {\headfont\color{ink}AI đề xuất · code kiểm chứng · con người quyết định}\par\vspace{0.8mm}
+  {\linespread{1.15}\selectfont
+  AI \nut{không bao giờ} tự merge hay deploy. Con người giữ 3 quyết định: (1) bật khiên chặn tấn
+  công, (2) merge Draft PR chứa bản vá, (3) xác nhận deploy.}
+\end{tcolorbox}
+\begin{tcolorbox}[base, colframe=white, add to width=-12mm, left=0mm]
+  {\headfont\color{ink}Mẹo nhỏ}\par\vspace{0.5mm}
+  \begin{itemize}[leftmargin=3.5mm, itemsep=0.3mm, topsep=0pt, label=\textbullet]\small
+    \item \ui{⌘K} / \ui{Ctrl K}: nhảy nhanh tới trang bất kỳ.
+    \item Một ca thường mất 2–5 phút; cứ để chạy và xem 3D Office.
+    \item Mọi tấn công chỉ chạy trong sandbox, không chạm hệ thống thật.
+  \end{itemize}
+\end{tcolorbox}
+\end{tcbraster}
+
+\end{document}

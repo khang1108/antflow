@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compensating Security Layers · 4 Lớp Phòng thủ Bù trừ AntFlow v6.3</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-soft:    #5a6580;
+      --color-rule:    rgba(45, 49, 66, 0.12);
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      padding: 2.5rem 2rem;
+    }
+    .frame { max-width: 1280px; margin: 0 auto; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.94rem;
+      color: var(--color-muted);
+      margin-bottom: 1.5rem;
+      max-width: 78ch;
+      line-height: 1.55;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.85fr;
+      gap: 1rem;
+      margin-top: 0.5rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--color-rule);
+      border-radius: 6px;
+      padding: 1.25rem;
+    }
+    .card-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-soft);
+      margin-bottom: 0.4rem;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(45, 49, 66, 0.08);
+    }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.muted { background: var(--color-muted); }
+    .card h3 { font-size: 0.9rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; display: grid; gap: 0.35rem; font-size: 0.82rem; color: var(--color-muted); line-height: 1.5; }
+    .card li { padding-left: 0.85rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45, 49, 66, 0.25); }
+    .colophon {
+      margin-top: 1.5rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Compensating Security Layers · Layer Stack · AntFlow v6.3</p>
+    <h1>4 Lớp Phòng thủ Bù trừ: Vì sao AI Không Thể Gian lận Hay Phá Hệ thống?</h1>
+    <p class="subtitle">Không có lớp phòng thủ đơn lẻ nào hoàn hảo. Điểm sáng cốt lõi của AntFlow nằm ở chuỗi 4 lớp bù trừ nối tiếp: mọi khe hở lọt qua lớp trước đều bị lớp sau chặn lại bằng cơ chế tất định hoặc phê duyệt con người, và phần rủi ro tồn dư được gọi tên trung thực ở đáy tháp.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="v63-defense-layers-title v63-defense-layers-desc">
+        <title id="v63-defense-layers-title">AntFlow v6.3 Compensating Security Layers</title>
+        <desc id="v63-defense-layers-desc">Bốn lớp phòng thủ bù trừ của AntFlow chặn rủi ro từ prompt injection và AI gian lận bản vá: lớp IAM và sandbox cô lập, lớp FrozenImpactOracle và đối kháng Red-Blue mù đôi, lớp trọng tâm Trust Gate G1-G7 kèm Bad Patch Bench, lớp Staging Canary dưới 5 giây cùng cổng con người, kèm phần rủi ro tồn dư trung thực ở cuối.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean editorial paper ground -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- =================================================================
+             1. LEFT DIRECTION RAIL (outside stack)
+             ================================================================= -->
+        <text x="84" y="44" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.16em">THREAT IN</text>
+        <line x1="84" y1="56" x2="84" y2="592" stroke="rgba(45,49,66,0.32)" stroke-width="1" marker-end="url(#arrow)"/>
+        <text x="84" y="616" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.16em">RESIDUAL</text>
+
+        <!-- =================================================================
+             2. RESIDUAL-RISK CONNECTORS (drawn before boxes, x=416)
+             ================================================================= -->
+        <!-- Threat -> L1 -->
+        <line x1="416" y1="72" x2="416" y2="96" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="424" y="76" width="248" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="86" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">ENTRY: PROMPT INJECTION · BAD PATCH</text>
+
+        <!-- L1 -> L2 -->
+        <line x1="416" y1="180" x2="416" y2="212" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="424" y="188" width="268" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="198" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">ESCAPES: PATCH ĐỐI PHÓ PAYLOAD MẪU</text>
+
+        <!-- L2 -> L3 (FOCAL) -->
+        <line x1="416" y1="296" x2="416" y2="328" stroke="#bf4520" stroke-width="1.3" marker-end="url(#arrow-accent)"/>
+        <rect x="424" y="304" width="316" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="314" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">ESCAPES: LỌT BIẾN THỂ ẨN HOẶC SỬA LÉN TEST</text>
+
+        <!-- L3 -> L4 -->
+        <line x1="416" y1="412" x2="416" y2="444" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="424" y="420" width="308" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="430" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">ESCAPES: PATCH ĐÚNG LOGIC NHƯNG TỤT P95 / 5XX</text>
+
+        <!-- L4 -> Residual -->
+        <line x1="416" y1="528" x2="416" y2="560" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="424" y="536" width="248" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="546" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">RESIDUAL: NGOÀI BIÊN SANDBOX &amp; PROD</text>
+
+        <!-- =================================================================
+             3. THREAT ENTRY BANNER (y=28..72)
+             ================================================================= -->
+        <rect x="144" y="28" width="1096" height="44" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="160" y="42" width="84" height="16" rx="2" fill="transparent" stroke="rgba(90,101,128,0.45)" stroke-width="0.8"/>
+        <text x="202" y="53" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">RISK INPUT</text>
+        <text x="260" y="54" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Mã nguồn nhiễm Prompt Injection · Advisory độc hại · AI Agent gian lận bản vá (Reward Hacking)</text>
+
+        <!-- =================================================================
+             4. FOUR COMPENSATING DEFENSIVE LAYERS (x=144..1240, w=1096)
+             ================================================================= -->
+
+        <!-- L1: IAM & Execution Isolation (y=100..180) -->
+        <rect x="144" y="100" width="1096" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="680" y1="112" x2="680" y2="168" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="160" y="132" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L1</text>
+        <text x="160" y="150" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">PLATFORM</text>
+        <text x="260" y="132" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif">IAM Deny-First &amp; Cô lập Thực thi</text>
+        <text x="260" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">listEffectiveByWorker · 7 IAM tools · realpathSync · --network=none</text>
+        <text x="700" y="130" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Chặn được:</text>
+        <text x="768" y="130" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Khóa đọc .env/.git, chặn SSRF qua boundedFetch, chạy PoC không mạng</text>
+        <text x="700" y="154" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Còn lọt:</text>
+        <text x="768" y="154" fill="#5a6580" font-size="9" font-family="'Geist', system-ui, sans-serif">AI vẫn có thể sinh bản vá hời hợt ngay trong worktree được cấp quyền</text>
+
+        <!-- L2: Frozen Oracle & Red-Blue Isolation (y=216..296) -->
+        <rect x="144" y="216" width="1096" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="680" y1="228" x2="680" y2="284" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="160" y="248" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L2</text>
+        <text x="160" y="266" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">ORACLE</text>
+        <text x="260" y="248" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif">Chứng minh Thực nghiệm &amp; Đối kháng Mù đôi</text>
+        <text x="260" y="270" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">FrozenImpactOracle (SHA-256) · ContextPack · Red &lt;-&gt; Blue (&lt;=12 vòng)</text>
+        <text x="700" y="246" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Chặn được:</text>
+        <text x="768" y="246" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Buộc chứng minh lỗ hổng thật (false-&gt;true); cấm Blue đọc suy luận Red</text>
+        <text x="700" y="270" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Còn lọt:</text>
+        <text x="768" y="270" fill="#5a6580" font-size="9" font-family="'Geist', system-ui, sans-serif">Bản vá có thể chặn payload mẫu nhưng gãy trước biến thể ẩn hoặc sửa test</text>
+
+        <!-- L3: Trust Gate G1-G7 & Bad Patch Bench (y=332..412 — FOCAL CORAL) -->
+        <rect x="144" y="332" width="1096" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <line x1="680" y1="344" x2="680" y2="400" stroke="rgba(191,69,32,0.22)" stroke-width="1"/>
+        <text x="160" y="364" fill="#bf4520" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L3</text>
+        <text x="160" y="382" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">FOCAL GATE</text>
+        <text x="260" y="364" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif">Cổng Tin cậy Trust Gate G1–G7 &amp; Bad Patch Bench</text>
+        <text x="260" y="386" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Held-out động G3 · Khóa test cũ G4 · diffSha256 G7 · ChangeClassifier</text>
+        <text x="700" y="362" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Chặn được:</text>
+        <text x="768" y="362" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Lật tẩy bản vá học vẹt / sửa lén test; ép vùng nhạy cảm về mức tự chủ 3</text>
+        <text x="700" y="386" fill="#bf4520" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Còn lọt:</text>
+        <text x="768" y="386" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Unit test không đo độ trễ p95 hay tỷ lệ lỗi 5xx dưới lưu lượng thực tế</text>
+
+        <!-- L4: Staging Canary <5s & Human-Only Gates (y=448..528) -->
+        <rect x="144" y="448" width="1096" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="680" y1="460" x2="680" y2="516" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="160" y="480" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L4</text>
+        <text x="160" y="498" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">HUMAN + GW</text>
+        <text x="260" y="480" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', system-ui, sans-serif">Staging Canary &lt;5s &amp; Chốt chặn Con người</text>
+        <text x="260" y="502" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Gatekeeper (chỉ hạ 2-&gt;3) · Shield :4330 · TOCTOU Draft PR · Deploy Attest</text>
+        <text x="700" y="478" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Chặn được:</text>
+        <text x="768" y="478" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Tự rollback &lt;5s giữ nguyên Khiên; chỉ con người duyệt chặn, merge, gỡ khiên</text>
+        <text x="700" y="502" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif">Ranh giới:</text>
+        <text x="768" y="502" fill="#5a6580" font-size="9" font-family="'Geist', system-ui, sans-serif">Canary chỉ chạy trên staging; triển khai production nằm ngoài AntFlow</text>
+
+        <!-- =================================================================
+             5. HONEST FINAL RESIDUAL RISK (y=564..628)
+             ================================================================= -->
+        <rect x="144" y="564" width="1096" height="64" rx="6" fill="rgba(45,49,66,0.04)" stroke="#5a6580" stroke-width="1" stroke-dasharray="5,4"/>
+        <text x="160" y="590" fill="#5a6580" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">RESIDUAL</text>
+        <text x="160" y="610" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">BOUNDARY</text>
+        <text x="260" y="590" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif">Rủi ro tồn dư trung thực (không bao giờ tuyên bố rủi ro bằng 0):</text>
+        <text x="260" y="612" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">PHP/Java dừng ở unsupported_runtime · local_docker loopback không đặt --network=none · Deploy prod do CI/CD tổ chức</text>
+
+        <!-- =================================================================
+             6. LEGEND STRIP (y=652..704)
+             ================================================================= -->
+        <line x1="36" y1="652" x2="1244" y2="652" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="36" y="672" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">LEGEND</text>
+
+        <rect x="36" y="688" width="16" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="697" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Lớp phòng thủ trọng tâm (Anti-Reward-Hacking)</text>
+
+        <rect x="364" y="688" width="16" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="388" y="697" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Lớp kiểm soát tất định / Con người</text>
+
+        <rect x="628" y="688" width="16" height="10" rx="2" fill="rgba(45,49,66,0.04)" stroke="#5a6580" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="652" y="697" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Rủi ro tồn dư trung thực (Honest Boundary)</text>
+
+        <line x1="944" y1="693" x2="972" y2="693" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="980" y="697" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Luồng rủi ro lọt qua lớp trước được lớp sau bù trừ</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="card-eyebrow">ĐIỂM SÁNG SỐ 1 · CHỐNG AI TỰ CHẤM BÀI</p>
+        <div class="card-header">
+          <span class="card-dot coral"></span>
+          <h3>L3 (Trust Gate G1–G7) khóa chặt Reward Hacking</h3>
+        </div>
+        <ul>
+          <li><code>variants/heldOut.ts</code> bị cô lập import chỉ cho <code>trustGate.ts</code>, kết hợp biến thể nhiễu động sinh lúc chấm ở cửa <code>G3</code>.</li>
+          <li><code>Bad Patch Bench</code> (6 bản vá cài bẫy + 2 bản vá chuẩn) kiểm toán định lượng chính cánh cổng (chỉ số <code>M4</code>).</li>
+          <li>Mọi thay đổi <code>diffSha256</code> sau cửa <code>G7</code> đều bị từ chối ở cả Canary lẫn Publisher.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">CÔ LẬP LỖI TRÊN TẢI THẬT</p>
+        <div class="card-header">
+          <span class="card-dot ink"></span>
+          <h3>L4 tách bạch Merge PR khỏi Gỡ Khiên</h3>
+        </div>
+        <ul>
+          <li>Kịch bản <code>slow-fix</code> chứng minh: bản vá pass đủ <code>G1–G7</code> nhưng tăng <code>p95</code> bị <code>RolloutController</code> rollback về <code>0%</code> trong vài mili-giây.</li>
+          <li>Rollback và PR Merge đều <strong>giữ nguyên Khiên</strong> (<code>M2 = 0%</code>) tới khi <code>org_admin</code> xác nhận đã triển khai production.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">MINH BẠCH KỸ THUẬT</p>
+        <div class="card-header">
+          <span class="card-dot muted"></span>
+          <h3>Không tuyên bố "an toàn tuyệt đối"</h3>
+        </div>
+        <ul>
+          <li>Mọi giới hạn còn mở (PHP/Java chưa có AST/sandbox, <code>local_docker</code> loopback, deploy ngoài AntFlow) được tách thành tầng rủi ro tồn dư rõ ràng.</li>
+          <li>Đáp ứng nguyên tắc <em>Evidence Integrity</em> cho kiểm toán tài chính.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow v6.3 · Compensating Security Layers (Layer Stack)</span>
+      <span>doc-wide 1280×720 · đối chiếu Trust Gate G1–G7, P2/P3/P4 Invariants</span>
+    </div>
+  </div>
+</body>
+</html>

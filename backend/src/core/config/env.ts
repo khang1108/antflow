@@ -16,10 +16,6 @@ const optionalTrimmedString = z
 const emptyToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
-const MODEL_PROVIDERS = ['bedrock'] as const;
-
-const optionalProvider = z.preprocess(emptyToUndefined, z.enum(MODEL_PROVIDERS).optional());
-
 const optionalBooleanFlag = z.preprocess(
   emptyToUndefined,
   z
@@ -62,10 +58,6 @@ const backendEnvSchema = z.object({
   OAUTH_FPT_DEFAULT_ORG_NAME: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_ID: optionalTrimmedString,
   OAUTH_GITHUB_CLIENT_SECRET: optionalTrimmedString,
-  ANTFLOW_FAST_PROVIDER: optionalProvider,
-  ANTFLOW_FAST_MODEL: optionalTrimmedString,
-  ANTFLOW_STRONG_PROVIDER: optionalProvider,
-  ANTFLOW_STRONG_MODEL: optionalTrimmedString,
   ANTFLOW_AWS_REGION: optionalTrimmedString,
   ANTFLOW_AWS_BEARER_TOKEN: optionalTrimmedString,
   ANTFLOW_AWS_ACCESS_KEY_ID: optionalTrimmedString,
@@ -133,16 +125,7 @@ const backendEnvSchema = z.object({
   }
 });
 
-export interface ModelTierConfig {
-  provider: (typeof MODEL_PROVIDERS)[number];
-  model: string;
-}
-
 export interface SecurityEngineConfig {
-  models: {
-    fast?: ModelTierConfig;
-    strong?: ModelTierConfig;
-  };
   aws: {
     region?: string;
     bearerToken?: string;
@@ -202,10 +185,6 @@ export interface BackendEnv {
   slackWebhookUrl?: string;
   oauth: OAuthBackendConfig;
   security: SecurityEngineConfig;
-}
-
-function buildTier(provider?: ModelTierConfig['provider'], model?: string): ModelTierConfig | undefined {
-  return provider && model ? { provider, model } : undefined;
 }
 
 function expandHomePath(rawPath: string): string {
@@ -325,10 +304,6 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
           : undefined,
     },
     security: {
-      models: {
-        fast: buildTier(parsed.ANTFLOW_FAST_PROVIDER, parsed.ANTFLOW_FAST_MODEL),
-        strong: buildTier(parsed.ANTFLOW_STRONG_PROVIDER, parsed.ANTFLOW_STRONG_MODEL),
-      },
       aws: {
         region: parsed.ANTFLOW_AWS_REGION,
         bearerToken: parsed.ANTFLOW_AWS_BEARER_TOKEN,

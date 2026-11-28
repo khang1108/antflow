@@ -15,8 +15,7 @@
   - **Google & FPT SSO** (`providers/oidc.provider.ts`): Generic OIDC Discovery + JWKS signature verification via `node:crypto` + `allowedDomains` & shared enterprise org mapping for FPT SSO.
   - **GitHub** (`providers/github.provider.ts`): OAuth 2.0 + RFC 9207 `iss` check + `/user/emails` primary verified email lookup.
 - **Database Migrations:**
-  - `0002_auth.sql`: `organizations.slug`, `human_principals` auth columns + unique email index, `auth_sessions` (`token_hash` SHA-256).
-  - `0003_oauth_identities.sql`: `principal_identities` (`UNIQUE(provider, provider_subject_id)`), `oauth_states`, `oauth_tickets`.
+  - In `db/migrations/0001_baseline.sql`: `organizations.slug`, `human_principals` auth columns + unique email index, `auth_sessions` (`token_hash` SHA-256), `principal_identities` (`UNIQUE(provider, provider_subject_id)`), `oauth_states`, `oauth_tickets`.
 - **Frontend (web only):**
   - `frontend/src/shared/auth/authClient.ts` calls the backend API; OAuth redirects the browser to the provider and completes via the single-use `?oauth_ticket=` exchange.
 

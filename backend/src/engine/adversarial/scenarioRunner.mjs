@@ -19,14 +19,19 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Same rule the control plane enforces: an absolute path on the sandboxed app, nothing else. */
 export function isSafeRelativePath(value) {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= 500 &&
-    value.startsWith('/') &&
-    !value.startsWith('//') &&
-    !/[\\\s\u0000-\u001f]/.test(value)
-  );
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 500 ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    /^https?:/i.test(value) ||
+    /[\\\s\u0000-\u001f]/.test(value)
+  ) {
+    return false;
+  }
+  const pathname = value.split(/[?#]/)[0];
+  return !pathname.split('/').includes('..');
 }
 
 function parseJsonPath(path) {
@@ -113,16 +118,148 @@ export function evaluateOp(op, actual, expected) {
   }
 }
 
+function normalizeHeaders(rawHeaders) {
+  const out = {};
+  for (const [key, value] of Object.entries(rawHeaders ?? {})) {
+    if (value === undefined) continue;
+    out[key.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
+  }
+  return out;
+}
+
+const EXTRACT_VAR_NAME_REGEX = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+const VAR_TEMPLATE_REGEX = /\{\{([A-Za-z_][A-Za-z0-9_]{0,40})\}\}/g;
+const UNSAFE_PATH_VAR_REGEX = /[?#\\\s\u0000-\u001f]|\.\./;
+const INVALID_HEADER_VALUE_REGEX = /[\r\n\0\u0001-\u0008\u000b-\u001f\u007f]/;
+
+function interpolateString(text, vars) {
+  if (typeof text !== 'string' || !text.includes('{{')) return text;
+  return text.replace(VAR_TEMPLATE_REGEX, (match, name) => (vars.has(name) ? String(vars.get(name)) : match));
+}
+
+function interpolatePathWithSafety(pathText, vars) {
+  if (typeof pathText !== 'string' || !pathText.includes('{{')) {
+    return { path: pathText, unsafeVar: false };
+  }
+  let unsafeVar = false;
+  const path = pathText.replace(VAR_TEMPLATE_REGEX, (match, name) => {
+    if (!vars.has(name)) return match;
+    const val = String(vars.get(name));
+    if (UNSAFE_PATH_VAR_REGEX.test(val)) {
+      unsafeVar = true;
+    }
+    return val;
+  });
+  return { path, unsafeVar };
+}
+
+function interpolateValue(value, vars) {
+  if (typeof value === 'string') return interpolateString(value, vars);
+  if (Array.isArray(value)) return value.map((item) => interpolateValue(item, vars));
+  if (value !== null && typeof value === 'object') {
+    const out = {};
+    for (const [key, entry] of Object.entries(value)) {
+      Object.defineProperty(out, key, {
+        value: interpolateValue(entry, vars),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  }
+  return value;
+}
+
+function interpolateRecord(record, vars) {
+  if (!record) return undefined;
+  const out = {};
+  for (const [key, value] of Object.entries(record)) {
+    out[key] = interpolateString(String(value), vars);
+  }
+  return out;
+}
+
+function interpolateRequest(spec, vars) {
+  if (vars.size === 0) return spec;
+  const { path, unsafeVar } = interpolatePathWithSafety(spec.path, vars);
+  return {
+    ...spec,
+    path,
+    ...(unsafeVar ? { _rejectedPath: true } : {}),
+    ...(spec.query !== undefined ? { query: interpolateRecord(spec.query, vars) } : {}),
+    ...(spec.headers !== undefined ? { headers: interpolateRecord(spec.headers, vars) } : {}),
+    ...(spec.body !== undefined ? { body: interpolateValue(spec.body, vars) } : {}),
+  };
+}
+
+function extractVariables(spec, responses, vars) {
+  if (!spec.extract || typeof spec.extract !== 'object') return;
+  const response = responses.find((entry) => entry.status !== null) ?? responses[0];
+  if (!response) return;
+
+  let parsedBody;
+  let bodyParsed = false;
+  const getParsedBody = () => {
+    if (!bodyParsed) {
+      bodyParsed = true;
+      parsedBody = parseBody(response.body);
+    }
+    return parsedBody;
+  };
+
+  for (const [varName, rule] of Object.entries(spec.extract)) {
+    if (!EXTRACT_VAR_NAME_REGEX.test(varName) || !rule || typeof rule !== 'object') continue;
+    if (rule.from === 'status') {
+      if (response.status !== null) vars.set(varName, String(response.status));
+      continue;
+    }
+    if (rule.from === 'header') {
+      const headerName = typeof rule.path === 'string' ? rule.path.toLowerCase() : '';
+      const val = headerName ? response.headers?.[headerName] : undefined;
+      if (val !== undefined) vars.set(varName, String(val));
+      continue;
+    }
+    if (rule.from === 'body') {
+      const root = getParsedBody();
+      if (root === undefined) continue;
+      let extracted = root;
+      if (typeof rule.path === 'string' && rule.path.length > 0) {
+        try {
+          extracted = readJsonPath(root, rule.path);
+        } catch {
+          extracted = undefined;
+        }
+      }
+      if (extracted !== undefined && extracted !== null) {
+        vars.set(
+          varName,
+          typeof extracted === 'string' || typeof extracted === 'number' || typeof extracted === 'boolean'
+            ? String(extracted)
+            : JSON.stringify(extracted),
+        );
+      }
+    }
+  }
+}
+
 export function request(port, spec, timeoutMs) {
   return new Promise((resolve) => {
-    if (!isSafeRelativePath(spec.path)) {
-      resolve({ status: null, body: '', error: 'rejected_path' });
+    if (spec._rejectedPath || !isSafeRelativePath(spec.path)) {
+      resolve({ status: null, headers: {}, durationMs: 0, body: '', error: 'rejected_path' });
       return;
     }
+    const startedAt = performance.now();
+    const elapsedMs = () => Math.max(0, Math.round(performance.now() - startedAt));
     const query = spec.query ? `?${new URLSearchParams(spec.query).toString()}` : '';
     const headers = {};
     for (const [key, value] of Object.entries(spec.headers ?? {})) {
-      if (key.toLowerCase() !== 'host') headers[key] = value;
+      const valStr = String(value);
+      if (INVALID_HEADER_VALUE_REGEX.test(key) || INVALID_HEADER_VALUE_REGEX.test(valStr)) {
+        resolve({ status: null, headers: {}, durationMs: elapsedMs(), body: '', error: 'invalid_header' });
+        return;
+      }
+      if (key.toLowerCase() !== 'host') headers[key] = valStr;
     }
     let payload;
     if (spec.body !== undefined) {
@@ -132,22 +269,49 @@ export function request(port, spec, timeoutMs) {
       }
       headers['content-length'] = String(Buffer.byteLength(payload));
     }
-    const req = http.request(
-      { host: HOST, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
-      (res) => {
-        let body = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          if (body.length < MAX_BODY_CHARS) body += chunk;
-        });
-        res.on('end', () => resolve({ status: res.statusCode ?? null, body }));
-        res.on('error', (error) => resolve({ status: res.statusCode ?? null, body, error: error.message }));
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error('request_timeout')));
-    req.on('error', (error) => resolve({ status: null, body: '', error: error.message }));
-    if (payload !== undefined) req.write(payload);
-    req.end();
+    try {
+      const req = http.request(
+        { host: HOST, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
+        (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            if (body.length < MAX_BODY_CHARS) body += chunk;
+          });
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? null,
+              headers: normalizeHeaders(res.headers),
+              durationMs: elapsedMs(),
+              body,
+            }),
+          );
+          res.on('error', (error) =>
+            resolve({
+              status: res.statusCode ?? null,
+              headers: normalizeHeaders(res.headers),
+              durationMs: elapsedMs(),
+              body,
+              error: error.message,
+            }),
+          );
+        },
+      );
+      req.on('timeout', () => req.destroy(new Error('request_timeout')));
+      req.on('error', (error) =>
+        resolve({ status: null, headers: {}, durationMs: elapsedMs(), body: '', error: error.message }),
+      );
+      if (payload !== undefined) req.write(payload);
+      req.end();
+    } catch (error) {
+      resolve({
+        status: null,
+        headers: {},
+        durationMs: elapsedMs(),
+        body: '',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   });
 }
 
@@ -182,6 +346,13 @@ export function evaluateResponseProbe(probe, responses) {
   let matches = 0;
   for (const response of copies) {
     if (probe.status !== undefined && response.status !== probe.status) continue;
+    if (probe.maxDurationMs !== undefined) {
+      if (typeof response.durationMs !== 'number' || response.durationMs > probe.maxDurationMs) continue;
+    }
+    if (probe.header !== undefined) {
+      const headerValue = response.headers?.[probe.header.toLowerCase()];
+      if (!evaluateOp(probe.op, headerValue, probe.value)) continue;
+    }
     if (probe.jsonPath !== undefined) {
       try {
         if (!evaluateOp(probe.op, readJsonPath(parseBody(response.body), probe.jsonPath), probe.value)) continue;
@@ -219,9 +390,33 @@ export async function fireRequest(port, index, spec, timeoutMs) {
     index,
     ...(copies > 1 ? { copy } : {}),
     status: response.status,
+    headers: response.headers ?? {},
+    durationMs: response.durationMs ?? 0,
     body: response.body,
     ...(response.error ? { error: response.error } : {}),
   }));
+}
+
+async function runWithConcurrencyLimit(items, concurrency, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < items.length) {
+      const slot = cursor;
+      cursor += 1;
+      results[slot] = await worker(items[slot]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker()));
+  return results;
+}
+
+async function checkHealthAliveAfter(port, readyPath, timeoutMs, state) {
+  if (state.exited) return false;
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  if (state.exited) return false;
+  const response = await request(port, { method: 'GET', path: readyPath }, Math.min(timeoutMs, 1500));
+  return !state.exited && response.status !== null && response.status < 500;
 }
 
 function killTree(child) {
@@ -274,14 +469,56 @@ export async function runScenario(config) {
     const ready = await waitForReady(config.port, config.readyPath, config.bootTimeoutMs, state);
     if (!ready) return { ok: false, error: 'boot_failed', detail: state.diagnostics };
 
-    const impactBefore = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, null);
+    const isProbeMode = config.mode === 'probe';
+    const impactBefore = isProbeMode
+      ? false
+      : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, null);
+
+    const vars = new Map();
     const received = [];
-    for (const [index, spec] of config.requests.entries()) {
-      received.push(...(await fireRequest(config.port, index, spec, config.requestTimeoutMs)));
+    for (let i = 0; i < config.requests.length; ) {
+      const first = config.requests[i];
+      const group =
+        typeof first.parallelGroup === 'string' && first.parallelGroup.length > 0 ? first.parallelGroup : null;
+      const batch = [];
+      let j = i;
+      while (j < config.requests.length) {
+        const current = config.requests[j];
+        if (j > i && (!group || current.parallelGroup !== group)) break;
+        batch.push({ index: j, rawSpec: current, spec: interpolateRequest(current, vars) });
+        j += 1;
+        if (!group) break;
+      }
+
+      const batchResults =
+        batch.length === 1
+          ? [await fireRequest(config.port, batch[0].index, batch[0].spec, config.requestTimeoutMs)]
+          : await runWithConcurrencyLimit(batch, MAX_CONCURRENCY, (item) =>
+              fireRequest(config.port, item.index, item.spec, config.requestTimeoutMs),
+            );
+
+      for (let k = 0; k < batch.length; k += 1) {
+        const itemResponses = batchResults[k] ?? [];
+        received.push(...itemResponses);
+        extractVariables(batch[k].rawSpec, itemResponses, vars);
+      }
+      i = j;
     }
-    const impactAfter = await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, received);
+
+    const impactAfter = isProbeMode
+      ? false
+      : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, received);
+    const healthAliveAfter = await checkHealthAliveAfter(
+      config.port,
+      config.readyPath,
+      config.requestTimeoutMs,
+      state,
+    );
     const responses = received.map(({ body, ...rest }) => ({ ...rest, bodyPreview: body.slice(0, PREVIEW_CHARS) }));
-    return { ok: true, impactBefore, impactAfter, responses };
+    if (isProbeMode) {
+      return { ok: true, mode: 'probe', responses, healthAliveAfter };
+    }
+    return { ok: true, impactBefore, impactAfter, responses, healthAliveAfter };
   } finally {
     killTree(child);
   }

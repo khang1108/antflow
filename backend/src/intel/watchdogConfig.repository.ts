@@ -144,11 +144,41 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       return next;
     },
 
-    async markTickTimestamps(orgId: string, lastTickAt: string, nextTickAt: string | null): Promise<void> {
-      await dbClient.db
-        .update(watchdogConfigs)
-        .set({ lastTickAt, nextTickAt, updatedAt: lastTickAt })
-        .where(eq(watchdogConfigs.orgId, orgId));
+    async markTickTimestamps(
+      orgId: string,
+      lastTickAt: string,
+      nextTickAt: string | null,
+      actorId = 'system',
+    ): Promise<void> {
+      const [existing] = await dbClient.db
+        .select({ orgId: watchdogConfigs.orgId })
+        .from(watchdogConfigs)
+        .where(eq(watchdogConfigs.orgId, orgId))
+        .limit(1);
+
+      if (existing) {
+        await dbClient.db
+          .update(watchdogConfigs)
+          .set({ lastTickAt, nextTickAt, updatedAt: lastTickAt })
+          .where(eq(watchdogConfigs.orgId, orgId));
+      } else {
+        const defaults = await this.getOrDefaultConfig(orgId, lastTickAt);
+        await dbClient.db.insert(watchdogConfigs).values({
+          orgId,
+          enabled: defaults.enabled ? 1 : 0,
+          paused: defaults.paused ? 1 : 0,
+          osvEnabled: defaults.osvEnabled ? 1 : 0,
+          threatIntelEnabled: defaults.threatIntelEnabled ? 1 : 0,
+          gitSyncEnabled: defaults.gitSyncEnabled ? 1 : 0,
+          intervalMinutes: defaults.intervalMinutes,
+          minSeverity: defaults.minSeverity,
+          maxCampaignsPerTick: defaults.maxCampaignsPerTick,
+          lastTickAt,
+          nextTickAt,
+          updatedAt: lastTickAt,
+          updatedBy: actorId,
+        });
+      }
     },
 
     async listDueConfigs(nowIso: string): Promise<WatchdogConfig[]> {
@@ -179,7 +209,12 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       const [existing] = await dbClient.db
         .select()
         .from(threatBulletins)
-        .where(and(eq(threatBulletins.orgId, orgId), eq(threatBulletins.bulletinKey, input.bulletinKey)))
+        .where(
+          and(
+            eq(threatBulletins.orgId, orgId),
+            eq(threatBulletins.bulletinKey, input.bulletinKey),
+          ),
+        )
         .limit(1);
 
       if (existing) {
@@ -255,6 +290,7 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
             eq(threatHuntRuns.headCommit, headCommit),
           ),
         )
+        .orderBy(desc(threatHuntRuns.createdAt))
         .limit(1);
       return row ? toHuntRun(row) : null;
     },
@@ -278,7 +314,10 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       return { id, ...input };
     },
 
-    async listHuntRunsForBulletin(orgId: string, bulletinId: string): Promise<ThreatHuntRunRecord[]> {
+    async listHuntRunsForBulletin(
+      orgId: string,
+      bulletinId: string,
+    ): Promise<ThreatHuntRunRecord[]> {
       const rows = await dbClient.db
         .select()
         .from(threatHuntRuns)

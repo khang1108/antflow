@@ -33,7 +33,7 @@ env:
   AZURE_RESOURCE_GROUP: "rg-antflow-prod"
   AZURE_VM_NAME: "vm-antflow-prod"
   VITE_API_BASE_URL: "/api/v1"
-  VITE_API_TIMEOUT_MS: "10000"
+  VITE_API_TIMEOUT_MS: "30000"
   VITE_BACKEND_ORIGIN: "http://127.0.0.1:4310"
   PORT: "4173"
 
@@ -213,7 +213,7 @@ jobs:
             cd "$APP_DIR/frontend"
             npm ci --prefer-offline --no-audit
             VITE_API_BASE_URL="/api/v1" \
-            VITE_API_TIMEOUT_MS="10000" \
+            VITE_API_TIMEOUT_MS="30000" \
             VITE_BACKEND_ORIGIN="http://127.0.0.1:4310" \
             PORT="4173" \
             npm run build
@@ -277,6 +277,14 @@ jobs:
             [Install]
             WantedBy=multi-user.target
             UNITEOF
+
+            # Snapshot the DB before the new build applies migrations on startup.
+            if [ -f "$DB_PATH" ]; then
+              BACKUP_PATH="${DB_DIR}/antflow.db.bak-$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$TARGET_SHA")"
+              sqlite3 "$DB_PATH" ".backup '${BACKUP_PATH}'"
+              chown www-data:www-data "$BACKUP_PATH"
+              chmod 640 "$BACKUP_PATH"
+            fi
 
             systemctl daemon-reload
             systemctl enable antflow-backend
