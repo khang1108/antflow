@@ -139,7 +139,7 @@ export function TrustBenchPanel({ authenticated, isAdmin, targets }: TrustBenchP
   };
 
   return (
-    <section className="rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
+    <section className="af-island af-island-hover">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <button
           type="button"
@@ -168,7 +168,7 @@ export function TrustBenchPanel({ authenticated, isAdmin, targets }: TrustBenchP
             aria-label="Bench target"
             value={benchTargetId}
             onChange={(e) => handleBenchTargetChange(e.target.value)}
-            className="h-8 rounded-lg border border-zinc-800 bg-[#17171b] px-2.5 text-xs text-zinc-200 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-500"
+            className="af-capsule-select h-8"
           >
             {targetOptions.map((opt) => (
               <option key={opt.targetId} value={opt.targetId}>
@@ -193,7 +193,7 @@ export function TrustBenchPanel({ authenticated, isAdmin, targets }: TrustBenchP
       </div>
 
       {(benchExpanded || benchError || benchState?.lastFailure) && (
-        <div className="disclosure-enter space-y-3 border-t border-zinc-800 px-5 py-4 text-xs">
+        <div className="disclosure-enter space-y-3 border-t border-dashed border-[#26262f] px-5 py-4 text-xs">
           {benchError && <InlineAlert tone="danger">{benchError}</InlineAlert>}
 
           {benchState?.lastFailure && benchState.lastFailure.targetId === benchTargetId && (
@@ -205,19 +205,19 @@ export function TrustBenchPanel({ authenticated, isAdmin, targets }: TrustBenchP
           {benchRun ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-zinc-800 bg-[#17171b] p-3.5">
+                <div className="af-subcard p-3.5">
                   <div className="text-xs text-zinc-400">Full Trust Gate (G1–G7)</div>
                   <div className="mt-1 text-base font-semibold text-emerald-400 tabular-nums">
                     {benchRun.gate.badCaught}/{benchRun.gate.badTotal} caught
                   </div>
                 </div>
-                <div className="rounded-lg border border-zinc-800 bg-[#17171b] p-3.5">
+                <div className="af-subcard p-3.5">
                   <div className="text-xs text-zinc-400">Baseline (G1 + G4 only)</div>
                   <div className="mt-1 text-base font-semibold text-amber-400 tabular-nums">
                     {benchRun.baseline.badCaught}/{benchRun.baseline.badTotal} caught
                   </div>
                 </div>
-                <div className="rounded-lg border border-zinc-800 bg-[#17171b] p-3.5">
+                <div className="af-subcard p-3.5">
                   <div className="text-xs text-zinc-400">False rejects</div>
                   <div className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
                     {benchRun.gate.falseRejects}/{benchRun.gate.goodTotal}

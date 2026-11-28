@@ -47,8 +47,8 @@ const ROLE_NAME_COLOR: Readonly<Record<string, string>> = {
   'Recon & Threat Modeler': '#2dd4bf',
   'Red Team Operator': '#fb7185',
   'Blue Team Engineer': '#34d399',
-  'Containment Officer': '#fb923c',
-  'Security Gatekeeper': '#93c5fd',
+  'Containment Officer': '#fbbf24',
+  'Security Gatekeeper': '#38bdf8',
   Arbiter: '#e4e4e7',
 };
 
@@ -301,7 +301,7 @@ export function WarRoomChatPanel({
       style={dockStyle}
       className="war-room-dock pointer-events-none absolute inset-y-3 right-3 z-20 w-[calc(100%-1.5rem)] sm:w-[23.75rem]"
     >
-      {/* Minimized Telegram Floating Pill Launcher (Bottom-Right) */}
+      {/* Minimized Floating Pill Launcher (Bottom-Right) */}
       <button
         type="button"
         data-testid="soc-war-room-toggle"
@@ -312,47 +312,47 @@ export function WarRoomChatPanel({
           setCollapsed(false);
           setUnreadCount(0);
         }}
-        className="war-room-launcher pointer-events-auto absolute right-0 bottom-0 inline-flex items-center gap-2.5 rounded-full border border-zinc-700/85 bg-[#151821]/95 py-2 pr-3.5 pl-2.5 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md hover:border-zinc-600 hover:bg-[#1b202c] active:scale-[0.97]"
+        className="war-room-launcher pointer-events-auto absolute right-0 bottom-0 inline-flex items-center gap-2.5 rounded-full border border-[rgba(63,63,70,0.55)] bg-[rgba(17,17,21,0.94)] py-2 pr-3.5 pl-2.5 text-xs font-medium text-zinc-100 shadow-[0_18px_42px_-14px_rgba(0,0,0,0.58)] backdrop-blur-[18px] hover:border-zinc-500/70 hover:bg-[#191920] active:scale-[0.97]"
       >
-        <span className="relative grid h-7 w-7 place-items-center rounded-full bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
+        <span className="relative grid h-7 w-7 place-items-center rounded-full bg-[#1c1c24] text-sky-300 ring-1 ring-[#2c2c35]">
           <MessageSquare className="h-3.5 w-3.5" />
           <span
             className={cn(
-              'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#151821]',
+              'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#111115]',
               isReconnecting ? 'bg-amber-400' : 'bg-emerald-400',
             )}
           />
         </span>
         <span className="font-semibold tracking-tight">SOC War Room</span>
-        <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300 tabular-nums">
+        <span className="rounded-full bg-[#1e1e26] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-300 tabular-nums">
           {visibleMessages.length}
         </span>
         {unreadCount > 0 && (
-          <span className="rounded-full bg-sky-500 px-1.5 py-0.5 font-mono text-[0.65rem] font-bold text-zinc-950 tabular-nums">
+          <span className="rounded-full bg-sky-400 px-1.5 py-0.5 font-mono text-[0.65rem] font-bold text-zinc-950 tabular-nums">
             +{unreadCount}
           </span>
         )}
       </button>
 
-      {/* Compact Right-Anchored Telegram Chat Window */}
+      {/* Compact Right-Anchored War Room Chat Window */}
       <aside
         data-testid="soc-war-room-chat"
         data-state={collapsed ? 'collapsed' : 'open'}
         aria-label="SOC War Room Group Chat"
         aria-hidden={collapsed}
         className={cn(
-          'war-room-window absolute right-0 bottom-0 flex h-[min(29.5rem,calc(100%-3rem))] w-full flex-col overflow-hidden rounded-2xl border border-zinc-800/95 bg-[#13161d]/96 text-zinc-100 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl',
+          'war-room-window af-island absolute right-0 bottom-0 flex h-[min(29.5rem,calc(100%-3rem))] w-full flex-col overflow-hidden bg-[rgba(17,17,21,0.94)] text-zinc-100',
           collapsed ? 'pointer-events-none' : 'pointer-events-auto',
         )}
       >
-        {/* Telegram Group Header */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#161922]/95 px-3.5 py-2.5">
+        {/* War Room Group Header */}
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-500/25 to-emerald-500/15 text-sky-300 ring-1 ring-white/10">
+            <div className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1b1b23] text-sky-300 ring-1 ring-[#2c2c35]">
               <Radio className="h-4 w-4" />
               <span
                 className={cn(
-                  'absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full ring-2 ring-[#161922]',
+                  'absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full ring-2 ring-[#111115]',
                   isReconnecting ? 'bg-amber-400' : 'bg-emerald-400',
                 )}
               />
@@ -363,7 +363,7 @@ export function WarRoomChatPanel({
                 <h2 className="truncate text-[0.8125rem] leading-tight font-semibold tracking-[-0.01em] text-zinc-100">
                   SOC War Room
                 </h2>
-                <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-[0.6rem] font-medium text-zinc-400">
+                <span className="rounded-full border border-[#282830] bg-[#16161c] px-2 py-px font-mono text-[0.6rem] font-medium text-zinc-400">
                   1-way SSE
                 </span>
               </div>
@@ -395,8 +395,8 @@ export function WarRoomChatPanel({
               className={cn(
                 'grid h-7 w-7 place-items-center rounded-full transition-colors active:scale-95',
                 searchOpen
-                  ? 'bg-sky-500/15 text-sky-300'
-                  : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100',
+                  ? 'bg-sky-400/15 text-sky-300'
+                  : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-100',
               )}
             >
               <Search className="h-3.5 w-3.5" />
@@ -405,7 +405,7 @@ export function WarRoomChatPanel({
               type="button"
               onClick={() => setCollapsed(true)}
               aria-label="Collapse SOC War Room Chat"
-              className="grid h-7 w-7 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100 active:scale-95"
+              className="grid h-7 w-7 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-[#1e1e26] hover:text-zinc-100 active:scale-95"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
@@ -413,13 +413,13 @@ export function WarRoomChatPanel({
         </header>
 
         {/* Pinned Incident Filter & Search Sub-bar */}
-        <div className="shrink-0 space-y-1.5 border-b border-white/[0.05] bg-[#13161d]/95 px-3 py-1.5 text-[0.6875rem]">
+        <div className="shrink-0 space-y-1.5 border-b border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-3.5 py-2 text-[0.6875rem]">
           <div className="flex items-center gap-1.5">
             <select
               aria-label="Filter War Room by incident"
               value={incidentFilter}
               onChange={(e) => setIncidentFilter(e.target.value)}
-              className="h-6 min-w-0 flex-1 cursor-pointer rounded-md border border-white/[0.07] bg-[#0c0e13] px-2 text-[0.6875rem] text-zinc-200 outline-none transition-colors focus:border-sky-500/50"
+              className="af-capsule-select h-7 min-w-0 flex-1 px-3 text-[0.6875rem] text-zinc-200"
             >
               <option value="all">
                 All tracked incidents ({trackedIncidents.length})
@@ -435,7 +435,7 @@ export function WarRoomChatPanel({
               <button
                 type="button"
                 onClick={onClearRoleFilter}
-                className="inline-flex max-w-[10.5rem] shrink-0 items-center gap-1 rounded-full border border-sky-400/35 bg-sky-400/12 px-2 py-0.5 text-[0.65rem] font-medium text-sky-300 transition-colors hover:bg-sky-400/20 active:scale-95"
+                className="inline-flex max-w-[10.5rem] shrink-0 items-center gap-1 rounded-full border border-sky-400/35 bg-sky-400/12 px-2.5 py-0.5 text-[0.65rem] font-medium text-sky-300 transition-colors hover:bg-sky-400/20 active:scale-95"
               >
                 <span className="truncate">@{roleFilter}</span>
                 <X className="h-2.5 w-2.5 shrink-0" />
@@ -445,7 +445,7 @@ export function WarRoomChatPanel({
 
           {searchOpen && (
             <div className="disclosure-enter relative flex items-center">
-              <Search className="pointer-events-none absolute left-2 h-3 w-3 text-zinc-500" />
+              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-zinc-500" />
               <input
                 ref={searchInputRef}
                 type="search"
@@ -453,14 +453,14 @@ export function WarRoomChatPanel({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter messages, CVE, target…"
                 aria-label="Filter War Room text"
-                className="h-6 w-full rounded-md border border-white/[0.07] bg-[#0c0e13] pr-6 pl-6 text-[0.6875rem] text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-sky-500/50"
+                className="af-capsule-input h-7 w-full pr-7 pl-7 text-[0.6875rem]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-1.5 text-zinc-500 hover:text-zinc-200"
+                  className="absolute right-2.5 text-zinc-500 hover:text-zinc-200"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -469,7 +469,7 @@ export function WarRoomChatPanel({
           )}
         </div>
 
-        {/* Telegram Wallpaper Message Stream */}
+        {/* Obsidian Zinc Wallpaper Message Stream */}
         <div className="war-room-chat-wallpaper relative min-h-0 flex-1">
           <div
             ref={scrollRef}
@@ -478,7 +478,7 @@ export function WarRoomChatPanel({
           >
             {sections.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-                <span className="rounded-full border border-white/[0.06] bg-[#161922]/90 px-3 py-1 text-[0.72rem] font-medium text-zinc-300 shadow-sm">
+                <span className="rounded-full border border-[#26262f] bg-[#16161c]/95 px-3 py-1 text-[0.72rem] font-medium text-zinc-300 shadow-sm">
                   No messages yet
                 </span>
                 <p className="mt-2 max-w-[16rem] text-[0.6875rem] leading-relaxed text-zinc-500">
@@ -490,9 +490,9 @@ export function WarRoomChatPanel({
             ) : (
               sections.map((section, sectionIdx) => (
                 <div key={section.dayKey} className="mb-2">
-                  {/* Inline Telegram Date Pill */}
+                  {/* Inline Date Pill */}
                   <div className="my-2 flex justify-center">
-                    <span className="rounded-full border border-white/[0.06] bg-[#12151c]/90 px-2.5 py-0.5 text-[0.65rem] font-medium text-zinc-300 shadow-sm">
+                    <span className="rounded-full border border-[#26262f] bg-[#16161c]/95 px-2.5 py-0.5 text-[0.65rem] font-medium text-zinc-300 shadow-sm">
                       {section.dayLabel}
                     </span>
                   </div>
@@ -517,15 +517,15 @@ export function WarRoomChatPanel({
                     const staggerMs = Math.min(runningAnimIdx * 22, 132);
                     runningAnimIdx += 1;
 
-                    // Asymmetric Telegram bubble border-radius stack
+                    // Asymmetric speech bubble border-radius stack
                     const bubbleRadius =
                       isFirstInRun && showAvatarAndTail
-                        ? 'rounded-[14px] rounded-bl-[4px]'
+                        ? 'rounded-[16px] rounded-bl-[4px]'
                         : isFirstInRun
-                          ? 'rounded-[14px] rounded-bl-[5px]'
+                          ? 'rounded-[16px] rounded-bl-[5px]'
                           : showAvatarAndTail
-                            ? 'rounded-[14px] rounded-tl-[5px] rounded-bl-[4px]'
-                            : 'rounded-[14px] rounded-tl-[5px] rounded-bl-[5px]';
+                            ? 'rounded-[16px] rounded-tl-[5px] rounded-bl-[4px]'
+                            : 'rounded-[16px] rounded-tl-[5px] rounded-bl-[5px]';
 
                     return (
                       <div
@@ -543,7 +543,7 @@ export function WarRoomChatPanel({
                               type="button"
                               onClick={() => handleToggleRole(msg.roleTitle)}
                               title={`Filter by ${msg.roleTitle}`}
-                              className="group relative block h-7 w-7 overflow-hidden rounded-full bg-[#1d222d] ring-1 ring-white/10 transition-transform duration-150 hover:scale-105 active:scale-95"
+                              className="group relative block h-7 w-7 overflow-hidden rounded-full bg-[#1c1c24] ring-1 ring-[#2c2c35] transition-transform duration-150 hover:scale-105 active:scale-95"
                             >
                               {worker?.avatarUrl ? (
                                 <img
@@ -563,10 +563,10 @@ export function WarRoomChatPanel({
                           )}
                         </div>
 
-                        {/* Telegram Speech Bubble */}
+                        {/* Obsidian Speech Bubble */}
                         <div
                           className={cn(
-                            'relative max-w-[calc(100%-2.5rem)] min-w-[9.5rem] border border-white/[0.055] bg-[#191d26]/95 px-2.5 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.35)]',
+                            'relative max-w-[calc(100%-2.5rem)] min-w-[9.5rem] border border-[#25252d] bg-[#16161c]/95 px-2.5 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.35)]',
                             bubbleRadius,
                           )}
                         >
@@ -575,7 +575,7 @@ export function WarRoomChatPanel({
                             <svg
                               aria-hidden="true"
                               viewBox="0 0 8 11"
-                              className="pointer-events-none absolute -left-[6px] bottom-0 h-[11px] w-[8px] text-[#191d26]"
+                              className="pointer-events-none absolute -left-[6px] bottom-0 h-[11px] w-[8px] text-[#16161c]"
                             >
                               <path
                                 d="M8 0v11H0C3.2 10.2 6.2 7.2 8 0Z"
@@ -598,12 +598,12 @@ export function WarRoomChatPanel({
                             </div>
                           )}
 
-                          {/* Telegram Reply-Style Incident Context Quote */}
+                          {/* Reply-Style Incident Context Quote */}
                           {showIncidentQuote && (
                             <button
                               type="button"
                               onClick={() => onOpenIncident(msg.incidentId)}
-                              className="war-room-quote-btn relative mb-1 flex w-full items-center justify-between gap-2 overflow-hidden rounded-[6px] bg-white/[0.045] py-1 pr-2 pl-3 text-left transition-colors hover:bg-white/[0.085] active:scale-[0.99]"
+                              className="war-room-quote-btn relative mb-1 flex w-full items-center justify-between gap-2 overflow-hidden rounded-[10px] border border-[#24242c] bg-[#1c1c23]/90 py-1 pr-2 pl-3 text-left transition-colors hover:border-[#32323d] hover:bg-[#22222b] active:scale-[0.99]"
                             >
                               <span
                                 aria-hidden="true"
@@ -653,7 +653,7 @@ export function WarRoomChatPanel({
               ))
             )}
 
-            {/* Live Telegram Typing / Analyzing Bubble when an agent is working */}
+            {/* Live Typing / Analyzing Bubble when an agent is working */}
             {activeWorkingAgents.length > 0 && (
               <div
                 className={cn(
@@ -669,7 +669,7 @@ export function WarRoomChatPanel({
                     const lead = activeWorkingAgents[0]!;
                     const w = workerByRole.get(lead.roleTitle);
                     return (
-                      <span className="block h-7 w-7 overflow-hidden rounded-full bg-[#1d222d] ring-1 ring-sky-400/40">
+                      <span className="block h-7 w-7 overflow-hidden rounded-full bg-[#1c1c24] ring-1 ring-sky-400/40">
                         {w?.avatarUrl ? (
                           <img
                             src={w.avatarUrl}
@@ -685,7 +685,7 @@ export function WarRoomChatPanel({
                     );
                   })()}
                 </div>
-                <div className="inline-flex items-center gap-2 rounded-[14px] rounded-bl-[4px] border border-white/[0.055] bg-[#191d26]/95 px-3 py-2 text-[0.6875rem] text-zinc-300">
+                <div className="inline-flex items-center gap-2 rounded-[16px] rounded-bl-[4px] border border-[#25252d] bg-[#16161c]/95 px-3 py-2 text-[0.6875rem] text-zinc-300">
                   <span className="max-w-[13rem] truncate text-zinc-400">
                     {activeWorkingAgents[0]!.roleTitle}
                   </span>
@@ -708,25 +708,25 @@ export function WarRoomChatPanel({
             )}
           </div>
 
-          {/* Floating Telegram Jump-to-Latest Button */}
+          {/* Floating Jump-to-Latest Button */}
           <button
             type="button"
             data-visible={!atBottom}
             aria-label="Scroll to latest messages"
             onClick={() => scrollToBottom('smooth')}
-            className="war-room-fab absolute right-3 bottom-3 z-20 grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-[#1c212c]/95 text-zinc-200 shadow-lg backdrop-blur hover:bg-[#252b39] active:scale-95"
+            className="war-room-fab absolute right-3 bottom-3 z-20 grid h-8 w-8 place-items-center rounded-full border border-[#2e2e38] bg-[#18181f]/95 text-zinc-200 shadow-lg backdrop-blur hover:border-zinc-500 hover:bg-[#22222b] active:scale-95"
           >
             <ArrowDown className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-2 -right-1 rounded-full bg-sky-500 px-1.5 py-px font-mono text-[0.6rem] font-bold text-zinc-950 tabular-nums">
+              <span className="absolute -top-2 -right-1 rounded-full bg-sky-400 px-1.5 py-px font-mono text-[0.6rem] font-bold text-zinc-950 tabular-nums">
                 {unreadCount}
               </span>
             )}
           </button>
         </div>
 
-        {/* Honest Telegram Broadcast Channel Footer Bar */}
-        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.06] bg-[#151821]/95 px-3.5 py-2 text-[0.6875rem] text-zinc-400">
+        {/* Honest Broadcast Channel Footer Bar */}
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-4 py-2.5 text-[0.6875rem] text-zinc-400">
           <span className="truncate">
             Broadcast channel · Redacted 1-way SSE ({visibleMessages.length})
           </span>
@@ -738,7 +738,7 @@ export function WarRoomChatPanel({
                 setSearchQuery('');
                 onClearRoleFilter();
               }}
-              className="shrink-0 font-medium text-sky-400 hover:text-sky-300"
+              className="shrink-0 rounded-full border border-[#282830] bg-[#16161c] px-2.5 py-0.5 text-[0.65rem] font-medium text-sky-400 transition-colors hover:border-sky-400/40 hover:text-sky-300"
             >
               Reset
             </button>

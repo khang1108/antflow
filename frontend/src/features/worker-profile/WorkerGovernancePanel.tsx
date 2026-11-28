@@ -19,8 +19,7 @@ interface WorkerGovernancePanelProps {
 
 const RESTRICTIVE_EFFECTS: RestrictiveGrantInput['effect'][] = ['deny', 'require_approval'];
 
-const FIELD_CLASS =
-  'h-8 w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-600';
+const FIELD_CLASS = 'af-capsule-input w-full';
 
 export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePanelProps) {
   const { worker } = detail;
@@ -104,8 +103,8 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#111114] p-4">
-      <div className="border-b border-zinc-800/80 pb-3">
+    <section className="af-island space-y-4 p-5">
+      <div className="border-b border-dashed border-[#26262f] pb-3">
         <h2 className="text-xs font-semibold text-zinc-100">Team Governance &amp; IAM</h2>
       </div>
 
@@ -144,10 +143,10 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-3">
+        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
           <div className="flex items-center gap-2">
             <span className="text-zinc-500">Lifecycle</span>
-            <StatusPill status={worker.lifecycleState} subtle />
+            <StatusPill status={worker.lifecycleState} />
           </div>
           <Button
             variant={suspended ? 'primary' : 'danger'}
@@ -164,12 +163,12 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
           </Button>
         </div>
 
-        <div className="space-y-2.5 border-t border-zinc-800/70 pt-3">
+        <div className="space-y-2.5 border-t border-dashed border-[#26262f] pt-3">
           <div className="text-[0.75rem] font-medium text-zinc-300">Active IAM Grants</div>
           {activeGrants.length === 0 ? (
             <p className="text-[0.75rem] text-zinc-500">No active grants.</p>
           ) : (
-            <ul className="divide-y divide-zinc-800/70 rounded-md border border-zinc-800 bg-[#09090b]">
+            <ul className="af-subcard divide-y divide-dashed divide-[#26262f]">
               {activeGrants.map((g) => (
                 <li
                   key={g.id}

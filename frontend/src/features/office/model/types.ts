@@ -25,7 +25,8 @@ export type ZoneId =
   | 'collab_hub'
   | 'review_corner'
   | 'coffee_corner'
-  | 'entrance_corridor';
+  | 'entrance_corridor'
+  | 'service_pod';
 
 export type ConnectionState = 'live' | 'reconnecting' | 'disconnected';
 
@@ -59,6 +60,11 @@ export interface OfficeActivityEntry {
 
 export interface OfficeWorker {
   workerId: string;
+  baseWorkerId?: string;
+  assignedDeptId?: string;
+  assignedTargetId?: string;
+  deploymentMode?: 'hq' | 'field' | 'holo_relay';
+  isHoloRelay?: boolean;
   displayName: string;
   role: string;
   /** Model the agent runs on, or a label when it follows the org default. */

@@ -44,15 +44,16 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
   * **L2 (`Intra-Service Graph`):** Deterministic `<= 150`-node projection across **4 Security Lenses** (`Attack Surface`, `CVE Reachability`, `Shared-State & Race Contention`, `Hubs & Blast Radius`), 5-rank Sugiyama barycenter layout, and a memoized `<= 25`-line **Redacted Read-Only Code Peek** (IDE-free).
 * **Signal Sources & Admin:** OSV Watchdog controls, per-target `auditSchedule`, Shield Gateway runtime monitoring & Flow C `Anomaly Clusters`, and secret-blind `Runtime Subsystems` status.
 * **Policies & Approvals:** Human-signed `AutonomyPolicy` (`level2Enabled`, `protectedPaths`, canary thresholds) and single-use approvals for Draft PRs and Containment (displaying `Containment Officer` FP/500 review).
-* **Unified 3D Cybernetic SOC Campus & Telegram `SOC War Room` (`PR #10 + PR #11`):** Single-scene WebGL campus rendering `Fleet Command` + per-repo 8-worker islands concurrently with `Camera Fly-to`, Smart LOD scoped nameplates, and GLSL comet-shader optical floor conduits (`Command Bus` + `Service Mesh`), paired with a right-dock **1-way SSE `SOC War Room Group Chat`** that never feeds back into Red/Blue prompts.
+* **Unified 3D Cybernetic SOC Campus & Telegram `SOC War Room` (`PR #10 + PR #11 + Concept C`):** Single-scene Titanium-Zinc 3D diorama rendering `Security HQ` (housing the org's shared 8-specialist response team) alongside compact per-repo **Target Service Pods** where field specialists and concurrent translucent **`Holo-Relay`** projections deploy dynamically during incidents, complete with `Camera Fly-to`, Smart LOD scoped nameplates, and GLSL comet-shader optical floor conduits (`Command Bus` + `Service Mesh`), paired with a GPU `clip-path` Chibi roster rail and right-dock **1-way SSE `SOC War Room Group Chat`** that never feeds back into Red/Blue prompts.
+* **Floating Capsule Islands Interior Console (`feat/interior-ui-overhaul`):** Consistent Dark Monochrome Zinc spatial shell (`floating-islands.css`, `IslandCard`, `SegmentedMeter`, self-hosted `@fontsource-variable/plus-jakarta-sans` & `@fontsource-variable/jetbrains-mono` under strict `font-src 'self' data:;` CSP) with hardware-composited `clip-path` hover rails and `uiMotionGate` frame-budget coordination over Three.js.
 
 ---
 
 ## Tech Stack
 
 * **Backend (`backend/`):** Node.js 20+, Fastify 5, Drizzle ORM + SQLite (`node:sqlite` WAL), Zod v4, Vercel AI SDK v7 (`ai` + `@ai-sdk/amazon-bedrock`), TypeScript Compiler API + Python `ast` (`Security Graphify` + `FleetKnowledgeGraph`), Docker (`--network=none` sandbox + `127.0.0.1` staging replicas).
-* **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4, Zustand, `@xyflow/react`, Three.js (`EffectComposer` HalfFloat MSAA + CSS-1x `UnrealBloomPass`).
-* **Quality & Testing:** Vitest (`60` backend suites / `413` tests; `17` frontend suites / `76` tests), ESLint, `tsc --noEmit`, and `19` geometry-verified `/diagram-design` SVGs.
+* **Frontend (`frontend/`):** React 19, Vite 8, TypeScript (`strict: true`), Tailwind CSS v4 (`@layer components`), Zustand, `@xyflow/react`, bundled `Plus Jakarta Sans` & `JetBrains Mono` variable fonts, Three.js (`NoToneMapping` Titanium-Zinc toon pipeline + `EffectComposer` HalfFloat MSAA + CSS-1x `UnrealBloomPass`).
+* **Quality & Testing:** Vitest (`60` backend suites / `413` tests; `23` frontend suites / `112` tests), ESLint, `tsc --noEmit`, and `19` geometry-verified `/diagram-design` SVGs.
 
 ---
 

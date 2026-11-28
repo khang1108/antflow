@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
 import type { AppRoute } from '@/store/useWorkforceStore';
 import { Button } from '@/shared/ui/Button';
+import { SegmentedMeter, type SegmentedMeterTone } from '@/shared/ui/SegmentedMeter';
 import {
   buildPipelineFunnelSummary,
   formatPct,
@@ -14,20 +15,20 @@ interface PipelineFunnelPanelProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-const BAR_CLASS: Record<PipelineFunnelStageRow['barTone'], string> = {
-  zinc: 'bg-zinc-500',
-  platinum: 'bg-zinc-300',
-  amber: 'bg-amber-400',
-  emerald: 'bg-emerald-400',
-  rose: 'bg-rose-400',
+const METER_TONE: Record<PipelineFunnelStageRow['barTone'], SegmentedMeterTone> = {
+  zinc: 'zinc',
+  platinum: 'zinc',
+  amber: 'amber',
+  emerald: 'emerald',
+  rose: 'rose',
 };
 
 export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelProps) {
   const summary = funnel ? buildPipelineFunnelSummary(funnel) : null;
 
   return (
-    <section className="flex flex-col rounded-xl border border-zinc-800 bg-[#111114] transition-colors hover:border-zinc-700">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-5 py-4">
+    <section className="af-island af-island-hover flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
             Security Intake &amp; Triage Funnel
@@ -36,7 +37,7 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
             How advisories, audits, and runtime alerts progress to verified fixes
           </p>
         </div>
-        <Button variant="ghost" size="xs" onClick={() => onNavigate('incidents')}>
+        <Button variant="secondary" size="xs" onClick={() => onNavigate('incidents')}>
           All incidents <ArrowRight className="h-3 w-3" />
         </Button>
       </div>
@@ -54,7 +55,7 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
                 key={src.key}
                 type="button"
                 onClick={() => onNavigate(src.key === 'cve' ? 'watchdog' : 'incidents')}
-                className="rounded-lg border border-zinc-800 bg-[#17171b] px-3 py-2.5 text-left transition-colors hover:border-zinc-700 hover:bg-[#1f1f24]"
+                className="af-subcard px-3 py-2.5 text-left transition-colors hover:border-zinc-600 hover:bg-[#1c1c24]"
               >
                 <div className="truncate text-[0.72rem] text-zinc-400">{src.label}</div>
                 <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
@@ -67,8 +68,8 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
             ))}
           </div>
 
-          {/* Stage bars */}
-          <div className="space-y-2">
+          {/* Segmented stage meters */}
+          <div className="space-y-1.5">
             {summary.stages.map((stage) => {
               const widthPct = toPercentWidth(stage.count, summary.totalIntake);
               return (
@@ -77,32 +78,32 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
                   type="button"
                   title={stage.caption}
                   onClick={() => onNavigate(stage.targetRoute)}
-                  className="group block w-full rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[#17171b]/70"
+                  className="af-row-capsule group block w-full px-2.5 py-2 text-left"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-zinc-200 group-hover:text-white">
-                        {stage.label}
-                      </div>
-                      <div className="truncate text-[0.68rem] text-zinc-500">
-                        {stage.caption}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
-                      <span className="font-mono text-xs font-medium text-zinc-100">
-                        {stage.count}
+                  <SegmentedMeter
+                    value={stage.count > 0 ? Math.max(4, widthPct) : 0}
+                    segments={22}
+                    tone={METER_TONE[stage.barTone]}
+                    compact
+                    label={
+                      <span>
+                        <span className="font-medium text-zinc-200 group-hover:text-white">
+                          {stage.label}
+                        </span>
+                        <span className="ml-2 text-[0.74rem] font-normal text-zinc-500">
+                          {stage.caption}
+                        </span>
                       </span>
-                      <span className="w-10 text-right text-xs text-zinc-400">
-                        {formatPct(stage.sharePct, 0)}
+                    }
+                    valueLabel={
+                      <span>
+                        {stage.count}{' '}
+                        <span className="ml-1 text-zinc-400">
+                          {formatPct(stage.sharePct, 0)}
+                        </span>
                       </span>
-                    </div>
-                  </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${BAR_CLASS[stage.barTone]}`}
-                      style={{ width: `${stage.count > 0 ? Math.max(3, widthPct) : 0}%` }}
-                    />
-                  </div>
+                    }
+                  />
                 </button>
               );
             })}

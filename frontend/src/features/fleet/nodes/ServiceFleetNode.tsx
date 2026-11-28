@@ -14,12 +14,12 @@ export function ServiceFleetNode({ data }: NodeProps) {
 
   return (
     <div
-      className={`group w-[256px] rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+      className={`group w-[256px] rounded-2xl border px-3.5 py-3 text-left shadow-lg transition-colors ${
         isAffectedByCve
           ? 'border-[#fb923c] bg-[#1c1410]'
           : isSelected
-            ? 'border-zinc-400 bg-[#17171b]'
-            : 'border-zinc-800 bg-[#111114] hover:border-zinc-600'
+            ? 'border-zinc-400 bg-[#1a1a22]'
+            : 'border-[#2b2b34] bg-[#14141a] hover:border-zinc-600'
       }`}
     >
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-zinc-700 !bg-zinc-500" />
@@ -30,7 +30,7 @@ export function ServiceFleetNode({ data }: NodeProps) {
           {service.targetId}
         </span>
         {isAffectedByCve && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#fb923c]/40 bg-[#fb923c]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#fb923c]">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#fb923c]/40 bg-[#fb923c]/10 px-2 py-0.5 font-mono text-[10px] font-medium text-[#fb923c]">
             <ShieldAlert className="h-2.5 w-2.5" />
             CVE
           </span>
@@ -41,7 +41,7 @@ export function ServiceFleetNode({ data }: NodeProps) {
         {service.files} files · {service.entrypoints} entries · {service.sinks} sinks
       </div>
 
-      <div className="mt-2 flex items-center justify-between border-t border-zinc-800/80 pt-1.5">
+      <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-[#26262f] pt-2">
         <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
           {service.externalCalls} ext calls
         </span>
@@ -52,7 +52,7 @@ export function ServiceFleetNode({ data }: NodeProps) {
             e.stopPropagation();
             onInspectL2(service.targetId);
           }}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-50"
+          className="inline-flex items-center gap-1 rounded-full border border-[#2c2c35] bg-[#1c1c24] px-2.5 py-0.5 text-[11px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-zinc-50"
         >
           Inspect L2
           <ArrowRight className="h-3 w-3" />
