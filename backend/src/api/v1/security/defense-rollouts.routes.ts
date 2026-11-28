@@ -188,12 +188,21 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
   });
 
   app.post('/watchdog/poll', { preHandler: options.requireRoles('org_admin') }, async (request) => {
+    const body = z
+      .object({
+        targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+      })
+      .strict()
+      .parse(request.body ?? {});
     if (!options.triggerWatchdogPoll) {
       return {
         tick: { packagesQueried: 0, advisoriesFetched: 0, incidentsOpened: 0, skippedKnown: 0, truncated: false },
       };
     }
-    const tick = await options.triggerWatchdogPoll(toCtx(request));
+    const tick = await options.triggerWatchdogPoll(
+      toCtx(request),
+      body.targetIds && body.targetIds.length > 0 ? { targetIds: body.targetIds } : undefined,
+    );
     return responseRedactor.redactObject({ tick });
   });
 };

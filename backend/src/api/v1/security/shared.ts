@@ -28,7 +28,15 @@ import type { AuditService } from '../../../audits/audits.service';
 import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
 import type { RuntimeStatusSnapshot } from '../../../container';
 import type { RequestContext } from '../../../core/context';
-import type { WatchdogTickResult } from '../../../intel/osvWatchdog.job';
+import type { OsvClient } from '../../../intel/osvClient';
+import type {
+  createOsvWatchdogJob,
+  WatchdogTickResult,
+} from '../../../intel/osvWatchdog.job';
+import type {
+  WatchdogPollTrigger,
+  WatchdogRepository,
+} from '../../../intel/watchdogConfig.repository';
 import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
 import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
 import type { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
@@ -45,8 +53,14 @@ export interface SecurityRoutesOptions {
   anomalyClusters?: AnomalyClustersRepository;
   reTriageAnomalyCluster?: AnomalyRetriager;
   runtimeStatus?: (orgId?: string) => RuntimeStatusSnapshot;
-  triggerWatchdogPoll?: (ctx: RequestContext) => Promise<WatchdogTickResult>;
+  triggerWatchdogPoll?: (
+    ctx: RequestContext,
+    opts?: { trigger?: WatchdogPollTrigger; targetIds?: string[] },
+  ) => Promise<WatchdogTickResult>;
   threatWatchdog?: import('../../../intel/threatWatchdog.service').ThreatWatchdogService;
+  watchdogRepo?: WatchdogRepository;
+  osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
+  osvWatchdogJob?: ReturnType<typeof createOsvWatchdogJob>;
   /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
   canaryScenarios: CanaryScenarioService | null;
   bench: BadPatchBenchService;
@@ -82,6 +96,27 @@ export const incidentIdParamsSchema = z.object({ id: z.string().trim().min(1).ma
 // Model-written exploit scenarios are stored verbatim for replay fidelity; anything leaving the
 // API goes through the redactor so a secret echoed into a scenario never reaches the renderer.
 export const responseRedactor = createSecretRedactor();
+
+export interface SharedWatchdogRuntime {
+  watchdogRepo: WatchdogRepository;
+  osvClient: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
+  osvWatchdogJob: ReturnType<typeof createOsvWatchdogJob>;
+}
+
+const sharedWatchdogRuntimes = new WeakMap<object, SharedWatchdogRuntime>();
+
+export function registerSharedWatchdogRuntime(
+  targetsRepo: object,
+  runtime: SharedWatchdogRuntime,
+): void {
+  sharedWatchdogRuntimes.set(targetsRepo, runtime);
+}
+
+export function getSharedWatchdogRuntime(
+  targetsRepo: object | undefined,
+): SharedWatchdogRuntime | undefined {
+  return targetsRepo ? sharedWatchdogRuntimes.get(targetsRepo) : undefined;
+}
 
 export function toCtx(request: { authContext?: { orgId: string; actorId: string; correlationId: string } }) {
   const auth = request.authContext!;

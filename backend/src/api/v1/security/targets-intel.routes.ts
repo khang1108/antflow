@@ -1,14 +1,21 @@
 import { z } from 'zod';
-import { NotFoundError } from '../../../core/errors';
+import { NotFoundError, ValidationError } from '../../../core/errors';
 import { targetManifestSchema } from '../../../engine/contracts/types';
 import { describeSkillPacks } from '../../../engine/runtime/skills';
+import { createOsvClient } from '../../../intel/osvClient';
 import { resolveTargetEcosystems } from '../../../targets/pipelineConfig';
 import {
   readManagedSource,
   TargetOnboardingService,
 } from '../../../targets/targetOnboarding.service';
 import type { SecurityTargetRecord } from '../../../targets/targets.repository';
-import { responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
+import {
+  getSharedWatchdogRuntime,
+  responseRedactor,
+  targetIdParamsSchema,
+  toCtx,
+  type SecurityRouteRegistrar,
+} from './shared';
 
 const targetIdSlugSchema = z
   .string()
@@ -59,8 +66,52 @@ const importAdvisoryBodySchema = z.object({
   targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
 
+const lookupAdvisoryBodySchema = z
+  .object({
+    advisoryId: z.string().trim().min(1).max(120),
+    targetIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  })
+  .strict();
+
+const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/i;
+const GHSA_ID_RE = /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i;
+const ECOSYSTEM_ADVISORY_RE = /^(?:PYSEC|RUSTSEC|GO)-\d{4}-\d{1,8}$/i;
+
+function normalizeLookupAdvisoryId(raw: string): string {
+  const trimmed = raw.trim();
+  if (GHSA_ID_RE.test(trimmed)) {
+    return `GHSA-${trimmed.slice(5).toLowerCase()}`;
+  }
+  if (CVE_ID_RE.test(trimmed) || ECOSYSTEM_ADVISORY_RE.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  throw new ValidationError(
+    'Invalid advisoryId: expected CVE-YYYY-NNNN, GHSA-xxxx-xxxx-xxxx, PYSEC-YYYY-NNN, RUSTSEC-YYYY-NNN, or GO-YYYY-NNN',
+  );
+}
+
 export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options) => {
   const { targetsRepo, orgRepo, intel, clock, fixturesRoot } = options;
+
+  function scheduleTargetOsvScan(
+    orgId: string,
+    targetId: string,
+    trigger: 'onboard' | 'resync',
+  ): void {
+    const runtime = getSharedWatchdogRuntime(targetsRepo);
+    const watchdogRepo = options.watchdogRepo ?? runtime?.watchdogRepo;
+    const osvWatchdogJob = options.osvWatchdogJob ?? runtime?.osvWatchdogJob;
+    if (!watchdogRepo || !osvWatchdogJob) return;
+    void (async () => {
+      try {
+        const cfg = await watchdogRepo.getOrDefaultConfig(orgId, clock.now().toISOString());
+        if (!cfg.enabled || cfg.paused || !cfg.osvEnabled) return;
+        await osvWatchdogJob.tickForOrg(orgId, { trigger, targetIds: [targetId] });
+      } catch {
+        // Non-blocking background scan: errors/conflicts must never fail onboard or resync.
+      }
+    })();
+  }
 
   const onboardingService =
     options.targetOnboardingService ??
@@ -84,6 +135,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     const ctx = toCtx(request);
     const body = onboardTargetBodySchema.parse(request.body);
     const result = await onboardingService.onboard(ctx, body);
+    scheduleTargetOsvScan(ctx.orgId, result.target.targetId, 'onboard');
     return reply.status(201).send(responseRedactor.redactObject(result));
   });
 
@@ -136,6 +188,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     const { id } = targetIdParamsSchema.parse(request.params);
     const body = resyncTargetBodySchema.parse(request.body ?? {});
     const result = await onboardingService.resync(ctx, id, body);
+    scheduleTargetOsvScan(ctx.orgId, id, 'resync');
     return responseRedactor.redactObject(result);
   });
 
@@ -164,4 +217,22 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     });
     return reply.status(201).send(result);
   });
+
+  app.post(
+    '/advisories/lookup',
+    { preHandler: options.requireRoles('org_admin') },
+    async (request) => {
+      const ctx = toCtx(request);
+      const body = lookupAdvisoryBodySchema.parse(request.body ?? {});
+      const normalizedId = normalizeLookupAdvisoryId(body.advisoryId);
+      const runtime = getSharedWatchdogRuntime(targetsRepo);
+      const osv = options.osvClient ?? runtime?.osvClient ?? createOsvClient();
+      const rawAdvisory = await osv.getVuln(normalizedId);
+      const result = await intel.importAdvisory(ctx, rawAdvisory, {
+        targetIds: body.targetIds,
+        allowUnscoredFallback: true,
+      });
+      return responseRedactor.redactObject(result);
+    },
+  );
 };
