@@ -96,6 +96,55 @@ export interface WatchdogTickDto {
   skippedKnown: number;
   truncated: boolean;
   completedAt?: string;
+  queuedCount?: number;
+  filteredCount?: number;
+}
+
+export type WatchdogPollTrigger = 'scheduled' | 'manual' | 'onboard' | 'resync';
+
+export interface WatchdogPollRunDto {
+  id: string;
+  trigger: WatchdogPollTrigger;
+  targetIds: string[];
+  packagesQueried: number;
+  advisoriesFetched: number;
+  actionableFound: number;
+  incidentsOpened: number;
+  queuedCount: number;
+  filteredDevOrUncalled: number;
+  skippedKnown: number;
+  truncated: boolean;
+  completedAt: string;
+}
+
+export interface WatchdogLockfileCoverageDto {
+  path: string;
+  ecosystem: string;
+  readable: boolean;
+  prodPackages: number;
+  devPackages: number;
+  error?: string;
+}
+
+export interface WatchdogTargetCoverageDto {
+  targetId: string;
+  displayName: string;
+  language: string;
+  lockfiles: WatchdogLockfileCoverageDto[];
+  healthy: boolean;
+}
+
+export interface WatchdogCoverageTotalsDto {
+  targetsCount: number;
+  healthyTargetsCount: number;
+  prodPackagesCount: number;
+  devPackagesCount: number;
+  queuedAssessmentsCount: number;
+}
+
+export interface WatchdogCoverageDto {
+  targets: WatchdogTargetCoverageDto[];
+  totals: WatchdogCoverageTotalsDto;
 }
 
 export interface WatchdogConfigDto {
@@ -213,6 +262,7 @@ export interface RuntimeStatusDto {
     inApp: boolean;
     slackConfigured: boolean;
   };
+  demoEnabled?: boolean;
 }
 
 export interface TargetAuditScheduleDto {
@@ -463,8 +513,19 @@ export function createSecurityApi(client: HttpClient) {
     getRuntimeStatus: () =>
       client.get<RuntimeStatusDto>('/security/runtime-status'),
 
-    pollWatchdog: () =>
-      client.post<{ tick: WatchdogTickDto }>('/security/watchdog/poll', {}),
+    pollWatchdog: (targetIds?: string[]) =>
+      client.post<{ tick: WatchdogTickDto }>(
+        '/security/watchdog/poll',
+        targetIds && targetIds.length > 0 ? { targetIds } : {},
+      ),
+
+    getWatchdogHistory: (limit = 15) =>
+      client.get<{ pollRuns: WatchdogPollRunDto[] }>(
+        `/security/watchdog/history?limit=${limit}`,
+      ),
+
+    getWatchdogCoverage: () =>
+      client.get<WatchdogCoverageDto>('/security/watchdog/coverage'),
 
     getWatchdogConfig: () =>
       client.get<{ config: WatchdogConfigDto }>('/security/watchdog/config'),
