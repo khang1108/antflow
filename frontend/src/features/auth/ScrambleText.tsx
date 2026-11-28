@@ -13,12 +13,16 @@ interface ScrambleTextProps {
 export function ScrambleText({ text, className }: ScrambleTextProps) {
   const chars = Array.from(text);
   const [displayChars, setDisplayChars] = useState<string[]>(chars);
+  const [renderedText, setRenderedText] = useState(text);
+  // Per-glyph widths captured on first hover, so scrambling never reflows the line.
+  const [lockedWidths, setLockedWidths] = useState<ReadonlyMap<number, number>>(() => new Map());
   const rafMapRef = useRef<Map<number, number>>(new Map());
-  const widthMapRef = useRef<Map<number, number>>(new Map());
 
-  useEffect(() => {
-    setDisplayChars(Array.from(text));
-  }, [text]);
+  // Reset the scrambled glyphs when the text prop changes (state adjusted during render).
+  if (renderedText !== text) {
+    setRenderedText(text);
+    setDisplayChars(chars);
+  }
 
   useEffect(() => {
     const map = rafMapRef.current;
@@ -41,12 +45,11 @@ export function ScrambleText({ text, className }: ScrambleTextProps) {
         return;
       }
 
-      if (!widthMapRef.current.has(index)) {
-        const measured = target.getBoundingClientRect().width;
-        if (measured > 0) {
-          widthMapRef.current.set(index, measured);
-        }
-      }
+      const measured = target.getBoundingClientRect().width;
+      setLockedWidths((prev) => {
+        if (prev.has(index) || measured <= 0) return prev;
+        return new Map(prev).set(index, measured);
+      });
 
       const existingRaf = rafMapRef.current.get(index);
       if (existingRaf !== undefined) {
@@ -100,7 +103,7 @@ export function ScrambleText({ text, className }: ScrambleTextProps) {
           );
         }
 
-        const lockedWidth = widthMapRef.current.get(index);
+        const lockedWidth = lockedWidths.get(index);
         const shown = displayChars[index] ?? char;
 
         return (
