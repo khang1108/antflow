@@ -16,6 +16,7 @@ import {
   shouldShowCampaignTab,
 } from '@/features/campaigns/model/campaignWorkspace';
 import { createDemoCampaignSource } from '@/features/campaigns/data/campaignSource';
+import { createDemoCampaignCommands } from '@/features/campaigns/data/demoCampaignCommands';
 import { CampaignSourceSimulator } from '@/features/campaigns/components/CampaignSourceState';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
@@ -62,6 +63,7 @@ export function VirtualOfficePage() {
     INITIAL_CAMPAIGN_WORKSPACE,
   );
   const [source] = useState(createDemoCampaignSource);
+  const [commands] = useState(() => createDemoCampaignCommands(source.getSnapshot));
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const showCampaign = shouldShowCampaignTab(state, snapshot.campaigns);
   const previewCampaigns = () => {
@@ -71,6 +73,7 @@ export function VirtualOfficePage() {
   };
   const exitDemo = () => {
     source.reset();
+    commands.reset();
     dispatch({ type: 'leave-demo' });
   };
   return (
@@ -145,7 +148,7 @@ export function VirtualOfficePage() {
             {state.officeView === 'history' ? (
               <CampaignHistory state={state} dispatch={dispatch} source={snapshot} onPreview={state.demoEnabled ? undefined : previewCampaigns} />
             ) : (
-              <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} />
+              <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} commandPort={commands} demoCommands={commands} />
             )}
           </Suspense>
         )}

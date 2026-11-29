@@ -37,6 +37,7 @@ export interface CampaignRecord {
   id: string;
   title: string;
   target: string;
+  demoTargetId?: string;
   source: 'Audit' | 'Advisory' | 'Runtime';
   status: 'Running' | 'Completed' | 'Failed' | 'Cancelled';
   outcome: string;
@@ -70,7 +71,7 @@ export interface CampaignWorkspaceState {
   focusedObservationId: string | null;
   focusedTaskId: string | null;
   focusedEvidenceId: string | null;
-  inspector: 'communication' | 'coverage';
+  inspector: 'communication' | 'coverage' | 'steering';
   expandedGroups: readonly CampaignGroup[];
   historyFilter: CampaignHistoryFilter;
   selections: Readonly<Record<string, {
@@ -81,7 +82,7 @@ export interface CampaignWorkspaceState {
     focusedObservationId: string | null;
     focusedTaskId: string | null;
     focusedEvidenceId: string | null;
-    inspector: 'communication' | 'coverage';
+    inspector: 'communication' | 'coverage' | 'steering';
     expandedGroups: readonly CampaignGroup[];
   }>>;
 }
@@ -122,7 +123,8 @@ export type CampaignWorkspaceAction =
   | { type: 'toggle-group'; groupId: CampaignGroup }
   | { type: 'focus-task'; taskId: string | null }
   | { type: 'focus-evidence'; evidenceId: string | null }
-  | { type: 'filter-history'; filter: Partial<CampaignHistoryFilter> };
+  | { type: 'filter-history'; filter: Partial<CampaignHistoryFilter> }
+  | { type: 'inspect-steering'; open: boolean };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -207,6 +209,8 @@ export function campaignWorkspaceReducer(
       return { ...state, ...EMPTY_ENTITY_FOCUS, focusedEvidenceId: action.evidenceId, inspector: 'communication' };
     case 'inspect-coverage':
       return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
+    case 'inspect-steering':
+      return { ...state, inspector: action.open ? 'steering' : 'communication' };
     case 'filter-history':
       return { ...state, historyFilter: { ...state.historyFilter, ...action.filter } };
     case 'toggle-group':

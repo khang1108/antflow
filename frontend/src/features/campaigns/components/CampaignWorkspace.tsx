@@ -41,6 +41,9 @@ import { ImpactPanel } from './ImpactPanel';
 import { CampaignLinks } from './CampaignLinks';
 import { filterCampaignHistory, HISTORY_OUTCOMES } from '../model/campaignHistory';
 import type { CampaignNavigationContext, CampaignNavigationPort } from '../model/campaignNavigation';
+import type { CampaignCommandPort } from '../model/campaignCommands';
+import type { DemoCampaignCommandPort } from '../data/demoCampaignCommands';
+import { SessionSteering } from './SessionSteering';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -196,6 +199,8 @@ interface WorkspaceProps {
   onPreview?: () => void;
   navigationContext?: CampaignNavigationContext;
   onNavigate?: CampaignNavigationPort;
+  commandPort?: CampaignCommandPort;
+  demoCommands?: DemoCampaignCommandPort;
 }
 
 export function CampaignHistory({ state, dispatch, source, onPreview }: WorkspaceProps) {
@@ -265,7 +270,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview }: Workspac
   );
 }
 
-export function CampaignWorkspace({ state, dispatch, source, navigationContext, onNavigate }: WorkspaceProps) {
+export function CampaignWorkspace({ state, dispatch, source, navigationContext, onNavigate, commandPort, demoCommands }: WorkspaceProps) {
   const campaign = source.campaigns.find((item) => item.id === state.campaignId);
   if (!campaign) {
     return (
@@ -280,10 +285,10 @@ export function CampaignWorkspace({ state, dispatch, source, navigationContext, 
       </section>
     );
   }
-  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} />;
+  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} commandPort={commandPort} demoCommands={demoCommands} />;
 }
 
-function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate }: WorkspaceProps & { campaign: CampaignRecord }) {
+function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate, commandPort, demoCommands }: WorkspaceProps & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
@@ -478,7 +483,9 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           className="campaign-communication"
           aria-label="Agent communication"
         >
-          {state.inspector === 'coverage' ? (
+          {state.inspector === 'steering' ? (
+            <SessionSteering key={`${campaign.id}:${state.focusedSessionId}`} campaign={campaign} sessionId={state.focusedSessionId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} onClose={() => dispatch({ type: 'inspect-steering', open: false })} />
+          ) : state.inspector === 'coverage' ? (
             <CoverageInspector snapshot={snapshot} onClose={() => dispatch({ type: 'inspect-coverage', open: false })} />
           ) : state.focusedObservationId !== null ? (
             <ObservationInspector snapshot={snapshot} selectedId={state.focusedObservationId} onFocus={focusEntity} onClose={() => dispatch({ type: 'focus-observation', observationId: null })} />
@@ -499,6 +506,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
             )}
           </div>
           <CampaignFocusContext focus={focus} snapshot={snapshot} onFocus={focusEntity} />
+          {focus?.kind === 'session' && focus.available && <div className="campaign-focus-actions"><Button size="xs" variant="secondary" onClick={() => dispatch({ type: 'inspect-steering', open: true })}>Session controls</Button></div>}
           <div className="campaign-feed">
             {communication.length === 0 && (
               <p className="campaign-muted">
@@ -519,7 +527,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           <div className="campaign-communication-footer">
             Recorded handoffs, not private reasoning.
             <br />
-            Steering will connect in the engineer-workflow step.
+            Select a session for controls. Demo commands never affect real workers.
           </div>
           </>}
         </aside>

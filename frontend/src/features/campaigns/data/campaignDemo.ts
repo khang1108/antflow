@@ -9,6 +9,7 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
     ...DEMO_INVESTIGATION,
     execution: DEMO_EXECUTION,
     id: 'demo-audit',
+    demoTargetId: 'demo-target-account',
     title: 'Object access investigation',
     target: 'Sample Account Service',
     source: 'Audit',
@@ -131,6 +132,7 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
     ...DEMO_ADVISORY_REVIEW,
     coverage: [], tasks: [], observations: [], candidates: [], attempts: [], verifiers: [],
     id: 'demo-vex',
+    demoTargetId: 'demo-target-notification',
     title: 'Advisory reachability review',
     target: 'Sample Notification Service',
     source: 'Advisory',
@@ -184,6 +186,7 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
   {
     tier: 'T3',
     id: 'demo-unavailable',
+    demoTargetId: 'demo-target-document',
     title: 'Sandbox startup interrupted',
     target: 'Sample Document Service',
     source: 'Runtime',

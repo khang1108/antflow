@@ -36,7 +36,7 @@ export function createAdvisorySample(base: CampaignRecord, scenario: AdvisorySce
     { id: `${id}-oracle`, label: 'Demo independent oracle evidence', availableAt: 6, summary: 'Synthetic independent verifier metadata only; no held-out payload.' },
   ];
   const advisory: AdvisoryAssessment = {
-    recordedAt: 0, advisoryRef: 'DEMO-ADV-SAMPLE', targetRef: `${id}-target`,
+    recordedAt: 0, advisoryRef: 'DEMO-ADV-SAMPLE', targetRef: base.demoTargetId ?? `${id}-target`,
     stages: [
       { id: 'installed', recordedAt: 1, state: scenario === 'infrastructure_error' ? 'failed' : canonical === 'not_present' ? 'no' : 'yes', reason: scenario === 'infrastructure_error' ? 'Sandbox unavailable; dependency evidence not established.' : 'Recorded synthetic package check.', evidenceIds: scenario === 'missing-dependency-evidence' || scenario === 'infrastructure_error' ? [] : [`${id}-installed`] },
       { id: 'reachable', recordedAt: 2, state: canonical === 'not_present' || scenario === 'infrastructure_error' ? 'not_run' : canonical === 'present_not_reachable' ? 'no' : 'yes', reason: 'Recorded synthetic reachability stage; unrun is not a pass.', evidenceIds: [`${id}-reachable`] },

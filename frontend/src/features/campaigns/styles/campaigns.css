@@ -87,6 +87,54 @@
 .campaign-coverage-detail > p {
   font-size: 12px;
 }
+.campaign-focus-actions {
+  padding: 6px 16px;
+}
+.campaign-command-panel {
+  font-size: 12px;
+  padding-block: 12px;
+}
+.campaign-command-panel > p,
+.campaign-command-panel > label,
+.campaign-command-panel > button {
+  margin-top: 10px;
+}
+.campaign-command-panel textarea,
+.campaign-command-panel select,
+.campaign-command-panel input {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  margin-block: 6px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 8px;
+  background: var(--campaign-ground);
+  color: var(--campaign-text);
+}
+.campaign-command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.campaign-command-confirm {
+  padding: 12px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: var(--campaign-raised);
+}
+.campaign-command-simulation {
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--campaign-raised);
+}
+.campaign-command-simulation summary {
+  cursor: pointer;
+}
+.campaign-command-simulation label {
+  display: block;
+  margin-block: 8px;
+}
 .campaign-history-filters,
 .campaign-destination-links {
   display: flex;

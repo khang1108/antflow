@@ -110,6 +110,7 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
       campaigns = [...campaigns, {
         id,
         title: 'New sample discovery',
+        demoTargetId: `${id}-target`,
         target: `Sample Service ${nextRun - 1}`,
         source: 'Audit',
         status: 'Running',
