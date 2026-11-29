@@ -1,5 +1,6 @@
 import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, ExecutionContext, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
 import { projectInvestigation } from './campaignProjection';
+import type { CampaignHistoryFilter } from './campaignHistory';
 
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
@@ -54,6 +55,8 @@ export interface CampaignRecord {
   impact?: ImpactAssessment;
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
+  scope?: { orgId: string; targetId: string };
+  links?: { recordedAt: number; incidentIds: readonly string[] };
 }
 
 export interface CampaignWorkspaceState {
@@ -69,6 +72,7 @@ export interface CampaignWorkspaceState {
   focusedEvidenceId: string | null;
   inspector: 'communication' | 'coverage';
   expandedGroups: readonly CampaignGroup[];
+  historyFilter: CampaignHistoryFilter;
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
@@ -99,6 +103,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   ...EMPTY_ENTITY_FOCUS,
   inspector: 'communication',
   expandedGroups: [],
+  historyFilter: { source: 'All', outcome: 'All' },
   selections: {},
 };
 
@@ -116,7 +121,8 @@ export type CampaignWorkspaceAction =
   | { type: 'inspect-coverage'; open: boolean }
   | { type: 'toggle-group'; groupId: CampaignGroup }
   | { type: 'focus-task'; taskId: string | null }
-  | { type: 'focus-evidence'; evidenceId: string | null };
+  | { type: 'focus-evidence'; evidenceId: string | null }
+  | { type: 'filter-history'; filter: Partial<CampaignHistoryFilter> };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -201,6 +207,8 @@ export function campaignWorkspaceReducer(
       return { ...state, ...EMPTY_ENTITY_FOCUS, focusedEvidenceId: action.evidenceId, inspector: 'communication' };
     case 'inspect-coverage':
       return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
+    case 'filter-history':
+      return { ...state, historyFilter: { ...state.historyFilter, ...action.filter } };
     case 'toggle-group':
       return { ...state, expandedGroups: state.expandedGroups.includes(action.groupId)
         ? state.expandedGroups.filter((id) => id !== action.groupId)

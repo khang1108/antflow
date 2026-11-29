@@ -38,6 +38,9 @@ import { CampaignFocusContext } from './CampaignFocusContext';
 import { AdvisoryChain } from './AdvisoryChain';
 import { AdvisoryResultSummary } from './AdvisoryResultSummary';
 import { ImpactPanel } from './ImpactPanel';
+import { CampaignLinks } from './CampaignLinks';
+import { filterCampaignHistory, HISTORY_OUTCOMES } from '../model/campaignHistory';
+import type { CampaignNavigationContext, CampaignNavigationPort } from '../model/campaignNavigation';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -191,9 +194,12 @@ interface WorkspaceProps {
   dispatch: Dispatch<CampaignWorkspaceAction>;
   source: CampaignSourceSnapshot;
   onPreview?: () => void;
+  navigationContext?: CampaignNavigationContext;
+  onNavigate?: CampaignNavigationPort;
 }
 
 export function CampaignHistory({ state, dispatch, source, onPreview }: WorkspaceProps) {
+  const visibleCampaigns = filterCampaignHistory(source.campaigns, state.historyFilter);
   return (
     <section
       className="campaign-history campaign-ui"
@@ -210,10 +216,22 @@ export function CampaignHistory({ state, dispatch, source, onPreview }: Workspac
           {state.demoEnabled ? 'Demo records' : 'No backend connected'}
         </span>
       </div>
+      <div className="campaign-history-filters" role="group" aria-label="Campaign History filters">
+        <label>Source<select value={state.historyFilter.source} onChange={(event) => {
+          const value = (['All', 'Audit', 'Advisory', 'Runtime'] as const).find((item) => item === event.target.value);
+          if (value) dispatch({ type: 'filter-history', filter: { source: value } });
+        }}>{['All', 'Audit', 'Advisory', 'Runtime'].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+        <label>Outcome<select value={state.historyFilter.outcome} onChange={(event) => {
+          const value = HISTORY_OUTCOMES.find((item) => item === event.target.value);
+          if (value) dispatch({ type: 'filter-history', filter: { outcome: value } });
+        }}>{HISTORY_OUTCOMES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+        <span className="campaign-muted">{source.status === 'ready' || source.status === 'empty' || source.campaigns.length > 0 ? `${visibleCampaigns.length} of ${source.campaigns.length} retained demo records` : 'Record counts unavailable'}</span>
+      </div>
       {source.status !== 'ready' && <CampaignSourceState snapshot={source} onPreview={onPreview} />}
-      {source.campaigns.length > 0 && (
+      {source.campaigns.length > 0 && visibleCampaigns.length === 0 && <div className="campaign-empty" role="status"><h2>No records match these filters</h2><Button size="xs" onClick={() => dispatch({ type: 'filter-history', filter: { source: 'All', outcome: 'All' } })}>Clear History filters</Button></div>}
+      {visibleCampaigns.length > 0 && (
         <div className="campaign-history-list">
-          {source.campaigns.map((campaign) => (
+          {visibleCampaigns.map((campaign) => (
             <button
               className="campaign-history-row"
               key={campaign.id}
@@ -247,7 +265,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview }: Workspac
   );
 }
 
-export function CampaignWorkspace({ state, dispatch, source }: WorkspaceProps) {
+export function CampaignWorkspace({ state, dispatch, source, navigationContext, onNavigate }: WorkspaceProps) {
   const campaign = source.campaigns.find((item) => item.id === state.campaignId);
   if (!campaign) {
     return (
@@ -262,10 +280,10 @@ export function CampaignWorkspace({ state, dispatch, source }: WorkspaceProps) {
       </section>
     );
   }
-  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} />;
+  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} />;
 }
 
-function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & { campaign: CampaignRecord }) {
+function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate }: WorkspaceProps & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
@@ -411,6 +429,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           )}
           {state.view === 'evidence' && (
             <div className="campaign-detail-view campaign-evidence-view">
+              <CampaignLinks campaign={campaign} sequence={snapshot.sequence} context={navigationContext} onNavigate={onNavigate} />
               {hasAdvisory && <div className="campaign-assessment-grid"><div>
                 <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />
                 <AdvisoryResultSummary result={advisoryResult} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />
