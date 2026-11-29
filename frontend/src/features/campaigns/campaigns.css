@@ -67,6 +67,26 @@
 .campaign-new-records {
   padding-block: 6px;
 }
+.campaign-view-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.campaign-coverage-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--campaign-raised);
+  font-size: 12px;
+}
+.campaign-coverage-button span {
+  color: var(--campaign-muted);
+}
+.campaign-coverage-detail > p {
+  font-size: 12px;
+}
 .campaign-candidate-list {
   display: grid;
   gap: 6px;

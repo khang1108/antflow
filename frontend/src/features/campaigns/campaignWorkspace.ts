@@ -61,12 +61,14 @@ export interface CampaignWorkspaceState {
   focusedSessionId: string | null;
   focusedCandidateId: string | null;
   focusedObservationId: string | null;
+  inspector: 'communication' | 'coverage';
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
     focusedSessionId: string | null;
     focusedCandidateId: string | null;
     focusedObservationId: string | null;
+    inspector: 'communication' | 'coverage';
   }>>;
 }
 
@@ -79,6 +81,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   focusedSessionId: null,
   focusedCandidateId: null,
   focusedObservationId: null,
+  inspector: 'communication',
   selections: {},
 };
 
@@ -92,7 +95,8 @@ export type CampaignWorkspaceAction =
   | { type: 'back-to-live' }
   | { type: 'focus-session'; sessionId: string | null }
   | { type: 'focus-candidate'; candidateId: string | null }
-  | { type: 'focus-observation'; observationId: string | null };
+  | { type: 'focus-observation'; observationId: string | null }
+  | { type: 'inspect-coverage'; open: boolean };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -130,6 +134,7 @@ export function campaignWorkspaceReducer(
         focusedSessionId: saved?.focusedSessionId ?? null,
         focusedCandidateId: saved?.focusedCandidateId ?? null,
         focusedObservationId: saved?.focusedObservationId ?? null,
+        inspector: saved?.inspector ?? 'communication',
         selections: {
           ...state.selections,
           [state.campaignId]: {
@@ -138,6 +143,7 @@ export function campaignWorkspaceReducer(
             focusedSessionId: state.focusedSessionId,
             focusedCandidateId: state.focusedCandidateId,
             focusedObservationId: state.focusedObservationId,
+            inspector: state.inspector,
           },
         },
       };
@@ -163,7 +169,9 @@ export function campaignWorkspaceReducer(
     case 'focus-candidate':
       return { ...state, focusedCandidateId: action.candidateId };
     case 'focus-observation':
-      return { ...state, focusedObservationId: action.observationId };
+      return { ...state, focusedObservationId: action.observationId, inspector: 'communication' };
+    case 'inspect-coverage':
+      return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
   }
 }
 

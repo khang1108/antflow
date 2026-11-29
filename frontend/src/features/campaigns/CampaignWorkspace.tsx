@@ -31,6 +31,7 @@ import type { CampaignSourceSnapshot } from './campaignSource';
 import { CampaignSourceState } from './CampaignSourceState';
 import { CandidateEvidence } from './CandidateEvidence';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
+import { CoverageInspector, CoverageSummary } from './CampaignCoverage';
 import {
   projectCampaign,
   type CampaignSession,
@@ -376,9 +377,12 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
             </button>
           ))}
         </div>
-        <span className="campaign-read-only">
-          {state.cursor !== null ? 'Replay · read-only' : 'Demo · read-only'}
-        </span>
+        <div className="campaign-view-actions">
+          <CoverageSummary snapshot={snapshot} onInspect={() => dispatch({ type: 'inspect-coverage', open: true })} />
+          <span className="campaign-read-only">
+            {state.cursor !== null ? 'Replay · read-only' : 'Demo · read-only'}
+          </span>
+        </div>
       </div>
       <div className="campaign-content-grid">
         <div
@@ -486,7 +490,9 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           className="campaign-communication"
           aria-label="Agent communication"
         >
-          {state.focusedObservationId !== null ? (
+          {state.inspector === 'coverage' ? (
+            <CoverageInspector snapshot={snapshot} onClose={() => dispatch({ type: 'inspect-coverage', open: false })} />
+          ) : state.focusedObservationId !== null ? (
             <ObservationInspector snapshot={snapshot} selectedId={state.focusedObservationId} onClose={() => dispatch({ type: 'focus-observation', observationId: null })} />
           ) : <>
           <div className="campaign-panel-heading">
