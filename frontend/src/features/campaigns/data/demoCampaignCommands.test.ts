@@ -49,6 +49,27 @@ describe('separate simulated command boundary', () => {
     expect((await commands.submit({ ...request, scope: { ...scope, targetId: 'foreign' } })).status).toBe('denied');
   });
 
+  it('requires exact reviewed invariant version and preserves frozen history when text is edited', async () => {
+    const { source, commands } = setup(); commands.configure({ actor: 'engineerA' });
+    const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);
+    expect((await commands.submit({ action: 'draft_invariant', scope, text: 'An owner may change only its own resource.', baseVersionId: null })).status).toBe('acknowledged');
+    const first = commands.getSnapshot().invariants![0]!;
+    const review = { action: 'review_invariant' as const, scope, versionId: first.id, expectedVersionRevision: first.revision, decision: 'approved' as const, reason: 'Reviewed synthetic explanation.', reviewedExplanation: true };
+    expect((await commands.submit(review)).status).toBe('denied');
+    commands.configure({ actor: 'engineerB' });
+    expect((await commands.submit(review)).status).toBe('acknowledged');
+    expect((await commands.submit({ action: 'freeze_invariant', scope, versionId: first.id, expectedVersionRevision: first.revision })).status).toBe('stale');
+    const reviewed = commands.getSnapshot().invariants![0]!;
+    expect((await commands.submit({ action: 'freeze_invariant', scope, versionId: reviewed.id, expectedVersionRevision: reviewed.revision })).status).toBe('acknowledged');
+    const frozen = commands.getSnapshot().invariants![0]!;
+    commands.configure({ actor: 'engineerA', invariantScenario: 'rejected' });
+    expect((await commands.submit({ action: 'draft_invariant', scope, text: 'Updated business intent.', baseVersionId: frozen.id })).status).toBe('acknowledged');
+    expect(commands.getSnapshot().invariants![0]).toEqual(frozen);
+    const next = commands.getSnapshot().invariants![1]!;
+    expect(next.status).toBe('rejected');
+    expect((await commands.submit({ action: 'freeze_invariant', scope, versionId: next.id, expectedVersionRevision: next.revision })).status).toBe('denied');
+  });
+
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {
     const { source, commands, scope } = setup();
     commands.configure({ actor: 'engineerA', scenario: 'pending' });

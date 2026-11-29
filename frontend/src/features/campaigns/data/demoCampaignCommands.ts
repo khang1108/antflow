@@ -1,8 +1,9 @@
 import type { CampaignSourceSnapshot } from './campaignSource';
-import { commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision, type FeedbackReceipt, type MissedBugReceipt } from '../model/campaignCommands';
+import { CAMPAIGN_COMMAND_ACTIONS, commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision, type FeedbackReceipt, type MissedBugReceipt } from '../model/campaignCommands';
 
 import { projectCampaign } from '../model/campaignWorkspace';
 import { confirmationDisplayIssue } from '../model/campaignVerification';
+import { createDemoInvariants, type InvariantScenario } from './demoInvariants';
 
 export const DEMO_ACTORS = {
   viewer: { id: 'demo-viewer', label: 'Demo viewer' },
@@ -13,10 +14,10 @@ export const DEMO_ACTORS = {
 export type DemoActorKey = keyof typeof DEMO_ACTORS;
 export const DEMO_COMMAND_SCENARIOS = ['acknowledged', 'denied', 'failed', 'stale', 'pending'] as const;
 export type DemoCommandScenario = typeof DEMO_COMMAND_SCENARIOS[number];
-export interface DemoCommandSnapshot extends CampaignCommandSnapshot { actorKey: DemoActorKey; scenario: DemoCommandScenario }
+export interface DemoCommandSnapshot extends CampaignCommandSnapshot { actorKey: DemoActorKey; scenario: DemoCommandScenario; invariantScenario: InvariantScenario }
 export interface DemoCampaignCommandPort extends CampaignCommandPort {
   getSnapshot: () => DemoCommandSnapshot;
-  configure: (config: { actor?: DemoActorKey; scenario?: DemoCommandScenario }) => void;
+  configure: (config: { actor?: DemoActorKey; scenario?: DemoCommandScenario; invariantScenario?: InvariantScenario }) => void;
   resolvePending: (outcome?: Exclude<DemoCommandScenario, 'pending'>) => void;
   reset: () => void;
 }
@@ -25,15 +26,17 @@ export interface DemoCampaignCommandPort extends CampaignCommandPort {
 export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapshot): DemoCampaignCommandPort {
   let actorKey: DemoActorKey = 'viewer';
   let scenario: DemoCommandScenario = 'acknowledged';
+  let invariantScenario: InvariantScenario = 'distinguishable';
+  const invariants = createDemoInvariants();
   let results: CampaignCommandResult[] = [];
   let feedback: FeedbackReceipt[] = [];
   let missedBugReports: MissedBugReceipt[] = [];
   let nextRequest = 1;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { key: string; finish: (outcome: Exclude<DemoCommandScenario, 'pending'>) => void }>();
-  let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: 0, results: [] };
+  let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, pendingCount: 0, results: [] };
   const publish = () => {
-    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: pending.size, results: [...results], feedback: [...feedback], missedBugReports: [...missedBugReports] };
+    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, invariants: invariants.getVersions(), pendingCount: pending.size, results: [...results], feedback: [...feedback], missedBugReports: [...missedBugReports] };
     listeners.forEach((listener) => listener());
   };
   const findingRefs = (scope: CampaignCommandScope) => {
@@ -52,11 +55,12 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   const validate = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): { status: 'denied' | 'stale'; message: string } | null => {
     if (scope.view !== 'live') return { status: 'denied', message: 'Replay is always read-only. Return to Live before requesting an action.' };
     const source = getSource();
-    if (source.status !== 'ready' && !(action === 'report_missed_bug' && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
-    if (action === 'report_missed_bug') {
+    const targetAction = ['report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant'].some((item) => item === action);
+    if (source.status !== 'ready' && !(targetAction && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
+    if (targetAction) {
       const target = source.targets?.find((item) => item.id === scope.targetId);
       if (!target) return { status: 'denied', message: 'Registered target unavailable; no Incident or Campaign is required.' };
-      return target.revision === scope.expectedRevision ? null : { status: 'stale', message: 'Target revision changed; refresh and review the report.' };
+      return target.revision === scope.expectedRevision ? null : { status: 'stale', message: 'Target revision changed; refresh and review the request.' };
     }
     const record = source.campaigns.find((campaign) => campaign.id === scope.campaignId);
     if (!record || !record.demoTargetId || record.demoTargetId !== scope.targetId) return { status: 'denied', message: 'Selected campaign/target mapping unavailable.' };
@@ -78,13 +82,15 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug') }),
+    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug'), draft_invariant: decision(scope, 'draft_invariant'), review_invariant: decision(scope, 'review_invariant'), freeze_invariant: decision(scope, 'freeze_invariant') }),
     feedbackDuplicates: duplicateChoices,
-    configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; publish(); },
+    configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; if (config.invariantScenario) invariantScenario = config.invariantScenario; publish(); },
     submit: (request) => {
       const requestId = `demo-command-${nextRequest++}`;
+      if (!CAMPAIGN_COMMAND_ACTIONS.includes(request.action)) return Promise.resolve(result(requestId, request, 'denied', 'Unsupported command action.'));
       const issue = validate(request.scope, request.action);
       const capability = decision(request.scope, request.action);
+      const invariantIssue = invariants.validate(request, DEMO_ACTORS[actorKey].id);
       const invalidHint = request.action === 'hint' && (!request.message.trim() || request.message.length > 1000);
       const invalidFeedback = request.action === 'feedback' && (!request.reason.trim() || request.reason.length > 2000 ||
         !findingRefs(request.scope).some((ref) => ref.findingId === request.findingId) ||
@@ -93,8 +99,8 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         request.evidenceIds.some((id) => !getSource().campaigns.some((record) => record.demoTargetId === request.scope.targetId && record.evidence?.some((ref) => ref.id === id))));
       const key = `${commandScopeKey(request.scope)}:${request.action}:${request.action === 'feedback' ? request.findingId : ''}`;
       const duplicate = [...pending.values()].some((item) => item.key === key);
-      if (issue || capability.state !== 'allowed' || invalidHint || invalidFeedback || invalidReport || duplicate) {
-        const denied = result(requestId, request, issue?.status ?? 'denied', issue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : invalidReport ? 'Description or authorized evidence references are invalid.' : capability.reason));
+      if (issue || invariantIssue || capability.state !== 'allowed' || invalidHint || invalidFeedback || invalidReport || duplicate) {
+        const denied = result(requestId, request, issue?.status ?? invariantIssue?.status ?? 'denied', issue?.message ?? invariantIssue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : invalidReport ? 'Description or authorized evidence references are invalid.' : capability.reason));
         results = [...results, denied].slice(-20); publish();
         return Promise.resolve(denied);
       }
@@ -103,7 +109,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         const finish = (outcome: Exclude<DemoCommandScenario, 'pending'>) => {
           if (!pending.has(requestId)) return;
           pending.delete(requestId);
-          const currentIssue = validate(request.scope, request.action);
+          const currentIssue = validate(request.scope, request.action) ?? invariants.validate(request, DEMO_ACTORS[actorKey].id);
           const currentCapability = decision(request.scope, request.action);
           const status = submittedActor !== actorKey ? 'stale' : currentIssue?.status ?? (currentCapability.state !== 'allowed' ? 'denied' : outcome);
           const message = submittedActor !== actorKey ? 'Simulated actor changed; review the request again.' : currentIssue?.message ?? (currentCapability.state !== 'allowed' ? currentCapability.reason
@@ -111,6 +117,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
               : status === 'stale' ? 'Simulated stale revision. Refresh context and review; no automatic retry.'
                 : status === 'denied' ? 'Simulated server denial. No real request was sent.' : 'Simulated delivery failure. No real request was sent.');
           const response = result(requestId, request, status, message);
+          if (status === 'acknowledged') invariants.apply(request, DEMO_ACTORS[actorKey].id, response.auditRef ?? 'Unavailable', invariantScenario);
           if (status === 'acknowledged' && request.action === 'feedback' && request.scope.campaignId) feedback = [...feedback, {
             id: `demo-feedback-${requestId}`, campaignId: request.scope.campaignId, targetId: request.scope.targetId, findingId: request.findingId,
             actorId: DEMO_ACTORS[actorKey].id, verdict: request.verdict, reasonSummary: `Reason supplied (${request.reason.trim().length} characters); text omitted from demo history.`,
@@ -130,7 +137,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     resolvePending: (outcome = 'acknowledged') => { for (const item of [...pending.values()]) item.finish(outcome); },
     reset: () => {
       for (const item of [...pending.values()]) item.finish('denied');
-      actorKey = 'viewer'; scenario = 'acknowledged'; results = []; feedback = []; missedBugReports = []; publish();
+      actorKey = 'viewer'; scenario = 'acknowledged'; invariantScenario = 'distinguishable'; invariants.reset(); results = []; feedback = []; missedBugReports = []; publish();
     },
   };
 }

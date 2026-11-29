@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Button } from '@/shared/ui/Button';
+import { INVARIANT_SCENARIOS } from '../data/demoInvariants';
 import { DEMO_ACTORS, DEMO_COMMAND_SCENARIOS, type DemoActorKey, type DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 
 export function CommandSimulationControls({ port }: { port: DemoCampaignCommandPort }) {
@@ -16,6 +17,10 @@ export function CommandSimulationControls({ port }: { port: DemoCampaignCommandP
         const scenario = DEMO_COMMAND_SCENARIOS.find((value) => value === event.target.value);
         if (scenario) port.configure({ scenario });
       }}>{DEMO_COMMAND_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}</select></label>
+      <label>Invariant preview scenario<select value={state.invariantScenario} onChange={(event) => {
+        const invariantScenario = INVARIANT_SCENARIOS.find((value) => value === event.target.value);
+        if (invariantScenario) port.configure({ invariantScenario });
+      }}>{INVARIANT_SCENARIOS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       <Button size="xs" variant="secondary" disabled={state.pendingCount === 0} onClick={() => port.resolvePending()}>Resolve pending demo request</Button>
     </details>
   );

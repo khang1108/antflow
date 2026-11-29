@@ -111,6 +111,33 @@
   background: var(--campaign-ground);
   color: var(--campaign-text);
 }
+.campaign-command-panel :is(h3, h4) {
+  margin-top: 16px;
+  font-weight: 600;
+}
+.campaign-command-panel section > p {
+  margin-top: 8px;
+}
+.campaign-check-preview {
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px;
+  margin-block: 10px;
+  border-radius: 8px;
+  background: var(--campaign-ground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.campaign-command-panel .campaign-checkbox {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-block: 10px;
+}
+.campaign-command-panel .campaign-checkbox input {
+  width: auto;
+  margin: 0;
+}
 .campaign-command-actions {
   display: flex;
   flex-wrap: wrap;

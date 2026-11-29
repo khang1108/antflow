@@ -45,6 +45,7 @@ import { feedbackScope, type CampaignCommandPort } from '../model/campaignComman
 import type { DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 import { SessionSteering } from './SessionSteering';
 import { MissedBugReporter } from './MissedBugReporter';
+import { TargetSecuritySettings } from './TargetSecuritySettings';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -206,6 +207,7 @@ interface WorkspaceProps {
 
 export function CampaignHistory({ state, dispatch, source, onPreview, commandPort, demoCommands }: WorkspaceProps) {
   const [reportOpen, setReportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const visibleCampaigns = filterCampaignHistory(source.campaigns, state.historyFilter);
   return (
     <section
@@ -225,6 +227,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview, commandPor
       </div>
       <div className="campaign-history-filters" role="group" aria-label="Campaign History filters">
         <Button size="xs" variant="secondary" onClick={() => setReportOpen(true)}>Report missed bug</Button>
+        <Button size="xs" variant="secondary" onClick={() => setSettingsOpen(true)}>Target security settings</Button>
         <label>Source<select value={state.historyFilter.source} onChange={(event) => {
           const value = (['All', 'Audit', 'Advisory', 'Runtime'] as const).find((item) => item === event.target.value);
           if (value) dispatch({ type: 'filter-history', filter: { source: value } });
@@ -270,6 +273,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview, commandPor
         </div>
       )}
       <MissedBugReporter open={reportOpen} onClose={() => setReportOpen(false)} source={source} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <TargetSecuritySettings open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
     </section>
   );
 }
@@ -294,6 +298,7 @@ export function CampaignWorkspace({ state, dispatch, source, navigationContext, 
 
 function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate, commandPort, demoCommands }: WorkspaceProps & { campaign: CampaignRecord }) {
   const [reportOpen, setReportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
@@ -406,6 +411,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
         </div>
         <div className="campaign-view-actions">
           <Button size="xs" variant="secondary" onClick={() => setReportOpen(true)}>Report missed bug</Button>
+          <Button size="xs" variant="secondary" onClick={() => setSettingsOpen(true)}>Target security settings</Button>
           <CoverageSummary snapshot={snapshot} onInspect={() => dispatch({ type: 'inspect-coverage', open: true })} />
           <span className="campaign-read-only">
             {state.cursor !== null ? 'Replay · read-only' : 'Demo · simulation only'}
@@ -540,6 +546,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
         </aside>
       </div>
       <MissedBugReporter key={campaign.id} open={reportOpen} onClose={() => setReportOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <TargetSecuritySettings key={`settings:${campaign.id}`} open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <footer className="campaign-timeline">
         <div className="campaign-timeline-top">
           <div>
