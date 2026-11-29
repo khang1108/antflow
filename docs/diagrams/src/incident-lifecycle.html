@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incident Lifecycle · INCIDENT_TRANSITIONS</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5; --color-paper-2: #ececec; --color-ink: #2d3142; --color-muted: #4f5d75;
+      --color-soft: #5a6580; --color-rule: rgba(45, 49, 66, 0.12); --color-accent: #bf4520;
+      --font-sans: 'Geist', system-ui, sans-serif; --font-serif: 'Instrument Serif', 'Noto Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh; padding: 2.5rem 2rem; }
+    .frame { max-width: 1280px; margin: 0 auto; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .colophon { margin-top: 1.5rem; padding-top: 0.85rem; border-top: 1px solid var(--color-rule); font-family: var(--font-mono); font-size: 0.72rem; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">State Machine · INCIDENT_TRANSITIONS</p>
+    <h1>Incident Lifecycle: một đường ray chung cho cả 3 nguồn tín hiệu (cve / audit / runtime)</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="incident-lifecycle-title incident-lifecycle-desc">
+        <title id="incident-lifecycle-title">Incident Lifecycle state machine</title>
+        <desc id="incident-lifecycle-desc">received chuyển sang triaging rồi exploiting rồi contained_remediating rồi resolved trên đường ray chính. triaging và exploiting đều có thể dừng sớm ở not_affected, not_reachable, unsupported_runtime hoặc not_exploitable, gộp vào một ô. contained_remediating có thể escalate rồi quay lại. received cũng có thể chuyển sang failed hoặc cancelled, gộp vào một ô; received, triaging và exploiting đều có thể làm vậy nhưng chỉ vẽ đại diện để tránh rối.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f5d75"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+
+        <circle cx="20" cy="168" r="6" fill="#2d3142"/>
+        <circle cx="940" cy="168" r="8" fill="none" stroke="#2d3142" stroke-width="1.5"/>
+        <circle cx="940" cy="168" r="5" fill="#2d3142"/>
+
+        <!-- primary rail -->
+        <path d="M26,168 H40" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M180,168 H220" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M360,168 H400" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M540,168 H580" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M750,168 H790" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M930,168 H932" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+        <!-- down to terminals/supporting (straight verticals) -->
+        <path d="M110,196 V320" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M290,196 V320" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M470,196 V320" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M645,196 V320" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M685,320 V196" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+        <!-- escalated -> resolved -->
+        <path d="M750,340 H802 Q810,340 810,332 V196" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+        <!-- primary rail nodes -->
+        <rect x="40" y="140" width="140" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="56" y="162" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">received</text>
+        <text x="56" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">mở từ A/B/C</text>
+
+        <rect x="220" y="140" width="140" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="236" y="162" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">triaging</text>
+        <text x="236" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">intake, reachability</text>
+
+        <rect x="400" y="140" width="140" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="416" y="162" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">exploiting</text>
+        <text x="416" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">sandbox PoC</text>
+
+        <rect x="580" y="140" width="170" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="596" y="162" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">contained_</text>
+        <text x="596" y="178" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">remediating</text>
+        <text x="596" y="192" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">gồm rollout·approval·PR</text>
+
+        <rect x="790" y="140" width="140" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="806" y="162" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">resolved</text>
+        <text x="806" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">containment VẪN bật</text>
+
+        <!-- FAILED_CANCELLED -->
+        <rect x="40" y="320" width="160" height="56" rx="8" fill="rgba(45,49,66,0.05)" stroke="#5a6580" stroke-width="1"/>
+        <text x="56" y="342" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Lỗi / Hủy</text>
+        <text x="56" y="360" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">failed / cancelled</text>
+
+        <!-- EARLY_EXIT -->
+        <rect x="220" y="320" width="320" height="56" rx="8" fill="rgba(45,49,66,0.05)" stroke="#5a6580" stroke-width="1"/>
+        <text x="236" y="338" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Dừng sớm (4 nhánh)</text>
+        <text x="236" y="352" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace">not_affected · not_reachable</text>
+        <text x="236" y="363" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace">unsupported_runtime · not_exploitable</text>
+
+        <!-- escalated (focal) -->
+        <rect x="580" y="320" width="170" height="56" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="596" y="342" fill="#bf4520" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">escalated</text>
+        <text x="596" y="360" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">hết lượt — người xử lý tay</text>
+      </svg>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow backend · State Machine · Incident</span>
+      <span>doc-wide 1000×420 · 4 nhánh dừng sớm và rolling_out/awaiting_approval/pr_opened gộp để giữ sơ đồ gọn</span>
+    </div>
+  </div>
+</body>
+</html>

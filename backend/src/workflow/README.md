@@ -43,7 +43,8 @@ flowchart TD
     S4 -.->|"human approves -> onActivated"| HUNT["signals/runtime/hunt.ts<br/>Triage & Hunt replay"]
 ```
 
-Signals only create incidents and enqueue them; the pipeline never calls back into a signal source.
+Signals only create incidents and enqueue them. The pipeline reuses intel parsers (`osv`, `lockfile`,
+`symbolVerifier`, `advisories.repository` in steps 01–02) but never triggers a signal source.
 Outside this directory only `api/`, `bench/` and `container.ts` import `signals/` or `pipeline/`, with two
 exceptions: `incident/` is the shared aggregate every layer reads, and worker roles import the signal
 data they analyze (`signals/intel/osv`, `signals/runtime/{anomalyHeuristics,hunt}`).
