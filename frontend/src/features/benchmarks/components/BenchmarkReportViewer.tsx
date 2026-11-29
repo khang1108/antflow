@@ -3,6 +3,7 @@ import { Button } from '@/shared/ui/Button';
 import { CampaignDialog } from '@/features/campaigns/components/CampaignDialog';
 import { parseBenchmarkReport } from '../model/benchmarkReport';
 import { DEMO_BENCHMARK_REPORT } from '../data/demoBenchmarkReport';
+import { DiscoveryAdvisoryReport } from './DiscoveryAdvisoryReport';
 
 export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: boolean; onClose: () => void; reportInput?: unknown }) {
   const [demo, setDemo] = useState(false);
@@ -13,7 +14,7 @@ export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: bo
     <Button size="xs" variant="secondary" onClick={() => setDemo((value) => !value)}>{demo ? 'Hide synthetic report' : 'Inspect synthetic report'}</Button>
     {!parsed ? <p role="status">Real report unavailable. No authorized report source is connected.</p> : !report ? <p role="alert">{parsed.error}</p> : <>
       <h3>{report.mode === 'demo' ? 'DEMO · NOT BENCHMARK EVIDENCE' : 'Recorded report (server authorization still required)'}</h3><p>{report.id} · {report.suiteId}</p><p>{report.limitation}</p>
-      <p>B1–B5 data: {report.discovery.length + report.oracle.length} supplied table rows; empty sections are unavailable, never pass.</p>
+      <DiscoveryAdvisoryReport report={report} />
     </>}
   </CampaignDialog>;
 }

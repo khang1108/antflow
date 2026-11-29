@@ -9,7 +9,7 @@ export const benchmarkReportSchema = z.object({
   runs: z.number().int().nonnegative().nullable(), providers: z.array(label).max(10), providerConditions: z.string().max(2000).nullable(),
   costUsd: z.number().nonnegative().nullable(), durationMs: z.number().nonnegative().nullable(), limitation: z.string().max(3000),
   discovery: z.array(z.object({ target: label, tier: z.enum(['T1', 'T2', 'T3']), recall: rateSchema, precision: rateSchema })).max(200),
-  advisory: z.object({ confusion: z.array(z.object({ actual: advisoryState, predicted: advisoryState, count: z.number().int().nonnegative() })).max(16), missedExploitable: rateSchema }).nullable(),
+  advisory: z.object({ confusion: z.array(z.object({ actual: advisoryState, predicted: advisoryState, count: z.number().int().nonnegative() })).max(16), missedExploitable: rateSchema }).refine((value) => new Set(value.confusion.map((cell) => `${cell.actual}:${cell.predicted}`)).size === value.confusion.length, 'Duplicate confusion cell').nullable(),
   oracle: z.array(z.object({ variant: z.enum(['naive', 'v1', 'v2', 'ablation']), falseConfirmation: rateSchema })).max(20),
   fix: z.object({ verified: rateSchema, heldoutBypass: rateSchema, functionalPreservation: rateSchema }).nullable(),
   feedback: z.object({ beforeFp: rateSchema, afterFp: rateSchema, recallPreserved: z.enum(['yes', 'no', 'unknown']), comparable: z.boolean(), conditions: z.string().max(2000) }).nullable(),
