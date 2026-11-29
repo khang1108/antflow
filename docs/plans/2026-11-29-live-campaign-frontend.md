@@ -24,6 +24,7 @@
 - Backend work is already underway. **Align FE business behavior to the approved BE spec**, not the other way around.
 - The backend developer confirmed that FE should be built first; BE will add missing support and synchronize later.
 - Work **one step at a time**.
+- **Desktop only (latest user decision):** build and review at `1440×900`. Do not implement or test mobile/tablet layouts, touch adaptations or device-specific breakpoints unless explicitly requested again. This overrides generic responsive guidance from skills and historical notes below. Existing responsive behavior and prior screenshots remain historical evidence, not future acceptance requirements.
 - After each step, run checks and use **Playwright MCP** to capture the actual UI for user review.
 - **Only when the user says OK to that step:** commit + push, then proceed to the next step. No bulk implementation or blanket approval for subsequent steps.
 - Use a new feature branch based on develop. That branch has already been created; do not create another one on resume.
@@ -69,7 +70,7 @@ Both named Eraser documents and the BE freeform diagram were read through Eraser
 | `frontend/src/features/campaigns/campaignWorkspace.ts` | Presentation models, reducer, cursor projection and dynamic-tab visibility |
 | `frontend/src/features/campaigns/campaignDemo.ts` | Three synthetic campaign fixtures |
 | `frontend/src/features/campaigns/CampaignWorkspace.tsx` | Swarm graph, communication, Execution/Evidence/Replay, History and shared timeline |
-| `frontend/src/features/campaigns/campaigns.css` | Scoped Campaign visual/responsive styles |
+| `frontend/src/features/campaigns/campaigns.css` | Scoped Campaign visual styles |
 | `frontend/src/features/campaigns/campaignWorkspace.test.ts` | Ten added unit/SSR tests |
 | `docs/plans/2026-11-29-live-campaign-frontend.md` | This plan and handoff |
 | `docs/pr-evidence/live-campaign-step1/` | Ten PNGs, evidence README and browser-check JSON |
@@ -150,7 +151,7 @@ Focus, Follow Live, communication filters, cross-highlights, attempt groups and 
 - Evidence shows an illustrative clean/exploit/control result only at/after the sample confirmation cursor. Real hashes/Incident/PR refs remain unavailable/not created; held-out payload is not exposed.
 - Replay selects an event/range/previous/next and reconstructs visible sessions, communication, candidate and confirmation. A past cursor cannot see future confirmation. Back to Live means latest **demo** snapshot, not a server connection.
 - Arrow/Home/End keyboard navigation works for the four perspective tabs.
-- Desktop presents graph, communication, Blackboard and timeline together. Tablet/mobile stack sections without horizontal page overflow.
+- Desktop presents graph, communication, Blackboard and timeline together. Earlier device-specific layout work is historical only; no further mobile/tablet implementation or verification is in scope.
 
 ### Code and state notes
 
@@ -161,7 +162,7 @@ Focus, Follow Live, communication filters, cross-highlights, attempt groups and 
 - `DEMO_CAMPAIGNS` has a known three-element tuple type; `DemoCampaign.events` is nonempty. This deliberately satisfies strict indexed access without non-null assertions everywhere. Real loading/empty streams require their own explicit states later.
 - The original campus is unmounted while Campaign/History is shown, avoiding hidden WebGL render work; returning remounts it. Camera/inspector/room-local state can reset on remount. Persistent campus focus across views has not been implemented or user-approved.
 - Campaign workspace and History lazy-load from the same module. No auth bypass, campaign endpoint, backend migration or server mutation was added.
-- A `FitSessionGraph` effect observes ReactFlow dimensions and schedules `fitView` on the next animation frame after layout, with cancellation on cleanup. This fixed node clipping after desktop/tablet/mobile resize. Keep this regression check when changing graph layout.
+- A `FitSessionGraph` effect observes ReactFlow dimensions and schedules `fitView` on the next animation frame after layout, with cancellation on cleanup. This fixed node clipping after canvas resize. Keep the desktop canvas-fit regression check when changing graph layout.
 
 ### Not implemented yet — do not confuse preview with final scope
 
@@ -328,7 +329,7 @@ async (page) => {
 
 Keep that full `watchdog` runtime fixture: the baseline Office hook reads `runtimeStatus.watchdog.inFlight`, so an arbitrary empty object caused an early test-only render crash. Fix mocks, not unrelated production code, for this case. If surrounding API contracts change, update the fixture to match before attributing failures to Campaign UI.
 
-For new captures, set viewport, select the relevant tab, wait for ReactFlow node bounds to fit the canvas after resize, then call the MCP screenshot tool or `page.screenshot` **through the MCP code tool**. Capture 1440×900, 768×1024 and 390×844. Check both document overflow and the inner Office scrolling container; `fullPage` alone does not expose all content of an inner scroll region.
+For new captures, set viewport, select the relevant tab, wait for ReactFlow node bounds to fit the canvas after resize, then call the MCP screenshot tool or `page.screenshot` **through the MCP code tool**. Capture desktop at 1440×900 only. Mobile/tablet capture requirements have been removed by the user. Check both document overflow and the inner Office scrolling container; `fullPage` alone does not expose all content of an inner scroll region.
 
 ## 8. Remaining implementation steps
 
@@ -418,7 +419,7 @@ Build:
 - No report → unavailable. Demo fixtures are not benchmark headline evidence. No unrequested benchmark-execution API.
 - Replace provisional adapters with actual BE schemas/endpoints/events when provided; Zod validation at network boundaries, server filtering/redaction, stable refs and transport semantics shared across snapshots/history/artifacts.
 
-Verify: multi-campaign/tenant isolation, simultaneous branches, reconnect/dedup/order gaps, replay without side effects, capability denials, T1/T2/T3, unavailable telemetry, redaction, responsive behavior, reduced motion and measured performance. Run real integration only with explicit safe test setup; document which parts remain mocked. Rewrite claims from actual evidence, not demo screenshots.
+Verify: multi-campaign/tenant isolation, simultaneous branches, reconnect/dedup/order gaps, replay without side effects, capability denials, T1/T2/T3, unavailable telemetry, redaction, desktop layout, reduced motion and measured performance. Run real integration only with explicit safe test setup; document which parts remain mocked. Rewrite claims from actual evidence, not demo screenshots.
 
 ## 9. Backend integration checklist — requirements, not promises
 
@@ -463,5 +464,6 @@ Preserve unrelated skills and pre-existing PayMesh AGENTS edits.
 The next planned implementation is Step 2 only, with its own review gate.
 After each step use Playwright MCP screenshots and stop for my approval again.
 FE is authorized to proceed with clearly labeled mocks; BE will add support later.
+Desktop only (1440×900); do not add mobile/tablet layouts or test/capture requirements.
 Do not change backend/security boundaries, main/develop, production, or invent real evidence.
 ```

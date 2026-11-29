@@ -41,7 +41,12 @@ Context windows reset across sessions; follow these 4 steps before designing or 
 - Turn vague work into concrete test loops (`write invalid-input/exploit test -> run fail -> implement -> run pass`).
 - For multi-step changes, write a concise `Step -> verify: [check]` plan and run actual typecheck/test/build commands after the final edit.
 
-### 1.5 Deploy Rule
+### 1.5 Frontend Device Scope — Desktop Only
+- Build and verify frontend interfaces for desktop browsers only (reference viewport: `1440×900`).
+- Do not add mobile/tablet layouts, device-specific breakpoints, touch adaptations, or mobile/tablet screenshot/test requirements unless the user explicitly requests them for the task.
+- This scope overrides generic responsive/mobile recommendations from skills and older plans. Preserve existing responsive code and historical evidence; do not remove working behavior merely to enforce this scope.
+
+### 1.6 Deploy Rule
 - Do not push your code or make any change on the main branch, this branch is used for deployment. 
 - You will use develop as the branch for merging features with my teammates. If you develop a new feature always make a new branch with `feat/` as the prefix. 
 
