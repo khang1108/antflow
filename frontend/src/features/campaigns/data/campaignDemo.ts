@@ -1,6 +1,7 @@
 import type { CampaignRecord } from '../model/campaignWorkspace';
 import { DEMO_INVESTIGATION } from './campaignInvestigationDemo';
 import { DEMO_EXECUTION, DEMO_INVENTORY_ONLY } from './campaignExecutionDemo';
+import { DEMO_ADVISORY_REVIEW } from './campaignAdvisoryDemo';
 
 // Entirely synthetic review fixtures: no target IDs, credentials, live requests or Incident IDs.
 export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignRecord] = [
@@ -127,7 +128,8 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
   {
     tier: 'T2',
     execution: DEMO_INVENTORY_ONLY,
-    coverage: [], tasks: [], observations: [], candidates: [], attempts: [], verifiers: [], evidence: [],
+    ...DEMO_ADVISORY_REVIEW,
+    coverage: [], tasks: [], observations: [], candidates: [], attempts: [], verifiers: [],
     id: 'demo-vex',
     title: 'Advisory reachability review',
     target: 'Sample Notification Service',

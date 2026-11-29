@@ -1,4 +1,44 @@
 // Consumed presentation records, not official backend DTOs. All sample results are synthetic.
+export type AdvisoryOutcome = 'not_present' | 'present_not_reachable' | 'reachable_not_triggerable' | 'exploitable';
+export type AdvisoryStageId = 'installed' | 'reachable' | 'triggerable' | 'independently_exploitable';
+
+export type AdvisoryResult = { recordedAt: number; reason: string } & (
+  | { kind: 'outcome'; outcome: AdvisoryOutcome; vexRef?: string; candidateId?: string; verifierRunId?: string }
+  | { kind: 'inconclusive' | 'infrastructure_error' | 'budget_exhausted' }
+);
+
+export interface AdvisoryAssessment {
+  recordedAt: number;
+  advisoryRef: string;
+  targetRef: string;
+  stages: readonly {
+    id: AdvisoryStageId;
+    recordedAt: number;
+    state: 'yes' | 'no' | 'unavailable' | 'failed' | 'not_run';
+    reason: string;
+    evidenceIds: readonly string[];
+  }[];
+  result?: AdvisoryResult;
+}
+
+export interface ImpactAssessment {
+  recordedAt: number;
+  facts: readonly {
+    id: string;
+    recordedAt: number;
+    dimension: 'breadth' | 'depth' | 'quantification' | 'auth' | 'scope' | 'data_class' | 'money';
+    label: string;
+    value: number | string | null;
+    unit?: string;
+    method?: string;
+    sampleSize?: number;
+    measuredAt?: string;
+    sourceRef?: string;
+    conditions?: string;
+  }[];
+  severity?: { recordedAt: number; label: 'informational' | 'low' | 'medium' | 'high' | 'critical'; rationale: string; sourceRef: string };
+}
+
 export interface ExecutionContext {
   availableAt: number;
   revision: string;

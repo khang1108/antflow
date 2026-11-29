@@ -1,4 +1,4 @@
-import type { AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, ExecutionContext, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
+import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, ExecutionContext, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
 import { projectInvestigation } from './campaignProjection';
 
 // Source-neutral presentation models. These are not backend API contracts.
@@ -37,7 +37,7 @@ export interface CampaignRecord {
   title: string;
   target: string;
   source: 'Audit' | 'Advisory' | 'Runtime';
-  status: 'Running' | 'Completed' | 'Failed';
+  status: 'Running' | 'Completed' | 'Failed' | 'Cancelled';
   outcome: string;
   sessions: readonly CampaignSession[];
   events: readonly CampaignEvent[];
@@ -50,6 +50,8 @@ export interface CampaignRecord {
   verifiers?: readonly VerifierRecord[];
   evidence?: readonly EvidenceRef[];
   execution?: ExecutionContext;
+  advisory?: AdvisoryAssessment;
+  impact?: ImpactAssessment;
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
 }
