@@ -1,4 +1,5 @@
 import type { VerifierRecord } from './campaignModels';
+import { projectExecution } from './campaignExecution';
 import type { CampaignRecord } from './campaignWorkspace';
 
 // Validates completeness of an already recorded Arbiter claim for display, never produces a verdict.
@@ -104,6 +105,7 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
   }));
   return {
     sessions, events, coverage, tasks, observations, candidates, attempts, verifiers, evidence, confirmedCandidates,
+    execution: projectExecution(campaign, sequence),
     coverageSummary: {
       inventoryKnown: campaign.coverage !== undefined && campaign.coverage.length === coverage.length,
       applicable: applicable.length,

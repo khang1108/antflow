@@ -1,10 +1,12 @@
 import type { CampaignRecord } from './campaignWorkspace';
 import { DEMO_INVESTIGATION } from './campaignInvestigationDemo';
+import { DEMO_EXECUTION, DEMO_INVENTORY_ONLY } from './campaignExecutionDemo';
 
 // Entirely synthetic review fixtures: no target IDs, credentials, live requests or Incident IDs.
 export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignRecord] = [
   {
     ...DEMO_INVESTIGATION,
+    execution: DEMO_EXECUTION,
     id: 'demo-audit',
     title: 'Object access investigation',
     target: 'Sample Account Service',
@@ -115,6 +117,7 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
   },
   {
     tier: 'T2',
+    execution: DEMO_INVENTORY_ONLY,
     coverage: [], tasks: [], observations: [], candidates: [], attempts: [], verifiers: [], evidence: [],
     id: 'demo-vex',
     title: 'Advisory reachability review',

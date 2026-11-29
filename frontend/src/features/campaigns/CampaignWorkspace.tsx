@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type Dispatch, type KeyboardEvent } from 'react';
+import { useMemo, type Dispatch, type KeyboardEvent } from 'react';
 import {
   Background,
   Controls,
@@ -6,8 +6,6 @@ import {
   MarkerType,
   Position,
   ReactFlow,
-  useReactFlow,
-  useStore,
   type Node,
   type NodeProps,
 } from '@xyflow/react';
@@ -33,6 +31,8 @@ import { CandidateEvidence } from './CandidateEvidence';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
 import { CoverageInspector, CoverageSummary } from './CampaignCoverage';
 import { CompletedAgents } from './CampaignAttempts';
+import { CampaignExecution } from './CampaignExecution';
+import { CampaignGraphFit } from './CampaignGraphFit';
 import {
   projectCampaign,
   type CampaignSession,
@@ -97,21 +97,6 @@ function onTabKey(
   event.preventDefault();
   dispatch({ type: 'select-view', view: nextView.id });
   document.getElementById(`campaign-tab-${nextView.id}`)?.focus();
-}
-
-function FitSessionGraph({ sessionCount }: { sessionCount: number }) {
-  const { fitView } = useReactFlow();
-  const width = useStore((store) => store.width);
-  const height = useStore((store) => store.height);
-  useEffect(() => {
-    if (width <= 0 || height <= 0) return;
-    // Fit after the resized canvas and controlled nodes have committed together.
-    const frame = requestAnimationFrame(() => {
-      void fitView({ padding: 0.18, maxZoom: 1 });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [fitView, width, height, sessionCount]);
-  return null;
 }
 
 function SessionGraph({
@@ -181,7 +166,7 @@ function SessionGraph({
         onPaneClick={() => dispatch({ type: 'focus-session', sessionId: null })}
         proOptions={{ hideAttribution: true }}
       >
-        <FitSessionGraph sessionCount={snapshot.sessions.length} />
+        <CampaignGraphFit itemCount={snapshot.sessions.length} />
         <Background color="#29292f" gap={22} size={1} />
         <Controls showInteractive={false} />
       </ReactFlow>
@@ -407,46 +392,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
             </>
           )}
           {state.view === 'execution' && (
-            <div className="campaign-detail-view">
-              <div className="campaign-detail-kicker">
-                <ScanLine size={18} />
-                Sandbox execution
-              </div>
-              <h3>Explore first. Confirm independently.</h3>
-              <p>
-                This preview separates the two sandbox lifecycles. Request-level
-                telemetry will be connected after the backend contract is
-                available.
-              </p>
-              <div className="campaign-instance-grid">
-                <article>
-                  <span className="campaign-eyebrow">Exploration</span>
-                  <h4>Campaign-scoped instance</h4>
-                  <p>
-                    Discovery state may be reused within this campaign. Never
-                    sufficient to confirm a finding.
-                  </p>
-                  <span className="campaign-muted">
-                    Runtime telemetry unavailable
-                  </span>
-                </article>
-                <article>
-                  <span className="campaign-eyebrow">Confirmation</span>
-                  <h4>Clean verifier instance</h4>
-                  <p>
-                    Arbiter checks the baseline, exploit and independent
-                    controls after clean resets.
-                  </p>
-                  <span className="campaign-muted">
-                    Reset provenance unavailable
-                  </span>
-                </article>
-              </div>
-              <div className="campaign-quiet-note">
-                Static relationships are not request traces. No HTTP, Docker or
-                LLM action runs in this demo.
-              </div>
-            </div>
+            <CampaignExecution campaign={campaign} snapshot={snapshot} candidateId={state.focusedCandidateId} expanded={state.expandedGroups.includes('execution-scope')} onToggleExpanded={() => dispatch({ type: 'toggle-group', groupId: 'execution-scope' })} />
           )}
           {state.view === 'evidence' && (
             <CandidateEvidence
