@@ -3,7 +3,7 @@ import type { CampaignTarget } from './campaignModels';
 import type { PlaybookSections, PlaybookVersion, SkillProposalTrigger } from '@/features/playbooks/model/playbooks';
 import type { InvariantVersion, RulesOfEngagementDraft, RulesOfEngagementVersion, VaultReference } from './targetSecurity';
 
-export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression'] as const;
+export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression', 'request_skill_activation', 'review_skill_activation'] as const;
 export type CampaignCommandAction = typeof CAMPAIGN_COMMAND_ACTIONS[number];
 export type FindingFeedbackVerdict = 'tp' | 'fp' | 'accepted_risk' | 'duplicate';
 export interface FindingReference { campaignId: string; findingId: string }
@@ -34,7 +34,9 @@ export type CampaignCommandRequest =
   | { action: 'save_roe'; scope: CampaignCommandScope; draft: RulesOfEngagementDraft; expectedRoeRevision: number }
   | { action: 'save_playbook_draft'; scope: CampaignCommandScope; skillId: string; baseVersionId: string; sections: PlaybookSections }
   | { action: 'propose_skill'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number; triggerId: string }
-  | { action: 'request_skill_regression'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number };
+  | { action: 'request_skill_regression'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number }
+  | { action: 'request_skill_activation'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number }
+  | { action: 'review_skill_activation'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number; activationRequestId: string; decision: 'approved' | 'rejected'; reason: string; reviewedDiff: boolean };
 export interface CampaignCommandResult {
   status: 'acknowledged' | 'denied' | 'failed' | 'stale';
   requestId: string;

@@ -12,6 +12,8 @@ export interface PlaybookVersion {
   proposal?: { trigger: SkillProposalTrigger; authorId: string };
   regression?: SkillRegressionReport;
   regressionState?: 'unavailable' | 'recorded';
+  activationRequest?: { id: string; requestedBy: string; versionId: string; versionRevision: number; status: 'pending' | 'approved' | 'rejected'; reviewerId?: string; reasonSummary?: string };
+  activationHistory?: readonly { id: string; requestedBy: string; versionId: string; versionRevision: number; status: 'approved' | 'rejected'; reviewerId: string; reasonSummary: string; auditRef: string }[];
   activation?: { reviewerId: string; reviewedVersionId: string; auditRef: string };
 }
 export function playbookDraftIssue(sections: PlaybookSections): string | null {

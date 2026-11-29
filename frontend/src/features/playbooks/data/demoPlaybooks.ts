@@ -1,6 +1,6 @@
 import type { CampaignCommandRequest } from '@/features/campaigns/model/campaignCommands';
 import type { DemoCommandIssue } from '@/features/campaigns/data/demoInvariants';
-import { playbookDraftIssue, type PlaybookSections, type PlaybookVersion, type SkillProposalTrigger } from '../model/playbooks';
+import { playbookDraftIssue, skillRegressionIssue, type PlaybookSections, type PlaybookVersion, type SkillProposalTrigger } from '../model/playbooks';
 
 export const REGRESSION_SCENARIOS = ['missing', 'non_degraded', 'degraded', 'incomparable'] as const;
 export type RegressionScenario = typeof REGRESSION_SCENARIOS[number];
@@ -24,13 +24,28 @@ export function createDemoPlaybooks() {
         const issue = playbookDraftIssue(request.sections);
         return issue ? { status: 'denied', message: issue } : null;
       }
-      if (request.action !== 'propose_skill' && request.action !== 'request_skill_regression') return null;
+      if (request.action !== 'propose_skill' && request.action !== 'request_skill_regression' && request.action !== 'request_skill_activation' && request.action !== 'review_skill_activation') return null;
       const current = versions.find((version) => version.id === request.versionId);
       if (!current || versions.filter((version) => version.skillId === current.skillId).at(-1)?.id !== current.id || current.revision !== request.expectedVersionRevision) return { status: 'stale', message: 'Exact skill version changed; reload before another request.' };
+      if (current.proposal && current.proposal.trigger.targetId !== request.scope.targetId) return { status: 'denied', message: 'Proposal belongs to another target context; no cross-target mutation is permitted.' };
       if (request.action === 'propose_skill') {
         if (current.status !== 'draft' || current.authorId !== actorId) return { status: 'denied', message: 'Demo policy requires the draft author to submit a draft proposal.' };
         if (!triggers.some((trigger) => trigger.id === request.triggerId && trigger.targetId === request.scope.targetId)) return { status: 'denied', message: 'Grounded confirmed finding/held-out bypass/missed-bug trigger is required; ordinary completion is not a trigger.' };
-      } else if (current.status !== 'proposed') return { status: 'denied', message: 'Regression is requested for a proposed content version only.' };
+      } else if (current.status !== 'proposed') return { status: 'denied', message: 'Only a current proposed content version can request regression or activation review.' };
+      if (request.action === 'request_skill_activation') {
+        if (current.proposal?.authorId !== actorId) return { status: 'denied', message: 'Demo policy: proposal author requests activation; a different reviewer decides.' };
+        const issue = skillRegressionIssue(current);
+        if (issue) return { status: 'denied', message: issue };
+        if (current.activationRequest?.status === 'pending' && current.activationRequest.versionRevision === current.revision) return { status: 'denied', message: 'Activation review already pending for this exact version.' };
+      }
+      if (request.action === 'review_skill_activation') {
+        const approval = current.activationRequest;
+        if (!approval || approval.id !== request.activationRequestId || approval.status !== 'pending' || approval.versionId !== current.id || approval.versionRevision !== current.revision) return { status: 'stale', message: 'Activation request/version changed; a fresh review is required.' };
+        if (actorId === current.authorId || actorId === current.proposal?.authorId || actorId === approval.requestedBy) return { status: 'denied', message: 'Four-eyes review requires a different person from author/requester.' };
+        if (!request.reason.trim() || request.reason.length > 1000) return { status: 'denied', message: 'A bounded activation review reason is required.' };
+        const issue = request.decision === 'approved' ? skillRegressionIssue(current) : null;
+        if (request.decision === 'approved' && (!request.reviewedDiff || issue)) return { status: 'denied', message: issue ?? 'Review the exact-version diff and regression before approving.' };
+      }
       return null;
     },
     apply: (request: CampaignCommandRequest, actorId: string, auditRef: string, triggers: readonly SkillProposalTrigger[], scenario: RegressionScenario) => {
@@ -48,6 +63,23 @@ export function createDemoPlaybooks() {
           recall: scenario === 'incomparable' ? 'incomparable' : scenario === 'degraded' ? 'degraded' : 'not_degraded', precision: scenario === 'incomparable' ? 'incomparable' : 'not_degraded',
           limitation: 'Fixed simulation response; no regression was executed and no benchmark numbers are supplied.' },
       } : version);
+      else if (request.action === 'request_skill_activation') versions = versions.map((version) => version.id === request.versionId ? {
+        ...version, revision: version.revision + 1, auditRef,
+        activationRequest: { id: `demo-activation-${nextId++}`, requestedBy: actorId, versionId: version.id, versionRevision: version.revision + 1, status: 'pending' },
+      } : version);
+      else if (request.action === 'review_skill_activation') {
+        const selected = versions.find((version) => version.id === request.versionId);
+        versions = versions.map((version): PlaybookVersion => {
+          if (version.id !== request.versionId) return request.decision === 'approved' && version.skillId === selected?.skillId && version.status === 'active' ? { ...version, status: 'superseded' } : version;
+          if (!version.activationRequest) return version;
+          const reasonSummary = `Reason supplied (${request.reason.trim().length} characters); text omitted from demo history.`;
+          return { ...version, revision: version.revision + 1, auditRef, status: request.decision === 'approved' ? 'active' : 'proposed',
+            activationRequest: { ...version.activationRequest, status: request.decision, reviewerId: actorId, reasonSummary },
+            activationHistory: [...(version.activationHistory ?? []), { ...version.activationRequest, status: request.decision, reviewerId: actorId, reasonSummary, auditRef }],
+            ...(request.decision === 'approved' ? { activation: { reviewerId: actorId, reviewedVersionId: version.id, auditRef } } : {}),
+          };
+        });
+      }
     },
   };
 }

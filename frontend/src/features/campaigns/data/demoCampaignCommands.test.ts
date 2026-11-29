@@ -107,6 +107,36 @@ describe('separate simulated command boundary', () => {
     expect(commands.getSnapshot().playbooks!.at(-1)!.status).toBe('proposed');
   });
 
+  it('binds four-eyes activation to non-degraded exact-version reports and an independent reviewer', async () => {
+    const { source, commands } = setup(); commands.configure({ actor: 'engineerA' });
+    const before = JSON.stringify(source.getSnapshot());
+    const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);
+    const baseline = commands.getSnapshot().playbooks![0]!;
+    await commands.submit({ action: 'save_playbook_draft', scope, skillId: baseline.skillId, baseVersionId: baseline.id, sections: { ...baseline.sections, basis: 'Independent-review sample draft.' } });
+    const draft = commands.getSnapshot().playbooks!.at(-1)!;
+    await commands.submit({ action: 'propose_skill', scope, versionId: draft.id, expectedVersionRevision: draft.revision, triggerId: commands.skillProposalTriggers!(scope)[0]!.id });
+    let current = commands.getSnapshot().playbooks!.at(-1)!;
+    expect((await commands.submit({ action: 'request_skill_activation', scope, versionId: current.id, expectedVersionRevision: current.revision })).status).toBe('denied');
+    commands.configure({ regressionScenario: 'degraded' });
+    await commands.submit({ action: 'request_skill_regression', scope, versionId: current.id, expectedVersionRevision: current.revision });
+    current = commands.getSnapshot().playbooks!.at(-1)!;
+    expect((await commands.submit({ action: 'request_skill_activation', scope, versionId: current.id, expectedVersionRevision: current.revision })).status).toBe('denied');
+    commands.configure({ regressionScenario: 'non_degraded' });
+    await commands.submit({ action: 'request_skill_regression', scope, versionId: current.id, expectedVersionRevision: current.revision });
+    current = commands.getSnapshot().playbooks!.at(-1)!;
+    await commands.submit({ action: 'request_skill_activation', scope, versionId: current.id, expectedVersionRevision: current.revision });
+    current = commands.getSnapshot().playbooks!.at(-1)!;
+    const review = { action: 'review_skill_activation' as const, scope, versionId: current.id, expectedVersionRevision: current.revision, activationRequestId: current.activationRequest!.id, decision: 'approved' as const, reason: 'Independently reviewed the exact content and simulated comparison.', reviewedDiff: true };
+    expect((await commands.submit(review)).status).toBe('denied');
+    commands.configure({ actor: 'engineerB' });
+    expect((await commands.submit({ ...review, expectedVersionRevision: review.expectedVersionRevision - 1 })).status).toBe('stale');
+    expect((await commands.submit(review)).status).toBe('acknowledged');
+    expect(commands.getSnapshot().playbooks!.at(-1)!.activation?.reviewerId).toBe('demo-engineer-b');
+    expect(commands.getSnapshot().playbooks![0]!.status).toBe('superseded');
+    expect((await commands.submit(review)).status).not.toBe('acknowledged');
+    expect(JSON.stringify(source.getSnapshot())).toBe(before);
+  });
+
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {
     const { source, commands, scope } = setup();
     commands.configure({ actor: 'engineerA', scenario: 'pending' });

@@ -65,7 +65,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   const validate = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): { status: 'denied' | 'stale'; message: string } | null => {
     if (scope.view !== 'live') return { status: 'denied', message: 'Replay is always read-only. Return to Live before requesting an action.' };
     const source = getSource();
-    const targetAction = ['report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression'].some((item) => item === action);
+    const targetAction = ['report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression', 'request_skill_activation', 'review_skill_activation'].some((item) => item === action);
     if (source.status !== 'ready' && !(targetAction && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
     if (targetAction) {
       const target = source.targets?.find((item) => item.id === scope.targetId);
@@ -92,7 +92,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug'), draft_invariant: decision(scope, 'draft_invariant'), review_invariant: decision(scope, 'review_invariant'), freeze_invariant: decision(scope, 'freeze_invariant'), save_roe: decision(scope, 'save_roe'), save_playbook_draft: decision(scope, 'save_playbook_draft'), propose_skill: decision(scope, 'propose_skill'), request_skill_regression: decision(scope, 'request_skill_regression') }),
+    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug'), draft_invariant: decision(scope, 'draft_invariant'), review_invariant: decision(scope, 'review_invariant'), freeze_invariant: decision(scope, 'freeze_invariant'), save_roe: decision(scope, 'save_roe'), save_playbook_draft: decision(scope, 'save_playbook_draft'), propose_skill: decision(scope, 'propose_skill'), request_skill_regression: decision(scope, 'request_skill_regression'), request_skill_activation: decision(scope, 'request_skill_activation'), review_skill_activation: decision(scope, 'review_skill_activation') }),
     feedbackDuplicates: duplicateChoices,
     skillProposalTriggers: proposalTriggers,
     vaultReferences: (scope) => scope.view === 'live' && ['ready', 'empty'].includes(getSource().status) && getSource().targets?.some((target) => target.id === scope.targetId) ? demoVaultReferences(scope.targetId) : [],
@@ -109,7 +109,8 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         (request.verdict === 'duplicate' && !duplicateChoices(request.scope, request.findingId).some((ref) => ref.campaignId === request.duplicateOf?.campaignId && ref.findingId === request.duplicateOf?.findingId)));
       const invalidReport = request.action === 'report_missed_bug' && (!request.description.trim() || request.description.length > 2000 || request.evidenceIds.length > 10 ||
         request.evidenceIds.some((id) => !getSource().campaigns.some((record) => record.demoTargetId === request.scope.targetId && record.evidence?.some((ref) => ref.id === id))));
-      const key = `${commandScopeKey(request.scope)}:${request.action}:${request.action === 'feedback' ? request.findingId : ''}`;
+      const subject = 'versionId' in request ? request.versionId : request.action === 'feedback' ? request.findingId : request.action === 'save_playbook_draft' ? request.skillId : '';
+      const key = JSON.stringify([commandScopeKey(request.scope), request.action, subject]);
       const duplicate = [...pending.values()].some((item) => item.key === key);
       if (issue || governanceIssue || capability.state !== 'allowed' || invalidHint || invalidFeedback || invalidReport || duplicate) {
         const denied = result(requestId, request, issue?.status ?? governanceIssue?.status ?? 'denied', issue?.message ?? governanceIssue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : invalidReport ? 'Description or authorized evidence references are invalid.' : capability.reason));
