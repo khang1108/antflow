@@ -1,6 +1,7 @@
 import type { VerifierRecord } from './campaignModels';
 import { projectExecution } from './campaignExecution';
 import { projectAssessments } from './campaignAssessment';
+import { projectRemediation } from './campaignRemediation';
 import { confirmationDisplayIssue } from './campaignVerification';
 import type { CampaignRecord } from './campaignWorkspace';
 
@@ -81,16 +82,25 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
       ...(taskIds ? { taskIds: visibleRefs(taskIds, allTasks, visibleTasks) } : {}),
     };
   });
-  const events = campaign.events.slice(0, sequence + 1).map((event) => ({
-    ...event,
-    ...(event.taskIds ? { taskIds: visibleRefs(event.taskIds, allTasks, visibleTasks) } : {}),
-    ...(event.observationIds ? { observationIds: visibleRefs(event.observationIds, allObservations, visibleObservations) } : {}),
-    ...(event.candidateIds ? { candidateIds: visibleRefs(event.candidateIds, allCandidates, visibleCandidates) } : {}),
-    ...(event.findingIds ? { findingIds: visibleRefs(event.findingIds, knownFindingIds, visibleFindingIds) } : {}),
-  }));
+  const remediation = projectRemediation(campaign, sequence, verifiers.flatMap((run) => run.verdict?.outcome === 'confirmed' && run.verdict.findingId && confirmedCandidates.some((candidate) => candidate.id === run.candidateId) && confirmationDisplayIssue(run, campaign.tier) === null ? [{ findingId: run.verdict.findingId, candidateId: run.candidateId }] : []));
+  const knownIncidents = (campaign.remediation ?? []).flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
+  const visibleIncidents = remediation.flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
+  const events = campaign.events.slice(0, sequence + 1).map((event) => {
+    const { branchId, ...base } = event;
+    return {
+      ...base,
+      ...(branchId && visibleRefs([branchId], campaign.remediation ?? [], remediation).length ? { branchId } : {}),
+      ...(event.taskIds ? { taskIds: visibleRefs(event.taskIds, allTasks, visibleTasks) } : {}),
+      ...(event.observationIds ? { observationIds: visibleRefs(event.observationIds, allObservations, visibleObservations) } : {}),
+      ...(event.candidateIds ? { candidateIds: visibleRefs(event.candidateIds, allCandidates, visibleCandidates) } : {}),
+      ...(event.findingIds ? { findingIds: visibleRefs(event.findingIds, knownFindingIds, visibleFindingIds) } : {}),
+      ...(event.incidentIds ? { incidentIds: visibleRefs(event.incidentIds, knownIncidents, visibleIncidents) } : {}),
+    };
+  });
   return {
     sessions, events, coverage, tasks, observations, candidates, attempts, verifiers, evidence, confirmedCandidates,
     execution: projectExecution(campaign, sequence),
+    remediation,
     ...projectAssessments(campaign, sequence),
     coverageSummary: {
       inventoryKnown: campaign.coverage !== undefined && campaign.coverage.length === coverage.length,

@@ -3,7 +3,7 @@ import { DEMO_INVESTIGATION } from './campaignInvestigationDemo';
 import { DEMO_EXECUTION, DEMO_INVENTORY_ONLY } from './campaignExecutionDemo';
 import { DEMO_ADVISORY_REVIEW } from './campaignAdvisoryDemo';
 
-// Entirely synthetic review fixtures: no target IDs, credentials, live requests or Incident IDs.
+// Entirely synthetic review fixtures: no real target/Incident IDs, credentials or live requests.
 export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignRecord] = [
   {
     ...DEMO_INVESTIGATION,

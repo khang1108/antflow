@@ -1,6 +1,7 @@
 import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, ExecutionContext, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
 import { projectInvestigation } from './campaignProjection';
 import type { CampaignHistoryFilter } from './campaignHistory';
+import type { RemediationBranch } from './campaignRemediation';
 
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
@@ -31,6 +32,8 @@ export interface CampaignEvent {
   candidateIds?: readonly string[];
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
+  phase?: 'discovery' | 'remediation';
+  branchId?: string;
 }
 
 export interface CampaignRecord {
@@ -54,6 +57,7 @@ export interface CampaignRecord {
   execution?: ExecutionContext;
   advisory?: AdvisoryAssessment;
   impact?: ImpactAssessment;
+  remediation?: readonly RemediationBranch[];
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
   scope?: { orgId: string; targetId: string };

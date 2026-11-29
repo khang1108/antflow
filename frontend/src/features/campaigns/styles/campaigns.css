@@ -87,6 +87,23 @@
 .campaign-coverage-detail > p {
   font-size: 12px;
 }
+.campaign-remediation {
+  padding: 14px;
+  margin-top: 16px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 12px;
+}
+.campaign-remediation :is(h3, h4) {
+  font-weight: 600;
+}
+.campaign-remediation article {
+  padding-block: 12px;
+  margin-top: 12px;
+  border-top: 1px dashed var(--campaign-line);
+}
+.campaign-remediation p {
+  margin-block: 8px;
+}
 .campaign-context-tools {
   position: relative;
   font-size: 11px;

@@ -48,6 +48,7 @@ import { MissedBugReporter } from './MissedBugReporter';
 import { TargetSecuritySettings } from './TargetSecuritySettings';
 import { PlaybookManager } from '@/features/playbooks/components/PlaybookManager';
 import { CampaignContextTools } from './CampaignContextTools';
+import { RemediationBranches } from './RemediationBranches';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -465,6 +466,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
+              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />
               {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}
