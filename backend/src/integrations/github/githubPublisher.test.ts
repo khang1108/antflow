@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../../app';
 import { approvalRequests, digitalWorkers, humanPrincipals, securityFindings } from '../../db/schema';
-import { targetManifestSchema } from '../../engine/contracts/types';
+import { targetManifestSchema } from '../../contracts/types';
 import { createFakeGitHubPublisherPort } from './fakeGitHubPublisherPort';
 import { computeActionFingerprint, evaluatePublishEligibility, publishIdempotencyKey } from './githubPublisher';
 import { createGitHubAppClient } from './githubAppClient';

@@ -1,45 +1,45 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
-import type { IncidentPipeline } from '../../../incidents/pipeline/incidentPipeline';
-import type { IncidentService } from '../../../incidents/incidents.service';
-import type { IncidentsRepository } from '../../../incidents/incidents.repository';
-import type { SecurityTargetsRepository } from '../../../targets/targets.repository';
-import type { OrganizationRepository } from '../../../auth/organization.repository';
+import type { IncidentPipeline } from '../../../workflow/pipeline/incidentPipeline';
+import type { IncidentService } from '../../../workflow/incident/incidents.service';
+import type { IncidentsRepository } from '../../../workflow/incident/incidents.repository';
+import type { SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
+import type { OrganizationRepository } from '../../../platform/auth/organization.repository';
 import type { AuditRepository } from '../../../core/audit/auditRepository';
-import type { IntelService } from '../../../intel/intel.service';
+import type { IntelService } from '../../../workflow/signals/intel/intel.service';
 import type { Clock, VaultCrypto } from '../../../core/security';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { TargetSandboxImageBuilder } from '../../../engine/sandbox/targetImageBuilder';
-import type { GatewayControl } from '../../../gateway/gatewayControl';
-import type { NotificationOutbox } from '../../../notifications/notifications.outbox';
-import type { PoliciesService } from '../../../policies/policies.service';
+import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
+import type { NotificationOutbox } from '../../../platform/notifications/notifications.outbox';
+import type { PoliciesService } from '../../../platform/policies/policies.service';
 import type { GitHubPublisher } from '../../../integrations/github/githubPublisher';
-import type { BadPatchBenchService } from '../../../engine/bench/badPatchBench.service';
+import type { BadPatchBenchService } from '../../../bench/badPatchBench.service';
 import type { CostRecorder } from '../../../integrations/llm/costRecorder';
-import type { ContainmentService } from '../../../containment/containment.service';
-import type { RolloutController } from '../../../rollouts/rolloutController';
-import type { IncidentMetricsService } from '../../../incidents/incidentMetrics';
-import type { TrafficMonitor } from '../../../monitoring/trafficMonitor';
-import type { TelemetryService } from '../../../monitoring/telemetry.service';
-import type { AnomalyClustersRepository } from '../../../monitoring/anomalyClusters.repository';
-import type { AnomalyRetriager } from '../../../monitoring/anomaly.job';
-import type { CanaryScenarioService } from '../../../engine/bench/canaryScenario.service';
-import type { AuditService } from '../../../audits/audits.service';
-import type { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
+import type { ContainmentService } from '../../../shield/containment/containment.service';
+import type { RolloutController } from '../../../shield/rollouts/rolloutController';
+import type { IncidentMetricsService } from '../../../workflow/incident/incidentMetrics';
+import type { TrafficMonitor } from '../../../workflow/signals/runtime/trafficMonitor';
+import type { TelemetryService } from '../../../workflow/signals/runtime/telemetry.service';
+import type { AnomalyClustersRepository } from '../../../workflow/signals/runtime/anomalyClusters.repository';
+import type { AnomalyRetriager } from '../../../workflow/signals/runtime/anomaly.job';
+import type { CanaryScenarioService } from '../../../bench/canaryScenario.service';
+import type { AuditService } from '../../../workflow/signals/audit/audits.service';
+import type { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
 import type { RuntimeStatusSnapshot } from '../../../container';
 import type { RequestContext } from '../../../core/context';
-import type { OsvClient } from '../../../intel/osvClient';
+import type { OsvClient } from '../../../workflow/signals/intel/osvClient';
 import type {
   createOsvWatchdogJob,
   WatchdogTickResult,
-} from '../../../intel/osvWatchdog.job';
+} from '../../../workflow/signals/intel/osvWatchdog.job';
 import type {
   WatchdogPollTrigger,
   WatchdogRepository,
-} from '../../../intel/watchdogConfig.repository';
-import type { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+} from '../../../workflow/signals/intel/watchdogConfig.repository';
+import type { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
 import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
-import type { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+import type { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -57,7 +57,7 @@ export interface SecurityRoutesOptions {
     ctx: RequestContext,
     opts?: { trigger?: WatchdogPollTrigger; targetIds?: string[] },
   ) => Promise<WatchdogTickResult>;
-  threatWatchdog?: import('../../../intel/threatWatchdog.service').ThreatWatchdogService;
+  threatWatchdog?: import('../../../workflow/signals/intel/threatWatchdog.service').ThreatWatchdogService;
   watchdogRepo?: WatchdogRepository;
   osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   osvWatchdogJob?: ReturnType<typeof createOsvWatchdogJob>;

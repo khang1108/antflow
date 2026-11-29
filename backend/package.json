@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "traffic": "tsx fixtures/traffic/generate.ts",
-    "bench:ab": "tsx src/engine/bench/ab-v2/cli.ts"
+    "bench:ab": "tsx src/bench/ab-v2/cli.ts"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^4.0.217",

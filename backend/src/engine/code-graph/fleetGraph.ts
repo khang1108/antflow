@@ -3,7 +3,7 @@ import type {
   CodeGraphConfidence,
   TargetManifest,
   TopologyChannel,
-} from '../contracts/types';
+} from '../../contracts/types';
 import { resolveEnvPlaceholders } from './envResolver';
 import type { RawCodeGraphNode, SecurityCodeGraph } from './types';
 

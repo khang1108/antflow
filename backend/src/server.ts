@@ -2,8 +2,8 @@ import { buildApp } from './app';
 import type { AppContainer } from './container';
 import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
-import { createGatewayServer } from './gateway/gatewayServer';
-import { createLocalDockerDeployment } from './rollouts/deployment/localDockerDeployment';
+import { createGatewayServer } from './shield/gateway/gatewayServer';
+import { createLocalDockerDeployment } from './shield/deployment/localDockerDeployment';
 import { createSandboxExecutor } from './engine/sandbox/dockerSandbox';
 import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
 

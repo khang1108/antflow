@@ -4,11 +4,11 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UnauthorizedError } from '../../../core/errors';
-import { createOrganizationRepository } from '../../../auth/organization.repository';
+import { createOrganizationRepository } from '../../../platform/auth/organization.repository';
 import { createDatabaseClient } from '../../../db/client';
-import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
-import { targetManifestSchema } from '../../../engine/contracts/types';
-import { createSecurityTargetsRepository } from '../../../targets/targets.repository';
+import { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
+import { targetManifestSchema } from '../../../contracts/types';
+import { createSecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import { registerFleetGraphRoutes } from './fleet-graph.routes';
 import type { SecurityRoutesOptions } from './shared';
 

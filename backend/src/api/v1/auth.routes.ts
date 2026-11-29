@@ -7,8 +7,8 @@ import {
   signInInputSchema,
   signUpInputSchema,
   updateProfileInputSchema,
-} from '../../auth/auth.schemas';
-import type { AuthService } from '../../auth/auth.service';
+} from '../../platform/auth/auth.schemas';
+import type { AuthService } from '../../platform/auth/auth.service';
 
 const OAUTH_BIND_COOKIE = 'antflow_oauth_bind';
 

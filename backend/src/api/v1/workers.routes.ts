@@ -6,9 +6,9 @@ import {
   updateWorkerProfileSchema,
   workerGrantParamsSchema,
   workerIdParamsSchema,
-} from '../../workers/workers.schemas';
-import { ensureResponseTeam } from '../../workers/coreWorkers';
-import type { WorkerService } from '../../workers/workers.service';
+} from '../../platform/workers/workers.schemas';
+import { ensureResponseTeam } from '../../platform/workers/coreWorkers';
+import type { WorkerService } from '../../platform/workers/workers.service';
 
 export interface WorkersRoutesOptions {
   workerService: WorkerService;

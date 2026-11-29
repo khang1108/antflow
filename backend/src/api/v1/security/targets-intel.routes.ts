@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../../core/errors';
-import { targetManifestSchema } from '../../../engine/contracts/types';
-import { describeSkillPacks } from '../../../agents/harness/skills';
-import { createOsvClient } from '../../../intel/osvClient';
-import { resolveTargetEcosystems } from '../../../targets/pipelineConfig';
+import { targetManifestSchema } from '../../../contracts/types';
+import { describeSkillPacks } from '../../../workforce/harness/skills';
+import { createOsvClient } from '../../../workflow/signals/intel/osvClient';
+import { resolveTargetEcosystems } from '../../../platform/targets/pipelineConfig';
 import {
   readManagedSource,
   TargetOnboardingService,
-} from '../../../targets/targetOnboarding.service';
-import type { SecurityTargetRecord } from '../../../targets/targets.repository';
+} from '../../../platform/targets/targetOnboarding.service';
+import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
 import {
   getSharedWatchdogRuntime,
   responseRedactor,

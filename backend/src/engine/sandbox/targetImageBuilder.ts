@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { ValidationError } from '../../core/errors';
-import type { TargetLanguage, TargetManifest } from '../contracts/types';
+import type { TargetLanguage, TargetManifest } from '../../contracts/types';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import type { SandboxExecutor, SandboxRunOptions } from './dockerSandbox';
 

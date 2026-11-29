@@ -3,7 +3,7 @@ import type {
   CodeGraphConfidence,
   SinkCategory,
   TechnicalIoEffect,
-} from '../contracts/types';
+} from '../../contracts/types';
 import type { RawCodeGraphEdge, RawCodeGraphNode } from './types';
 
 const MAX_ATTACK_PATH_DEPTH = 6;

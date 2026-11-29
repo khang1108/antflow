@@ -9,7 +9,7 @@ import {
   buildModelCallSettings,
   createDynamicLanguageModel,
 } from './modelRegistry';
-import { encodeRuntimeBindingRef } from '../../workers/workerProfiles';
+import { encodeRuntimeBindingRef } from '../../platform/workers/workerProfiles';
 import { ValidationError } from '../../core/errors';
 import { bedrockProfilesForRegion } from './bedrockInferenceProfiles';
 
@@ -451,7 +451,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       llm.updateConfig(ctxA, gateway.provider.id, { defaultModel: 'not-allowed' }),
     ).rejects.toThrow(ValidationError);
 
-    // No selection (and legacy tier-only refs) -> org default provider's default model.
+    // No model selection -> org default provider's default model.
     await llm.createConfig(ctxA, {
       displayName: 'Org Default Bedrock',
       provider: 'bedrock',
@@ -461,12 +461,9 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       allowedModels: [],
       isDefault: true,
     });
-    const legacy = await llm.resolveWorkerModel(
-      orgAId,
-      JSON.stringify({ tier: 'fast', skillPacks: [] }),
-    );
-    expect(legacy.model.modelId).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
-    expect(legacy.callSettings).toEqual({});
+    const unselected = await llm.resolveWorkerModel(orgAId, JSON.stringify({ skillPacks: [] }));
+    expect(unselected.model.modelId).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
+    expect(unselected.callSettings).toEqual({});
 
     const secrets = await llm.collectOrgSecrets(orgAId);
     expect(secrets).toEqual(expect.arrayContaining(['sk-alpha-worker-1234', 'bedrock-default-secret']));

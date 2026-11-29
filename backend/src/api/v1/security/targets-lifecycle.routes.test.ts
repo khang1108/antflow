@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
-import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
-import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
+import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
+import { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
+import { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
 
 describe('Security Targets Lifecycle Routes (/api/v1/security/targets/*)', () => {
   const tempDirs: string[] = [];

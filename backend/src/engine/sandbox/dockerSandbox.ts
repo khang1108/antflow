@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ValidationError } from '../../core/errors';
+import { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 
 const BLOCKED_ENV_FILE_KEYS =
@@ -95,42 +96,6 @@ function appendCapped(current: string, next: string): string {
   return combined.length > MAX_OUTPUT_BYTES
     ? `${combined.slice(0, MAX_OUTPUT_BYTES)}\n[TRUNCATED]`
     : combined;
-}
-
-/**
- * FIFO async semaphore limiting concurrent sandbox runs to `max`. A release
- * hands the freed slot directly to the next queued acquirer rather than
- * reopening it to everyone, so ordering is fair and `max` is never exceeded
- * even with bursts of concurrent callers.
- */
-export class AsyncSemaphore {
-  private available: number;
-  private readonly queue: Array<() => void> = [];
-
-  constructor(max: number) {
-    this.available = Math.max(1, max);
-  }
-
-  acquire(): Promise<() => void> {
-    if (this.available > 0) {
-      this.available -= 1;
-      return Promise.resolve(() => this.release());
-    }
-    return new Promise((resolve) => {
-      this.queue.push(() => {
-        this.available -= 1;
-        resolve(() => this.release());
-      });
-    });
-  }
-
-  private release(): void {
-    this.available += 1;
-    const next = this.queue.shift();
-    if (next) {
-      next();
-    }
-  }
 }
 
 export interface SandboxRunOptions {

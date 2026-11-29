@@ -2,11 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { targetManifestSchema, type TargetManifest } from '../contracts/types';
+import { targetManifestSchema, type TargetManifest } from '../../contracts/types';
 import {
   compilePipelineYamlToManifest,
   inspectWorkspaceStarterYaml,
-} from '../../targets/pipelineConfig';
+} from '../../platform/targets/pipelineConfig';
 import {
   buildFleetKnowledgeGraph,
   buildSecurityCodeGraph,

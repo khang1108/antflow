@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { SINK_STATE_WRITE } from '../contracts/types';
+import { SINK_STATE_WRITE } from '../../contracts/types';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import { resolveEnvPlaceholders } from './envResolver';
 import type { DetectedRepoFile, FileExtraction } from './types';

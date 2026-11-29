@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { ConflictError } from '../../../core/errors';
-import { PUBLISHABLE_INCIDENT_STATUSES, publishVerifiedFindings } from '../../../incidents/pipeline/incidentPipeline';
-import { buildIncidentDetailView } from '../../../incidents/incidentDetailView';
-import { listIncidentsFilterSchema } from '../../../incidents/incidents.schemas';
-import { incidentMetricsSchema } from '../../../engine/contracts/incident';
+import { PUBLISHABLE_INCIDENT_STATUSES, publishVerifiedFindings } from '../../../workflow/pipeline/incidentPipeline';
+import { buildIncidentDetailView } from '../../../workflow/incident/incidentDetailView';
+import { listIncidentsFilterSchema } from '../../../workflow/incident/incidents.schemas';
+import { incidentMetricsSchema } from '../../../contracts/incident';
 import { incidentIdParamsSchema, responseRedactor, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const eventsQuerySchema = z.object({ cursor: z.coerce.number().int().min(0).default(0) });

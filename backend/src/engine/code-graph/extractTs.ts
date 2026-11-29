@@ -7,7 +7,7 @@ import {
   type RouteInputField,
   type SinkCategory,
   type TechnicalIoEffect,
-} from '../contracts/types';
+} from '../../contracts/types';
 import { resolveEnvPlaceholders } from './envResolver';
 import type {
   ExternalPackageCall,

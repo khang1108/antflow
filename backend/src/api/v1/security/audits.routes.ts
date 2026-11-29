@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { NotFoundError } from '../../../core/errors';
-import { targetManifestSchema } from '../../../engine/contracts/types';
+import { targetManifestSchema } from '../../../contracts/types';
 import {
   auditRunIdParamsSchema,
   listAuditRunsQuerySchema,
   startAuditBodySchema,
-} from '../../../audits/audits.schemas';
+} from '../../../workflow/signals/audit/audits.schemas';
 import { targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const updateAuditScheduleBodySchema = z

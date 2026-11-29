@@ -3,7 +3,7 @@ import {
   codeGraphArtifactSchema,
   type RouteInputField,
   type TechnicalIoEffect,
-} from '../contracts/types';
+} from '../../contracts/types';
 import {
   computeAttackPaths,
   computeDiffBlastRadius,

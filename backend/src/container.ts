@@ -14,14 +14,14 @@ import {
   type VaultCrypto,
 } from './core/security';
 import { createDatabaseClient, type DatabaseClient } from './db/client';
-import { createAuthRepository, type AuthRepository } from './auth/auth.repository';
-import { createAuthService, type AuthService } from './auth/auth.service';
-import { GitHubProvider } from './auth/providers/github.provider';
-import { OidcProvider } from './auth/providers/oidc.provider';
+import { createAuthRepository, type AuthRepository } from './platform/auth/auth.repository';
+import { createAuthService, type AuthService } from './platform/auth/auth.service';
+import { GitHubProvider } from './platform/auth/providers/github.provider';
+import { OidcProvider } from './platform/auth/providers/oidc.provider';
 import {
   createOAuthProviderRegistry,
   type OAuthProviderRegistry,
-} from './auth/providers/registry';
+} from './platform/auth/providers/registry';
 import {
   createGitHubIntegrationRepository,
   type GitHubIntegrationRepository,
@@ -30,24 +30,24 @@ import {
   createGitHubIntegrationService,
   type GitHubIntegrationService,
 } from './integrations/github/githubIntegration.service';
-import { createReachabilityStep } from './incidents/pipeline/02-reachability.step';
-import { createExploitStep } from './incidents/pipeline/03-exploit.step';
-import { createEngagementStep } from './incidents/pipeline/05-engagement.step';
-import { createGatekeeperReviewer } from './agents/roles/gatekeeper/gatekeeperReview';
-import { provisionResponseTeam } from './workers/coreWorkers';
+import { createReachabilityStep } from './workflow/pipeline/02-reachability.step';
+import { createExploitStep } from './workflow/pipeline/03-exploit.step';
+import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
+import { createGatekeeperReviewer } from './workforce/roles/security-gatekeeper/gatekeeperReview';
+import { provisionResponseTeam } from './platform/workers/coreWorkers';
 import type { SandboxExecutor } from './engine/sandbox/dockerSandbox';
 import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
-import { validateGatewayUpstreamUrl } from './targets/pipelineConfig';
-import { collectTargetSecretsForOrg, decryptTargetDotEnv } from './targets/targetEnvVault';
+import { validateGatewayUpstreamUrl } from './platform/targets/pipelineConfig';
+import { collectTargetSecretsForOrg, decryptTargetDotEnv } from './platform/targets/targetEnvVault';
 import { buildSecurityCodeGraph } from './engine/code-graph';
 import type { SecurityCodeGraph } from './engine/code-graph/types';
-import type { ContextualTargetContext } from './intel/contextualRisk';
+import type { ContextualTargetContext } from './workflow/signals/intel/contextualRisk';
 import { registerSharedWatchdogRuntime } from './api/v1/security/shared';
-import { createIntakeStep } from './incidents/pipeline/01-intake.step';
+import { createIntakeStep } from './workflow/pipeline/01-intake.step';
 import {
   createIntelService,
   type IntelService,
-} from './intel/intel.service';
+} from './workflow/signals/intel/intel.service';
 import type { WorkerModelResolver } from './integrations/llm/modelRegistry';
 import { createCostRecorder, type CostRecorder } from './integrations/llm/costRecorder';
 import {
@@ -55,41 +55,41 @@ import {
   createPublishStep,
   type IncidentPipeline,
   type IncidentPipelineStep,
-} from './incidents/pipeline/incidentPipeline';
+} from './workflow/pipeline/incidentPipeline';
 import { createJobQueue, type JobQueue } from './core/queue/jobQueue';
-import { createOsvClient, type OsvClient } from './intel/osvClient';
+import { createOsvClient, type OsvClient } from './workflow/signals/intel/osvClient';
 import {
   createOsvWatchdogJob,
   WATCHDOG_INTERVAL_MS,
   type WatchdogStatusSnapshot,
   type WatchdogTickResult,
-} from './intel/osvWatchdog.job';
+} from './workflow/signals/intel/osvWatchdog.job';
 import {
   createWatchdogRepository,
   type WatchdogPollTrigger,
-} from './intel/watchdogConfig.repository';
+} from './workflow/signals/intel/watchdogConfig.repository';
 import {
   createThreatWatchdogService,
   type ThreatWatchdogService,
-} from './intel/threatWatchdog.service';
+} from './workflow/signals/intel/threatWatchdog.service';
 import {
   createSecurityAdvisoriesRepository,
   type SecurityAdvisoriesRepository,
-} from './intel/advisories.repository';
+} from './workflow/signals/intel/advisories.repository';
 import {
   createSecurityTargetsRepository,
   type SecurityTargetRecord,
   type SecurityTargetsRepository,
-} from './targets/targets.repository';
+} from './platform/targets/targets.repository';
 import {
   createIncidentsRepository,
   type IncidentsRepository,
-} from './incidents/incidents.repository';
+} from './workflow/incident/incidents.repository';
 import {
   createIncidentService,
   type IncidentService,
   type NotificationOutboxWriter,
-} from './incidents/incidents.service';
+} from './workflow/incident/incidents.service';
 import {
   createLlmProviderRepository,
   type LlmProviderRepository,
@@ -98,25 +98,25 @@ import {
   createLlmProviderService,
   type LlmProviderService,
 } from './integrations/llm/llmProvider.service';
-import { createWorkerService, type WorkerService } from './workers/workers.service';
+import { createWorkerService, type WorkerService } from './platform/workers/workers.service';
 import {
   createAssignmentRepository,
   type AssignmentRepository,
-} from './workers/assignment.repository';
+} from './platform/workers/assignment.repository';
 import { createAuditRepository, type AuditRepository } from './core/audit/auditRepository';
 import {
   createCapabilityGrantRepository,
   type CapabilityGrantRepository,
-} from './workers/capabilityGrant.repository';
+} from './platform/workers/capabilityGrant.repository';
 import {
   createOrganizationRepository,
   type OrganizationRepository,
-} from './auth/organization.repository';
-import { createWorkerRepository, type WorkerRepository } from './workers/worker.repository';
+} from './platform/auth/organization.repository';
+import { createWorkerRepository, type WorkerRepository } from './platform/workers/worker.repository';
 import {
   readManagedSource,
   TargetOnboardingService,
-} from './targets/targetOnboarding.service';
+} from './platform/targets/targetOnboarding.service';
 
 export interface ContainerOptions {
   dbPath?: string;
@@ -169,46 +169,46 @@ export interface RuntimeStatusSnapshot {
   demoEnabled: boolean;
 }
 
-import { createNotificationOutboxWriter, type NotificationOutbox } from './notifications/notifications.outbox';
-import { createNotificationDispatcher } from './notifications/notifications.dispatcher';
-import { createSlackChannel } from './notifications/channels/slackChannel';
-import { createInAppChannel } from './notifications/channels/inAppChannel';
-import { createOutboxDispatcherJob } from './notifications/outboxDispatcher.job';
+import { createNotificationOutboxWriter, type NotificationOutbox } from './platform/notifications/notifications.outbox';
+import { createNotificationDispatcher } from './platform/notifications/notifications.dispatcher';
+import { createSlackChannel } from './platform/notifications/channels/slackChannel';
+import { createInAppChannel } from './platform/notifications/channels/inAppChannel';
+import { createOutboxDispatcherJob } from './platform/notifications/outboxDispatcher.job';
 
-import { createAutonomyPolicyReader, createPoliciesRepository, type PoliciesRepository } from './policies/policies.repository';
-import { createPoliciesService, type PoliciesService } from './policies/policies.service';
+import { createAutonomyPolicyReader, createPoliciesRepository, type PoliciesRepository } from './platform/policies/policies.repository';
+import { createPoliciesService, type PoliciesService } from './platform/policies/policies.service';
 import { createGitHubAppClient } from './integrations/github/githubAppClient';
 import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResolver } from './integrations/github/githubPublisherPort';
 import { createGitHubPublisher, type GitHubPublisher } from './integrations/github/githubPublisher';
 import { createPrStatusPoller } from './integrations/github/prStatusPoller.job';
-import { createFindingWorktreeResolver } from './targets/findingWorktreeResolver';
-import { createBenchRunsRepository } from './engine/bench/benchRuns.repository';
-import { createBadPatchBenchService, type BadPatchBenchService } from './engine/bench/badPatchBench.service';
-import { createGatewayControl, type GatewayControl } from './gateway/gatewayControl';
-import { createContainmentRepository } from './containment/containment.repository';
-import { createContainmentService, type ContainmentService } from './containment/containment.service';
-import { createContainStep } from './incidents/pipeline/04-contain.step';
-import { createContainmentJob } from './containment/containment.job';
-import { createContainmentOfficerPort, createContainmentReviewer } from './agents/roles/containment-officer/containmentReview';
-import type { DeploymentPort } from './rollouts/deployment/deploymentPort';
-import { createRolloutsRepository } from './rollouts/rollouts.repository';
-import { createRolloutController, type RolloutController } from './rollouts/rolloutController';
-import { createRolloutTicker } from './rollouts/rolloutTicker.job';
-import { createRolloutHooks, createRolloutStep } from './incidents/pipeline/06-rollout.step';
-import { createIncidentMetrics, type IncidentMetricsService } from './incidents/incidentMetrics';
-import { createTrafficMonitor, type TrafficMonitor } from './monitoring/trafficMonitor';
-import { createTelemetryService, type TelemetryService } from './monitoring/telemetry.service';
-import { createAnomalyJob, registerSharedAnomalyRetriager } from './monitoring/anomaly.job';
-import { createHuntService } from './monitoring/hunt';
-import { createAuditService, type AuditService } from './audits/audits.service';
-import { createAuditRunsRepository } from './audits/audits.repository';
-import { createAuditScheduler } from './audits/auditScheduler.job';
-import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './monitoring/anomalyClusters.repository';
-import { createCanaryScenarioService, type CanaryScenarioService } from './engine/bench/canaryScenario.service';
+import { createFindingWorktreeResolver } from './platform/targets/findingWorktreeResolver';
+import { createBenchRunsRepository } from './bench/benchRuns.repository';
+import { createBadPatchBenchService, type BadPatchBenchService } from './bench/badPatchBench.service';
+import { createGatewayControl, type GatewayControl } from './shield/gateway/gatewayControl';
+import { createContainmentRepository } from './shield/containment/containment.repository';
+import { createContainmentService, type ContainmentService } from './shield/containment/containment.service';
+import { createContainStep } from './workflow/pipeline/04-contain.step';
+import { createContainmentJob } from './shield/containment/containment.job';
+import { createContainmentOfficerPort, createContainmentReviewer } from './workforce/roles/containment-officer/containmentReview';
+import type { DeploymentPort } from './shield/deployment/deploymentPort';
+import { createRolloutsRepository } from './shield/rollouts/rollouts.repository';
+import { createRolloutController, type RolloutController } from './shield/rollouts/rolloutController';
+import { createRolloutTicker } from './shield/rollouts/rolloutTicker.job';
+import { createRolloutHooks, createRolloutStep } from './workflow/pipeline/06-rollout.step';
+import { createIncidentMetrics, type IncidentMetricsService } from './workflow/incident/incidentMetrics';
+import { createTrafficMonitor, type TrafficMonitor } from './workflow/signals/runtime/trafficMonitor';
+import { createTelemetryService, type TelemetryService } from './workflow/signals/runtime/telemetry.service';
+import { createAnomalyJob, registerSharedAnomalyRetriager } from './workflow/signals/runtime/anomaly.job';
+import { createHuntService } from './workflow/signals/runtime/hunt';
+import { createAuditService, type AuditService } from './workflow/signals/audit/audits.service';
+import { createAuditRunsRepository } from './workflow/signals/audit/audits.repository';
+import { createAuditScheduler } from './workflow/signals/audit/auditScheduler.job';
+import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './workflow/signals/runtime/anomalyClusters.repository';
+import { createCanaryScenarioService, type CanaryScenarioService } from './bench/canaryScenario.service';
 import {
   FleetGraphService,
   registerSharedFleetGraphService,
-} from './engine/code-graph/fleetGraph.service';
+} from './platform/fleet/fleetGraph.service';
 
 export interface AppContainer {
   dbClient: DatabaseClient;
@@ -591,7 +591,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   resumePipeline = (orgId, incidentId) => { incidentPipeline.enqueue(orgId, incidentId); };
   // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
   // from the source tree (resolves to backend/src/... from both src/ and dist/).
-  const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'engine', 'bench');
+  const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'bench');
   const benchService = createBadPatchBenchService({
     queue: jobQueue,
     repo: createBenchRunsRepository(dbClient),

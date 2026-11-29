@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import {
-  AsyncSemaphore,
   buildDockerRunArgs,
   createSandboxExecutor,
   DockerSandboxExecutor,
