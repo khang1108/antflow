@@ -210,6 +210,10 @@
   background: var(--campaign-raised);
   text-align: left;
 }
+.campaign-candidate-list button[data-related='true'],
+.campaign-observation-list button[data-related='true'] {
+  outline: 1px solid #52525b;
+}
 .campaign-candidate-list button[aria-pressed='true'] {
   background: #303036;
   outline: 1px solid #71717a;
@@ -456,6 +460,10 @@
   border-radius: 14px;
   background: var(--campaign-raised);
 }
+.campaign-session-node.is-related:not(.is-focused) {
+  border-color: #97979f;
+  background: #25252d;
+}
 .campaign-session-node.is-focused {
   border-color: #d4d4d8;
 }
@@ -614,6 +622,25 @@
   padding: 12px 16px;
   border-bottom: 1px solid var(--campaign-line);
   background: var(--campaign-raised);
+}
+.campaign-focus-context {
+  max-height: 170px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.campaign-focus-relations {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+}
+.campaign-focus-relations button,
+.campaign-ref-button {
+  text-align: left;
+  color: #d4d4d8;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .campaign-focus-note p,
 .campaign-focus-note span {

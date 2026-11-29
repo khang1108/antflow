@@ -1,11 +1,11 @@
 # Live Campaign FE — Detailed Execution Plan and Session Handoff
 
 > **Last reconciled:** 2026-11-29, against the current Step 2 working tree and the user's latest workflow instruction.
-> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-08 verified; next: S3-09 cross-entity focus. Desktop policy `fe52ab1` remains local; nothing pushed.
+> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 verified. Next: user-requested `CAMP-layout`, then S3-10. All task commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
 > **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-08` verified; next: `S3-09` cross-entity focus.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` verified; next: user-requested folder organization in `CAMP-layout`, followed by S3-10.
 
 ## Navigation and execution order
 
@@ -148,8 +148,8 @@ VirtualOfficePage → useSyncExternalStore            observation-only source sn
 - Legacy `demo-vex` conditionals were removed with the old single-candidate evidence view; Step 4 still must add explicit advisory assessment/chain data.
 - Execution now visualizes supplied sandbox inventory/static topology and recorded/unmapped actions (S3-08). No guessed trace or global Fleet-cache mutation; remediation execution artifacts remain Step 6.
 - Oracle rows now consume cursor-projected verifier/check/provenance records (S3-06). All verdicts remain explicitly simulated; no real confirmation/Incident is generated.
-- Relationship arrays exist, but full candidate/finding/observation/task/attempt entities and cross-focus do not: Step 3/6.
-- Follow Live, playback timer, thread navigation, collapsed completed agents/attempts and real Office session badges remain unbuilt.
+- Candidate/observation/task/attempt/verifier entities and scoped cross-focus are now implemented in Step 3. Finding/remediation branches remain Step 6.
+- Completed-agent/attempt disclosures are implemented (S3-07). Follow Live, playback timer, richer thread navigation and real Office session badges remain Step 6.
 - The campus unmounts while non-campus views are shown, preventing hidden WebGL work; its camera/inspector local state can reset. Do not promise persistent 3D camera state without implementing/testing it.
 
 ## 4. Non-negotiable projection and truthfulness rules
@@ -214,6 +214,8 @@ Add the minimum consumed structures in `campaignWorkspace.ts` or an adjacent `ca
 Use semantic UI labels that adapt to actual BE enums later. `unknown`, `not_run`, `incomplete`, `failed` and missing fields must stay distinct. Avoid a large union of speculative events; model only what a real fixture/view/test consumes.
 
 ### File and component strategy
+
+**Latest additional user request:** organize the active Campaign feature by folders. Task `CAMP-layout` runs after S3-09 (already under verification when the user asked) and before S3-10. Use `model/`, `data/`, `components/`, `styles/`, with tests beside the corresponding code; update import paths without a barrel layer, unrelated repo restructure or behavior changes.
 
 - Keep existing entry points and shared primitives. Reuse `Button`, alert/status surfaces and existing graph infrastructure rather than adding a new design system/dependency.
 - Extract focused consumed components from the large detail file when implementing a surface: e.g. coverage/Blackboard, candidate evidence, advisory/impact, steering, branch timeline. Suggested names below are guidance, not a required new folder tree.
@@ -674,8 +676,9 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 | S3-05 | Done | Compact coverage summary/right-panel inspector, six versioned applicability/result/reason/evidence rows, unknown/empty handling, scoped inspector and tests. `b7b7ec571` exit 0: typecheck, 29 files/167 tests, build, lint, whitespace pass. Desktop MCP: six rows, partial/unknown, keyboard/return, historical unrun, timeline visible/viewbar 58px; 0 overflow/errors/mutations; no artifacts. | `8d04338` |
 | S3-06 | Done | `ArbiterEvidenceInspector`, clean/exploit/independent controls, provenance and invariant review; fail-closed incomplete claims. Simulator adds separate immutable sample Campaigns. `bda4a552f` exit 0: typecheck, 30 files/181 tests, build, lint, whitespace pass. Desktop MCP: complete/missing/failed/exploration/lower-confidence/rejected-invariant/replay pass, no navigation theft/overflow/errors/mutations/artifacts. All cases are synthetic; real verifier contracts missing. | `2d8ce6d` |
 | S3-07 | Done | Scoped persistent attempt/retry and Completed Agents disclosures; list collapse preserves graph lineage; Escape restores focus. `b8ead1d6a` exit 0: typecheck, 31 files/185 tests, build, lint, whitespace pass. Desktop MCP completed-session retrieval/stable graph/Escape/failure+retry/sibling and campaign group restoration passed, 0 overflow/errors/mutations; no artifacts. | `e0852df` |
-| S3-08 | Done | Typed sandbox inventory/topology/actions, pure scoped/time-filtered projection, Execution UI and shared ReactFlow fit helper; copy/prune/unmapped/focus/replay/T2/T3 tests. `bdca262f5` exit 0: typecheck, 32 files/191 tests, build, lint, whitespace pass. Desktop MCP static/observed/unmapped, scoped expansion, T2/T3, graph/session preservation passed; 0 overflow/errors/mutations/artifacts. Fleet inspector not reused because it fetches global snippets; real execution DTOs remain unavailable. | `[S3-08]` local task commit |
-| S3-09 | Queued | Not run in this execution | — |
+| S3-08 | Done | Typed sandbox inventory/topology/actions, pure scoped/time-filtered projection, Execution UI and shared ReactFlow fit helper; copy/prune/unmapped/focus/replay/T2/T3 tests. `bdca262f5` exit 0: typecheck, 32 files/191 tests, build, lint, whitespace pass. Desktop MCP static/observed/unmapped, scoped expansion, T2/T3, graph/session preservation passed; 0 overflow/errors/mutations/artifacts. Fleet inspector not reused because it fetches global snippets; real execution DTOs remain unavailable. | `b9776c4` |
+| S3-09 | Done | Pure scoped cross-focus/context; exclusive manual session/task/candidate/observation/evidence focus, reference navigation/highlights and missing/replayed selection handling; exact-session feed preserved. `b3c672f5f` exit 0: typecheck, 33 files/197 tests, build, lint, whitespace pass. Desktop MCP branch isolation/navigation/execution/missing focus passed, 0 overflow/errors/mutations/artifacts. | `[S3-09]` local task commit |
+| CAMP-layout | Queued | Latest user request: organize `features/campaigns` into `model/`, `data/`, `components/`, `styles/`; colocate tests, update imports only, preserve behavior/evidence/WIP. Run after S3-09 before S3-10. | — |
 | S3-10 | Queued | Not run in this execution | — |
 | S4-01 | Queued | Not run in this execution | — |
 | S4-02 | Queued | Not run in this execution | — |

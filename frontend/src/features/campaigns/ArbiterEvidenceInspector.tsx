@@ -2,10 +2,11 @@ import type { VerifierRecord } from './campaignModels';
 import { confirmationDisplayIssue } from './campaignProjection';
 import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
 
-export function ArbiterEvidenceInspector({ runs, snapshot, tier }: {
+export function ArbiterEvidenceInspector({ runs, snapshot, tier, onFocusEvidence }: {
   runs: readonly VerifierRecord[];
   snapshot: ReturnType<typeof projectCampaign>;
   tier: CampaignRecord['tier'];
+  onFocusEvidence?: (id: string) => void;
 }) {
   return (
     <section className="campaign-arbiter" aria-label="Independent Arbiter evidence">
@@ -41,7 +42,10 @@ export function ArbiterEvidenceInspector({ runs, snapshot, tier }: {
                         <td>{check.outcome}</td>
                         <td>{check.independent ? 'Independent' : 'Not independent'}
                           {check.evidenceIds.length === 0 && <span className="campaign-muted">Evidence ref unavailable</span>}
-                          {check.evidenceIds.map((id) => <span className="campaign-muted" key={id}>{snapshot.evidence.find((evidence) => evidence.id === id)?.label ?? `Evidence unavailable: ${id}`}</span>)}
+                          {check.evidenceIds.map((id) => {
+                            const label = snapshot.evidence.find((evidence) => evidence.id === id)?.label ?? `Evidence unavailable: ${id}`;
+                            return onFocusEvidence ? <button className="campaign-ref-button" key={id} aria-label={`Inspect evidence: ${label}`} onClick={() => onFocusEvidence(id)}>{label}</button> : <span className="campaign-muted" key={id}>{label}</span>;
+                          })}
                         </td>
                       </tr>
                     ));

@@ -33,6 +33,8 @@ import { CoverageInspector, CoverageSummary } from './CampaignCoverage';
 import { CompletedAgents } from './CampaignAttempts';
 import { CampaignExecution } from './CampaignExecution';
 import { CampaignGraphFit } from './CampaignGraphFit';
+import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from './campaignFocus';
+import { CampaignFocusContext } from './CampaignFocusContext';
 import {
   projectCampaign,
   type CampaignSession,
@@ -44,14 +46,14 @@ import {
 import './campaigns.css';
 
 type SessionNode = Node<
-  { session: CampaignSession; completed: boolean; focused: boolean },
+  { session: CampaignSession; completed: boolean; focused: boolean; related: boolean },
   'campaignSession'
 >;
 
 function CampaignSessionNode({ data }: NodeProps<SessionNode>) {
   return (
     <div
-      className={cn('campaign-session-node', data.focused && 'is-focused')}
+      className={cn('campaign-session-node', data.focused && 'is-focused', data.related && 'is-related')}
       title={`${data.completed ? 'Completed' : 'Running'} · ${data.session.task}`}
     >
       <Handle type="target" position={Position.Top} />
@@ -105,6 +107,7 @@ function SessionGraph({
   dispatch,
 }: Pick<WorkspaceProps, 'state' | 'dispatch'> & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
+  const focus = deriveCampaignFocus(snapshot, state);
   const graph = useMemo(() => {
     const positions = [
       { x: 245, y: 0 },
@@ -124,6 +127,7 @@ function SessionGraph({
           session.finishedAt !== undefined &&
           session.finishedAt <= snapshot.sequence,
         focused: session.id === state.focusedSessionId,
+        related: focus?.sessionIds.includes(session.id) ?? false,
       },
     }));
     const edges = snapshot.sessions
@@ -141,7 +145,7 @@ function SessionGraph({
         style: { stroke: '#52525b', strokeWidth: 1.3 },
       }));
     return { nodes, edges };
-  }, [snapshot.sessions, snapshot.sequence, state.focusedSessionId]);
+  }, [snapshot.sessions, snapshot.sequence, state.focusedSessionId, focus]);
   return (
     <div
       className="campaign-graph"
@@ -259,12 +263,17 @@ export function CampaignWorkspace({ state, dispatch, source }: WorkspaceProps) {
 
 function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
-  const focusedSession = snapshot.sessions.find(
-    (session) => session.id === state.focusedSessionId,
-  );
-  const communication = snapshot.events.filter(
-    (event) => !focusedSession || event.sessionId === focusedSession.id,
-  );
+  const focus = deriveCampaignFocus(snapshot, state);
+  const communication = snapshot.events.filter((event) => eventMatchesFocus(event, focus));
+  const focusEntity = (kind: CampaignFocusKind, id: string) => {
+    switch (kind) {
+      case 'session': dispatch({ type: 'focus-session', sessionId: id }); break;
+      case 'candidate': dispatch({ type: 'focus-candidate', candidateId: id }); break;
+      case 'observation': dispatch({ type: 'focus-observation', observationId: id }); break;
+      case 'task': dispatch({ type: 'focus-task', taskId: id }); break;
+      case 'evidence': dispatch({ type: 'focus-evidence', evidenceId: id }); break;
+    }
+  };
   const selectedEvent = campaign.events[snapshot.sequence] ?? campaign.events[0];
   const seek = (cursor: number) =>
     dispatch({ type: 'seek', cursor, eventCount: campaign.events.length });
@@ -388,17 +397,19 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
                 state={state}
                 dispatch={dispatch}
               />
-              <CampaignBlackboard snapshot={snapshot} selectedId={state.focusedObservationId} onInspect={(observationId) => dispatch({ type: 'focus-observation', observationId })} />
+              <CampaignBlackboard snapshot={snapshot} selectedId={state.focusedObservationId} relatedIds={focus?.observationIds ?? []} onInspect={(observationId) => dispatch({ type: 'focus-observation', observationId })} />
             </>
           )}
           {state.view === 'execution' && (
-            <CampaignExecution campaign={campaign} snapshot={snapshot} candidateId={state.focusedCandidateId} expanded={state.expandedGroups.includes('execution-scope')} onToggleExpanded={() => dispatch({ type: 'toggle-group', groupId: 'execution-scope' })} />
+            <CampaignExecution campaign={campaign} snapshot={snapshot} candidateId={state.focusedCandidateId} taskId={state.focusedTaskId} relatedTaskIds={focus?.taskIds ?? []} relatedCandidateIds={focus?.candidateIds ?? []} hasFocus={focus !== null} expanded={state.expandedGroups.includes('execution-scope')} onToggleExpanded={() => dispatch({ type: 'toggle-group', groupId: 'execution-scope' })} />
           )}
           {state.view === 'evidence' && (
             <CandidateEvidence
               snapshot={snapshot}
               selectedId={state.focusedCandidateId}
               onSelect={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })}
+              relatedCandidateIds={focus?.candidateIds ?? []}
+              onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })}
               tier={campaign.tier}
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
@@ -438,14 +449,14 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           {state.inspector === 'coverage' ? (
             <CoverageInspector snapshot={snapshot} onClose={() => dispatch({ type: 'inspect-coverage', open: false })} />
           ) : state.focusedObservationId !== null ? (
-            <ObservationInspector snapshot={snapshot} selectedId={state.focusedObservationId} onClose={() => dispatch({ type: 'focus-observation', observationId: null })} />
+            <ObservationInspector snapshot={snapshot} selectedId={state.focusedObservationId} onFocus={focusEntity} onClose={() => dispatch({ type: 'focus-observation', observationId: null })} />
           ) : <>
           <div className="campaign-panel-heading">
             <h2>
               <MessageSquare size={15} />
               Communication
             </h2>
-            {focusedSession && (
+            {focus && (
               <button
                 onClick={() =>
                   dispatch({ type: 'focus-session', sessionId: null })
@@ -455,17 +466,11 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
               </button>
             )}
           </div>
-          {focusedSession && (
-            <div className="campaign-focus-note">
-              <strong>{focusedSession.role}</strong>
-              <p>{focusedSession.task}</p>
-              <span>Owner: {focusedSession.owner}</span>
-            </div>
-          )}
+          <CampaignFocusContext focus={focus} snapshot={snapshot} onFocus={focusEntity} />
           <div className="campaign-feed">
             {communication.length === 0 && (
               <p className="campaign-muted">
-                No recorded communication for this session.
+                No recorded communication for this focus.
               </p>
             )}
             {communication.map((event) => (

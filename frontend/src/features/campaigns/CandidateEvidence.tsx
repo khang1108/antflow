@@ -4,13 +4,15 @@ import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
 import { CandidateAttempts } from './CampaignAttempts';
 import type { CampaignGroup, CampaignRecord, projectCampaign } from './campaignWorkspace';
 
-export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup }: {
+export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup, relatedCandidateIds, onFocusEvidence }: {
   snapshot: ReturnType<typeof projectCampaign>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   tier: CampaignRecord['tier'];
   expandedGroups: readonly CampaignGroup[];
   onToggleGroup: (id: CampaignGroup) => void;
+  relatedCandidateIds: readonly string[];
+  onFocusEvidence: (id: string) => void;
 }) {
   const selected = snapshot.candidates.find((candidate) => candidate.id === selectedId);
   const verifier = selected
@@ -23,7 +25,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
       <p>Candidates and attempts are discovery records, not Incidents. Only a recorded independent Arbiter verdict can confirm a finding.</p>
       <div className="campaign-candidate-list" aria-label="Candidate selection">
         {snapshot.candidates.map((candidate) => (
-          <button key={candidate.id} aria-pressed={selectedId === candidate.id} onClick={() => onSelect(candidate.id)}>
+          <button key={candidate.id} data-related={relatedCandidateIds.includes(candidate.id)} aria-pressed={selectedId === candidate.id} onClick={() => onSelect(candidate.id)}>
             <strong>{candidate.title}</strong>
             <span>{candidate.updates.at(-1)?.state === 'confirmed' && !snapshot.confirmedCandidates.some((item) => item.id === candidate.id)
               ? 'record incomplete · unverified'
@@ -43,7 +45,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
           <p>{selected.updates.at(-1)?.summary ?? 'No candidate status recorded.'}</p>
           <Button size="xs" variant="ghost" onClick={() => onSelect(null)}>Clear candidate focus</Button>
           <CandidateAttempts candidate={selected} snapshot={snapshot} open={expandedGroups.includes(`attempts:${selected.id}`)} onToggle={() => onToggleGroup(`attempts:${selected.id}`)} />
-          <ArbiterEvidenceInspector runs={snapshot.verifiers.filter((run) => run.candidateId === selected.id)} snapshot={snapshot} tier={tier} />
+          <ArbiterEvidenceInspector runs={snapshot.verifiers.filter((run) => run.candidateId === selected.id)} snapshot={snapshot} tier={tier} onFocusEvidence={onFocusEvidence} />
         </section>
       ) : <p className="campaign-quiet-note">{snapshot.candidates.length ? 'Select a candidate to inspect its own evidence.' : 'No candidate in this snapshot. Unverified; missing evidence is not a safe verdict.'}</p>}
       <dl className="campaign-evidence-meta">

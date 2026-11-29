@@ -4,6 +4,9 @@ export interface ExecutionFocus {
   candidateId?: string | null;
   taskId?: string | null;
   expanded?: boolean;
+  taskIds?: readonly string[];
+  candidateIds?: readonly string[];
+  scoped?: boolean;
 }
 
 // Copies only the authorized, time-visible subset inside this sandbox's service inventory.
@@ -18,7 +21,10 @@ export function projectExecution(campaign: CampaignRecord, sequence: number, foc
     (!focus.taskId || campaign.tasks?.some((task) => task.id === focus.taskId && task.createdAt <= sequence));
   const matchesFocus = (item: { taskIds: readonly string[]; candidateIds: readonly string[] }) => focus.expanded || (focusAvailable &&
     (!focus.candidateId || item.candidateIds.includes(focus.candidateId)) &&
-    (!focus.taskId || item.taskIds.includes(focus.taskId))
+    (!focus.taskId || item.taskIds.includes(focus.taskId)) &&
+    (!focus.scoped || Boolean(focus.candidateId || focus.taskId) ||
+      Boolean(focus.taskIds?.some((id) => item.taskIds.includes(id))) ||
+      Boolean(focus.candidateIds?.some((id) => item.candidateIds.includes(id))))
   );
   const refs = (item: { taskIds: readonly string[]; candidateIds: readonly string[] }) => ({
     taskIds: item.taskIds.filter((id) => !campaign.tasks?.some((task) => task.id === id) || campaign.tasks.some((task) => task.id === id && task.createdAt <= sequence)),
@@ -42,6 +48,6 @@ export function projectExecution(campaign: CampaignRecord, sequence: number, foc
     services,
     graph: context.graph ? { level: context.graph.level, revision: context.graph.revision, nodes, edges } : null,
     actions,
-    focused: Boolean(!focus.expanded && (focus.candidateId || focus.taskId)),
+    focused: Boolean(!focus.expanded && (focus.candidateId || focus.taskId || focus.scoped)),
   };
 }

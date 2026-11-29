@@ -63,6 +63,8 @@ export interface CampaignWorkspaceState {
   focusedSessionId: string | null;
   focusedCandidateId: string | null;
   focusedObservationId: string | null;
+  focusedTaskId: string | null;
+  focusedEvidenceId: string | null;
   inspector: 'communication' | 'coverage';
   expandedGroups: readonly CampaignGroup[];
   selections: Readonly<Record<string, {
@@ -71,10 +73,20 @@ export interface CampaignWorkspaceState {
     focusedSessionId: string | null;
     focusedCandidateId: string | null;
     focusedObservationId: string | null;
+    focusedTaskId: string | null;
+    focusedEvidenceId: string | null;
     inspector: 'communication' | 'coverage';
     expandedGroups: readonly CampaignGroup[];
   }>>;
 }
+
+const EMPTY_ENTITY_FOCUS = {
+  focusedSessionId: null,
+  focusedCandidateId: null,
+  focusedObservationId: null,
+  focusedTaskId: null,
+  focusedEvidenceId: null,
+};
 
 export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   officeView: 'campus',
@@ -82,9 +94,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   campaignId: '',
   view: 'swarm',
   cursor: null,
-  focusedSessionId: null,
-  focusedCandidateId: null,
-  focusedObservationId: null,
+  ...EMPTY_ENTITY_FOCUS,
   inspector: 'communication',
   expandedGroups: [],
   selections: {},
@@ -102,7 +112,9 @@ export type CampaignWorkspaceAction =
   | { type: 'focus-candidate'; candidateId: string | null }
   | { type: 'focus-observation'; observationId: string | null }
   | { type: 'inspect-coverage'; open: boolean }
-  | { type: 'toggle-group'; groupId: CampaignGroup };
+  | { type: 'toggle-group'; groupId: CampaignGroup }
+  | { type: 'focus-task'; taskId: string | null }
+  | { type: 'focus-evidence'; evidenceId: string | null };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -140,6 +152,8 @@ export function campaignWorkspaceReducer(
         focusedSessionId: saved?.focusedSessionId ?? null,
         focusedCandidateId: saved?.focusedCandidateId ?? null,
         focusedObservationId: saved?.focusedObservationId ?? null,
+        focusedTaskId: saved?.focusedTaskId ?? null,
+        focusedEvidenceId: saved?.focusedEvidenceId ?? null,
         inspector: saved?.inspector ?? 'communication',
         expandedGroups: saved?.expandedGroups ?? [],
         selections: {
@@ -150,6 +164,8 @@ export function campaignWorkspaceReducer(
             focusedSessionId: state.focusedSessionId,
             focusedCandidateId: state.focusedCandidateId,
             focusedObservationId: state.focusedObservationId,
+            focusedTaskId: state.focusedTaskId,
+            focusedEvidenceId: state.focusedEvidenceId,
             inspector: state.inspector,
             expandedGroups: state.expandedGroups,
           },
@@ -168,16 +184,19 @@ export function campaignWorkspaceReducer(
             action.eventCount - 1,
           ),
         ),
-        focusedSessionId: null,
       };
     case 'back-to-live':
       return { ...state, cursor: null, focusedSessionId: null };
     case 'focus-session':
-      return { ...state, focusedSessionId: action.sessionId, inspector: 'communication', focusedObservationId: null };
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedSessionId: action.sessionId, inspector: 'communication' };
     case 'focus-candidate':
-      return { ...state, focusedCandidateId: action.candidateId };
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedCandidateId: action.candidateId, inspector: 'communication' };
     case 'focus-observation':
-      return { ...state, focusedObservationId: action.observationId, inspector: 'communication' };
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedObservationId: action.observationId, inspector: 'communication' };
+    case 'focus-task':
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedTaskId: action.taskId, inspector: 'communication' };
+    case 'focus-evidence':
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedEvidenceId: action.evidenceId, inspector: 'communication' };
     case 'inspect-coverage':
       return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
     case 'toggle-group':

@@ -75,6 +75,8 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
       },
       {
         id: 'd2',
+        observationIds: ['route-observation'],
+        taskIds: ['map-routes'],
         time: '09:41:19',
         actor: 'surface-mapper → Blackboard',
         title: 'Observation published',
@@ -83,6 +85,8 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
       },
       {
         id: 'd3',
+        observationIds: ['route-observation'],
+        taskIds: ['ownership'],
         time: '09:41:27',
         actor: 'authz-prober ← Blackboard',
         title: 'Observation consumed',
@@ -91,6 +95,8 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
       },
       {
         id: 'd4',
+        candidateIds: ['demo-candidate-object-access'],
+        taskIds: ['ownership'],
         time: '09:41:45',
         actor: 'authz-prober → exploit-author',
         title: 'Candidate submitted',
@@ -99,6 +105,7 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
       },
       {
         id: 'd5',
+        candidateIds: ['demo-candidate-object-access'],
         time: '09:42:03',
         actor: 'Arbiter',
         title: 'Independent verification started',
@@ -107,6 +114,8 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
       },
       {
         id: 'd6',
+        candidateIds: ['demo-candidate-object-access'],
+        findingIds: ['demo-finding-object'],
         time: '09:42:16',
         actor: 'Arbiter',
         title: 'Candidate confirmed in demo',

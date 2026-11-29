@@ -4,15 +4,18 @@ import { CampaignGraphFit } from './CampaignGraphFit';
 import { projectExecution } from './campaignExecution';
 import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
 
-export function CampaignExecution({ campaign, snapshot, candidateId, taskId, expanded, onToggleExpanded }: {
+export function CampaignExecution({ campaign, snapshot, candidateId, taskId, relatedTaskIds = [], relatedCandidateIds = [], hasFocus = false, expanded, onToggleExpanded }: {
   campaign: CampaignRecord;
   snapshot: ReturnType<typeof projectCampaign>;
   candidateId: string | null;
   taskId?: string | null;
+  relatedTaskIds?: readonly string[];
+  relatedCandidateIds?: readonly string[];
+  hasFocus?: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
 }) {
-  const context = projectExecution(campaign, snapshot.sequence, { candidateId, taskId, expanded });
+  const context = projectExecution(campaign, snapshot.sequence, { candidateId, taskId, expanded, taskIds: relatedTaskIds, candidateIds: relatedCandidateIds, scoped: hasFocus });
   if (!context) return (
     <div className="campaign-detail-view" role="status">
       <h3>{campaign.tier === 'T3' ? 'Analysis only · T3' : 'Execution context unavailable'}</h3>
@@ -53,7 +56,7 @@ export function CampaignExecution({ campaign, snapshot, candidateId, taskId, exp
         <>
           <p className="campaign-muted">{graph.level} static graph · {graph.revision} · Dashed edges are topology, not HTTP/DB request traces.</p>
           <div className="campaign-execution-graph" aria-label="Scoped sandbox static graph">
-            <ReactFlow key={`${campaign.id}:${candidateId}:${taskId}:${expanded}`} nodes={nodes} edges={edges} fitView minZoom={0.2} maxZoom={1.5} nodesDraggable={false} nodesConnectable={false} colorMode="dark" proOptions={{ hideAttribution: true }}>
+            <ReactFlow key={`${campaign.id}:${candidateId}:${taskId}:${relatedTaskIds.join('|')}:${relatedCandidateIds.join('|')}:${hasFocus}:${expanded}`} nodes={nodes} edges={edges} fitView minZoom={0.2} maxZoom={1.5} nodesDraggable={false} nodesConnectable={false} colorMode="dark" proOptions={{ hideAttribution: true }}>
               <CampaignGraphFit itemCount={nodes.length} /><Background color="#29292f" gap={22} /><Controls showInteractive={false} />
             </ReactFlow>
           </div>
