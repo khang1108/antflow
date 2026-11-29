@@ -4,6 +4,7 @@ import { CampaignDialog } from '@/features/campaigns/components/CampaignDialog';
 import { parseBenchmarkReport } from '../model/benchmarkReport';
 import { DEMO_BENCHMARK_REPORT } from '../data/demoBenchmarkReport';
 import { DiscoveryAdvisoryReport } from './DiscoveryAdvisoryReport';
+import { OracleFixFeedbackReport } from './OracleFixFeedbackReport';
 
 export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: boolean; onClose: () => void; reportInput?: unknown }) {
   const [demo, setDemo] = useState(false);
@@ -15,6 +16,7 @@ export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: bo
     {!parsed ? <p role="status">Real report unavailable. No authorized report source is connected.</p> : !report ? <p role="alert">{parsed.error}</p> : <>
       <h3>{report.mode === 'demo' ? 'DEMO · NOT BENCHMARK EVIDENCE' : 'Recorded report (server authorization still required)'}</h3><p>{report.id} · {report.suiteId}</p><p>{report.limitation}</p>
       <DiscoveryAdvisoryReport report={report} />
+      <OracleFixFeedbackReport report={report} />
     </>}
   </CampaignDialog>;
 }
