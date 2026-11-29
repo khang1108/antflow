@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
-import { HOW_IT_WORKS_CELLS } from './landingContent';
-import { RevealHeading } from './RevealHeading';
+import { HOW_IT_WORKS_CELLS } from '../data/landingContent';
+import { RevealHeading } from '../components/RevealHeading';
 
 function ArrowIcon() {
   return (

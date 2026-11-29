@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { gsap, prefersReducedMotion } from './landingMotion';
+import { gsap, prefersReducedMotion } from '../motion/landingMotion';
 
 interface RevealHeadingProps {
   text: string;

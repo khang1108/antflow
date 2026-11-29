@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { MARK_SRC, NAV_LINKS, REPO_URL } from './landingContent';
-import { hideBrokenImage } from './hideBrokenImage';
+import { MARK_SRC, NAV_LINKS, REPO_URL } from '../data/landingContent';
+import { hideBrokenImage } from '../data/hideBrokenImage';
 
 interface LandingNavProps {
   isAuthenticated: boolean;

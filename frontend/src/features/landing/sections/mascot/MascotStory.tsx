@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createAntStage, type AntStoryState } from './antStage';
-import { MASCOT_BEATS } from './landingContent';
+import { MASCOT_BEATS } from '../../data/landingContent';
 import { MeetBackdrop } from './MeetBackdrop';
-import { prefersReducedMotion, useLandingLenis } from './landingMotion';
+import { prefersReducedMotion, useLandingLenis } from '../../motion/landingMotion';
 
 const statusColor = (color: string): CSSProperties => ({ '--c': color }) as CSSProperties;
 

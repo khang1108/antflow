@@ -1,4 +1,4 @@
-import { CORE_ROLES } from './landingContent';
+import { CORE_ROLES } from '../data/landingContent';
 
 const half = Math.ceil(CORE_ROLES.length / 2);
 // Each row repeats its half four times so translateX(-50%) loops seamlessly.

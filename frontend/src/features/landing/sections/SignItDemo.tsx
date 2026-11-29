@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { prefersReducedMotion } from './landingMotion';
+import { prefersReducedMotion } from '../motion/landingMotion';
 
 const HOLD_MS = 1400;
 const EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;

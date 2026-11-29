@@ -1,4 +1,4 @@
-import { REPO_URL } from './landingContent';
+import { REPO_URL } from '../data/landingContent';
 
 export function CloseCta() {
   return (

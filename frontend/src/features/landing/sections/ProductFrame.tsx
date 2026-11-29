@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { gsap, prefersReducedMotion } from './landingMotion';
-import { hideBrokenImage } from './hideBrokenImage';
+import { gsap, prefersReducedMotion } from '../motion/landingMotion';
+import { hideBrokenImage } from '../data/hideBrokenImage';
 
 export interface FrameHotspot {
   /** Position over the screenshot, in percent of its width and height. */

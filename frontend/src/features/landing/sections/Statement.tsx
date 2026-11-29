@@ -1,4 +1,4 @@
-import { RevealHeading } from './RevealHeading';
+import { RevealHeading } from '../components/RevealHeading';
 
 export function Statement() {
   return (

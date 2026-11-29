@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import antGlbUrl from '../../assets/dws-ant-3d/DWS_Ant_Tall_MultiJoint.glb?url';
-import type { AntClip } from './landingContent';
+import antGlbUrl from '../../../../assets/dws-ant-3d/DWS_Ant_Tall_MultiJoint.glb?url';
+import type { AntClip } from '../../data/landingContent';
 
 /** Scroll position inside the pinned story: `f` runs 0…beats, `active` is floor(f). */
 export interface AntStoryState {

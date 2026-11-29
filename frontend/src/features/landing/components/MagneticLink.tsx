@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useMagnetic } from './useMagnetic';
+import { useMagnetic } from '../motion/useMagnetic';
 
 interface MagneticLinkProps {
   href: string;

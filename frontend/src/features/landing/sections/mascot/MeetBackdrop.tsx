@@ -1,4 +1,4 @@
-import { landingAsset } from './landingContent';
+import { landingAsset } from '../../data/landingContent';
 
 /**
  * Out-of-focus "set dressing" behind the 3D ant: one product artefact per

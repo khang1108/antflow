@@ -1,5 +1,5 @@
-import { hideBrokenImage } from './hideBrokenImage';
-import { BENCHMARK_REPORT_URL, MARK_SRC, REPO_URL, repoDoc } from './landingContent';
+import { hideBrokenImage } from '../data/hideBrokenImage';
+import { BENCHMARK_REPORT_URL, MARK_SRC, REPO_URL, repoDoc } from '../data/landingContent';
 
 const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; label: string }[] }[] = [
   {

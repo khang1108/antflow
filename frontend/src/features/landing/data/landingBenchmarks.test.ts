@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import abResults from '../../../../docs/benchmarks/agent-harness-v2/ab-results.json';
+import abResults from '../../../../../docs/benchmarks/agent-harness-v2/ab-results.json';
 import { buildLandingBenchmarks, formatPValue } from './landingBenchmarks';
 
 describe('buildLandingBenchmarks', () => {

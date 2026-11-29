@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { HERO_VIDEO_SRC } from './landingContent';
-import { gsap, prefersReducedMotion } from './landingMotion';
-import { hideBrokenImage } from './hideBrokenImage';
-import { MagneticLink } from './MagneticLink';
-import { ShiftTicker } from './ShiftTicker';
+import { HERO_VIDEO_SRC } from '../data/landingContent';
+import { gsap, prefersReducedMotion } from '../motion/landingMotion';
+import { hideBrokenImage } from '../data/hideBrokenImage';
+import { MagneticLink } from '../components/MagneticLink';
+import { ShiftTicker } from '../components/ShiftTicker';
 
 interface HeroProps {
   validEdits: string;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { prefersReducedMotion, ScrollTrigger } from './landingMotion';
+import { prefersReducedMotion, ScrollTrigger } from '../motion/landingMotion';
 
 const MANUAL_STEPS = ['Advisory published', 'Triage queue', 'Reproduce', 'Patch', 'Review', 'Deploy'] as const;
 const ANTFLOW_STEPS: readonly { label: string; at: number }[] = [

@@ -1,13 +1,13 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { CountUp } from './CountUp';
-import { useInView } from './useInView';
+import { CountUp } from '../components/CountUp';
+import { useInView } from '../motion/useInView';
 import {
   formatPct,
   type BenchPoint,
   type BenchRow,
   type LandingBenchmarks,
-} from './landingBenchmarks';
-import { BENCHMARK_REPORT_URL } from './landingContent';
+} from '../data/landingBenchmarks';
+import { BENCHMARK_REPORT_URL } from '../data/landingContent';
 
 const AXES = [0, 25, 50, 75, 100] as const;
 const DATASETS = [

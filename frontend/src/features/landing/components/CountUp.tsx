@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { prefersReducedMotion } from './landingMotion';
+import { prefersReducedMotion } from '../motion/landingMotion';
 
 const NUMBER = /\d+(?:\.\d+)?/g;
 const decimalsOf = (n: string): number => n.split('.')[1]?.length ?? 0;

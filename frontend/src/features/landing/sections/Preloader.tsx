@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { MARK_SRC } from './landingContent';
-import { prefersReducedMotion } from './landingMotion';
+import { MARK_SRC } from '../data/landingContent';
+import { prefersReducedMotion } from '../motion/landingMotion';
 
 const SEEN_KEY = 'antflow.landing.booted';
 const BOOT_LINES = [
