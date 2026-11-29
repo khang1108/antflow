@@ -23,7 +23,7 @@ export function createRemediationSample(base: CampaignRecord, id: string): Campa
     verifiers: [...(base.verifiers ?? []), { ...run, id: verifierId, candidateId, startedAt: 6, checks: run.checks.map((check) => ({ ...check, id: `${check.id}-second`, recordedAt: 6 })),
       oracle: run.oracle ? { ...run.oracle, recordedAt: 6 } : undefined,
       reset: run.reset ? { ...run.reset, ref: 'demo-clean-reset-second', recordedAt: 6 } : undefined, verdict: { ...run.verdict, findingId, recordedAt: 6 } }],
-    events: [...base.events,
+    events: [...base.events.map((event) => ({ ...event, phase: 'discovery' as const })),
       { id: `${id}-branch-start`, time: '00:21', actor: 'Demo orchestrator', title: 'Separate remediation branches created', detail: 'Synthetic findings have separate Incident/worktree/approval references.', phase: 'remediation', findingIds: [run.verdict.findingId, findingId], incidentIds: ['demo-incident-a', 'demo-incident-b'] },
       { id: `${id}-a-patch`, time: '00:25', actor: 'Demo Blue team', title: 'Finding A patch submitted', detail: 'Synthetic branch A continues independently.', phase: 'remediation', sessionId: 'demo-blue-patch-a', threadId: 'demo-thread-a', branchId: 'demo-remediation-a', artifactIds: ['demo-diff-a'], findingIds: [run.verdict.findingId] },
       { id: `${id}-b-failed`, time: '00:28', actor: 'Demo verifier', title: 'Finding B regression failed', detail: 'Failure of B does not cancel A.', phase: 'remediation', sessionId: 'demo-blue-regression-b', threadId: 'demo-thread-b', branchId: 'demo-remediation-b', artifactIds: ['demo-regression-b'], findingIds: [findingId] },

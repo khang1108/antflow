@@ -54,6 +54,8 @@ import { RemediationArtifactInspector } from './RemediationArtifactInspector';
 import { latestRecordedActivityFocus } from '../model/campaignActivityFocus';
 import { CampaignThreadViewer } from './CampaignThreadViewer';
 import { recordedThread } from '../model/campaignThreads';
+import { createCampaignReplayClock } from '../model/campaignReplayClock';
+import { CampaignReplayControls } from './CampaignReplayControls';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -304,6 +306,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const [threadEventId, setThreadEventId] = useState<string | null>(null);
+  const [replayClock] = useState(createCampaignReplayClock);
   const snapshot = useMemo(() => projectCampaign(campaign, state.cursor), [campaign, state.cursor]);
   const latestRecord = campaign.events.at(-1);
   useEffect(() => {
@@ -325,8 +328,10 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
     }
   };
   const selectedEvent = campaign.events[snapshot.sequence] ?? campaign.events[0];
-  const seek = (cursor: number) =>
+  const seek = (cursor: number) => {
+    replayClock.pause();
     dispatch({ type: 'seek', cursor, eventCount: campaign.events.length });
+  };
   return (
     <section
       className="campaign-ui campaign-workspace"
@@ -412,8 +417,8 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               aria-selected={state.view === id}
               aria-controls="campaign-view-panel"
               tabIndex={state.view === id ? 0 : -1}
-              onKeyDown={(event) => onTabKey(event, index, dispatch)}
-              onClick={() => dispatch({ type: 'select-view', view: id })}
+              onKeyDown={(event) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) replayClock.pause(); onTabKey(event, index, dispatch); }}
+              onClick={() => { replayClock.pause(); dispatch({ type: 'select-view', view: id }); }}
             >
               <Icon size={15} />
               {label}
@@ -421,7 +426,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           ))}
         </div>
         <div className="campaign-view-actions">
-          <Button size="xs" variant={state.followLive ? 'primary' : 'secondary'} aria-pressed={state.followLive} disabled={!state.followLive && source.status !== 'ready'} title="Local observation focus only; never an execution command" onClick={() => dispatch({ type: 'follow-live', enabled: !state.followLive })}>{state.followLive ? 'Following Live focus' : 'Follow Live focus'}</Button>
+          <Button size="xs" variant={state.followLive ? 'primary' : 'secondary'} aria-pressed={state.followLive} disabled={!state.followLive && source.status !== 'ready'} title="Local observation focus only; never an execution command" onClick={() => { replayClock.pause(); dispatch({ type: 'follow-live', enabled: !state.followLive }); }}>{state.followLive ? 'Following Live focus' : 'Follow Live focus'}</Button>
           <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} />
           <CoverageSummary snapshot={snapshot} onInspect={() => dispatch({ type: 'inspect-coverage', open: true })} />
           <span className="campaign-read-only">
@@ -575,7 +580,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           {state.cursor !== null && (
             <Button
               size="xs"
-              onClick={() => dispatch({ type: 'back-to-live' })}
+              onClick={() => { replayClock.pause(); dispatch({ type: 'back-to-live' }); }}
             >
               {source.status === 'ready' ? 'Back to Live' : 'Back to latest cached'} <ArrowRight size={13} />
             </Button>
@@ -584,6 +589,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
         {state.cursor !== null && (
           <p className="campaign-new-records" role="status">{Math.max(0, campaign.events.length - snapshot.sequence - 1)} newer records · replay stays at the selected event</p>
         )}
+        <CampaignReplayControls clock={replayClock} campaign={campaign} snapshot={snapshot} state={state} sourceReady={source.status === 'ready' && threadEventId === null && !reportOpen && !settingsOpen && !playbooksOpen} dispatch={dispatch} onSeek={seek} />
         {campaign.events.length === 0 ? <p className="campaign-quiet-note">No recorded events yet. No replay or verification evidence is available.</p> : <>
         <div className="campaign-timeline-controls">
           <button
