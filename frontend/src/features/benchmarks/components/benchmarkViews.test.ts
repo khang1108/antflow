@@ -4,8 +4,17 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_BENCHMARK_REPORT } from '../data/demoBenchmarkReport';
 import { DiscoveryAdvisoryReport } from './DiscoveryAdvisoryReport';
 import { OracleFixFeedbackReport } from './OracleFixFeedbackReport';
+import { BenchmarkProvenance, benchmarkProtocolLimitations } from './BenchmarkProvenance';
 
 describe('recorded benchmark presentation', () => {
+  it('does not fabricate provider/run/CI/cost provenance and preserves supplied zero', () => {
+    const html = renderToStaticMarkup(createElement(BenchmarkProvenance, { report: { ...DEMO_BENCHMARK_REPORT, costUsd: 0, durationMs: 0 } }));
+    expect(html).toContain('at least three runs');
+    expect(html).toContain('at least two providers');
+    expect(html).toContain('No interval is computed');
+    expect(html).toContain('<dt>costUsd</dt><dd>0</dd>');
+    expect(benchmarkProtocolLimitations(DEMO_BENCHMARK_REPORT).length).toBeGreaterThan(0);
+  });
   it('keeps real sample zero distinct from unknown and incomparable feedback from improvement', () => {
     const html = renderToStaticMarkup(createElement(OracleFixFeedbackReport, { report: DEMO_BENCHMARK_REPORT }));
     expect(html).toContain('0/2 (0.0%)');

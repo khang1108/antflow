@@ -5,6 +5,7 @@ import { parseBenchmarkReport } from '../model/benchmarkReport';
 import { DEMO_BENCHMARK_REPORT } from '../data/demoBenchmarkReport';
 import { DiscoveryAdvisoryReport } from './DiscoveryAdvisoryReport';
 import { OracleFixFeedbackReport } from './OracleFixFeedbackReport';
+import { BenchmarkProvenance } from './BenchmarkProvenance';
 
 export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: boolean; onClose: () => void; reportInput?: unknown }) {
   const [demo, setDemo] = useState(false);
@@ -17,6 +18,7 @@ export function BenchmarkReportViewer({ open, onClose, reportInput }: { open: bo
       <h3>{report.mode === 'demo' ? 'DEMO · NOT BENCHMARK EVIDENCE' : 'Recorded report (server authorization still required)'}</h3><p>{report.id} · {report.suiteId}</p><p>{report.limitation}</p>
       <DiscoveryAdvisoryReport report={report} />
       <OracleFixFeedbackReport report={report} />
+      <BenchmarkProvenance report={report} />
     </>}
   </CampaignDialog>;
 }
