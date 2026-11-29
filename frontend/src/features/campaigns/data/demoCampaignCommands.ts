@@ -5,6 +5,8 @@ import { projectCampaign } from '../model/campaignWorkspace';
 import { confirmationDisplayIssue } from '../model/campaignVerification';
 import { createDemoInvariants, type InvariantScenario } from './demoInvariants';
 import { createDemoRoE, demoVaultReferences } from './demoRoE';
+import { createDemoPlaybooks, type RegressionScenario } from '@/features/playbooks/data/demoPlaybooks';
+import type { SkillProposalTrigger } from '@/features/playbooks/model/playbooks';
 
 export const DEMO_ACTORS = {
   viewer: { id: 'demo-viewer', label: 'Demo viewer' },
@@ -15,10 +17,10 @@ export const DEMO_ACTORS = {
 export type DemoActorKey = keyof typeof DEMO_ACTORS;
 export const DEMO_COMMAND_SCENARIOS = ['acknowledged', 'denied', 'failed', 'stale', 'pending'] as const;
 export type DemoCommandScenario = typeof DEMO_COMMAND_SCENARIOS[number];
-export interface DemoCommandSnapshot extends CampaignCommandSnapshot { actorKey: DemoActorKey; scenario: DemoCommandScenario; invariantScenario: InvariantScenario }
+export interface DemoCommandSnapshot extends CampaignCommandSnapshot { actorKey: DemoActorKey; scenario: DemoCommandScenario; invariantScenario: InvariantScenario; regressionScenario: RegressionScenario }
 export interface DemoCampaignCommandPort extends CampaignCommandPort {
   getSnapshot: () => DemoCommandSnapshot;
-  configure: (config: { actor?: DemoActorKey; scenario?: DemoCommandScenario; invariantScenario?: InvariantScenario }) => void;
+  configure: (config: { actor?: DemoActorKey; scenario?: DemoCommandScenario; invariantScenario?: InvariantScenario; regressionScenario?: RegressionScenario }) => void;
   resolvePending: (outcome?: Exclude<DemoCommandScenario, 'pending'>) => void;
   reset: () => void;
 }
@@ -30,15 +32,17 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   let invariantScenario: InvariantScenario = 'distinguishable';
   const invariants = createDemoInvariants();
   const roe = createDemoRoE();
+  const playbooks = createDemoPlaybooks();
+  let regressionScenario: RegressionScenario = 'missing';
   let results: CampaignCommandResult[] = [];
   let feedback: FeedbackReceipt[] = [];
   let missedBugReports: MissedBugReceipt[] = [];
   let nextRequest = 1;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { key: string; finish: (outcome: Exclude<DemoCommandScenario, 'pending'>) => void }>();
-  let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, pendingCount: 0, results: [] };
+  let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, regressionScenario, playbooks: playbooks.getVersions(), pendingCount: 0, results: [] };
   const publish = () => {
-    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, invariants: invariants.getVersions(), rulesOfEngagement: roe.getVersions(), pendingCount: pending.size, results: [...results], feedback: [...feedback], missedBugReports: [...missedBugReports] };
+    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, invariantScenario, regressionScenario, playbooks: playbooks.getVersions(), invariants: invariants.getVersions(), rulesOfEngagement: roe.getVersions(), pendingCount: pending.size, results: [...results], feedback: [...feedback], missedBugReports: [...missedBugReports] };
     listeners.forEach((listener) => listener());
   };
   const findingRefs = (scope: CampaignCommandScope) => {
@@ -54,10 +58,14 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     .filter((record) => record.demoTargetId === scope.targetId)
     .flatMap((record) => findingRefs({ ...scope, campaignId: record.id }))
     .filter((ref) => ref.campaignId !== scope.campaignId || ref.findingId !== findingId) : [];
+  const proposalTriggers = (scope: CampaignCommandScope): readonly SkillProposalTrigger[] => scope.view === 'live' && ['ready', 'empty'].includes(getSource().status) ? [
+    ...getSource().campaigns.filter((record) => record.demoTargetId === scope.targetId).flatMap((record) => findingRefs({ ...scope, campaignId: record.id }).map((ref) => ({ id: JSON.stringify(['confirmed_finding', ref.campaignId, ref.findingId]), targetId: scope.targetId, kind: 'confirmed_finding' as const, label: `Recorded sample finding: ${ref.label}` }))),
+    ...missedBugReports.filter((report) => report.targetId === scope.targetId).map((report) => ({ id: report.id, targetId: scope.targetId, kind: 'missed_bug' as const, label: `Unverified human report: ${report.id}` })),
+  ] : [];
   const validate = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): { status: 'denied' | 'stale'; message: string } | null => {
     if (scope.view !== 'live') return { status: 'denied', message: 'Replay is always read-only. Return to Live before requesting an action.' };
     const source = getSource();
-    const targetAction = ['report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe'].some((item) => item === action);
+    const targetAction = ['report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression'].some((item) => item === action);
     if (source.status !== 'ready' && !(targetAction && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
     if (targetAction) {
       const target = source.targets?.find((item) => item.id === scope.targetId);
@@ -84,16 +92,17 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug'), draft_invariant: decision(scope, 'draft_invariant'), review_invariant: decision(scope, 'review_invariant'), freeze_invariant: decision(scope, 'freeze_invariant'), save_roe: decision(scope, 'save_roe') }),
+    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug'), draft_invariant: decision(scope, 'draft_invariant'), review_invariant: decision(scope, 'review_invariant'), freeze_invariant: decision(scope, 'freeze_invariant'), save_roe: decision(scope, 'save_roe'), save_playbook_draft: decision(scope, 'save_playbook_draft'), propose_skill: decision(scope, 'propose_skill'), request_skill_regression: decision(scope, 'request_skill_regression') }),
     feedbackDuplicates: duplicateChoices,
+    skillProposalTriggers: proposalTriggers,
     vaultReferences: (scope) => scope.view === 'live' && ['ready', 'empty'].includes(getSource().status) && getSource().targets?.some((target) => target.id === scope.targetId) ? demoVaultReferences(scope.targetId) : [],
-    configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; if (config.invariantScenario) invariantScenario = config.invariantScenario; publish(); },
+    configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; if (config.invariantScenario) invariantScenario = config.invariantScenario; if (config.regressionScenario) regressionScenario = config.regressionScenario; publish(); },
     submit: (request) => {
       const requestId = `demo-command-${nextRequest++}`;
       if (!CAMPAIGN_COMMAND_ACTIONS.includes(request.action)) return Promise.resolve(result(requestId, request, 'denied', 'Unsupported command action.'));
       const issue = validate(request.scope, request.action);
       const capability = decision(request.scope, request.action);
-      const governanceIssue = invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request);
+      const governanceIssue = invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request) ?? playbooks.validate(request, DEMO_ACTORS[actorKey].id, proposalTriggers(request.scope));
       const invalidHint = request.action === 'hint' && (!request.message.trim() || request.message.length > 1000);
       const invalidFeedback = request.action === 'feedback' && (!request.reason.trim() || request.reason.length > 2000 ||
         !findingRefs(request.scope).some((ref) => ref.findingId === request.findingId) ||
@@ -112,7 +121,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         const finish = (outcome: Exclude<DemoCommandScenario, 'pending'>) => {
           if (!pending.has(requestId)) return;
           pending.delete(requestId);
-          const currentIssue = validate(request.scope, request.action) ?? invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request);
+          const currentIssue = validate(request.scope, request.action) ?? invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request) ?? playbooks.validate(request, DEMO_ACTORS[actorKey].id, proposalTriggers(request.scope));
           const currentCapability = decision(request.scope, request.action);
           const status = submittedActor !== actorKey ? 'stale' : currentIssue?.status ?? (currentCapability.state !== 'allowed' ? 'denied' : outcome);
           const message = submittedActor !== actorKey ? 'Simulated actor changed; review the request again.' : currentIssue?.message ?? (currentCapability.state !== 'allowed' ? currentCapability.reason
@@ -123,6 +132,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
           if (status === 'acknowledged') {
             invariants.apply(request, DEMO_ACTORS[actorKey].id, response.auditRef ?? 'Unavailable', invariantScenario);
             roe.apply(request, DEMO_ACTORS[actorKey].id, response.auditRef ?? 'Unavailable');
+            playbooks.apply(request, DEMO_ACTORS[actorKey].id, response.auditRef ?? 'Unavailable', proposalTriggers(request.scope), regressionScenario);
           }
           if (status === 'acknowledged' && request.action === 'feedback' && request.scope.campaignId) feedback = [...feedback, {
             id: `demo-feedback-${requestId}`, campaignId: request.scope.campaignId, targetId: request.scope.targetId, findingId: request.findingId,
@@ -143,7 +153,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     resolvePending: (outcome = 'acknowledged') => { for (const item of [...pending.values()]) item.finish(outcome); },
     reset: () => {
       for (const item of [...pending.values()]) item.finish('denied');
-      actorKey = 'viewer'; scenario = 'acknowledged'; invariantScenario = 'distinguishable'; invariants.reset(); roe.reset(); results = []; feedback = []; missedBugReports = []; publish();
+      actorKey = 'viewer'; scenario = 'acknowledged'; invariantScenario = 'distinguishable'; invariants.reset(); roe.reset(); playbooks.reset(); regressionScenario = 'missing'; results = []; feedback = []; missedBugReports = []; publish();
     },
   };
 }

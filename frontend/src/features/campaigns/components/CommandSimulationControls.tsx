@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Button } from '@/shared/ui/Button';
+import { REGRESSION_SCENARIOS } from '@/features/playbooks/data/demoPlaybooks';
 import { INVARIANT_SCENARIOS } from '../data/demoInvariants';
 import { DEMO_ACTORS, DEMO_COMMAND_SCENARIOS, type DemoActorKey, type DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 
@@ -21,6 +22,10 @@ export function CommandSimulationControls({ port }: { port: DemoCampaignCommandP
         const invariantScenario = INVARIANT_SCENARIOS.find((value) => value === event.target.value);
         if (invariantScenario) port.configure({ invariantScenario });
       }}>{INVARIANT_SCENARIOS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <label>Skill regression simulation<select value={state.regressionScenario} onChange={(event) => {
+        const regressionScenario = REGRESSION_SCENARIOS.find((value) => value === event.target.value);
+        if (regressionScenario) port.configure({ regressionScenario });
+      }}>{REGRESSION_SCENARIOS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       <Button size="xs" variant="secondary" disabled={state.pendingCount === 0} onClick={() => port.resolvePending()}>Resolve pending demo request</Button>
     </details>
   );

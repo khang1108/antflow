@@ -1,8 +1,9 @@
 import type { CampaignRecord } from './campaignWorkspace';
 import type { CampaignTarget } from './campaignModels';
+import type { PlaybookSections, PlaybookVersion, SkillProposalTrigger } from '@/features/playbooks/model/playbooks';
 import type { InvariantVersion, RulesOfEngagementDraft, RulesOfEngagementVersion, VaultReference } from './targetSecurity';
 
-export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe'] as const;
+export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe', 'save_playbook_draft', 'propose_skill', 'request_skill_regression'] as const;
 export type CampaignCommandAction = typeof CAMPAIGN_COMMAND_ACTIONS[number];
 export type FindingFeedbackVerdict = 'tp' | 'fp' | 'accepted_risk' | 'duplicate';
 export interface FindingReference { campaignId: string; findingId: string }
@@ -30,7 +31,10 @@ export type CampaignCommandRequest =
   | { action: 'draft_invariant'; scope: CampaignCommandScope; text: string; baseVersionId: string | null }
   | { action: 'review_invariant'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewedExplanation: boolean }
   | { action: 'freeze_invariant'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number }
-  | { action: 'save_roe'; scope: CampaignCommandScope; draft: RulesOfEngagementDraft; expectedRoeRevision: number };
+  | { action: 'save_roe'; scope: CampaignCommandScope; draft: RulesOfEngagementDraft; expectedRoeRevision: number }
+  | { action: 'save_playbook_draft'; scope: CampaignCommandScope; skillId: string; baseVersionId: string; sections: PlaybookSections }
+  | { action: 'propose_skill'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number; triggerId: string }
+  | { action: 'request_skill_regression'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number };
 export interface CampaignCommandResult {
   status: 'acknowledged' | 'denied' | 'failed' | 'stale';
   requestId: string;
@@ -49,12 +53,14 @@ export interface CampaignCommandSnapshot {
   missedBugReports?: readonly MissedBugReceipt[];
   invariants?: readonly InvariantVersion[];
   rulesOfEngagement?: readonly RulesOfEngagementVersion[];
+  playbooks?: readonly PlaybookVersion[];
 }
 export interface CampaignCommandPort {
   getSnapshot: () => CampaignCommandSnapshot;
   subscribe: (listener: () => void) => () => void;
   capabilities: (scope: CampaignCommandScope) => Record<CampaignCommandAction, CapabilityDecision>;
   submit: (request: CampaignCommandRequest) => Promise<CampaignCommandResult>;
+  skillProposalTriggers?: (scope: CampaignCommandScope) => readonly SkillProposalTrigger[];
   vaultReferences?: (scope: CampaignCommandScope) => readonly VaultReference[];
   feedbackDuplicates?: (scope: CampaignCommandScope, findingId: string) => readonly (FindingReference & { label: string })[];
 }

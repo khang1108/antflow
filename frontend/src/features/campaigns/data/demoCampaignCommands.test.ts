@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDemoCampaignSource } from './campaignSource';
 import { createDemoCampaignCommands } from './demoCampaignCommands';
 import { steeringScope, targetCommandScope } from '../model/campaignCommands';
+import { skillRegressionIssue } from '@/features/playbooks/model/playbooks';
 
 function setup() {
   const source = createDemoCampaignSource(); source.enable();
@@ -83,6 +84,27 @@ describe('separate simulated command boundary', () => {
     expect((await commands.submit({ ...request, expectedRoeRevision: 1, draft: { ...draft, vaultReferences: ['raw-value-not-a-reference'] } })).status).toBe('denied');
     expect((await commands.submit({ ...request, expectedRoeRevision: 1, draft: { ...draft, include: ['../escape'] } })).status).toBe('denied');
     expect(JSON.stringify(source.getSnapshot())).toBe(before);
+  });
+
+  it('keeps playbook edits immutable and proposals grounded, with missing regression never pass', async () => {
+    const { source, commands } = setup(); commands.configure({ actor: 'engineerA' });
+    const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);
+    const baseline = commands.getSnapshot().playbooks![0]!;
+    expect((await commands.submit({ action: 'save_playbook_draft', scope, skillId: baseline.skillId, baseVersionId: baseline.id, sections: { ...baseline.sections, basis: 'Revised generic investigation basis.' } })).status).toBe('acknowledged');
+    const draft = commands.getSnapshot().playbooks!.at(-1)!;
+    expect(commands.getSnapshot().playbooks![0]).toEqual(baseline);
+    const proposal = { action: 'propose_skill' as const, scope, versionId: draft.id, expectedVersionRevision: draft.revision, triggerId: 'ordinary-completion' };
+    expect((await commands.submit(proposal)).status).toBe('denied');
+    const trigger = commands.skillProposalTriggers!(scope)[0]!;
+    expect((await commands.submit({ ...proposal, triggerId: trigger.id })).status).toBe('acknowledged');
+    const proposed = commands.getSnapshot().playbooks!.at(-1)!;
+    expect((await commands.submit({ action: 'request_skill_regression', scope, versionId: proposed.id, expectedVersionRevision: proposed.revision })).status).toBe('acknowledged');
+    expect(skillRegressionIssue(commands.getSnapshot().playbooks!.at(-1)!)).not.toBeNull();
+    commands.configure({ regressionScenario: 'non_degraded' });
+    const missing = commands.getSnapshot().playbooks!.at(-1)!;
+    await commands.submit({ action: 'request_skill_regression', scope, versionId: missing.id, expectedVersionRevision: missing.revision });
+    expect(skillRegressionIssue(commands.getSnapshot().playbooks!.at(-1)!)).toBeNull();
+    expect(commands.getSnapshot().playbooks!.at(-1)!.status).toBe('proposed');
   });
 
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {

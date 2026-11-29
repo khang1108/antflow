@@ -87,6 +87,34 @@
 .campaign-coverage-detail > p {
   font-size: 12px;
 }
+.campaign-context-tools {
+  position: relative;
+  font-size: 11px;
+}
+.campaign-context-tools > summary {
+  cursor: pointer;
+  padding: 7px 10px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.campaign-context-tools > div {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 220px;
+  padding: 8px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 12px;
+  background: var(--campaign-surface);
+}
+.campaign-history-filters .campaign-context-tools > div {
+  left: 0;
+  right: auto;
+}
 .campaign-focus-actions {
   padding: 6px 16px;
 }
