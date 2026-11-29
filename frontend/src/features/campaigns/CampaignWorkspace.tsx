@@ -32,6 +32,7 @@ import { CampaignSourceState } from './CampaignSourceState';
 import { CandidateEvidence } from './CandidateEvidence';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
 import { CoverageInspector, CoverageSummary } from './CampaignCoverage';
+import { CompletedAgents } from './CampaignAttempts';
 import {
   projectCampaign,
   type CampaignSession,
@@ -280,8 +281,6 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
     (event) => !focusedSession || event.sessionId === focusedSession.id,
   );
   const selectedEvent = campaign.events[snapshot.sequence] ?? campaign.events[0];
-  const completedCount =
-    snapshot.sessions.length - snapshot.activeSessions.length;
   const seek = (cursor: number) =>
     dispatch({ type: 'seek', cursor, eventCount: campaign.events.length });
   return (
@@ -393,11 +392,9 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
         >
           <div className="campaign-panel-heading">
             <h2>{VIEWS.find((view) => view.id === state.view)?.label}</h2>
-            <span>
-              {state.view === 'swarm'
-                ? `${snapshot.sessions.length} sessions · ${completedCount} completed`
-                : 'Illustrative preview'}
-            </span>
+            {state.view === 'swarm' ? (
+              <CompletedAgents snapshot={snapshot} open={state.expandedGroups.includes('completed-agents')} onToggle={() => dispatch({ type: 'toggle-group', groupId: 'completed-agents' })} onFocus={(sessionId) => dispatch({ type: 'focus-session', sessionId })} />
+            ) : <span>Illustrative preview</span>}
           </div>
           {state.view === 'swarm' && (
             <>
@@ -457,6 +454,8 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
               selectedId={state.focusedCandidateId}
               onSelect={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })}
               tier={campaign.tier}
+              expandedGroups={state.expandedGroups}
+              onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
           )}
           {state.view === 'replay' && (

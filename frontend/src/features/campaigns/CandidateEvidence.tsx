@@ -1,13 +1,16 @@
 import { Button } from '@/shared/ui/Button';
 import { confirmationDisplayIssue } from './campaignProjection';
 import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
-import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
+import { CandidateAttempts } from './CampaignAttempts';
+import type { CampaignGroup, CampaignRecord, projectCampaign } from './campaignWorkspace';
 
-export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
+export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup }: {
   snapshot: ReturnType<typeof projectCampaign>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   tier: CampaignRecord['tier'];
+  expandedGroups: readonly CampaignGroup[];
+  onToggleGroup: (id: CampaignGroup) => void;
 }) {
   const selected = snapshot.candidates.find((candidate) => candidate.id === selectedId);
   const verifier = selected
@@ -39,6 +42,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
             : `Unverified: ${issue ?? 'Awaiting recorded Arbiter verdict.'}`}</p>
           <p>{selected.updates.at(-1)?.summary ?? 'No candidate status recorded.'}</p>
           <Button size="xs" variant="ghost" onClick={() => onSelect(null)}>Clear candidate focus</Button>
+          <CandidateAttempts candidate={selected} snapshot={snapshot} open={expandedGroups.includes(`attempts:${selected.id}`)} onToggle={() => onToggleGroup(`attempts:${selected.id}`)} />
           <ArbiterEvidenceInspector runs={snapshot.verifiers.filter((run) => run.candidateId === selected.id)} snapshot={snapshot} tier={tier} />
         </section>
       ) : <p className="campaign-quiet-note">{snapshot.candidates.length ? 'Select a candidate to inspect its own evidence.' : 'No candidate in this snapshot. Unverified; missing evidence is not a safe verdict.'}</p>}

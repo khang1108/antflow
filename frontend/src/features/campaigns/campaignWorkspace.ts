@@ -4,6 +4,7 @@ import { projectInvestigation } from './campaignProjection';
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
 export type OfficeView = 'campus' | 'campaign' | 'history';
+export type CampaignGroup = 'completed-agents' | `attempts:${string}`;
 
 export interface CampaignSession {
   id: string;
@@ -62,6 +63,7 @@ export interface CampaignWorkspaceState {
   focusedCandidateId: string | null;
   focusedObservationId: string | null;
   inspector: 'communication' | 'coverage';
+  expandedGroups: readonly CampaignGroup[];
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
@@ -69,6 +71,7 @@ export interface CampaignWorkspaceState {
     focusedCandidateId: string | null;
     focusedObservationId: string | null;
     inspector: 'communication' | 'coverage';
+    expandedGroups: readonly CampaignGroup[];
   }>>;
 }
 
@@ -82,6 +85,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   focusedCandidateId: null,
   focusedObservationId: null,
   inspector: 'communication',
+  expandedGroups: [],
   selections: {},
 };
 
@@ -96,7 +100,8 @@ export type CampaignWorkspaceAction =
   | { type: 'focus-session'; sessionId: string | null }
   | { type: 'focus-candidate'; candidateId: string | null }
   | { type: 'focus-observation'; observationId: string | null }
-  | { type: 'inspect-coverage'; open: boolean };
+  | { type: 'inspect-coverage'; open: boolean }
+  | { type: 'toggle-group'; groupId: CampaignGroup };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -135,6 +140,7 @@ export function campaignWorkspaceReducer(
         focusedCandidateId: saved?.focusedCandidateId ?? null,
         focusedObservationId: saved?.focusedObservationId ?? null,
         inspector: saved?.inspector ?? 'communication',
+        expandedGroups: saved?.expandedGroups ?? [],
         selections: {
           ...state.selections,
           [state.campaignId]: {
@@ -144,6 +150,7 @@ export function campaignWorkspaceReducer(
             focusedCandidateId: state.focusedCandidateId,
             focusedObservationId: state.focusedObservationId,
             inspector: state.inspector,
+            expandedGroups: state.expandedGroups,
           },
         },
       };
@@ -165,13 +172,17 @@ export function campaignWorkspaceReducer(
     case 'back-to-live':
       return { ...state, cursor: null, focusedSessionId: null };
     case 'focus-session':
-      return { ...state, focusedSessionId: action.sessionId };
+      return { ...state, focusedSessionId: action.sessionId, inspector: 'communication', focusedObservationId: null };
     case 'focus-candidate':
       return { ...state, focusedCandidateId: action.candidateId };
     case 'focus-observation':
       return { ...state, focusedObservationId: action.observationId, inspector: 'communication' };
     case 'inspect-coverage':
       return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
+    case 'toggle-group':
+      return { ...state, expandedGroups: state.expandedGroups.includes(action.groupId)
+        ? state.expandedGroups.filter((id) => id !== action.groupId)
+        : [...state.expandedGroups, action.groupId] };
   }
 }
 
