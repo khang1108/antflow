@@ -81,7 +81,7 @@ describe('replaceable campaign source', () => {
     source.addCampaign();
     const added = source.getSnapshot().campaigns.at(-1)!;
     expect(added.status).toBe('Running');
-    expect(projectCampaign(added, null)).toMatchObject({ sequence: -1, events: [], sessions: [], confirmed: false });
+    expect(projectCampaign(added, null)).toMatchObject({ sequence: -1, events: [], sessions: [], confirmedCandidates: [] });
     source.appendRecord(added.id);
     expect(source.getSnapshot().campaigns.at(-1)?.events).toHaveLength(1);
   });

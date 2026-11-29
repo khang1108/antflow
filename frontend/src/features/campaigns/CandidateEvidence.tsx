@@ -1,0 +1,48 @@
+import { Button } from '@/shared/ui/Button';
+import { confirmationDisplayIssue } from './campaignProjection';
+import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
+
+export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
+  snapshot: ReturnType<typeof projectCampaign>;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  tier: CampaignRecord['tier'];
+}) {
+  const selected = snapshot.candidates.find((candidate) => candidate.id === selectedId);
+  const verifier = selected
+    ? snapshot.verifiers.filter((run) => run.candidateId === selected.id).at(-1)
+    : undefined;
+  const issue = verifier ? confirmationDisplayIssue(verifier, tier) : 'Independent confirmation unavailable.';
+  return (
+    <div className="campaign-detail-view">
+      <h3>Candidate evidence · Demo</h3>
+      <p>Candidates and attempts are discovery records, not Incidents. Only a recorded independent Arbiter verdict can confirm a finding.</p>
+      <div className="campaign-candidate-list" aria-label="Candidate selection">
+        {snapshot.candidates.map((candidate) => (
+          <button key={candidate.id} aria-pressed={selectedId === candidate.id} onClick={() => onSelect(candidate.id)}>
+            <strong>{candidate.title}</strong>
+            <span>{candidate.updates.at(-1)?.state ?? 'State unavailable'} · Demo</span>
+          </button>
+        ))}
+      </div>
+      {selectedId && !selected ? (
+        <p className="campaign-quiet-note" role="status">Selected candidate unavailable in this snapshot. No other candidate was selected automatically.</p>
+      ) : selected ? (
+        <section aria-label="Selected candidate evidence">
+          <h3>{selected.title}</h3>
+          <p>{selected.vulnerabilityClass} · {selected.playbookIds.join(', ') || 'Playbook unavailable'}</p>
+          <p className="campaign-quiet-note">{verifier?.verdict && (verifier.verdict.outcome !== 'confirmed' || !issue)
+            ? `Recorded Arbiter: ${verifier.verdict.outcome} · Demo. ${verifier.verdict.reason}`
+            : `Unverified: ${issue ?? 'Awaiting recorded Arbiter verdict.'}`}</p>
+          <p>{selected.updates.at(-1)?.summary ?? 'No candidate status recorded.'}</p>
+          <Button size="xs" variant="ghost" onClick={() => onSelect(null)}>Clear candidate focus</Button>
+        </section>
+      ) : <p className="campaign-quiet-note">{snapshot.candidates.length ? 'Select a candidate to inspect its own evidence.' : 'No candidate in this snapshot. Unverified; missing evidence is not a safe verdict.'}</p>}
+      <dl className="campaign-evidence-meta">
+        <div><dt>Oracle hash / artifacts</dt><dd>{verifier?.oracle?.hash ?? 'Unavailable'}</dd></div>
+        <div><dt>Real Incident / Draft PR</dt><dd>Not created</dd></div>
+        <div><dt>Held-out payload</dt><dd>Not exposed</dd></div>
+      </dl>
+    </div>
+  );
+}

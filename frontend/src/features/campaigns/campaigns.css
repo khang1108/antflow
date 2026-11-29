@@ -67,6 +67,29 @@
 .campaign-new-records {
   padding-block: 6px;
 }
+.campaign-candidate-list {
+  display: grid;
+  gap: 6px;
+  margin-block: 14px;
+}
+.campaign-candidate-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--campaign-raised);
+  text-align: left;
+}
+.campaign-candidate-list button[aria-pressed='true'] {
+  background: #303036;
+  outline: 1px solid #71717a;
+}
+.campaign-candidate-list span {
+  color: var(--campaign-muted);
+  font-size: 12px;
+}
 .campaign-ui button,
 .campaign-ui select {
   cursor: pointer;

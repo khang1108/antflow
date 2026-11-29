@@ -54,12 +54,6 @@ export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignR
         finishedAt: 5,
       },
     ],
-    candidate: {
-      id: 'demo-candidate-object-access',
-      title: 'Cross-account object access',
-      discoveredAt: 4,
-      confirmedAt: 6,
-    },
     events: [
       {
         id: 'd0',

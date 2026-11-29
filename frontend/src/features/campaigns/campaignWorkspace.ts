@@ -40,7 +40,6 @@ export interface CampaignRecord {
   outcome: string;
   sessions: readonly CampaignSession[];
   events: readonly CampaignEvent[];
-  candidate?: { id: string; title: string; discoveredAt: number; confirmedAt: number };
   tier?: 'T1' | 'T2' | 'T3';
   coverage?: readonly CoverageRecord[];
   tasks?: readonly InvestigationTask[];
@@ -60,10 +59,12 @@ export interface CampaignWorkspaceState {
   view: CampaignView;
   cursor: number | null;
   focusedSessionId: string | null;
+  focusedCandidateId: string | null;
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
     focusedSessionId: string | null;
+    focusedCandidateId: string | null;
   }>>;
 }
 
@@ -74,6 +75,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   view: 'swarm',
   cursor: null,
   focusedSessionId: null,
+  focusedCandidateId: null,
   selections: {},
 };
 
@@ -85,7 +87,8 @@ export type CampaignWorkspaceAction =
   | { type: 'select-view'; view: CampaignView }
   | { type: 'seek'; cursor: number; eventCount: number }
   | { type: 'back-to-live' }
-  | { type: 'focus-session'; sessionId: string | null };
+  | { type: 'focus-session'; sessionId: string | null }
+  | { type: 'focus-candidate'; candidateId: string | null };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -121,12 +124,14 @@ export function campaignWorkspaceReducer(
         view: saved?.view ?? 'swarm',
         cursor: saved?.cursor ?? null,
         focusedSessionId: saved?.focusedSessionId ?? null,
+        focusedCandidateId: saved?.focusedCandidateId ?? null,
         selections: {
           ...state.selections,
           [state.campaignId]: {
             view: state.view,
             cursor: state.cursor,
             focusedSessionId: state.focusedSessionId,
+            focusedCandidateId: state.focusedCandidateId,
           },
         },
       };
@@ -149,6 +154,8 @@ export function campaignWorkspaceReducer(
       return { ...state, cursor: null, focusedSessionId: null };
     case 'focus-session':
       return { ...state, focusedSessionId: action.sessionId };
+    case 'focus-candidate':
+      return { ...state, focusedCandidateId: action.candidateId };
   }
 }
 
@@ -158,18 +165,10 @@ export function projectCampaign(campaign: CampaignRecord, cursor: number | null)
       ? campaign.events.length - 1
       : Math.max(0, Math.min(cursor, campaign.events.length - 1));
   const investigation = projectInvestigation(campaign, sequence);
-  // Temporary compatibility for Step 2 rendering; removed by the S3-03 candidate UI task.
-  let candidate = null;
-  if (campaign.candidate && campaign.candidate.discoveredAt <= sequence) {
-    const { confirmedAt, ...base } = campaign.candidate;
-    candidate = { ...base, ...(confirmedAt <= sequence ? { confirmedAt } : {}) };
-  }
   return {
     ...investigation,
     sequence,
     activeSessions: investigation.sessions.filter((session) => session.finishedAt === undefined),
-    candidate,
-    confirmed: investigation.confirmedCandidates.length > 0,
   };
 }
 

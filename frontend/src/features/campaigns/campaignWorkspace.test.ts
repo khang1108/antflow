@@ -115,16 +115,16 @@ describe('campaign workspace navigation', () => {
 describe('demo snapshot projection', () => {
   it('does not reveal future sessions, events or candidate verdicts during replay', () => {
     expect(projectCampaign(audit, 0)).toMatchObject({
-      confirmed: false,
-      candidate: null,
+      confirmedCandidates: [],
+      candidates: [],
     });
     expect(
       projectCampaign(audit, 0).sessions.map((session) => session.id),
     ).toEqual(['lead']);
     expect(projectCampaign(audit, 0).events).toHaveLength(1);
-    expect(projectCampaign(audit, 4).candidate).not.toBeNull();
-    expect(projectCampaign(audit, 4).confirmed).toBe(false);
-    expect(projectCampaign(audit, null).confirmed).toBe(true);
+    expect(projectCampaign(audit, 4).candidates).toHaveLength(2);
+    expect(projectCampaign(audit, 4).confirmedCandidates).toHaveLength(0);
+    expect(projectCampaign(audit, null).confirmedCandidates).toHaveLength(1);
   });
 
   it('preserves independent worker/task/observation/candidate/finding/Incident references', () => {
@@ -142,8 +142,34 @@ describe('demo snapshot projection', () => {
   it('computes active session counts and never equates VEX with an Incident', () => {
     expect(projectCampaign(audit, null).activeSessions).toHaveLength(3);
     expect(projectCampaign(vex, null).activeSessions).toHaveLength(0);
-    expect(projectCampaign(vex, null).confirmed).toBe(false);
-    expect(projectCampaign(vex, null).candidate).toBeNull();
+    expect(projectCampaign(vex, null).confirmedCandidates).toEqual([]);
+    expect(projectCampaign(vex, null).candidates).toEqual([]);
+  });
+});
+
+describe('S3-03 candidate selection', () => {
+  it('restores independent candidate focus and never navigates on projection', () => {
+    const focused = reduce(demo, { type: 'focus-candidate', candidateId: 'demo-candidate-object-access' });
+    const other = reduce(focused, { type: 'select-campaign', campaignId: vex.id });
+    expect(other.focusedCandidateId).toBeNull();
+    expect(reduce(other, { type: 'select-campaign', campaignId: audit.id }).focusedCandidateId).toBe('demo-candidate-object-access');
+    expect(reduce(focused, { type: 'select-view', view: 'execution' }).focusedCandidateId).toBe(focused.focusedCandidateId);
+  });
+
+  it('shows distinct candidate counts and recorded selected-candidate verdicts', () => {
+    for (const [id, verdict] of [['demo-candidate-object-access', 'confirmed'], ['demo-candidate-transition', 'disproved']]) {
+      const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, view: 'evidence', focusedCandidateId: id ?? null }, dispatch: () => undefined, source: ready }));
+      expect(html).toContain('<strong>2</strong> candidates');
+      expect(html).toContain('<strong>1</strong> recorded confirmations');
+      expect(html).toContain(`Recorded Arbiter: ${verdict}`);
+    }
+  });
+
+  it('shows missing/future candidate focus explicitly without selecting another candidate', () => {
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, view: 'evidence', focusedCandidateId: 'demo-candidate-object-access', cursor: 2 }, dispatch: () => undefined, source: ready }));
+    expect(html).toContain('Selected candidate unavailable in this snapshot');
+    expect(html).not.toContain('Recorded Arbiter: confirmed');
+    expect(html).not.toContain('Cross-account object access');
   });
 });
 

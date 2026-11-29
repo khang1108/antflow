@@ -30,6 +30,7 @@ import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
 import type { CampaignSourceSnapshot } from './campaignSource';
 import { CampaignSourceState } from './CampaignSourceState';
+import { CandidateEvidence } from './CandidateEvidence';
 import {
   projectCampaign,
   type CampaignSession,
@@ -344,10 +345,10 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           <strong>{snapshot.events.length}</strong> recorded events
         </span>
         <span>
-          <strong>{snapshot.candidate ? 1 : 0}</strong> candidate
+          <strong>{snapshot.candidates.length}</strong> candidates
         </span>
         <span>
-          <strong>{snapshot.confirmed ? 1 : 0}</strong> confirmed
+          <strong>{snapshot.confirmedCandidates.length}</strong> recorded confirmations
         </span>
         <span className="campaign-budget">
           Budget <span>Unavailable</span>
@@ -462,60 +463,12 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
             </div>
           )}
           {state.view === 'evidence' && (
-            <div className="campaign-detail-view">
-              <div className="campaign-detail-kicker">
-                <ShieldCheck size={18} />
-                Evidence boundary
-              </div>
-              <h3>
-                {snapshot.candidate?.title ??
-                  (campaign.source === 'Advisory'
-                    ? 'Advisory evidence chain'
-                    : 'No candidate in this snapshot')}
-              </h3>
-              <p>
-                {snapshot.confirmed
-                  ? 'The sample verdict below illustrates independent confirmation. It is not a real finding or Incident.'
-                  : 'Only an independent backend verdict can confirm a candidate. No Incident is created by this frontend preview.'}
-              </p>
-              {snapshot.confirmed ? (
-                <div className="campaign-oracle-checks">
-                  {[
-                    'Clean baseline → false',
-                    'After exploit → true',
-                    'After each independent control → false',
-                  ].map((label) => (
-                    <div key={label}>
-                      <Check size={15} />
-                      <span>{label}</span>
-                      <span>Demo</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="campaign-quiet-note">
-                  {campaign.id === 'demo-vex' && snapshot.sequence === 2
-                    ? 'Sample VEX: present_not_reachable · no Incident.'
-                    : campaign.status === 'Failed'
-                      ? 'Unverified: sandbox failure is not a safe verdict.'
-                      : 'Awaiting independent confirmation in this snapshot.'}
-                </div>
-              )}
-              <dl className="campaign-evidence-meta">
-                <div>
-                  <dt>Oracle hash / artifacts</dt>
-                  <dd>Unavailable</dd>
-                </div>
-                <div>
-                  <dt>Real Incident / Draft PR</dt>
-                  <dd>Not created</dd>
-                </div>
-                <div>
-                  <dt>Held-out payload</dt>
-                  <dd>Not exposed</dd>
-                </div>
-              </dl>
-            </div>
+            <CandidateEvidence
+              snapshot={snapshot}
+              selectedId={state.focusedCandidateId}
+              onSelect={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })}
+              tier={campaign.tier}
+            />
           )}
           {state.view === 'replay' && (
             <div className="campaign-detail-view">

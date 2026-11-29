@@ -1,11 +1,11 @@
 # Live Campaign FE — Detailed Execution Plan and Session Handoff
 
 > **Last reconciled:** 2026-11-29, against the current Step 2 working tree and the user's latest workflow instruction.
-> **Current state:** Step 1 is published at `b72610a`. Step 2 verified in this execution and closed by local task commit `S2-close` (resolve SHA by commit subject). Desktop-only policy `fe52ab1` is local, not pushed. Next: `S3-01`.
+> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-03 verified; next: S3-04 Blackboard. Desktop policy `fe52ab1` remains local; nothing pushed.
 > **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` verified; next task: `S3-03` multi-candidate UI.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` verified; next: `S3-04` Blackboard provenance.
 
 ## Navigation and execution order
 
@@ -143,9 +143,9 @@ VirtualOfficePage → useSyncExternalStore            observation-only source sn
 
 ### Known remaining shortcuts to remove in the relevant step
 
-- Header still renders `snapshot.candidate ? 1 : 0` and a single confirmation flag: Step 3 must derive arrays/counts.
+- Header/candidate evidence now derive projected arrays/counts (S3-02/03); the legacy single-candidate fields are removed. Full independent control table remains S3-06.
 - Blackboard copy still branches on `campaign.id === 'demo-audit'` and numeric fixture positions: Step 3 must use observation/handoff records.
-- VEX evidence still branches on `campaign.id === 'demo-vex'`: Step 4 must use explicit advisory assessment data.
+- Legacy `demo-vex` conditionals were removed with the old single-candidate evidence view; Step 4 still must add explicit advisory assessment/chain data.
 - Execution explains lifecycle but does not yet visualize scoped execution/trace data: Step 3/6.
 - Oracle rows are illustrative text, not independent result records: Step 3.
 - Relationship arrays exist, but full candidate/finding/observation/task/attempt entities and cross-focus do not: Step 3/6.
@@ -237,7 +237,7 @@ Use semantic UI labels that adapt to actual BE enums later. `unknown`, `not_run`
 
 ## 7. Step 3 — Data-driven coverage, multi-candidate evidence and execution context
 
-**Not started. Dependency: `S2-close` committed locally.** Execute S3-01 through S3-10 in order; each task includes its applicable tests, plan update and one local commit. Continue without waiting for UI approval.
+**In progress. `S2-close` committed locally at `545b61a`.** Execute S3-01 through S3-10 in order; each task includes its applicable tests, plan update and one local commit. Continue without waiting for UI approval.
 
 ### 3.1 Objectives and desktop composition
 
@@ -668,8 +668,8 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 | --- | --- | --- | --- |
 | S2-close | Done | `b30ecb6bd` exit 0: typecheck, 26 files/146 tests, build, targeted lint, whitespace pass. Desktop MCP lifecycle/replay/focus/source states pass, 0 overflow/errors/API mutations; no artifacts. Real Campaign API/transport unavailable. | `545b61a` |
 | S3-01 | Done | `campaignModels.ts`, investigation fixtures/model tests: independent candidates/retries/verifiers, shared/unconsumed observations, partial coverage and optional/empty evidence. `bfe7d1155` exit 0: typecheck, 27 files/150 tests, build, targeted lint, whitespace pass. UI unchanged; BE DTOs unavailable. | `686571d` |
-| S3-02 | Done | Pure `campaignProjection.ts`, nested visibility/ref filtering and recorded-confirmation completeness/coverage counts. `b63268424` exit 0: typecheck, 27 files/155 tests, build, targeted lint, whitespace pass. Desktop MCP regression passed without artifacts/overflow/errors/mutations after a transient infrastructure ERR_NETWORK_CHANGED reload. BE transport still unavailable. | `[S3-02]` local task commit |
-| S3-03 | Queued | Not run in this execution | — |
+| S3-02 | Done | Pure `campaignProjection.ts`, nested visibility/ref filtering and recorded-confirmation completeness/coverage counts. `b63268424` exit 0: typecheck, 27 files/155 tests, build, targeted lint, whitespace pass. Desktop MCP regression passed without artifacts/overflow/errors/mutations after a transient infrastructure ERR_NETWORK_CHANGED reload. BE transport still unavailable. | `34ed454` |
+| S3-03 | Done | Projected arrays replace legacy single-candidate flags; `CandidateEvidence` selection/restoration and SSR/reducer tests. `b575a30d5` exit 0: typecheck, 27 files/158 tests, build, lint, whitespace pass. Desktop MCP: independent verdicts, A→B→A focus, earlier-cursor unavailable selection, 0 overflow/errors/mutations; no artifacts. BE remains mocked. | `[S3-03]` local task commit |
 | S3-04 | Queued | Not run in this execution | — |
 | S3-05 | Queued | Not run in this execution | — |
 | S3-06 | Queued | Not run in this execution | — |
