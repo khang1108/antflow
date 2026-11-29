@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type KeyboardEvent } from 'react';
 import {
   Background,
   Controls,
@@ -51,6 +51,7 @@ import { CampaignContextTools } from './CampaignContextTools';
 import { RemediationBranches } from './RemediationBranches';
 import { campaignSessionPositions } from '../model/campaignSessionLayout';
 import { RemediationArtifactInspector } from './RemediationArtifactInspector';
+import { latestRecordedActivityFocus } from '../model/campaignActivityFocus';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -300,7 +301,12 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
   const [reportOpen, setReportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
-  const snapshot = projectCampaign(campaign, state.cursor);
+  const snapshot = useMemo(() => projectCampaign(campaign, state.cursor), [campaign, state.cursor]);
+  const latestRecord = campaign.events.at(-1);
+  useEffect(() => {
+    if (source.status !== 'ready' || !latestRecord) return;
+    dispatch({ type: 'observe-record', campaignId: campaign.id, recordId: latestRecord.id, focus: state.followLive ? latestRecordedActivityFocus(snapshot) : null });
+  }, [campaign.id, latestRecord, source.status, state.followLive, snapshot, dispatch]);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
   const hasAdvisory = Boolean(snapshot.advisory || campaign.source === 'Advisory');
@@ -412,6 +418,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           ))}
         </div>
         <div className="campaign-view-actions">
+          <Button size="xs" variant={state.followLive ? 'primary' : 'secondary'} aria-pressed={state.followLive} disabled={!state.followLive && source.status !== 'ready'} title="Local observation focus only; never an execution command" onClick={() => dispatch({ type: 'follow-live', enabled: !state.followLive })}>{state.followLive ? 'Following Live focus' : 'Follow Live focus'}</Button>
           <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} />
           <CoverageSummary snapshot={snapshot} onInspect={() => dispatch({ type: 'inspect-coverage', open: true })} />
           <span className="campaign-read-only">
@@ -419,6 +426,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           </span>
         </div>
       </div>
+      {state.focusLockRecordId && state.latestRecordId !== state.focusLockRecordId && !state.followLive && <p className="campaign-new-records" role="status">New activity available; your view/focus stays locked. Follow Live focus is an explicit opt-in.</p>}
       <div className="campaign-content-grid">
         <div
           id="campaign-view-panel"
