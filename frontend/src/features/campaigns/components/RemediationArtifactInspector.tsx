@@ -3,7 +3,7 @@ import { ARTIFACT_GATE_IDS, ARTIFACT_GATE_LABELS, verifiedFixDisplayIssue } from
 import type { projectCampaign } from '../model/campaignWorkspace';
 
 type Snapshot = ReturnType<typeof projectCampaign>;
-export function RemediationArtifactInspector({ artifactId, snapshot, onClose }: { artifactId: string | null; snapshot: Snapshot; onClose: () => void }) {
+export function RemediationArtifactInspector({ artifactId, snapshot, onClose, closeLabel = 'Back to Communication' }: { artifactId: string | null; snapshot: Snapshot; onClose: () => void; closeLabel?: string }) {
   const branch = snapshot.remediation.find((item) => item.artifacts.some((artifact) => artifact.id === artifactId));
   const artifact = branch?.artifacts.find((item) => item.id === artifactId);
   const issue = branch ? verifiedFixDisplayIssue(branch) : 'Branch/finding mapping unavailable.';
@@ -25,6 +25,6 @@ export function RemediationArtifactInspector({ artifactId, snapshot, onClose }: 
         <p>No raw private variants, seeds, protected payloads, private Red reasoning or editable patch contents are exposed by this model.</p>
       </>}
     </div>
-    <div className="campaign-communication-footer"><Button size="xs" variant="secondary" onClick={onClose}>Back to Communication</Button></div>
+    <div className="campaign-communication-footer"><Button size="xs" variant="secondary" onClick={onClose}>{closeLabel}</Button></div>
   </>;
 }

@@ -52,6 +52,8 @@ import { RemediationBranches } from './RemediationBranches';
 import { campaignSessionPositions } from '../model/campaignSessionLayout';
 import { RemediationArtifactInspector } from './RemediationArtifactInspector';
 import { latestRecordedActivityFocus } from '../model/campaignActivityFocus';
+import { CampaignThreadViewer } from './CampaignThreadViewer';
+import { recordedThread } from '../model/campaignThreads';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -294,13 +296,14 @@ export function CampaignWorkspace({ state, dispatch, source, navigationContext, 
       </section>
     );
   }
-  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} commandPort={commandPort} demoCommands={demoCommands} />;
+  return <CampaignDetail key={campaign.id} campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} commandPort={commandPort} demoCommands={demoCommands} />;
 }
 
 function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate, commandPort, demoCommands }: WorkspaceProps & { campaign: CampaignRecord }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [threadEventId, setThreadEventId] = useState<string | null>(null);
   const snapshot = useMemo(() => projectCampaign(campaign, state.cursor), [campaign, state.cursor]);
   const latestRecord = campaign.events.at(-1);
   useEffect(() => {
@@ -471,7 +474,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
-              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} onFocusArtifact={(artifactId) => dispatch({ type: 'focus-artifact', artifactId })} linkedIncidentIds={resolveCampaignLinks(campaign, snapshot.sequence, navigationContext).incidentIds} />
+              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} onFocusArtifact={(artifactId) => dispatch({ type: 'focus-artifact', artifactId })} linkedIncidentIds={resolveCampaignLinks(campaign, snapshot.sequence, navigationContext).incidentIds} expandedGroups={state.expandedGroups} onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })} />
               {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}
@@ -546,6 +549,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
                 </div>
                 <strong>{event.title}</strong>
                 <p>{event.detail}</p>
+                <Button size="xs" variant="ghost" disabled={!recordedThread(snapshot, event.id)} onClick={() => { dispatch({ type: 'follow-live', enabled: false }); setThreadEventId(event.id); }}>Open recorded handoff thread</Button>
               </article>
             ))}
           </div>
@@ -560,6 +564,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
       <MissedBugReporter key={campaign.id} open={reportOpen} onClose={() => setReportOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <TargetSecuritySettings key={`settings:${campaign.id}`} open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <PlaybookManager key={`playbooks:${campaign.id}`} open={playbooksOpen} onClose={() => setPlaybooksOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <CampaignThreadViewer key={threadEventId ?? 'closed-thread'} eventId={threadEventId} snapshot={snapshot} onClose={() => setThreadEventId(null)} />
       <footer className="campaign-timeline">
         <div className="campaign-timeline-top">
           <div>

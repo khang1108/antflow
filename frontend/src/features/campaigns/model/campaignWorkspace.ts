@@ -7,7 +7,7 @@ import type { RecordedActivityFocus } from './campaignActivityFocus';
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
 export type OfficeView = 'campus' | 'campaign' | 'history';
-export type CampaignGroup = 'completed-agents' | 'execution-scope' | `attempts:${string}`;
+export type CampaignGroup = 'completed-agents' | 'execution-scope' | `attempts:${string}` | `lineage:${string}`;
 
 export interface CampaignSession {
   id: string;
@@ -36,6 +36,7 @@ export interface CampaignEvent {
   phase?: 'discovery' | 'remediation';
   branchId?: string;
   artifactIds?: readonly string[];
+  threadId?: string;
 }
 
 export interface CampaignRecord {
