@@ -1,4 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import { FlaskConical, History, Network, PanelsTopLeft } from 'lucide-react';
+import {
+  campaignWorkspaceReducer,
+  INITIAL_CAMPAIGN_WORKSPACE,
+  shouldShowCampaignTab,
+} from '@/features/campaigns/campaignWorkspace';
+import { DEMO_CAMPAIGNS } from '@/features/campaigns/campaignDemo';
+import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
 import {
   OFFICE_FOCUS_DEPT_EVENT,
@@ -13,7 +30,11 @@ import { OfficeRosterPanel } from './components/OfficeRosterPanel';
 import type { OfficeViewportHandle } from './components/OfficeViewport3D';
 import { WarRoomChatPanel } from './components/WarRoomChatPanel';
 import { STAGE_ROOM_META, STAGE_ROOM_ORDER } from './model/tokens';
-import type { OfficeActivityEntry, OfficeWorker, StageRoomId } from './model/types';
+import type {
+  OfficeActivityEntry,
+  OfficeWorker,
+  StageRoomId,
+} from './model/types';
 import { createStudioOfficeDataSource } from './state/dataSource';
 import {
   buildWorkflowStagePlan,
@@ -22,7 +43,107 @@ import {
 import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 
+const CampaignWorkspace = lazy(() =>
+  import('@/features/campaigns/CampaignWorkspace').then((module) => ({
+    default: module.CampaignWorkspace,
+  })),
+);
+const CampaignHistory = lazy(() =>
+  import('@/features/campaigns/CampaignWorkspace').then((module) => ({
+    default: module.CampaignHistory,
+  })),
+);
+
 export function VirtualOfficePage() {
+  const [state, dispatch] = useReducer(
+    campaignWorkspaceReducer,
+    INITIAL_CAMPAIGN_WORKSPACE,
+  );
+  const showCampaign = shouldShowCampaignTab(state, DEMO_CAMPAIGNS);
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-[#09090b]">
+      <nav
+        aria-label="Office perspectives"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[#282830] px-3 py-2.5 sm:px-4"
+      >
+        <div className="af-pill-tabs inline-flex items-center gap-1">
+          <Button
+            variant={state.officeView === 'campus' ? 'primary' : 'ghost'}
+            size="xs"
+            aria-pressed={state.officeView === 'campus'}
+            onClick={() => dispatch({ type: 'navigate', view: 'campus' })}
+          >
+            <PanelsTopLeft size={14} />
+            3D Office
+          </Button>
+          {showCampaign && (
+            <Button
+              variant={state.officeView === 'campaign' ? 'primary' : 'ghost'}
+              size="xs"
+              aria-pressed={state.officeView === 'campaign'}
+              onClick={() => dispatch({ type: 'navigate', view: 'campaign' })}
+            >
+              <Network size={14} />
+              Live Campaign <span className="text-[10px]">Demo</span>
+            </Button>
+          )}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {!state.demoEnabled && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                dispatch({
+                  type: 'open-demo',
+                  campaignId: DEMO_CAMPAIGNS[0].id,
+                })
+              }
+            >
+              <FlaskConical size={13} />
+              Preview campaigns
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant={state.officeView === 'history' ? 'secondary' : 'ghost'}
+            aria-pressed={state.officeView === 'history'}
+            onClick={() => dispatch({ type: 'navigate', view: 'history' })}
+          >
+            <History size={14} />
+            Campaign History
+          </Button>
+        </div>
+      </nav>
+      <div
+        className={cn(
+          'min-h-0 flex-1',
+          state.officeView === 'campus' ? 'overflow-hidden' : 'overflow-y-auto',
+        )}
+      >
+        {state.officeView === 'campus' ? (
+          <OfficeCampus />
+        ) : (
+          <Suspense
+            fallback={
+              <div className="p-6 text-sm text-zinc-400" role="status">
+                Loading campaign workspace…
+              </div>
+            }
+          >
+            {state.officeView === 'history' ? (
+              <CampaignHistory state={state} dispatch={dispatch} />
+            ) : (
+              <CampaignWorkspace state={state} dispatch={dispatch} />
+            )}
+          </Suspense>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OfficeCampus() {
   const organizationId = useWorkforceStore((s) => s.organization.id);
   const studioWorkers = useWorkforceStore((s) => s.workers);
   const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
