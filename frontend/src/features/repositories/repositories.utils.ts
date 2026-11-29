@@ -23,6 +23,16 @@ export const TARGETS_UPDATED_EVENT = 'antflow:targets-updated';
 export const OPEN_REPO_ONBOARDING_EVENT = 'antflow:open-repo-onboarding';
 export const OFFICE_FOCUS_DEPT_STORAGE_KEY = 'antflow:office-focus-dept';
 export const OFFICE_FOCUS_DEPT_EVENT = 'antflow:office-focus-dept';
+export const SANDBOX_PREPARING_EVENT = 'antflow:sandbox-preparing';
+
+export function dispatchSandboxPreparing(targetId: string, active: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<{ targetId: string; active: boolean }>(SANDBOX_PREPARING_EVENT, {
+      detail: { targetId, active },
+    }),
+  );
+}
 
 export interface OfficeFocusDeptDetail {
   departmentId: string;

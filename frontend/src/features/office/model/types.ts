@@ -16,7 +16,19 @@ export type LogicalAction =
   | 'work'
   | 'talk';
 
+export type StageRoomId =
+  | 'lounge'
+  | 'radar_tower'
+  | 'briefing_room'
+  | 'knowledge_lab'
+  | 'shield_post'
+  | 'coding_bay'
+  | 'docker_station'
+  | 'duel_arena'
+  | 'approval_hub';
+
 export type ZoneId =
+  | StageRoomId
   | 'workstations_a'
   | 'workstations_b'
   | 'meeting_room'
@@ -61,6 +73,8 @@ export interface OfficeWorker {
   baseWorkerId?: string;
   assignedDeptId?: string;
   assignedTargetId?: string;
+  stageRoom?: StageRoomId;
+  preferredAnchorId?: string;
   deploymentMode?: 'hq' | 'field' | 'holo_relay';
   isHoloRelay?: boolean;
   displayName: string;

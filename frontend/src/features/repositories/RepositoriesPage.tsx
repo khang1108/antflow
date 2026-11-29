@@ -518,7 +518,7 @@ export function RepositoriesPage() {
                           onClick={() => flyToOfficeDepartment(target.targetId, setRoute)}
                         >
                           <Building2 className="h-3 w-3" />
-                          3D Pod
+                          3D Campus
                         </Button>
 
                         <Button

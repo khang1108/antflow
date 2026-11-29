@@ -1,5 +1,7 @@
 import type { FleetDepartment } from '@/shared/api/fleetCoordinationApi';
+import type { StageRoomId } from '../model/types';
 import type { CampusIslandPlacement } from '../scene/campusConduits';
+import { CAMPUS_ROOMS, CAMPUS_ROOMS_BY_ID } from '../simulation/campusLayout';
 
 export type CampusDepartment = FleetDepartment & {
   displayName?: string;
@@ -10,6 +12,31 @@ export interface CampusOverviewCamera {
   targetX: number;
   targetZ: number;
   zoom: number;
+}
+
+export const WORKFLOW_CAMPUS_OVERVIEW_CAMERA: CampusOverviewCamera = {
+  targetX: 0,
+  targetZ: 0.5,
+  zoom: 0.56,
+};
+
+export const WORKFLOW_STAGE_FOCUS_ZOOM = 1.92;
+
+export function computeWorkflowCampusOverviewCamera(): CampusOverviewCamera {
+  return { ...WORKFLOW_CAMPUS_OVERVIEW_CAMERA };
+}
+
+export function computeStageRoomFocusTarget(roomId: StageRoomId): {
+  targetX: number;
+  targetZ: number;
+  zoom: number;
+} {
+  const room = CAMPUS_ROOMS_BY_ID.get(roomId) ?? CAMPUS_ROOMS[0]!;
+  return {
+    targetX: room.centerX - 1.2,
+    targetZ: room.centerZ + 0.8,
+    zoom: WORKFLOW_STAGE_FOCUS_ZOOM,
+  };
 }
 
 export const FLEET_COMMAND_POS = { x: 0, z: -16 } as const;
@@ -26,8 +53,7 @@ const ISLAND_DEPTH_PAD = 20;
 const BASE_SPAN_SUM = 122;
 
 /**
- * Places `fleet_command` at `(0, -16)` and arranges `repo_department` islands
- * into centered rows of up to 3 columns so multi-repo campuses wrap into a 2D grid.
+ * Legacy Concept C placement helper preserved for compatibility.
  */
 export function computeCampusPlacements<T extends FleetDepartment>(
   departments: readonly T[],
@@ -58,11 +84,6 @@ export function computeCampusPlacements<T extends FleetDepartment>(
   return result;
 }
 
-/**
- * Computes an adaptive isometric overview camera target and zoom centered on
- * the placement bounding box, matching ~0.67 for <=3 rooms and zooming out
- * smoothly (clamped in [0.42, 0.70]) for wider or multi-row grids.
- */
 export function computeCampusOverviewCamera(
   placements: readonly Pick<CampusIslandPlacement, 'x' | 'z'>[],
 ): CampusOverviewCamera {

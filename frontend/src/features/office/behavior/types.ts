@@ -32,11 +32,12 @@ export interface MovableAgentState {
   workerId: string;
   status: WorkerStatus;
   seatAnchorId: string;
-  pos: { x: number; z: number };
+  pos: { x: number; y?: number; z: number };
   rotationY: number;
   targetAnchorId: string;
   targetZone: ZoneId;
   targetRotationY: number;
+  targetElevationY?: number;
   arrivalAction: LogicalAction;
   waypoints: Array<{ x: number; z: number }>;
   wanderCooldownSec: number;

@@ -11,9 +11,11 @@ import {
   CHARACTER_VISUAL_PRESETS,
   ROLE_ACCENT_COLOR,
 } from '../model/tokens';
-import type { OfficeWorker, ProjectedWorkerLabel } from '../model/types';
+import type { LogicalAction, OfficeWorker, ProjectedWorkerLabel } from '../model/types';
+import { CAMPUS_ANCHORS, CAMPUS_ANCHORS_BY_ID } from '../simulation/campusLayout';
 import {
   createWalkableGrid,
+  OFFICE_ANCHORS,
   OFFICE_ANCHORS_BY_ID,
   type OfficeRoomKind,
   type WalkableGrid,
@@ -26,21 +28,44 @@ import {
 
 interface AgentRuntime extends MovableAgentState {
   displayName: string;
+  preferredAnchorId?: string;
   visual: CharacterVisualInstance;
   badgeIcon?: 'work' | 'talk' | 'wait' | 'error' | 'done';
   lastDirectivePriority: number;
+}
+
+function resolveAnchorArrivalAction(
+  anchorId: string,
+  interactionType: string,
+  fallbackAction: LogicalAction,
+): LogicalAction {
+  if (fallbackAction !== 'idle') return fallbackAction;
+  if (
+    anchorId.includes('sofa') ||
+    anchorId.includes('armchair') ||
+    anchorId.includes('beanbag')
+  ) {
+    return 'sit';
+  }
+  if (anchorId.includes('arcade')) return 'work';
+  if (interactionType === 'collab') return 'talk';
+  if (interactionType === 'seat') return 'sit';
+  return 'idle';
 }
 
 export class OfficeAgentManager {
   private readonly scene: THREE.Object3D;
   private readonly roomKind: OfficeRoomKind;
   private readonly grid: WalkableGrid;
-  private readonly occupancy = new OccupancyManager();
+  private readonly occupancy: OccupancyManager;
   private readonly adapter: ReturnType<typeof createCharacterAdapter>;
   private readonly agents = new Map<string, AgentRuntime>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec = new THREE.Vector2();
   private readonly labelWorldVec = new THREE.Vector3();
+  private readonly pickTargets: THREE.Object3D[] = [];
+  private readonly positionsScratch: Array<{ id: string; x: number; z: number }> = [];
+  private readonly labelsScratch: ProjectedWorkerLabel[] = [];
   private readonly tempWorldVec = new THREE.Vector3();
 
   private selectedWorkerId: string | null = null;
@@ -54,14 +79,20 @@ export class OfficeAgentManager {
     this.scene = scene;
     this.roomKind = roomKind;
     this.grid = createWalkableGrid(roomKind);
+    this.occupancy = new OccupancyManager(
+      roomKind === 'campus' ? CAMPUS_ANCHORS : OFFICE_ANCHORS,
+    );
     this.adapter = createCharacterAdapter(gradientMap);
+  }
+
+  private supportsWandering(): boolean {
+    return this.roomKind === 'hq' || this.roomKind === 'campus';
   }
 
   syncWorkers(workers: readonly OfficeWorker[], allowWandering: boolean): void {
     const incomingIds = new Set(workers.map((w) => w.workerId));
-    const canWander = allowWandering && this.roomKind === 'hq';
+    const canWander = allowWandering && this.supportsWandering();
 
-    // Remove agents no longer in roster
     for (const [id, agent] of this.agents) {
       if (!incomingIds.has(id)) {
         this.scene.remove(agent.visual.root);
@@ -73,7 +104,7 @@ export class OfficeAgentManager {
 
     for (let idx = 0; idx < workers.length; idx++) {
       const worker = workers[idx]!;
-      const directive = mapStatusToBehavior(worker, canWander);
+      const directive = mapStatusToBehavior(worker, canWander, this.roomKind);
       const accentColor = ROLE_ACCENT_COLOR[worker.role] ?? '#38bdf8';
       const existing = this.agents.get(worker.workerId);
 
@@ -81,7 +112,9 @@ export class OfficeAgentManager {
         const preset =
           CHARACTER_VISUAL_PRESETS.find((p) => p.characterId === worker.characterId) ??
           CHARACTER_VISUAL_PRESETS[idx % CHARACTER_VISUAL_PRESETS.length]!;
-        const visual = this.adapter.spawn(worker.workerId, preset);
+        const visual = this.adapter.spawn(worker.workerId, preset, {
+          castShadows: this.roomKind !== 'campus',
+        });
         this.scene.add(visual.root);
 
         const initialAnchor = directive.preferredAnchorId
@@ -97,14 +130,25 @@ export class OfficeAgentManager {
               this.roomKind === 'hq',
             );
 
-        const fallbackAnchor = OFFICE_ANCHORS_BY_ID.get(worker.seatAnchorId);
+        const fallbackAnchor =
+          (this.roomKind === 'campus'
+            ? CAMPUS_ANCHORS_BY_ID.get('lounge-sofa-01')
+            : undefined) ?? OFFICE_ANCHORS_BY_ID.get(worker.seatAnchorId);
         const startAnchor = initialAnchor ?? fallbackAnchor;
         const startX = startAnchor?.position.x ?? 0;
+        const startY = startAnchor?.position.y ?? 0;
         const startZ = startAnchor?.position.z ?? 0;
         const startRot = startAnchor?.rotationY ?? 0;
+        const arrivalAction = startAnchor
+          ? resolveAnchorArrivalAction(
+              startAnchor.id,
+              startAnchor.interactionType,
+              directive.arrivalAction,
+            )
+          : directive.arrivalAction;
 
-        visual.setTransform(startX, 0, startZ, startRot);
-        visual.playAction(directive.arrivalAction);
+        visual.setTransform(startX, startY, startZ, startRot);
+        visual.playAction(arrivalAction);
         visual.setStatusTint(worker.status);
         visual.setHologramMode(Boolean(worker.isHoloRelay), accentColor);
         visual.setSelected(worker.workerId === this.selectedWorkerId);
@@ -115,13 +159,15 @@ export class OfficeAgentManager {
           displayName: worker.displayName,
           status: worker.status,
           seatAnchorId: worker.seatAnchorId,
+          preferredAnchorId: worker.preferredAnchorId,
           visual,
-          pos: { x: startX, z: startZ },
+          pos: { x: startX, y: startY, z: startZ },
           rotationY: startRot,
           targetAnchorId: startAnchor?.id ?? worker.seatAnchorId,
           targetZone: directive.targetZone,
           targetRotationY: startRot,
-          arrivalAction: directive.arrivalAction,
+          targetElevationY: startY,
+          arrivalAction,
           badgeIcon: directive.badgeIcon,
           waypoints: [],
           lastDirectivePriority: directive.priority,
@@ -133,10 +179,11 @@ export class OfficeAgentManager {
         continue;
       }
 
-      // Update metadata & visual tint
       const seatChanged = existing.seatAnchorId !== worker.seatAnchorId;
+      const prefChanged = existing.preferredAnchorId !== worker.preferredAnchorId;
       existing.displayName = worker.displayName;
       existing.seatAnchorId = worker.seatAnchorId;
+      existing.preferredAnchorId = worker.preferredAnchorId;
       existing.visual.setStatusTint(worker.status);
       existing.visual.setHologramMode(Boolean(worker.isHoloRelay), accentColor);
       existing.badgeIcon = directive.badgeIcon;
@@ -148,14 +195,26 @@ export class OfficeAgentManager {
         this.occupancy.release(worker.workerId);
       }
 
+      const zoneChangedWhileIdleWandering =
+        existing.isWandering &&
+        directive.targetZone !== 'lounge' &&
+        existing.targetZone !== directive.targetZone;
+
       if (
         seatChanged ||
+        prefChanged ||
         statusChanged ||
+        zoneChangedWhileIdleWandering ||
         (!existing.isWandering && existing.targetZone !== directive.targetZone)
       ) {
         existing.isWandering = false;
         this.routeAgentToDirective(existing, directive);
       }
+    }
+
+    this.pickTargets.length = 0;
+    for (const agent of this.agents.values()) {
+      this.pickTargets.push(...agent.visual.pickTargets);
     }
   }
 
@@ -176,7 +235,13 @@ export class OfficeAgentManager {
           this.roomKind === 'hq',
         );
 
-    agent.arrivalAction = directive.arrivalAction;
+    agent.arrivalAction = nextAnchor
+      ? resolveAnchorArrivalAction(
+          nextAnchor.id,
+          nextAnchor.interactionType,
+          directive.arrivalAction,
+        )
+      : directive.arrivalAction;
     agent.badgeIcon = directive.badgeIcon;
     agent.targetZone = directive.targetZone;
     agent.lastDirectivePriority = directive.priority;
@@ -184,6 +249,7 @@ export class OfficeAgentManager {
     if (nextAnchor) {
       agent.targetAnchorId = nextAnchor.id;
       agent.targetRotationY = nextAnchor.rotationY;
+      agent.targetElevationY = nextAnchor.position.y;
     }
     return nextAnchor;
   }
@@ -213,20 +279,25 @@ export class OfficeAgentManager {
   ): void {
     const clampedDelta = Math.min(0.1, delta);
 
-    const allPositions = Array.from(this.agents.values()).map((a) => ({
-      id: a.workerId,
-      x: a.pos.x,
-      z: a.pos.z,
-    }));
+    this.positionsScratch.length = 0;
+    for (const a of this.agents.values()) {
+      this.positionsScratch.push({ id: a.workerId, x: a.pos.x, z: a.pos.z });
+    }
 
     for (const agent of this.agents.values()) {
-      const nextPose = advanceAgentMovement(agent, clampedDelta, allPositions);
+      const nextPose = advanceAgentMovement(
+        agent,
+        clampedDelta,
+        this.positionsScratch,
+        this.roomKind === 'campus' ? this.grid : undefined,
+      );
       agent.visual.playAction(nextPose.action, { speed: nextPose.speed });
 
-      if (opts.allowWandering && !opts.reducedMotion && this.roomKind === 'hq') {
+      if (opts.allowWandering && !opts.reducedMotion && this.supportsWandering()) {
         stepIdleWandering(agent, clampedDelta, {
           grid: this.grid,
           occupancy: this.occupancy,
+          roomKind: this.roomKind,
           onRouteHome: () => {
             const homeDirective = mapStatusToBehavior(
               {
@@ -235,13 +306,19 @@ export class OfficeAgentManager {
                 seatAnchorId: agent.seatAnchorId,
               },
               true,
+              this.roomKind,
             );
             this.routeAgentToDirective(agent, homeDirective);
           },
         });
       }
 
-      agent.visual.setTransform(agent.pos.x, 0, agent.pos.z, agent.rotationY);
+      agent.visual.setTransform(
+        agent.pos.x,
+        agent.pos.y ?? 0,
+        agent.pos.z,
+        agent.rotationY,
+      );
       agent.visual.update(clampedDelta, {
         steppedRetro: opts.steppedRetro,
         reducedMotion: opts.reducedMotion,
@@ -264,13 +341,10 @@ export class OfficeAgentManager {
   }
 
   pickWorkerAtNdc(ndcX: number, ndcY: number, camera: THREE.Camera): string | null {
+    if (this.pickTargets.length === 0) return null;
     this.pointerVec.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.pointerVec, camera);
-    const pickTargets: THREE.Object3D[] = [];
-    for (const agent of this.agents.values()) {
-      pickTargets.push(...agent.visual.pickTargets);
-    }
-    const hits = this.raycaster.intersectObjects(pickTargets, false);
+    const hits = this.raycaster.intersectObjects(this.pickTargets, false);
     const topHit = hits[0];
     if (!topHit) return null;
     const workerId = topHit.object.userData.workerId;
@@ -290,7 +364,7 @@ export class OfficeAgentManager {
     viewportWidth: number,
     viewportHeight: number,
   ): ProjectedWorkerLabel[] {
-    const labels: ProjectedWorkerLabel[] = [];
+    this.labelsScratch.length = 0;
     for (const agent of this.agents.values()) {
       agent.visual.getLabelWorldPosition(this.labelWorldVec);
       this.labelWorldVec.project(camera);
@@ -305,7 +379,7 @@ export class OfficeAgentManager {
       const x = ((this.labelWorldVec.x + 1) / 2) * viewportWidth;
       const y = ((-this.labelWorldVec.y + 1) / 2) * viewportHeight;
 
-      labels.push({
+      this.labelsScratch.push({
         workerId: agent.workerId,
         x,
         y,
@@ -315,7 +389,7 @@ export class OfficeAgentManager {
         badgeIcon: agent.badgeIcon,
       });
     }
-    return labels;
+    return this.labelsScratch;
   }
 
   dispose(): void {
@@ -324,6 +398,9 @@ export class OfficeAgentManager {
       agent.visual.dispose();
     }
     this.agents.clear();
+    this.pickTargets.length = 0;
+    this.positionsScratch.length = 0;
+    this.labelsScratch.length = 0;
     this.occupancy.clear();
   }
 }
