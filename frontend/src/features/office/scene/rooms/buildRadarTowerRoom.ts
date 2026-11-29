@@ -29,82 +29,91 @@ export function buildRadarTowerRoom(
 
   // NW Corner Radar Antenna Mast + Rotating Dish
   const towerPlinth = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(2.4, 1.6, 2.4)),
+    tracker.trackGeo(new THREE.BoxGeometry(3.2, 1.98, 3.2)),
     palette.matFrameDark,
   );
-  towerPlinth.position.set(-7.7, 0.8, -5.3);
+  towerPlinth.position.set(-7.5, 0.99, -5.1);
   towerPlinth.castShadow = true;
   const towerCap = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(2.54, 0.14, 2.54)),
+    tracker.trackGeo(new THREE.BoxGeometry(3.4, 0.18, 3.4)),
     palette.matWallTrim,
   );
-  towerCap.position.set(-7.7, 1.66, -5.3);
+  towerCap.position.set(-7.5, 2.06, -5.1);
   const mast = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 1.2, 8)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.38, 1.45, 8)),
     palette.matWallTrim,
   );
-  mast.position.set(-7.7, 2.26, -5.3);
+  mast.position.set(-7.5, 2.72, -5.1);
   root.add(towerPlinth, towerCap, mast);
 
   const radarDishGroup = new THREE.Group();
-  radarDishGroup.position.set(-7.7, 2.86, -5.3);
+  radarDishGroup.position.set(-7.5, 3.32, -5.1);
   const dishBacking = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(1.15, 0.35, 0.42, 12)),
+    tracker.trackGeo(new THREE.CylinderGeometry(1.82, 0.54, 0.64, 12)),
     palette.matDeskTop,
   );
   dishBacking.rotation.x = Math.PI / 3;
   dishBacking.castShadow = true;
   const dishRim = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(1.15, 0.045, 6, 12)),
+    tracker.trackGeo(new THREE.TorusGeometry(1.82, 0.075, 6, 12)),
     palette.matSky,
   );
   dishRim.rotation.x = Math.PI / 3 + Math.PI / 2;
-  dishRim.position.set(0, 0.11, 0.18);
+  dishRim.position.set(0, 0.16, 0.26);
   const feedNeedle = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 6)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 1.18, 6)),
     palette.matSky,
   );
   feedNeedle.rotation.x = Math.PI / 3;
-  feedNeedle.position.set(0, 0.34, 0.46);
+  feedNeedle.position.set(0, 0.52, 0.68);
   radarDishGroup.add(dishBacking, dishRim, feedNeedle);
   root.add(radarDishGroup);
+
+  // Subtle console bank floor mat
+  const consoleMat = new THREE.Mesh(
+    tracker.trackGeo(new THREE.BoxGeometry(10.4, 0.016, 3.9)),
+    palette.matDeskPad,
+  );
+  consoleMat.position.set(-0.6, 0.013, -3.7);
+  consoleMat.receiveShadow = true;
+  root.add(consoleMat);
 
   // North-wall Dual Radar Telemetry Displays
   addWallScreen(root, palette, tracker, -1.6, 1.75, -7.08, 3.2, 1.35, palette.matScreenRadar);
   addWallScreen(root, palette, tracker, 3.2, 1.75, -7.08, 3.2, 1.35, palette.matScreenRadar);
 
   // 3 Watchdog Operator Workstations
-  for (const dx of [-4.2, -1.0, 2.2]) {
+  for (const dx of [-3.9, -0.6, 2.7]) {
     addWorkstationDesk(root, palette, tracker, dx, -4.8, {
       dualMonitor: true,
       screenMatLeft: palette.matScreenRadar,
       screenMatRight: palette.matScreenCode,
       accentMat: palette.matSky,
-      withLamp: dx === 2.2,
+      withLamp: dx === 2.7,
     });
   }
-  addOfficeChair(root, palette, tracker, -4.2, -2.4, Math.PI);
-  addOfficeChair(root, palette, tracker, -1.0, -2.4, Math.PI);
-  addOfficeChair(root, palette, tracker, 2.2, -2.4, Math.PI);
+  addOfficeChair(root, palette, tracker, -3.9, -2.15, Math.PI);
+  addOfficeChair(root, palette, tracker, -0.6, -2.15, Math.PI);
+  addOfficeChair(root, palette, tracker, 2.7, -2.15, Math.PI);
 
-  // Threat Globe Table at (-5.4, +1.4) local -> (-33.4, -21.6) world
+  // Threat Globe Table
   const globeBase = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.9, 1.05, 0.76, 8)),
+    tracker.trackGeo(new THREE.CylinderGeometry(1.52, 1.72, 0.96, 8)),
     palette.matFrameDark,
   );
-  globeBase.position.set(-5.4, 0.38, 1.4);
+  globeBase.position.set(-5.3, 0.48, 1.5);
   globeBase.castShadow = true;
   const globeOrb = new THREE.Mesh(
-    tracker.trackGeo(new THREE.OctahedronGeometry(0.45, 1)),
+    tracker.trackGeo(new THREE.OctahedronGeometry(0.78, 1)),
     palette.matHoloGlass,
   );
-  globeOrb.position.set(-5.4, 1.24, 1.4);
+  globeOrb.position.set(-5.3, 1.62, 1.5);
   const threatRingMesh = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(0.75, 0.025, 6, 16)),
+    tracker.trackGeo(new THREE.TorusGeometry(1.28, 0.045, 6, 16)),
     palette.matSky,
   );
   threatRingMesh.rotation.x = Math.PI / 2;
-  threatRingMesh.position.set(-5.4, 0.82, 1.4);
+  threatRingMesh.position.set(-5.3, 1.06, 1.5);
   root.add(globeBase, globeOrb, threatRingMesh);
 
   addPlanter(root, palette, tracker, 8.8, -6.2, 0.85);

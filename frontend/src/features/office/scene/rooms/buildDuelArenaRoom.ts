@@ -47,27 +47,27 @@ export function buildDuelArenaRoom(
     }),
   );
   const redHalf = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(9.2, 0.02, 7.6)),
+    tracker.trackGeo(new THREE.BoxGeometry(10.6, 0.02, 9.0)),
     redCourtMat,
   );
-  redHalf.position.set(-4.7, 0.014, 1.8);
+  redHalf.position.set(-5.4, 0.014, 1.7);
   redHalf.receiveShadow = true;
 
   const blueHalf = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(9.2, 0.02, 7.6)),
+    tracker.trackGeo(new THREE.BoxGeometry(10.6, 0.02, 9.0)),
     blueCourtMat,
   );
-  blueHalf.position.set(4.7, 0.014, 1.8);
+  blueHalf.position.set(5.4, 0.014, 1.7);
   blueHalf.receiveShadow = true;
 
   const centerLine = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.12, 0.024, 7.6)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.18, 0.024, 9.0)),
     palette.matPlatinum,
   );
-  centerLine.position.set(0, 0.016, 1.8);
+  centerLine.position.set(0, 0.016, 1.7);
 
   const duelRing = new THREE.Mesh(
-    tracker.trackGeo(new THREE.RingGeometry(1.75, 1.92, 16)),
+    tracker.trackGeo(new THREE.RingGeometry(2.45, 2.72, 16)),
     palette.matPlatinum,
   );
   duelRing.rotation.x = -Math.PI / 2;
@@ -79,50 +79,50 @@ export function buildDuelArenaRoom(
   daisGroup.position.set(0, 0, -2.8);
 
   const stepBase = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(4.6, 0.14, 2.7)),
+    tracker.trackGeo(new THREE.BoxGeometry(6.4, 0.15, 3.8)),
     palette.matFrameDark,
   );
-  stepBase.position.y = 0.07;
+  stepBase.position.y = 0.075;
   stepBase.receiveShadow = true;
 
   const daisTop = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(3.8, 0.14, 2.0)),
+    tracker.trackGeo(new THREE.BoxGeometry(5.4, 0.15, 2.95)),
     palette.matPedestalTop,
   );
-  daisTop.position.y = 0.21;
+  daisTop.position.y = 0.22;
   daisTop.castShadow = true;
   daisTop.receiveShadow = true;
 
   const daisTrim = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(3.88, 0.04, 2.08)),
+    tracker.trackGeo(new THREE.BoxGeometry(5.52, 0.05, 3.06)),
     palette.matAmber,
   );
-  daisTrim.position.y = 0.275;
+  daisTrim.position.y = 0.285;
 
   // Referee standing pads at y = 0.28u
-  const refPadGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.55, 0.58, 0.016, 8));
+  const refPadGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.84, 0.88, 0.02, 8));
   const refPadL = new THREE.Mesh(refPadGeo, palette.matPlatinum);
-  refPadL.position.set(-0.95, 0.288, 0);
+  refPadL.position.set(-1.22, 0.295, 0);
   const refPadR = new THREE.Mesh(refPadGeo, palette.matSky);
-  refPadR.position.set(0.95, 0.288, 0);
+  refPadR.position.set(1.22, 0.295, 0);
 
   // Center FrozenImpactOracle Pedestal & Crystal Prism
   const oraclePedestal = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.7, 0.72, 0.65)),
+    tracker.trackGeo(new THREE.BoxGeometry(1.16, 0.96, 1.04)),
     palette.matFrameDark,
   );
-  oraclePedestal.position.set(0, 0.64, 0.05);
+  oraclePedestal.position.set(0, 0.76, 0.05);
   oraclePedestal.castShadow = true;
   const oracleRim = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.76, 0.06, 0.7)),
+    tracker.trackGeo(new THREE.BoxGeometry(1.26, 0.08, 1.14)),
     palette.matPlatinum,
   );
-  oracleRim.position.set(0, 1.02, 0.05);
+  oracleRim.position.set(0, 1.26, 0.05);
   const oraclePrism = new THREE.Mesh(
-    tracker.trackGeo(new THREE.OctahedronGeometry(0.24, 0)),
+    tracker.trackGeo(new THREE.OctahedronGeometry(0.46, 0)),
     palette.matSky,
   );
-  oraclePrism.position.set(0, 1.42, 0.05);
+  oraclePrism.position.set(0, 1.76, 0.05);
 
   daisGroup.add(
     stepBase,
@@ -136,8 +136,8 @@ export function buildDuelArenaRoom(
   );
   root.add(daisGroup);
 
-  // 3. West Red Team Bastion (-9.2, -3.7) local + Red Duel Pad (-4.4, +1.2)
-  addWorkstationDesk(root, palette, tracker, -9.2, -3.7, {
+  // 3. West Red Team Bastion (-9.1, -3.7) local + Red Duel Pad (-4.4, +1.2)
+  addWorkstationDesk(root, palette, tracker, -9.1, -3.7, {
     rotationY: Math.PI / 2,
     dualMonitor: true,
     screenMatLeft: palette.matScreenCode,
@@ -145,23 +145,23 @@ export function buildDuelArenaRoom(
     accentMat: palette.matRose,
     withTower: true,
   });
-  addOfficeChair(root, palette, tracker, -6.8, -3.5, -Math.PI / 2);
+  addOfficeChair(root, palette, tracker, -6.6, -3.7, -Math.PI / 2);
 
   const redPylon = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.46, 1.75, 0.46)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.82, 2.38, 0.82)),
     palette.matFrameDark,
   );
-  redPylon.position.set(-7.6, 0.875, 1.2);
+  redPylon.position.set(-7.6, 1.19, 1.2);
   const redBeacon = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.5, 0.35, 0.5)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.9, 0.54, 0.9)),
     palette.matRose,
   );
-  redBeacon.position.set(-7.6, 1.6, 1.2);
+  redBeacon.position.set(-7.6, 2.18, 1.2);
   root.add(redPylon, redBeacon);
   addOperatorFloorPad(root, palette, tracker, -4.4, 1.2, palette.matRose, 0.8);
 
-  // 4. East Blue Team Bastion (+9.2, -3.7) local + Blue Duel Pad (+4.4, +1.2)
-  addWorkstationDesk(root, palette, tracker, 9.2, -3.7, {
+  // 4. East Blue Team Bastion (+9.1, -3.7) local + Blue Duel Pad (+4.4, +1.2)
+  addWorkstationDesk(root, palette, tracker, 9.1, -3.7, {
     rotationY: -Math.PI / 2,
     dualMonitor: true,
     screenMatLeft: palette.matScreenDiff,
@@ -169,10 +169,10 @@ export function buildDuelArenaRoom(
     accentMat: palette.matEmerald,
     withTower: true,
   });
-  addOfficeChair(root, palette, tracker, 6.8, -3.5, Math.PI / 2);
+  addOfficeChair(root, palette, tracker, 6.6, -3.7, Math.PI / 2);
 
   const blueShield = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.08, 1.45, 2.2)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.12, 2.05, 3.3)),
     tracker.trackMat(
       new THREE.MeshBasicMaterial({
         color: '#34d399',
@@ -182,17 +182,17 @@ export function buildDuelArenaRoom(
       }),
     ),
   );
-  blueShield.position.set(3.2, 0.78, 1.2);
+  blueShield.position.set(3.2, 1.06, 1.2);
   const bluePylon = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.46, 1.75, 0.46)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.82, 2.38, 0.82)),
     palette.matFrameDark,
   );
-  bluePylon.position.set(7.6, 0.875, 1.2);
+  bluePylon.position.set(7.6, 1.19, 1.2);
   const blueBeacon = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(0.5, 0.35, 0.5)),
+    tracker.trackGeo(new THREE.BoxGeometry(0.9, 0.54, 0.9)),
     palette.matEmerald,
   );
-  blueBeacon.position.set(7.6, 1.6, 1.2);
+  blueBeacon.position.set(7.6, 2.18, 1.2);
   root.add(blueShield, bluePylon, blueBeacon);
   addOperatorFloorPad(root, palette, tracker, 4.4, 1.2, palette.matEmerald, 0.8);
 

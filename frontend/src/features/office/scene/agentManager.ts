@@ -63,6 +63,9 @@ export class OfficeAgentManager {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec = new THREE.Vector2();
   private readonly labelWorldVec = new THREE.Vector3();
+  private readonly pickTargets: THREE.Object3D[] = [];
+  private readonly positionsScratch: Array<{ id: string; x: number; z: number }> = [];
+  private readonly labelsScratch: ProjectedWorkerLabel[] = [];
   private readonly tempWorldVec = new THREE.Vector3();
 
   private selectedWorkerId: string | null = null;
@@ -109,7 +112,9 @@ export class OfficeAgentManager {
         const preset =
           CHARACTER_VISUAL_PRESETS.find((p) => p.characterId === worker.characterId) ??
           CHARACTER_VISUAL_PRESETS[idx % CHARACTER_VISUAL_PRESETS.length]!;
-        const visual = this.adapter.spawn(worker.workerId, preset);
+        const visual = this.adapter.spawn(worker.workerId, preset, {
+          castShadows: this.roomKind !== 'campus',
+        });
         this.scene.add(visual.root);
 
         const initialAnchor = directive.preferredAnchorId
@@ -206,6 +211,11 @@ export class OfficeAgentManager {
         this.routeAgentToDirective(existing, directive);
       }
     }
+
+    this.pickTargets.length = 0;
+    for (const agent of this.agents.values()) {
+      this.pickTargets.push(...agent.visual.pickTargets);
+    }
   }
 
   private acquireTargetAnchor(
@@ -269,17 +279,16 @@ export class OfficeAgentManager {
   ): void {
     const clampedDelta = Math.min(0.1, delta);
 
-    const allPositions = Array.from(this.agents.values()).map((a) => ({
-      id: a.workerId,
-      x: a.pos.x,
-      z: a.pos.z,
-    }));
+    this.positionsScratch.length = 0;
+    for (const a of this.agents.values()) {
+      this.positionsScratch.push({ id: a.workerId, x: a.pos.x, z: a.pos.z });
+    }
 
     for (const agent of this.agents.values()) {
       const nextPose = advanceAgentMovement(
         agent,
         clampedDelta,
-        allPositions,
+        this.positionsScratch,
         this.roomKind === 'campus' ? this.grid : undefined,
       );
       agent.visual.playAction(nextPose.action, { speed: nextPose.speed });
@@ -332,13 +341,10 @@ export class OfficeAgentManager {
   }
 
   pickWorkerAtNdc(ndcX: number, ndcY: number, camera: THREE.Camera): string | null {
+    if (this.pickTargets.length === 0) return null;
     this.pointerVec.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.pointerVec, camera);
-    const pickTargets: THREE.Object3D[] = [];
-    for (const agent of this.agents.values()) {
-      pickTargets.push(...agent.visual.pickTargets);
-    }
-    const hits = this.raycaster.intersectObjects(pickTargets, false);
+    const hits = this.raycaster.intersectObjects(this.pickTargets, false);
     const topHit = hits[0];
     if (!topHit) return null;
     const workerId = topHit.object.userData.workerId;
@@ -358,7 +364,7 @@ export class OfficeAgentManager {
     viewportWidth: number,
     viewportHeight: number,
   ): ProjectedWorkerLabel[] {
-    const labels: ProjectedWorkerLabel[] = [];
+    this.labelsScratch.length = 0;
     for (const agent of this.agents.values()) {
       agent.visual.getLabelWorldPosition(this.labelWorldVec);
       this.labelWorldVec.project(camera);
@@ -373,7 +379,7 @@ export class OfficeAgentManager {
       const x = ((this.labelWorldVec.x + 1) / 2) * viewportWidth;
       const y = ((-this.labelWorldVec.y + 1) / 2) * viewportHeight;
 
-      labels.push({
+      this.labelsScratch.push({
         workerId: agent.workerId,
         x,
         y,
@@ -383,7 +389,7 @@ export class OfficeAgentManager {
         badgeIcon: agent.badgeIcon,
       });
     }
-    return labels;
+    return this.labelsScratch;
   }
 
   dispose(): void {
@@ -392,6 +398,9 @@ export class OfficeAgentManager {
       agent.visual.dispose();
     }
     this.agents.clear();
+    this.pickTargets.length = 0;
+    this.positionsScratch.length = 0;
+    this.labelsScratch.length = 0;
     this.occupancy.clear();
   }
 }

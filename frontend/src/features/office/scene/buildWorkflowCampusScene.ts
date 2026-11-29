@@ -20,6 +20,10 @@ import {
   createGroundGridTexture,
   createOfficeSharedPalette,
 } from './shared/paletteAndTextures';
+import {
+  bakeStaticSceneMeshes,
+  type StaticBakeStats,
+} from './shared/bakeStaticScene';
 import { createResourceTracker } from './shared/resourceTracker';
 import {
   buildCampusWalkwayBridge,
@@ -60,7 +64,7 @@ const COMET_FRAGMENT_SHADER = /* glsl */ `
     float tail = pow(phase, 5.0);
     float head = smoothstep(0.87, 0.985, phase) * (1.0 - smoothstep(0.985, 1.0, phase));
 
-    float baseFiber = 0.34 * radialCore;
+    float baseFiber = 0.46 * radialCore;
     float pulseEnergy = (tail * 0.95 + head * 1.45) * tubeSoftness;
 
     vec3 finalColor = uColor * (baseFiber + pulseEnergy * 0.9) * uIntensity;
@@ -80,6 +84,7 @@ export interface RoomVisualStatus {
 
 export interface WorkflowCampusSceneHandle {
   root: THREE.Group;
+  stats: StaticBakeStats;
   update: (
     elapsedSec: number,
     roomStatuses?: ReadonlyMap<StageRoomId, RoomVisualStatus>,
@@ -116,12 +121,12 @@ export function buildWorkflowCampusScene(
 
   const palette = createOfficeSharedPalette(gradientMap, tracker);
 
-  // Studio Lighting calibrated for 9-room 3x3 campus
-  const hemiLight = new THREE.HemisphereLight(0xe4e4e7, 0x3f3f4a, 1.12);
+  // Studio Lighting calibrated for 9-room 3x3 campus (4 directional/hemi lights, zero PointLights)
+  const hemiLight = new THREE.HemisphereLight(0xebe8e4, 0x43424e, 1.18);
   const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.18);
   keyLight.position.set(42, 62, 34);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.mapSize.set(1024, 1024);
   keyLight.shadow.camera.left = -52;
   keyLight.shadow.camera.right = 52;
   keyLight.shadow.camera.top = 42;
@@ -135,7 +140,7 @@ export function buildWorkflowCampusScene(
   const rimLight = new THREE.DirectionalLight(0xe4e4e7, 0.45);
   rimLight.position.set(-34, 28, -34);
 
-  const frontFillLight = new THREE.DirectionalLight(0xf4f4f5, 0.28);
+  const frontFillLight = new THREE.DirectionalLight(0xfaf5ef, 0.34);
   frontFillLight.position.set(-24, 34, 38);
   root.add(hemiLight, keyLight, rimLight, frontFillLight);
 
@@ -183,13 +188,23 @@ export function buildWorkflowCampusScene(
   for (const [roomId, handle] of allHandles) {
     shells.set(roomId, handle);
     root.add(handle.group);
-    const roomSpec = CAMPUS_ROOMS_BY_ID.get(roomId)!;
-    const warmLight = new THREE.PointLight(0xfff7ed, 16, 28, 1.4);
-    warmLight.position.set(roomSpec.centerX - 1.5, 5.2, roomSpec.centerZ + 1.0);
-    root.add(warmLight);
   }
 
-  // Build 12 walkable bridges + sub-bridge glowing GLSL conduits
+  for (const bridge of CAMPUS_BRIDGES) {
+    root.add(buildCampusWalkwayBridge(bridge, palette, tracker));
+  }
+
+  // Merge all static room/bridge meshes by material & shadow flags, keeping dynamic props intact
+  const dynamicRoots = new Set<THREE.Object3D>([
+    radar.radarDishGroup,
+    radar.threatRingMesh,
+    knowledge.holoCluster,
+    arena.oraclePrism,
+    approval.launchBeaconRing,
+  ]);
+  const stats = bakeStaticSceneMeshes(root, dynamicRoots, tracker);
+
+  // Add 12 sub-bridge glowing GLSL conduits after static bake
   const bridgeConduits: Array<{
     fromRoom: StageRoomId;
     toRoom: StageRoomId;
@@ -198,8 +213,6 @@ export function buildWorkflowCampusScene(
   }> = [];
 
   for (const bridge of CAMPUS_BRIDGES) {
-    root.add(buildCampusWalkwayBridge(bridge, palette, tracker));
-
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(bridge.x1, -0.34, bridge.z1),
       new THREE.Vector3((bridge.x1 + bridge.x2) / 2, -0.34, (bridge.z1 + bridge.z2) / 2),
@@ -216,7 +229,7 @@ export function buildWorkflowCampusScene(
           uColor: { value: new THREE.Color(colorHex) },
           uSpeed: { value: 0.35 },
           uRepeats: { value: 2 },
-          uIntensity: { value: 0.65 },
+          uIntensity: { value: 0.76 },
         },
         vertexShader: COMET_VERTEX_SHADER,
         fragmentShader: COMET_FRAGMENT_SHADER,
@@ -228,6 +241,8 @@ export function buildWorkflowCampusScene(
       tracker.trackGeo(new THREE.TubeGeometry(curve, 16, 0.065, 8, false)),
       conduitMat,
     );
+    tube.matrixAutoUpdate = false;
+    tube.updateMatrix();
     root.add(tube);
     bridgeConduits.push({
       fromRoom: bridge.fromRoom,
@@ -248,10 +263,10 @@ export function buildWorkflowCampusScene(
       radar.radarDishGroup.rotation.y = elapsedSec * 0.65;
       radar.threatRingMesh.rotation.z = elapsedSec * 0.45;
       knowledge.holoCluster.rotation.y = elapsedSec * 0.45;
-      knowledge.holoCluster.position.y = 1.28 + Math.sin(elapsedSec * 2.0) * 0.05;
+      knowledge.holoCluster.position.y = 1.58 + Math.sin(elapsedSec * 2.0) * 0.05;
       arena.oraclePrism.rotation.y = elapsedSec * 0.85;
-      arena.oraclePrism.position.y = 1.42 + Math.sin(elapsedSec * 2.4) * 0.06;
-      approval.launchBeaconRing.position.y = 1.46 + Math.sin(elapsedSec * 2.2) * 0.04;
+      arena.oraclePrism.position.y = 1.76 + Math.sin(elapsedSec * 2.4) * 0.06;
+      approval.launchBeaconRing.position.y = 1.84 + Math.sin(elapsedSec * 2.2) * 0.04;
     }
 
     for (const room of CAMPUS_ROOMS) {
@@ -280,12 +295,13 @@ export function buildWorkflowCampusScene(
       const speedUniform = conduit.material.uniforms.uSpeed;
       const intensityUniform = conduit.material.uniforms.uIntensity;
       if (speedUniform) speedUniform.value = eitherActive ? 1.0 : 0.22;
-      if (intensityUniform) intensityUniform.value = eitherActive ? 1.95 : 0.52;
+      if (intensityUniform) intensityUniform.value = eitherActive ? 1.95 : 0.76;
     }
   };
 
   return {
     root,
+    stats,
     update,
     dispose: () => {
       scene.remove(root);

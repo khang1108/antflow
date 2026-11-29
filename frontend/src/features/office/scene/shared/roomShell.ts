@@ -119,7 +119,7 @@ export function buildStageRoomShell(
   const d = room.depth;
   const hw = w / 2;
   const hd = d / 2;
-  const wallH = 2.65;
+  const wallH = 2.95;
   const wallT = 0.35;
 
   // 1. Floor slab + chamfered island pedestal
@@ -356,17 +356,17 @@ export function buildStageRoomShell(
 
   // Optional skyline windows or architectural wall ribs
   if (options.wallStyle === 'windows' && !room.doorways.north) {
-    const frameGeo = tracker.trackGeo(new THREE.BoxGeometry(2.8, 1.24, 0.12));
-    const paneGeo = tracker.trackGeo(new THREE.PlaneGeometry(2.6, 1.06));
+    const frameGeo = tracker.trackGeo(new THREE.BoxGeometry(3.12, 1.42, 0.12));
+    const paneGeo = tracker.trackGeo(new THREE.PlaneGeometry(2.9, 1.22));
     const xs = w >= 22 ? [-6.5, 0, 6.5] : [-5.6, 5.6];
     xs.forEach((wx, idx) => {
       const frame = new THREE.Mesh(frameGeo, palette.matMonitorBody);
-      frame.position.set(wx, 1.8, -hd + wallT + 0.02);
+      frame.position.set(wx, 1.92, -hd + wallT + 0.02);
       const pane = new THREE.Mesh(
         paneGeo,
         palette.matWindows[idx % palette.matWindows.length]!,
       );
-      pane.position.set(wx, 1.8, -hd + wallT + 0.09);
+      pane.position.set(wx, 1.92, -hd + wallT + 0.09);
       group.add(frame, pane);
     });
   } else if (options.wallStyle === 'ribs') {

@@ -4,6 +4,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
   type Ref,
 } from 'react';
 import * as THREE from 'three';
@@ -12,7 +13,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { isUiMotionActive } from '@/shared/lib/uiMotionGate';
 import {
@@ -128,6 +129,8 @@ export function CampusViewport3D({
   const focusTweenRef = useRef<FocusTween | null>(null);
 
   const reducedMotionRef = useRef(reducedMotion);
+  const [bloomEnabled, setBloomEnabled] = useState(false);
+  const bloomEnabledRef = useRef(false);
   const activeRoomIdRef = useRef(activeRoomId);
   const selectedIdRef = useRef(selectedWorkerId);
   const hoveredIdRef = useRef(hoveredWorkerId);
@@ -210,6 +213,10 @@ export function CampusViewport3D({
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
+
+  useEffect(() => {
+    bloomEnabledRef.current = bloomEnabled;
+  }, [bloomEnabled]);
 
   useEffect(() => {
     onSelectRoomRef.current = onSelectRoom;
@@ -351,11 +358,11 @@ export function CampusViewport3D({
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: false,
+      antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
     });
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     renderer.setClearColor('#0d0d12', 1);
@@ -363,7 +370,10 @@ export function CampusViewport3D({
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    void renderer.compileAsync(scene, camera).catch(() => undefined);
 
     const canvas = renderer.domElement;
     canvas.style.width = '100%';
@@ -372,30 +382,53 @@ export function CampusViewport3D({
     canvas.style.cursor = 'grab';
     container.appendChild(canvas);
 
-    const renderTarget = new THREE.WebGLRenderTarget(
-      Math.max(64, Math.floor(width * dpr)),
-      Math.max(64, Math.floor(height * dpr)),
-      {
-        samples: 4,
-        type: THREE.HalfFloatType,
-      },
-    );
-    const composer = new EffectComposer(renderer, renderTarget);
-    composer.setPixelRatio(dpr);
-    composer.setSize(width, height);
+    let bloomPipeline: {
+      renderTarget: THREE.WebGLRenderTarget;
+      composer: EffectComposer;
+      renderPass: RenderPass;
+      bloomPass: UnrealBloomPass;
+      outputPass: OutputPass;
+    } | null = null;
 
-    const renderPass = new RenderPass(scene, camera);
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.12,
-      0.32,
-      0.98,
-    );
-    const outputPass = new OutputPass();
-    composer.addPass(renderPass);
-    composer.addPass(bloomPass);
-    bloomPass.setSize(width, height);
-    composer.addPass(outputPass);
+    const ensureBloomPipeline = (w: number, h: number) => {
+      if (bloomPipeline) return bloomPipeline;
+      const halfW = Math.max(64, Math.floor(w * 0.5));
+      const halfH = Math.max(64, Math.floor(h * 0.5));
+      const renderTarget = new THREE.WebGLRenderTarget(
+        Math.max(64, Math.floor(w * dpr)),
+        Math.max(64, Math.floor(h * dpr)),
+        {
+          samples: 2,
+          type: THREE.HalfFloatType,
+        },
+      );
+      const composer = new EffectComposer(renderer, renderTarget);
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+      const renderPass = new RenderPass(scene, camera);
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(halfW, halfH),
+        0.14,
+        0.32,
+        0.96,
+      );
+      const outputPass = new OutputPass();
+      composer.addPass(renderPass);
+      composer.addPass(bloomPass);
+      composer.addPass(outputPass);
+      bloomPipeline = { renderTarget, composer, renderPass, bloomPass, outputPass };
+      return bloomPipeline;
+    };
+
+    const disposeBloomPipeline = () => {
+      if (!bloomPipeline) return;
+      bloomPipeline.renderPass.dispose?.();
+      bloomPipeline.bloomPass.dispose();
+      bloomPipeline.outputPass.dispose?.();
+      bloomPipeline.renderTarget.dispose();
+      bloomPipeline.composer.dispose();
+      bloomPipeline = null;
+    };
 
     const controls = new MapControls(camera, canvas);
     controls.target.copy(targetVec);
@@ -419,16 +452,20 @@ export function CampusViewport3D({
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const planeHitVec = new THREE.Vector3();
     const badgeWorldVec = new THREE.Vector3();
+    const tweenOffsetVec = new THREE.Vector3();
 
     let downPos: { x: number; y: number } | null = null;
+    let cachedRect = canvas.getBoundingClientRect();
+    let lastPickMs = 0;
 
-    const computeNdc = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-        y: -((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
-      };
+    const refreshCanvasRect = () => {
+      cachedRect = canvas.getBoundingClientRect();
     };
+
+    const computeNdc = (event: PointerEvent) => ({
+      x: ((event.clientX - cachedRect.left) / Math.max(1, cachedRect.width)) * 2 - 1,
+      y: -((event.clientY - cachedRect.top) / Math.max(1, cachedRect.height)) * 2 + 1,
+    });
 
     const interruptTween = () => {
       focusTweenRef.current = null;
@@ -436,19 +473,24 @@ export function CampusViewport3D({
 
     const handlePointerDown = (event: PointerEvent) => {
       interruptTween();
+      refreshCanvasRect();
       if (event.button === 0) {
         downPos = { x: event.clientX, y: event.clientY };
       }
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      if (downPos !== null || event.buttons !== 0) {
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+      const now = performance.now();
+      if (now - lastPickMs < 28) return;
+      lastPickMs = now;
+
       const ndc = computeNdc(event);
       const hitId = agentManager.pickWorkerAtNdc(ndc.x, ndc.y, camera);
-      canvas.style.cursor = hitId
-        ? 'pointer'
-        : event.buttons !== 0
-          ? 'grabbing'
-          : 'grab';
+      canvas.style.cursor = hitId ? 'pointer' : 'grab';
 
       if (hitId !== hoveredIdRef.current) {
         onHoverWorkerRef.current(hitId);
@@ -527,12 +569,18 @@ export function CampusViewport3D({
       camera.bottom = -BASE_FRUSTUM_HEIGHT / 2;
       camera.updateProjectionMatrix();
 
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setPixelRatio(nextDpr);
       renderer.setSize(safeW, safeH, false);
-      composer.setPixelRatio(nextDpr);
-      composer.setSize(safeW, safeH);
-      bloomPass.setSize(safeW, safeH);
+      if (bloomPipeline) {
+        bloomPipeline.composer.setPixelRatio(nextDpr);
+        bloomPipeline.composer.setSize(safeW, safeH);
+        bloomPipeline.bloomPass.setSize(
+          Math.max(64, Math.floor(safeW * 0.5)),
+          Math.max(64, Math.floor(safeH * 0.5)),
+        );
+      }
+      refreshCanvasRect();
     });
     resizeObserver.observe(container);
 
@@ -553,9 +601,9 @@ export function CampusViewport3D({
       const tween = focusTweenRef.current;
       if (tween) {
         const alpha = Math.min(1, delta * 7.0);
-        const offset = camera.position.clone().sub(controls.target);
+        tweenOffsetVec.copy(camera.position).sub(controls.target);
         controls.target.lerp(tween.targetPos, alpha);
-        camera.position.copy(controls.target).add(offset);
+        camera.position.copy(controls.target).add(tweenOffsetVec);
         camera.zoom = THREE.MathUtils.lerp(camera.zoom, tween.targetZoom, alpha);
         camera.updateProjectionMatrix();
 
@@ -564,7 +612,7 @@ export function CampusViewport3D({
           Math.abs(camera.zoom - tween.targetZoom) < 0.015
         ) {
           controls.target.copy(tween.targetPos);
-          camera.position.copy(tween.targetPos).add(offset);
+          camera.position.copy(tween.targetPos).add(tweenOffsetVec);
           camera.zoom = tween.targetZoom;
           camera.updateProjectionMatrix();
           focusTweenRef.current = null;
@@ -591,7 +639,14 @@ export function CampusViewport3D({
 
       campusScene.update(elapsedSec, roomVisualStatusesRef.current, isReduced);
 
-      composer.render();
+      if (bloomEnabledRef.current) {
+        ensureBloomPipeline(viewW, viewH).composer.render();
+      } else {
+        if (bloomPipeline) {
+          disposeBloomPipeline();
+        }
+        renderer.render(scene, camera);
+      }
 
       const activeRoom = activeRoomIdRef.current;
       const isOverviewZoom = activeRoom === 'all' && camera.zoom < LOD_ZOOM_THRESHOLD;
@@ -600,7 +655,7 @@ export function CampusViewport3D({
       for (const room of CAMPUS_ROOMS) {
         const el = roomBadgeNodesRef.current.get(room.id);
         if (!el) continue;
-        badgeWorldVec.set(room.centerX, 3.3, room.centerZ - room.depth / 2 + 0.3);
+        badgeWorldVec.set(room.centerX, 3.6, room.centerZ - room.depth / 2 + 0.3);
         const projected = projectWorldToScreen(badgeWorldVec, camera, viewW, viewH);
         applyProjectedStyle(
           el,
@@ -658,11 +713,7 @@ export function CampusViewport3D({
       agentManager.dispose();
       campusScene.dispose();
       controls.dispose();
-      renderPass.dispose?.();
-      bloomPass.dispose();
-      outputPass.dispose?.();
-      renderTarget.dispose();
-      composer.dispose();
+      disposeBloomPipeline();
       gradientMap.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -863,6 +914,22 @@ export function CampusViewport3D({
         >
           <RotateCcw className="h-3 w-3" />
           <span className="hidden sm:inline">Overview</span>
+        </button>
+        <span className="h-4 w-px bg-[#27272e]" />
+        <button
+          type="button"
+          onClick={() => setBloomEnabled((prev) => !prev)}
+          aria-pressed={bloomEnabled}
+          title={bloomEnabled ? 'Disable Bloom FX' : 'Enable Bloom FX'}
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors',
+            bloomEnabled
+              ? 'bg-[#f4f4f5] text-[#09090b]'
+              : 'text-zinc-300 hover:bg-[#1c1c24] hover:text-[#f4f4f5]',
+          )}
+        >
+          <Sparkles className="h-3 w-3" />
+          <span>FX</span>
         </button>
       </div>
     </div>
