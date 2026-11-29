@@ -7,7 +7,7 @@ import { createVaultCrypto } from '../core/security';
 import {
   bindSandboxToTargetBuilder,
   TargetSandboxImageBuilder,
-} from '../engine/runtime/targetImageBuilder';
+} from '../engine/sandbox/targetImageBuilder';
 import {
   compilePipelineYamlToManifest,
   inspectWorkspaceStarterYaml,

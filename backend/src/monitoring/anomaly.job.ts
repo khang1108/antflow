@@ -22,7 +22,7 @@ import { gatewayRuleSchema, type ImpactCheckProbe } from '../engine/contracts/in
 import { enforceWorkerGate } from '../engine/guardrails/iamGate';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
-import type { SecurityToolSet } from '../engine/runtime/tools';
+import type { SecurityToolSet } from '../agents/harness/tools';
 import type { GatewayControl } from '../gateway/gatewayControl';
 import type { IncidentService } from '../incidents/incidents.service';
 import { isTerminalIncidentStatus } from '../incidents/incidents.stateMachine';
@@ -56,7 +56,7 @@ import type {
   AnomalyClusterStatus,
   AnomalyClusterView,
 } from './anomalyClusters.repository';
-import { resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from './triage';
+import { resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from '../agents/roles/triage-analyst/triage';
 
 export const TRANSIENT_TRIAGE_BACKOFF_MS = 120_000;
 

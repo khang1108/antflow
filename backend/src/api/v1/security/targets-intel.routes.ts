@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import { targetManifestSchema } from '../../../engine/contracts/types';
-import { describeSkillPacks } from '../../../engine/runtime/skills';
+import { describeSkillPacks } from '../../../agents/harness/skills';
 import { createOsvClient } from '../../../intel/osvClient';
 import { resolveTargetEcosystems } from '../../../targets/pipelineConfig';
 import {

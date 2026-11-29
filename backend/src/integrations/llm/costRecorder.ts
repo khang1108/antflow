@@ -8,7 +8,7 @@ import type { RequestContext } from '../../core/context';
 import type { IncidentService } from '../../incidents/incidents.service';
 import { costRecordSchema, type CostRecord } from '../../engine/contracts/incident';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
-import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../../engine/runtime/dockerSandbox';
+import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../../engine/sandbox/dockerSandbox';
 import { resolveModelTokenPrice } from './modelRegistry';
 
 /**

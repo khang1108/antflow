@@ -17,9 +17,9 @@ import {
   deterministicThreatIntelFallback,
   runThreatIntel,
   type ThreatIntelFields,
-} from '../../intel/threatIntel';
+} from '../../agents/roles/threat-intel/threatIntel';
 
-import { resolveExploitSubject, subjectLabel, subjectReachablePaths } from '../../engine/adversarial/exploitSubject';
+import { resolveExploitSubject, subjectLabel, subjectReachablePaths } from '../../agents/harness/exploitSubject';
 
 export interface IntakeStepDeps {
   advisories: SecurityAdvisoriesRepository;

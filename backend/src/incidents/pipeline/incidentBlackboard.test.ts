@@ -4,9 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForbiddenError, ValidationError } from '../../core/errors';
 import { buildSecurityCodeGraph } from '../../engine/code-graph';
-import { createSurfaceAttackTree, applyLeafOnlyUpdate } from '../../engine/adversarial/pttAttackTree';
-import { hypothesisSubject } from '../../engine/adversarial/exploitSubject';
-import { SilentModelRefusalError } from '../../engine/runtime/agentHarness';
+import { createSurfaceAttackTree, applyLeafOnlyUpdate } from '../../agents/roles/red-team/pttAttackTree';
+import { hypothesisSubject } from '../../agents/harness/exploitSubject';
+import { SilentModelRefusalError } from '../../agents/harness/agentHarness';
 import {
   classifyPipelineError,
   extractSemanticAstDiff,

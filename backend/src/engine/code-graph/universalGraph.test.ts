@@ -16,8 +16,8 @@ import type {
 } from '../../workers/capabilityGrant.repository';
 import { targetManifestSchema, type TargetManifest } from '../contracts/types';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
-import type { SandboxExecutor } from '../runtime/dockerSandbox';
-import { createSecurityTools } from '../runtime/tools';
+import type { SandboxExecutor } from '../sandbox/dockerSandbox';
+import { createSecurityTools } from '../../agents/harness/tools';
 import {
   FleetGraphService,
   getSharedFleetGraphService,
@@ -87,7 +87,7 @@ describe('Phase 1 — Zero-Leakage Universal CPG, Cross-Repo APIGraph & Fleet Pr
       const engineSourceFiles = [
         resolveBackendSrcPath('engine', 'code-graph', 'extractTs.ts'),
         resolveBackendSrcPath('engine', 'code-graph', 'extractPy.ts'),
-        resolveBackendSrcPath('engine', 'adversarial', 'pttAttackTree.ts'),
+        resolveBackendSrcPath('agents', 'roles', 'red-team', 'pttAttackTree.ts'),
       ];
 
       for (const filePath of engineSourceFiles) {

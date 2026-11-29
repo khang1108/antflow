@@ -6,7 +6,7 @@ import {
   type LlmReasoningEffort,
   type ModelTierName,
 } from '../integrations/llm/modelRegistry';
-import { loadSkillPacks, type SkillPackId } from '../engine/runtime/skills/index';
+import { loadSkillPacks, type SkillPackId } from '../agents/harness/skills/index';
 
 /** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
 export type DagWorkerSlug =

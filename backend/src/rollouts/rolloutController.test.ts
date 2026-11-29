@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createContainer, type AppContainer } from '../container';
-import { freezeImpactOracle } from '../engine/adversarial/arbiter';
+import { freezeImpactOracle } from '../agents/roles/arbiter/arbiter';
 import { targetManifestSchema } from '../engine/contracts/types';
 import { safeGitArgs } from '../integrations/github/githubPublisherPort';
 import type { DeploymentPort } from './deployment/deploymentPort';

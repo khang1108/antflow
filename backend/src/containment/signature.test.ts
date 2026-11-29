@@ -9,14 +9,14 @@ import {
   variantScenarioSchema,
   type VariantScenario,
 } from '../engine/contracts/incident';
-import { loadPublicVariants, mutateExploit } from '../engine/adversarial/variants';
+import { loadPublicVariants, mutateExploit } from '../agents/roles/arbiter/variants';
 import { compileRules, matchRules } from '../gateway/ruleEngine';
 import { deriveSignatureRule, SignatureUnavailableError, variantRequestToView } from './signature';
 
 const legit = z
   .object({ requests: z.array(variantRequestSchema) })
   .parse(JSON.parse(readFileSync(join(BACKEND_ROOT_DIR, 'fixtures', 'traffic', 'legit-samples.json'), 'utf8')));
-const heldOutDir = resolveBackendSrcPath('engine', 'adversarial', 'variants', 'prototype_pollution', 'held_out');
+const heldOutDir = resolveBackendSrcPath('agents', 'roles', 'arbiter', 'variants', 'prototype_pollution', 'held_out');
 const heldOut = readdirSync(heldOutDir).map((f) => variantScenarioSchema.parse(JSON.parse(readFileSync(join(heldOutDir, f), 'utf8'))));
 
 const publicVariants = loadPublicVariants('prototype_pollution');

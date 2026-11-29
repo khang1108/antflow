@@ -8,7 +8,7 @@ import {
   unexpectedCatchPatchIds,
   type GradedBenchPatch,
 } from './badPatchBench';
-import { DIFF_CHANGED_AFTER_GRADING_PREFIX, GATE_COULD_NOT_RUN_PREFIX, GATE_NOT_ON_GRADED_COMMIT } from '../adversarial/trustGate';
+import { DIFF_CHANGED_AFTER_GRADING_PREFIX, GATE_COULD_NOT_RUN_PREFIX, GATE_NOT_ON_GRADED_COMMIT } from '../../agents/roles/arbiter/trustGate';
 
 const ALL_GATES: TrustGateId[] = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'];
 

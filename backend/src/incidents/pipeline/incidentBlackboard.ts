@@ -4,11 +4,11 @@ import {
   sanitizeCounterexampleForBlue,
   type CounterexampleEntry,
   type SanitizedCounterexample,
-} from '../../engine/adversarial/counterexampleRegistry';
-import type { ExploitSubject } from '../../engine/adversarial/exploitSubject';
-import type { SurfaceAttackTree } from '../../engine/adversarial/pttAttackTree';
+} from '../../agents/harness/counterexampleRegistry';
+import type { ExploitSubject } from '../../agents/harness/exploitSubject';
+import type { SurfaceAttackTree } from '../../agents/roles/red-team/pttAttackTree';
 import type { RemediationPlan } from '../../engine/contracts/incident';
-import { SilentModelRefusalError } from '../../engine/runtime/agentHarness';
+import { SilentModelRefusalError } from '../../agents/harness/agentHarness';
 
 export type PipelineErrorClass = 'infra_retryable' | 'silent_refusal' | 'security_verdict';
 

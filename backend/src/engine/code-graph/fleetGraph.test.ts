@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForbiddenError } from '../../core/errors';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
-import { createSecurityTools } from '../runtime/tools';
+import { createSecurityTools } from '../../agents/harness/tools';
 import {
   buildFleetKnowledgeGraph,
   buildSecurityCodeGraph,

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createVaultCrypto } from '../../core/security';
 import { targetManifestSchema } from '../../engine/contracts/types';
-import { TargetSandboxImageBuilder } from '../../engine/runtime/targetImageBuilder';
+import { TargetSandboxImageBuilder } from '../../engine/sandbox/targetImageBuilder';
 import { encryptTargetDotEnv } from '../../targets/targetEnvVault';
 import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
 import type { SecurityTargetRecord } from '../../targets/targets.repository';

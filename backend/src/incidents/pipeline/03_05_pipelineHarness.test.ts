@@ -7,15 +7,15 @@ import type { LanguageModelV3CallOptions, LanguageModelV3GenerateResult } from '
 import { afterEach, describe, expect, it } from 'vitest';
 import { createContainer, type AppContainer } from '../../container';
 import type { RequestContext } from '../../core/context';
-import { freezeImpactOracle } from '../../engine/adversarial/arbiter';
+import { freezeImpactOracle } from '../../agents/roles/arbiter/arbiter';
 import {
   auditHypothesisSchema,
   type FrozenImpactOracle,
   type VariantScenario,
 } from '../../engine/contracts/incident';
 import { targetManifestSchema, type TargetManifest } from '../../engine/contracts/types';
-import { AUTHORIZED_SECURITY_FRAMING } from '../../engine/runtime/agentHarness';
-import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../../engine/runtime/dockerSandbox';
+import { AUTHORIZED_SECURITY_FRAMING } from '../../agents/harness/agentHarness';
+import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../../engine/sandbox/dockerSandbox';
 import { createFindingWorktree } from '../../targets/targetRegistry';
 import { createExploitStep } from './03-exploit.step';
 import { createEngagementStep } from './05-engagement.step';

@@ -9,7 +9,7 @@ import type { AuditRepository } from '../../../core/audit/auditRepository';
 import type { IntelService } from '../../../intel/intel.service';
 import type { Clock, VaultCrypto } from '../../../core/security';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
-import type { TargetSandboxImageBuilder } from '../../../engine/runtime/targetImageBuilder';
+import type { TargetSandboxImageBuilder } from '../../../engine/sandbox/targetImageBuilder';
 import type { GatewayControl } from '../../../gateway/gatewayControl';
 import type { NotificationOutbox } from '../../../notifications/notifications.outbox';
 import type { PoliciesService } from '../../../policies/policies.service';

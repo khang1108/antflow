@@ -29,9 +29,9 @@ import {
 import type { TargetManifest } from '../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../guardrails/secretRedactor';
-import type { SandboxExecutor } from '../runtime/dockerSandbox';
+import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { createFindingWorktree, GIT_SAFE_ARGS, removeFindingWorktree, type FindingWorktree } from '../../targets/targetRegistry';
-import { freezeImpactOracle, reviewImpactCheck, reviewVariantScenario, runScenario, type ScenarioRuntime } from '../adversarial/arbiter';
+import { freezeImpactOracle, reviewImpactCheck, reviewVariantScenario, runScenario, type ScenarioRuntime } from '../../agents/roles/arbiter/arbiter';
 import { gitToplevel } from '../../incidents/pipeline/03-exploit.step';
 import {
   createGitTrustGateRepo,
@@ -41,7 +41,7 @@ import {
   runTrustGate,
   TRUST_GATE_IDS,
   type TrustGateRepo,
-} from '../adversarial/trustGate';
+} from '../../agents/roles/arbiter/trustGate';
 
 /**
  * Bad Patch Bench (spec v6.0 §3.6, AC-07, metric M4). Pre-written deliberately-bad and known-good

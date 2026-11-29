@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SKILL_PACK_IDS } from '../engine/runtime/skills/index';
+import { SKILL_PACK_IDS } from '../agents/harness/skills/index';
 import {
   CORE_WORKER_PROFILES,
   compileSystemPrompt,

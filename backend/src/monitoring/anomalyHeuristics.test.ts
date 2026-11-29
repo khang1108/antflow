@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createContainer, type AppContainer } from '../container';
 import { createDatabaseClient } from '../db/client';
 import { organizations } from '../db/schema';
-import { hypothesisSubject } from '../engine/adversarial/exploitSubject';
+import { hypothesisSubject } from '../agents/harness/exploitSubject';
 import type { GatewayRule, IncidentStatus } from '../engine/contracts/incident';
 import { createSecretRedactor } from '../engine/guardrails/secretRedactor';
 import type { SecurityTargetRecord } from '../targets/targets.repository';
@@ -20,7 +20,7 @@ import {
 import { createAnomalyClustersRepository } from './anomalyClusters.repository';
 import { ANOMALY_THRESHOLDS, detectAnomalies, routeShape, type AnomalyWindow, type WindowEvent } from './anomalyHeuristics';
 import { buildRequestExcerpt, sliceRequest } from './requestExcerpt';
-import { resolveRouteFiles, verdictToHypothesis, type TriageVerdict } from './triage';
+import { resolveRouteFiles, verdictToHypothesis, type TriageVerdict } from '../agents/roles/triage-analyst/triage';
 
 const T0 = Date.parse('2026-11-25T10:00:00.000Z');
 const redactor = createSecretRedactor();

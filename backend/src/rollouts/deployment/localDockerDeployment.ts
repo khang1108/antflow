@@ -10,7 +10,7 @@ import { resolveContainedEnvFilePath } from '../../engine/code-graph/envResolver
 import type { TargetManifest } from '../../engine/contracts/types';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../../engine/guardrails/secretRedactor';
-import type { TargetSandboxImageBuilder } from '../../engine/runtime/targetImageBuilder';
+import type { TargetSandboxImageBuilder } from '../../engine/sandbox/targetImageBuilder';
 import { decryptTargetDotEnv } from '../../targets/targetEnvVault';
 import { GIT_SAFE_ARGS } from '../../targets/targetRegistry';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';

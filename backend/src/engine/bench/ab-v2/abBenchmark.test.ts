@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MockLanguageModelV3 } from 'ai/test';
 import { tool } from 'ai';
 import { z } from 'zod';
-import { LocalProcessSandboxExecutor } from '../../runtime/dockerSandbox';
+import { LocalProcessSandboxExecutor } from '../../sandbox/dockerSandbox';
 import {
   DEFAULT_BENCH_CACHE_DIR,
   extractTarGzSafe,

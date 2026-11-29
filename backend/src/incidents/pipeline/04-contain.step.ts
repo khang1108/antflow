@@ -1,5 +1,5 @@
 import type { IncidentPipelineStep } from './incidentPipeline';
-import { loadPublicVariants } from '../../engine/adversarial/variants';
+import { loadPublicVariants } from '../../agents/roles/arbiter/variants';
 import type { ContainmentService } from '../../containment/containment.service';
 import { deriveSignatureRule, SignatureUnavailableError } from '../../containment/signature';
 

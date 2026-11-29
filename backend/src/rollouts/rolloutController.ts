@@ -17,8 +17,8 @@ import type { NotificationEventKind, Rollout, RolloutStatus, VariantMetrics, Var
 import type { TargetManifest } from '../engine/contracts/types';
 import { resolveContainedPath } from '../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../engine/guardrails/secretRedactor';
-import { loadPublicVariants } from '../engine/adversarial/variants';
-import { assertSpecMatchesFrozenOracle } from '../engine/adversarial/arbiter';
+import { loadPublicVariants } from '../agents/roles/arbiter/variants';
+import { assertSpecMatchesFrozenOracle } from '../agents/roles/arbiter/arbiter';
 import { evaluateStep, hardSignalViolation, statisticalViolation, type HardSignals } from './rolloutEvaluator';
 import { assertRolloutAllowed } from './rolloutGuard';
 import { createGatewayProbeClient, type ProbeClient } from './rolloutProbes';

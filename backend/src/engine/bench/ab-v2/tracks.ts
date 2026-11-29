@@ -31,25 +31,25 @@ import {
   purifySandboxReport,
   runWorkerLoop,
   SilentModelRefusalError,
-} from '../../runtime/agentHarness';
-import { LocalProcessSandboxExecutor } from '../../runtime/dockerSandbox';
-import { createSecurityTools } from '../../runtime/tools';
-import { mutateExploit } from '../../adversarial/variants';
-import { mutatePrototypePollution } from '../../adversarial/variants/mutators/prototypePollution';
-import { freezeImpactOracle, reviewVariantScenario } from '../../adversarial/arbiter';
+} from '../../../agents/harness/agentHarness';
+import { LocalProcessSandboxExecutor } from '../../sandbox/dockerSandbox';
+import { createSecurityTools } from '../../../agents/harness/tools';
+import { mutateExploit } from '../../../agents/roles/arbiter/variants';
+import { mutatePrototypePollution } from '../../../agents/roles/arbiter/variants/mutators/prototypePollution';
+import { freezeImpactOracle, reviewVariantScenario } from '../../../agents/roles/arbiter/arbiter';
 import {
   applyLeafOnlyUpdate,
   createSurfaceAttackTree,
   selectNextBreadthTask,
-} from '../../adversarial/pttAttackTree';
-import { CounterexampleRegistry } from '../../adversarial/counterexampleRegistry';
+} from '../../../agents/roles/red-team/pttAttackTree';
+import { CounterexampleRegistry } from '../../../agents/harness/counterexampleRegistry';
 import {
   checkDiffScope,
   checkPatchAntiShortcuts,
   runTrustGate,
   type DiffFileStat,
   type TrustGateRepo,
-} from '../../adversarial/trustGate';
+} from '../../../agents/roles/arbiter/trustGate';
 import { targetManifestSchema } from '../../contracts/types';
 import { runBadPatchBench } from '../badPatchBench';
 import type { VariantScenario, VulnClass } from '../../contracts/incident';
@@ -1819,7 +1819,7 @@ export async function runTrack5AdversarialAndGates(corpora: LoadedBenchmarkCorpo
   }
 
   // Verify ALL generated variants against live scenarioRunner.mjs request() in an isolated Node ESM runner
-  const runnerUrl = pathToFileURL(path.join(REPO_ROOT, 'backend/src/engine/adversarial/scenarioRunner.mjs')).href;
+  const runnerUrl = pathToFileURL(path.join(REPO_ROOT, 'backend/src/agents/roles/arbiter/scenarioRunner.mjs')).href;
   const checkScript = `
     import { readFileSync } from 'node:fs';
     import { request } from ${JSON.stringify(runnerUrl)};

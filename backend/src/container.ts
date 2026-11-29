@@ -33,10 +33,10 @@ import {
 import { createReachabilityStep } from './incidents/pipeline/02-reachability.step';
 import { createExploitStep } from './incidents/pipeline/03-exploit.step';
 import { createEngagementStep } from './incidents/pipeline/05-engagement.step';
-import { createGatekeeperReviewer } from './engine/adversarial/gatekeeperReview';
+import { createGatekeeperReviewer } from './agents/roles/gatekeeper/gatekeeperReview';
 import { provisionResponseTeam } from './workers/coreWorkers';
-import type { SandboxExecutor } from './engine/runtime/dockerSandbox';
-import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
+import type { SandboxExecutor } from './engine/sandbox/dockerSandbox';
+import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
 import { validateGatewayUpstreamUrl } from './targets/pipelineConfig';
 import { collectTargetSecretsForOrg, decryptTargetDotEnv } from './targets/targetEnvVault';
 import { buildSecurityCodeGraph } from './engine/code-graph';
@@ -189,7 +189,7 @@ import { createContainmentRepository } from './containment/containment.repositor
 import { createContainmentService, type ContainmentService } from './containment/containment.service';
 import { createContainStep } from './incidents/pipeline/04-contain.step';
 import { createContainmentJob } from './containment/containment.job';
-import { createContainmentOfficerPort, createContainmentReviewer } from './containment/containmentReview';
+import { createContainmentOfficerPort, createContainmentReviewer } from './agents/roles/containment-officer/containmentReview';
 import type { DeploymentPort } from './rollouts/deployment/deploymentPort';
 import { createRolloutsRepository } from './rollouts/rollouts.repository';
 import { createRolloutController, type RolloutController } from './rollouts/rolloutController';

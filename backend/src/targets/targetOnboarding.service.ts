@@ -33,8 +33,8 @@ import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '..
 import {
   defaultArchitectureProfileStore,
   type TargetArchitectureProfileStore,
-} from '../engine/runtime/architectureMemory';
-import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../engine/runtime/targetImageBuilder';
+} from '../agents/harness/architectureMemory';
+import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../engine/sandbox/targetImageBuilder';
 import type { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import type { GatewayControl } from '../gateway/gatewayControl';
 import type { GitHubIntegrationService } from '../integrations/github/githubIntegration.service';

@@ -4,8 +4,8 @@ import { createPrettyLogStream } from './core/logging/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './gateway/gatewayServer';
 import { createLocalDockerDeployment } from './rollouts/deployment/localDockerDeployment';
-import { createSandboxExecutor } from './engine/runtime/dockerSandbox';
-import { TargetSandboxImageBuilder } from './engine/runtime/targetImageBuilder';
+import { createSandboxExecutor } from './engine/sandbox/dockerSandbox';
+import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
 
 const env = loadBackendEnv();
 const targetImageBuilder = new TargetSandboxImageBuilder({ baseImage: env.security.sandbox.image });

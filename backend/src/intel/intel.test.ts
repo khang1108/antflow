@@ -6,7 +6,7 @@ import type { LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ValidationError } from '../core/errors';
 import { targetManifestSchema } from '../engine/contracts/types';
-import { SilentModelRefusalError } from '../engine/runtime/agentHarness';
+import { SilentModelRefusalError } from '../agents/harness/agentHarness';
 import { assessExposure } from './exposure';
 import { readLockfile, readLockfileGraph, readNpmLockfile, traceDirectImporters } from './lockfile';
 import { cvss3BaseScore, extractOsvModifiedAt, parseOsvAdvisory } from './osv';
@@ -15,7 +15,7 @@ import {
   deterministicThreatIntelFallback,
   runThreatIntel,
   threatIntelOutputSchema,
-} from './threatIntel';
+} from '../agents/roles/threat-intel/threatIntel';
 
 const tempDirs: string[] = [];
 afterEach(() => {

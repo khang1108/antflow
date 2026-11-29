@@ -28,7 +28,7 @@ import {
   threatHuntRuns,
 } from '../db/schema';
 import { FleetGraphService } from '../engine/code-graph/fleetGraph.service';
-import { createTargetArchitectureProfileStore } from '../engine/runtime/architectureMemory';
+import { createTargetArchitectureProfileStore } from '../agents/harness/architectureMemory';
 import { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import { createGatewayControl } from '../gateway/gatewayControl';
 import { computeCommittedDiffSha256 } from './findingWorktreeResolver';

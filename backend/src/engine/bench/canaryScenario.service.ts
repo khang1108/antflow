@@ -11,16 +11,16 @@ import type { SecurityTargetsRepository } from '../../targets/targets.repository
 import type { RolloutController } from '../../rollouts/rolloutController';
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
-import type { AutonomyPolicyReader } from '../adversarial/remediation/changeClassifier';
-import type { SandboxExecutor } from '../runtime/dockerSandbox';
+import type { AutonomyPolicyReader } from '../../agents/roles/blue-team/changeClassifier';
+import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { createFindingWorktree } from '../../targets/targetRegistry';
-import { freezeImpactOracle, runScenario, type ScenarioRuntime } from '../adversarial/arbiter';
+import { freezeImpactOracle, runScenario, type ScenarioRuntime } from '../../agents/roles/arbiter/arbiter';
 import { gitToplevel } from '../../incidents/pipeline/03-exploit.step';
-import { createGitTrustGateRepo, runTrustGate } from '../adversarial/trustGate';
+import { createGitTrustGateRepo, runTrustGate } from '../../agents/roles/arbiter/trustGate';
 import { applyAndCommit, loadBenchDefinition } from './badPatchBench';
 import type { ContainmentService } from '../../containment/containment.service';
 import { deriveSignatureRule } from '../../containment/signature';
-import { loadPublicVariants } from '../adversarial/variants';
+import { loadPublicVariants } from '../../agents/roles/arbiter/variants';
 
 /** Scenarios shipped in `canary-scenarios/<targetId>/<name>.patch`; names are allow-listed. */
 export const CANARY_SCENARIOS = ['slow-fix'] as const;

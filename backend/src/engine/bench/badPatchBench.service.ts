@@ -6,7 +6,7 @@ import type { RequestContext } from '../../core/context';
 import type { SecurityTargetsRepository } from '../../targets/targets.repository';
 import type { BenchRun } from '../contracts/incident';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
-import type { SandboxExecutor } from '../runtime/dockerSandbox';
+import type { SandboxExecutor } from '../sandbox/dockerSandbox';
 import { loadBenchDefinition, runBadPatchBench, unexpectedCatchPatchIds } from './badPatchBench';
 import type { BenchRunsRepository } from './benchRuns.repository';
 
