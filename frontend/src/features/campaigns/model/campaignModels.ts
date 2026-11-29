@@ -1,4 +1,6 @@
 // Consumed presentation records, not official backend DTOs. All sample results are synthetic.
+export interface CampaignTarget { id: string; label: string; revision: string; orgId?: string; commitSha?: string }
+
 export const ADVISORY_SCENARIOS = [
   'not_present', 'present_not_reachable', 'reachable_not_triggerable', 'exploitable',
   'inconclusive', 'infrastructure_error', 'budget_exhausted', 'missing-dependency-evidence', 'control-disproved', 'cancelled',

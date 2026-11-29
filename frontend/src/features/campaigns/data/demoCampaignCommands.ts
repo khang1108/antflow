@@ -1,5 +1,5 @@
 import type { CampaignSourceSnapshot } from './campaignSource';
-import { commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision, type FeedbackReceipt } from '../model/campaignCommands';
+import { commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision, type FeedbackReceipt, type MissedBugReceipt } from '../model/campaignCommands';
 
 import { projectCampaign } from '../model/campaignWorkspace';
 import { confirmationDisplayIssue } from '../model/campaignVerification';
@@ -27,12 +27,13 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   let scenario: DemoCommandScenario = 'acknowledged';
   let results: CampaignCommandResult[] = [];
   let feedback: FeedbackReceipt[] = [];
+  let missedBugReports: MissedBugReceipt[] = [];
   let nextRequest = 1;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { key: string; finish: (outcome: Exclude<DemoCommandScenario, 'pending'>) => void }>();
   let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: 0, results: [] };
   const publish = () => {
-    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: pending.size, results: [...results], feedback: [...feedback] };
+    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: pending.size, results: [...results], feedback: [...feedback], missedBugReports: [...missedBugReports] };
     listeners.forEach((listener) => listener());
   };
   const findingRefs = (scope: CampaignCommandScope) => {
@@ -51,7 +52,12 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   const validate = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): { status: 'denied' | 'stale'; message: string } | null => {
     if (scope.view !== 'live') return { status: 'denied', message: 'Replay is always read-only. Return to Live before requesting an action.' };
     const source = getSource();
-    if (source.status !== 'ready') return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
+    if (source.status !== 'ready' && !(action === 'report_missed_bug' && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
+    if (action === 'report_missed_bug') {
+      const target = source.targets?.find((item) => item.id === scope.targetId);
+      if (!target) return { status: 'denied', message: 'Registered target unavailable; no Incident or Campaign is required.' };
+      return target.revision === scope.expectedRevision ? null : { status: 'stale', message: 'Target revision changed; refresh and review the report.' };
+    }
     const record = source.campaigns.find((campaign) => campaign.id === scope.campaignId);
     if (!record || !record.demoTargetId || record.demoTargetId !== scope.targetId) return { status: 'denied', message: 'Selected campaign/target mapping unavailable.' };
     if (scope.expectedRevision !== demoCampaignRevision(record)) return { status: 'stale', message: 'Source revision changed. Refresh context and review before resubmission.' };
@@ -72,7 +78,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback') }),
+    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback'), report_missed_bug: decision(scope, 'report_missed_bug') }),
     feedbackDuplicates: duplicateChoices,
     configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; publish(); },
     submit: (request) => {
@@ -83,10 +89,12 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
       const invalidFeedback = request.action === 'feedback' && (!request.reason.trim() || request.reason.length > 2000 ||
         !findingRefs(request.scope).some((ref) => ref.findingId === request.findingId) ||
         (request.verdict === 'duplicate' && !duplicateChoices(request.scope, request.findingId).some((ref) => ref.campaignId === request.duplicateOf?.campaignId && ref.findingId === request.duplicateOf?.findingId)));
+      const invalidReport = request.action === 'report_missed_bug' && (!request.description.trim() || request.description.length > 2000 || request.evidenceIds.length > 10 ||
+        request.evidenceIds.some((id) => !getSource().campaigns.some((record) => record.demoTargetId === request.scope.targetId && record.evidence?.some((ref) => ref.id === id))));
       const key = `${commandScopeKey(request.scope)}:${request.action}:${request.action === 'feedback' ? request.findingId : ''}`;
       const duplicate = [...pending.values()].some((item) => item.key === key);
-      if (issue || capability.state !== 'allowed' || invalidHint || invalidFeedback || duplicate) {
-        const denied = result(requestId, request, issue?.status ?? 'denied', issue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : capability.reason));
+      if (issue || capability.state !== 'allowed' || invalidHint || invalidFeedback || invalidReport || duplicate) {
+        const denied = result(requestId, request, issue?.status ?? 'denied', issue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : invalidReport ? 'Description or authorized evidence references are invalid.' : capability.reason));
         results = [...results, denied].slice(-20); publish();
         return Promise.resolve(denied);
       }
@@ -108,6 +116,11 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
             actorId: DEMO_ACTORS[actorKey].id, verdict: request.verdict, reasonSummary: `Reason supplied (${request.reason.trim().length} characters); text omitted from demo history.`,
             ...(request.verdict === 'duplicate' && request.duplicateOf ? { duplicateOf: { ...request.duplicateOf } } : {}), auditRef: response.auditRef ?? 'Unavailable', recordedAt: new Date().toISOString(),
           }].slice(-50);
+          if (status === 'acknowledged' && request.action === 'report_missed_bug') missedBugReports = [...missedBugReports, {
+            id: `demo-missed-bug-${requestId}`, targetId: request.scope.targetId, actorId: DEMO_ACTORS[actorKey].id,
+            descriptionSummary: `Description supplied (${request.description.trim().length} characters); text omitted from demo history.`, evidenceIds: [...request.evidenceIds],
+            auditRef: response.auditRef ?? 'Unavailable', recordedAt: new Date().toISOString(),
+          }].slice(-50);
           results = [...results, response].slice(-20); publish(); resolve(response);
         };
         pending.set(requestId, { key, finish }); publish();
@@ -117,7 +130,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     resolvePending: (outcome = 'acknowledged') => { for (const item of [...pending.values()]) item.finish(outcome); },
     reset: () => {
       for (const item of [...pending.values()]) item.finish('denied');
-      actorKey = 'viewer'; scenario = 'acknowledged'; results = []; feedback = []; publish();
+      actorKey = 'viewer'; scenario = 'acknowledged'; results = []; feedback = []; missedBugReports = []; publish();
     },
   };
 }

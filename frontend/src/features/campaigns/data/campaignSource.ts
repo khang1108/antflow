@@ -2,7 +2,7 @@ import { DEMO_CAMPAIGNS } from './campaignDemo';
 import type { CampaignRecord } from '../model/campaignWorkspace';
 import { createVerificationSample, type VerificationScenario } from './campaignVerificationSamples';
 import { createAdvisorySample } from './campaignAdvisoryDemo';
-import type { AdvisoryScenario } from '../model/campaignModels';
+import type { AdvisoryScenario, CampaignTarget } from '../model/campaignModels';
 
 export type CampaignSourceStatus =
   | 'loading' | 'empty' | 'unavailable' | 'disconnected' | 'stale' | 'ready';
@@ -10,6 +10,7 @@ export type CampaignSourceStatus =
 export interface CampaignSourceSnapshot {
   status: CampaignSourceStatus;
   campaigns: readonly CampaignRecord[];
+  targets?: readonly CampaignTarget[];
 }
 
 // A BE adapter must validate/redact DTOs and reconcile transport before publishing here.
@@ -35,12 +36,14 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
   let snapshot: CampaignSourceSnapshot = { status: 'disconnected', campaigns: [] };
   let enabled = false;
   let campaigns: readonly CampaignRecord[] = [];
+  let targets: readonly CampaignTarget[] = [];
   let nextRun = 1;
   const listeners = new Set<() => void>();
   const publish = (status: CampaignSourceStatus) => {
     snapshot = {
       status,
       campaigns: ['ready', 'stale', 'disconnected'].includes(status) ? campaigns : [],
+      targets,
     };
     listeners.forEach((listener) => listener());
   };
@@ -58,12 +61,14 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
     enable: () => {
       enabled = true;
       campaigns = DEMO_CAMPAIGNS;
+      targets = DEMO_CAMPAIGNS.flatMap((record) => record.demoTargetId ? [{ id: record.demoTargetId, label: record.target, revision: 'demo-target:1' }] : []);
       nextRun = 1;
       publish('ready');
     },
     reset: () => {
       enabled = false;
       campaigns = [];
+      targets = [];
       publish('disconnected');
     },
     setScenario: (status) => { if (enabled) publish(status); },
@@ -107,6 +112,7 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
     addCampaign: () => {
       if (!enabled || snapshot.status !== 'ready') return;
       const id = `demo-new-${nextRun++}`;
+      targets = [...targets, { id: `${id}-target`, label: `Sample Service ${nextRun - 1}`, revision: 'demo-target:1' }];
       campaigns = [...campaigns, {
         id,
         title: 'New sample discovery',

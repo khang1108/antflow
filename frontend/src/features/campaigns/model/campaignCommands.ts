@@ -1,12 +1,17 @@
 import type { CampaignRecord } from './campaignWorkspace';
+import type { CampaignTarget } from './campaignModels';
 
-export type CampaignCommandAction = 'hint' | 'pause' | 'stop' | 'feedback';
+export type CampaignCommandAction = 'hint' | 'pause' | 'stop' | 'feedback' | 'report_missed_bug';
 export type FindingFeedbackVerdict = 'tp' | 'fp' | 'accepted_risk' | 'duplicate';
 export interface FindingReference { campaignId: string; findingId: string }
 export interface FeedbackReceipt {
   id: string; campaignId: string; targetId: string; findingId: string; actorId: string;
   verdict: FindingFeedbackVerdict; reasonSummary: string; duplicateOf?: FindingReference;
   auditRef: string; recordedAt: string;
+}
+export interface MissedBugReceipt {
+  id: string; targetId: string; actorId: string; descriptionSummary: string;
+  evidenceIds: readonly string[]; auditRef: string; recordedAt: string;
 }
 export interface CampaignCommandScope {
   targetId: string;
@@ -18,7 +23,8 @@ export interface CampaignCommandScope {
 export type CampaignCommandRequest =
   | { action: 'hint'; scope: CampaignCommandScope; message: string }
   | { action: 'pause' | 'stop'; scope: CampaignCommandScope }
-  | { action: 'feedback'; scope: CampaignCommandScope; findingId: string; verdict: FindingFeedbackVerdict; reason: string; duplicateOf?: FindingReference };
+  | { action: 'feedback'; scope: CampaignCommandScope; findingId: string; verdict: FindingFeedbackVerdict; reason: string; duplicateOf?: FindingReference }
+  | { action: 'report_missed_bug'; scope: CampaignCommandScope; description: string; evidenceIds: readonly string[] };
 export interface CampaignCommandResult {
   status: 'acknowledged' | 'denied' | 'failed' | 'stale';
   requestId: string;
@@ -34,6 +40,7 @@ export interface CampaignCommandSnapshot {
   pendingCount: number;
   results: readonly CampaignCommandResult[];
   feedback?: readonly FeedbackReceipt[];
+  missedBugReports?: readonly MissedBugReceipt[];
 }
 export interface CampaignCommandPort {
   getSnapshot: () => CampaignCommandSnapshot;
@@ -47,6 +54,9 @@ export function commandScopeKey(scope: CampaignCommandScope) {
   return JSON.stringify([scope.targetId, scope.campaignId ?? null, scope.sessionId ?? null, scope.expectedRevision, scope.view]);
 }
 export function demoCampaignRevision(record: CampaignRecord) { return `demo:${record.events.length}`; }
+export function targetCommandScope(target: CampaignTarget, replay: boolean): CampaignCommandScope {
+  return { targetId: target.id, expectedRevision: target.revision, view: replay ? 'replay' : 'live' };
+}
 export function feedbackScope(record: CampaignRecord, replay: boolean): CampaignCommandScope | null {
   return record.demoTargetId ? { targetId: record.demoTargetId, campaignId: record.id, expectedRevision: demoCampaignRevision(record), view: replay ? 'replay' : 'live' } : null;
 }

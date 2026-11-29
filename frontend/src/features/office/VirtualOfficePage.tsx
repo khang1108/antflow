@@ -146,7 +146,7 @@ export function VirtualOfficePage() {
             }
           >
             {state.officeView === 'history' ? (
-              <CampaignHistory state={state} dispatch={dispatch} source={snapshot} onPreview={state.demoEnabled ? undefined : previewCampaigns} />
+              <CampaignHistory state={state} dispatch={dispatch} source={snapshot} onPreview={state.demoEnabled ? undefined : previewCampaigns} commandPort={commands} demoCommands={commands} />
             ) : (
               <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} commandPort={commands} demoCommands={commands} />
             )}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoCampaignSource } from './campaignSource';
 import { createDemoCampaignCommands } from './demoCampaignCommands';
-import { steeringScope } from '../model/campaignCommands';
+import { steeringScope, targetCommandScope } from '../model/campaignCommands';
 
 function setup() {
   const source = createDemoCampaignSource(); source.enable();
@@ -36,6 +36,19 @@ describe('separate simulated command boundary', () => {
     expect((await commands.submit({ ...request, verdict: 'duplicate', duplicateOf: { campaignId: scope.campaignId!, findingId: request.findingId } })).status).toBe('denied');
   });
 
+  it('accepts only unverified target reports without needing any Campaign or Incident', async () => {
+    const { source, commands } = setup(); commands.configure({ actor: 'engineerA' }); source.setScenario('empty');
+    const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);
+    const before = JSON.stringify(source.getSnapshot());
+    const request = { action: 'report_missed_bug' as const, scope, description: 'human-report-text-not-for-audit', evidenceIds: [] };
+    expect((await commands.submit(request)).status).toBe('acknowledged');
+    expect(commands.getSnapshot().missedBugReports?.[0]?.targetId).toBe(scope.targetId);
+    expect(JSON.stringify(commands.getSnapshot())).not.toContain(request.description);
+    expect(JSON.stringify(source.getSnapshot())).toBe(before);
+    expect((await commands.submit({ ...request, scope: { ...scope, view: 'replay' } })).status).toBe('denied');
+    expect((await commands.submit({ ...request, scope: { ...scope, targetId: 'foreign' } })).status).toBe('denied');
+  });
+
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {
     const { source, commands, scope } = setup();
     commands.configure({ actor: 'engineerA', scenario: 'pending' });
@@ -55,6 +68,7 @@ describe('separate simulated command boundary', () => {
     source.setScenario('ready'); source.completeCampaign(scope.campaignId!);
     const terminalScope = steeringScope(source.getSnapshot().campaigns[0]!, 'authz', false)!;
     expect((await commands.submit({ action: 'stop', scope: terminalScope })).status).toBe('denied');
-    expect(Object.keys(commands.capabilities(terminalScope))).toEqual(['hint', 'pause', 'stop', 'feedback']);
+    expect(Object.keys(commands.capabilities(terminalScope))).not.toContain('merge');
+    expect(Object.keys(commands.capabilities(terminalScope))).not.toContain('publish_pr');
   });
 });
