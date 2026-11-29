@@ -1,5 +1,6 @@
 import { Button } from '@/shared/ui/Button';
 import { confirmationDisplayIssue } from './campaignProjection';
+import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
 import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
 
 export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
@@ -21,7 +22,9 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
         {snapshot.candidates.map((candidate) => (
           <button key={candidate.id} aria-pressed={selectedId === candidate.id} onClick={() => onSelect(candidate.id)}>
             <strong>{candidate.title}</strong>
-            <span>{candidate.updates.at(-1)?.state ?? 'State unavailable'} · Demo</span>
+            <span>{candidate.updates.at(-1)?.state === 'confirmed' && !snapshot.confirmedCandidates.some((item) => item.id === candidate.id)
+              ? 'record incomplete · unverified'
+              : candidate.updates.at(-1)?.state ?? 'State unavailable'} · Demo</span>
           </button>
         ))}
       </div>
@@ -36,6 +39,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier }: {
             : `Unverified: ${issue ?? 'Awaiting recorded Arbiter verdict.'}`}</p>
           <p>{selected.updates.at(-1)?.summary ?? 'No candidate status recorded.'}</p>
           <Button size="xs" variant="ghost" onClick={() => onSelect(null)}>Clear candidate focus</Button>
+          <ArbiterEvidenceInspector runs={snapshot.verifiers.filter((run) => run.candidateId === selected.id)} snapshot={snapshot} tier={tier} />
         </section>
       ) : <p className="campaign-quiet-note">{snapshot.candidates.length ? 'Select a candidate to inspect its own evidence.' : 'No candidate in this snapshot. Unverified; missing evidence is not a safe verdict.'}</p>}
       <dl className="campaign-evidence-meta">

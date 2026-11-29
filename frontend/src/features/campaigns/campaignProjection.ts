@@ -7,6 +7,7 @@ export function confirmationDisplayIssue(run: VerifierRecord, tier: CampaignReco
   if (run.instance !== 'confirmation') return 'Exploration evidence is not a clean confirmation instance.';
   if (!run.reset?.ref) return 'Clean reset provenance unavailable.';
   if (!run.oracle?.ref) return 'Oracle provenance unavailable.';
+  if (run.oracle.source === 'reviewed_invariant' && run.oracle.invariantReview !== 'usable') return 'Invariant is not frozen and reviewed as usable.';
   if (run.oracle.source === 'red_authored' && run.oracle.confidence !== 'lower') return 'Red-authored oracle requires lower confidence and independent controls.';
   const clean = run.checks.filter((check) => check.kind === 'clean');
   const exploit = run.checks.filter((check) => check.kind === 'exploit');

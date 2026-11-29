@@ -79,6 +79,7 @@ export interface VerifierRecord {
     ref: string;
     hash?: string;
     confidence: 'standard' | 'lower';
+    invariantReview?: 'not_frozen' | 'not_reviewed' | 'rejected' | 'usable';
   };
   checks: readonly {
     id: string;

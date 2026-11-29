@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { CampaignSourceSnapshot, CampaignSourceStatus, DemoCampaignControls } from './campaignSource';
+import { VERIFICATION_SCENARIOS, type VerificationScenario } from './campaignVerificationSamples';
 import { Button } from '@/shared/ui/Button';
 import './campaigns.css';
 
@@ -43,6 +45,7 @@ export function CampaignSourceSimulator({
   onExit: () => void;
 }) {
   const selected = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
+  const [verificationScenario, setVerificationScenario] = useState<VerificationScenario>('complete');
   return (
     <div className="campaign-source-tools campaign-ui">
       <details>
@@ -62,6 +65,14 @@ export function CampaignSourceSimulator({
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready' || !selected} onClick={() => controls.appendRecord(campaignId)}>Append sample record</Button>
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready' || selected?.status !== 'Running'} onClick={() => controls.completeCampaign(campaignId)}>Complete selected run</Button>
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={controls.addCampaign}>Add sample run</Button>
+          <label htmlFor="campaign-verification-sample">Verification sample</label>
+          <select id="campaign-verification-sample" value={verificationScenario} onChange={(event) => {
+            const scenario = VERIFICATION_SCENARIOS.find((item) => item === event.target.value);
+            if (scenario) setVerificationScenario(scenario);
+          }}>
+            {VERIFICATION_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}
+          </select>
+          <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addVerificationSample(verificationScenario)}>Add verification sample</Button>
           <span>Manual local simulation, not agent steering or reconnect.</span>
         </div>
       </details>

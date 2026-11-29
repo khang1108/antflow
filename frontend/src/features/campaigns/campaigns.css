@@ -87,6 +87,35 @@
 .campaign-coverage-detail > p {
   font-size: 12px;
 }
+.campaign-arbiter {
+  margin-top: 16px;
+}
+.campaign-arbiter > details {
+  padding-block: 12px;
+}
+.campaign-arbiter summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.campaign-verifier-table {
+  width: 100%;
+  margin-block: 12px;
+  text-align: left;
+  font-size: 12px;
+}
+.campaign-verifier-table caption {
+  text-align: left;
+  margin-bottom: 8px;
+  color: var(--campaign-muted);
+}
+.campaign-verifier-table :is(td, th) {
+  padding: 8px;
+  border-bottom: 1px solid var(--campaign-line);
+  vertical-align: top;
+}
+.campaign-verifier-table th {
+  font-weight: 500;
+}
 .campaign-candidate-list {
   display: grid;
   gap: 6px;
