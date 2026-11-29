@@ -1,11 +1,11 @@
 # Live Campaign FE — Detailed Execution Plan and Session Handoff
 
 > **Last reconciled:** 2026-11-29, against the current Step 2 working tree and the user's latest workflow instruction.
-> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 committed at `017fb1c`. User-requested `CAMP-layout` verified; next: S3-10. All commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
+> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 committed at `017fb1c`. Step 3 (S3-01–10) and folder task `af8ee15` verified. Next: S4-01 advisory/impact models. All commits remain local. All commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
 > **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` committed as `017fb1c`; current: `CAMP-layout`. Four folders/colocated tests and full verification are complete. Next: S3-10.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` committed as `017fb1c`; current: `CAMP-layout`. S3-10 CLI `b0067d68f` and desktop `bd6d2bc01` passed. Next task: S4-01 after the local S3-10 commit.
 
 ## Navigation and execution order
 
@@ -134,10 +134,10 @@ VirtualOfficePage → useSyncExternalStore            observation-only source sn
 | `CampaignSource` | `getSnapshot`, `subscribe` | `useSyncExternalStore` needs cached identity until publish, subscription cleanup and source-instance isolation |
 | `createDemoCampaignSource` | Manual enable/reset/state simulation, append/complete/add run | No timers, API, SSE or real reconnect; publish copied arrays, preserve historical records |
 | `campaignWorkspace.ts` | Source-neutral models, UI reducer, projection, tab visibility | Extend around existing per-campaign selections rather than parallel state stores |
-| `CampaignWorkspaceState.selections` | Saved perspective/cursor/session focus by campaign | New candidate/finding/task focus must also isolate/restore by campaign |
-| `CampaignRecord` | Campaign metadata, sessions/events, optional **single** candidate and relationship refs | Replace single-candidate rendering in Step 3; do not equate one session with one finding |
+| `CampaignWorkspaceState.selections` | Saved perspective/cursor, exclusive entity focus, inspector and disclosures by campaign | Preserve all existing scope restoration when adding finding/branch focus |
+| `CampaignRecord` | Scoped sessions/events, coverage/tasks/observations/candidates/attempts/verifiers/evidence/execution and relationship refs | Single-candidate legacy removed in S3-03; finding/remediation entities come in Step 6 |
 | `CampaignEvent` | ID, display time/actor/title/detail, optional session and many-to-many refs | Fields are display models, not validated network DTOs or real global sequence numbers |
-| `projectCampaign` | Cursor-visible sessions/events/candidate/confirmation | Empty history supported; hide future completion/verdict; extend every new entity with cursor visibility |
+| `projectCampaign` | Cursor-visible investigation collections, nested provenance/results/refs, scoped execution and recorded-confirmation counts | Empty history supported; every future entity must preserve nested temporal visibility |
 | `CampaignSourceState.tsx` | Loading/empty/unavailable/stale/disconnected/ready messaging and demo tools | Preserve unknown vs zero; stale data is cached, not live |
 | `CampaignWorkspace.tsx` | History, detail, graph, communication, Execution/Evidence/Replay and timeline | Extract consumed components locally as necessary, not a global refactor |
 | `VirtualOfficePage.tsx` | Source lifetime, opt-in/exit, Office perspectives | No direct fixture imports, no real worker/Incident-store contamination |
@@ -253,7 +253,7 @@ Use semantic UI labels that adapt to actual BE enums later. `unknown`, `not_run`
 
 ## 7. Step 3 — Data-driven coverage, multi-candidate evidence and execution context
 
-**In progress. `S2-close` committed locally at `545b61a`.** Execute S3-01 through S3-10 in order; each task includes its applicable tests, plan update and one local commit. Continue without waiting for UI approval.
+**FE mock scope complete and verified (S3-01–10); real integration is not claimed.** `S2-close` committed locally at `545b61a`. Execute S3-01 through S3-10 in order; each task includes its applicable tests, plan update and one local commit. Continue without waiting for UI approval.
 
 ### 3.1 Objectives and desktop composition
 
@@ -489,6 +489,13 @@ Use these IDs in tests and this plan's task log. Check regressions in every affe
 | QA-23 | Real adapter duplicate/out-of-order/gap/old response/sign-out | Scoped validation/reconciliation/cancellation, no leak or fabricated replay |
 | QA-24 | Desktop keyboard/focus, 1440×900, reduced motion | Visible usable controls, bounded inner scrolling, no horizontal document overflow |
 
+### Step 3 verification checkpoint
+
+- FE-local QA-01–05, QA-07, QA-09–12 and desktop QA-24 have unit/SSR and actual MCP coverage; see S3 task rows. QA-06 empty/seek behavior passes; real history retention remains BE-blocked. These are display/interaction checks, not tenant/IAM/security-engine enforcement evidence.
+- QA-08 playback, QA-19 remediation and QA-21 Office ownership badges remain Step 6; QA-13/14 advisory/impact remain Step 4; QA-15–18 commands/governance remain Step 5; QA-22 report protocol remains Step 7.
+- QA-20 is limited to synthetic permitted display metadata; server redaction/held-out authorization is not verified. QA-23 actual DTO/stream/dedup/gap/cancellation is blocked on BE, not passed by the demo source.
+- No new PR evidence, screenshots or report documents were created. Existing Step 1/2 evidence is byte-identical and unstaged. Baseline Vite config-loader/chunk and Node localStorage warnings remain.
+
 ### Q1–Q24 coverage: do not lose the original UX agreement
 
 | Original decision | Current or planned completion |
@@ -692,8 +699,8 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 | S3-07 | Done | Scoped persistent attempt/retry and Completed Agents disclosures; list collapse preserves graph lineage; Escape restores focus. `b8ead1d6a` exit 0: typecheck, 31 files/185 tests, build, lint, whitespace pass. Desktop MCP completed-session retrieval/stable graph/Escape/failure+retry/sibling and campaign group restoration passed, 0 overflow/errors/mutations; no artifacts. | `e0852df` |
 | S3-08 | Done | Typed sandbox inventory/topology/actions, pure scoped/time-filtered projection, Execution UI and shared ReactFlow fit helper; copy/prune/unmapped/focus/replay/T2/T3 tests. `bdca262f5` exit 0: typecheck, 32 files/191 tests, build, lint, whitespace pass. Desktop MCP static/observed/unmapped, scoped expansion, T2/T3, graph/session preservation passed; 0 overflow/errors/mutations/artifacts. Fleet inspector not reused because it fetches global snippets; real execution DTOs remain unavailable. | `b9776c4` |
 | S3-09 | Done | Pure scoped cross-focus/context; exclusive manual session/task/candidate/observation/evidence focus, reference navigation/highlights and missing/replayed selection handling; exact-session feed preserved. `b3c672f5f` exit 0: typecheck, 33 files/197 tests, build, lint, whitespace pass. Desktop MCP branch isolation/navigation/execution/missing focus passed, 0 overflow/errors/mutations/artifacts. | `017fb1c` |
-| CAMP-layout | Done | Moved 30 files into model/data/components/styles with colocated tests; updated imports and Office lazy entrypoints, no barrels. Normalized-content comparison confirms moved files differ only in import paths; added layout/layering tests. Initial CLI `ba68f680a` stopped at typecheck: new layout test used Node fs types unavailable in this browser project. Replaced only that test with Vite raw-source glob loading; no tsconfig/dependency/runtime change. Second run `b1c8fbfa0` passed typecheck and all existing tests but the new layout test failed on Vite canonicalizing model-local glob keys to `./`; normalized those keys and asserted nonempty production sets to avoid vacuous boundary tests. Targeted layout suite now passes (3/3). Final full CLI `b979344b7` exit 0: typecheck, **34 files/200 tests**, build, targeted lint and both staged/unstaged whitespace checks passed. No config/dependency/runtime behavior changed. Desktop MCP cross-focus + scoped execution/T2/T3 regressions passed, 0 overflow/errors/mutations. All existing PR evidence hashes unchanged; no new evidence. | `[CAMP-layout]` local task commit |
-| S3-10 | Queued | Not run in this execution | — |
+| CAMP-layout | Done | Moved 30 files into model/data/components/styles with colocated tests; updated imports and Office lazy entrypoints, no barrels. Normalized-content comparison confirms moved files differ only in import paths; added layout/layering tests. Initial CLI `ba68f680a` stopped at typecheck: new layout test used Node fs types unavailable in this browser project. Replaced only that test with Vite raw-source glob loading; no tsconfig/dependency/runtime change. Second run `b1c8fbfa0` passed typecheck and all existing tests but the new layout test failed on Vite canonicalizing model-local glob keys to `./`; normalized those keys and asserted nonempty production sets to avoid vacuous boundary tests. Targeted layout suite now passes (3/3). Final full CLI `b979344b7` exit 0: typecheck, **34 files/200 tests**, build, targeted lint and both staged/unstaged whitespace checks passed. No config/dependency/runtime behavior changed. Desktop MCP cross-focus + scoped execution/T2/T3 regressions passed, 0 overflow/errors/mutations. All existing PR evidence hashes unchanged; no new evidence. | `af8ee15` |
+| S3-10 | Done | Added all-nested-boundary, projection/navigation/source purity, sibling/ref isolation, partial coverage and recorded-confirmation regressions. `b0067d68f` exit 0: typecheck, 35 files/205 tests, build, lint, whitespace pass. Desktop final `bd6d2bc01` exit 0: 8 scenarios (S2 lifecycle + S3-03–09), 0 overflow/errors/mutations; evidence hashes unchanged. Earlier temporary selector ambiguity in `b88223ee1` fixed by scoping to Evidence, no product change. Real server enforcement/transport remain unverified. | `[S3-10]` local task commit |
 | S4-01 | Queued | Not run in this execution | — |
 | S4-02 | Queued | Not run in this execution | — |
 | S4-03 | Queued | Not run in this execution | — |
