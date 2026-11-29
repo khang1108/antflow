@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/shared/ui/Button';
 import { CampaignDialog } from './CampaignDialog';
 import { CommandSimulationControls } from './CommandSimulationControls';
+import { RulesOfEngagementEditor } from './RulesOfEngagementEditor';
 import { commandScopeKey, targetCommandScope, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot } from '../model/campaignCommands';
 import { invariantCheckIssue, invariantFreezeIssue, type InvariantVersion } from '../model/targetSecurity';
 import type { CampaignSourceSnapshot } from '../data/campaignSource';
@@ -31,7 +32,8 @@ export function TargetSecuritySettings({ open, onClose, source, initialTargetId 
     }}><option value="">{source.targets?.length ? 'Choose target' : 'Target catalog unavailable'}</option>{source.targets?.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}</select></label>
     <Button size="xs" variant="ghost" onClick={() => { const target = source.targets?.find((item) => item.id === targetId); setScope(target ? targetCommandScope(target, replay) : null); }}>Refresh target context (no command)</Button>
     <InvariantEditor key={targetId} scope={activeScope} versions={!replay ? state.invariants?.filter((version) => version.targetId === targetId) ?? [] : []} actorId={state.actor.id} port={port} />
-    <p className="campaign-muted">Simulation only: generated previews/evidence are fixed demo records, not LLM output or runtime tests. No check is used by real workers.</p>
+    <RulesOfEngagementEditor key={`roe:${targetId}`} scope={activeScope} versions={!replay ? state.rulesOfEngagement?.filter((version) => version.targetId === targetId) ?? [] : []} port={port} />
+    <p className="campaign-muted">Simulation only: generated previews/evidence are fixed demo records, not LLM output or runtime tests. No check or RoE setting is used by real workers. Closing does not cancel requests already submitted.</p>
   </CampaignDialog>;
 }
 

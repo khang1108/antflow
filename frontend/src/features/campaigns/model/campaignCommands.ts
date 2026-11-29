@@ -1,8 +1,8 @@
 import type { CampaignRecord } from './campaignWorkspace';
 import type { CampaignTarget } from './campaignModels';
-import type { InvariantVersion } from './targetSecurity';
+import type { InvariantVersion, RulesOfEngagementDraft, RulesOfEngagementVersion, VaultReference } from './targetSecurity';
 
-export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant'] as const;
+export const CAMPAIGN_COMMAND_ACTIONS = ['hint', 'pause', 'stop', 'feedback', 'report_missed_bug', 'draft_invariant', 'review_invariant', 'freeze_invariant', 'save_roe'] as const;
 export type CampaignCommandAction = typeof CAMPAIGN_COMMAND_ACTIONS[number];
 export type FindingFeedbackVerdict = 'tp' | 'fp' | 'accepted_risk' | 'duplicate';
 export interface FindingReference { campaignId: string; findingId: string }
@@ -29,7 +29,8 @@ export type CampaignCommandRequest =
   | { action: 'report_missed_bug'; scope: CampaignCommandScope; description: string; evidenceIds: readonly string[] }
   | { action: 'draft_invariant'; scope: CampaignCommandScope; text: string; baseVersionId: string | null }
   | { action: 'review_invariant'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number; decision: 'approved' | 'rejected'; reason: string; reviewedExplanation: boolean }
-  | { action: 'freeze_invariant'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number };
+  | { action: 'freeze_invariant'; scope: CampaignCommandScope; versionId: string; expectedVersionRevision: number }
+  | { action: 'save_roe'; scope: CampaignCommandScope; draft: RulesOfEngagementDraft; expectedRoeRevision: number };
 export interface CampaignCommandResult {
   status: 'acknowledged' | 'denied' | 'failed' | 'stale';
   requestId: string;
@@ -47,12 +48,14 @@ export interface CampaignCommandSnapshot {
   feedback?: readonly FeedbackReceipt[];
   missedBugReports?: readonly MissedBugReceipt[];
   invariants?: readonly InvariantVersion[];
+  rulesOfEngagement?: readonly RulesOfEngagementVersion[];
 }
 export interface CampaignCommandPort {
   getSnapshot: () => CampaignCommandSnapshot;
   subscribe: (listener: () => void) => () => void;
   capabilities: (scope: CampaignCommandScope) => Record<CampaignCommandAction, CapabilityDecision>;
   submit: (request: CampaignCommandRequest) => Promise<CampaignCommandResult>;
+  vaultReferences?: (scope: CampaignCommandScope) => readonly VaultReference[];
   feedbackDuplicates?: (scope: CampaignCommandScope, findingId: string) => readonly (FindingReference & { label: string })[];
 }
 

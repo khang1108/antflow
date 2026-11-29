@@ -70,6 +70,21 @@ describe('separate simulated command boundary', () => {
     expect((await commands.submit({ action: 'freeze_invariant', scope, versionId: next.id, expectedVersionRevision: next.revision })).status).toBe('denied');
   });
 
+  it('stores only target-scoped RoE references and rejects stale/raw/traversal requests', async () => {
+    const { source, commands } = setup(); commands.configure({ actor: 'engineerA' });
+    const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);
+    const before = JSON.stringify(source.getSnapshot());
+    const reference = commands.vaultReferences!(scope)[0]!;
+    const draft = { include: ['src/**'], exclude: ['.env*'], maxRequestsPerSecond: 2, intensity: 'low' as const, vaultReferences: [reference.id] };
+    const request = { action: 'save_roe' as const, scope, draft, expectedRoeRevision: 0 };
+    expect((await commands.submit(request)).status).toBe('acknowledged');
+    expect(commands.getSnapshot().rulesOfEngagement?.[0]?.vaultReferences).toEqual([reference.id]);
+    expect((await commands.submit(request)).status).toBe('stale');
+    expect((await commands.submit({ ...request, expectedRoeRevision: 1, draft: { ...draft, vaultReferences: ['raw-value-not-a-reference'] } })).status).toBe('denied');
+    expect((await commands.submit({ ...request, expectedRoeRevision: 1, draft: { ...draft, include: ['../escape'] } })).status).toBe('denied');
+    expect(JSON.stringify(source.getSnapshot())).toBe(before);
+  });
+
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {
     const { source, commands, scope } = setup();
     commands.configure({ actor: 'engineerA', scenario: 'pending' });
