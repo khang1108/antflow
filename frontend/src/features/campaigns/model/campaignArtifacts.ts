@@ -28,8 +28,9 @@ function latestPayload<T extends { recordedAt: number }>(values: readonly (T | u
 }
 
 // Completeness check for displaying a supplied verdict, not a frontend Trust Gate or test executor.
-export function verifiedFixDisplayIssue(branch: Pick<RemediationBranch, 'findingId' | 'artifacts'> & { findingConfirmed: boolean; isolationIssue: string | null }): string | null {
+export function verifiedFixDisplayIssue(branch: Pick<RemediationBranch, 'findingId' | 'artifacts' | 'updates'> & { findingConfirmed: boolean; isolationIssue: string | null }): string | null {
   if (!branch.findingConfirmed || branch.isolationIssue) return branch.isolationIssue ?? 'Confirmed finding mapping unavailable.';
+  if (['reverted', 'failed', 'cancelled'].includes(branch.updates.at(-1)?.state ?? '')) return 'Current branch is failed/reverted/cancelled; previous verification is historical, not an active fix.';
   const trust = latestPayload(branch.artifacts.filter((artifact) => artifact.kind === 'trust_report').map((artifact) => artifact.trust));
   const regression = latestPayload(branch.artifacts.filter((artifact) => artifact.kind === 'regression').map((artifact) => artifact.regression));
   const diff = latestPayload(branch.artifacts.filter((artifact) => artifact.kind === 'diff_summary').map((artifact) => artifact.diff));

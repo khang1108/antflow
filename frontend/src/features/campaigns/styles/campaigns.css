@@ -96,6 +96,19 @@
 .campaign-remediation :is(h3, h4) {
   font-weight: 600;
 }
+.campaign-branch-timeline {
+  padding: 12px;
+  margin-block: 12px;
+  border: 1px dashed var(--campaign-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.campaign-branch-timeline li {
+  padding-block: 8px;
+}
+.campaign-branch-timeline a {
+  text-decoration: underline;
+}
 .campaign-artifact-inspector {
   font-size: 12px;
   padding-block: 12px;

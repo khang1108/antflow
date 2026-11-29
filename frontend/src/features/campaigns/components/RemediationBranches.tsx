@@ -1,9 +1,10 @@
 import { Button } from '@/shared/ui/Button';
 import type { projectCampaign } from '../model/campaignWorkspace';
 import { verifiedFixDisplayIssue } from '../model/campaignArtifacts';
+import { BranchLifecycleTimeline } from './BranchLifecycleTimeline';
 
 type Snapshot = ReturnType<typeof projectCampaign>;
-export function RemediationBranches({ snapshot, onFocusCandidate, onFocusSession, onFocusArtifact }: { snapshot: Snapshot; onFocusCandidate: (id: string) => void; onFocusSession: (id: string) => void; onFocusArtifact: (id: string) => void }) {
+export function RemediationBranches({ snapshot, onFocusCandidate, onFocusSession, onFocusArtifact, linkedIncidentIds = [] }: { snapshot: Snapshot; onFocusCandidate: (id: string) => void; onFocusSession: (id: string) => void; onFocusArtifact: (id: string) => void; linkedIncidentIds?: readonly string[] }) {
   return <section className="campaign-remediation" aria-label="Independent remediation branches">
     <h3>Per-finding remediation branches · Demo</h3>
     <p>Discovery and remediation are separate lifecycles. A sibling failure does not cancel another finding's worktree or approval.</p>
@@ -22,7 +23,7 @@ export function RemediationBranches({ snapshot, onFocusCandidate, onFocusSession
         return <div className="campaign-lineage-row" key={`${link.stage}:${link.sessionId}`}><strong>{link.stage}</strong><p>{session?.task ?? 'Session metadata unavailable'}</p><p>Session {link.sessionId} · responsible worker {session?.ownerWorkerId ?? 'Unavailable — no role-based mapping guessed'} · {session?.owner ?? 'Owner unavailable'}</p><Button size="xs" variant="ghost" disabled={!session} onClick={() => onFocusSession(link.sessionId)}>Inspect Blue session</Button></div>;
       })}
       <div className="campaign-command-actions" aria-label={`Artifacts for ${branch.findingId}`}>{branch.artifacts.length === 0 ? <p>No artifacts visible.</p> : branch.artifacts.map((artifact) => <Button size="xs" variant="secondary" key={artifact.id} onClick={() => onFocusArtifact(artifact.id)}>{artifact.label}</Button>)}</div>
-      <p>Draft PR: unavailable. No publication, merge, production deployment or containment removal is inferred.</p>
+      <BranchLifecycleTimeline branch={branch} allowServerLinks={Boolean(branch.incident && linkedIncidentIds.includes(branch.incident.id))} />
       <Button size="xs" variant="secondary" disabled={!snapshot.candidates.some((candidate) => candidate.id === branch.candidateId)} onClick={() => onFocusCandidate(branch.candidateId)}>Inspect linked candidate</Button>
     </article>)}
   </section>;

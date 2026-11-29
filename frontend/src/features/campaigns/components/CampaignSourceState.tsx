@@ -82,6 +82,7 @@ export function CampaignSourceSimulator({
           }}>{ADVISORY_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}</select>
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addAdvisorySample(advisoryScenario)}>Add advisory sample</Button>
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addRemediationSample()}>Add two-branch remediation demo</Button>
+          <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addLifecycleSample()}>Add approval & staging lifecycle demo</Button>
           <span>Manual local simulation, not agent steering or reconnect.</span>
         </div>
       </details>

@@ -3,6 +3,7 @@ import type { CampaignRecord } from '../model/campaignWorkspace';
 import { createVerificationSample, type VerificationScenario } from './campaignVerificationSamples';
 import { createAdvisorySample } from './campaignAdvisoryDemo';
 import { createRemediationSample } from './campaignRemediationDemo';
+import { createLifecycleSample } from './campaignLifecycleDemo';
 import type { AdvisoryScenario, CampaignTarget } from '../model/campaignModels';
 
 export type CampaignSourceStatus =
@@ -31,6 +32,7 @@ export interface DemoCampaignControls {
   addVerificationSample: (scenario: VerificationScenario) => void;
   addAdvisorySample: (scenario: AdvisoryScenario) => void;
   addRemediationSample: () => void;
+  addLifecycleSample: () => void;
 }
 
 // Manual, deterministic lifecycle simulation. No timers, network, SSE or reconnect claims.
@@ -109,6 +111,11 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
       if (!enabled || snapshot.status !== 'ready') return;
       const sample = createVerificationSample(DEMO_CAMPAIGNS[0], scenario, `demo-verifier-${nextRun++}`);
       campaigns = [...campaigns, sample];
+      publish('ready');
+    },
+    addLifecycleSample: () => {
+      if (!enabled || snapshot.status !== 'ready') return;
+      campaigns = [...campaigns, createLifecycleSample(DEMO_CAMPAIGNS[0], `demo-lifecycle-${nextRun++}`)];
       publish('ready');
     },
     addRemediationSample: () => {

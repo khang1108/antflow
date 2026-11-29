@@ -40,7 +40,7 @@ import { AdvisoryResultSummary } from './AdvisoryResultSummary';
 import { ImpactPanel } from './ImpactPanel';
 import { CampaignLinks } from './CampaignLinks';
 import { filterCampaignHistory, HISTORY_OUTCOMES } from '../model/campaignHistory';
-import type { CampaignNavigationContext, CampaignNavigationPort } from '../model/campaignNavigation';
+import { resolveCampaignLinks, type CampaignNavigationContext, type CampaignNavigationPort } from '../model/campaignNavigation';
 import { feedbackScope, type CampaignCommandPort } from '../model/campaignCommands';
 import type { DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 import { SessionSteering } from './SessionSteering';
@@ -463,7 +463,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
-              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} onFocusArtifact={(artifactId) => dispatch({ type: 'focus-artifact', artifactId })} />
+              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} onFocusArtifact={(artifactId) => dispatch({ type: 'focus-artifact', artifactId })} linkedIncidentIds={resolveCampaignLinks(campaign, snapshot.sequence, navigationContext).incidentIds} />
               {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}
