@@ -1,7 +1,7 @@
-import type { DemoCampaign } from './campaignWorkspace';
+import type { CampaignRecord } from './campaignWorkspace';
 
 // Entirely synthetic review fixtures: no target IDs, credentials, live requests or Incident IDs.
-export const DEMO_CAMPAIGNS: readonly [DemoCampaign, DemoCampaign, DemoCampaign] = [
+export const DEMO_CAMPAIGNS: readonly [CampaignRecord, CampaignRecord, CampaignRecord] = [
   {
     id: 'demo-audit',
     title: 'Object access investigation',
@@ -53,6 +53,7 @@ export const DEMO_CAMPAIGNS: readonly [DemoCampaign, DemoCampaign, DemoCampaign]
       },
     ],
     candidate: {
+      id: 'demo-candidate-object-access',
       title: 'Cross-account object access',
       discoveredAt: 4,
       confirmedAt: 6,

@@ -7,6 +7,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { FlaskConical, History, Network, PanelsTopLeft } from 'lucide-react';
 import {
@@ -14,7 +15,8 @@ import {
   INITIAL_CAMPAIGN_WORKSPACE,
   shouldShowCampaignTab,
 } from '@/features/campaigns/campaignWorkspace';
-import { DEMO_CAMPAIGNS } from '@/features/campaigns/campaignDemo';
+import { createDemoCampaignSource } from '@/features/campaigns/campaignSource';
+import { CampaignSourceSimulator } from '@/features/campaigns/CampaignSourceState';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -59,7 +61,18 @@ export function VirtualOfficePage() {
     campaignWorkspaceReducer,
     INITIAL_CAMPAIGN_WORKSPACE,
   );
-  const showCampaign = shouldShowCampaignTab(state, DEMO_CAMPAIGNS);
+  const [source] = useState(createDemoCampaignSource);
+  const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
+  const showCampaign = shouldShowCampaignTab(state, snapshot.campaigns);
+  const previewCampaigns = () => {
+    source.enable();
+    const first = source.getSnapshot().campaigns[0];
+    if (first) dispatch({ type: 'open-demo', campaignId: first.id });
+  };
+  const exitDemo = () => {
+    source.reset();
+    dispatch({ type: 'leave-demo' });
+  };
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#09090b]">
       <nav
@@ -93,12 +106,7 @@ export function VirtualOfficePage() {
             <Button
               size="xs"
               variant="ghost"
-              onClick={() =>
-                dispatch({
-                  type: 'open-demo',
-                  campaignId: DEMO_CAMPAIGNS[0].id,
-                })
-              }
+              onClick={previewCampaigns}
             >
               <FlaskConical size={13} />
               Preview campaigns
@@ -115,6 +123,9 @@ export function VirtualOfficePage() {
           </Button>
         </div>
       </nav>
+      {state.demoEnabled && state.officeView !== 'campus' && (
+        <CampaignSourceSimulator snapshot={snapshot} controls={source} campaignId={state.campaignId} onExit={exitDemo} />
+      )}
       <div
         className={cn(
           'min-h-0 flex-1',
@@ -132,9 +143,9 @@ export function VirtualOfficePage() {
             }
           >
             {state.officeView === 'history' ? (
-              <CampaignHistory state={state} dispatch={dispatch} />
+              <CampaignHistory state={state} dispatch={dispatch} source={snapshot} onPreview={state.demoEnabled ? undefined : previewCampaigns} />
             ) : (
-              <CampaignWorkspace state={state} dispatch={dispatch} />
+              <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} />
             )}
           </Suspense>
         )}

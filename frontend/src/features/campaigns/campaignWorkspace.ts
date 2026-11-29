@@ -1,4 +1,4 @@
-// Presentation models for the opt-in demo. These are not backend API contracts.
+// Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
 export type OfficeView = 'campus' | 'campaign' | 'history';
 
@@ -6,6 +6,8 @@ export interface CampaignSession {
   id: string;
   role: string;
   owner: string;
+  ownerWorkerId?: string;
+  taskIds?: readonly string[];
   parentId?: string;
   task: string;
   startedAt: number;
@@ -19,9 +21,14 @@ export interface CampaignEvent {
   title: string;
   detail: string;
   sessionId?: string;
+  taskIds?: readonly string[];
+  observationIds?: readonly string[];
+  candidateIds?: readonly string[];
+  findingIds?: readonly string[];
+  incidentIds?: readonly string[];
 }
 
-export interface DemoCampaign {
+export interface CampaignRecord {
   id: string;
   title: string;
   target: string;
@@ -29,8 +36,10 @@ export interface DemoCampaign {
   status: 'Running' | 'Completed' | 'Failed';
   outcome: string;
   sessions: readonly CampaignSession[];
-  events: readonly [CampaignEvent, ...CampaignEvent[]];
-  candidate?: { title: string; discoveredAt: number; confirmedAt: number };
+  events: readonly CampaignEvent[];
+  candidate?: { id: string; title: string; discoveredAt: number; confirmedAt: number };
+  findingIds?: readonly string[];
+  incidentIds?: readonly string[];
 }
 
 export interface CampaignWorkspaceState {
@@ -40,6 +49,11 @@ export interface CampaignWorkspaceState {
   view: CampaignView;
   cursor: number | null;
   focusedSessionId: string | null;
+  selections: Readonly<Record<string, {
+    view: CampaignView;
+    cursor: number | null;
+    focusedSessionId: string | null;
+  }>>;
 }
 
 export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
@@ -49,6 +63,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   view: 'swarm',
   cursor: null,
   focusedSessionId: null,
+  selections: {},
 };
 
 export type CampaignWorkspaceAction =
@@ -84,24 +99,37 @@ export function campaignWorkspaceReducer(
             ? 'campus'
             : action.view,
       };
-    case 'select-campaign':
+    case 'select-campaign': {
+      if (!state.demoEnabled) return state;
+      if (action.campaignId === state.campaignId) return { ...state, officeView: 'campaign' };
+      const saved = state.selections[action.campaignId];
       return {
         ...state,
         campaignId: action.campaignId,
         officeView: 'campaign',
-        cursor: null,
-        focusedSessionId: null,
+        view: saved?.view ?? 'swarm',
+        cursor: saved?.cursor ?? null,
+        focusedSessionId: saved?.focusedSessionId ?? null,
+        selections: {
+          ...state.selections,
+          [state.campaignId]: {
+            view: state.view,
+            cursor: state.cursor,
+            focusedSessionId: state.focusedSessionId,
+          },
+        },
       };
+    }
     case 'select-view':
       return { ...state, view: action.view };
     case 'seek':
       return {
         ...state,
-        cursor: Math.max(
+        cursor: action.eventCount === 0 ? null : Math.max(
           0,
           Math.min(
             Math.trunc(action.cursor),
-            Math.max(0, action.eventCount - 1),
+            action.eventCount - 1,
           ),
         ),
         focusedSessionId: null,
@@ -113,14 +141,16 @@ export function campaignWorkspaceReducer(
   }
 }
 
-export function projectCampaign(campaign: DemoCampaign, cursor: number | null) {
+export function projectCampaign(campaign: CampaignRecord, cursor: number | null) {
   const sequence =
-    cursor === null
+    cursor === null || campaign.events.length === 0
       ? campaign.events.length - 1
       : Math.max(0, Math.min(cursor, campaign.events.length - 1));
-  const sessions = campaign.sessions.filter(
-    (session) => session.startedAt <= sequence,
-  );
+  const sessions = campaign.sessions
+    .filter((session) => session.startedAt <= sequence)
+    .map((session) => session.finishedAt !== undefined && session.finishedAt > sequence
+      ? { ...session, finishedAt: undefined }
+      : session);
   const activeSessions = sessions.filter(
     (session) =>
       session.finishedAt === undefined || session.finishedAt > sequence,
@@ -141,7 +171,7 @@ export function projectCampaign(campaign: DemoCampaign, cursor: number | null) {
 
 export function shouldShowCampaignTab(
   state: CampaignWorkspaceState,
-  campaigns: readonly DemoCampaign[],
+  campaigns: readonly CampaignRecord[],
 ) {
   return (
     state.demoEnabled &&

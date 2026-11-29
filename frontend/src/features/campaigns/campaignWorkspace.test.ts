@@ -2,7 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CampaignHistory, CampaignWorkspace } from './CampaignWorkspace';
+import { CampaignSourceSimulator } from './CampaignSourceState';
 import { DEMO_CAMPAIGNS } from './campaignDemo';
+import { createDemoCampaignSource, type CampaignSourceSnapshot } from './campaignSource';
 import {
   campaignWorkspaceReducer as reduce,
   INITIAL_CAMPAIGN_WORKSPACE as initial,
@@ -13,6 +15,7 @@ import {
 const audit = DEMO_CAMPAIGNS[0];
 const vex = DEMO_CAMPAIGNS[1];
 const demo = reduce(initial, { type: 'open-demo', campaignId: audit.id });
+const ready: CampaignSourceSnapshot = { status: 'ready', campaigns: DEMO_CAMPAIGNS };
 
 describe('campaign workspace navigation', () => {
   it('does not introduce fake active campaigns on initial load', () => {
@@ -30,7 +33,7 @@ describe('campaign workspace navigation', () => {
     expect(reduce(demo, { type: 'leave-demo' })).toEqual(initial);
   });
 
-  it('clears replay and focus when selecting a different campaign', () => {
+  it('starts a previously unseen campaign without another campaign’s replay and focus', () => {
     const replay = { ...demo, cursor: 3, focusedSessionId: 'authz' };
     expect(
       reduce(replay, { type: 'select-campaign', campaignId: vex.id }),
@@ -50,6 +53,43 @@ describe('campaign workspace navigation', () => {
         [vex],
       ),
     ).toBe(false);
+  });
+
+  it('restores each campaign’s own focus, perspective and replay cursor', () => {
+    const auditReplay = { ...demo, cursor: 2, focusedSessionId: 'authz', view: 'evidence' as const };
+    let state = reduce(auditReplay, { type: 'select-campaign', campaignId: vex.id });
+    state = reduce(state, { type: 'seek', cursor: 1, eventCount: vex.events.length });
+    state = reduce(state, { type: 'focus-session', sessionId: 'vex-analyst' });
+    expect(reduce(state, { type: 'select-campaign', campaignId: audit.id })).toMatchObject({ cursor: 2, focusedSessionId: 'authz', view: 'evidence' });
+    const restored = reduce(reduce(state, { type: 'select-campaign', campaignId: audit.id }), { type: 'select-campaign', campaignId: vex.id });
+    expect(restored).toMatchObject({ cursor: 1, focusedSessionId: 'vex-analyst', view: 'swarm' });
+    expect(reduce(restored, { type: 'select-campaign', campaignId: vex.id })).toEqual(restored);
+  });
+
+  it('keeps the tab available while any concurrent campaign remains active', () => {
+    const source = createDemoCampaignSource();
+    source.enable();
+    source.addCampaign();
+    const history = reduce(demo, { type: 'navigate', view: 'history' });
+    expect(source.getSnapshot().campaigns.filter((item) => item.status === 'Running')).toHaveLength(2);
+    source.completeCampaign(audit.id);
+    expect(shouldShowCampaignTab(history, source.getSnapshot().campaigns)).toBe(true);
+    source.completeCampaign(source.getSnapshot().campaigns.at(-1)!.id);
+    expect(shouldShowCampaignTab(history, source.getSnapshot().campaigns)).toBe(false);
+  });
+
+  it('does not navigate or steal focus when the source adds/completes campaigns', () => {
+    const source = createDemoCampaignSource();
+    source.enable();
+    const browsing = { ...demo, officeView: 'history' as const, cursor: 2, focusedSessionId: 'authz' };
+    source.addCampaign();
+    expect(shouldShowCampaignTab(browsing, source.getSnapshot().campaigns)).toBe(true);
+    expect(browsing.officeView).toBe('history');
+    for (const campaign of source.getSnapshot().campaigns) source.completeCampaign(campaign.id);
+    expect(shouldShowCampaignTab(demo, source.getSnapshot().campaigns)).toBe(true);
+    expect(shouldShowCampaignTab(browsing, source.getSnapshot().campaigns)).toBe(false);
+    expect(reduce(browsing, { type: 'select-campaign', campaignId: audit.id })).toMatchObject({ officeView: 'campaign', cursor: 2, focusedSessionId: 'authz' });
+    expect(reduce(initial, { type: 'select-campaign', campaignId: audit.id })).toEqual(initial);
   });
 
   it('clamps seek, preserves cursor across perspectives and returns to latest', () => {
@@ -87,6 +127,18 @@ describe('demo snapshot projection', () => {
     expect(projectCampaign(audit, null).confirmed).toBe(true);
   });
 
+  it('preserves independent worker/task/observation/candidate/finding/Incident references', () => {
+    const record = {
+      ...audit,
+      sessions: audit.sessions.map((session) => ({ ...session, ownerWorkerId: 'demo-worker-recon', taskIds: ['demo-shared-task', 'demo-second-task'] })),
+      events: audit.events.map((event) => ({ ...event, taskIds: ['demo-shared-task'], observationIds: ['demo-observation'], candidateIds: ['demo-candidate-a', 'demo-candidate-b'], findingIds: ['demo-finding'], incidentIds: ['demo-incident-a', 'demo-incident-b'] })),
+    };
+    const projected = projectCampaign(record, null);
+    expect(projected.sessions[0]?.ownerWorkerId).not.toBe(projected.sessions[0]?.id);
+    expect(projected.sessions[0]?.taskIds).toEqual(projected.sessions[1]?.taskIds);
+    expect(projected.events[0]).toMatchObject({ observationIds: ['demo-observation'], candidateIds: ['demo-candidate-a', 'demo-candidate-b'], incidentIds: ['demo-incident-a', 'demo-incident-b'] });
+  });
+
   it('computes active session counts and never equates VEX with an Incident', () => {
     expect(projectCampaign(audit, null).activeSessions).toHaveLength(3);
     expect(projectCampaign(vex, null).activeSessions).toHaveLength(0);
@@ -96,11 +148,63 @@ describe('demo snapshot projection', () => {
 });
 
 describe('honest preview rendering', () => {
+  it.each(['loading', 'unavailable'] as const)('does not report zero active campaigns when %s makes the count unknown', (status) => {
+    const source = createDemoCampaignSource();
+    source.enable();
+    source.setScenario(status);
+    const html = renderToStaticMarkup(createElement(CampaignSourceSimulator, { snapshot: source.getSnapshot(), controls: source, campaignId: audit.id, onExit: () => undefined }));
+    expect(html).toContain('active count unavailable');
+    expect(html).not.toContain('0 recorded active');
+  });
+  it.each(['loading', 'empty', 'unavailable'] as const)('renders %s source state in both history and detail without fallback data', (status) => {
+    for (const Component of [CampaignHistory, CampaignWorkspace]) {
+      const html = renderToStaticMarkup(createElement(Component, { state: demo, dispatch: () => undefined, source: { status, campaigns: [] } }));
+      expect(html).not.toContain(audit.title);
+      expect(html).toContain('role="status"');
+      expect(html).toContain(status === 'loading' ? 'Loading campaign records' : status === 'empty' ? 'No campaign records' : 'Campaign source unavailable');
+    }
+  });
+
+  it.each(['stale', 'disconnected'] as const)('labels retained %s data without claiming live updates', (status) => {
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, cursor: 1, view: 'evidence' }, dispatch: () => undefined, source: { ...ready, status } }));
+    expect(html).toContain(audit.title);
+    expect(html).toContain('Back to latest cached');
+    expect(html).not.toContain('Back to Live');
+    expect(html).not.toContain('Clean baseline → false');
+  });
+
+  it('never falls back to a different campaign when the selected ID is missing', () => {
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, campaignId: 'missing' }, dispatch: () => undefined, source: ready }));
+    expect(html).toContain('Selected campaign unavailable');
+    expect(html).not.toContain(audit.title);
+  });
+
+  it('supports an empty event history without invalid replay controls or evidence', () => {
+    const source = createDemoCampaignSource();
+    source.enable();
+    source.addCampaign();
+    const record = source.getSnapshot().campaigns.at(-1)!;
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, campaignId: record.id, view: 'evidence' }, dispatch: () => undefined, source: source.getSnapshot() }));
+    expect(html).toContain('No recorded events yet');
+    expect(html).not.toContain('type="range"');
+    expect(html).not.toContain('Clean baseline → false');
+    expect(reduce(demo, { type: 'seek', cursor: 0, eventCount: 0 }).cursor).toBeNull();
+  });
+
+  it('shows newer record awareness without moving a replay cursor', () => {
+    const source = createDemoCampaignSource();
+    source.enable();
+    source.appendRecord(audit.id);
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: { ...demo, view: 'evidence', cursor: 2 }, dispatch: () => undefined, source: source.getSnapshot() }));
+    expect(html).toContain('5 newer records');
+    expect(html).not.toContain('Clean baseline → false');
+  });
   it('shows an empty connected-history state until demo is explicitly enabled', () => {
     const html = renderToStaticMarkup(
       createElement(CampaignHistory, {
         state: initial,
         dispatch: () => undefined,
+        source: { status: 'disconnected', campaigns: [] },
       }),
     );
     expect(html).toContain('No campaign history connected');
@@ -112,6 +216,7 @@ describe('honest preview rendering', () => {
       createElement(CampaignWorkspace, {
         state: { ...demo, view: 'evidence' },
         dispatch: () => undefined,
+        source: ready,
       }),
     );
     expect(html).toContain(
@@ -128,6 +233,7 @@ describe('honest preview rendering', () => {
       createElement(CampaignWorkspace, {
         state: { ...demo, view: 'evidence', cursor: 2 },
         dispatch: () => undefined,
+        source: ready,
       }),
     );
     expect(html).not.toContain('Clean baseline → false');

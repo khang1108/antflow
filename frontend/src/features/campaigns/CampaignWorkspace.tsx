@@ -28,14 +28,15 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
+import type { CampaignSourceSnapshot } from './campaignSource';
+import { CampaignSourceState } from './CampaignSourceState';
 import {
   projectCampaign,
   type CampaignSession,
   type CampaignView,
   type CampaignWorkspaceAction,
   type CampaignWorkspaceState,
-  type DemoCampaign,
+  type CampaignRecord,
 } from './campaignWorkspace';
 import './campaigns.css';
 
@@ -114,7 +115,7 @@ function SessionGraph({
   campaign,
   state,
   dispatch,
-}: WorkspaceProps & { campaign: DemoCampaign }) {
+}: Pick<WorkspaceProps, 'state' | 'dispatch'> & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
   const graph = useMemo(() => {
     const positions = [
@@ -192,9 +193,11 @@ function SessionGraph({
 interface WorkspaceProps {
   state: CampaignWorkspaceState;
   dispatch: Dispatch<CampaignWorkspaceAction>;
+  source: CampaignSourceSnapshot;
+  onPreview?: () => void;
 }
 
-export function CampaignHistory({ state, dispatch }: WorkspaceProps) {
+export function CampaignHistory({ state, dispatch, source, onPreview }: WorkspaceProps) {
   return (
     <section
       className="campaign-history campaign-ui"
@@ -211,25 +214,10 @@ export function CampaignHistory({ state, dispatch }: WorkspaceProps) {
           {state.demoEnabled ? 'Demo records' : 'No backend connected'}
         </span>
       </div>
-      {!state.demoEnabled ? (
-        <div className="campaign-empty">
-          <History size={30} />
-          <h2>No campaign history connected</h2>
-          <p>
-            The campaign API is being built. Preview the workspace with clearly
-            labeled sample data.
-          </p>
-          <Button
-            onClick={() =>
-              dispatch({ type: 'open-demo', campaignId: DEMO_CAMPAIGNS[0].id })
-            }
-          >
-            Explore demo workspace <ArrowRight size={14} />
-          </Button>
-        </div>
-      ) : (
+      {source.status !== 'ready' && <CampaignSourceState snapshot={source} onPreview={onPreview} />}
+      {source.campaigns.length > 0 && (
         <div className="campaign-history-list">
-          {DEMO_CAMPAIGNS.map((campaign) => (
+          {source.campaigns.map((campaign) => (
             <button
               className="campaign-history-row"
               key={campaign.id}
@@ -263,10 +251,25 @@ export function CampaignHistory({ state, dispatch }: WorkspaceProps) {
   );
 }
 
-export function CampaignWorkspace({ state, dispatch }: WorkspaceProps) {
-  const campaign =
-    DEMO_CAMPAIGNS.find((item) => item.id === state.campaignId) ??
-    DEMO_CAMPAIGNS[0];
+export function CampaignWorkspace({ state, dispatch, source }: WorkspaceProps) {
+  const campaign = source.campaigns.find((item) => item.id === state.campaignId);
+  if (!campaign) {
+    return (
+      <section className="campaign-ui campaign-history" aria-label="Campaign detail">
+        {source.status !== 'ready' ? <CampaignSourceState snapshot={source} /> : (
+          <div className="campaign-empty" role="status">
+            <h2>Selected campaign unavailable</h2>
+            <p>The source does not contain this campaign. Choose another record from Campaign History.</p>
+          </div>
+        )}
+        <Button variant="secondary" onClick={() => dispatch({ type: 'navigate', view: 'history' })}>Open Campaign History</Button>
+      </section>
+    );
+  }
+  return <CampaignDetail campaign={campaign} state={state} dispatch={dispatch} source={source} />;
+}
+
+function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
   const focusedSession = snapshot.sessions.find(
     (session) => session.id === state.focusedSessionId,
@@ -290,10 +293,8 @@ export function CampaignWorkspace({ state, dispatch }: WorkspaceProps) {
           <strong>Demo workspace</strong> — synthetic data, no live requests or
           backend actions.
         </span>
-        <button onClick={() => dispatch({ type: 'leave-demo' })}>
-          Exit demo
-        </button>
       </div>
+      {source.status !== 'ready' && <CampaignSourceState snapshot={source} />}
       <header className="campaign-header">
         <div className="campaign-title-group">
           <p className="campaign-eyebrow">
@@ -318,7 +319,7 @@ export function CampaignWorkspace({ state, dispatch }: WorkspaceProps) {
               })
             }
           >
-            {DEMO_CAMPAIGNS.map((item) => (
+            {source.campaigns.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.target} · {item.status}
               </option>
@@ -605,10 +606,14 @@ export function CampaignWorkspace({ state, dispatch }: WorkspaceProps) {
               size="xs"
               onClick={() => dispatch({ type: 'back-to-live' })}
             >
-              Back to Live <ArrowRight size={13} />
+              {source.status === 'ready' ? 'Back to Live' : 'Back to latest cached'} <ArrowRight size={13} />
             </Button>
           )}
         </div>
+        {state.cursor !== null && (
+          <p className="campaign-new-records" role="status">{Math.max(0, campaign.events.length - snapshot.sequence - 1)} newer records · replay stays at the selected event</p>
+        )}
+        {campaign.events.length === 0 ? <p className="campaign-quiet-note">No recorded events yet. No replay or verification evidence is available.</p> : <>
         <div className="campaign-timeline-controls">
           <button
             aria-label="Previous recorded event"
@@ -635,15 +640,16 @@ export function CampaignWorkspace({ state, dispatch }: WorkspaceProps) {
           >
             <ArrowRight size={15} />
           </button>
-          <span className="campaign-timeline-time">{selectedEvent.time}</span>
+          <span className="campaign-timeline-time">{selectedEvent?.time}</span>
         </div>
         <div className="campaign-timeline-caption">
-          <strong>{selectedEvent.title}</strong>
+          <strong>{selectedEvent?.title}</strong>
           <span>
             {snapshot.sequence + 1} / {campaign.events.length} events ·{' '}
-            {state.cursor === null ? 'Latest demo snapshot' : 'Replay snapshot'}
+            {state.cursor === null ? 'Latest source snapshot' : 'Replay snapshot'}
           </span>
         </div>
+        </>}
       </footer>
     </section>
   );
