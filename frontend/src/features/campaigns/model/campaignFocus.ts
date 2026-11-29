@@ -1,15 +1,15 @@
 import type { CampaignWorkspaceState, projectCampaign } from './campaignWorkspace';
 
-export type CampaignFocusKind = 'session' | 'task' | 'candidate' | 'observation' | 'evidence';
+export type CampaignFocusKind = 'session' | 'task' | 'candidate' | 'observation' | 'evidence' | 'artifact';
 type Snapshot = ReturnType<typeof projectCampaign>;
 
 // Only follows explicit, cursor-visible relationships inside the selected campaign.
 export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspaceState) {
   const entries: readonly [CampaignFocusKind, string | null][] = [
     ['session', state.focusedSessionId], ['candidate', state.focusedCandidateId],
-    ['observation', state.focusedObservationId], ['task', state.focusedTaskId], ['evidence', state.focusedEvidenceId],
+    ['observation', state.focusedObservationId], ['task', state.focusedTaskId], ['evidence', state.focusedEvidenceId], ['artifact', state.focusedArtifactId],
   ];
-  const selected = entries.find(([, id]) => id !== null);
+  const selected = entries.find(([, id]) => typeof id === 'string');
   if (!selected || selected[1] === null) return null;
   const [kind, id] = selected;
   const sessions = new Set<string>();
@@ -17,6 +17,7 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
   const candidates = new Set<string>();
   const observations = new Set<string>();
   const evidence = new Set<string>();
+  const artifacts = new Set<string>();
   let label: string | undefined;
 
   if (kind === 'session') {
@@ -45,6 +46,11 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
       sessions.add(observation.publisherSessionId);
       observation.consumers.forEach((consumer) => { sessions.add(consumer.sessionId); tasks.add(consumer.taskId); });
     }
+  } else if (kind === 'artifact') {
+    const branch = snapshot.remediation.find((item) => item.artifacts.some((artifact) => artifact.id === id));
+    const artifact = branch?.artifacts.find((item) => item.id === id);
+    label = artifact?.label;
+    if (artifact && branch) { artifacts.add(id); candidates.add(branch.candidateId); branch.lineage?.forEach((link) => sessions.add(link.sessionId)); }
   } else {
     const ref = snapshot.evidence.find((item) => item.id === id);
     label = ref?.label;
@@ -61,7 +67,7 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
     // Only an observation focus traverses its actually recorded consumer tasks.
     snapshot.tasks.filter((task) => tasks.has(task.id)).forEach((task) => {
       task.observationIds.forEach((ref) => observations.add(ref));
-      if (kind !== 'candidate') task.candidateIds.forEach((ref) => candidates.add(ref));
+      if (kind !== 'candidate' && kind !== 'artifact') task.candidateIds.forEach((ref) => candidates.add(ref));
     });
     snapshot.candidates.filter((candidate) => candidates.has(candidate.id)).forEach((candidate) => {
       candidate.sessionIds.forEach((ref) => sessions.add(ref));
@@ -74,6 +80,10 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
         observation.consumers.forEach((consumer) => { sessions.add(consumer.sessionId); tasks.add(consumer.taskId); });
       }
     });
+    if (kind === 'candidate') snapshot.remediation.filter((branch) => branch.candidateId === id).forEach((branch) => {
+      branch.artifacts.forEach((artifact) => artifacts.add(artifact.id));
+      branch.lineage?.forEach((link) => sessions.add(link.sessionId));
+    });
     snapshot.verifiers.filter((run) => candidates.has(run.candidateId)).forEach((run) => run.checks.forEach((check) => check.evidenceIds.forEach((ref) => evidence.add(ref))));
     snapshot.attempts.filter((attempt) => candidates.has(attempt.candidateId)).forEach((attempt) => attempt.result?.evidenceIds.forEach((ref) => evidence.add(ref)));
   }
@@ -82,7 +92,7 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
     kind, id, available: label !== undefined,
     label: label ?? `Selected ${kind} unavailable in this snapshot`,
     sessionIds: [...sessions], taskIds: [...tasks], candidateIds: [...candidates],
-    observationIds: [...observations], evidenceIds: [...evidence],
+    observationIds: [...observations], evidenceIds: [...evidence], artifactIds: [...artifacts],
   };
 }
 
@@ -90,6 +100,7 @@ export function eventMatchesFocus(event: Snapshot['events'][number], focus: Retu
   if (!focus) return true;
   if (!focus.available) return false;
   if (focus.kind === 'session') return event.sessionId === focus.id;
+  if (focus.kind === 'artifact') return event.artifactIds?.includes(focus.id) ?? false;
   return Boolean(event.sessionId && focus.sessionIds.includes(event.sessionId)) ||
     Boolean(event.taskIds?.some((id) => focus.taskIds.includes(id))) ||
     Boolean(event.candidateIds?.some((id) => focus.candidateIds.includes(id))) ||

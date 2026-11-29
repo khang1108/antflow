@@ -85,6 +85,8 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
   const remediation = projectRemediation(campaign, sequence, verifiers.flatMap((run) => run.verdict?.outcome === 'confirmed' && run.verdict.findingId && confirmedCandidates.some((candidate) => candidate.id === run.candidateId) && confirmationDisplayIssue(run, campaign.tier) === null ? [{ findingId: run.verdict.findingId, candidateId: run.candidateId }] : []));
   const knownIncidents = (campaign.remediation ?? []).flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
   const visibleIncidents = remediation.flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
+  const knownArtifacts = (campaign.remediation ?? []).flatMap((branch) => branch.artifacts);
+  const visibleArtifacts = remediation.flatMap((branch) => branch.artifacts);
   const events = campaign.events.slice(0, sequence + 1).map((event) => {
     const { branchId, sessionId, ...base } = event;
     return {
@@ -96,6 +98,7 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
       ...(event.candidateIds ? { candidateIds: visibleRefs(event.candidateIds, allCandidates, visibleCandidates) } : {}),
       ...(event.findingIds ? { findingIds: visibleRefs(event.findingIds, knownFindingIds, visibleFindingIds) } : {}),
       ...(event.incidentIds ? { incidentIds: visibleRefs(event.incidentIds, knownIncidents, visibleIncidents) } : {}),
+      ...(event.artifactIds ? { artifactIds: visibleRefs(event.artifactIds, knownArtifacts, visibleArtifacts) } : {}),
     };
   });
   return {

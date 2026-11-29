@@ -50,6 +50,7 @@ import { PlaybookManager } from '@/features/playbooks/components/PlaybookManager
 import { CampaignContextTools } from './CampaignContextTools';
 import { RemediationBranches } from './RemediationBranches';
 import { campaignSessionPositions } from '../model/campaignSessionLayout';
+import { RemediationArtifactInspector } from './RemediationArtifactInspector';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -311,6 +312,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
       case 'observation': dispatch({ type: 'focus-observation', observationId: id }); break;
       case 'task': dispatch({ type: 'focus-task', taskId: id }); break;
       case 'evidence': dispatch({ type: 'focus-evidence', evidenceId: id }); break;
+      case 'artifact': dispatch({ type: 'focus-artifact', artifactId: id }); break;
     }
   };
   const selectedEvent = campaign.events[snapshot.sequence] ?? campaign.events[0];
@@ -461,7 +463,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
-              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} />
+              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} onFocusArtifact={(artifactId) => dispatch({ type: 'focus-artifact', artifactId })} />
               {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}
@@ -496,7 +498,9 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           className="campaign-communication"
           aria-label="Agent communication"
         >
-          {state.inspector === 'steering' ? (
+          {state.inspector === 'artifact' ? (
+            <RemediationArtifactInspector artifactId={state.focusedArtifactId} snapshot={snapshot} onClose={() => dispatch({ type: 'focus-artifact', artifactId: null })} />
+          ) : state.inspector === 'steering' ? (
             <SessionSteering key={`${campaign.id}:${state.focusedSessionId}`} campaign={campaign} sessionId={state.focusedSessionId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} onClose={() => dispatch({ type: 'inspect-steering', open: false })} />
           ) : state.inspector === 'coverage' ? (
             <CoverageInspector snapshot={snapshot} onClose={() => dispatch({ type: 'inspect-coverage', open: false })} />

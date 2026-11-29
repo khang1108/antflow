@@ -1,11 +1,12 @@
 import type { CampaignRecord } from './campaignWorkspace';
+import { projectRemediationArtifact, type RemediationArtifact } from './campaignArtifacts';
 
 export interface RemediationBranch {
   id: string; findingId: string; candidateId: string; createdAt: number;
   incident?: { id: string; recordedAt: number };
   worktree?: { ref: string; branchName?: string; recordedAt: number };
   lineage?: readonly { stage: 'root_cause' | 'patch_author' | 'regression_writer'; sessionId: string; recordedAt: number }[];
-  artifacts: readonly { id: string; kind: 'diff_summary' | 'regression' | 'trust_report' | 'heldout_summary'; label: string; recordedAt: number }[];
+  artifacts: readonly RemediationArtifact[];
   approvals: readonly { id: string; recordedAt: number; status: 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed'; reason?: string }[];
   updates: readonly { recordedAt: number; state: 'queued' | 'patching' | 'verifying' | 'verified_fix' | 'awaiting_approval' | 'approval_rejected' | 'approval_expired' | 'draft_pr' | 'merged' | 'reverted' | 'failed' | 'cancelled'; summary: string; artifactIds: readonly string[] }[];
 }
@@ -17,7 +18,7 @@ export function projectRemediation(campaign: CampaignRecord, sequence: number, c
       !campaign.verifiers.some((run) => run.verdict?.findingId === branch.findingId && run.verdict.recordedAt <= sequence)));
   const projected = visible.map((branch) => {
     const { incident, worktree, lineage, ...base } = branch;
-    const artifacts = branch.artifacts.filter((artifact) => artifact.recordedAt <= sequence);
+    const artifacts = branch.artifacts.filter((artifact) => artifact.recordedAt <= sequence).map((artifact) => projectRemediationArtifact(artifact, sequence));
     return {
       ...base,
       ...(incident && incident.recordedAt <= sequence ? { incident } : {}),

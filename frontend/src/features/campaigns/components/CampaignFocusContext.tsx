@@ -12,6 +12,7 @@ export function CampaignFocusContext({ focus, snapshot, onFocus }: {
     ...focus.taskIds.map((id) => ({ kind: 'task' as const, id, label: snapshot.tasks.find((item) => item.id === id)?.purpose ?? `Task unavailable: ${id}` })),
     ...focus.candidateIds.map((id) => ({ kind: 'candidate' as const, id, label: snapshot.candidates.find((item) => item.id === id)?.title ?? `Candidate unavailable: ${id}` })),
     ...focus.observationIds.map((id) => ({ kind: 'observation' as const, id, label: snapshot.observations.find((item) => item.id === id)?.id ?? `Observation unavailable: ${id}` })),
+    ...focus.artifactIds.map((id) => ({ kind: 'artifact' as const, id, label: snapshot.remediation.flatMap((branch) => branch.artifacts).find((item) => item.id === id)?.label ?? `Artifact unavailable: ${id}` })),
     ...focus.evidenceIds.map((id) => ({ kind: 'evidence' as const, id, label: snapshot.evidence.find((item) => item.id === id)?.label ?? `Evidence unavailable: ${id}` })),
   ];
   const selectedEvidence = focus.kind === 'evidence' ? snapshot.evidence.find((item) => item.id === focus.id) : undefined;

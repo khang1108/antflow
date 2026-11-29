@@ -96,6 +96,18 @@
 .campaign-remediation :is(h3, h4) {
   font-weight: 600;
 }
+.campaign-artifact-inspector {
+  font-size: 12px;
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.campaign-artifact-inspector :is(p, h3, h4) {
+  margin-block: 8px;
+}
+.campaign-artifact-inspector article {
+  padding-block: 8px;
+  border-bottom: 1px dashed var(--campaign-line);
+}
 .campaign-lineage-row {
   padding: 8px 12px;
   margin-block: 8px;

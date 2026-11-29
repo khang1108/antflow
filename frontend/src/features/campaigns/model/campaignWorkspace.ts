@@ -34,6 +34,7 @@ export interface CampaignEvent {
   incidentIds?: readonly string[];
   phase?: 'discovery' | 'remediation';
   branchId?: string;
+  artifactIds?: readonly string[];
 }
 
 export interface CampaignRecord {
@@ -75,7 +76,8 @@ export interface CampaignWorkspaceState {
   focusedObservationId: string | null;
   focusedTaskId: string | null;
   focusedEvidenceId: string | null;
-  inspector: 'communication' | 'coverage' | 'steering';
+  focusedArtifactId: string | null;
+  inspector: 'communication' | 'coverage' | 'steering' | 'artifact';
   expandedGroups: readonly CampaignGroup[];
   historyFilter: CampaignHistoryFilter;
   selections: Readonly<Record<string, {
@@ -86,7 +88,8 @@ export interface CampaignWorkspaceState {
     focusedObservationId: string | null;
     focusedTaskId: string | null;
     focusedEvidenceId: string | null;
-    inspector: 'communication' | 'coverage' | 'steering';
+    focusedArtifactId: string | null;
+    inspector: 'communication' | 'coverage' | 'steering' | 'artifact';
     expandedGroups: readonly CampaignGroup[];
   }>>;
 }
@@ -97,6 +100,7 @@ const EMPTY_ENTITY_FOCUS = {
   focusedObservationId: null,
   focusedTaskId: null,
   focusedEvidenceId: null,
+  focusedArtifactId: null,
 };
 
 export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
@@ -128,7 +132,8 @@ export type CampaignWorkspaceAction =
   | { type: 'focus-task'; taskId: string | null }
   | { type: 'focus-evidence'; evidenceId: string | null }
   | { type: 'filter-history'; filter: Partial<CampaignHistoryFilter> }
-  | { type: 'inspect-steering'; open: boolean };
+  | { type: 'inspect-steering'; open: boolean }
+  | { type: 'focus-artifact'; artifactId: string | null };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -168,6 +173,7 @@ export function campaignWorkspaceReducer(
         focusedObservationId: saved?.focusedObservationId ?? null,
         focusedTaskId: saved?.focusedTaskId ?? null,
         focusedEvidenceId: saved?.focusedEvidenceId ?? null,
+        focusedArtifactId: saved?.focusedArtifactId ?? null,
         inspector: saved?.inspector ?? 'communication',
         expandedGroups: saved?.expandedGroups ?? [],
         selections: {
@@ -180,6 +186,7 @@ export function campaignWorkspaceReducer(
             focusedObservationId: state.focusedObservationId,
             focusedTaskId: state.focusedTaskId,
             focusedEvidenceId: state.focusedEvidenceId,
+            focusedArtifactId: state.focusedArtifactId,
             inspector: state.inspector,
             expandedGroups: state.expandedGroups,
           },
@@ -215,6 +222,8 @@ export function campaignWorkspaceReducer(
       return { ...state, inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
     case 'inspect-steering':
       return { ...state, inspector: action.open ? 'steering' : 'communication' };
+    case 'focus-artifact':
+      return { ...state, ...EMPTY_ENTITY_FOCUS, focusedArtifactId: action.artifactId, inspector: action.artifactId ? 'artifact' : 'communication' };
     case 'filter-history':
       return { ...state, historyFilter: { ...state.historyFilter, ...action.filter } };
     case 'toggle-group':
