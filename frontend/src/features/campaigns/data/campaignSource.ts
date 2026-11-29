@@ -1,6 +1,8 @@
 import { DEMO_CAMPAIGNS } from './campaignDemo';
 import type { CampaignRecord } from '../model/campaignWorkspace';
 import { createVerificationSample, type VerificationScenario } from './campaignVerificationSamples';
+import { createAdvisorySample } from './campaignAdvisoryDemo';
+import type { AdvisoryScenario } from '../model/campaignModels';
 
 export type CampaignSourceStatus =
   | 'loading' | 'empty' | 'unavailable' | 'disconnected' | 'stale' | 'ready';
@@ -25,6 +27,7 @@ export interface DemoCampaignControls {
   completeCampaign: (campaignId: string) => void;
   addCampaign: () => void;
   addVerificationSample: (scenario: VerificationScenario) => void;
+  addAdvisorySample: (scenario: AdvisoryScenario) => void;
 }
 
 // Manual, deterministic lifecycle simulation. No timers, network, SSE or reconnect claims.
@@ -90,6 +93,11 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
         detail: 'Local lifecycle transition only. No new verification or remediation outcome.',
       }],
     })),
+    addAdvisorySample: (scenario) => {
+      if (!enabled || snapshot.status !== 'ready') return;
+      campaigns = [...campaigns, createAdvisorySample(DEMO_CAMPAIGNS[0], scenario, `demo-advisory-${nextRun++}`)];
+      publish('ready');
+    },
     addVerificationSample: (scenario) => {
       if (!enabled || snapshot.status !== 'ready') return;
       const sample = createVerificationSample(DEMO_CAMPAIGNS[0], scenario, `demo-verifier-${nextRun++}`);

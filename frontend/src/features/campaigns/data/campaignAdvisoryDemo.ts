@@ -1,11 +1,5 @@
-import type { AdvisoryAssessment, AdvisoryOutcome, EvidenceRef, ImpactAssessment } from '../model/campaignModels';
+import type { AdvisoryAssessment, AdvisoryOutcome, AdvisoryScenario, EvidenceRef, ImpactAssessment } from '../model/campaignModels';
 import type { CampaignRecord } from '../model/campaignWorkspace';
-
-export const ADVISORY_SCENARIOS = [
-  'not_present', 'present_not_reachable', 'reachable_not_triggerable', 'exploitable',
-  'inconclusive', 'infrastructure_error', 'budget_exhausted', 'missing-dependency-evidence', 'control-disproved', 'cancelled',
-] as const;
-export type AdvisoryScenario = typeof ADVISORY_SCENARIOS[number];
 
 export const DEMO_ADVISORY_REVIEW: { advisory: AdvisoryAssessment; evidence: readonly EvidenceRef[]; impact: ImpactAssessment } = {
   advisory: {

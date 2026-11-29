@@ -35,6 +35,7 @@ import { CampaignExecution } from './CampaignExecution';
 import { CampaignGraphFit } from './CampaignGraphFit';
 import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from '../model/campaignFocus';
 import { CampaignFocusContext } from './CampaignFocusContext';
+import { AdvisoryChain } from './AdvisoryChain';
 import {
   projectCampaign,
   type CampaignSession,
@@ -405,7 +406,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           )}
           {state.view === 'evidence' && (
             <div className="campaign-detail-view campaign-evidence-view">
-              {snapshot.advisory && <section aria-label="Projected advisory evidence"><h3>Advisory evidence · Demo</h3><p>{snapshot.advisory.advisoryRef} · {snapshot.advisory.stages.length} recorded stages in this snapshot. No classification is inferred from missing stages.</p></section>}
+              {(snapshot.advisory || campaign.source === 'Advisory') && <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             <CandidateEvidence
               snapshot={snapshot}
               selectedId={state.focusedCandidateId}

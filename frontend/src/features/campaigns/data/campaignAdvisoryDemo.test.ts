@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ADVISORY_SCENARIOS, createAdvisorySample, DEMO_ADVISORY_REVIEW } from './campaignAdvisoryDemo';
+import { createAdvisorySample, DEMO_ADVISORY_REVIEW } from './campaignAdvisoryDemo';
 import { DEMO_CAMPAIGNS } from './campaignDemo';
-import type { AdvisoryOutcome } from '../model/campaignModels';
+import { ADVISORY_SCENARIOS, type AdvisoryOutcome } from '../model/campaignModels';
 
 const audit = DEMO_CAMPAIGNS[0];
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CampaignSourceSnapshot, CampaignSourceStatus, DemoCampaignControls } from '../data/campaignSource';
 import { VERIFICATION_SCENARIOS, type VerificationScenario } from '../data/campaignVerificationSamples';
 import { Button } from '@/shared/ui/Button';
+import { ADVISORY_SCENARIOS, type AdvisoryScenario } from '../model/campaignModels';
 import '../styles/campaigns.css';
 
 const SOURCE_COPY: Record<CampaignSourceStatus, { title: string; detail: string }> = {
@@ -46,6 +47,7 @@ export function CampaignSourceSimulator({
 }) {
   const selected = snapshot.campaigns.find((campaign) => campaign.id === campaignId);
   const [verificationScenario, setVerificationScenario] = useState<VerificationScenario>('complete');
+  const [advisoryScenario, setAdvisoryScenario] = useState<AdvisoryScenario>('present_not_reachable');
   return (
     <div className="campaign-source-tools campaign-ui">
       <details>
@@ -73,6 +75,12 @@ export function CampaignSourceSimulator({
             {VERIFICATION_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}
           </select>
           <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addVerificationSample(verificationScenario)}>Add verification sample</Button>
+          <label htmlFor="campaign-advisory-sample">Advisory sample</label>
+          <select id="campaign-advisory-sample" value={advisoryScenario} onChange={(event) => {
+            const scenario = ADVISORY_SCENARIOS.find((item) => item === event.target.value);
+            if (scenario) setAdvisoryScenario(scenario);
+          }}>{ADVISORY_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}</select>
+          <Button size="xs" variant="secondary" disabled={snapshot.status !== 'ready'} onClick={() => controls.addAdvisorySample(advisoryScenario)}>Add advisory sample</Button>
           <span>Manual local simulation, not agent steering or reconnect.</span>
         </div>
       </details>

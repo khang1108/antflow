@@ -1,4 +1,10 @@
 // Consumed presentation records, not official backend DTOs. All sample results are synthetic.
+export const ADVISORY_SCENARIOS = [
+  'not_present', 'present_not_reachable', 'reachable_not_triggerable', 'exploitable',
+  'inconclusive', 'infrastructure_error', 'budget_exhausted', 'missing-dependency-evidence', 'control-disproved', 'cancelled',
+] as const;
+export type AdvisoryScenario = typeof ADVISORY_SCENARIOS[number];
+
 export type AdvisoryOutcome = 'not_present' | 'present_not_reachable' | 'reachable_not_triggerable' | 'exploitable';
 export type AdvisoryStageId = 'installed' | 'reachable' | 'triggerable' | 'independently_exploitable';
 
