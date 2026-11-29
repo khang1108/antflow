@@ -36,6 +36,8 @@ import { CampaignGraphFit } from './CampaignGraphFit';
 import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from '../model/campaignFocus';
 import { CampaignFocusContext } from './CampaignFocusContext';
 import { AdvisoryChain } from './AdvisoryChain';
+import { AdvisoryResultSummary } from './AdvisoryResultSummary';
+import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
   type CampaignSession,
@@ -233,7 +235,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview }: Workspac
                 >
                   {campaign.status}
                 </span>
-                <span className="campaign-muted">{campaign.outcome}</span>
+                <span className="campaign-muted">{campaign.source === 'Advisory' ? describeAdvisory(projectCampaign(campaign, null), campaign.tier).label : campaign.outcome}</span>
               </span>
               <ChevronRight size={16} />
             </button>
@@ -265,6 +267,7 @@ export function CampaignWorkspace({ state, dispatch, source }: WorkspaceProps) {
 function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & { campaign: CampaignRecord }) {
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
+  const advisoryResult = describeAdvisory(snapshot, campaign.tier);
   const communication = snapshot.events.filter((event) => eventMatchesFocus(event, focus));
   const focusEntity = (kind: CampaignFocusKind, id: string) => {
     switch (kind) {
@@ -300,7 +303,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           <p>
             {state.cursor !== null
               ? 'Recorded demo snapshot'
-              : campaign.outcome}
+              : campaign.source === 'Advisory' ? advisoryResult.label : campaign.outcome}
           </p>
         </div>
         <div className="campaign-selector">
@@ -407,6 +410,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           {state.view === 'evidence' && (
             <div className="campaign-detail-view campaign-evidence-view">
               {(snapshot.advisory || campaign.source === 'Advisory') && <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
+              {(snapshot.advisory || campaign.source === 'Advisory') && <AdvisoryResultSummary result={advisoryResult} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />}
             <CandidateEvidence
               snapshot={snapshot}
               selectedId={state.focusedCandidateId}

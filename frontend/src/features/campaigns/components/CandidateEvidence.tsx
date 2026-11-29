@@ -1,5 +1,5 @@
 import { Button } from '@/shared/ui/Button';
-import { confirmationDisplayIssue } from '../model/campaignProjection';
+import { confirmationDisplayIssue } from '../model/campaignVerification';
 import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
 import { CandidateAttempts } from './CampaignAttempts';
 import type { CampaignGroup, CampaignRecord, projectCampaign } from '../model/campaignWorkspace';

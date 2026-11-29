@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { createDemoCampaignSource } from '../data/campaignSource';
 import { deriveCampaignFocus } from './campaignFocus';
-import { confirmationDisplayIssue } from './campaignProjection';
+import { confirmationDisplayIssue } from './campaignVerification';
 import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from './campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];

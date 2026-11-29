@@ -1,5 +1,5 @@
 import type { VerifierRecord } from '../model/campaignModels';
-import { confirmationDisplayIssue } from '../model/campaignProjection';
+import { confirmationDisplayIssue } from '../model/campaignVerification';
 import type { CampaignRecord, projectCampaign } from '../model/campaignWorkspace';
 
 export function ArbiterEvidenceInspector({ runs, snapshot, tier, onFocusEvidence }: {

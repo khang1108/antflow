@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { projectCampaign } from './campaignWorkspace';
+import { createAdvisorySample } from '../data/campaignAdvisoryDemo';
+import { describeAdvisory } from './campaignAssessment';
 
 const advisory = DEMO_CAMPAIGNS[1];
 
 describe('advisory/impact cursor projection', () => {
+  it('only displays supported canonical classifications and never treats failures as negative VEX', () => {
+    const base = DEMO_CAMPAIGNS[0];
+    for (const outcome of ['not_present', 'present_not_reachable', 'reachable_not_triggerable', 'exploitable'] as const) {
+      const record = createAdvisorySample(base, outcome, `case-${outcome}`);
+      expect(describeAdvisory(projectCampaign(record, null), record.tier).kind).toBe(outcome === 'exploitable' ? 'exploitable' : 'vex');
+    }
+    for (const kind of ['budget_exhausted', 'infrastructure_error', 'inconclusive'] as const) {
+      const record = createAdvisorySample(base, kind, `case-${kind}`);
+      const result = describeAdvisory(projectCampaign(record, null), record.tier);
+      expect(result.kind).toBe(kind);
+      expect(result.outcome).toBeUndefined();
+    }
+    const missing = createAdvisorySample(base, 'missing-dependency-evidence', 'missing');
+    expect(describeAdvisory(projectCampaign(missing, null), missing.tier).kind).toBe('unsupported');
+    const unverified = { ...createAdvisorySample(base, 'exploitable', 'invalid'), verifiers: [] };
+    expect(describeAdvisory(projectCampaign(unverified, null), unverified.tier).kind).toBe('unsupported');
+  });
   it('omits later stages/result/impact and uses data rather than the Campaign ID', () => {
     const early = projectCampaign({ ...advisory, id: 'renamed' }, 0);
     expect(early.advisory?.stages).toEqual([]);
