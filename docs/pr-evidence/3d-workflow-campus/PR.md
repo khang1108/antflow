@@ -1,6 +1,6 @@
 # PR Evidence — 3×3 Workflow-Stage 3D Company Campus & Live Stage Routing (`feat/3d-workflow-campus` → `develop`)
 
-**Base:** `develop` (`435d5ee`) · **Feature Branch:** `feat/3d-workflow-campus` · **Spec:** `docs/momo_shieldops_spec.md` (`v6.4`, Mục 6.8 & 6.9)
+**Base:** `develop` (`3fb27af`) · **Feature Branch:** `feat/3d-workflow-campus` · **Spec:** `docs/momo_shieldops_spec.md` (`v6.4`, Mục 6.8 & 6.9)
 
 ---
 
@@ -24,6 +24,10 @@
 - **Workflow Event Routing, 9-Stage Camera Switcher & Documentation (`incidentActivity.ts`, `useIncidentActivity.ts`, `departmentRoster.ts`, `campusGrid.ts`, `CampusViewport3D.tsx`, `VirtualOfficePage.tsx`, `OfficeRosterPanel.tsx`, `OfficeInspectorPanel.tsx`, `repositories/*`, `docs/momo_shieldops_spec.md`):**
   - Routed SSE incident phases, running `AuditRun` polls, Watchdog `inFlight` state, and `antflow:sandbox-preparing` build events deterministically to the matching `stageRoom` and `preferredAnchorId`.
   - Replaced repository pod selectors with the top-right 9-stage switcher (`Campus (8)`, `Lounge 8`, `1. Radar` .. `8. Approval`) and synced `docs/momo_shieldops_spec.md` (`v6.4`, Mục 6.8 & 6.9).
+- **Static Mesh Batching & Single-Pass Render Optimization (`scene/shared/bakeStaticScene.ts`, `buildWorkflowCampusScene.ts`, `CampusViewport3D.tsx`, `characterAdapter.ts`, `agentManager.ts`):**
+  - Batches static scene geometry by `(material, shadowBits)` via `mergeGeometries` (`>700` source meshes → `84` merged meshes / `122` total scene meshes, frozen `matrixAutoUpdate = false`), removes all 9 per-room `PointLight`s (`0` `PointLight`s) in favor of studio directional + hemisphere lighting with a `1024×1024` static shadow map (`shadowMap.autoUpdate = false`), disables shadow-map casting on Chibis (`castShadows: false` with grounded contact `shadowDisc`s), defaults to single-pass native MSAA (`dpr <= 1.5`, `compileAsync`) with an optional lazy half-res `FX` bloom toggle (`bloomEnabled` default `false`), caches `canvasRect`, and throttles `pointermove` picking (`>= 28ms`, skipped while dragging).
+- **Scaled-Up Room Proportions & Interior Furniture (`roomShell.ts`, `furniturePrimitives.ts`, `scene/rooms/build*.ts`):**
+  - Raised wall height (`wallH = 2.95u`) and scaled up workstations (`2.80 × 1.38`), ergonomic chairs (`0.92 × 0.86`), dual monitors (`1.20 × 0.74`), wall screens, 42U server racks, holographic graph table, Lounge furniture, and Arena Referee Dais/bastions so rooms read clearly at both overview and room-focus zoom levels.
 
 ---
 
@@ -31,8 +35,8 @@
 
 - **Frontend Checks (`cd frontend && npm run typecheck && npm test && npm run build`):**
   - `tsc --noEmit`: **0 errors**
-  - `vitest run` (Node/SSR environment): **21/21 test files, 103/103 tests passed** (covering A* walkability from `lounge` to all 8 stage rooms, `stageRoom` event routing across all 9 zones, `computeWorkflowCampusOverviewCamera`, and `computeStageRoomFocusTarget`).
-  - `vite build`: **succeeded** (`2,431` modules).
+  - `vitest run` (Node/SSR environment): **24/24 test files, 115/115 tests passed** (covering A* walkability from `lounge` to all 8 stage rooms, `stageRoom` event routing across all 9 zones, `computeWorkflowCampusOverviewCamera`, `computeStageRoomFocusTarget`, and `buildWorkflowCampusScene.test.ts` asserting `sourceMeshCount > 700`, `mergedMeshCount <= 95`, `meshCount <= 130`, `pointLightCount === 0`, `update()`, and `dispose()`).
+  - `vite build`: **succeeded** (`2,430` modules).
 - **Frontend ESLint (`npx eslint --config ../configs/eslint.config.mjs src/features/office src/features/repositories --max-warnings=0`):** **0 errors, 0 warnings**.
 - **Diff Hygiene (`git diff --check`):** **clean**.
 - **Playwright MCP Real Browser E2E (`1440×900`, isolated backend `:4310` / gateway `:4330` / Vite `:4173` / `/tmp/antflow-3d-campus-e2e.db`, synthetic `AntFlow Security Ops` org):**
