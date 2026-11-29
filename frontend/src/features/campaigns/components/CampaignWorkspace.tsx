@@ -49,6 +49,7 @@ import { TargetSecuritySettings } from './TargetSecuritySettings';
 import { PlaybookManager } from '@/features/playbooks/components/PlaybookManager';
 import { CampaignContextTools } from './CampaignContextTools';
 import { RemediationBranches } from './RemediationBranches';
+import { campaignSessionPositions } from '../model/campaignSessionLayout';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -124,18 +125,12 @@ function SessionGraph({
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
   const graph = useMemo(() => {
-    const positions = [
-      { x: 245, y: 0 },
-      { x: 0, y: 90 },
-      { x: 245, y: 90 },
-      { x: 490, y: 90 },
-      { x: 245, y: 180 },
-    ];
+    const positions = campaignSessionPositions(snapshot.sessions);
     const nodes: SessionNode[] = snapshot.sessions.map((session, index) => ({
       id: session.id,
       type: 'campaignSession',
       ariaLabel: `${session.role}, ${session.finishedAt !== undefined && session.finishedAt <= snapshot.sequence ? 'Completed' : 'Running'}, owner ${session.owner}`,
-      position: positions[index] ?? { x: 0, y: index * 140 },
+      position: positions.get(session.id) ?? { x: 0, y: index * 120 },
       data: {
         session,
         completed:
@@ -466,7 +461,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
-              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />
+              <RemediationBranches snapshot={snapshot} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} onFocusSession={(sessionId) => dispatch({ type: 'focus-session', sessionId })} />
               {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}

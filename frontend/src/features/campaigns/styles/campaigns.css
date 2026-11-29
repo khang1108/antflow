@@ -96,6 +96,12 @@
 .campaign-remediation :is(h3, h4) {
   font-weight: 600;
 }
+.campaign-lineage-row {
+  padding: 8px 12px;
+  margin-block: 8px;
+  border-left: 2px solid var(--campaign-line);
+  overflow-wrap: anywhere;
+}
 .campaign-remediation article {
   padding-block: 12px;
   margin-top: 12px;

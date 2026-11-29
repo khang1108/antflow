@@ -4,6 +4,7 @@ export interface RemediationBranch {
   id: string; findingId: string; candidateId: string; createdAt: number;
   incident?: { id: string; recordedAt: number };
   worktree?: { ref: string; branchName?: string; recordedAt: number };
+  lineage?: readonly { stage: 'root_cause' | 'patch_author' | 'regression_writer'; sessionId: string; recordedAt: number }[];
   artifacts: readonly { id: string; kind: 'diff_summary' | 'regression' | 'trust_report' | 'heldout_summary'; label: string; recordedAt: number }[];
   approvals: readonly { id: string; recordedAt: number; status: 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed'; reason?: string }[];
   updates: readonly { recordedAt: number; state: 'queued' | 'patching' | 'verifying' | 'verified_fix' | 'awaiting_approval' | 'approval_rejected' | 'approval_expired' | 'draft_pr' | 'merged' | 'reverted' | 'failed' | 'cancelled'; summary: string; artifactIds: readonly string[] }[];
@@ -15,12 +16,13 @@ export function projectRemediation(campaign: CampaignRecord, sequence: number, c
     !(campaign.verifiers?.some((run) => run.verdict?.findingId === branch.findingId && run.verdict.recordedAt > sequence) &&
       !campaign.verifiers.some((run) => run.verdict?.findingId === branch.findingId && run.verdict.recordedAt <= sequence)));
   const projected = visible.map((branch) => {
-    const { incident, worktree, ...base } = branch;
+    const { incident, worktree, lineage, ...base } = branch;
     const artifacts = branch.artifacts.filter((artifact) => artifact.recordedAt <= sequence);
     return {
       ...base,
       ...(incident && incident.recordedAt <= sequence ? { incident } : {}),
       ...(worktree && worktree.recordedAt <= sequence ? { worktree } : {}),
+      ...(lineage ? { lineage: lineage.filter((link) => link.recordedAt <= sequence && !campaign.sessions.some((session) => session.id === link.sessionId && session.startedAt > sequence)) } : {}),
       artifacts, approvals: branch.approvals.filter((approval) => approval.recordedAt <= sequence),
       updates: branch.updates.filter((update) => update.recordedAt <= sequence).map((update) => ({ ...update, artifactIds: update.artifactIds.filter((id) => !branch.artifacts.some((artifact) => artifact.id === id) || artifacts.some((artifact) => artifact.id === id)) })),
       findingConfirmed: confirmedFindings.some((finding) => finding.findingId === branch.findingId && finding.candidateId === branch.candidateId),

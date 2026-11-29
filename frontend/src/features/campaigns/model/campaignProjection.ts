@@ -86,10 +86,11 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
   const knownIncidents = (campaign.remediation ?? []).flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
   const visibleIncidents = remediation.flatMap((branch) => branch.incident ? [{ id: branch.incident.id }] : []);
   const events = campaign.events.slice(0, sequence + 1).map((event) => {
-    const { branchId, ...base } = event;
+    const { branchId, sessionId, ...base } = event;
     return {
       ...base,
       ...(branchId && visibleRefs([branchId], campaign.remediation ?? [], remediation).length ? { branchId } : {}),
+      ...(sessionId && visibleRefs([sessionId], campaign.sessions, visibleSessions).length ? { sessionId } : {}),
       ...(event.taskIds ? { taskIds: visibleRefs(event.taskIds, allTasks, visibleTasks) } : {}),
       ...(event.observationIds ? { observationIds: visibleRefs(event.observationIds, allObservations, visibleObservations) } : {}),
       ...(event.candidateIds ? { candidateIds: visibleRefs(event.candidateIds, allCandidates, visibleCandidates) } : {}),
