@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { CampaignFocusContext } from './CampaignFocusContext';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
+import { CampaignFocusContext } from '../components/CampaignFocusContext';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { deriveCampaignFocus, eventMatchesFocus } from './campaignFocus';
 import { projectExecution } from './campaignExecution';
 import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from './campaignWorkspace';

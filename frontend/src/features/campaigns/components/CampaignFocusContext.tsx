@@ -1,5 +1,5 @@
-import type { CampaignFocusKind, deriveCampaignFocus } from './campaignFocus';
-import type { projectCampaign } from './campaignWorkspace';
+import type { CampaignFocusKind, deriveCampaignFocus } from '../model/campaignFocus';
+import type { projectCampaign } from '../model/campaignWorkspace';
 
 export function CampaignFocusContext({ focus, snapshot, onFocus }: {
   focus: ReturnType<typeof deriveCampaignFocus>;

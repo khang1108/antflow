@@ -1,5 +1,5 @@
-import type { CampaignRecord } from './campaignWorkspace';
-import type { VerifierRecord } from './campaignModels';
+import type { CampaignRecord } from '../model/campaignWorkspace';
+import type { VerifierRecord } from '../model/campaignModels';
 
 export const VERIFICATION_SCENARIOS = [
   'complete', 'exploration', 'missing-reset', 'failed-baseline', 'exploit-not-reproduced',

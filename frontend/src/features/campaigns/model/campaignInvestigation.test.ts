@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { projectCampaign, type CampaignRecord } from './campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];

@@ -1,4 +1,4 @@
-import type { CampaignRecord } from './campaignWorkspace';
+import type { CampaignRecord } from '../model/campaignWorkspace';
 import { DEMO_INVESTIGATION } from './campaignInvestigationDemo';
 import { DEMO_EXECUTION, DEMO_INVENTORY_ONLY } from './campaignExecutionDemo';
 

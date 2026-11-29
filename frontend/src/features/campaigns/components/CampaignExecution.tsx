@@ -1,8 +1,8 @@
 import { Background, Controls, MarkerType, ReactFlow } from '@xyflow/react';
 import { Button } from '@/shared/ui/Button';
 import { CampaignGraphFit } from './CampaignGraphFit';
-import { projectExecution } from './campaignExecution';
-import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
+import { projectExecution } from '../model/campaignExecution';
+import type { CampaignRecord, projectCampaign } from '../model/campaignWorkspace';
 
 export function CampaignExecution({ campaign, snapshot, candidateId, taskId, relatedTaskIds = [], relatedCandidateIds = [], hasFocus = false, expanded, onToggleExpanded }: {
   campaign: CampaignRecord;

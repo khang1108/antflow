@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
-import type { CampaignSourceSnapshot } from './campaignSource';
+import type { CampaignSourceSnapshot } from '../data/campaignSource';
 import { CampaignSourceState } from './CampaignSourceState';
 import { CandidateEvidence } from './CandidateEvidence';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
@@ -33,7 +33,7 @@ import { CoverageInspector, CoverageSummary } from './CampaignCoverage';
 import { CompletedAgents } from './CampaignAttempts';
 import { CampaignExecution } from './CampaignExecution';
 import { CampaignGraphFit } from './CampaignGraphFit';
-import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from './campaignFocus';
+import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from '../model/campaignFocus';
 import { CampaignFocusContext } from './CampaignFocusContext';
 import {
   projectCampaign,
@@ -42,8 +42,8 @@ import {
   type CampaignWorkspaceAction,
   type CampaignWorkspaceState,
   type CampaignRecord,
-} from './campaignWorkspace';
-import './campaigns.css';
+} from '../model/campaignWorkspace';
+import '../styles/campaigns.css';
 
 type SessionNode = Node<
   { session: CampaignSession; completed: boolean; focused: boolean; related: boolean },

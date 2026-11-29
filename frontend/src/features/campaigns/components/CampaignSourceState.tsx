@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { CampaignSourceSnapshot, CampaignSourceStatus, DemoCampaignControls } from './campaignSource';
-import { VERIFICATION_SCENARIOS, type VerificationScenario } from './campaignVerificationSamples';
+import type { CampaignSourceSnapshot, CampaignSourceStatus, DemoCampaignControls } from '../data/campaignSource';
+import { VERIFICATION_SCENARIOS, type VerificationScenario } from '../data/campaignVerificationSamples';
 import { Button } from '@/shared/ui/Button';
-import './campaigns.css';
+import '../styles/campaigns.css';
 
 const SOURCE_COPY: Record<CampaignSourceStatus, { title: string; detail: string }> = {
   loading: { title: 'Loading campaign records', detail: 'Waiting for a source snapshot. No campaign outcome is available yet.' },

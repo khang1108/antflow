@@ -14,9 +14,9 @@ import {
   campaignWorkspaceReducer,
   INITIAL_CAMPAIGN_WORKSPACE,
   shouldShowCampaignTab,
-} from '@/features/campaigns/campaignWorkspace';
-import { createDemoCampaignSource } from '@/features/campaigns/campaignSource';
-import { CampaignSourceSimulator } from '@/features/campaigns/CampaignSourceState';
+} from '@/features/campaigns/model/campaignWorkspace';
+import { createDemoCampaignSource } from '@/features/campaigns/data/campaignSource';
+import { CampaignSourceSimulator } from '@/features/campaigns/components/CampaignSourceState';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -46,12 +46,12 @@ import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 
 const CampaignWorkspace = lazy(() =>
-  import('@/features/campaigns/CampaignWorkspace').then((module) => ({
+  import('@/features/campaigns/components/CampaignWorkspace').then((module) => ({
     default: module.CampaignWorkspace,
   })),
 );
 const CampaignHistory = lazy(() =>
-  import('@/features/campaigns/CampaignWorkspace').then((module) => ({
+  import('@/features/campaigns/components/CampaignWorkspace').then((module) => ({
     default: module.CampaignHistory,
   })),
 );

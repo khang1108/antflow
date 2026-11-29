@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
-import { confirmationDisplayIssue } from './campaignProjection';
-import { createDemoCampaignSource } from './campaignSource';
-import { createVerificationSample, VERIFICATION_SCENARIOS, type VerificationScenario } from './campaignVerificationSamples';
-import { projectCampaign } from './campaignWorkspace';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
+import { confirmationDisplayIssue } from '../model/campaignProjection';
+import { createDemoCampaignSource } from '../data/campaignSource';
+import { createVerificationSample, VERIFICATION_SCENARIOS, type VerificationScenario } from '../data/campaignVerificationSamples';
+import { projectCampaign } from '../model/campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];
 const sample = (scenario: VerificationScenario) => createVerificationSample(audit, scenario, `sample-${scenario}`);

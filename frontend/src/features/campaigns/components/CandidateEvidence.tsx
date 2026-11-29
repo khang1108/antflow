@@ -1,8 +1,8 @@
 import { Button } from '@/shared/ui/Button';
-import { confirmationDisplayIssue } from './campaignProjection';
+import { confirmationDisplayIssue } from '../model/campaignProjection';
 import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
 import { CandidateAttempts } from './CampaignAttempts';
-import type { CampaignGroup, CampaignRecord, projectCampaign } from './campaignWorkspace';
+import type { CampaignGroup, CampaignRecord, projectCampaign } from '../model/campaignWorkspace';
 
 export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup, relatedCandidateIds, onFocusEvidence }: {
   snapshot: ReturnType<typeof projectCampaign>;

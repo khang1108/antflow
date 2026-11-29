@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDemoCampaignSource } from './campaignSource';
-import { projectCampaign } from './campaignWorkspace';
+import { projectCampaign } from '../model/campaignWorkspace';
 
 describe('replaceable campaign source', () => {
   it('starts disconnected without fixtures and only publishes after explicit opt-in', () => {

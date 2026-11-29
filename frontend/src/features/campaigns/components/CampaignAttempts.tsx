@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import type { CandidateRecord } from './campaignModels';
-import type { projectCampaign } from './campaignWorkspace';
+import type { CandidateRecord } from '../model/campaignModels';
+import type { projectCampaign } from '../model/campaignWorkspace';
 
 type Snapshot = ReturnType<typeof projectCampaign>;
 

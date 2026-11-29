@@ -1,11 +1,11 @@
 # Live Campaign FE — Detailed Execution Plan and Session Handoff
 
 > **Last reconciled:** 2026-11-29, against the current Step 2 working tree and the user's latest workflow instruction.
-> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 verified. Next: user-requested `CAMP-layout`, then S3-10. All task commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
+> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 committed at `017fb1c`. User-requested `CAMP-layout` verified; next: S3-10. All commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
 > **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` verified; next: user-requested folder organization in `CAMP-layout`, followed by S3-10.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` committed as `017fb1c`; current: `CAMP-layout`. Four folders/colocated tests and full verification are complete. Next: S3-10.
 
 ## Navigation and execution order
 
@@ -52,7 +52,7 @@ The previous session read both named Eraser documents and the BE freeform diagra
 
 ## 2. Repository state and preservation rules
 
-### State actually observed for this planning update
+### Initial preserved snapshot (historical; current commits are in the task log)
 
 | Item | Value |
 | --- | --- |
@@ -70,7 +70,9 @@ The previous session read both named Eraser documents and the BE freeform diagra
 
 Do not recreate the branch, reset it to develop, clean untracked directories, stash away WIP or overwrite Step 2 with the old Step 1 code. Inspect `git status`, `git diff` and untracked files first. `git diff --stat` alone omits new source/evidence files.
 
-### Feature-owned dirty/untracked files
+### Initial feature-owned dirty/untracked files (historical paths)
+
+The list below records the inherited Step 2 WIP. Current Campaign paths were reorganized by `CAMP-layout` as shown in Section 3; do not recreate the former flat files.
 
 ```text
 AGENTS.md                                  # partially feature-owned; inspect individual lines
@@ -98,6 +100,18 @@ Future steps add only the components/tests actually needed; proposed filenames a
 Do not `git add .`/`git add -A` or blindly stage AGENTS.md. Stage only task-owned source/tests, this plan and necessary Campaign checkpoint lines. Existing PR evidence stays untouched and unstaged under the new artifact policy. The desktop policy commit is already in local history; retain it. Do not amend/drop/recreate earlier commits, and do not claim local commits are remote. Push is a separate user action.
 
 ## 3. Current implementation: exact seams to extend
+
+### Current folder layout (user-requested `CAMP-layout`)
+
+```text
+frontend/src/features/campaigns/
+├── model/       # strict display models, reducer, pure projection/focus/execution + model tests
+├── data/        # observation-only source, synthetic fixtures/scenario producers + source tests
+├── components/  # workspace, inspectors, graphs, disclosures + UI/SSR tests
+└── styles/      # campaigns.css
+```
+
+No barrel/re-export layer was added. Office imports the model, data source and lazy components directly. Module names in the seam table below resolve within these folders. The model layer has no runtime dependency on components or demo producers; components do not import raw fixture arrays. Historical source/evidence paths remain historical, not duplicate implementations.
 
 ### Source and state flow
 
@@ -677,8 +691,8 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 | S3-06 | Done | `ArbiterEvidenceInspector`, clean/exploit/independent controls, provenance and invariant review; fail-closed incomplete claims. Simulator adds separate immutable sample Campaigns. `bda4a552f` exit 0: typecheck, 30 files/181 tests, build, lint, whitespace pass. Desktop MCP: complete/missing/failed/exploration/lower-confidence/rejected-invariant/replay pass, no navigation theft/overflow/errors/mutations/artifacts. All cases are synthetic; real verifier contracts missing. | `2d8ce6d` |
 | S3-07 | Done | Scoped persistent attempt/retry and Completed Agents disclosures; list collapse preserves graph lineage; Escape restores focus. `b8ead1d6a` exit 0: typecheck, 31 files/185 tests, build, lint, whitespace pass. Desktop MCP completed-session retrieval/stable graph/Escape/failure+retry/sibling and campaign group restoration passed, 0 overflow/errors/mutations; no artifacts. | `e0852df` |
 | S3-08 | Done | Typed sandbox inventory/topology/actions, pure scoped/time-filtered projection, Execution UI and shared ReactFlow fit helper; copy/prune/unmapped/focus/replay/T2/T3 tests. `bdca262f5` exit 0: typecheck, 32 files/191 tests, build, lint, whitespace pass. Desktop MCP static/observed/unmapped, scoped expansion, T2/T3, graph/session preservation passed; 0 overflow/errors/mutations/artifacts. Fleet inspector not reused because it fetches global snippets; real execution DTOs remain unavailable. | `b9776c4` |
-| S3-09 | Done | Pure scoped cross-focus/context; exclusive manual session/task/candidate/observation/evidence focus, reference navigation/highlights and missing/replayed selection handling; exact-session feed preserved. `b3c672f5f` exit 0: typecheck, 33 files/197 tests, build, lint, whitespace pass. Desktop MCP branch isolation/navigation/execution/missing focus passed, 0 overflow/errors/mutations/artifacts. | `[S3-09]` local task commit |
-| CAMP-layout | Queued | Latest user request: organize `features/campaigns` into `model/`, `data/`, `components/`, `styles/`; colocate tests, update imports only, preserve behavior/evidence/WIP. Run after S3-09 before S3-10. | — |
+| S3-09 | Done | Pure scoped cross-focus/context; exclusive manual session/task/candidate/observation/evidence focus, reference navigation/highlights and missing/replayed selection handling; exact-session feed preserved. `b3c672f5f` exit 0: typecheck, 33 files/197 tests, build, lint, whitespace pass. Desktop MCP branch isolation/navigation/execution/missing focus passed, 0 overflow/errors/mutations/artifacts. | `017fb1c` |
+| CAMP-layout | Done | Moved 30 files into model/data/components/styles with colocated tests; updated imports and Office lazy entrypoints, no barrels. Normalized-content comparison confirms moved files differ only in import paths; added layout/layering tests. Initial CLI `ba68f680a` stopped at typecheck: new layout test used Node fs types unavailable in this browser project. Replaced only that test with Vite raw-source glob loading; no tsconfig/dependency/runtime change. Second run `b1c8fbfa0` passed typecheck and all existing tests but the new layout test failed on Vite canonicalizing model-local glob keys to `./`; normalized those keys and asserted nonempty production sets to avoid vacuous boundary tests. Targeted layout suite now passes (3/3). Final full CLI `b979344b7` exit 0: typecheck, **34 files/200 tests**, build, targeted lint and both staged/unstaged whitespace checks passed. No config/dependency/runtime behavior changed. Desktop MCP cross-focus + scoped execution/T2/T3 regressions passed, 0 overflow/errors/mutations. All existing PR evidence hashes unchanged; no new evidence. | `[CAMP-layout]` local task commit |
 | S3-10 | Queued | Not run in this execution | — |
 | S4-01 | Queued | Not run in this execution | — |
 | S4-02 | Queued | Not run in this execution | — |

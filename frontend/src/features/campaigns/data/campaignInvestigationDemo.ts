@@ -1,4 +1,4 @@
-import type { CampaignRecord } from './campaignWorkspace';
+import type { CampaignRecord } from '../model/campaignWorkspace';
 
 // Synthetic investigation history. Record positions refer only to this local demo stream.
 export const DEMO_INVESTIGATION = {

@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CandidateAttempts, CompletedAgents } from './CampaignAttempts';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
-import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from './campaignWorkspace';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
+import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from '../model/campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];
 

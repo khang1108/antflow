@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { CampaignExecution } from './CampaignExecution';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
+import { CampaignExecution } from '../components/CampaignExecution';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { projectExecution } from './campaignExecution';
 import { projectCampaign } from './campaignWorkspace';
 

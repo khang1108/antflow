@@ -1,7 +1,7 @@
 import { Layers } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
-import type { projectCampaign } from './campaignWorkspace';
-import type { CampaignFocusKind } from './campaignFocus';
+import type { projectCampaign } from '../model/campaignWorkspace';
+import type { CampaignFocusKind } from '../model/campaignFocus';
 
 type Snapshot = ReturnType<typeof projectCampaign>;
 

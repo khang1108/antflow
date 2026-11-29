@@ -1,4 +1,4 @@
-import type { ExecutionContext } from './campaignModels';
+import type { ExecutionContext } from '../model/campaignModels';
 
 export const DEMO_EXECUTION: ExecutionContext = {
   availableAt: 1,

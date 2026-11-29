@@ -1,10 +1,10 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CampaignHistory, CampaignWorkspace } from './CampaignWorkspace';
-import { CampaignSourceSimulator } from './CampaignSourceState';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
-import { createDemoCampaignSource, type CampaignSourceSnapshot } from './campaignSource';
+import { CampaignHistory, CampaignWorkspace } from '../components/CampaignWorkspace';
+import { CampaignSourceSimulator } from '../components/CampaignSourceState';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
+import { createDemoCampaignSource, type CampaignSourceSnapshot } from '../data/campaignSource';
 import {
   campaignWorkspaceReducer as reduce,
   INITIAL_CAMPAIGN_WORKSPACE as initial,

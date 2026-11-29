@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
-import { DEMO_CAMPAIGNS } from './campaignDemo';
-import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from './campaignWorkspace';
+import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
+import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from '../model/campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];
 const renderInspector = (cursor: number | null, id = 'route-observation') => renderToStaticMarkup(createElement(ObservationInspector, { snapshot: projectCampaign(audit, cursor), selectedId: id, onClose: () => undefined }));

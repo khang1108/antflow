@@ -1,6 +1,6 @@
-import type { VerifierRecord } from './campaignModels';
-import { confirmationDisplayIssue } from './campaignProjection';
-import type { CampaignRecord, projectCampaign } from './campaignWorkspace';
+import type { VerifierRecord } from '../model/campaignModels';
+import { confirmationDisplayIssue } from '../model/campaignProjection';
+import type { CampaignRecord, projectCampaign } from '../model/campaignWorkspace';
 
 export function ArbiterEvidenceInspector({ runs, snapshot, tier, onFocusEvidence }: {
   runs: readonly VerifierRecord[];

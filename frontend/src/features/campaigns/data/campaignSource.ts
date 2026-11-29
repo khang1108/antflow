@@ -1,5 +1,5 @@
 import { DEMO_CAMPAIGNS } from './campaignDemo';
-import type { CampaignRecord } from './campaignWorkspace';
+import type { CampaignRecord } from '../model/campaignWorkspace';
 import { createVerificationSample, type VerificationScenario } from './campaignVerificationSamples';
 
 export type CampaignSourceStatus =

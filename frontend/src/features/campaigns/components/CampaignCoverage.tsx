@@ -1,5 +1,5 @@
 import { Button } from '@/shared/ui/Button';
-import type { projectCampaign } from './campaignWorkspace';
+import type { projectCampaign } from '../model/campaignWorkspace';
 
 type Snapshot = ReturnType<typeof projectCampaign>;
 
