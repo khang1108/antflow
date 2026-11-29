@@ -108,7 +108,7 @@ export function App() {
         />
       ) : !authSession ? (
         isLoginRoute || isAdminRoute ? (
-          <LoginPage onBackToHome={openConsole} />
+          <LoginPage onBackToHome={openConsole} isAdminContext={isAdminRoute} />
         ) : (
           <LandingPage onSignIn={openLogin} />
         )
