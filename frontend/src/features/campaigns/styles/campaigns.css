@@ -123,6 +123,35 @@
   border-radius: 10px;
   background: var(--campaign-raised);
 }
+.campaign-feedback-form {
+  padding: 14px;
+  margin-top: 18px;
+  border-radius: 12px;
+  background: var(--campaign-raised);
+  font-size: 12px;
+}
+.campaign-feedback-form summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.campaign-feedback-form p,
+.campaign-feedback-form label {
+  display: block;
+  margin-top: 8px;
+}
+.campaign-feedback-form :is(select, textarea) {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  margin-top: 5px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 8px;
+  background: var(--campaign-ground);
+  color: var(--campaign-text);
+}
+.campaign-feedback-form article {
+  padding-block: 10px;
+}
 .campaign-command-simulation {
   padding: 8px;
   border-radius: 8px;

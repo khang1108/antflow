@@ -1,5 +1,8 @@
 import type { CampaignSourceSnapshot } from './campaignSource';
-import { commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision } from '../model/campaignCommands';
+import { commandScopeKey, demoCampaignRevision, type CampaignCommandPort, type CampaignCommandRequest, type CampaignCommandResult, type CampaignCommandScope, type CampaignCommandSnapshot, type CapabilityDecision, type FeedbackReceipt } from '../model/campaignCommands';
+
+import { projectCampaign } from '../model/campaignWorkspace';
+import { confirmationDisplayIssue } from '../model/campaignVerification';
 
 export const DEMO_ACTORS = {
   viewer: { id: 'demo-viewer', label: 'Demo viewer' },
@@ -23,29 +26,44 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   let actorKey: DemoActorKey = 'viewer';
   let scenario: DemoCommandScenario = 'acknowledged';
   let results: CampaignCommandResult[] = [];
+  let feedback: FeedbackReceipt[] = [];
   let nextRequest = 1;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { key: string; finish: (outcome: Exclude<DemoCommandScenario, 'pending'>) => void }>();
   let snapshot: DemoCommandSnapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: 0, results: [] };
   const publish = () => {
-    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: pending.size, results: [...results] };
+    snapshot = { mode: 'demo', actor: DEMO_ACTORS[actorKey], actorKey, scenario, pendingCount: pending.size, results: [...results], feedback: [...feedback] };
     listeners.forEach((listener) => listener());
   };
-  const validate = (scope: CampaignCommandScope): { status: 'denied' | 'stale'; message: string } | null => {
+  const findingRefs = (scope: CampaignCommandScope) => {
+    const source = getSource();
+    if (source.status !== 'ready') return [];
+    const record = source.campaigns.find((item) => item.id === scope.campaignId && item.demoTargetId === scope.targetId);
+    if (!record) return [];
+    const visible = projectCampaign(record, null);
+    return visible.verifiers.flatMap((run) => run.verdict?.outcome === 'confirmed' && run.verdict.findingId && visible.confirmedCandidates.some((candidate) => candidate.id === run.candidateId) && confirmationDisplayIssue(run, record.tier) === null
+      ? [{ campaignId: record.id, findingId: run.verdict.findingId, label: `${record.title} / ${visible.candidates.find((candidate) => candidate.id === run.candidateId)?.title ?? 'Finding'}` }] : []);
+  };
+  const duplicateChoices = (scope: CampaignCommandScope, findingId: string) => scope.view === 'live' ? getSource().campaigns
+    .filter((record) => record.demoTargetId === scope.targetId)
+    .flatMap((record) => findingRefs({ ...scope, campaignId: record.id }))
+    .filter((ref) => ref.campaignId !== scope.campaignId || ref.findingId !== findingId) : [];
+  const validate = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): { status: 'denied' | 'stale'; message: string } | null => {
     if (scope.view !== 'live') return { status: 'denied', message: 'Replay is always read-only. Return to Live before requesting an action.' };
     const source = getSource();
     if (source.status !== 'ready') return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
     const record = source.campaigns.find((campaign) => campaign.id === scope.campaignId);
     if (!record || !record.demoTargetId || record.demoTargetId !== scope.targetId) return { status: 'denied', message: 'Selected campaign/target mapping unavailable.' };
     if (scope.expectedRevision !== demoCampaignRevision(record)) return { status: 'stale', message: 'Source revision changed. Refresh context and review before resubmission.' };
+    if (action === 'feedback') return findingRefs(scope).length > 0 ? null : { status: 'denied', message: 'No confirmed finding is available for feedback in this scope.' };
     const session = record.sessions.find((item) => item.id === scope.sessionId);
     if (record.status !== 'Running' || !session || (session.finishedAt !== undefined && session.finishedAt <= record.events.length - 1)) return { status: 'denied', message: 'Session or campaign is terminal/unavailable; no action is permitted.' };
     return null;
   };
-  const decision = (scope: CampaignCommandScope): CapabilityDecision => {
+  const decision = (scope: CampaignCommandScope, action: CampaignCommandRequest['action']): CapabilityDecision => {
     if (actorKey === 'unknown') return { state: 'unknown', reason: 'Capabilities unavailable. No role label implies a grant.' };
     if (actorKey === 'viewer') return { state: 'denied', reason: 'Simulated viewer has observation access only.' };
-    const issue = validate(scope);
+    const issue = validate(scope, action);
     return issue ? { state: 'denied', reason: issue.message } : { state: 'allowed', reason: 'Explicit demo capability only; not a real server grant.' };
   };
   const result = (requestId: string, request: CampaignCommandRequest, status: CampaignCommandResult['status'], message: string): CampaignCommandResult => ({
@@ -54,17 +72,21 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    capabilities: (scope) => { const capability = decision(scope); return { hint: capability, pause: capability, stop: capability }; },
+    capabilities: (scope) => ({ hint: decision(scope, 'hint'), pause: decision(scope, 'pause'), stop: decision(scope, 'stop'), feedback: decision(scope, 'feedback') }),
+    feedbackDuplicates: duplicateChoices,
     configure: (config) => { if (config.actor) actorKey = config.actor; if (config.scenario) scenario = config.scenario; publish(); },
     submit: (request) => {
       const requestId = `demo-command-${nextRequest++}`;
-      const issue = validate(request.scope);
-      const capability = decision(request.scope);
+      const issue = validate(request.scope, request.action);
+      const capability = decision(request.scope, request.action);
       const invalidHint = request.action === 'hint' && (!request.message.trim() || request.message.length > 1000);
-      const key = `${commandScopeKey(request.scope)}:${request.action}`;
+      const invalidFeedback = request.action === 'feedback' && (!request.reason.trim() || request.reason.length > 2000 ||
+        !findingRefs(request.scope).some((ref) => ref.findingId === request.findingId) ||
+        (request.verdict === 'duplicate' && !duplicateChoices(request.scope, request.findingId).some((ref) => ref.campaignId === request.duplicateOf?.campaignId && ref.findingId === request.duplicateOf?.findingId)));
+      const key = `${commandScopeKey(request.scope)}:${request.action}:${request.action === 'feedback' ? request.findingId : ''}`;
       const duplicate = [...pending.values()].some((item) => item.key === key);
-      if (issue || capability.state !== 'allowed' || invalidHint || duplicate) {
-        const denied = result(requestId, request, issue?.status ?? 'denied', issue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : capability.reason));
+      if (issue || capability.state !== 'allowed' || invalidHint || invalidFeedback || duplicate) {
+        const denied = result(requestId, request, issue?.status ?? 'denied', issue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : capability.reason));
         results = [...results, denied].slice(-20); publish();
         return Promise.resolve(denied);
       }
@@ -73,14 +95,19 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         const finish = (outcome: Exclude<DemoCommandScenario, 'pending'>) => {
           if (!pending.has(requestId)) return;
           pending.delete(requestId);
-          const currentIssue = validate(request.scope);
-          const currentCapability = decision(request.scope);
+          const currentIssue = validate(request.scope, request.action);
+          const currentCapability = decision(request.scope, request.action);
           const status = submittedActor !== actorKey ? 'stale' : currentIssue?.status ?? (currentCapability.state !== 'allowed' ? 'denied' : outcome);
           const message = submittedActor !== actorKey ? 'Simulated actor changed; review the request again.' : currentIssue?.message ?? (currentCapability.state !== 'allowed' ? currentCapability.reason
             : status === 'acknowledged' ? `Simulated ${request.action} request acknowledged. No real worker state changed; source state remains authoritative.`
               : status === 'stale' ? 'Simulated stale revision. Refresh context and review; no automatic retry.'
                 : status === 'denied' ? 'Simulated server denial. No real request was sent.' : 'Simulated delivery failure. No real request was sent.');
           const response = result(requestId, request, status, message);
+          if (status === 'acknowledged' && request.action === 'feedback' && request.scope.campaignId) feedback = [...feedback, {
+            id: `demo-feedback-${requestId}`, campaignId: request.scope.campaignId, targetId: request.scope.targetId, findingId: request.findingId,
+            actorId: DEMO_ACTORS[actorKey].id, verdict: request.verdict, reasonSummary: `Reason supplied (${request.reason.trim().length} characters); text omitted from demo history.`,
+            ...(request.verdict === 'duplicate' && request.duplicateOf ? { duplicateOf: { ...request.duplicateOf } } : {}), auditRef: response.auditRef ?? 'Unavailable', recordedAt: new Date().toISOString(),
+          }].slice(-50);
           results = [...results, response].slice(-20); publish(); resolve(response);
         };
         pending.set(requestId, { key, finish }); publish();
@@ -90,7 +117,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     resolvePending: (outcome = 'acknowledged') => { for (const item of [...pending.values()]) item.finish(outcome); },
     reset: () => {
       for (const item of [...pending.values()]) item.finish('denied');
-      actorKey = 'viewer'; scenario = 'acknowledged'; results = []; publish();
+      actorKey = 'viewer'; scenario = 'acknowledged'; results = []; feedback = []; publish();
     },
   };
 }

@@ -23,6 +23,19 @@ describe('separate simulated command boundary', () => {
     expect(JSON.stringify(source.getSnapshot())).toBe(before);
   });
 
+  it('records scoped feedback without rewriting verifier evidence or logging reason text', async () => {
+    const { source, commands, scope } = setup();
+    commands.configure({ actor: 'engineerA' });
+    const before = JSON.stringify(source.getSnapshot());
+    const request = { action: 'feedback' as const, scope: { ...scope, sessionId: undefined }, findingId: 'demo-finding-object', verdict: 'fp' as const, reason: 'reason-content-omitted-from-history' };
+    expect((await commands.submit({ ...request, reason: '' })).status).toBe('denied');
+    expect((await commands.submit(request)).status).toBe('acknowledged');
+    expect(commands.getSnapshot().feedback?.[0]?.verdict).toBe('fp');
+    expect(JSON.stringify(commands.getSnapshot())).not.toContain(request.reason);
+    expect(JSON.stringify(source.getSnapshot())).toBe(before);
+    expect((await commands.submit({ ...request, verdict: 'duplicate', duplicateOf: { campaignId: scope.campaignId!, findingId: request.findingId } })).status).toBe('denied');
+  });
+
   it('rejects duplicates and revalidates pending revisions rather than optimistic acknowledgement', async () => {
     const { source, commands, scope } = setup();
     commands.configure({ actor: 'engineerA', scenario: 'pending' });
@@ -42,6 +55,6 @@ describe('separate simulated command boundary', () => {
     source.setScenario('ready'); source.completeCampaign(scope.campaignId!);
     const terminalScope = steeringScope(source.getSnapshot().campaigns[0]!, 'authz', false)!;
     expect((await commands.submit({ action: 'stop', scope: terminalScope })).status).toBe('denied');
-    expect(Object.keys(commands.capabilities(terminalScope))).toEqual(['hint', 'pause', 'stop']);
+    expect(Object.keys(commands.capabilities(terminalScope))).toEqual(['hint', 'pause', 'stop', 'feedback']);
   });
 });

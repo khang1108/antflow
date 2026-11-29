@@ -32,7 +32,7 @@ export function SessionSteering({ campaign, sessionId, replay, port, demoControl
   useEffect(() => { scopeRef.current = activeKey; }, [activeKey]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const capabilities = activeScope ? port?.capabilities(activeScope) : undefined;
-  const unavailable = !port ? 'Command adapter unavailable.' : !activeScope ? 'Session/target context unavailable.' : replay ? 'Replay is always read-only.' : !Object.values(capabilities ?? {}).some((decision) => decision.state === 'allowed') ? capabilities?.hint.reason ?? 'Capabilities unavailable.' : '';
+  const unavailable = !port ? 'Command adapter unavailable.' : !activeScope ? 'Session/target context unavailable.' : replay ? 'Replay is always read-only.' : !(['hint', 'pause', 'stop'] as const).some((action) => capabilities?.[action].state === 'allowed') ? capabilities?.hint.reason ?? 'Capabilities unavailable.' : '';
   const canHint = capabilities?.hint.state === 'allowed' && !replay;
   const canPause = capabilities?.pause.state === 'allowed' && !replay;
   const canStop = capabilities?.stop.state === 'allowed' && !replay;

@@ -2,9 +2,12 @@ import { Button } from '@/shared/ui/Button';
 import { confirmationDisplayIssue } from '../model/campaignVerification';
 import { ArbiterEvidenceInspector } from './ArbiterEvidenceInspector';
 import { CandidateAttempts } from './CampaignAttempts';
+import { FindingFeedback } from './FindingFeedback';
+import type { CampaignCommandPort, CampaignCommandScope } from '../model/campaignCommands';
+import type { DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 import type { CampaignGroup, CampaignRecord, projectCampaign } from '../model/campaignWorkspace';
 
-export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup, relatedCandidateIds, onFocusEvidence }: {
+export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expandedGroups, onToggleGroup, relatedCandidateIds, onFocusEvidence, feedback }: {
   snapshot: ReturnType<typeof projectCampaign>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -13,12 +16,14 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
   onToggleGroup: (id: CampaignGroup) => void;
   relatedCandidateIds: readonly string[];
   onFocusEvidence: (id: string) => void;
+  feedback?: { scope: CampaignCommandScope | null; replay: boolean; port?: CampaignCommandPort; demoControls?: DemoCampaignCommandPort };
 }) {
   const selected = snapshot.candidates.find((candidate) => candidate.id === selectedId);
   const verifier = selected
     ? snapshot.verifiers.filter((run) => run.candidateId === selected.id).at(-1)
     : undefined;
   const issue = verifier ? confirmationDisplayIssue(verifier, tier) : 'Independent confirmation unavailable.';
+  const findingId = verifier?.verdict?.outcome === 'confirmed' && !issue ? verifier.verdict.findingId : undefined;
   return (
     <section className="campaign-candidate-evidence">
       <h3>Candidate evidence · Demo</h3>
@@ -46,6 +51,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
           <Button size="xs" variant="ghost" onClick={() => onSelect(null)}>Clear candidate focus</Button>
           <CandidateAttempts candidate={selected} snapshot={snapshot} open={expandedGroups.includes(`attempts:${selected.id}`)} onToggle={() => onToggleGroup(`attempts:${selected.id}`)} />
           <ArbiterEvidenceInspector runs={snapshot.verifiers.filter((run) => run.candidateId === selected.id)} snapshot={snapshot} tier={tier} onFocusEvidence={onFocusEvidence} />
+          {findingId && <FindingFeedback key={`${feedback?.scope?.campaignId}:${findingId}`} incomingScope={feedback?.scope ?? null} findings={[{ id: findingId, label: `${selected.title} · ${findingId}` }]} initialFindingId={findingId} replay={feedback?.replay ?? false} port={feedback?.port} demoControls={feedback?.demoControls} />}
         </section>
       ) : <p className="campaign-quiet-note">{snapshot.candidates.length ? 'Select a candidate to inspect its own evidence.' : 'No candidate in this snapshot. Unverified; missing evidence is not a safe verdict.'}</p>}
       <dl className="campaign-evidence-meta">

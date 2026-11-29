@@ -41,7 +41,7 @@ import { ImpactPanel } from './ImpactPanel';
 import { CampaignLinks } from './CampaignLinks';
 import { filterCampaignHistory, HISTORY_OUTCOMES } from '../model/campaignHistory';
 import type { CampaignNavigationContext, CampaignNavigationPort } from '../model/campaignNavigation';
-import type { CampaignCommandPort } from '../model/campaignCommands';
+import { feedbackScope, type CampaignCommandPort } from '../model/campaignCommands';
 import type { DemoCampaignCommandPort } from '../data/demoCampaignCommands';
 import { SessionSteering } from './SessionSteering';
 import { describeAdvisory } from '../model/campaignAssessment';
@@ -446,6 +446,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               relatedCandidateIds={focus?.candidateIds ?? []}
               onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })}
               tier={campaign.tier}
+              feedback={{ scope: feedbackScope(campaign, state.cursor !== null), replay: state.cursor !== null, port: commandPort, demoControls: demoCommands }}
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />

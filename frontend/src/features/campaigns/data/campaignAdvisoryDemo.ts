@@ -3,7 +3,7 @@ import type { CampaignRecord } from '../model/campaignWorkspace';
 
 export const DEMO_ADVISORY_REVIEW: { advisory: AdvisoryAssessment; evidence: readonly EvidenceRef[]; impact: ImpactAssessment } = {
   advisory: {
-    recordedAt: 0, advisoryRef: 'DEMO-ADV-001', targetRef: 'demo-notification-target',
+    recordedAt: 0, advisoryRef: 'DEMO-ADV-001', targetRef: 'demo-target-notification',
     stages: [
       { id: 'installed', recordedAt: 1, state: 'yes', reason: 'Synthetic dependency record supplied.', evidenceIds: ['demo-dependency-record'] },
       { id: 'reachable', recordedAt: 2, state: 'no', reason: 'Synthetic importer inventory does not reach the affected operation.', evidenceIds: ['demo-reachability-record'] },
