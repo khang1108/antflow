@@ -1,4 +1,5 @@
 import type { AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
+import { projectInvestigation } from './campaignProjection';
 
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
@@ -156,26 +157,19 @@ export function projectCampaign(campaign: CampaignRecord, cursor: number | null)
     cursor === null || campaign.events.length === 0
       ? campaign.events.length - 1
       : Math.max(0, Math.min(cursor, campaign.events.length - 1));
-  const sessions = campaign.sessions
-    .filter((session) => session.startedAt <= sequence)
-    .map((session) => session.finishedAt !== undefined && session.finishedAt > sequence
-      ? { ...session, finishedAt: undefined }
-      : session);
-  const activeSessions = sessions.filter(
-    (session) =>
-      session.finishedAt === undefined || session.finishedAt > sequence,
-  );
-  const candidate =
-    campaign.candidate && campaign.candidate.discoveredAt <= sequence
-      ? campaign.candidate
-      : null;
+  const investigation = projectInvestigation(campaign, sequence);
+  // Temporary compatibility for Step 2 rendering; removed by the S3-03 candidate UI task.
+  let candidate = null;
+  if (campaign.candidate && campaign.candidate.discoveredAt <= sequence) {
+    const { confirmedAt, ...base } = campaign.candidate;
+    candidate = { ...base, ...(confirmedAt <= sequence ? { confirmedAt } : {}) };
+  }
   return {
+    ...investigation,
     sequence,
-    sessions,
-    activeSessions,
+    activeSessions: investigation.sessions.filter((session) => session.finishedAt === undefined),
     candidate,
-    confirmed: Boolean(candidate && candidate.confirmedAt <= sequence),
-    events: campaign.events.slice(0, sequence + 1),
+    confirmed: investigation.confirmedCandidates.length > 0,
   };
 }
 

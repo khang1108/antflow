@@ -1,8 +1,60 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_CAMPAIGNS } from './campaignDemo';
-import type { CampaignRecord } from './campaignWorkspace';
+import { projectCampaign, type CampaignRecord } from './campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];
+
+describe('S3-02 cursor projection', () => {
+  it('hides future nested consumers, task updates, attempts, controls, verdicts and evidence', () => {
+    const before = projectCampaign(audit, 2);
+    expect(before.candidates).toEqual([]);
+    expect(before.verifiers).toEqual([]);
+    expect(before.observations[0]?.consumers).toEqual([]);
+    expect(before.tasks.find((task) => task.id === 'ownership')?.candidateIds).toEqual([]);
+    const discovered = projectCampaign(audit, 4);
+    expect(discovered.candidates.find((candidate) => candidate.id === 'demo-candidate-object-access')?.verifierRunIds).toEqual([]);
+    expect(discovered.candidates.find((candidate) => candidate.id === 'demo-candidate-object-access')?.attemptIds).toEqual(['object-first']);
+    expect(JSON.stringify(discovered)).not.toContain('demo-clean-reset-object');
+    const pending = projectCampaign(audit, 5);
+    expect(pending.verifiers[0]?.verdict).toBeUndefined();
+    expect(pending.verifiers[0]?.checks.some((check) => check.kind === 'control')).toBe(false);
+    expect(pending.candidates[0]?.updates.some((update) => update.state === 'confirmed')).toBe(false);
+    expect(pending.attempts.find((attempt) => attempt.id === 'object-second')?.result).toBeUndefined();
+    expect(pending.evidence.some((ref) => ref.id === 'demo-control')).toBe(false);
+    expect(JSON.stringify(pending)).not.toContain('demo-finding-object');
+  });
+
+  it('derives distinct candidate/recorded confirmation counts and partial coverage', () => {
+    const snapshot = projectCampaign(audit, null);
+    expect(snapshot.candidates).toHaveLength(2);
+    expect(snapshot.confirmedCandidates).toHaveLength(1);
+    expect(snapshot.coverageSummary).toMatchObject({ inventoryKnown: true, applicable: 3, completed: 1, unknown: 1 });
+    expect(projectCampaign({ ...audit, coverage: undefined }, null).coverageSummary.inventoryKnown).toBe(false);
+    expect(projectCampaign(audit, 0).coverageSummary.completed).toBe(0);
+  });
+
+  it('does not present malformed, exploration-only or T3 confirmation as verified', () => {
+    for (const record of [
+      { ...audit, tier: 'T3' as const },
+      { ...audit, verifiers: audit.verifiers?.map((run) => ({ ...run, instance: 'exploration' as const })) },
+      { ...audit, verifiers: audit.verifiers?.map((run) => ({ ...run, reset: undefined })) },
+      { ...audit, verifiers: audit.verifiers?.map((run) => ({ ...run, checks: run.checks.filter((check) => check.kind !== 'control') })) },
+    ]) expect(projectCampaign(record, null).confirmedCandidates).toEqual([]);
+  });
+
+  it('filters early event references to known future facts without erasing genuinely missing references', () => {
+    const record = { ...audit, events: audit.events.map((event) => ({ ...event, observationIds: ['route-observation', 'missing-observation'], candidateIds: ['demo-candidate-object-access'], findingIds: ['demo-finding-object'] })) };
+    expect(projectCampaign(record, 0).events[0]).toMatchObject({ observationIds: ['missing-observation'], candidateIds: [], findingIds: [] });
+    expect(projectCampaign(record, 6).events[0]?.findingIds).toEqual(['demo-finding-object']);
+  });
+
+  it('uses only selected campaign entities even when another campaign reuses their IDs', () => {
+    const isolated = { ...audit, id: 'other', candidates: [], tasks: [], observations: [], verifiers: [], attempts: [], evidence: [] };
+    expect(projectCampaign(isolated, null).candidates).toEqual([]);
+    expect(projectCampaign(audit, 3).observations[0]?.consumers).toHaveLength(1);
+    expect(projectCampaign(audit, 4).observations[0]?.consumers).toHaveLength(2);
+  });
+});
 
 describe('S3-01 investigation presentation records', () => {
   it('represents two independent candidates, retries and recorded verifier decisions', () => {
