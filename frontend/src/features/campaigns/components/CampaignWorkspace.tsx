@@ -47,6 +47,7 @@ import { SessionSteering } from './SessionSteering';
 import { MissedBugReporter } from './MissedBugReporter';
 import { TargetSecuritySettings } from './TargetSecuritySettings';
 import { PlaybookManager } from '@/features/playbooks/components/PlaybookManager';
+import { BenchmarkReportViewer } from '@/features/benchmarks/components/BenchmarkReportViewer';
 import { CampaignContextTools } from './CampaignContextTools';
 import { RemediationBranches } from './RemediationBranches';
 import { campaignSessionPositions } from '../model/campaignSessionLayout';
@@ -213,6 +214,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview, commandPor
   const [reportOpen, setReportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [benchmarksOpen, setBenchmarksOpen] = useState(false);
   const visibleCampaigns = filterCampaignHistory(source.campaigns, state.historyFilter);
   return (
     <section
@@ -231,7 +233,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview, commandPor
         </span>
       </div>
       <div className="campaign-history-filters" role="group" aria-label="Campaign History filters">
-        <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} />
+        <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} onBenchmarks={() => setBenchmarksOpen(true)} />
         <label>Source<select value={state.historyFilter.source} onChange={(event) => {
           const value = (['All', 'Audit', 'Advisory', 'Runtime'] as const).find((item) => item === event.target.value);
           if (value) dispatch({ type: 'filter-history', filter: { source: value } });
@@ -278,6 +280,7 @@ export function CampaignHistory({ state, dispatch, source, onPreview, commandPor
       )}
       <MissedBugReporter open={reportOpen} onClose={() => setReportOpen(false)} source={source} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <TargetSecuritySettings open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <BenchmarkReportViewer open={benchmarksOpen} onClose={() => setBenchmarksOpen(false)} />
       <PlaybookManager open={playbooksOpen} onClose={() => setPlaybooksOpen(false)} source={source} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
     </section>
   );
@@ -305,6 +308,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
   const [reportOpen, setReportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [benchmarksOpen, setBenchmarksOpen] = useState(false);
   const [threadEventId, setThreadEventId] = useState<string | null>(null);
   const [replayClock] = useState(createCampaignReplayClock);
   const snapshot = useMemo(() => projectCampaign(campaign, state.cursor), [campaign, state.cursor]);
@@ -427,7 +431,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
         </div>
         <div className="campaign-view-actions">
           <Button size="xs" variant={state.followLive ? 'primary' : 'secondary'} aria-pressed={state.followLive} disabled={!state.followLive && source.status !== 'ready'} title="Local observation focus only; never an execution command" onClick={() => { replayClock.pause(); dispatch({ type: 'follow-live', enabled: !state.followLive }); }}>{state.followLive ? 'Following Live focus' : 'Follow Live focus'}</Button>
-          <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} />
+          <CampaignContextTools onReport={() => setReportOpen(true)} onSettings={() => setSettingsOpen(true)} onPlaybooks={() => setPlaybooksOpen(true)} onBenchmarks={() => setBenchmarksOpen(true)} />
           <CoverageSummary snapshot={snapshot} onInspect={() => dispatch({ type: 'inspect-coverage', open: true })} />
           <span className="campaign-read-only">
             {state.cursor !== null ? 'Replay · read-only' : 'Demo · simulation only'}
@@ -568,6 +572,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
       </div>
       <MissedBugReporter key={campaign.id} open={reportOpen} onClose={() => setReportOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <TargetSecuritySettings key={`settings:${campaign.id}`} open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <BenchmarkReportViewer open={benchmarksOpen} onClose={() => setBenchmarksOpen(false)} />
       <PlaybookManager key={`playbooks:${campaign.id}`} open={playbooksOpen} onClose={() => setPlaybooksOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
       <CampaignThreadViewer key={threadEventId ?? 'closed-thread'} eventId={threadEventId} snapshot={snapshot} onClose={() => setThreadEventId(null)} />
       <footer className="campaign-timeline">
@@ -589,7 +594,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
         {state.cursor !== null && (
           <p className="campaign-new-records" role="status">{Math.max(0, campaign.events.length - snapshot.sequence - 1)} newer records · replay stays at the selected event</p>
         )}
-        <CampaignReplayControls clock={replayClock} campaign={campaign} snapshot={snapshot} state={state} sourceReady={source.status === 'ready' && threadEventId === null && !reportOpen && !settingsOpen && !playbooksOpen} dispatch={dispatch} onSeek={seek} />
+        <CampaignReplayControls clock={replayClock} campaign={campaign} snapshot={snapshot} state={state} sourceReady={source.status === 'ready' && threadEventId === null && !reportOpen && !settingsOpen && !playbooksOpen && !benchmarksOpen} dispatch={dispatch} onSeek={seek} />
         {campaign.events.length === 0 ? <p className="campaign-quiet-note">No recorded events yet. No replay or verification evidence is available.</p> : <>
         <div className="campaign-timeline-controls">
           <button
