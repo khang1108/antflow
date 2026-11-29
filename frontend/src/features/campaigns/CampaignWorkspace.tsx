@@ -19,7 +19,6 @@ import {
   FlaskConical,
   GitBranch,
   History,
-  Layers,
   MessageSquare,
   Network,
   Radio,
@@ -31,6 +30,7 @@ import { cn } from '@/shared/lib/cn';
 import type { CampaignSourceSnapshot } from './campaignSource';
 import { CampaignSourceState } from './CampaignSourceState';
 import { CandidateEvidence } from './CandidateEvidence';
+import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
 import {
   projectCampaign,
   type CampaignSession,
@@ -402,22 +402,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
                 state={state}
                 dispatch={dispatch}
               />
-              <div className="campaign-blackboard">
-                <div>
-                  <Layers size={16} />
-                  <strong>Campaign Blackboard</strong>
-                </div>
-                <p>
-                  {snapshot.sequence >= 2 && campaign.id === 'demo-audit'
-                    ? 'Route observation published by surface-mapper.'
-                    : 'No observation in this snapshot.'}
-                </p>
-                <span>
-                  {snapshot.sequence >= 3 && campaign.id === 'demo-audit'
-                    ? 'Consumed by authz-prober · recorded demo handoff'
-                    : 'Publish / consume only when recorded'}
-                </span>
-              </div>
+              <CampaignBlackboard snapshot={snapshot} selectedId={state.focusedObservationId} onInspect={(observationId) => dispatch({ type: 'focus-observation', observationId })} />
             </>
           )}
           {state.view === 'execution' && (
@@ -501,6 +486,9 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           className="campaign-communication"
           aria-label="Agent communication"
         >
+          {state.focusedObservationId !== null ? (
+            <ObservationInspector snapshot={snapshot} selectedId={state.focusedObservationId} onClose={() => dispatch({ type: 'focus-observation', observationId: null })} />
+          ) : <>
           <div className="campaign-panel-heading">
             <h2>
               <MessageSquare size={15} />
@@ -545,6 +533,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
             <br />
             Steering will connect in the engineer-workflow step.
           </div>
+          </>}
         </aside>
       </div>
       <footer className="campaign-timeline">

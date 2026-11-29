@@ -60,11 +60,13 @@ export interface CampaignWorkspaceState {
   cursor: number | null;
   focusedSessionId: string | null;
   focusedCandidateId: string | null;
+  focusedObservationId: string | null;
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
     focusedSessionId: string | null;
     focusedCandidateId: string | null;
+    focusedObservationId: string | null;
   }>>;
 }
 
@@ -76,6 +78,7 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   cursor: null,
   focusedSessionId: null,
   focusedCandidateId: null,
+  focusedObservationId: null,
   selections: {},
 };
 
@@ -88,7 +91,8 @@ export type CampaignWorkspaceAction =
   | { type: 'seek'; cursor: number; eventCount: number }
   | { type: 'back-to-live' }
   | { type: 'focus-session'; sessionId: string | null }
-  | { type: 'focus-candidate'; candidateId: string | null };
+  | { type: 'focus-candidate'; candidateId: string | null }
+  | { type: 'focus-observation'; observationId: string | null };
 
 export function campaignWorkspaceReducer(
   state: CampaignWorkspaceState,
@@ -125,6 +129,7 @@ export function campaignWorkspaceReducer(
         cursor: saved?.cursor ?? null,
         focusedSessionId: saved?.focusedSessionId ?? null,
         focusedCandidateId: saved?.focusedCandidateId ?? null,
+        focusedObservationId: saved?.focusedObservationId ?? null,
         selections: {
           ...state.selections,
           [state.campaignId]: {
@@ -132,6 +137,7 @@ export function campaignWorkspaceReducer(
             cursor: state.cursor,
             focusedSessionId: state.focusedSessionId,
             focusedCandidateId: state.focusedCandidateId,
+            focusedObservationId: state.focusedObservationId,
           },
         },
       };
@@ -156,6 +162,8 @@ export function campaignWorkspaceReducer(
       return { ...state, focusedSessionId: action.sessionId };
     case 'focus-candidate':
       return { ...state, focusedCandidateId: action.candidateId };
+    case 'focus-observation':
+      return { ...state, focusedObservationId: action.observationId };
   }
 }
 
