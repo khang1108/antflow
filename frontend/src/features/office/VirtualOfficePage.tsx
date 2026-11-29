@@ -17,6 +17,7 @@ import {
 } from '@/features/campaigns/model/campaignWorkspace';
 import { createDemoCampaignSource } from '@/features/campaigns/data/campaignSource';
 import { createDemoCampaignCommands } from '@/features/campaigns/data/demoCampaignCommands';
+import { CampaignWorkerBadges } from '@/features/campaigns/components/CampaignWorkerBadges';
 import { CampaignSourceSimulator } from '@/features/campaigns/components/CampaignSourceState';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
@@ -136,7 +137,15 @@ export function VirtualOfficePage() {
         )}
       >
         {state.officeView === 'campus' ? (
-          <OfficeCampus />
+          <div className="relative h-full min-h-0">
+            <OfficeCampus />
+            {state.demoEnabled && <CampaignWorkerBadges source={snapshot} onFocus={(campaignId, sessionId) => {
+              dispatch({ type: 'select-campaign', campaignId });
+              dispatch({ type: 'select-view', view: 'swarm' });
+              dispatch({ type: 'back-to-live' });
+              dispatch({ type: 'focus-session', sessionId });
+            }} />}
+          </div>
         ) : (
           <Suspense
             fallback={

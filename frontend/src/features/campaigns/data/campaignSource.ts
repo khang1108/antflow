@@ -5,6 +5,7 @@ import { createAdvisorySample } from './campaignAdvisoryDemo';
 import { createRemediationSample } from './campaignRemediationDemo';
 import { createLifecycleSample } from './campaignLifecycleDemo';
 import type { AdvisoryScenario, CampaignTarget } from '../model/campaignModels';
+import type { CampaignWorkerIdentity } from '../model/campaignWorkers';
 
 export type CampaignSourceStatus =
   | 'loading' | 'empty' | 'unavailable' | 'disconnected' | 'stale' | 'ready';
@@ -13,6 +14,7 @@ export interface CampaignSourceSnapshot {
   status: CampaignSourceStatus;
   campaigns: readonly CampaignRecord[];
   targets?: readonly CampaignTarget[];
+  workers?: readonly CampaignWorkerIdentity[];
 }
 
 // A BE adapter must validate/redact DTOs and reconcile transport before publishing here.
@@ -48,6 +50,7 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
       status,
       campaigns: ['ready', 'stale', 'disconnected'].includes(status) ? campaigns : [],
       targets,
+      workers: enabled ? [{ id: 'demo-worker-blue', label: 'Blue Patcher · Demo' }] : [],
     };
     listeners.forEach((listener) => listener());
   };

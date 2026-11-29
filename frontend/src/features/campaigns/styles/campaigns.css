@@ -96,6 +96,30 @@
 .campaign-remediation :is(h3, h4) {
   font-weight: 600;
 }
+.campaign-worker-badges {
+  position: absolute;
+  z-index: 30;
+  left: 82px;
+  top: 12px;
+  max-width: 400px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 12px;
+  background: var(--campaign-surface);
+  font-size: 11px;
+}
+.campaign-worker-badges summary {
+  cursor: pointer;
+}
+.campaign-worker-badges :is(p, h3) {
+  margin-block: 8px;
+}
+.campaign-worker-badges article {
+  padding-block: 10px;
+  border-top: 1px dashed var(--campaign-line);
+}
 .campaign-replay-controls {
   display: flex;
   align-items: center;
