@@ -1,4 +1,4 @@
-import { AsyncSemaphore } from '../../engine/runtime/dockerSandbox';
+import { AsyncSemaphore } from './asyncSemaphore';
 
 export interface JobQueue {
   /**

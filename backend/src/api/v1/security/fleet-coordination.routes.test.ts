@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createOrganizationRepository } from '../../../auth/organization.repository';
+import { createOrganizationRepository } from '../../../platform/auth/organization.repository';
 import { UnauthorizedError } from '../../../core/errors';
 import { createDatabaseClient } from '../../../db/client';
-import { FleetGraphService } from '../../../engine/code-graph/fleetGraph.service';
-import { targetManifestSchema } from '../../../engine/contracts/types';
-import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
-import { createSecurityTargetsRepository } from '../../../targets/targets.repository';
+import { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
+import { targetManifestSchema } from '../../../contracts/types';
+import { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
+import { createSecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';
 import type { SecurityRoutesOptions } from './shared';
 

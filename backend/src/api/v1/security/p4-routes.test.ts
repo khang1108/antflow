@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../../app';
-import { createAuditScheduler } from '../../../audits/auditScheduler.job';
+import { createAuditScheduler } from '../../../workflow/signals/audit/auditScheduler.job';
 import type { RequestContext } from '../../../core/context';
-import { targetManifestSchema } from '../../../engine/contracts/types';
+import { targetManifestSchema } from '../../../contracts/types';
 
 const tempDirs: string[] = [];
 afterEach(() => {

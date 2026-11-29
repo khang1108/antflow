@@ -22,7 +22,7 @@ import {
 import {
   decodeRuntimeBindingRef,
   type WorkerModelSelection,
-} from '../../workers/workerProfiles';
+} from '../../platform/workers/workerProfiles';
 import type { LlmProviderRepository, StoredLlmProviderConfig } from './llmProvider.repository';
 import {
   CURATED_MODELS_BY_PROVIDER,

@@ -1,4 +1,4 @@
-import { reachablePathSchema, type ReachablePath } from '../contracts/incident';
+import { reachablePathSchema, type ReachablePath } from '../../contracts/incident';
 import { computeAttackPaths } from './analyze';
 import type {
   DependencyReachabilityFilter,

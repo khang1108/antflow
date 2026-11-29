@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import type { AuditScope } from '../contracts/types';
+import type { AuditScope } from '../../contracts/types';
 import { isBlockedSensitivePath, resolveContainedPath } from '../guardrails/pathContainment';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import type { DetectedFileLanguage, DetectedRepoFile, DetectRepoResult } from './types';

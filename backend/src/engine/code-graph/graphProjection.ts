@@ -11,7 +11,7 @@ import {
   targetLanguageSchema,
   technicalIoEffectSchema,
   type TargetLanguage,
-} from '../contracts/types';
+} from '../../contracts/types';
 import { resolveContainedPath } from '../guardrails/pathContainment';
 import type { SecretRedactor } from '../guardrails/secretRedactor';
 import { findDependencyReachability } from './dependencyReachability';

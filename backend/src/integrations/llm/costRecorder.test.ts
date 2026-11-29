@@ -4,7 +4,7 @@ import { createContainer, type AppContainer } from '../../container';
 import { NotFoundError } from '../../core/errors';
 import { securityRoutes } from '../../api/v1/security';
 import { estimateLlmCostUsd, wrapSandboxWithCostRecorder, type CostRecorder } from './costRecorder';
-import type { SandboxExecutor } from '../../engine/runtime/dockerSandbox';
+import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
 
 let container: AppContainer | null = null;
 const now = new Date('2026-11-23T08:00:00.000Z');

@@ -3,9 +3,9 @@ import { registerAuditsRoutes } from './audits.routes';
 import {
   FleetGraphService,
   getSharedFleetGraphService,
-} from '../../../engine/code-graph/fleetGraph.service';
-import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+} from '../../../platform/fleet/fleetGraph.service';
+import { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
+import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
 import { registerBenchDemoRoutes } from './bench-demo.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
 import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';

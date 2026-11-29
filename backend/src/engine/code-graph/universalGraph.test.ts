@@ -13,15 +13,15 @@ import type { AuditEventRecord, AuditRepository } from '../../core/audit/auditRe
 import type {
   CapabilityGrantRecord,
   CapabilityGrantRepository,
-} from '../../workers/capabilityGrant.repository';
-import { targetManifestSchema, type TargetManifest } from '../contracts/types';
+} from '../../platform/workers/capabilityGrant.repository';
+import { targetManifestSchema, type TargetManifest } from '../../contracts/types';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
-import type { SandboxExecutor } from '../runtime/dockerSandbox';
-import { createSecurityTools } from '../runtime/tools';
+import type { SandboxExecutor } from '../sandbox/dockerSandbox';
+import { createSecurityTools } from '../../workforce/harness/tools';
 import {
   FleetGraphService,
   getSharedFleetGraphService,
-} from './fleetGraph.service';
+} from '../../platform/fleet/fleetGraph.service';
 import {
   buildFleetKnowledgeGraph,
   buildSecurityCodeGraph,
@@ -87,7 +87,7 @@ describe('Phase 1 — Zero-Leakage Universal CPG, Cross-Repo APIGraph & Fleet Pr
       const engineSourceFiles = [
         resolveBackendSrcPath('engine', 'code-graph', 'extractTs.ts'),
         resolveBackendSrcPath('engine', 'code-graph', 'extractPy.ts'),
-        resolveBackendSrcPath('engine', 'adversarial', 'pttAttackTree.ts'),
+        resolveBackendSrcPath('workforce', 'roles', 'red-team-verifier', 'pttAttackTree.ts'),
       ];
 
       for (const filePath of engineSourceFiles) {

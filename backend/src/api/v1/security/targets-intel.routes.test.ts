@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
 
 const tempDirs: string[] = [];
 afterEach(() => {

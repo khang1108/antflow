@@ -1,7 +1,7 @@
 import type { DatabaseClient } from '../../db/client';
 import { organizations } from '../../db/schema';
-import type { IncidentService } from '../../incidents/incidents.service';
-import type { SecurityTargetsRepository } from '../../targets/targets.repository';
+import type { IncidentService } from '../../workflow/incident/incidents.service';
+import type { SecurityTargetsRepository } from '../../platform/targets/targets.repository';
 import type { GitHubPublisherPort } from './githubPublisherPort';
 import type { AuditRepository } from '../../core/audit/auditRepository';
 
