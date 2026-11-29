@@ -663,7 +663,8 @@
   font-weight: 500;
   letter-spacing: -0.02em;
 }
-.campaign-detail-view > p {
+.campaign-detail-view > p,
+.campaign-candidate-evidence > p {
   max-width: 62ch;
   color: var(--campaign-muted);
 }

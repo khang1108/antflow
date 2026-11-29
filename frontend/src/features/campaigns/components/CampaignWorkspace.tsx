@@ -404,6 +404,8 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
             <CampaignExecution campaign={campaign} snapshot={snapshot} candidateId={state.focusedCandidateId} taskId={state.focusedTaskId} relatedTaskIds={focus?.taskIds ?? []} relatedCandidateIds={focus?.candidateIds ?? []} hasFocus={focus !== null} expanded={state.expandedGroups.includes('execution-scope')} onToggleExpanded={() => dispatch({ type: 'toggle-group', groupId: 'execution-scope' })} />
           )}
           {state.view === 'evidence' && (
+            <div className="campaign-detail-view campaign-evidence-view">
+              {snapshot.advisory && <section aria-label="Projected advisory evidence"><h3>Advisory evidence · Demo</h3><p>{snapshot.advisory.advisoryRef} · {snapshot.advisory.stages.length} recorded stages in this snapshot. No classification is inferred from missing stages.</p></section>}
             <CandidateEvidence
               snapshot={snapshot}
               selectedId={state.focusedCandidateId}
@@ -414,6 +416,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
+            </div>
           )}
           {state.view === 'replay' && (
             <div className="campaign-detail-view">

@@ -20,7 +20,7 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
     : undefined;
   const issue = verifier ? confirmationDisplayIssue(verifier, tier) : 'Independent confirmation unavailable.';
   return (
-    <div className="campaign-detail-view">
+    <section className="campaign-candidate-evidence">
       <h3>Candidate evidence · Demo</h3>
       <p>Candidates and attempts are discovery records, not Incidents. Only a recorded independent Arbiter verdict can confirm a finding.</p>
       <div className="campaign-candidate-list" aria-label="Candidate selection">
@@ -53,6 +53,6 @@ export function CandidateEvidence({ snapshot, selectedId, onSelect, tier, expand
         <div><dt>Real Incident / Draft PR</dt><dd>Not created</dd></div>
         <div><dt>Held-out payload</dt><dd>Not exposed</dd></div>
       </dl>
-    </div>
+    </section>
   );
 }

@@ -1,17 +1,18 @@
 # Live Campaign FE — Detailed Execution Plan and Session Handoff
 
 > **Last reconciled:** 2026-11-29, against the current Step 2 working tree and the user's latest workflow instruction.
-> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 committed at `017fb1c`. Step 3 closed at `afa9fa4`; folder task `af8ee15` local. S4-01 verified; next: S4-02 advisory/impact projection. All commits remain local. All commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
-> **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
+> **Current state:** Step 1 published at `b72610a`; S2 closed locally at `545b61a`. S3-01 `686571d` and S3-02 `34ed454` are local. S3-09 committed at `017fb1c`. Step 3 closed at `afa9fa4`; folder task `af8ee15` local. S4-01 `d4d057f` committed; S4-02 implemented. Next: S4-03. Broad verification is now deferred to S7-06. All commits remain local. All commits remain local. Desktop policy `fe52ab1` remains local; nothing pushed.
+> **Latest execution policy:** implement all remaining FE tasks sequentially without UI approval pauses, update this plan and make one local commit per task. S2-close is already committed; do not rebuild it.
+> **LATEST TESTING POLICY — explicit user revision:** from S4-02 onward, prioritize implementation of **all** remaining tasks. Do only small, risk-based spot checks when necessary; **do not repeat typecheck/full tests/build/lint/desktop regression after each task**. Run **one comprehensive final verification round at S7-06 after implementation**. Author only useful focused regression tests, not a large per-task testing/evidence ritual. Intermediate tasks are `Implemented — final QA pending`, never falsely marked fully verified. Earlier S2/S3/S4-01 test results remain historical facts; this new policy supersedes all older per-task full-check wording below. Fix and recheck genuine final failures as needed.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` committed as `017fb1c`; current: `CAMP-layout`. S3-10 committed as `afa9fa4`; S4-01 verified; next: S4-02 advisory/impact projection.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S3-02` committed as `34ed454`; `S3-03` committed as `f6c35c3`; `S3-04` committed as `c75b2e0`; `S3-05` committed as `8d04338`; `S3-06` committed as `2d8ce6d`; `S3-07` committed as `e0852df`; `S3-09` committed as `017fb1c`; current: `CAMP-layout`. S3-10 committed as `afa9fa4`; S4-01 as `d4d057f`; S4-02 implemented under the new minimal-interim-testing policy. Next: S4-03.
 
 ## Navigation and execution order
 
 1. Read Sections 1–5 before editing: authority, repository state, source/projection/command seams and invariants.
 2. Follow Section 6: verify and commit existing Step 2 as task `S2-close`, preserving unrelated WIP.
-3. Execute task IDs in Sections 7–11 in dependency order. Each completed task gets checks, a plan update and one local commit; continue directly to the next task, without a UI review pause.
+3. Execute task IDs in Sections 7–11 in dependency order. Each implemented task gets a plan update and one local commit; broad verification is deferred to the single final S7-06 round under the latest testing policy; continue directly to the next task, without a UI review pause.
 4. Section 12 is the QA ledger. Section 13 supplies desktop browser checks; artifact-writing portions are used only at future PR preparation. Sections 14–16 cover BE readiness, commit/recovery rules and the one-run prompt.
 5. If BE is missing, complete the authorized FE simulation/unavailable state and record the specific integration blocker. Do not mark real integration verified or stop all independent FE work.
 6. Read the whole file in chunks if tool output is truncated; do not treat the first screen as the complete scope.
@@ -24,7 +25,7 @@
 - FE may proceed before the missing BE contracts exist. Build complete, clearly labeled simulated interactions where needed; BE will add support later. Missing APIs must not block all frontend work, but must remain honestly identified.
 - Work on the existing `feat/live-campaign-workspace` branch, originally based on develop. Never mutate main or use develop as the feature implementation branch.
 - **Desktop only:** implement and review at `1440×900`. No new mobile/tablet layouts, breakpoints, touch adaptations or device screenshots/tests. Preserve existing responsive code and historical Step 1 captures; do not remove working behavior as cleanup.
-- The latest user instruction replaces per-step UI approval pauses: implement all remaining FE task IDs sequentially. After each completed task, run checks, update this plan and create **one local commit**, then continue.
+- The latest user instruction replaces per-step UI approval pauses: implement all remaining FE task IDs sequentially. After each implemented task, update this plan and create **one local commit**, then continue. The newer testing instruction explicitly defers broad checks to one final S7-06 round; use only necessary small risk-based spot checks during implementation.
 - A task means `S2-close`, an individual `S3-xx`/`S4-xx`/`S5-xx`/`S6-xx` ID, or an `S7-xx` ID below—not an arbitrary file edit or the entire remaining feature.
 - No new PR evidence during execution. Keep existing captures/scripts intact; browser checks can still run, but record concise results in this plan rather than generating persistent evidence bundles.
 - Do not auto-push, open a PR, merge, deploy or bypass in-product approval gates. The removed pauses concern **coding workflow only**, not server IAM, human security decisions or four-eyes activation.
@@ -317,17 +318,17 @@ Check overview/coverage, candidate focus, Blackboard provenance, complete/incomp
 | S4-04 | Render VEX summary/evidence/history outcome; keep inconclusive separate | Three negative canonical outcomes have no Incident; infrastructure errors are not negative VEX |
 | S4-05 | Add measured impact panel beside evidence; fact/value/unit/provenance and BE severity | Zero vs unknown, sample size and measurement scope remain clear |
 | S4-06 | Add History source/outcome filters and authorized Signal Sources/Incident deep-links when destination data exists | Filters do not alter source or leak another target; missing target/ref gives a reason, not a guessed URL |
-| S4-07 | Full checks, desktop browser validation and plan update | No headline claims from demo values; no new PR artifacts |
+| S4-07 | Advisory/impact implementation review and integration checklist; defer comprehensive checks to S7-06 | No headline claims from demo values; record final-QA-pending, no new PR artifacts |
 
 Impact display supports breadth (affected route/object classes), depth/chaining and quantification (measured success/auth/scope/data-class/money facts). Only show money risk when a supplied measurement explains units and conditions. Do not extrapolate “VND/request × rate” without BE-provided inputs/method. Do not recompute BE severity from arbitrary FE thresholds.
 
 **Fixture/test matrix:** each canonical outcome; installed but dependency evidence absent; reachable but no trigger evidence; clean verifier disproves candidate; budget/infra inconclusive; measured zero exposure vs unknown; unavailable impact; canonical outcome vs BE shorthand mapping supplied later. No four invented Incident IDs for VEX cases.
 
-**Browser checks:** advisory chain, each VEX/result class, inconclusive/error, measured-vs-unknown impact, filtered History and missing destination. Run full FE checks and record actual outcomes in this plan, without a new evidence directory. Commit S4-07 and continue to S5-01.
+**Browser checks:** advisory chain, each VEX/result class, inconclusive/error, measured-vs-unknown impact, filtered History and missing destination. Implement these cases and carry their verification into the single final S7-06 round. Do not run another full FE/browser chain here. Record implementation status/blockers only, commit S4-07 and continue to S5-01.
 
 ## 9. Step 5 — Engineer actions and governance workspaces
 
-**Not started. Dependency: S4 tasks committed locally.** Execute/verify/log/commit each S5 task and continue. Build complete simulated flows while BE is absent, without advertising them as real server enforcement or accepted commands.
+**Not started. Dependency: S4 tasks committed locally.** Implement/log/commit each S5 task and continue; broad verification is deferred to the final S7-06 round. Build complete simulated flows while BE is absent, without advertising them as real server enforcement or accepted commands.
 
 ### 5.1 Shared action boundary first
 
@@ -375,7 +376,7 @@ No new Campaign sidebar page. Initial managers can be context-opened panels/dial
 
 ### 5.5 Required tests and desktop browser checks
 
-Test each action for allowed, unknown capability, denied, pending/double-click, failed/retry, stale revision/terminal target and selection change. Test all actions disabled during replay/offline/stale states. Test invariant unreviewed/edited/rejected/approved and proposal missing/degraded regression/self-approval/different-reviewer. Assert source reads/selectors never invoke command spies. Verify keyboard focus, form labels, cancellation and safe error text.
+Final S7-06 QA must cover each action for allowed, unknown capability, denied, pending/double-click, failed/retry, stale revision/terminal target and selection change. Do not run a separate broad test cycle per S5 task. Test all actions disabled during replay/offline/stale states. Test invariant unreviewed/edited/rejected/approved and proposal missing/degraded regression/self-approval/different-reviewer. Assert source reads/selectors never invoke command spies. Verify keyboard focus, form labels, cancellation and safe error text.
 
 Validate viewer-disabled steering, simulated hint/pause/stop pending/result, denied/stale action, reason validation, missed bug without Incident, invariant draft/review/rejection, RoE refs-only and playbook regression/four-eyes. Log results in this plan; do not create a Step 5 PR evidence directory.
 
@@ -403,7 +404,7 @@ This is the largest step, so use the existing S5-01 through S5-07 boundaries as 
 
 **Security/lifecycle cases:** G1–G7 incomplete/failed is not verified; held-out metadata absent vs failed; finding A verified and B reverted; approval rejected/expired; canary rollback not production rollback; PR unavailable vs draft real URL; human merge is not proof of deployment or containment removal. Existing Shield and Approval screens retain their actual rules.
 
-**Browser checks:** two branches, Campaign completed/Incident pending, Blue lineage, gate failure, rejected approval, authorized artifacts, collapsed attempts, Follow Live lock, playback/pause and worker focus. Record outcomes in this plan, not a new evidence bundle. After S6-09 checks/commit, continue to S7-01.
+**Browser checks:** two branches, Campaign completed/Incident pending, Blue lineage, gate failure, rejected approval, authorized artifacts, collapsed attempts, Follow Live lock, playback/pause and worker focus. Record outcomes in this plan, not a new evidence bundle. After S6-09 implementation review/commit, continue to S7-01; broad verification remains deferred to the single S7-06 round.
 
 ## 11. Step 7 — Benchmark renderer, BE adapter and final QA
 
@@ -460,7 +461,7 @@ If BE is missing, keep real source disconnected, complete clearly simulated FE r
 
 ## 12. Shared QA matrix and UX coverage ledger
 
-Use these IDs in tests and this plan's task log. Check regressions in every affected task, not just Step 7. Unit tests prove FE behavior only, not server authorization; PR evidence is deferred.
+Use these IDs in tests and this plan's task log. Keep these regression cases in the implementation design; execute comprehensive verification once in Step 7 per the latest user instruction, with only necessary small earlier spot checks. Unit tests prove FE behavior only, not server authorization; PR evidence is deferred.
 
 | ID | Test scenario | Required observable result |
 | --- | --- | --- |
@@ -535,7 +536,7 @@ Use these IDs in tests and this plan's task log. Check regressions in every affe
 - Step 2 captures: `00-before-desktop`, `01-ready-desktop`, `02-source-simulator`, `03-replay-new-record`, `04-stale-cached`, `05-disconnected-cached`, `06-history-new-run`, `07-empty-event-history`, `08-loading`, `09-empty`, `10-source-error`, `11-exit-disconnected` (all `.png`).
 - No real API/SSE/reconnect/tenant enforcement/security finding/LLM/sandbox/PR/deployment/benchmark E2E claimed. No backend checks or full-repo lint claimed. Existing `ScrambleText.tsx` noise is untouched.
 
-### Run after the final source edit of each task
+### Run once after all implementation — final S7-06 verification
 
 ```sh
 cd frontend
@@ -548,9 +549,9 @@ npx eslint --config ../configs/eslint.config.mjs src/features/campaigns src/feat
 git diff --check
 ```
 
-Use a background shell task for a full verification chain; wait for its terminal notification rather than polling. A passed targeted subset does not replace the full frontend suite/build after the final edit. Do not suppress baseline warnings to manufacture a clean result. A docs-only planning update needs document/path/whitespace checks, not a claim of fresh code verification.
+Run this comprehensive chain once at S7-06 after implementation, not after each intermediate task. Use a background shell task and wait for its terminal notification rather than polling. Small interim spot checks do not establish final readiness; report exactly what was or was not run. Do not suppress baseline warnings to manufacture a clean result. A docs-only planning update needs document/path/whitespace checks, not a claim of fresh code verification.
 
-### Browser validation per task (no PR artifacts)
+### Final desktop browser validation (no PR artifacts; interim spot checks only when needed)
 
 1. Reuse the current desktop source fixture/review logic where applicable; add scenarios/assertions for the new surface.
 2. Record page/console errors and **all non-GET/HEAD API requests** during preview interactions. FE-only observation/replay must emit none; simulated command workflows also avoid real API mutations.
@@ -667,7 +668,7 @@ Eraser route examples include Campaign start/detail/hint/agent pause/stop, feedb
 ### Definition of a completed task
 
 - Its requested scope and relevant tests are implemented without unrelated cleanup.
-- Actual final typecheck/full frontend tests/build/targeted lint and required desktop interactions pass; no false security/integration claims.
+- Intermediate task: implementation reviewed, necessary small spot checks only, and explicitly `Implemented — final QA pending`. Final S7-06: one comprehensive typecheck/full frontend tests/build/targeted lint/desktop round after implementation. No intermediate or final false security/integration claims.
 - This plan records task ID, files changed, actual checks, limitations/blockers and the next task.
 - One local commit contains that task's implementation/tests and plan update. No extra "evidence commit", no user UI pause and no automatic remote action.
 - Existing application human-approval/IAM/four-eyes gates are **not** removed by this development workflow.
@@ -685,7 +686,7 @@ Eraser route examples include Campaign start/detail/hint/agent pause/stop, feedb
 
 ### Task log — update this table in each task commit
 
-Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and real integration have different status; do not mark S7-05 done merely because a demo source works. Only this documentation update has occurred since the recorded Step 2 baseline; no task below is newly claimed complete.
+Use `Queued`, `In progress`, `Implemented — final QA pending`, `Done` (actually verified) or `Blocked: reason`. From S4-02 onward, implementation/task commits continue without per-task broad checks, per the latest user instruction. S7-06 performs one comprehensive final round. Completed mock UI and real integration remain distinct; S7-05 is not done merely because a demo source works.
 
 | Task | Current state | Actual checks / blocker | Local commit |
 | --- | --- | --- | --- |
@@ -701,8 +702,8 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 | S3-09 | Done | Pure scoped cross-focus/context; exclusive manual session/task/candidate/observation/evidence focus, reference navigation/highlights and missing/replayed selection handling; exact-session feed preserved. `b3c672f5f` exit 0: typecheck, 33 files/197 tests, build, lint, whitespace pass. Desktop MCP branch isolation/navigation/execution/missing focus passed, 0 overflow/errors/mutations/artifacts. | `017fb1c` |
 | CAMP-layout | Done | Moved 30 files into model/data/components/styles with colocated tests; updated imports and Office lazy entrypoints, no barrels. Normalized-content comparison confirms moved files differ only in import paths; added layout/layering tests. Initial CLI `ba68f680a` stopped at typecheck: new layout test used Node fs types unavailable in this browser project. Replaced only that test with Vite raw-source glob loading; no tsconfig/dependency/runtime change. Second run `b1c8fbfa0` passed typecheck and all existing tests but the new layout test failed on Vite canonicalizing model-local glob keys to `./`; normalized those keys and asserted nonempty production sets to avoid vacuous boundary tests. Targeted layout suite now passes (3/3). Final full CLI `b979344b7` exit 0: typecheck, **34 files/200 tests**, build, targeted lint and both staged/unstaged whitespace checks passed. No config/dependency/runtime behavior changed. Desktop MCP cross-focus + scoped execution/T2/T3 regressions passed, 0 overflow/errors/mutations. All existing PR evidence hashes unchanged; no new evidence. | `af8ee15` |
 | S3-10 | Done | Added all-nested-boundary, projection/navigation/source purity, sibling/ref isolation, partial coverage and recorded-confirmation regressions. `b0067d68f` exit 0: typecheck, 35 files/205 tests, build, lint, whitespace pass. Desktop final `bd6d2bc01` exit 0: 8 scenarios (S2 lifecycle + S3-03–09), 0 overflow/errors/mutations; evidence hashes unchanged. Earlier temporary selector ambiguity in `b88223ee1` fixed by scoping to Evidence, no product change. Real server enforcement/transport remain unverified. | `afa9fa4` |
-| S4-01 | Done | Discriminated advisory/result and impact models; initial and immutable canonical/inconclusive/infra/budget/cancelled/control/missing-proof fixtures/tests, measured zero vs unknown provenance. `bb822f027` exit 0: typecheck, 36 files/213 tests, build, lint, whitespace pass. Model/source-only task; UI unchanged, no new browser/evidence artifacts. Actual assessment/impact DTOs unavailable. | `[S4-01]` local task commit |
-| S4-02 | Queued | Not run in this execution | — |
+| S4-01 | Done | Discriminated advisory/result and impact models; initial and immutable canonical/inconclusive/infra/budget/cancelled/control/missing-proof fixtures/tests, measured zero vs unknown provenance. `bb822f027` exit 0: typecheck, 36 files/213 tests, build, lint, whitespace pass. Model/source-only task; UI unchanged, no new browser/evidence artifacts. Actual assessment/impact DTOs unavailable. | `d4d057f` |
+| S4-02 | Implemented — final QA pending | Added `model/campaignAssessment.ts`: latest-visible stages/facts, nested result/provenance refs and severity projection; wired into snapshots and data-driven Evidence metadata with one scroll surface. Three focused regression cases authored, not run per latest policy. `git diff --check` passed; full tests/typecheck/build/lint/browser deferred to S7-06. Actual BE DTOs unavailable. | `[S4-02]` local task commit |
 | S4-03 | Queued | Not run in this execution | — |
 | S4-04 | Queued | Not run in this execution | — |
 | S4-05 | Queued | Not run in this execution | — |
@@ -758,9 +759,12 @@ unrelated PayMesh AGENTS edits/skills, update the plan and commit it as S2-close
 Do not reset/recreate the branch or reimplement Step 2.
 
 Then execute each S3-xx, S4-xx, S5-xx, S6-xx and S7-xx task in dependency order.
-For EACH completed task: implement + tests, run actual typecheck/tests/build/targeted lint
-and relevant desktop Playwright MCP checks, update this plan, make ONE local commit
-whose subject includes its task ID, then continue immediately to the next task.
+For EACH remaining task: implement, add only useful focused tests, update this plan,
+make ONE local commit whose subject includes its task ID, then continue immediately.
+LATEST TESTING POLICY: only necessary small risk-based spot checks during implementation.
+Do NOT repeat full typecheck/tests/build/lint/browser chains per task. After implementing
+all remaining tasks, run ONE comprehensive final verification round at S7-06. Mark interim
+tasks Implemented — final QA pending; never claim unrun checks passed.
 Do not merge all tasks into one commit or make empty commits for blocked work.
 
 No new PR evidence, screenshot bundles, browser-check JSON, evidence README or PR write-up
