@@ -43,6 +43,12 @@ export function projectAssessments(campaign: CampaignRecord, sequence: number) {
   return { advisory, impact };
 }
 
+export function displayImpactValue(fact: ImpactAssessment['facts'][number]): string {
+  if (fact.value === null || fact.value === '') return 'Unavailable';
+  if (fact.dimension === 'money' && !(fact.unit && fact.method && fact.sourceRef && fact.conditions)) return 'Unavailable — incomplete monetary provenance';
+  return String(fact.value);
+}
+
 export interface AdvisoryDisplay {
   kind: 'unavailable' | 'pending' | 'inconclusive' | 'infrastructure_error' | 'budget_exhausted' | 'unsupported' | 'vex' | 'exploitable';
   label: string;

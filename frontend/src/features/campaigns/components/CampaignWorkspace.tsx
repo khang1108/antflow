@@ -37,6 +37,7 @@ import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from '
 import { CampaignFocusContext } from './CampaignFocusContext';
 import { AdvisoryChain } from './AdvisoryChain';
 import { AdvisoryResultSummary } from './AdvisoryResultSummary';
+import { ImpactPanel } from './ImpactPanel';
 import { describeAdvisory } from '../model/campaignAssessment';
 import {
   projectCampaign,
@@ -268,6 +269,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
   const snapshot = projectCampaign(campaign, state.cursor);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
+  const hasAdvisory = Boolean(snapshot.advisory || campaign.source === 'Advisory');
   const communication = snapshot.events.filter((event) => eventMatchesFocus(event, focus));
   const focusEntity = (kind: CampaignFocusKind, id: string) => {
     switch (kind) {
@@ -409,8 +411,10 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
           )}
           {state.view === 'evidence' && (
             <div className="campaign-detail-view campaign-evidence-view">
-              {(snapshot.advisory || campaign.source === 'Advisory') && <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
-              {(snapshot.advisory || campaign.source === 'Advisory') && <AdvisoryResultSummary result={advisoryResult} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />}
+              {hasAdvisory && <div className="campaign-assessment-grid"><div>
+                <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />
+                <AdvisoryResultSummary result={advisoryResult} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />
+              </div><ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} /></div>}
             <CandidateEvidence
               snapshot={snapshot}
               selectedId={state.focusedCandidateId}
@@ -421,6 +425,7 @@ function CampaignDetail({ campaign, state, dispatch, source }: WorkspaceProps & 
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
+              {!hasAdvisory && <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />}
             </div>
           )}
           {state.view === 'replay' && (

@@ -2,11 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { projectCampaign } from './campaignWorkspace';
 import { createAdvisorySample } from '../data/campaignAdvisoryDemo';
-import { describeAdvisory } from './campaignAssessment';
+import { describeAdvisory, displayImpactValue } from './campaignAssessment';
 
 const advisory = DEMO_CAMPAIGNS[1];
 
 describe('advisory/impact cursor projection', () => {
+  it('preserves zero, unknown and monetary provenance without numeric extrapolation', () => {
+    const fact = advisory.impact!.facts[0]!;
+    expect(displayImpactValue(fact)).toBe('0');
+    expect(displayImpactValue({ ...fact, value: null })).toBe('Unavailable');
+    expect(displayImpactValue({ ...fact, dimension: 'money', value: 100, unit: undefined })).toContain('incomplete monetary provenance');
+    expect(displayImpactValue({ ...fact, dimension: 'money', value: 100, unit: 'VND' })).toBe('100');
+  });
   it('only displays supported canonical classifications and never treats failures as negative VEX', () => {
     const base = DEMO_CAMPAIGNS[0];
     for (const outcome of ['not_present', 'present_not_reachable', 'reachable_not_triggerable', 'exploitable'] as const) {
