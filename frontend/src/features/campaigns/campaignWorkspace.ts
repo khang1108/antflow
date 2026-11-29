@@ -1,3 +1,5 @@
+import type { AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
+
 // Source-neutral presentation models. These are not backend API contracts.
 export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
 export type OfficeView = 'campus' | 'campaign' | 'history';
@@ -38,6 +40,14 @@ export interface CampaignRecord {
   sessions: readonly CampaignSession[];
   events: readonly CampaignEvent[];
   candidate?: { id: string; title: string; discoveredAt: number; confirmedAt: number };
+  tier?: 'T1' | 'T2' | 'T3';
+  coverage?: readonly CoverageRecord[];
+  tasks?: readonly InvestigationTask[];
+  observations?: readonly ObservationRecord[];
+  candidates?: readonly CandidateRecord[];
+  attempts?: readonly AttemptRecord[];
+  verifiers?: readonly VerifierRecord[];
+  evidence?: readonly EvidenceRef[];
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
 }

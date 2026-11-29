@@ -5,7 +5,7 @@
 > **Latest execution policy (supersedes old UI review gates):** run all remaining FE tasks sequentially without waiting for user OK between tasks. After each completed task: verify → update this plan → make one local commit. Start by verifying/committing existing Step 2, not reimplementing it.
 > **No PR evidence now:** do not create new `docs/pr-evidence/` artifacts, screenshot bundles or PR write-ups during task execution. Preserve existing evidence unchanged. PR evidence is deferred until the user requests opening/preparing a PR.
 > **Remote boundary:** local commits are authorized; automatic push, PR creation, merge and deployment are not part of this revised instruction. Do not push unless separately requested.
-> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S2-close` passed fresh verification; next task: `S3-01`.
+> **Execution started:** user supplied the continuous-execution prompt. Preserve all inherited WIP; only this plan receives new progress documentation. Existing AGENTS edits and PR evidence remain unstaged. `S2-close` committed as `545b61a`; `S3-01` verified, next: `S3-02` projection.
 
 ## Navigation and execution order
 
@@ -666,8 +666,8 @@ Use `Queued`, `In progress`, `Done` or `Blocked: reason`. Completed mock UI and 
 
 | Task | Current state | Actual checks / blocker | Local commit |
 | --- | --- | --- | --- |
-| S2-close | Done | `b30ecb6bd` exit 0: typecheck, 26 files/146 tests, build, targeted lint, whitespace pass. Desktop MCP lifecycle/replay/focus/source states pass, 0 overflow/errors/API mutations; no artifacts. Real Campaign API/transport unavailable. | `[S2-close]` local task commit |
-| S3-01 | Queued | Not run in this execution | — |
+| S2-close | Done | `b30ecb6bd` exit 0: typecheck, 26 files/146 tests, build, targeted lint, whitespace pass. Desktop MCP lifecycle/replay/focus/source states pass, 0 overflow/errors/API mutations; no artifacts. Real Campaign API/transport unavailable. | `545b61a` |
+| S3-01 | Done | `campaignModels.ts`, investigation fixtures/model tests: independent candidates/retries/verifiers, shared/unconsumed observations, partial coverage and optional/empty evidence. `bfe7d1155` exit 0: typecheck, 27 files/150 tests, build, targeted lint, whitespace pass. UI unchanged; BE DTOs unavailable. | `[S3-01]` local task commit |
 | S3-02 | Queued | Not run in this execution | — |
 | S3-03 | Queued | Not run in this execution | — |
 | S3-04 | Queued | Not run in this execution | — |
