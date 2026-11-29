@@ -1,6 +1,6 @@
-# Danh mục 31 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`, `v6.4` &amp; `v7.0 Zero-Leakage`)
+# Danh mục 38 Sơ đồ Kiến trúc & Luồng Xử lý (`v6.3`, `v6.4` &amp; `v7.0 Zero-Leakage`)
 
-Toàn bộ **31 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md), [`docs/references/v70_zero_leakage_architecture_spec.md`](../references/v70_zero_leakage_architecture_spec.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
+Toàn bộ **38 sơ đồ SVG độc lập** dùng trong [`README.md`](../../README.md), [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md), [`docs/architecture.md`](../architecture.md), [`docs/references/knowledge_graph_ui_spec.md`](../references/knowledge_graph_ui_spec.md), [`docs/references/enterprise_onboarding_walkthrough_spec.md`](../references/enterprise_onboarding_walkthrough_spec.md), [`docs/references/v70_zero_leakage_architecture_spec.md`](../references/v70_zero_leakage_architecture_spec.md), [`backend/README.md`](../../backend/README.md), [`backend/src/README.md`](../../backend/src/README.md) và [`docs/paymesh-2026-benchmark/README.md`](../paymesh-2026-benchmark/README.md) đều được vẽ bằng `/diagram-design` dưới dạng file HTML độc lập trong `src/*.html` (bảng màu Editorial Light, chế độ offline system-font) và kiểm định 0 lỗi hình học.
 
 ---
 
@@ -17,6 +17,8 @@ Toàn bộ **31 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 
 | Sơ đồ | Nội dung chính |
 | :--- | :--- |
+| [`backend-layers.svg`](backend-layers.svg) ([HTML](src/backend-layers.html)) | Layer Stack 6 tầng của `backend/src` sau khi tổ chức theo luồng (`workflow/`, `workforce/`, `shield/`, `platform/`, `engine/`) kèm các ngoại lệ import đã biết |
+| [`backend-runtime.svg`](backend-runtime.svg) ([HTML](src/backend-runtime.html)) | Architecture runtime: hai server Fastify (`:4310`, `:4330`) dùng chung `container.ts`, lối ra Docker sandbox / staging replica / dịch vụ ngoài |
 | [`architecture.svg`](architecture.svg) ([HTML](src/architecture.html)) | Kiến trúc kỹ thuật 3 miền chi tiết của AntFlow `v6.3` |
 | [`exploration-vs-verification.svg`](exploration-vs-verification.svg) ([HTML](src/exploration-vs-verification.html)) | Triết lý lõi: Khám phá mở tối đa bằng AI · Kiểm chứng Zero-Trust tất định |
 | [`v63-end-to-end-workflow.svg`](v63-end-to-end-workflow.svg) ([HTML](src/v63-end-to-end-workflow.html)) | Swimlane đầu-cuối 5 giai đoạn qua 3 mặt phẳng tin cậy |
@@ -24,6 +26,10 @@ Toàn bộ **31 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 | [`p4-signal-convergence.svg`](p4-signal-convergence.svg) ([HTML](src/p4-signal-convergence.html)) | Hội tụ 3 nguồn tín hiệu P4 về kiểu `ExploitSubject` duy nhất |
 | [`p4-worker-swimlane.svg`](p4-worker-swimlane.svg) ([HTML](src/p4-worker-swimlane.html)) | Làn phối hợp thực thi và quản trị của đủ 8 Digital Workers + cổng con người |
 | [`engagement.svg`](engagement.svg) ([HTML](src/engagement.html)) | Chuỗi đối kháng `Red ↔ Blue` cô lập ngữ cảnh và `FrozenImpactOracle` |
+| [`engagement-loop.svg`](engagement-loop.svg) ([HTML](src/engagement-loop.html)) | Flowchart vòng lặp đối kháng Red↔Blue + Trust Gate `G1`–`G7` (fail-closed) dùng trong `backend/src/README.md` |
+| [`incident-lifecycle.svg`](incident-lifecycle.svg) ([HTML](src/incident-lifecycle.html)) | State Machine Incident Lifecycle (`INCIDENT_TRANSITIONS`), một đường ray chung cho cả 3 nguồn tín hiệu |
+| [`finding-lifecycle.svg`](finding-lifecycle.svg) ([HTML](src/finding-lifecycle.html)) | State Machine Finding Lifecycle (`FINDING_TRANSITIONS`), xác nhận → vá → kiểm chứng → Draft PR → merge |
+| [`rollout-lifecycle.svg`](rollout-lifecycle.svg) ([HTML](src/rollout-lifecycle.html)) | State Machine Rollout Lifecycle (`ROLLOUT_TRANSITIONS`), canary trên staging, rollback không gỡ containment |
 
 ## 3. Đồ thị Tri thức Đa Repo (`L1/L2`) & Không gian SOC 3D
 

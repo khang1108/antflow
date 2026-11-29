@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Red↔Blue Engagement Loop · Trust Gate G1-G7</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5; --color-paper-2: #ececec; --color-ink: #2d3142; --color-muted: #4f5d75;
+      --color-soft: #5a6580; --color-rule: rgba(45, 49, 66, 0.12); --color-accent: #bf4520;
+      --font-sans: 'Geist', system-ui, sans-serif; --font-serif: 'Instrument Serif', 'Noto Serif', serif; --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh; padding: 2.5rem 2rem; }
+    .frame { max-width: 1320px; margin: 0 auto; width: 100%; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1320px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .colophon { margin-top: 1.5rem; padding-top: 0.85rem; border-top: 1px solid var(--color-rule); font-family: var(--font-mono); font-size: 0.72rem; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · Red↔Blue Engagement + Trust Gate</p>
+    <h1>Engagement Loop: Blue vá, Red tấn công lại, Trust Gate chấm Fail-Closed</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1320 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="engagement-loop-title engagement-loop-desc">
+        <title id="engagement-loop-title">Red-Blue engagement loop and Trust Gate flowchart</title>
+        <desc id="engagement-loop-desc">Finding confirmed mở Round r. Blue viết RemediationPlan và patch, Arbiter chạy lại Round-0 exploit trên Frozen Oracle. Nếu round-0 vẫn thắng, sang kiểm tra còn lượt hay không. Nếu round-0 bị chặn, Red tấn công lại và Arbiter chấm các biến thể; nếu có biến thể vượt qua cũng sang kiểm tra còn lượt. Nếu mọi biến thể đều bị chặn, Trust Gate chạy G1 đến G7 theo kiểu fail-closed: bất kỳ gate nào fail cũng sang kiểm tra còn lượt, còn 7/7 PASS thì Finding chuyển sang verified. Kiểm tra còn lượt: còn lượt (r&lt;3) thì quay lại mở Round mới, hết lượt hoặc timeout tổng 10 phút thì Finding chuyển sang escalated.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bf4520"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+
+        <!-- row 1 primary arrows -->
+        <path d="M190,88 H250" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M410,88 H470" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M620,88 H680" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M830,88 H890" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="892" y="80" width="78" height="16" fill="#f5f5f5"/>
+        <text x="931" y="92" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">GIỮ VỮNG</text>
+        <path d="M1060,88 H1120" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="1062" y="80" width="56" height="16" fill="#f5f5f5"/>
+        <text x="1090" y="92" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">7/7 PASS</text>
+
+        <!-- Arbiter -> Red (down-left dogleg) -->
+        <path d="M710,116 V148 Q710,156 702,156 H553 Q545,156 545,164 V300" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="560" y="148" width="100" height="16" fill="#f5f5f5"/>
+        <text x="610" y="160" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">R0 BỊ CHẶN</text>
+
+        <!-- Red -> Arbiter (up, offset 12px+ from previous) -->
+        <path d="M595,300 V200 Q595,192 603,192 H742 Q750,192 750,184 V116" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="605" y="184" width="130" height="16" fill="#f5f5f5"/>
+        <text x="670" y="196" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">CHẤM BIẾN THỂ</text>
+
+        <!-- Arbiter -> RoundCheck (straight vertical) -->
+        <path d="M790,116 V283" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="755" y="192" width="70" height="16" fill="#f5f5f5"/>
+        <text x="790" y="204" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">VẪN THẮNG</text>
+
+        <!-- TrustGate -> RoundCheck (dogleg into right vertex) -->
+        <path d="M940,116 V300 Q940,308 932,308 H938" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="900" y="232" width="80" height="16" fill="#f5f5f5"/>
+        <text x="940" y="244" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">GATE FAIL</text>
+
+        <!-- RoundCheck -> RoundLoop (loop back) -->
+        <path d="M638,328 H330 Q322,328 322,320 V116" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <rect x="260" y="320" width="90" height="16" fill="#f5f5f5"/>
+        <text x="305" y="332" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">CÒN LƯỢT r&lt;3</text>
+
+        <!-- RoundCheck -> Escalated -->
+        <path d="M785,375 V420 Q785,428 793,428 H1182 Q1190,428 1190,420 V356" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <rect x="900" y="420" width="130" height="16" fill="#f5f5f5"/>
+        <text x="965" y="432" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">HẾT LƯỢT / TIMEOUT</text>
+
+        <!-- nodes row 1 -->
+        <rect x="40" y="60" width="150" height="56" rx="8" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="56" y="82" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Finding confirmed</text>
+        <text x="56" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">thử dependencyUpgrade</text>
+
+        <rect x="250" y="60" width="160" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="266" y="82" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Round r (1..3)</text>
+        <text x="266" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">timeout tổng 10 phút</text>
+
+        <rect x="470" y="60" width="150" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="486" y="82" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Blue Team</text>
+        <text x="486" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">RemediationPlan + patch</text>
+
+        <rect x="680" y="60" width="150" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="696" y="82" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Arbiter</text>
+        <text x="696" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">retest Frozen Oracle</text>
+
+        <rect x="890" y="60" width="170" height="56" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+        <text x="906" y="82" fill="#bf4520" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Trust Gate G1–G7</text>
+        <text x="906" y="100" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">fail-closed</text>
+
+        <rect x="1120" y="60" width="150" height="56" rx="8" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="1136" y="82" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Finding verified</text>
+        <text x="1136" y="100" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">lưu TrustReport</text>
+
+        <!-- nodes row 2 -->
+        <rect x="470" y="300" width="150" height="56" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="486" y="322" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Red Team</text>
+        <text x="486" y="340" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">re-attack ≤24 kịch bản</text>
+
+        <!-- RoundCheck diamond, center (785,328), half-w 150, half-h 45 -->
+        <path d="M785,283 L935,328 L785,373 L635,328 Z" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="785" y="324" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">r &lt; 3?</text>
+        <text x="785" y="340" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RoundCheck</text>
+
+        <rect x="1120" y="300" width="150" height="56" rx="8" fill="rgba(45,49,66,0.03)" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="1136" y="322" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', system-ui, sans-serif">Finding escalated</text>
+        <text x="1136" y="340" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">người xử lý tay</text>
+      </svg>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow backend · Flowchart · Engagement Loop</span>
+      <span>doc-wide 1320×480 · Arb1/Arb2 gộp vào một node Arbiter, 2 lối hết-lượt (fail-closed, timeout) gộp vào RoundCheck</span>
+    </div>
+  </div>
+</body>
+</html>
