@@ -6,7 +6,13 @@ Latest user request authorizes committing/pushing the scoped FE work, then regen
 
 Publication sequence: validate/stage FE + checkpoints → commit and push feature code → capture fresh production-preview MCP evidence for both deliveries → commit/push evidence + final checkpoints → update PR #38 description with immutable evidence links and honest synthetic/backend limitations.
 
-Fresh publication preflight `b324c76a3` passed: frontend typecheck, 42/42 test files (245/245 tests), production build (2,483 modules), full frontend ESLint `--max-warnings=0`, and staged whitespace checks. Existing Vite config/chunk-size and Node localStorage warnings remain. Scoped code/checkpoint commit is next; evidence scripts/fixtures are deliberately reserved for the subsequent evidence commit.
+Fresh publication preflight `b324c76a3` passed: frontend typecheck, 42/42 test files (245/245 tests), production build (2,483 modules), full frontend ESLint `--max-warnings=0`, and staged whitespace checks. Existing Vite config/chunk-size and Node localStorage warnings remain. Scoped code/checkpoints were committed and pushed as `43d13bb34a66cb26c54e322e23fc0a3235c254f5`; remote feature-branch HEAD equality was verified before launching fresh production-preview Playwright MCP capture. Evidence scripts/fixtures are deliberately reserved for the subsequent evidence commit.
+
+## Fresh publication evidence — verified
+
+Source commit `43d13bb` is pushed and remote parity was verified. Final Playwright MCP production-preview run `b012ade31` passed at 1440×900, with 21 native screenshot calls, 0 page/console errors, 0 API mutations, 0 new review integration requests and 0px overflow in every capture. The bundle at `docs/pr-evidence/red-team-v2-ui-review/` covers both deliveries and includes the report, fixture/driver/workflows, actual MCP schemas/transcript, diagnostics/hashes, two actual synthetic OpenVEX downloads and nine retained full-page originals for panel crops. All image hashes/native calls and nine pixel-identical crops were independently checked; contact sheet plus selected full-resolution views were visually reviewed. Six software-WebGL warnings are disclosed. Preliminary driver failures on smooth scroll and collapsed-rail pointer/focus handling are documented under `attempts/`; the corrected complete run passed without changing application source or forcing clicks. Source/whitespace and Node script syntax checks passed. MCP/browser and temporary production preview were stopped.
+
+Next publication actions: commit/push the verified evidence and this checkpoint, update PR #38 description with immutable evidence links, then record the completed publication. Preserve unrelated skills/user-supplied docs; no backend integration, base-conflict resolution, merge or deployment.
 
 ## Approved direction
 
