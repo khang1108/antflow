@@ -559,30 +559,16 @@ function OnboardRepositoryContent({
             <span>2. Build &amp; Run Pipeline (`pipeline.yaml`)</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {!isEditMode && yamlTouched && (
-              <button
-                type="button"
-                onClick={resetStarterTemplate}
-                className="font-mono text-[0.6875rem] text-zinc-400 underline hover:text-zinc-200"
-              >
-                Reset template
-              </button>
-            )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
-              <Container className="h-3 w-3 text-zinc-400" />
-              Auto-Detect Stack · Polyglot CI/CD
-            </span>
-          </div>
+          {!isEditMode && yamlTouched && (
+            <button
+              type="button"
+              onClick={resetStarterTemplate}
+              className="font-mono text-[0.6875rem] text-zinc-400 underline hover:text-zinc-200"
+            >
+              Reset template
+            </button>
+          )}
         </div>
-
-        <p className="text-[0.6875rem] text-zinc-500">
-          Stored in AntFlow Control Plane (zero config files required inside your Git repository).
-          Supports single-stack or polyglot repos (<code className="text-zinc-300">language: auto</code>,
-          multi-step <code className="text-zinc-300">build.install</code>, custom{' '}
-          <code className="text-zinc-300">build.image</code>, and{' '}
-          <code className="text-zinc-300">gateway.upstreamUrl</code>).
-        </p>
 
         <textarea
           aria-label="Pipeline YAML configuration"
