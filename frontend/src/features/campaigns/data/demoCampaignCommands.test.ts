@@ -59,6 +59,30 @@ describe('separate simulated command boundary', () => {
     expect((await commands.submit({ ...request, scope: { ...scope, targetId: 'foreign' } })).status).toBe('denied');
   });
 
+  it('rejects future report evidence and rechecks pending evidence against the current source', async () => {
+    const { source } = setup();
+    const record = source.getSnapshot().campaigns[0]!;
+    const target = source.getSnapshot().targets![0]!;
+    const futureId = 'not-yet-published-evidence';
+    const commands = createDemoCampaignCommands(() => ({
+      ...source.getSnapshot(),
+      campaigns: source.getSnapshot().campaigns.map((campaign) => campaign.id === record.id ? {
+        ...campaign, evidence: [...(campaign.evidence ?? []), { id: futureId, label: 'Future evidence', summary: 'Not visible yet', availableAt: campaign.events.length }],
+      } : campaign),
+    }));
+    commands.configure({ actor: 'engineerA' });
+    const request = { action: 'report_missed_bug' as const, scope: targetCommandScope(target, false), description: 'Unverified human report', evidenceIds: [futureId] };
+    expect((await commands.submit(request)).status).toBe('denied');
+    commands.configure({ scenario: 'pending' });
+    const pending = commands.submit({ ...request, evidenceIds: [record.evidence![0]!.id] });
+    source.setScenario('empty');
+    commands.resolvePending();
+    expect((await pending).status).toBe('denied');
+    expect(commands.getSnapshot().missedBugReports ?? []).toHaveLength(0);
+    commands.configure({ scenario: 'acknowledged' });
+    expect((await commands.submit({ ...request, evidenceIds: [] })).status).toBe('acknowledged');
+  });
+
   it('requires exact reviewed invariant version and preserves frozen history when text is edited', async () => {
     const { source, commands } = setup(); commands.configure({ actor: 'engineerA' });
     const scope = targetCommandScope(source.getSnapshot().targets![0]!, false);

@@ -41,8 +41,7 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
   const current = versions.at(-1);
   const [text, setText] = useState(current?.text ?? '');
   const [pin, setPin] = useState(() => current ? { id: current.id, revision: current.revision } : null);
-  const [reviewedExplanation, setReviewedExplanation] = useState(false);
-  const [reason, setReason] = useState('');
+  const [reviewForm, setReviewForm] = useState({ key: '', reason: '', read: false });
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [result, setResult] = useState<CampaignCommandResult | null>(null);
@@ -69,21 +68,24 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
     const submittedKey = key; lock.current = true; setPending(true); setNotice(''); setResult(null);
     try {
       const response = await port.submit(request);
-      if (mounted.current && activeKey.current === submittedKey) { setResult(response); if (response.status === 'acknowledged') { syncPin(); if (action === 'draft_invariant') setReviewedExplanation(false); } }
+      if (mounted.current && activeKey.current === submittedKey) { setResult(response); if (response.status === 'acknowledged') { syncPin(); if (action === 'draft_invariant') setReviewForm({ key: '', reason: '', read: false }); } }
     } catch { if (mounted.current && activeKey.current === submittedKey) setNotice('No acknowledgement; no usable/frozen state is assumed.'); }
     finally { lock.current = false; if (mounted.current) setPending(false); }
   };
   const checkIssue = current ? invariantCheckIssue(current) : 'No operationalized check supplied.';
   const freezeIssue = current ? invariantFreezeIssue(current) : 'No reviewed version.';
   const selfReview = current?.authorId === actorId;
+  const reviewKey = JSON.stringify([actorId, current?.id, current?.revision]);
+  const activeReview = reviewForm.key === reviewKey ? reviewForm : { key: reviewKey, reason: '', read: false };
+  const { reason, read: reviewedExplanation } = activeReview;
   return <section aria-label="Invariant governance">
     <h3>Business invariant</h3>
     {unavailable && <p role="status">{unavailable}</p>}
-    <label>Business intent (natural language; no secrets)<textarea aria-label="Business intent (natural language; no secrets)" rows={4} maxLength={2000} value={text} disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed'} onChange={(event) => { setText(event.target.value); setReviewedExplanation(false); }} /></label>
+    <label>Business intent (natural language; no secrets)<textarea aria-label="Business intent (natural language; no secrets)" rows={4} maxLength={2000} value={text} disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed'} onChange={(event) => { setText(event.target.value); setReviewForm({ key: '', reason: '', read: false }); }} /></label>
     {dirty && current && <p>Edited/new draft. Previous review/freeze does not apply to this text. The old version remains immutable.</p>}
     {stale && <p role="status">Invariant changed. Explicitly reload current version before another action.</p>}
     <div className="campaign-command-actions"><Button size="xs" disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed' || stale || !text.trim()} onClick={() => { void send('draft_invariant'); }}>Generate new check version</Button>
-      <Button size="xs" variant="ghost" disabled={pending} onClick={() => { setText(current?.text ?? ''); syncPin(); setReviewedExplanation(false); setReason(''); setResult(null); setNotice('Current version loaded. Review its explanation again.'); }}>Reload current invariant</Button></div>
+      <Button size="xs" variant="ghost" disabled={pending} onClick={() => { setText(current?.text ?? ''); syncPin(); setReviewForm({ key: '', reason: '', read: false }); setResult(null); setNotice('Current version loaded. Review its explanation again.'); }}>Reload current invariant</Button></div>
     {current && <>
       <h4>Version {current.version} · {current.status} · revision {current.revision}</h4>
       <p>{current.explanation}</p>
@@ -92,8 +94,8 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
       <p>Violating state: {current.check.violatingState ? String(current.check.violatingState.result) : 'Unavailable'} · {current.check.violatingState?.evidenceRef ?? 'No evidence'}</p>
       {checkIssue && <p role="status">{checkIssue}</p>}
       {selfReview && <p>Demo separate-reviewer policy: author cannot review this version. Actual backend reviewer policy is not connected.</p>}
-      <label className="campaign-checkbox"><input type="checkbox" checked={reviewedExplanation} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReviewedExplanation(event.target.checked)} /> I reviewed this version's plain-language explanation</label>
-      <label>Review reason (required; no secrets)<textarea aria-label="Review reason (required; no secrets)" rows={2} maxLength={1000} value={reason} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="campaign-checkbox"><input type="checkbox" checked={reviewedExplanation} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReviewForm({ ...activeReview, read: event.target.checked })} /> I reviewed this version's plain-language explanation</label>
+      <label>Review reason (required; no secrets)<textarea aria-label="Review reason (required; no secrets)" rows={2} maxLength={1000} value={reason} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReviewForm({ ...activeReview, reason: event.target.value })} /></label>
       <div className="campaign-command-actions">
         <Button size="xs" disabled={pending || Boolean(unavailable) || capability?.review_invariant.state !== 'allowed' || dirty || stale || selfReview || current.status !== 'unreviewed' || !reason.trim() || !reviewedExplanation || Boolean(checkIssue)} onClick={() => { void send('review_invariant', 'approved'); }}>Approve check review</Button>
         <Button size="xs" variant="secondary" disabled={pending || Boolean(unavailable) || capability?.review_invariant.state !== 'allowed' || dirty || stale || selfReview || current.status !== 'unreviewed' || !reason.trim()} onClick={() => { void send('review_invariant', 'rejected'); }}>Reject check review</Button>

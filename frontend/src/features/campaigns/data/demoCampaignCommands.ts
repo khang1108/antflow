@@ -86,6 +86,13 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     const issue = validate(scope, action);
     return issue ? { state: 'denied', reason: issue.message } : { state: 'allowed', reason: 'Explicit demo capability only; not a real server grant.' };
   };
+  const reportIssue = (request: CampaignCommandRequest): { status: 'denied'; message: string } | null => {
+    if (request.action !== 'report_missed_bug') return null;
+    const invalid = !request.description.trim() || request.description.length > 2000 || request.evidenceIds.length > 10 ||
+      request.evidenceIds.some((id) => !getSource().campaigns.some((record) => record.demoTargetId === request.scope.targetId &&
+        record.evidence?.some((ref) => ref.id === id && ref.availableAt < record.events.length)));
+    return invalid ? { status: 'denied', message: 'Description or currently available authorized evidence references are invalid.' } : null;
+  };
   const result = (requestId: string, request: CampaignCommandRequest, status: CampaignCommandResult['status'], message: string): CampaignCommandResult => ({
     requestId, scopeKey: commandScopeKey(request.scope), status, message, simulated: true, auditRef: `demo-audit-${requestId}`,
   });
@@ -100,20 +107,18 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     submit: (request) => {
       const requestId = `demo-command-${nextRequest++}`;
       if (!CAMPAIGN_COMMAND_ACTIONS.includes(request.action)) return Promise.resolve(result(requestId, request, 'denied', 'Unsupported command action.'));
-      const issue = validate(request.scope, request.action);
+      const issue = validate(request.scope, request.action) ?? reportIssue(request);
       const capability = decision(request.scope, request.action);
       const governanceIssue = invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request) ?? playbooks.validate(request, DEMO_ACTORS[actorKey].id, proposalTriggers(request.scope));
       const invalidHint = request.action === 'hint' && (!request.message.trim() || request.message.length > 1000);
       const invalidFeedback = request.action === 'feedback' && (!request.reason.trim() || request.reason.length > 2000 ||
         !findingRefs(request.scope).some((ref) => ref.findingId === request.findingId) ||
         (request.verdict === 'duplicate' && !duplicateChoices(request.scope, request.findingId).some((ref) => ref.campaignId === request.duplicateOf?.campaignId && ref.findingId === request.duplicateOf?.findingId)));
-      const invalidReport = request.action === 'report_missed_bug' && (!request.description.trim() || request.description.length > 2000 || request.evidenceIds.length > 10 ||
-        request.evidenceIds.some((id) => !getSource().campaigns.some((record) => record.demoTargetId === request.scope.targetId && record.evidence?.some((ref) => ref.id === id))));
       const subject = 'versionId' in request ? request.versionId : request.action === 'feedback' ? request.findingId : request.action === 'save_playbook_draft' ? request.skillId : '';
       const key = JSON.stringify([commandScopeKey(request.scope), request.action, subject]);
       const duplicate = [...pending.values()].some((item) => item.key === key);
-      if (issue || governanceIssue || capability.state !== 'allowed' || invalidHint || invalidFeedback || invalidReport || duplicate) {
-        const denied = result(requestId, request, issue?.status ?? governanceIssue?.status ?? 'denied', issue?.message ?? governanceIssue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : invalidReport ? 'Description or authorized evidence references are invalid.' : capability.reason));
+      if (issue || governanceIssue || capability.state !== 'allowed' || invalidHint || invalidFeedback || duplicate) {
+        const denied = result(requestId, request, issue?.status ?? governanceIssue?.status ?? 'denied', issue?.message ?? governanceIssue?.message ?? (duplicate ? 'Request already pending for this scoped action.' : invalidHint ? 'Hint must contain 1–1000 characters; do not include secrets.' : invalidFeedback ? 'Finding, reason or authorized duplicate reference is invalid.' : capability.reason));
         results = [...results, denied].slice(-20); publish();
         return Promise.resolve(denied);
       }
@@ -122,7 +127,7 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
         const finish = (outcome: Exclude<DemoCommandScenario, 'pending'>) => {
           if (!pending.has(requestId)) return;
           pending.delete(requestId);
-          const currentIssue = validate(request.scope, request.action) ?? invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request) ?? playbooks.validate(request, DEMO_ACTORS[actorKey].id, proposalTriggers(request.scope));
+          const currentIssue = validate(request.scope, request.action) ?? reportIssue(request) ?? invariants.validate(request, DEMO_ACTORS[actorKey].id) ?? roe.validate(request) ?? playbooks.validate(request, DEMO_ACTORS[actorKey].id, proposalTriggers(request.scope));
           const currentCapability = decision(request.scope, request.action);
           const status = submittedActor !== actorKey ? 'stale' : currentIssue?.status ?? (currentCapability.state !== 'allowed' ? 'denied' : outcome);
           const message = submittedActor !== actorKey ? 'Simulated actor changed; review the request again.' : currentIssue?.message ?? (currentCapability.state !== 'allowed' ? currentCapability.reason
