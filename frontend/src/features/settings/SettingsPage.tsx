@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Lock, LogOut, Save, Trash2 } from 'lucide-react';
+import { Lock, Save, Trash2 } from 'lucide-react';
 import { ZodError } from 'zod';
 import {
   integrationsApi,
@@ -20,7 +20,6 @@ export function SettingsPage() {
   const principal = useWorkforceStore((s) => s.principal);
   const updateWorkspaceProfile = useWorkforceStore((s) => s.updateWorkspaceProfile);
   const clearWorkspaceData = useWorkforceStore((s) => s.clearWorkspaceData);
-  const signOut = useWorkforceStore((s) => s.signOut);
 
   const [orgNameDraft, setOrgNameDraft] = useState<string | null>(null);
   const [principalNameDraft, setPrincipalNameDraft] = useState<string | null>(null);
@@ -87,16 +86,10 @@ export function SettingsPage() {
         title="Settings"
         subtitle="Workspace profile, assigned roles, and organization-approved AI models."
         actions={
-          <>
-            <Button variant="secondary" onClick={() => void signOut()}>
-              <LogOut className="h-3.5 w-3.5" />
-              Sign out
-            </Button>
-            <Button variant="danger" onClick={clearWorkspaceData}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear local data
-            </Button>
-          </>
+          <Button variant="danger" onClick={clearWorkspaceData}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear local data
+          </Button>
         }
       />
 
