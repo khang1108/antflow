@@ -268,13 +268,15 @@ export function PriorityActionQueue({
       </div>
 
       <InsightCard
-        tone={criticalOrPendingCount > 0 ? 'amber' : 'emerald'}
+        tone={!dashboard ? 'neutral' : criticalOrPendingCount > 0 ? 'amber' : 'emerald'}
         icon={<ShieldCheck className="h-3.5 w-3.5" />}
-        title="Defense Posture Insights"
+        title="Defense Status"
       >
-        {criticalOrPendingCount > 0
-          ? `${criticalOrPendingCount} action item(s) await human verification or review before remote changes proceed.`
-          : 'All human approval gates are clear and active containment rules remain within policy bounds.'}
+        {!dashboard
+          ? 'Awaiting telemetry.'
+          : criticalOrPendingCount > 0
+            ? `${criticalOrPendingCount} ${criticalOrPendingCount === 1 ? 'item needs' : 'items need'} review.`
+            : 'No pending reviews.'}
       </InsightCard>
     </section>
   );

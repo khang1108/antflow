@@ -488,7 +488,7 @@ export function FleetGraphPage() {
         subtitle={
           level === 'service'
             ? 'Intra-service attack surface, dependency reachability, shared-state races, and blast radius (0 LLM tokens).'
-            : 'Cross-service topology (HTTP, Kafka, MQ, gRPC), CVE reachability, and peer-dispatch planning.'
+            : 'Service connections, CVE reachability, and response planning.'
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -549,7 +549,7 @@ export function FleetGraphPage() {
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            L1 Fleet Topology
+            Fleet Topology
           </button>
           {level === 'service' && selectedTargetId && (
             <>
@@ -595,7 +595,7 @@ export function FleetGraphPage() {
           >
             <label className="min-w-[180px] flex-1 space-y-1.5">
               <span className="block text-[0.76rem] font-medium text-zinc-400">
-                CVE Package Lookup (TS &amp; Python)
+                CVE Package Lookup
               </span>
               <input
                 value={pkgQuery}
