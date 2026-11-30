@@ -21,7 +21,7 @@ export function CandidateAttempts({ candidate, snapshot, open, onToggle }: {
           const session = snapshot.sessions.find((item) => item.id === attempt.sessionId);
           return (
             <article key={id}>
-              <h4>{attempt.id} · {attempt.kind} · Demo</h4>
+              <h4>{attempt.id} · {attempt.kind}</h4>
               <p>Session: {session?.role ?? 'Unavailable'} · Worker: {session?.owner ?? 'Unavailable'}</p>
               <p>{attempt.result ? `${attempt.result.outcome}: ${attempt.result.summary}` : 'In progress · no result recorded in this snapshot.'}</p>
               {attempt.result?.evidenceIds.map((ref) => <span key={ref} className="campaign-muted">{snapshot.evidence.find((item) => item.id === ref)?.label ?? `Evidence unavailable: ${ref}`}</span>)}
@@ -46,7 +46,6 @@ export function CompletedAgents({ snapshot, open, onToggle, onFocus }: {
       <button ref={trigger} className="campaign-disclosure-button" aria-expanded={open} onClick={onToggle}>Completed Agents ({completed.length})</button>
       {open && (
         <div className="campaign-completed-list" aria-label="Completed agent sessions" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onToggle(); trigger.current?.focus(); } }}>
-          <p>The disclosure changes this list only; delegation nodes and lineage remain available in the graph.</p>
           {completed.length === 0 && <p>No completed sessions in this snapshot.</p>}
           {completed.map((session) => <button key={session.id} onClick={() => onFocus(session.id)}><strong>{session.role}</strong><span>{session.task}</span></button>)}
         </div>

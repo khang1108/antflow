@@ -20,7 +20,6 @@ import { ContainmentBlock } from './blocks/ContainmentBlock';
 import { ExposureClock } from './blocks/ExposureClock';
 import { RolloutBlock } from './blocks/RolloutBlock';
 import { useIncidentShield } from './blocks/useIncidentShield';
-import { IncidentCampaignBacklink } from '@/features/campaigns/components/IncidentCampaignBacklink';
 
 /** Statuses with no outgoing transitions in the incident state machine. */
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
@@ -448,7 +447,6 @@ export function IncidentCommandPage() {
         </form>
       )}
 
-      <IncidentCampaignBacklink />
 
       {/* Capsule segmented tabs to separate summary from deep evidence & live telemetry */}
       <div className="af-pill-tabs">

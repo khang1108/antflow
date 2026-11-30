@@ -13,17 +13,17 @@ describe('explicit Follow Live focus', () => {
     state = reduce(state, { type: 'observe-record', campaignId: state.campaignId, recordId: 'r1', focus });
     expect(state.focusedCandidateId).toBe(focus.id);
     state = reduce(state, { type: 'focus-session', sessionId: 'authz' });
-    state = reduce(state, { type: 'select-view', view: 'execution' });
+    state = reduce(state, { type: 'select-view', view: 'evidence' });
     state = reduce(state, { type: 'observe-record', campaignId: state.campaignId, recordId: 'r2', focus });
     expect(state.focusedSessionId).toBe('authz');
     expect(state.followLive).toBe(false);
     expect(state.focusLockRecordId).toBe('r1');
-    expect(state.view).toBe('execution');
+    expect(state.view).toBe('evidence');
     expect(reduce(state, { type: 'observe-record', campaignId: 'foreign', recordId: 'r3', focus })).toBe(state);
     state = reduce(state, { type: 'follow-live', enabled: true });
     state = reduce(state, { type: 'observe-record', campaignId: state.campaignId, recordId: 'r2', focus });
     expect(state.focusedCandidateId).toBe(focus.id);
-    expect(state.view).toBe('execution');
+    expect(state.view).toBe('evidence');
   });
   it('does not guess a recipient from actor/role text or execute an action', () => {
     const record = { ...DEMO_CAMPAIGNS[0], events: [{ id: 'unmapped', actor: 'red-lead', time: '00:00', title: 'Unmapped source record', detail: '' }] };

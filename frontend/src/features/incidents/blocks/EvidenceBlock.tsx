@@ -1,6 +1,5 @@
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import type { IncidentDetail } from '@contracts/index';
-import { FindingFeedback } from '@/features/campaigns/components/FindingFeedback';
 
 interface EvidenceBlockProps {
   detail: IncidentDetail;
@@ -79,8 +78,6 @@ export function EvidenceBlock({ detail }: EvidenceBlockProps) {
           ))}
         </div>
       )}
-
-      <FindingFeedback key={detail.incident.id} incomingScope={null} findings={oracles.map((oracle) => ({ id: oracle.findingId, label: oracle.findingId }))} />
 
       {reachablePaths.length > 0 && (
         <div className="space-y-1.5">

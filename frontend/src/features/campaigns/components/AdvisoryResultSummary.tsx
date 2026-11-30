@@ -4,7 +4,7 @@ import type { AdvisoryDisplay } from '../model/campaignAssessment';
 export function AdvisoryResultSummary({ result, onFocusCandidate }: { result: AdvisoryDisplay; onFocusCandidate: (id: string) => void }) {
   return (
     <section className="campaign-quiet-note campaign-advisory-result" data-result-kind={result.kind} aria-label="Recorded advisory result">
-      <h3>Recorded assessment · Demo</h3>
+      <h3>Recorded assessment</h3>
       <strong role="status">{result.label}</strong>
       <p>{result.reason}</p>
       {result.kind === 'vex' ? <>

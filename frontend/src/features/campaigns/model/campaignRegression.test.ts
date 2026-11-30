@@ -37,8 +37,6 @@ describe('S3-10 investigation regression / QA-03/04/07/09/10/12', () => {
       }
       snapshot.coverage.forEach((row) => row.results.forEach((result) => expect(result.recordedAt).toBeLessThanOrEqual(cursor)));
       snapshot.evidence.forEach((ref) => expect(ref.availableAt).toBeLessThanOrEqual(cursor));
-      snapshot.execution?.actions.forEach((action) => expect(action.recordedAt).toBeLessThanOrEqual(cursor));
-      snapshot.execution?.graph?.nodes.forEach((node) => expect(node.recordedAt).toBeLessThanOrEqual(cursor));
       if (cursor < 6) expect(JSON.stringify(snapshot)).not.toContain('demo-finding-object');
     }
   });
@@ -50,7 +48,7 @@ describe('S3-10 investigation regression / QA-03/04/07/09/10/12', () => {
     const listener = vi.fn();
     const unsubscribe = source.subscribe(listener);
     let state = reduce(initial, { type: 'open-demo', campaignId: audit.id });
-    for (const view of ['swarm', 'execution', 'evidence', 'replay'] as const) {
+    for (const view of ['swarm', 'evidence'] as const) {
       state = reduce(state, { type: 'select-view', view });
       state = reduce(state, { type: 'focus-candidate', candidateId: 'demo-candidate-object-access' });
       state = reduce(state, { type: 'seek', cursor: 0, eventCount: audit.events.length });
@@ -84,6 +82,5 @@ describe('S3-10 investigation regression / QA-03/04/07/09/10/12', () => {
       expect(snapshot.verifiers.some((run) => run.candidateId === candidate.id && run.verdict?.outcome === 'confirmed' && confirmationDisplayIssue(run, audit.tier) === null)).toBe(true);
     }
     expect(projectCampaign({ ...audit, verifiers: [] }, null).confirmedCandidates).toEqual([]);
-    expect(snapshot.execution?.actions.some((action) => action.summary.includes('HTTP 200'))).toBe(true);
   });
 });

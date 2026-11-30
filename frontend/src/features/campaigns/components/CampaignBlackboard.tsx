@@ -13,13 +13,17 @@ export function CampaignBlackboard({ snapshot, selectedId, onInspect, relatedIds
 }) {
   return (
     <div className="campaign-blackboard">
-      <div><Layers size={16} /><strong>Campaign Blackboard</strong><span>{snapshot.observations.length} published · Demo</span></div>
-      {snapshot.observations.length === 0 ? <p>No observation in this snapshot.</p> : (
+      <div className="campaign-blackboard-head">
+        <Layers size={14} />
+        <strong>Blackboard</strong>
+        <span>{snapshot.observations.length} published</span>
+      </div>
+      {snapshot.observations.length === 0 ? <p className="campaign-muted">No observation in this snapshot.</p> : (
         <div className="campaign-observation-list">
           {snapshot.observations.map((observation) => (
             <button key={observation.id} data-related={relatedIds.includes(observation.id)} aria-pressed={selectedId === observation.id} onClick={() => onInspect(observation.id)}>
               <strong>{observation.summary}</strong>
-              <span>{observation.consumers.length} recorded consumers · Inspect provenance</span>
+              <span>{observation.consumers.length} recorded consumers →</span>
             </button>
           ))}
         </div>
@@ -38,7 +42,7 @@ export function ObservationInspector({ snapshot, selectedId, onClose, onFocus }:
   const publisher = snapshot.sessions.find((session) => session.id === observation?.publisherSessionId);
   return (
     <>
-      <div className="campaign-panel-heading"><h2>Observation provenance · Demo</h2></div>
+      <div className="campaign-panel-heading"><h2>Observation provenance</h2></div>
       <div className="campaign-feed">
         {!observation ? <p role="status">Selected observation unavailable in this snapshot. No fallback was selected.</p> : (
           <>

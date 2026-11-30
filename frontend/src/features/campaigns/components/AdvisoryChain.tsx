@@ -14,7 +14,7 @@ export function AdvisoryChain({ assessment, evidence, onFocusEvidence }: {
 }) {
   return (
     <section className="campaign-advisory-chain" aria-label="Advisory evidence chain">
-      <h3>Advisory evidence chain · Demo</h3>
+      <h3>Advisory evidence chain</h3>
       {!assessment ? <p role="status">Advisory assessment unavailable in this snapshot. No negative conclusion is inferred.</p> : <>
         <p>{assessment.advisoryRef} · target ref {assessment.targetRef}</p>
         <p className="campaign-muted">Recorded stages are not frontend verdicts. Missing evidence, HTTP 200 or unrun checks never imply independent exploitation.</p>

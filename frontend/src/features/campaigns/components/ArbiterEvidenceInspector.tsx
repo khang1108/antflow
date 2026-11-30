@@ -9,17 +9,18 @@ export function ArbiterEvidenceInspector({ runs, snapshot, tier, onFocusEvidence
   onFocusEvidence?: (id: string) => void;
 }) {
   return (
-    <section className="campaign-arbiter" aria-label="Independent Arbiter evidence">
-      <h3>Deterministic Arbiter · Demo</h3>
-      <p>The Arbiter is not another LLM. These are recorded sample outcomes, not frontend confirmations or real security findings.</p>
-      <p className="campaign-muted">Oracle preference: reviewed/frozen invariant → playbook → Red-authored with independent controls and lower confidence.</p>
+    <section className="campaign-arbiter campaign-bento-card" aria-label="Independent Arbiter evidence">
+      <div className="campaign-section-subhead">
+        <h3>Deterministic Arbiter</h3>
+        <span className="campaign-muted">Clean → Exploit → Independent controls</span>
+      </div>
       {runs.length === 0 && <p className="campaign-quiet-note">No verifier run in this snapshot. Exploration alone is unverified.</p>}
       {runs.map((run, index) => {
         const issue = confirmationDisplayIssue(run, tier);
         const displayableFinding = run.verdict?.outcome === 'confirmed' && !issue;
         return (
           <details key={run.id} open={index === runs.length - 1}>
-            <summary>{run.id} · {run.verdict?.outcome ?? 'pending'} · Demo</summary>
+            <summary>{run.id} · {run.verdict?.outcome ?? 'pending'}</summary>
             <dl className="campaign-evidence-meta">
               <div><dt>Instance</dt><dd>{run.instance} · {tier ?? 'Tier unavailable'}</dd></div>
               <div><dt>Clean reset ref</dt><dd>{run.reset?.ref ?? 'Unavailable'}</dd></div>
@@ -54,7 +55,7 @@ export function ArbiterEvidenceInspector({ runs, snapshot, tier, onFocusEvidence
             </table>
             <p className="campaign-quiet-note" role="status">{run.verdict?.outcome === 'confirmed' && issue
               ? `Unverified recorded claim: ${issue}`
-              : run.verdict ? `Arbiter result: ${run.verdict.outcome} · Demo. ${run.verdict.reason}`
+              : run.verdict ? `Arbiter result: ${run.verdict.outcome}. ${run.verdict.reason}`
                 : `Unverified: ${issue ?? 'Awaiting recorded Arbiter verdict.'}`}</p>
             {displayableFinding && <p>Recorded sample finding ref: {run.verdict?.findingId ?? 'Unavailable'}. No real Incident has been created.</p>}
           </details>

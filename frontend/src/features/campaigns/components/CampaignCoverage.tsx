@@ -5,13 +5,17 @@ type Snapshot = ReturnType<typeof projectCampaign>;
 
 export function CoverageSummary({ snapshot, onInspect }: { snapshot: Snapshot; onInspect: () => void }) {
   const summary = snapshot.coverageSummary;
+  const label = !summary.inventoryKnown
+    ? 'Inventory unavailable'
+    : snapshot.coverage.length === 0
+      ? 'No coverage records'
+      : summary.applicable === 0
+        ? `0 applicable · ${summary.unknown} unknown`
+        : `${summary.completed}/${summary.applicable} complete · ${summary.unknown} unknown`;
   return (
     <button className="campaign-coverage-button" aria-label="Inspect coverage" onClick={onInspect}>
-      <strong>Inspect coverage</strong>
-      <span>{!summary.inventoryKnown ? 'Inventory unavailable'
-        : snapshot.coverage.length === 0 ? 'No coverage records'
-          : summary.applicable === 0 ? `No applicable runs · ${summary.unknown} unknown`
-            : `${summary.completed}/${summary.applicable} complete · ${summary.unknown} unknown`}</span>
+      <strong>Coverage</strong>
+      <span>{label}</span>
     </button>
   );
 }
@@ -20,31 +24,42 @@ export function CoverageInspector({ snapshot, onClose }: { snapshot: Snapshot; o
   const summary = snapshot.coverageSummary;
   return (
     <>
-      <div className="campaign-panel-heading"><h2>Playbook coverage · Demo</h2></div>
       <div className="campaign-feed campaign-coverage-detail">
-        <p className="campaign-quiet-note">{summary.inventoryKnown
-          ? `${summary.completed} of ${summary.applicable} applicable playbooks completed; ${summary.unknown} applicability unknown.`
-          : 'Coverage inventory unavailable in this snapshot. No complete-coverage claim can be made.'}</p>
-        <p>No finding does not mean all playbooks ran. Results below are recorded sample outcomes only.</p>
-        {snapshot.coverage.length === 0 && <p>No playbook coverage records supplied.</p>}
-        {snapshot.coverage.map((row) => {
-          const result = row.results.at(-1);
-          return (
-            <article key={row.id}>
-              <strong>{row.id} · {row.version || 'Version unavailable'}</strong>
-              <dl className="campaign-evidence-meta">
-                <div><dt>Applicability</dt><dd>{row.applicability}</dd></div>
-                <div><dt>Run / result</dt><dd>{result?.result ?? 'not_run'}</dd></div>
-              </dl>
-              <p>{row.reason || 'Applicability reason unavailable.'}</p>
-              <p>{result?.reason ?? 'No run result recorded.'}</p>
-              {result?.evidenceIds.map((id) => {
-                const evidence = snapshot.evidence.find((item) => item.id === id);
-                return <p className="campaign-muted" key={id}>{evidence?.label ?? `Evidence unavailable: ${id}`}</p>;
-              })}
-            </article>
-          );
-        })}
+        <div className="campaign-coverage-banner">
+          <strong>{summary.inventoryKnown
+            ? `${summary.completed} of ${summary.applicable} applicable playbooks completed; ${summary.unknown} applicability unknown.`
+            : 'Coverage inventory unavailable in this snapshot. No complete-coverage claim can be made.'}</strong>
+          <p className="campaign-muted">No finding does not mean all playbooks ran.</p>
+        </div>
+        {snapshot.coverage.length === 0 && <p className="campaign-muted">No playbook coverage records supplied.</p>}
+        <div className="campaign-coverage-cards">
+          {snapshot.coverage.map((row) => {
+            const result = row.results.at(-1);
+            const runOutcome = result?.result ?? 'not_run';
+            return (
+              <article className="campaign-coverage-card" key={row.id}>
+                <div className="campaign-coverage-card-top">
+                  <strong>{row.id}</strong>
+                  <span className="campaign-mono-tag">{row.version || 'Version unavailable'}</span>
+                </div>
+                <div className="campaign-coverage-pills">
+                  <span className="campaign-status-chip" data-tone={row.applicability === 'applicable' ? 'sky' : row.applicability === 'unknown' ? 'amber' : 'zinc'}>
+                    {row.applicability}
+                  </span>
+                  <span className="campaign-status-chip" data-tone={runOutcome === 'passed' ? 'emerald' : runOutcome === 'incomplete' ? 'amber' : 'zinc'}>
+                    {runOutcome}
+                  </span>
+                </div>
+                <p>{row.reason || 'Applicability reason unavailable.'}</p>
+                {result?.reason && <p className="campaign-muted">{result.reason}</p>}
+                {result?.evidenceIds.map((id) => {
+                  const evidence = snapshot.evidence.find((item) => item.id === id);
+                  return <span className="campaign-evidence-tag" key={id}>{evidence?.label ?? `Evidence unavailable: ${id}`}</span>;
+                })}
+              </article>
+            );
+          })}
+        </div>
       </div>
       <div className="campaign-communication-footer"><Button variant="secondary" size="xs" onClick={onClose}>Back to Communication</Button></div>
     </>

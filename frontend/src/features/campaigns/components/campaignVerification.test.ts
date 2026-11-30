@@ -32,7 +32,7 @@ describe('S3-06 deterministic recorded Arbiter display', () => {
     expect(html).toContain('Independent principal control');
     expect(html).toContain('demo-clean-reset-object');
     expect(html).toContain('api1-bola@demo-1');
-    expect(html).toContain('Arbiter result: confirmed · Demo');
+    expect(html).toContain('Arbiter result: confirmed.');
     expect(html).toContain('No real Incident has been created');
     expect(html).not.toContain('href=');
   });

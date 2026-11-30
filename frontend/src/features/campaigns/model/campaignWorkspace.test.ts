@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CampaignHistory, CampaignWorkspace } from '../components/CampaignWorkspace';
+import { CampaignWorkspace } from '../components/CampaignWorkspace';
 import { CampaignSourceSimulator } from '../components/CampaignSourceState';
 import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { createDemoCampaignSource, type CampaignSourceSnapshot } from '../data/campaignSource';
@@ -44,12 +44,18 @@ describe('campaign workspace navigation', () => {
     });
   });
 
-  it('keeps a completed campaign visible while viewing, then hides its tab when leaving', () => {
+  it('keeps the campaign tab visible while demo is enabled, then hides it on leave-demo', () => {
     const completed = { ...demo, campaignId: vex.id };
     expect(shouldShowCampaignTab(completed, [vex])).toBe(true);
     expect(
       shouldShowCampaignTab(
         reduce(completed, { type: 'navigate', view: 'campus' }),
+        [vex],
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowCampaignTab(
+        reduce(completed, { type: 'leave-demo' }),
         [vex],
       ),
     ).toBe(false);
@@ -66,28 +72,28 @@ describe('campaign workspace navigation', () => {
     expect(reduce(restored, { type: 'select-campaign', campaignId: vex.id })).toEqual(restored);
   });
 
-  it('keeps the tab available while any concurrent campaign remains active', () => {
+  it('keeps the tab available while demo is enabled with campaigns', () => {
     const source = createDemoCampaignSource();
     source.enable();
     source.addCampaign();
-    const history = reduce(demo, { type: 'navigate', view: 'history' });
+    const campus = reduce(demo, { type: 'navigate', view: 'campus' });
     expect(source.getSnapshot().campaigns.filter((item) => item.status === 'Running')).toHaveLength(2);
     source.completeCampaign(audit.id);
-    expect(shouldShowCampaignTab(history, source.getSnapshot().campaigns)).toBe(true);
+    expect(shouldShowCampaignTab(campus, source.getSnapshot().campaigns)).toBe(true);
     source.completeCampaign(source.getSnapshot().campaigns.at(-1)!.id);
-    expect(shouldShowCampaignTab(history, source.getSnapshot().campaigns)).toBe(false);
+    expect(shouldShowCampaignTab(campus, source.getSnapshot().campaigns)).toBe(true);
+    expect(shouldShowCampaignTab(reduce(campus, { type: 'leave-demo' }), source.getSnapshot().campaigns)).toBe(false);
   });
 
   it('does not navigate or steal focus when the source adds/completes campaigns', () => {
     const source = createDemoCampaignSource();
     source.enable();
-    const browsing = { ...demo, officeView: 'history' as const, cursor: 2, focusedSessionId: 'authz' };
+    const browsing = { ...demo, officeView: 'campus' as const, cursor: 2, focusedSessionId: 'authz' };
     source.addCampaign();
     expect(shouldShowCampaignTab(browsing, source.getSnapshot().campaigns)).toBe(true);
-    expect(browsing.officeView).toBe('history');
+    expect(browsing.officeView).toBe('campus');
     for (const campaign of source.getSnapshot().campaigns) source.completeCampaign(campaign.id);
     expect(shouldShowCampaignTab(demo, source.getSnapshot().campaigns)).toBe(true);
-    expect(shouldShowCampaignTab(browsing, source.getSnapshot().campaigns)).toBe(false);
     expect(reduce(browsing, { type: 'select-campaign', campaignId: audit.id })).toMatchObject({ officeView: 'campaign', cursor: 2, focusedSessionId: 'authz' });
     expect(reduce(initial, { type: 'select-campaign', campaignId: audit.id })).toEqual(initial);
   });
@@ -109,6 +115,15 @@ describe('campaign workspace navigation', () => {
       }).cursor,
     ).toBe(6);
     expect(reduce(state, { type: 'back-to-live' }).cursor).toBeNull();
+  });
+
+  it('switches right-inspector tabs without losing canvas view or replay cursor', () => {
+    const replaying = { ...demo, view: 'evidence' as const, cursor: 2 };
+    const board = reduce(replaying, { type: 'select-inspector', inspector: 'blackboard' });
+    expect(board).toMatchObject({ inspector: 'blackboard', view: 'evidence', cursor: 2, focusedObservationId: null });
+    const cov = reduce(board, { type: 'select-inspector', inspector: 'coverage' });
+    expect(cov.inspector).toBe('coverage');
+    expect(reduce(cov, { type: 'select-inspector', inspector: 'communication' }).inspector).toBe('communication');
   });
 });
 
@@ -153,7 +168,7 @@ describe('S3-03 candidate selection', () => {
     const other = reduce(focused, { type: 'select-campaign', campaignId: vex.id });
     expect(other.focusedCandidateId).toBeNull();
     expect(reduce(other, { type: 'select-campaign', campaignId: audit.id }).focusedCandidateId).toBe('demo-candidate-object-access');
-    expect(reduce(focused, { type: 'select-view', view: 'execution' }).focusedCandidateId).toBe(focused.focusedCandidateId);
+    expect(reduce(focused, { type: 'select-view', view: 'evidence' }).focusedCandidateId).toBe(focused.focusedCandidateId);
   });
 
   it('shows distinct candidate counts and recorded selected-candidate verdicts', () => {
@@ -182,13 +197,11 @@ describe('honest preview rendering', () => {
     expect(html).toContain('active count unavailable');
     expect(html).not.toContain('0 recorded active');
   });
-  it.each(['loading', 'empty', 'unavailable'] as const)('renders %s source state in both history and detail without fallback data', (status) => {
-    for (const Component of [CampaignHistory, CampaignWorkspace]) {
-      const html = renderToStaticMarkup(createElement(Component, { state: demo, dispatch: () => undefined, source: { status, campaigns: [] } }));
-      expect(html).not.toContain(audit.title);
-      expect(html).toContain('role="status"');
-      expect(html).toContain(status === 'loading' ? 'Loading campaign records' : status === 'empty' ? 'No campaign records' : 'Campaign source unavailable');
-    }
+  it.each(['loading', 'empty', 'unavailable'] as const)('renders %s source state without fallback data', (status) => {
+    const html = renderToStaticMarkup(createElement(CampaignWorkspace, { state: demo, dispatch: () => undefined, source: { status, campaigns: [] } }));
+    expect(html).not.toContain(audit.title);
+    expect(html).toContain('role="status"');
+    expect(html).toContain(status === 'loading' ? 'Loading campaign records' : status === 'empty' ? 'No campaign records' : 'Campaign source unavailable');
   });
 
   it.each(['stale', 'disconnected'] as const)('labels retained %s data without claiming live updates', (status) => {
@@ -225,19 +238,7 @@ describe('honest preview rendering', () => {
     expect(html).toContain('5 newer records');
     expect(html).not.toContain('Clean baseline → false');
   });
-  it('shows an empty connected-history state until demo is explicitly enabled', () => {
-    const html = renderToStaticMarkup(
-      createElement(CampaignHistory, {
-        state: initial,
-        dispatch: () => undefined,
-        source: { status: 'disconnected', campaigns: [] },
-      }),
-    );
-    expect(html).toContain('No campaign history connected');
-    expect(html).not.toContain(audit.title);
-  });
-
-  it('labels demo data, unavailable fields and isolated held-out evidence', () => {
+  it('labels demo data and never links external GitHub PRs', () => {
     const html = renderToStaticMarkup(
       createElement(CampaignWorkspace, {
         state: { ...demo, view: 'evidence' },
@@ -248,9 +249,6 @@ describe('honest preview rendering', () => {
     expect(html).toContain(
       'synthetic data, no live requests or backend actions',
     );
-    expect(html).toContain('Not created');
-    expect(html).toContain('Not exposed');
-    expect(html).toContain('Unavailable');
     expect(html).not.toContain('href="https://github.com');
   });
 

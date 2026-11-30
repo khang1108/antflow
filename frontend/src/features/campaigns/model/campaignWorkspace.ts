@@ -1,13 +1,11 @@
-import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, ExecutionContext, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
+import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
 import { projectInvestigation } from './campaignProjection';
-import type { CampaignHistoryFilter } from './campaignHistory';
-import type { RemediationBranch } from './campaignRemediation';
 import type { RecordedActivityFocus } from './campaignActivityFocus';
 
 // Source-neutral presentation models. These are not backend API contracts.
-export type CampaignView = 'swarm' | 'execution' | 'evidence' | 'replay';
-export type OfficeView = 'campus' | 'campaign' | 'history';
-export type CampaignGroup = 'completed-agents' | 'execution-scope' | `attempts:${string}` | `lineage:${string}`;
+export type CampaignView = 'swarm' | 'evidence';
+export type OfficeView = 'campus' | 'campaign';
+export type CampaignGroup = 'completed-agents' | `attempts:${string}`;
 
 export interface CampaignSession {
   id: string;
@@ -34,8 +32,6 @@ export interface CampaignEvent {
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
   phase?: 'discovery' | 'remediation';
-  branchId?: string;
-  artifactIds?: readonly string[];
   threadId?: string;
 }
 
@@ -57,10 +53,8 @@ export interface CampaignRecord {
   attempts?: readonly AttemptRecord[];
   verifiers?: readonly VerifierRecord[];
   evidence?: readonly EvidenceRef[];
-  execution?: ExecutionContext;
   advisory?: AdvisoryAssessment;
   impact?: ImpactAssessment;
-  remediation?: readonly RemediationBranch[];
   findingIds?: readonly string[];
   incidentIds?: readonly string[];
   scope?: { orgId: string; targetId: string };
@@ -82,10 +76,8 @@ export interface CampaignWorkspaceState {
   focusedObservationId: string | null;
   focusedTaskId: string | null;
   focusedEvidenceId: string | null;
-  focusedArtifactId: string | null;
-  inspector: 'communication' | 'coverage' | 'steering' | 'artifact';
+  inspector: 'communication' | 'blackboard' | 'coverage';
   expandedGroups: readonly CampaignGroup[];
-  historyFilter: CampaignHistoryFilter;
   selections: Readonly<Record<string, {
     view: CampaignView;
     cursor: number | null;
@@ -98,8 +90,7 @@ export interface CampaignWorkspaceState {
     focusedObservationId: string | null;
     focusedTaskId: string | null;
     focusedEvidenceId: string | null;
-    focusedArtifactId: string | null;
-    inspector: 'communication' | 'coverage' | 'steering' | 'artifact';
+    inspector: 'communication' | 'blackboard' | 'coverage';
     expandedGroups: readonly CampaignGroup[];
   }>>;
 }
@@ -110,7 +101,6 @@ const EMPTY_ENTITY_FOCUS = {
   focusedObservationId: null,
   focusedTaskId: null,
   focusedEvidenceId: null,
-  focusedArtifactId: null,
 };
 
 export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
@@ -126,7 +116,6 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   ...EMPTY_ENTITY_FOCUS,
   inspector: 'communication',
   expandedGroups: [],
-  historyFilter: { source: 'All', outcome: 'All' },
   selections: {},
 };
 
@@ -142,12 +131,10 @@ export type CampaignWorkspaceAction =
   | { type: 'focus-candidate'; candidateId: string | null }
   | { type: 'focus-observation'; observationId: string | null }
   | { type: 'inspect-coverage'; open: boolean }
+  | { type: 'select-inspector'; inspector: 'communication' | 'blackboard' | 'coverage' }
   | { type: 'toggle-group'; groupId: CampaignGroup }
   | { type: 'focus-task'; taskId: string | null }
   | { type: 'focus-evidence'; evidenceId: string | null }
-  | { type: 'filter-history'; filter: Partial<CampaignHistoryFilter> }
-  | { type: 'inspect-steering'; open: boolean }
-  | { type: 'focus-artifact'; artifactId: string | null }
   | { type: 'follow-live'; enabled: boolean }
   | { type: 'observe-record'; campaignId: string; recordId: string; focus: RecordedActivityFocus | null };
 
@@ -197,7 +184,6 @@ export function campaignWorkspaceReducer(
         focusedObservationId: saved?.focusedObservationId ?? null,
         focusedTaskId: saved?.focusedTaskId ?? null,
         focusedEvidenceId: saved?.focusedEvidenceId ?? null,
-        focusedArtifactId: saved?.focusedArtifactId ?? null,
         inspector: saved?.inspector ?? 'communication',
         expandedGroups: saved?.expandedGroups ?? [],
         selections: {
@@ -214,7 +200,6 @@ export function campaignWorkspaceReducer(
             focusedObservationId: state.focusedObservationId,
             focusedTaskId: state.focusedTaskId,
             focusedEvidenceId: state.focusedEvidenceId,
-            focusedArtifactId: state.focusedArtifactId,
             inspector: state.inspector,
             expandedGroups: state.expandedGroups,
           },
@@ -248,10 +233,8 @@ export function campaignWorkspaceReducer(
       return { ...state, ...manualFocus(state), ...EMPTY_ENTITY_FOCUS, focusedEvidenceId: action.evidenceId, inspector: 'communication' };
     case 'inspect-coverage':
       return { ...state, ...manualFocus(state), inspector: action.open ? 'coverage' : 'communication', focusedObservationId: null };
-    case 'inspect-steering':
-      return { ...state, ...manualFocus(state), inspector: action.open ? 'steering' : 'communication' };
-    case 'focus-artifact':
-      return { ...state, ...manualFocus(state), ...EMPTY_ENTITY_FOCUS, focusedArtifactId: action.artifactId, inspector: action.artifactId ? 'artifact' : 'communication' };
+    case 'select-inspector':
+      return { ...state, ...manualFocus(state), inspector: action.inspector, focusedObservationId: null };
     case 'follow-live':
       return { ...state, followLive: action.enabled, ...(action.enabled ? { cursor: null, focusLockRecordId: null, followedRecordId: null } : manualFocus(state)) };
     case 'observe-record': {
@@ -262,12 +245,10 @@ export function campaignWorkspaceReducer(
       const focus = action.focus;
       if (!focus) return { ...latest, followedRecordId: action.recordId };
       return { ...latest, ...EMPTY_ENTITY_FOCUS, followedRecordId: action.recordId,
-        ...(focus.kind === 'session' ? { focusedSessionId: focus.id } : focus.kind === 'candidate' ? { focusedCandidateId: focus.id } : focus.kind === 'task' ? { focusedTaskId: focus.id } : focus.kind === 'observation' ? { focusedObservationId: focus.id } : focus.kind === 'evidence' ? { focusedEvidenceId: focus.id } : { focusedArtifactId: focus.id }),
-        inspector: focus.kind === 'artifact' ? 'artifact' : 'communication',
+        ...(focus.kind === 'session' ? { focusedSessionId: focus.id } : focus.kind === 'candidate' ? { focusedCandidateId: focus.id } : focus.kind === 'task' ? { focusedTaskId: focus.id } : focus.kind === 'observation' ? { focusedObservationId: focus.id } : { focusedEvidenceId: focus.id }),
+        inspector: 'communication',
       };
     }
-    case 'filter-history':
-      return { ...state, historyFilter: { ...state.historyFilter, ...action.filter } };
     case 'toggle-group':
       return { ...state, expandedGroups: state.expandedGroups.includes(action.groupId)
         ? state.expandedGroups.filter((id) => id !== action.groupId)
@@ -294,7 +275,6 @@ export function shouldShowCampaignTab(
 ) {
   return (
     state.demoEnabled &&
-    (state.officeView === 'campaign' ||
-      campaigns.some((campaign) => campaign.status === 'Running'))
+    (state.officeView === 'campaign' || campaigns.length > 0)
   );
 }

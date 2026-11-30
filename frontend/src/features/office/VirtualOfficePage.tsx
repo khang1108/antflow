@@ -9,14 +9,13 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { FlaskConical, History, Network, PanelsTopLeft } from 'lucide-react';
+import { FlaskConical, Network, PanelsTopLeft } from 'lucide-react';
 import {
   campaignWorkspaceReducer,
   INITIAL_CAMPAIGN_WORKSPACE,
   shouldShowCampaignTab,
 } from '@/features/campaigns/model/campaignWorkspace';
 import { createDemoCampaignSource } from '@/features/campaigns/data/campaignSource';
-import { createDemoCampaignCommands } from '@/features/campaigns/data/demoCampaignCommands';
 import { CampaignWorkerBadges } from '@/features/campaigns/components/CampaignWorkerBadges';
 import { CampaignSourceSimulator } from '@/features/campaigns/components/CampaignSourceState';
 import { Button } from '@/shared/ui/Button';
@@ -52,11 +51,6 @@ const CampaignWorkspace = lazy(() =>
     default: module.CampaignWorkspace,
   })),
 );
-const CampaignHistory = lazy(() =>
-  import('@/features/campaigns/components/CampaignWorkspace').then((module) => ({
-    default: module.CampaignHistory,
-  })),
-);
 
 export function VirtualOfficePage() {
   const [state, dispatch] = useReducer(
@@ -64,7 +58,6 @@ export function VirtualOfficePage() {
     INITIAL_CAMPAIGN_WORKSPACE,
   );
   const [source] = useState(createDemoCampaignSource);
-  const [commands] = useState(() => createDemoCampaignCommands(source.getSnapshot));
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
   const showCampaign = shouldShowCampaignTab(state, snapshot.campaigns);
   const previewCampaigns = () => {
@@ -74,14 +67,13 @@ export function VirtualOfficePage() {
   };
   const exitDemo = () => {
     source.reset();
-    commands.reset();
     dispatch({ type: 'leave-demo' });
   };
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#09090b]">
       <nav
         aria-label="Office perspectives"
-        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[#282830] px-3 py-2.5 sm:px-4"
+        className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-[#24242c] bg-[#0c0c10]/90 px-3 py-2 backdrop-blur-md sm:px-4"
       >
         <div className="af-pill-tabs inline-flex items-center gap-1">
           <Button
@@ -101,41 +93,45 @@ export function VirtualOfficePage() {
               onClick={() => dispatch({ type: 'navigate', view: 'campaign' })}
             >
               <Network size={14} />
-              Live Campaign <span className="text-[10px]">Demo</span>
+              Live Campaign <span className="rounded-full bg-black/15 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider">Demo</span>
             </Button>
           )}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-1">
-          {!state.demoEnabled && (
+        {state.officeView === 'campaign' && snapshot.campaigns.length > 0 && (
+          <select
+            aria-label="Campaign"
+            className="af-capsule-select h-8 min-w-[230px] text-xs font-medium"
+            value={state.campaignId}
+            onChange={(event) =>
+              dispatch({
+                type: 'select-campaign',
+                campaignId: event.target.value,
+              })
+            }
+          >
+            {snapshot.campaigns.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title} · {item.target} ({item.status})
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {!state.demoEnabled ? (
             <Button
               size="xs"
-              variant="ghost"
+              variant="secondary"
               onClick={previewCampaigns}
             >
               <FlaskConical size={13} />
               Preview campaigns
             </Button>
-          )}
-          <Button
-            size="xs"
-            variant={state.officeView === 'history' ? 'secondary' : 'ghost'}
-            aria-pressed={state.officeView === 'history'}
-            onClick={() => dispatch({ type: 'navigate', view: 'history' })}
-          >
-            <History size={14} />
-            Campaign History
-          </Button>
+          ) : state.officeView === 'campaign' ? (
+            <CampaignSourceSimulator snapshot={snapshot} controls={source} campaignId={state.campaignId} onExit={exitDemo} />
+          ) : null}
         </div>
       </nav>
-      {state.demoEnabled && state.officeView !== 'campus' && (
-        <CampaignSourceSimulator snapshot={snapshot} controls={source} campaignId={state.campaignId} onExit={exitDemo} />
-      )}
-      <div
-        className={cn(
-          'min-h-0 flex-1',
-          state.officeView === 'campus' ? 'overflow-hidden' : 'overflow-y-auto',
-        )}
-      >
+      <div className="min-h-0 flex-1 overflow-hidden">
         {state.officeView === 'campus' ? (
           <div className="relative h-full min-h-0">
             <OfficeCampus />
@@ -154,11 +150,7 @@ export function VirtualOfficePage() {
               </div>
             }
           >
-            {state.officeView === 'history' ? (
-              <CampaignHistory state={state} dispatch={dispatch} source={snapshot} onPreview={state.demoEnabled ? undefined : previewCampaigns} commandPort={commands} demoCommands={commands} />
-            ) : (
-              <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} commandPort={commands} demoCommands={commands} />
-            )}
+            <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} embeddedInOfficeNav />
           </Suspense>
         )}
       </div>

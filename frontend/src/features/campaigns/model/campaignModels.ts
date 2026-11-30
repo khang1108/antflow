@@ -47,20 +47,6 @@ export interface ImpactAssessment {
   severity?: { recordedAt: number; label: 'informational' | 'low' | 'medium' | 'high' | 'critical'; rationale: string; sourceRef: string };
 }
 
-export interface ExecutionContext {
-  availableAt: number;
-  revision: string;
-  instance: { id: string; kind: 'exploration' | 'confirmation'; resetRef?: string };
-  services: readonly { id: string; label: string; recordedAt: number; inventorySource: 'graph' | 'openapi' | 'observed'; endpoints: readonly string[] }[];
-  graph?: {
-    level: 'L1' | 'L2';
-    revision: string;
-    nodes: readonly { id: string; serviceId: string; label: string; kind: 'service' | 'route' | 'handler' | 'storage'; recordedAt: number; taskIds: readonly string[]; candidateIds: readonly string[] }[];
-    edges: readonly { id: string; source: string; target: string; recordedAt: number }[];
-  };
-  actions: readonly { id: string; serviceId: string; recordedAt: number; kind: 'tool' | 'http' | 'graph'; summary: string; nodeId?: string; traceRef?: string; taskIds: readonly string[]; candidateIds: readonly string[] }[];
-}
-
 export interface EvidenceRef {
   id: string;
   label: string;

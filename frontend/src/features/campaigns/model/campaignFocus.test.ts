@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { CampaignFocusContext } from '../components/CampaignFocusContext';
 import { DEMO_CAMPAIGNS } from '../data/campaignDemo';
 import { deriveCampaignFocus, eventMatchesFocus } from './campaignFocus';
-import { projectExecution } from './campaignExecution';
 import { campaignWorkspaceReducer as reduce, INITIAL_CAMPAIGN_WORKSPACE as initial, projectCampaign } from './campaignWorkspace';
 
 const audit = DEMO_CAMPAIGNS[0];
@@ -41,7 +40,7 @@ describe('S3-09 scoped cross-view investigation focus', () => {
     state = reduce(state, { type: 'focus-evidence', evidenceId: 'demo-control' });
     expect(state).toMatchObject({ focusedSessionId: null, focusedEvidenceId: 'demo-control', cursor: null, view: 'swarm' });
     expect(deriveCampaignFocus(snapshot, state)?.candidateIds).toEqual(['demo-candidate-object-access']);
-    expect(reduce(state, { type: 'select-view', view: 'execution' }).focusedEvidenceId).toBe('demo-control');
+    expect(reduce(state, { type: 'select-view', view: 'evidence' }).focusedEvidenceId).toBe('demo-control');
     const other = reduce(state, { type: 'select-campaign', campaignId: 'demo-vex' });
     expect(other.focusedEvidenceId).toBeNull();
     expect(reduce(other, { type: 'select-campaign', campaignId: audit.id }).focusedEvidenceId).toBe('demo-control');
@@ -60,11 +59,9 @@ describe('S3-09 scoped cross-view investigation focus', () => {
     expect(foreign.label).not.toContain('authz-prober');
   });
 
-  it('keeps exact-session communication filtering and allows execution context from recorded task refs', () => {
+  it('keeps exact-session communication filtering', () => {
     const focus = deriveCampaignFocus(snapshot, reduce(opened, { type: 'focus-session', sessionId: 'authz' }))!;
     expect(snapshot.events.filter((event) => eventMatchesFocus(event, focus)).map((event) => event.id)).toEqual(['d3']);
-    expect(projectExecution(audit, 6, { scoped: true, taskIds: focus.taskIds })?.actions).toHaveLength(1);
-    expect(projectExecution(audit, 6, { scoped: true, taskIds: [], candidateIds: [] })?.actions).toEqual([]);
   });
 
   it('renders scoped evidence and missing relationships without requests/callbacks or source mutation', () => {

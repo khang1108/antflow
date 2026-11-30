@@ -70,7 +70,6 @@ export function createAdvisorySample(base: CampaignRecord, scenario: AdvisorySce
     verifiers: exploitable ? base.verifiers : disproved ? base.verifiers?.slice(1, 2) : [],
     attempts: exploitable || disproved ? base.attempts : [],
     tasks: [], observations: [], coverage: undefined,
-    execution: exploitable || disproved ? base.execution : undefined,
     findingIds: undefined, incidentIds: undefined,
     advisory, evidence: [...(exploitable || disproved ? base.evidence ?? [] : []), ...evidence],
     impact: { recordedAt: 0, facts: [
