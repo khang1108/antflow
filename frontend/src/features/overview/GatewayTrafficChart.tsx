@@ -215,10 +215,10 @@ export function GatewayTrafficChart({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-            Security Traffic &amp; Interception
+            Security Traffic
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Legitimate flow, blocked threats, and defense milestones over time
+            Requests and attacks over time.
           </p>
         </div>
 
