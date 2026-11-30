@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_BENCHMARK_REPORT } from '../data/demoBenchmarkReport';
 import { DiscoveryAdvisoryReport } from './DiscoveryAdvisoryReport';
 import { OracleFixFeedbackReport } from './OracleFixFeedbackReport';
-import { BenchmarkProvenance, benchmarkProtocolLimitations } from './BenchmarkProvenance';
+import { BenchmarkProvenance } from './BenchmarkProvenance';
+import { benchmarkProtocolLimitations } from '../model/benchmarkReport';
 
 describe('recorded benchmark presentation', () => {
   it('does not fabricate provider/run/CI/cost provenance and preserves supplied zero', () => {

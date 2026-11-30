@@ -19,6 +19,7 @@ export function CampaignReplayControls({ clock, campaign, snapshot, state, sourc
   }, [clock]);
   const canNavigate = sourceReady && state.view === 'replay' && count > 0;
   const canPlay = canNavigate && state.cursor !== null && state.cursor < count - 1;
+  if (state.view !== 'replay') return null;
   return <div className="campaign-replay-controls" aria-label="Local replay playback controls">
     <Button size="xs" variant="secondary" disabled={!canNavigate} onClick={() => onSeek(0)}>Replay from start</Button>
     <Button size="xs" disabled={!playing && !canPlay} onClick={() => playing ? clock.pause() : clock.play()}>{playing ? 'Pause replay' : 'Play replay'}</Button>

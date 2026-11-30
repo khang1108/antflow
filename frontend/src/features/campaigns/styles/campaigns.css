@@ -60,11 +60,13 @@
   border-radius: 12px;
 }
 .campaign-source-warning p,
-.campaign-new-records {
+.campaign-new-records,
+.campaign-focus-activity {
   color: var(--campaign-muted);
   font-size: 12px;
 }
-.campaign-new-records {
+.campaign-new-records,
+.campaign-focus-activity {
   padding-block: 6px;
 }
 .campaign-view-actions {
@@ -1238,6 +1240,14 @@
   }
   .campaign-content-grid {
     min-height: 0;
+  }
+  .campaign-blackboard {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .campaign-blackboard .campaign-observation-list {
+    max-height: none;
+    overflow: visible;
   }
   .campaign-graph {
     min-height: 180px;

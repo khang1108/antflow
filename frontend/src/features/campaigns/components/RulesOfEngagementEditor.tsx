@@ -22,7 +22,7 @@ export function RulesOfEngagementEditor({ scope, versions, port }: { scope: Camp
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const capability = scope ? port?.capabilities(scope).save_roe : undefined;
   const unavailable = !port || !scope ? 'Target/RoE adapter unavailable.' : scope.view === 'replay' ? 'Replay is read-only; current effective config is not reconstructed here.' : capability?.state !== 'allowed' ? capability?.reason ?? 'Capabilities unavailable.' : '';
-  const stale = (current?.revision ?? 0) !== revision;
+  const stale = (current?.revision ?? 0) !== revision || (result?.status === 'stale' && result.scopeKey === key);
   const choices = scope?.view === 'live' ? port?.vaultReferences?.(scope) ?? [] : [];
   const draft: RulesOfEngagementDraft = { include: lines(include), exclude: lines(exclude), maxRequestsPerSecond: Number(rate), intensity, vaultReferences: vaultRefs };
   const issue = roeDraftIssue(draft);
@@ -47,11 +47,11 @@ export function RulesOfEngagementEditor({ scope, versions, port }: { scope: Camp
     {unavailable && <p role="status">{unavailable}</p>}
     {stale && <p role="status">RoE changed. Draft preserved; reload effective config and review before saving.</p>}
     <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label>Included relative repo paths / HTTP route patterns (one per line)<textarea rows={3} maxLength={4000} value={include} disabled={pending || Boolean(unavailable)} onChange={(event) => setInclude(event.target.value)} /></label>
-      <label>Excluded scope (one per line; exclusion wins)<textarea rows={3} maxLength={4000} value={exclude} disabled={pending || Boolean(unavailable)} onChange={(event) => setExclude(event.target.value)} /></label>
+      <label>Included relative repo paths / HTTP route patterns (one per line)<textarea aria-label="Included relative repo paths / HTTP route patterns (one per line)" rows={3} maxLength={4000} value={include} disabled={pending || Boolean(unavailable)} onChange={(event) => setInclude(event.target.value)} /></label>
+      <label>Excluded scope (one per line; exclusion wins)<textarea aria-label="Excluded scope (one per line; exclusion wins)" rows={3} maxLength={4000} value={exclude} disabled={pending || Boolean(unavailable)} onChange={(event) => setExclude(event.target.value)} /></label>
       <label>Requests per second (Demo ceiling: 5; actual backend ceiling unavailable)<input type="number" min={1} max={5} step={1} value={rate} disabled={pending || Boolean(unavailable)} onChange={(event) => setRate(event.target.value)} /></label>
-      <label>Intensity<select value={intensity} disabled={pending || Boolean(unavailable)} onChange={(event) => { if (event.target.value === 'low' || event.target.value === 'normal') setIntensity(event.target.value); }}><option value="low">Low</option><option value="normal">Normal</option></select></label>
-      <label>Vault references only (optional; no account secrets)<select multiple size={2} value={[...vaultRefs]} disabled={pending || Boolean(unavailable)} onChange={(event) => setVaultRefs([...event.target.selectedOptions].map((option) => option.value))}>{choices.map((ref) => <option key={ref.id} value={ref.id}>{ref.label}</option>)}</select></label>
+      <label>Intensity<select aria-label="Intensity" value={intensity} disabled={pending || Boolean(unavailable)} onChange={(event) => { if (event.target.value === 'low' || event.target.value === 'normal') setIntensity(event.target.value); }}><option value="low">Low</option><option value="normal">Normal</option></select></label>
+      <label>Vault references only (optional; no account secrets)<select aria-label="Vault references only (optional; no account secrets)" multiple size={2} value={[...vaultRefs]} disabled={pending || Boolean(unavailable)} onChange={(event) => setVaultRefs([...event.target.selectedOptions].map((option) => option.value))}>{choices.map((ref) => <option key={ref.id} value={ref.id}>{ref.label}</option>)}</select></label>
       {choices.length === 0 && <p>No authorized reference metadata supplied. Raw credentials cannot be entered here.</p>}
       {issue && <p>{issue}</p>}
       <div className="campaign-command-actions"><Button size="xs" type="submit" disabled={pending || Boolean(unavailable) || stale || Boolean(issue)}>{pending ? 'RoE request pending…' : 'Save RoE request'}</Button>

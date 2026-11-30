@@ -11,6 +11,15 @@ function setup() {
 }
 
 describe('separate simulated command boundary', () => {
+  it('denies target actions when lifecycle is unknown or inactive', async () => {
+    const { source } = setup();
+    const target = source.getSnapshot().targets![0]!;
+    for (const state of ['unknown', 'inactive'] as const) {
+      const commands = createDemoCampaignCommands(() => ({ ...source.getSnapshot(), targets: [{ ...target, state }] }));
+      commands.configure({ actor: 'engineerA' });
+      expect((await commands.submit({ action: 'report_missed_bug', scope: targetCommandScope(target, false), description: 'Unverified human report', evidenceIds: [] })).status).toBe('denied');
+    }
+  });
   it('requires explicit capabilities and LIVE/ready/active scope without changing actual source state', async () => {
     const { source, commands, scope } = setup();
     expect((await commands.submit({ action: 'pause', scope })).status).toBe('denied');

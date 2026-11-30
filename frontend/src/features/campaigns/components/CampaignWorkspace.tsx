@@ -319,6 +319,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
   }, [campaign.id, latestRecord, source.status, state.followLive, snapshot, dispatch]);
   const focus = deriveCampaignFocus(snapshot, state);
   const advisoryResult = describeAdvisory(snapshot, campaign.tier);
+  const readOnlyReplay = state.cursor !== null || state.view === 'replay';
   const hasAdvisory = Boolean(snapshot.advisory || campaign.source === 'Advisory');
   const communication = snapshot.events.filter((event) => eventMatchesFocus(event, focus));
   const focusEntity = (kind: CampaignFocusKind, id: string) => {
@@ -438,7 +439,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           </span>
         </div>
       </div>
-      {state.focusLockRecordId && state.latestRecordId !== state.focusLockRecordId && !state.followLive && <p className="campaign-new-records" role="status">New activity available; your view/focus stays locked. Follow Live focus is an explicit opt-in.</p>}
+      {state.focusLockRecordId && state.latestRecordId !== state.focusLockRecordId && !state.followLive && <p className="campaign-focus-activity" role="status">New activity available; your view/focus stays locked. Follow Live focus is an explicit opt-in.</p>}
       <div className="campaign-content-grid">
         <div
           id="campaign-view-panel"
@@ -479,7 +480,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
               relatedCandidateIds={focus?.candidateIds ?? []}
               onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })}
               tier={campaign.tier}
-              feedback={{ scope: feedbackScope(campaign, state.cursor !== null), replay: state.cursor !== null, port: commandPort, demoControls: demoCommands }}
+              feedback={{ scope: feedbackScope(campaign, readOnlyReplay), replay: readOnlyReplay, port: commandPort, demoControls: demoCommands }}
               expandedGroups={state.expandedGroups}
               onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
             />
@@ -521,7 +522,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           {state.inspector === 'artifact' ? (
             <RemediationArtifactInspector artifactId={state.focusedArtifactId} snapshot={snapshot} onClose={() => dispatch({ type: 'focus-artifact', artifactId: null })} />
           ) : state.inspector === 'steering' ? (
-            <SessionSteering key={`${campaign.id}:${state.focusedSessionId}`} campaign={campaign} sessionId={state.focusedSessionId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} onClose={() => dispatch({ type: 'inspect-steering', open: false })} />
+            <SessionSteering key={`${campaign.id}:${state.focusedSessionId}`} campaign={campaign} sessionId={state.focusedSessionId} replay={readOnlyReplay} port={commandPort} demoControls={demoCommands} onClose={() => dispatch({ type: 'inspect-steering', open: false })} />
           ) : state.inspector === 'coverage' ? (
             <CoverageInspector snapshot={snapshot} onClose={() => dispatch({ type: 'inspect-coverage', open: false })} />
           ) : state.focusedObservationId !== null ? (
@@ -570,10 +571,10 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           </>}
         </aside>
       </div>
-      <MissedBugReporter key={campaign.id} open={reportOpen} onClose={() => setReportOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
-      <TargetSecuritySettings key={`settings:${campaign.id}`} open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <MissedBugReporter key={campaign.id} open={reportOpen} onClose={() => setReportOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={readOnlyReplay} port={commandPort} demoControls={demoCommands} />
+      <TargetSecuritySettings key={`settings:${campaign.id}`} open={settingsOpen} onClose={() => setSettingsOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={readOnlyReplay} port={commandPort} demoControls={demoCommands} />
       <BenchmarkReportViewer open={benchmarksOpen} onClose={() => setBenchmarksOpen(false)} />
-      <PlaybookManager key={`playbooks:${campaign.id}`} open={playbooksOpen} onClose={() => setPlaybooksOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={state.cursor !== null} port={commandPort} demoControls={demoCommands} />
+      <PlaybookManager key={`playbooks:${campaign.id}`} open={playbooksOpen} onClose={() => setPlaybooksOpen(false)} source={source} initialTargetId={campaign.demoTargetId} replay={readOnlyReplay} port={commandPort} demoControls={demoCommands} />
       <CampaignThreadViewer key={threadEventId ?? 'closed-thread'} eventId={threadEventId} snapshot={snapshot} onClose={() => setThreadEventId(null)} />
       <footer className="campaign-timeline">
         <div className="campaign-timeline-top">

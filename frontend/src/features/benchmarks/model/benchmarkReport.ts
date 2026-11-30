@@ -20,6 +20,17 @@ export function parseBenchmarkReport(input: unknown): { report: BenchmarkReport 
   const parsed = benchmarkReportSchema.safeParse(input);
   return parsed.success ? { report: parsed.data, error: '' } : { report: null, error: 'Report validation failed. No partial/guessed results are displayed.' };
 }
+export function benchmarkProtocolLimitations(report: BenchmarkReport): string[] {
+  return [
+    ...(report.mode === 'demo' ? ['Demo report is not official evaluation evidence.'] : []),
+    ...(report.runs === null || report.runs < 3 ? ['Protocol requires at least three runs; condition not supplied/met.'] : []),
+    ...(new Set(report.providers).size < 2 ? ['Protocol requires at least two providers; condition not supplied/met.'] : []),
+    ...(!report.answerKeyHash || !report.commit || !report.model || !report.budget ? ['Answer-key hash/commit/model/budget provenance incomplete.'] : []),
+    ...(report.split === 'unknown' ? ['Development/test split unknown.'] : []),
+    ...(!report.providerConditions ? ['Provider comparison conditions unavailable.'] : []),
+    ...(report.costUsd === null || report.durationMs === null ? ['Cost/time measurements incomplete; no efficiency claim.'] : []),
+  ];
+}
 export function formatBenchmarkRate(rate: BenchmarkRate | undefined): string {
   return !rate || rate.denominator === null ? 'Unknown denominator — rate unavailable' : `${rate.numerator}/${rate.denominator} (${(100 * rate.numerator / rate.denominator).toFixed(1)}%)`;
 }

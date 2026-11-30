@@ -32,7 +32,7 @@ export function MissedBugReporter({ open, onClose, source, initialTargetId = '',
   useEffect(() => { activeKey.current = key; }, [key]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const capability = activeScope ? port?.capabilities(activeScope).report_missed_bug : undefined;
-  const unavailable = !port || !activeScope ? 'Select a registered target; the report adapter/context must be connected.' : replay ? 'Replay is always read-only.' : capability?.state !== 'allowed' ? capability?.reason ?? 'Capabilities unavailable.' : '';
+  const unavailable = !port || !activeScope ? 'Select a registered target; the report adapter/context must be connected.' : replay ? 'Replay is always read-only.' : result?.status === 'stale' && result.scopeKey === key ? 'Stale response. Refresh target context and review before resubmission.' : capability?.state !== 'allowed' ? capability?.reason ?? 'Capabilities unavailable.' : '';
   const refs = !replay ? [...new Map(source.campaigns.filter((record) => record.demoTargetId === targetId)
     .flatMap((record) => (record.evidence ?? []).filter((ref) => ref.availableAt < record.events.length)).map((ref) => [ref.id, ref])).values()] : [];
   const submit = async () => {
@@ -51,13 +51,13 @@ export function MissedBugReporter({ open, onClose, source, initialTargetId = '',
       <p>No Incident is required. A human report is unverified input, not an exploit confirmation or permission to expand scope.</p>
       {demoControls && <CommandSimulationControls port={demoControls} />}
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <label>Registered target<select value={targetId} disabled={pending} onChange={(event) => {
+        <label>Registered target<select aria-label="Registered target" value={targetId} disabled={pending} onChange={(event) => {
           const target = source.targets?.find((item) => item.id === event.target.value);
           setTargetId(target?.id ?? ''); setScope(target ? targetCommandScope(target, replay) : null); setDescription(''); setEvidenceIds([]); setResult(null);
         }}><option value="">{source.targets?.length ? 'Choose target' : 'Target catalog unavailable'}</option>{source.targets?.map((target) => <option value={target.id} key={target.id}>{target.label}</option>)}</select></label>
         {unavailable && <p role="status">{unavailable}</p>}
-        <label>Description (required; no secrets)<textarea value={description} rows={5} maxLength={2000} disabled={pending || Boolean(unavailable)} onChange={(event) => setDescription(event.target.value)} /></label>
-        <label>Authorized evidence refs (optional, up to 10)<select multiple size={3} value={evidenceIds} disabled={pending || Boolean(unavailable)} onChange={(event) => setEvidenceIds([...event.target.selectedOptions].map((option) => option.value).slice(0, 10))}>{refs.map((ref) => <option value={ref.id} key={ref.id}>{ref.label}</option>)}</select></label>
+        <label>Description (required; no secrets)<textarea aria-label="Description (required; no secrets)" value={description} rows={5} maxLength={2000} disabled={pending || Boolean(unavailable)} onChange={(event) => setDescription(event.target.value)} /></label>
+        <label>Authorized evidence refs (optional, up to 10)<select aria-label="Authorized evidence refs (optional, up to 10)" multiple size={3} value={evidenceIds} disabled={pending || Boolean(unavailable)} onChange={(event) => setEvidenceIds([...event.target.selectedOptions].map((option) => option.value).slice(0, 10))}>{refs.map((ref) => <option value={ref.id} key={ref.id}>{ref.label}</option>)}</select></label>
         {refs.length === 0 && <p>No authorized evidence references supplied; no file/URL upload is guessed.</p>}
         <div className="campaign-command-actions"><Button type="submit" size="xs" disabled={pending || Boolean(unavailable) || !description.trim()}>{pending ? 'Report pending…' : 'Submit missed-bug report'}</Button>
           <Button type="button" size="xs" variant="ghost" disabled={pending} onClick={onClose}>Cancel report</Button>

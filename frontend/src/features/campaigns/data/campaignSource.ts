@@ -68,7 +68,7 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
     enable: () => {
       enabled = true;
       campaigns = DEMO_CAMPAIGNS;
-      targets = DEMO_CAMPAIGNS.flatMap((record) => record.demoTargetId ? [{ id: record.demoTargetId, label: record.target, revision: 'demo-target:1' }] : []);
+      targets = DEMO_CAMPAIGNS.flatMap((record) => record.demoTargetId ? [{ id: record.demoTargetId, label: record.target, revision: 'demo-target:1', state: 'active' as const }] : []);
       nextRun = 1;
       publish('ready');
     },
@@ -129,7 +129,7 @@ export function createDemoCampaignSource(): CampaignSource & DemoCampaignControl
     addCampaign: () => {
       if (!enabled || snapshot.status !== 'ready') return;
       const id = `demo-new-${nextRun++}`;
-      targets = [...targets, { id: `${id}-target`, label: `Sample Service ${nextRun - 1}`, revision: 'demo-target:1' }];
+      targets = [...targets, { id: `${id}-target`, label: `Sample Service ${nextRun - 1}`, revision: 'demo-target:1', state: 'active' }];
       campaigns = [...campaigns, {
         id,
         title: 'New sample discovery',

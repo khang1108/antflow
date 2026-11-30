@@ -69,11 +69,11 @@ export function createDemoCampaignCommands(getSource: () => CampaignSourceSnapsh
     if (source.status !== 'ready' && !(targetAction && source.status === 'empty')) return { status: 'denied', message: 'A ready source is required; cached/offline data cannot authorize an action.' };
     if (targetAction) {
       const target = source.targets?.find((item) => item.id === scope.targetId);
-      if (!target) return { status: 'denied', message: 'Registered target unavailable; no Incident or Campaign is required.' };
+      if (!target || target.state !== 'active') return { status: 'denied', message: 'Registered target is inactive/unknown/unavailable; no Incident or Campaign is required.' };
       return target.revision === scope.expectedRevision ? null : { status: 'stale', message: 'Target revision changed; refresh and review the request.' };
     }
     const record = source.campaigns.find((campaign) => campaign.id === scope.campaignId);
-    if (!record || !record.demoTargetId || record.demoTargetId !== scope.targetId) return { status: 'denied', message: 'Selected campaign/target mapping unavailable.' };
+    if (!record || !record.demoTargetId || record.demoTargetId !== scope.targetId || !source.targets?.some((target) => target.id === scope.targetId && target.state === 'active')) return { status: 'denied', message: 'Selected campaign/active target mapping unavailable.' };
     if (scope.expectedRevision !== demoCampaignRevision(record)) return { status: 'stale', message: 'Source revision changed. Refresh context and review before resubmission.' };
     if (action === 'feedback') return findingRefs(scope).length > 0 ? null : { status: 'denied', message: 'No confirmed finding is available for feedback in this scope.' };
     const session = record.sessions.find((item) => item.id === scope.sessionId);

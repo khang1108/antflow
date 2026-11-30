@@ -36,7 +36,7 @@ export function FindingFeedback({ incomingScope, findings, initialFindingId = ''
   useEffect(() => { activeKey.current = key; }, [key]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const capability = activeScope ? port?.capabilities(activeScope).feedback : undefined;
-  const unavailable = !port || !activeScope ? 'Feedback adapter/authorized target context is not connected.' : replay ? 'Replay is read-only.' : capability?.state !== 'allowed' ? capability?.reason ?? 'Capabilities unavailable.' : '';
+  const unavailable = !port || !activeScope ? 'Feedback adapter/authorized target context is not connected.' : replay ? 'Replay is read-only.' : result?.status === 'stale' && result.scopeKey === (activeScope ? commandScopeKey(activeScope) : '') ? 'Stale response. Refresh feedback context and review before resubmission.' : capability?.state !== 'allowed' ? capability?.reason ?? 'Capabilities unavailable.' : '';
   const duplicates = !replay && activeScope && findingId ? port?.feedbackDuplicates?.(activeScope, findingId) ?? [] : [];
   const duplicate = duplicates.find((item) => JSON.stringify([item.campaignId, item.findingId]) === duplicateKey);
   const submit = async () => {
@@ -59,13 +59,13 @@ export function FindingFeedback({ incomingScope, findings, initialFindingId = ''
       {demoControls && <CommandSimulationControls port={demoControls} />}
       {unavailable && <p role="status">{unavailable}</p>}
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <label>Finding<select value={findingId} disabled={pending} onChange={(event) => { setFindingId(event.target.value); setResult(null); setDuplicateKey(''); }}><option value="">Select finding</option>{findings.map((finding) => <option value={finding.id} key={finding.id}>{finding.label}</option>)}</select></label>
-        <label>Assessment<select value={verdict} disabled={pending || Boolean(unavailable)} onChange={(event) => {
+        <label>Finding<select aria-label="Finding" value={findingId} disabled={pending} onChange={(event) => { setFindingId(event.target.value); setResult(null); setDuplicateKey(''); }}><option value="">Select finding</option>{findings.map((finding) => <option value={finding.id} key={finding.id}>{finding.label}</option>)}</select></label>
+        <label>Assessment<select aria-label="Assessment" value={verdict} disabled={pending || Boolean(unavailable)} onChange={(event) => {
           const next = VERDICTS.find(([id]) => id === event.target.value)?.[0];
           if (next) { setVerdict(next); setDuplicateKey(''); }
         }}>{VERDICTS.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
-        <label>Reason (required; no secrets)<textarea value={reason} maxLength={2000} rows={3} disabled={pending || Boolean(unavailable)} onChange={(event) => setReason(event.target.value)} /></label>
-        {verdict === 'duplicate' && <label>Authorized duplicate reference<select value={duplicateKey} disabled={pending || Boolean(unavailable)} onChange={(event) => setDuplicateKey(event.target.value)}><option value="">{duplicates.length ? 'Select duplicate finding' : 'No authorized duplicate references available'}</option>{duplicates.map((item) => <option key={JSON.stringify([item.campaignId, item.findingId])} value={JSON.stringify([item.campaignId, item.findingId])}>{item.label}</option>)}</select></label>}
+        <label>Reason (required; no secrets)<textarea aria-label="Reason (required; no secrets)" value={reason} maxLength={2000} rows={3} disabled={pending || Boolean(unavailable)} onChange={(event) => setReason(event.target.value)} /></label>
+        {verdict === 'duplicate' && <label>Authorized duplicate reference<select aria-label="Authorized duplicate reference" value={duplicateKey} disabled={pending || Boolean(unavailable)} onChange={(event) => setDuplicateKey(event.target.value)}><option value="">{duplicates.length ? 'Select duplicate finding' : 'No authorized duplicate references available'}</option>{duplicates.map((item) => <option key={JSON.stringify([item.campaignId, item.findingId])} value={JSON.stringify([item.campaignId, item.findingId])}>{item.label}</option>)}</select></label>}
         <div className="campaign-command-actions"><Button size="xs" type="submit" disabled={pending || Boolean(unavailable) || !findingId || !reason.trim() || (verdict === 'duplicate' && !duplicate)}>{pending ? 'Feedback pending…' : 'Submit feedback request'}</Button>
           <Button size="xs" variant="ghost" type="button" disabled={pending} onClick={() => { if (panel.current) panel.current.open = false; panel.current?.querySelector<HTMLElement>('summary')?.focus(); }}>Cancel feedback</Button>
           <Button size="xs" variant="ghost" type="button" disabled={pending} onClick={() => { setScope(incomingScope); setResult(null); setNotice('Context refreshed; review before resubmitting.'); }}>Refresh feedback context</Button></div>

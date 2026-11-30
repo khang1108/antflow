@@ -26,7 +26,7 @@ export function TargetSecuritySettings({ open, onClose, source, initialTargetId 
   return <CampaignDialog open={open} title={`Target security settings · ${port ? state.mode === 'demo' ? 'Demo' : 'Connected' : 'Not connected'}`} onClose={onClose}>
     <p>Target-scoped governance only. No IAM, PR publication, production or merge rights are granted here.</p>
     {demoControls && <CommandSimulationControls port={demoControls} />}
-    <label>Target<select value={targetId} onChange={(event) => {
+    <label>Target<select aria-label="Target" value={targetId} onChange={(event) => {
       const target = source.targets?.find((item) => item.id === event.target.value);
       setTargetId(target?.id ?? ''); setScope(target ? targetCommandScope(target, replay) : null);
     }}><option value="">{source.targets?.length ? 'Choose target' : 'Target catalog unavailable'}</option>{source.targets?.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}</select></label>
@@ -52,7 +52,7 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
   useEffect(() => { activeKey.current = key; }, [key]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const dirty = text.trim() !== (current?.text ?? '');
-  const stale = (current?.id ?? null) !== (pin?.id ?? null) || current?.revision !== pin?.revision;
+  const stale = (current?.id ?? null) !== (pin?.id ?? null) || current?.revision !== pin?.revision || (result?.status === 'stale' && result.scopeKey === key);
   const capability = scope ? port?.capabilities(scope) : undefined;
   const unavailable = !port || !scope ? 'Authorized target/action adapter unavailable.' : scope.view === 'replay' ? 'Replay is read-only; current invariant records are not reconstructed here.' : !(['draft_invariant', 'review_invariant', 'freeze_invariant'] as const).some((action) => capability?.[action].state === 'allowed') ? capability?.draft_invariant.reason ?? 'Capabilities unknown.' : '';
   const syncPin = () => {
@@ -79,7 +79,7 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
   return <section aria-label="Invariant governance">
     <h3>Business invariant</h3>
     {unavailable && <p role="status">{unavailable}</p>}
-    <label>Business intent (natural language; no secrets)<textarea rows={4} maxLength={2000} value={text} disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed'} onChange={(event) => { setText(event.target.value); setReviewedExplanation(false); }} /></label>
+    <label>Business intent (natural language; no secrets)<textarea aria-label="Business intent (natural language; no secrets)" rows={4} maxLength={2000} value={text} disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed'} onChange={(event) => { setText(event.target.value); setReviewedExplanation(false); }} /></label>
     {dirty && current && <p>Edited/new draft. Previous review/freeze does not apply to this text. The old version remains immutable.</p>}
     {stale && <p role="status">Invariant changed. Explicitly reload current version before another action.</p>}
     <div className="campaign-command-actions"><Button size="xs" disabled={pending || Boolean(unavailable) || capability?.draft_invariant.state !== 'allowed' || stale || !text.trim()} onClick={() => { void send('draft_invariant'); }}>Generate new check version</Button>
@@ -93,7 +93,7 @@ function InvariantEditor({ scope, versions, actorId, port }: { scope: CampaignCo
       {checkIssue && <p role="status">{checkIssue}</p>}
       {selfReview && <p>Demo separate-reviewer policy: author cannot review this version. Actual backend reviewer policy is not connected.</p>}
       <label className="campaign-checkbox"><input type="checkbox" checked={reviewedExplanation} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReviewedExplanation(event.target.checked)} /> I reviewed this version's plain-language explanation</label>
-      <label>Review reason (required; no secrets)<textarea rows={2} maxLength={1000} value={reason} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReason(event.target.value)} /></label>
+      <label>Review reason (required; no secrets)<textarea aria-label="Review reason (required; no secrets)" rows={2} maxLength={1000} value={reason} disabled={pending || Boolean(unavailable) || dirty || stale} onChange={(event) => setReason(event.target.value)} /></label>
       <div className="campaign-command-actions">
         <Button size="xs" disabled={pending || Boolean(unavailable) || capability?.review_invariant.state !== 'allowed' || dirty || stale || selfReview || current.status !== 'unreviewed' || !reason.trim() || !reviewedExplanation || Boolean(checkIssue)} onClick={() => { void send('review_invariant', 'approved'); }}>Approve check review</Button>
         <Button size="xs" variant="secondary" disabled={pending || Boolean(unavailable) || capability?.review_invariant.state !== 'allowed' || dirty || stale || selfReview || current.status !== 'unreviewed' || !reason.trim()} onClick={() => { void send('review_invariant', 'rejected'); }}>Reject check review</Button>
