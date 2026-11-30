@@ -1,0 +1,191 @@
+{
+  "fixtureOnly": true,
+  "checks": [
+    "Desktop profile-menu Settings navigation; explainer absent; enabled provider/model labels retained; admin inputs and draft/reset save-state work",
+    "Empty AI model state remains visible without the explainer",
+    "Non-admin org field disabled and display-name editing retained at 1920px; no mobile/tablet checks"
+  ],
+  "layouts": [
+    {
+      "label": "1440px admin with models",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0
+    },
+    {
+      "label": "1440px admin without models",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "overflowPx": 0
+    },
+    {
+      "label": "1920px non-admin without models",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "overflowPx": 0
+    }
+  ],
+  "errors": [],
+  "warnings": [
+    "THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported.",
+    "[.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+    "THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported.",
+    "THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported."
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/incidents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/audits"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/runtime-status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers/principals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/containment/pending"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/llm/available-models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/incidents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/audits"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/runtime-status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers/principals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/containment/pending"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/llm/available-models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/incidents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/audits"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/runtime-status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/workers/principals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/security/containment/pending"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/integrations/llm/available-models"
+    }
+  ],
+  "mutations": 0
+}
