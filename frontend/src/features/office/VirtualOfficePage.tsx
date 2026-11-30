@@ -198,7 +198,6 @@ export function VirtualOfficePage() {
     }
   }, []);
 
-  const totalTeamCount = stagePlan.workers.length > 0 ? stagePlan.workers.length : 8;
   const activeRoomMeta = activeRoomId === 'all' ? null : STAGE_ROOM_META[activeRoomId];
 
   return (
@@ -232,14 +231,6 @@ export function VirtualOfficePage() {
           )}
         >
           <span>Campus</span>
-          <span
-            className={cn(
-              'font-mono text-[10px] tabular-nums',
-              activeRoomId === 'all' ? 'text-zinc-700' : 'text-zinc-500',
-            )}
-          >
-            ({totalTeamCount})
-          </span>
         </button>
 
         {STAGE_ROOM_ORDER.map((roomId) => {
@@ -276,18 +267,6 @@ export function VirtualOfficePage() {
             >
               <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
               <span>{meta.shortLabel}</span>
-              {count > 0 && (
-                <span
-                  className={cn(
-                    'rounded-full px-1.5 py-px font-mono text-[10px] font-medium tabular-nums',
-                    isSelected
-                      ? 'bg-emerald-400/20 text-emerald-200'
-                      : 'bg-[#1f1f27] text-zinc-300',
-                  )}
-                >
-                  {count}
-                </span>
-              )}
             </button>
           );
         })}
