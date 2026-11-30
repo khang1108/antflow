@@ -42,6 +42,7 @@ export const incidentStatusSchema = z.enum([
   'unsupported_runtime',
   'exploiting',
   'not_exploitable',
+  'inconclusive',
   'contained_remediating',
   'rolling_out',
   'awaiting_approval',
@@ -144,6 +145,8 @@ export type ImpactCheckProbe = z.infer<typeof impactCheckProbeSchema>;
 
 /** Max scenario requests; a response probe can only point inside this range. */
 export const MAX_SCENARIO_REQUESTS = 20;
+/** Credential-acquisition steps (principal recipes) a scenario may replay before it runs. */
+export const MAX_SETUP_REQUESTS = 24;
 /** Max parallel copies of one scenario request (race conditions). */
 export const MAX_REQUEST_CONCURRENCY = 8;
 
@@ -222,6 +225,11 @@ export const variantRequestSchema = z.object({
   body: z.unknown().optional(),
   /** Fire this many identical copies in parallel (race conditions); omitted = 1. */
   concurrency: z.number().int().min(1).max(MAX_REQUEST_CONCURRENCY).optional(),
+  /**
+   * Fire the `concurrency` copies one after another instead of in parallel. Only the Arbiter's
+   * sequential-replay control sets this: same copies, same response indices, no overlap.
+   */
+  sequential: z.boolean().optional(),
   extract: z
     .record(
       z.string().regex(EXTRACT_VAR_NAME_REGEX, 'extract variable name must match ^[A-Za-z_][A-Za-z0-9_]{0,40}$'),
@@ -243,6 +251,12 @@ export const variantScenarioSchema = z.object({
   id: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(500),
   requests: z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS),
+  /**
+   * Principal-recipe steps (login, token exchange) the harness resolved for this scenario. They run
+   * on every boot before the clean measurement, so app-minted credentials are valid on that
+   * instance; their responses are never returned. Never authored by an agent directly.
+   */
+  setup: z.array(variantRequestSchema).max(MAX_SETUP_REQUESTS).optional(),
 });
 export type VariantScenario = z.infer<typeof variantScenarioSchema>;
 
@@ -286,7 +300,7 @@ export type ReachablePath = z.infer<typeof reachablePathSchema>;
  */
 export const auditHypothesisSchema = z.object({
   id: z.string().trim().min(1).max(120),
-  origin: z.enum(['recon', 'triage']),
+  origin: z.enum(['recon', 'triage', 'campaign']),
   title: z.string().trim().min(1).max(240),
   cweId: z.string().trim().min(1).max(40),
   severity: advisorySeveritySchema,
@@ -339,6 +353,16 @@ export const remediationPlanSchema = z.object({
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
   risks: z.array(z.string().trim().min(1)),
+  /** New test from `regression-writer` that encodes the PoC and the control; kept only if testCommand passes with the fix and fails without it. */
+  regressionTest: z
+    .object({
+      path: z.string().trim().min(1),
+      coversExploit: z.string().trim().min(1),
+      coversControl: z.string().trim().min(1),
+      /** Harness-verified: testCommand fails with the fix reverted to the base branch. */
+      failsOnUnpatched: z.literal(true),
+    })
+    .optional(),
 });
 export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 

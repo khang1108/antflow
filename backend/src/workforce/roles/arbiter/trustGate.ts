@@ -37,6 +37,9 @@ import {
   type BlindFieldSchemaHint,
   type BlindRouteSchemaHints,
 } from './variants/heldOut';
+import { loadAdversaryHeldOutVariants } from './variants/adversary/heldOutStore';
+import type { AdversaryVariantKey } from './variants/adversary/adversaryWriter';
+import type { DatabaseClient } from '../../../db/client';
 import { loadPublicVariants } from './variants/index';
 
 export type { BlindFieldSchemaHint, BlindRouteSchemaHints };
@@ -558,6 +561,11 @@ export interface RunTrustGateInput {
   };
   /** Optional AST-extracted route input contract hints for blind G3 fuzzing. */
   schemaHints?: BlindRouteSchemaHints;
+  /**
+   * `variant-adversary` held-out store for this finding (design §9). G3 replays those scenarios
+   * next to the deterministic held-out set; nothing about them is returned to Blue or Red.
+   */
+  adversaryStore?: { client: DatabaseClient; key: AdversaryVariantKey };
   /** Number of testCommand executions for G4 flake resilience (`1` default, `3` passes on >= 2/3). */
   testRuns?: 1 | 3;
 }
@@ -604,6 +612,7 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
         oracle,
         spec,
         requests: scenario.requests,
+        ...(scenario.setup ? { setup: scenario.setup } : {}),
         runtime,
         sandbox,
         worktreePath: appRoot,
@@ -668,11 +677,13 @@ export async function runTrustGate(input: RunTrustGateInput): Promise<TrustGateR
   gates.push(
     await guarded('G3', async () => {
       if (!onGradedCommit) return gate('G3', false, GATE_NOT_ON_GRADED_COMMIT);
-      const heldOut = loadHeldOutVariants(
-        finding.vulnClass,
-        finding.originalExploit,
-        input.schemaHints,
-      ).filter((scenario) => scenarioFitsImpactCheck(responseProbes, scenario));
+      const adversary = input.adversaryStore
+        ? await loadAdversaryHeldOutVariants(input.adversaryStore.client, input.adversaryStore.key)
+        : [];
+      const heldOut = [
+        ...loadHeldOutVariants(finding.vulnClass, finding.originalExploit, input.schemaHints),
+        ...adversary,
+      ].filter((scenario) => scenarioFitsImpactCheck(responseProbes, scenario));
       if (heldOut.length === 0) return gate('G3', false, `No held-out variants exist for ${finding.vulnClass}`);
       for (const scenario of heldOut) {
         heldOutTried += 1;

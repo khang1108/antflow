@@ -16,7 +16,6 @@ export const NAV_LINKS: readonly { href: string; label: string }[] = [
   { href: '#how', label: 'How it works' },
   { href: '#meet', label: 'Incident' },
   { href: '#sign', label: 'Approve' },
-  { href: '#bench', label: 'Benchmarks' },
 ];
 
 export const CORE_ROLES: readonly string[] = [

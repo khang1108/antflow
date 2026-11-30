@@ -33,7 +33,7 @@ import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '..
 import {
   defaultArchitectureProfileStore,
   type TargetArchitectureProfileStore,
-} from '../../workforce/harness/architectureMemory';
+} from './architectureMemory';
 import type { TargetImageBuildResult, TargetSandboxImageBuilder } from '../../engine/sandbox/targetImageBuilder';
 import type { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import type { GatewayControl } from '../../shield/gateway/gatewayControl';
@@ -181,7 +181,7 @@ export interface TargetOnboardingServiceDeps {
   orgRepo: OrganizationRepository;
   audits: AuditRepository;
   clock: Clock;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot?: string;
   vaultCrypto?: VaultCrypto;
   gateway?: GatewayControl;
@@ -290,11 +290,11 @@ function readMarkerFileSafe(targetDirReal: string, relativeMarker: string): Mana
   }
 }
 
-export function readManagedTargetMeta(fixturesRoot: string, targetId: string): ManagedTargetMeta {
-  if (!existsSync(fixturesRoot)) return { source: 'fixture', ownerOrgId: null };
+export function readManagedTargetMeta(targetsRoot: string, targetId: string): ManagedTargetMeta {
+  if (!existsSync(targetsRoot)) return { source: 'fixture', ownerOrgId: null };
   let targetDirReal: string;
   try {
-    targetDirReal = resolveContainedPath(fixturesRoot, targetId, {
+    targetDirReal = resolveContainedPath(targetsRoot, targetId, {
       mustExist: true,
       allowRoot: false,
     });
@@ -311,8 +311,8 @@ export function readManagedTargetMeta(fixturesRoot: string, targetId: string): M
   );
 }
 
-export function readManagedSource(fixturesRoot: string, targetId: string): TargetSourceKind {
-  return readManagedTargetMeta(fixturesRoot, targetId).source;
+export function readManagedSource(targetsRoot: string, targetId: string): TargetSourceKind {
+  return readManagedTargetMeta(targetsRoot, targetId).source;
 }
 
 function writeGitManagedMarker(
@@ -535,7 +535,7 @@ export class TargetOnboardingService {
     targets: RegisteredTargetDto[];
     fleetCrossServiceLinksCount: number;
   }> {
-    const { targetsRepo, fixturesRoot, fleetGraphService } = this.deps;
+    const { targetsRepo, targetsRoot, fleetGraphService } = this.deps;
     const records = await targetsRepo.listByOrg(orgId);
     if (records.length === 0) {
       return { targets: [], fleetCrossServiceLinksCount: 0 };
@@ -546,7 +546,7 @@ export class TargetOnboardingService {
       : null;
 
     const targets = records.map((record) => {
-      const source = readManagedSource(fixturesRoot, record.targetId);
+      const source = readManagedSource(targetsRoot, record.targetId);
       const cachedStats = fleetGraphService?.getCachedTargetStats(orgId, record.targetId) ?? null;
       const crossServiceLinksCount = fleetResult
         ? fleetResult.fleet.crossServiceLinks.filter(
@@ -623,8 +623,8 @@ export class TargetOnboardingService {
       }
     }
 
-    mkdirSync(this.deps.fixturesRoot, { recursive: true });
-    const finalTargetDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+    mkdirSync(this.deps.targetsRoot, { recursive: true });
+    const finalTargetDir = resolveContainedPath(this.deps.targetsRoot, targetId, {
       mustExist: false,
       allowRoot: false,
     });
@@ -633,7 +633,7 @@ export class TargetOnboardingService {
     }
 
     const stagingDir = resolveContainedPath(
-      this.deps.fixturesRoot,
+      this.deps.targetsRoot,
       `.staging-${randomUUID()}`,
       { mustExist: false, allowRoot: false },
     );
@@ -653,7 +653,7 @@ export class TargetOnboardingService {
         input.repoUrl,
         stagingDir,
       ];
-      await this.runHardenedGit(cloneArgs, this.deps.fixturesRoot, {
+      await this.runHardenedGit(cloneArgs, this.deps.targetsRoot, {
         network: true,
         authToken,
       });
@@ -772,7 +772,7 @@ export class TargetOnboardingService {
 
     let workspaceDir: string | undefined;
     try {
-      workspaceDir = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+      workspaceDir = resolveContainedPath(this.deps.targetsRoot, targetId, {
         mustExist: true,
         allowRoot: false,
       });
@@ -811,7 +811,7 @@ export class TargetOnboardingService {
       }
     }
 
-    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.targetsRoot, targetId);
     const source = meta.source;
     const branchChanged = nextBranch !== existing.baseBranch;
     if (source === 'git_clone' && workspaceDir && branchChanged) {
@@ -892,11 +892,11 @@ export class TargetOnboardingService {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
-    const targetDirReal = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+    const targetDirReal = resolveContainedPath(this.deps.targetsRoot, targetId, {
       mustExist: true,
       allowRoot: false,
     });
-    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.targetsRoot, targetId);
     const source = meta.source;
     const willPullRemote = source === 'git_clone' && opts.pullRemote !== false;
 
@@ -980,7 +980,7 @@ export class TargetOnboardingService {
     if (!existing) {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
-    const targetDirReal = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+    const targetDirReal = resolveContainedPath(this.deps.targetsRoot, targetId, {
       mustExist: true,
       allowRoot: false,
     });
@@ -1023,7 +1023,7 @@ export class TargetOnboardingService {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
-    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.targetsRoot, targetId);
     const allTargets = await this.deps.targetsRepo.listAll();
     const noOtherOrgReferencesTarget = allTargets.every(
       (t) => t.targetId !== targetId || t.orgId === ctx.orgId,
@@ -1112,11 +1112,11 @@ export class TargetOnboardingService {
       );
     }
 
-    const meta = readManagedTargetMeta(this.deps.fixturesRoot, targetId);
+    const meta = readManagedTargetMeta(this.deps.targetsRoot, targetId);
     const source = meta.source;
     let targetDirReal: string | null = null;
     try {
-      targetDirReal = resolveContainedPath(this.deps.fixturesRoot, targetId, {
+      targetDirReal = resolveContainedPath(this.deps.targetsRoot, targetId, {
         mustExist: true,
         allowRoot: false,
       });

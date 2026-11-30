@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import { targetManifestSchema } from '../../../contracts/types';
-import { describeSkillPacks } from '../../../workforce/harness/skills';
+import { describeSkillPacks } from '../../../workforce/harness/definitions/skills';
 import { createOsvClient } from '../../../workflow/signals/intel/osvClient';
 import { resolveTargetEcosystems } from '../../../platform/targets/pipelineConfig';
 import {
@@ -24,13 +24,13 @@ const targetIdSlugSchema = z
   .max(120)
   .regex(/^[a-z0-9-]+$/, 'targetId must be lowercase alphanumeric with hyphens');
 
-function serializeTargetRecord(record: SecurityTargetRecord, fixturesRoot: string) {
+function serializeTargetRecord(record: SecurityTargetRecord, targetsRoot: string) {
   return {
     ...record,
     language: record.manifest.runtime.language,
     ecosystems: resolveTargetEcosystems(record.manifest),
     defaultSkillPacks: [...record.manifest.defaultSkillPacks],
-    source: readManagedSource(fixturesRoot, record.targetId),
+    source: readManagedSource(targetsRoot, record.targetId),
     gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,
   };
 }
@@ -91,7 +91,7 @@ function normalizeLookupAdvisoryId(raw: string): string {
 }
 
 export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { targetsRepo, orgRepo, intel, clock, fixturesRoot } = options;
+  const { targetsRepo, orgRepo, intel, clock, targetsRoot } = options;
 
   function scheduleTargetOsvScan(
     orgId: string,
@@ -120,7 +120,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
       orgRepo,
       audits: options.audits,
       clock,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: options.worktreesRoot,
       vaultCrypto: options.vaultCrypto,
       gateway: options.gateway,
@@ -154,7 +154,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     const { id } = targetIdParamsSchema.parse(request.params);
     const target = await targetsRepo.getByTargetId(toCtx(request).orgId, id);
     if (!target) throw new NotFoundError(`Target '${id}' not found`);
-    return responseRedactor.redactObject(serializeTargetRecord(target, fixturesRoot));
+    return responseRedactor.redactObject(serializeTargetRecord(target, targetsRoot));
   });
 
   app.get('/targets/:id/config', { preHandler: options.requireRoles('org_admin') }, async (request) => {

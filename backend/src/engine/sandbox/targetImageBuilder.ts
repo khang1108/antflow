@@ -16,7 +16,7 @@ import { promisify } from 'node:util';
 import { ValidationError } from '../../core/errors';
 import type { TargetLanguage, TargetManifest } from '../../contracts/types';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
-import type { SandboxExecutor, SandboxRunOptions } from './dockerSandbox';
+import type { SandboxExecutor, SandboxRunOptions, SandboxServiceOptions } from './dockerSandbox';
 
 const execFileAsync = promisify(execFile);
 
@@ -497,26 +497,37 @@ export function bindSandboxToTargetBuilder(
   trustedWorkspaceDir?: string,
 ): SandboxExecutor {
   if (!imageBuilder) return sandbox;
+  /** The target's cached runtime image for `hostWorkdir`, or undefined for the default image. */
+  async function targetImage(hostWorkdir: string): Promise<string | undefined> {
+    try {
+      const prepared = await imageBuilder!.ensureTargetImage(trustedWorkspaceDir ?? hostWorkdir, manifest);
+      const useCustomTag = !prepared.skippedReason || Boolean(manifest.sandboxBuild?.baseImage);
+      return useCustomTag ? prepared.imageTag : undefined;
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        throw error;
+      }
+      return undefined;
+    }
+  }
+  const startService = sandbox.startService?.bind(sandbox);
   return {
     checkHealth: () => sandbox.checkHealth(),
     async run(options: SandboxRunOptions) {
       if (options.image) {
         return sandbox.run(options);
       }
-      const buildDir = trustedWorkspaceDir ?? options.hostWorkdir;
-      try {
-        const prepared = await imageBuilder.ensureTargetImage(buildDir, manifest);
-        const useCustomTag = !prepared.skippedReason || Boolean(manifest.sandboxBuild?.baseImage);
-        return sandbox.run({
-          ...options,
-          ...(useCustomTag ? { image: prepared.imageTag } : {}),
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) {
-          throw error;
-        }
-        return sandbox.run(options);
-      }
+      const image = await targetImage(options.hostWorkdir);
+      return sandbox.run({ ...options, ...(image ? { image } : {}) });
     },
+    ...(startService
+      ? {
+          async startService(options: SandboxServiceOptions) {
+            if (options.image) return startService(options);
+            const image = await targetImage(options.hostWorkdir);
+            return startService({ ...options, ...(image ? { image } : {}) });
+          },
+        }
+      : {}),
   };
 }

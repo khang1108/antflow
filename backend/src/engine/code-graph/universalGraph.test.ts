@@ -6,7 +6,7 @@ import type { LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { MockLanguageModelV3 } from 'ai/test';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app';
-import { BACKEND_ROOT_DIR, resolveBackendSrcPath } from '../../core/config/paths';
+import { resolveBackendSrcPath } from '../../core/config/paths';
 import type { RequestContext } from '../../core/context';
 import { ForbiddenError } from '../../core/errors';
 import type { AuditEventRecord, AuditRepository } from '../../core/audit/auditRepository';
@@ -82,12 +82,11 @@ describe('Phase 1 — Zero-Leakage Universal CPG, Cross-Repo APIGraph & Fleet Pr
   // ---------------------------------------------------------------------------
   // Test Group A — Static Anti-Leakage Source Guard & Real Fixture Regression
   // ---------------------------------------------------------------------------
-  describe('Test Group A — Static Anti-Leakage Source Guard & finledger-pay Regression', () => {
-    it('A1: enforces ZERO fixture or fintech vocabulary tokens inside extractTs.ts, extractPy.ts, and pttAttackTree.ts', () => {
+  describe('Test Group A — Static Anti-Leakage Source Guard', () => {
+    it('A1: enforces ZERO fixture or fintech vocabulary tokens inside extractTs.ts and extractPy.ts', () => {
       const engineSourceFiles = [
         resolveBackendSrcPath('engine', 'code-graph', 'extractTs.ts'),
         resolveBackendSrcPath('engine', 'code-graph', 'extractPy.ts'),
-        resolveBackendSrcPath('workforce', 'roles', 'red-team-verifier', 'pttAttackTree.ts'),
       ];
 
       for (const filePath of engineSourceFiles) {
@@ -98,67 +97,6 @@ describe('Phase 1 — Zero-Leakage Universal CPG, Cross-Repo APIGraph & Fleet Pr
           `Anti-leakage violation in ${path.basename(filePath)}: matched forbidden token '${match?.[0] ?? ''}'`,
         ).toBeNull();
       }
-    });
-
-    it('A2: detects entrypoints, /admin/* guarded_by, wallets sharedStateContention, and attackPaths on real finledger-pay purely via general AST semantics', () => {
-      const finledgerRoot = path.join(BACKEND_ROOT_DIR, 'fixtures', 'targets', 'finledger-pay');
-      const graph = buildSecurityCodeGraph({
-        workspaceRoot: finledgerRoot,
-        targetId: 'finledger-pay',
-        auditScope: 'full_service',
-      });
-
-      const entryLabels = graph.nodes
-        .filter((n) => n.kind.startsWith('entry_'))
-        .map((n) => n.label);
-      expect(entryLabels).toEqual(
-        expect.arrayContaining([
-          'POST /wallets/:id/withdraw',
-          'POST /settlements/:txId/refund',
-          'GET /admin/fee-config',
-          'POST /admin/fee-config',
-        ]),
-      );
-
-      // Parent Fastify register(..., { prefix: '/admin' }) hook propagation onto /admin/*
-      const adminMiddleware = querySecurityCodeGraph(graph, {
-        query: 'middleware_chain',
-        filter: '/admin/',
-      }) as {
-        routes: Array<{ entrypoint: string; guards: Array<{ guard: string }> }>;
-      };
-      expect(adminMiddleware.routes.length).toBeGreaterThanOrEqual(2);
-      for (const route of adminMiddleware.routes) {
-        expect(route.guards.map((g) => g.guard)).toEqual(
-          expect.arrayContaining(['requireAuth', 'requireRole(SUPER_ADMIN)']),
-        );
-      }
-
-      // General Map read -> await -> mutation contention on `wallets`
-      const walletsContention = graph.artifact.sharedStateContention.find(
-        (c) => c.storeName === 'wallets',
-      );
-      expect(walletsContention).toBeDefined();
-      const withdrawWriter = walletsContention?.writers.find(
-        (w) => w.entrypoint === 'POST /wallets/:id/withdraw',
-      );
-      const refundWriter = walletsContention?.writers.find(
-        (w) => w.entrypoint === 'POST /settlements/:txId/refund',
-      );
-      expect(withdrawWriter).toMatchObject({
-        entrypoint: 'POST /wallets/:id/withdraw',
-        hasAtomicLockHint: false,
-        txScoped: false,
-        hasAwaitBetweenReadAndWrite: true,
-      });
-      expect(refundWriter).toMatchObject({
-        entrypoint: 'POST /settlements/:txId/refund',
-        hasAtomicLockHint: false,
-        txScoped: false,
-        hasAwaitBetweenReadAndWrite: true,
-      });
-
-      expect(graph.artifact.attackPaths.length).toBeGreaterThan(0);
     });
   });
 
@@ -1191,19 +1129,19 @@ async def issue_invoice(
     });
 
     it(
-      'D2 & D3: enforces strict orgId tenant isolation in FleetGraphService, shares container.services.fleetGraph with securityRoutes, and wires org-scoped fleetGraphProvider into audits.service, 03-exploit, 05-engagement, and gatekeeperReview',
+      'D2 & D3: enforces strict orgId tenant isolation in FleetGraphService, shares container.services.fleetGraph with securityRoutes, and wires org-scoped fleetGraphProvider into the red-team campaign, 05-engagement, and gatekeeperReview',
       { timeout: 25_000 },
       async () => {
       const baseDir = mkdtempSync(path.join(tmpdir(), 'antflow-ug-wiring-'));
       tempDirs.push(baseDir);
-      const fixturesRoot = path.join(baseDir, 'targets');
-      mkdirSync(fixturesRoot, { recursive: true });
+      const targetsRoot = path.join(baseDir, 'targets');
+      mkdirSync(targetsRoot, { recursive: true });
 
       const initGitTarget = (
         targetId: string,
         files: Record<string, string>,
       ): TargetManifest => {
-        const dir = path.join(fixturesRoot, targetId);
+        const dir = path.join(targetsRoot, targetId);
         mkdirSync(dir, { recursive: true });
         const manifest = targetManifestSchema.parse({
           targetId,
@@ -1223,9 +1161,13 @@ async def issue_invoice(
           invariantProbes: [],
           notificationRoutes: [],
           auditSchedule: 'off',
+          testPrincipals: [
+            { name: 'user_a', description: 'Shopper A', headersFromEnv: { Authorization: 'UG_USER_A_AUTH' }, ownedObjects: ['order order-a-1'] },
+            { name: 'user_b', description: 'Shopper B', headersFromEnv: { Authorization: 'UG_USER_B_AUTH' }, ownedObjects: ['order order-b-1'] },
+          ],
         });
         writeFileSync(path.join(dir, 'antflow.target.json'), JSON.stringify(manifest, null, 2), 'utf-8');
-        writeFileSync(path.join(dir, '.env.sandbox'), 'DUMMY=1\n', 'utf-8');
+        writeFileSync(path.join(dir, '.env.sandbox'), 'UG_USER_A_AUTH=Bearer org1-a\nUG_USER_B_AUTH=Bearer org1-b\n', 'utf-8');
         writeFileSync(path.join(dir, 'package.json'), `{"name":"${targetId}","version":"1.0.0"}\n`, 'utf-8');
         for (const [rel, content] of Object.entries(files)) {
           const full = path.join(dir, rel);
@@ -1239,36 +1181,38 @@ async def issue_invoice(
         return manifest;
       };
 
+      // A guarded route with an id-like param: the shape api1-bola's applies_when matches.
       const org1BffBuggyCode = [
-        'export async function handleOrderGet(req: any, res: any) {',
-        "  await fetch(`http://org1-internal:4000/internal/stock/${req.params.sku}/reserve`, {",
-        "    method: 'POST',",
-        "    headers: { 'x-user-id': req.header('x-user-id'), 'x-tenant-id': req.header('x-tenant-id') },",
-        "    body: JSON.stringify({ tenantId: req.body?.tenantId, role: 'member' }),",
-        '  });',
-        '  return res.json({ sku: req.params.sku });',
-        '}',
+        "import { requireAuth } from '../middleware';",
         'export function registerRoutes(app: any) {',
-        "  app.get('/orders/:sku', handleOrderGet);",
+        "  app.get('/orders/:orderId', { preHandler: [requireAuth] }, async (req: any, reply: any) => {",
+        "    await fetch(`http://org1-internal:4000/internal/stock/${req.params.orderId}/reserve`, {",
+        "      method: 'POST',",
+        "      headers: { 'x-user-id': req.header('x-user-id'), 'x-tenant-id': req.header('x-tenant-id') },",
+        "      body: JSON.stringify({ tenantId: req.body?.tenantId, role: 'member' }),",
+        '    });',
+        '    return reply.send({ orderId: req.params.orderId });',
+        '  });',
         '}',
         '',
       ].join('\n');
 
       const org1BffPatchedTarget = [
-        'export async function handleOrderGet(req: any, res: any) {',
-        "  await fetch(`http://org1-internal:4000/internal/stock/${req.params.sku}/reserve`, {",
+        "  app.get('/orders/:orderId', { preHandler: [requireAuth] }, async (req: any, reply: any) => {",
+        "    await fetch(`http://org1-internal:4000/internal/stock/${req.params.orderId}/reserve`, {",
       ].join('\n');
 
       const org1BffPatchedReplacement = [
-        'export async function handleOrderGet(req: any, res: any) {',
-        '  // ORG1_PATCHED_AUTH_GUARD',
-        '  if (!req.userId) return res.status(403).json({ error: "forbidden" });',
-        "  await fetch(`http://org1-internal:4000/internal/stock/${req.params.sku}/reserve`, {",
+        "  app.get('/orders/:orderId', { preHandler: [requireAuth] }, async (req: any, reply: any) => {",
+        '    // ORG1_PATCHED_AUTH_GUARD',
+        '    if (!req.userId) return reply.code(403).send({ error: "forbidden" });',
+        "    await fetch(`http://org1-internal:4000/internal/stock/${req.params.orderId}/reserve`, {",
       ].join('\n');
 
       // Org 1 targets: org1-bff -> org1-internal (unguarded internal stock reserve trust gap)
       const org1BffManifest = initGitTarget('org1-bff', {
         'src/routes/orders.ts': org1BffBuggyCode,
+        'src/middleware.ts': 'export async function requireAuth(_req: any, _reply: any) {}\n',
       });
       const org1InternalManifest = initGitTarget('org1-internal', {
         'src/internal.ts': `
@@ -1306,7 +1250,7 @@ async def issue_invoice(
         `,
       });
 
-      // Unregistered directory sitting in fixturesRoot — must NEVER be indexed for any org!
+      // Unregistered directory sitting in targetsRoot — must NEVER be indexed for any org!
       initGitTarget('unregistered-rogue-svc', {
         'src/rogue.ts': `
           export function registerRogue(app: any) {
@@ -1322,44 +1266,57 @@ async def issue_invoice(
           const toolSet = new Set((opts.tools ?? []).map((t) => t.name));
           const promptJson = JSON.stringify(opts.prompt);
 
-          // 1) Flow B Recon (`emit_threat_model`)
-          if (toolSet.has('emit_threat_model')) {
+          // 1) Flow B campaign: red-lead queries the fleet and finishes without spawning, so the
+          //    orchestrator's mandatory coverage spawns the api1-bola hunter (authz-prober).
+          if (toolSet.has('spawn_agent')) {
             if (!promptJson.includes('consumerServiceId')) {
               return llmToolCalls([
-                { toolCallId: 'recon-fg', toolName: 'query_code_graph', input: { query: 'fleet_trust_gaps' } },
+                { toolCallId: 'lead-fg', toolName: 'query_code_graph', input: { query: 'fleet_trust_gaps' } },
               ]);
             }
-            observedFleetPromptsByRole.recon = promptJson;
+            observedFleetPromptsByRole.redLead = promptJson;
             return llmToolCalls([
-              {
-                toolCallId: 'recon-emit',
-                toolName: 'emit_threat_model',
-                input: {
-                  artifactVersion: '1.0',
-                  targetId: 'org1-bff',
-                  detectedStack: {
-                    language: 'node_ts',
-                    framework: 'express',
-                    runtimeSupport: 'supported',
-                    hasPackageTests: true,
-                  },
-                  entrypoints: [
-                    { kind: 'http_route', methodOrAction: 'GET /orders/:sku', location: 'src/routes/orders.ts:10' },
-                  ],
-                  trustBoundaries: ['public BFF -> internal inventory'],
-                  hypotheses: [
-                    {
-                      id: 'hyp-org1-1',
-                      title: 'Missing authorization on GET /orders/:sku forwarding identity headers',
-                      cweId: 'CWE-639',
-                      severity: 'HIGH',
-                      affectedFiles: ['src/routes/orders.ts'],
-                      attackVector: 'Unauthenticated GET /orders/SKU-1 triggers cross-service reserve',
-                      whyStaticScannerMisses: 'Cross-repo trust gap across BFF and inventory service',
+              { toolCallId: 'lead-done', toolName: 'finish_task', input: { summary: 'Hunters handled by coverage' } },
+            ]);
+          }
+
+          // 2) authz-prober: fleet context, then one BOLA candidate the Arbiter judges.
+          if (toolSet.has('submit_candidate')) {
+            if (!promptJson.includes('consumerServiceId')) {
+              return llmToolCalls([
+                { toolCallId: 'hunter-fg', toolName: 'query_code_graph', input: { query: 'fleet_trust_gaps' } },
+              ]);
+            }
+            observedFleetPromptsByRole.redHunter = promptJson;
+            if (!promptJson.includes('hunter-submit')) {
+              return llmToolCalls([
+                {
+                  toolCallId: 'hunter-submit',
+                  toolName: 'submit_candidate',
+                  input: {
+                    playbookId: 'api1-bola',
+                    title: 'BOLA on GET /orders/:orderId',
+                    vulnClass: 'bola',
+                    severity: 'HIGH',
+                    exploit: {
+                      id: 'bola-orders',
+                      description: 'user_a reads user_b order',
+                      requests: [
+                        { method: 'GET', path: '/orders/order-b-1', headers: { Authorization: '{{principal:user_a}}' } },
+                      ],
                     },
-                  ],
+                    impactCheck: {
+                      combinator: 'all',
+                      probes: [],
+                      responseProbes: [{ requestIndex: 0, jsonPath: '$.owner', op: 'eq', value: 'user_b' }],
+                    },
+                    ownerPrincipal: 'user_b',
+                  },
                 },
-              },
+              ]);
+            }
+            return llmToolCalls([
+              { toolCallId: 'hunter-done', toolName: 'finish_task', input: { summary: 'Submitted one candidate' } },
             ]);
           }
 
@@ -1385,40 +1342,14 @@ async def issue_invoice(
             ]);
           }
 
-          // 2 & 3b) Red Team Operator (`submit_variants` — Round 0 in 03-exploit vs Round 1 in 05-engagement)
+          // 3b) Red Team Operator, engagement round 1 (`submit_variants`)
           if (toolSet.has('submit_variants')) {
-            const isEngagementRound = promptJson.includes('Engagement round 1');
-            const roleKey = isEngagementRound ? 'engagementRed' : 'exploitRed';
             if (!promptJson.includes('consumerServiceId')) {
               return llmToolCalls([
-                { toolCallId: `${roleKey}-fg`, toolName: 'query_code_graph', input: { query: 'fleet_trust_gaps' } },
+                { toolCallId: 'engagementRed-fg', toolName: 'query_code_graph', input: { query: 'fleet_trust_gaps' } },
               ]);
             }
-            observedFleetPromptsByRole[roleKey] = promptJson;
-            if (!isEngagementRound) {
-              return llmToolCalls([
-                {
-                  toolCallId: 'red-r0-submit',
-                  toolName: 'submit_variants',
-                  input: {
-                    findingId: 'auth_bypass-1',
-                    round: 0,
-                    variants: [
-                      {
-                        id: 'exp-r0',
-                        description: 'Unauthenticated GET /orders/SKU-1',
-                        requests: [{ method: 'GET', path: '/orders/SKU-1' }],
-                      },
-                    ],
-                    impactCheck: {
-                      probes: [],
-                      responseProbes: [{ requestIndex: 0, status: 200 }],
-                      combinator: 'all',
-                    },
-                  },
-                },
-              ]);
-            }
+            observedFleetPromptsByRole.engagementRed = promptJson;
             return llmToolCalls([
               {
                 toolCallId: 'red-r1-submit',
@@ -1429,8 +1360,8 @@ async def issue_invoice(
                   variants: [
                     {
                       id: 'var-r1',
-                      description: 'Retry unauthenticated GET /orders/SKU-2',
-                      requests: [{ method: 'GET', path: '/orders/SKU-2' }],
+                      description: 'user_a retries another foreign order',
+                      requests: [{ method: 'GET', path: '/orders/order-b-2', headers: { Authorization: '{{principal:user_a}}' } }],
                     },
                   ],
                 },
@@ -1493,7 +1424,7 @@ async def issue_invoice(
               readFileSync(ordersFile, 'utf-8').includes('ORG1_PATCHED_AUTH_GUARD');
             const cfg = JSON.parse(
               readFileSync(path.join(runOpts.hostWorkdir, runOpts.command[2]), 'utf-8'),
-            ) as { mode?: string; requests?: Array<{ path?: string }> };
+            ) as { mode?: string; requests?: Array<{ path?: string; headers?: Record<string, string> }> };
             if (cfg.mode === 'probe') {
               return {
                 exitCode: 0,
@@ -1507,6 +1438,14 @@ async def issue_invoice(
               };
             }
             const isHealth = cfg.requests?.[0]?.path === '/health';
+            // Principal-aware fake app: the owner (user_b) always reads their order, an anonymous
+            // caller gets 401, and any other principal reads it only until Blue's patch lands.
+            const auth = cfg.requests?.[0]?.headers?.Authorization;
+            const isOwner = auth === 'Bearer org1-b';
+            const isAnonymous = auth === undefined;
+            // The owner reading their own order is what the oracle reads too (owner control).
+            const leaks = !isHealth && (isOwner || (!isAnonymous && !isPatched));
+            const status = isHealth || isOwner ? 200 : isAnonymous ? 401 : isPatched ? 403 : 200;
             return {
               exitCode: 0,
               stdout:
@@ -1514,10 +1453,8 @@ async def issue_invoice(
                 JSON.stringify({
                   ok: true,
                   impactBefore: false,
-                  impactAfter: isHealth ? false : !isPatched,
-                  responses: [
-                    { index: 0, status: isHealth ? 200 : isPatched ? 403 : 200, bodyPreview: '{}' },
-                  ],
+                  impactAfter: leaks,
+                  responses: [{ index: 0, status, bodyPreview: '{}' }],
                   healthAliveAfter: true,
                 }),
               stderr: '',
@@ -1532,7 +1469,7 @@ async def issue_invoice(
 
       const built = buildApp({
         dbPath: ':memory:',
-        fixturesRoot,
+        targetsRoot,
         sandbox,
         resolveWorkerModel: async () => ({
           model: mockModel,
@@ -1655,7 +1592,7 @@ async def issue_invoice(
       expect(JSON.stringify(org2Fleet.fleet)).not.toContain('org1-');
       expect(JSON.stringify(org2Fleet.fleet)).not.toContain('unregistered-rogue-svc');
 
-      // Run Flow B audit -> automatically triggers 03-exploit -> 05-engagement (Blue + Red) -> gatekeeperReview!
+      // Run Flow B audit -> red-team campaign -> incident -> Arbiter re-confirm -> 05-engagement (Blue + Red) -> gatekeeperReview!
       const auditStart = await container.services.auditRuns.start(org1Ctx, {
         targetId: 'org1-bff',
         auditScope: 'full_service',
@@ -1675,7 +1612,7 @@ async def issue_invoice(
       expect(trustReports[0]?.advisoryReview?.verdict).toBe('PASS_ADVISORY');
 
       // Assert EVERY worker stage received Org 1's real FleetKnowledgeGraph trust gap and ZERO Org 2 leakage!
-      for (const role of ['recon', 'exploitRed', 'engagementBlue', 'engagementRed', 'gatekeeper'] as const) {
+      for (const role of ['redLead', 'redHunter', 'engagementBlue', 'engagementRed', 'gatekeeper'] as const) {
         const seen = observedFleetPromptsByRole[role];
         expect(seen, `Expected ${role} to receive fleet_trust_gaps result`).toBeDefined();
         expect(seen).toContain('org1-internal');

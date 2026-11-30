@@ -97,6 +97,9 @@ export const patchIncidentDetailInputSchema = z.object({
   oracle: frozenImpactOracleSchema.optional(),
   winningExploit: winningExploitSchema.optional(),
   tt77SeverityRef: z.string().trim().min(1).max(120).optional(),
+  campaignCandidate: z
+    .object({ campaignId: z.string().trim().min(1).max(80), candidateId: z.string().trim().min(1).max(80) })
+    .optional(),
   huntSummary: z
     .object({
       status: z.enum(['not_run', 'clean', 'hits_found']),

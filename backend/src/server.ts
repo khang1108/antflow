@@ -35,6 +35,7 @@ await deployment.cleanupOrphans();
 
 const { app, container } = buildApp({
   dbPath: env.dbPath,
+  targetsRoot: env.targetsRoot,
   sessionTtlMs: env.sessionTtlMs,
   oauth: env.oauth,
   github: env.security.github,
@@ -42,7 +43,6 @@ const { app, container } = buildApp({
   targetImageBuilder,
   deployment,
   gatewayPort: env.gateway.port,
-  demoEnabled: env.demoEnabled,
   anomalyEnabled: env.anomalyEnabled,
   watchdog: env.watchdog,
   slackWebhookUrl: env.slackWebhookUrl,

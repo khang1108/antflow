@@ -809,3 +809,139 @@ export const watchdogAdvisoryAssessments = sqliteTable('watchdog_advisory_assess
   rationale: text('rationale').notNull(),
   assessedAt: text('assessed_at').notNull(),
 });
+
+export const campaigns = sqliteTable('campaigns', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  kind: text('kind').notNull(),
+  status: text('status').notNull(),
+  accountableHumanId: text('accountable_human_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  playbookRunsJson: text('playbook_runs_json').notNull().default('[]'),
+  budgetStepsUsed: integer('budget_steps_used').notNull().default(0),
+  budgetStepsMax: integer('budget_steps_max').notNull().default(400),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  closedAt: text('closed_at'),
+});
+
+// Append-only log replayed by campaignBlackboard.ts — see 0005_red_team_campaigns.sql.
+export const campaignEvents = sqliteTable('campaign_events', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  campaignId: text('campaign_id')
+    .notNull()
+    .references(() => campaigns.id, { onDelete: 'cascade' }),
+  authorAgent: text('author_agent').notNull(),
+  kind: text('kind').notNull(),
+  relatedPlaybookId: text('related_playbook_id'),
+  payloadJson: text('payload_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const businessInvariants = sqliteTable('business_invariants', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  statement: text('statement').notNull(),
+  declaredBy: text('declared_by').notNull(),
+  frozenCheckJson: text('frozen_check_json'),
+  reviewedBy: text('reviewed_by'),
+  reviewedAt: text('reviewed_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+/** Held-out variants from `variant-adversary` (design §9); read only by the Trust Gate (G3). */
+export const adversaryVariants = sqliteTable('adversary_variants', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id').notNull(),
+  findingKey: text('finding_key').notNull(),
+  scenarioJson: text('scenario_json').notNull(),
+  createdByWorkerId: text('created_by_worker_id').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+/** Engineer verdicts on a confirmed finding (design §10.1); see 0007_finding_feedback.sql. */
+export const findingFeedback = sqliteTable('finding_feedback', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id').notNull(),
+  verdict: text('verdict').notNull(),
+  note: text('note'),
+  duplicateOfIncidentId: text('duplicate_of_incident_id'),
+  actorId: text('actor_id').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const skillVersions = sqliteTable('skill_versions', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  skillId: text('skill_id').notNull(),
+  version: integer('version').notNull(),
+  team: text('team').notNull(),
+  body: text('body').notNull(),
+  rationale: text('rationale').notNull(),
+  proposedByAgent: text('proposed_by_agent').notNull(),
+  triggerKind: text('trigger_kind').notNull(),
+  triggerRef: text('trigger_ref').notNull(),
+  targetId: text('target_id').notNull(),
+  status: text('status').notNull(),
+  reviewedBy: text('reviewed_by'),
+  reviewedAt: text('reviewed_at'),
+  createdAt: text('created_at').notNull(),
+  // 0009: answer-key regression gate (design §10.2).
+  regressionStatus: text('regression_status'),
+  regressionJson: text('regression_json'),
+  regressionCompletedAt: text('regression_completed_at'),
+});
+
+// 0009: engineer-reported missed bugs (design §10 row 1, §10.2 trigger 2).
+export const missedBugReports = sqliteTable('missed_bug_reports', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  reportedBy: text('reported_by').notNull(),
+  title: text('title').notNull(),
+  vulnClass: text('vuln_class').notNull(),
+  route: text('route'),
+  description: text('description').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+/** 0010: design §6 — the advisory chain's result per target and advisory (VEX statement). */
+export const vexStatements = sqliteTable('vex_statements', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  advisoryId: text('advisory_id').notNull(),
+  aliasesJson: text('aliases_json').notNull(),
+  package: text('package').notNull(),
+  status: text('status').notNull(),
+  evidenceJson: text('evidence_json').notNull(),
+  campaignId: text('campaign_id'),
+  incidentId: text('incident_id'),
+  reviewedBy: text('reviewed_by'),
+  reviewedAt: text('reviewed_at'),
+  reviewNote: text('review_note'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { BusinessInvariantsPanel } from './BusinessInvariantsPanel';
+import { CampaignBlackboardPanel } from './CampaignBlackboardPanel';
+import { MissedBugsPanel } from './MissedBugsPanel';
 import {
   Building2,
   CheckCircle2,
@@ -726,13 +729,22 @@ export function OnboardRepositoryModal({
       maxWidthClassName="max-w-[52rem]"
     >
       {open && (
-        <OnboardRepositoryContent
-          key={editTargetId ?? '__new__'}
-          editTargetId={editTargetId}
-          onClose={handleClose}
-          onOnboarded={onOnboarded}
-          onCompletedChange={setCompletedTitle}
-        />
+        <>
+          <OnboardRepositoryContent
+            key={editTargetId ?? '__new__'}
+            editTargetId={editTargetId}
+            onClose={handleClose}
+            onOnboarded={onOnboarded}
+            onCompletedChange={setCompletedTitle}
+          />
+          {editTargetId && !completedTitle && (
+            <>
+              <BusinessInvariantsPanel targetId={editTargetId} />
+              <CampaignBlackboardPanel targetId={editTargetId} />
+              <MissedBugsPanel targetId={editTargetId} />
+            </>
+          )}
+        </>
       )}
     </Modal>
   );

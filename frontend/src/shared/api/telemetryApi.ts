@@ -86,17 +86,6 @@ export const telemetryDashboardResponseSchema = z.object({
         G6: z.number().int().nonnegative(),
         G7: z.number().int().nonnegative(),
       }),
-      latestBench: z
-        .object({
-          targetId: z.string(),
-          badCaught: z.number().int().nonnegative(),
-          badTotal: z.number().int().nonnegative(),
-          falseRejects: z.number().int().nonnegative(),
-          goodTotal: z.number().int().nonnegative(),
-          baselineBadCaught: z.number().int().nonnegative(),
-          completedAt: z.string(),
-        })
-        .nullable(),
     }),
     m6Rollout: z.object({
       totalRollouts: z.number().int().nonnegative(),
@@ -168,6 +157,7 @@ export const telemetryDashboardResponseSchema = z.object({
       containedOrCanary: z.number().int().nonnegative(),
       awaitingHumanOrPrOpen: z.number().int().nonnegative(),
       resolved: z.number().int().nonnegative(),
+      inconclusive: z.number().int().nonnegative().default(0),
       escalatedOrFailed: z.number().int().nonnegative(),
     }),
   }),

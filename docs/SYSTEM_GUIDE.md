@@ -162,12 +162,17 @@ Mọi sự cố trong AntFlow đều xuất phát từ một trong **3 luồng �
 
 ---
 
-### Bước 2 — Hợp nhất về `ExploitSubject` & Kiểm tra Đường gọi tới Lỗi (`01-intake`, `02-reachability`)
+### Bước 2 — Advisory Chain 4 câu hỏi & VEX, rồi Hợp nhất về `ExploitSubject` (`workflow/campaign/advisoryChain.ts`)
 
-1. **Chuẩn hóa đầu vào (`01-intake.step.ts`):** Với sự cố CVE, **Threat Intel Analyst** (tầng model `fast` tiết kiệm) tóm tắt báo cáo OSV; mọi tên hàm mà AI nêu ra đều bị `symbolVerifier.ts` kiểm chứng lại xem có thực sự tồn tại trong gói thư viện đã cài hay không.
-2. **Kiểm tra khả năng chạm tới hàm lỗi (**Reachability** — `02-reachability.step.ts`):**
-   - Nếu dự án viết bằng hệ sinh thái chưa có đồ thị/hộp cát (`Maven`/Java, `Composer`/PHP), quy trình dừng **trung thực** ở trạng thái `unsupported_runtime` (tuyệt đối không báo "an toàn" giả).
-   - Với Node.js/TypeScript và Python, hệ thống dò đường đi từ cổng API bên ngoài tới hàm bị lỗi. Nếu hoàn toàn không có đường chạm tới, sự cố đóng sạch ở `not_reachable` (giúp cắt giảm tới hàng chục cảnh báo rác).
+Với nguồn CVE, việc nhập advisory **không mở sự cố**. Mỗi cặp (dịch vụ, advisory) đi qua 4 câu hỏi và dừng ở câu đầu tiên trả lời "không"; mỗi lối ra ghi đúng **một VEX statement** (xem/duyệt/xuất OpenVEX ở panel "VEX statements" trên trang Advisory):
+
+1. **Có cài không?** Đọc lockfile và so phiên bản (tất định). Không → `not_present`.
+2. **Có gọi tới không?** **Threat Intel Analyst** (tầng `fast`) tóm tắt OSV, mọi tên hàm AI nêu ra đều bị `symbolVerifier.ts` kiểm lại; đồ thị mã nguồn dò đường từ cổng API tới hàm lỗi. Không có đường → `present_not_reachable`. Hệ sinh thái chưa có đồ thị (`Maven`, `Composer`, `runtime.language = other`) dừng **trung thực** ở `under_investigation`, không bao giờ báo "an toàn" giả.
+3. **Kích hoạt được không?** Agent `advisory-analyst` đọc diff của commit vá upstream và các đoạn code gọi hàm lỗi, trả về điều kiện kích hoạt và nơi mang dữ liệu tấn công. Chỉ được kết luận "không" khi có bằng chứng file:line → `reachable_not_triggerable`.
+4. **Khai thác được không?** Campaign `advisory-verify` chỉ chạy trên các route reachable; chỉ khi **Arbiter** xác nhận bằng differential oracle mới mở sự cố `cve` (VEX `exploitable`). Không xác nhận được → `under_investigation`.
+
+Statement âm tính chỉ được xuất ra OpenVEX là `not_affected` sau khi `org_admin` duyệt.
+
 3. **Hợp nhất thành `ExploitSubject` (`engine/adversarial/exploitSubject.ts`):** Từ điểm này trở đi, cả 3 nguồn tín hiệu (CVE, Code Audit, Runtime Anomaly) đều quy về **một kiểu dữ liệu chung duy nhất**, đảm bảo mọi quy tắc bảo vệ nghiêm ngặt phía sau áp dụng đồng đều 100% không có ngoại lệ.
 
 ---

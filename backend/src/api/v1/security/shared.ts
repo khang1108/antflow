@@ -14,7 +14,6 @@ import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
 import type { NotificationOutbox } from '../../../platform/notifications/notifications.outbox';
 import type { PoliciesService } from '../../../platform/policies/policies.service';
 import type { GitHubPublisher } from '../../../integrations/github/githubPublisher';
-import type { BadPatchBenchService } from '../../../bench/badPatchBench.service';
 import type { CostRecorder } from '../../../integrations/llm/costRecorder';
 import type { ContainmentService } from '../../../shield/containment/containment.service';
 import type { RolloutController } from '../../../shield/rollouts/rolloutController';
@@ -23,7 +22,6 @@ import type { TrafficMonitor } from '../../../workflow/signals/runtime/trafficMo
 import type { TelemetryService } from '../../../workflow/signals/runtime/telemetry.service';
 import type { AnomalyClustersRepository } from '../../../workflow/signals/runtime/anomalyClusters.repository';
 import type { AnomalyRetriager } from '../../../workflow/signals/runtime/anomaly.job';
-import type { CanaryScenarioService } from '../../../bench/canaryScenario.service';
 import type { AuditService } from '../../../workflow/signals/audit/audits.service';
 import type { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
 import type { RuntimeStatusSnapshot } from '../../../container';
@@ -40,6 +38,12 @@ import type {
 import type { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
 import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
 import type { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
+import type { FindingFeedbackService } from '../../../workflow/incident/findingFeedback.service';
+import type { BusinessInvariantsService } from '../../../workflow/campaign/businessInvariants.service';
+import type { CampaignViewService } from '../../../workflow/campaign/campaignView.service';
+import type { SkillImprovementService } from '../../../workflow/campaign/skillImprovement.service';
+import type { MissedBugsService } from '../../../workflow/campaign/missedBugs.service';
+import type { VexService } from '../../../workflow/campaign/vex.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -61,9 +65,6 @@ export interface SecurityRoutesOptions {
   watchdogRepo?: WatchdogRepository;
   osvClient?: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   osvWatchdogJob?: ReturnType<typeof createOsvWatchdogJob>;
-  /** Null unless ANTFLOW_DEMO is on; the demo route then answers 404. */
-  canaryScenarios: CanaryScenarioService | null;
-  bench: BadPatchBenchService;
   costRecorder?: CostRecorder;
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
@@ -78,12 +79,18 @@ export interface SecurityRoutesOptions {
   intel: IntelService;
   /** Flow B: on-demand code audits (Recon -> one incident per hypothesis). */
   auditRuns: AuditService;
+  findingFeedback?: FindingFeedbackService;
+  businessInvariants?: BusinessInvariantsService;
+  campaignViews?: CampaignViewService;
+  skillImprovement?: SkillImprovementService;
+  missedBugs?: MissedBugsService;
+  vex?: VexService;
   pipeline: IncidentPipeline;
   clock: Clock;
   vaultCrypto?: VaultCrypto;
   gateway?: GatewayControl;
   targetImageBuilder?: TargetSandboxImageBuilder;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot?: string;
   authenticate: preHandlerHookHandler;
 }

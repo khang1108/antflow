@@ -8,7 +8,6 @@ const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; 
       { href: '#product', label: '3D Virtual Office' },
       { href: '#how', label: 'How it works' },
       { href: '#meet', label: 'Incident flow' },
-      { href: '#bench', label: 'Benchmarks' },
       { href: '#graph', label: 'Fleet graph' },
     ],
   },

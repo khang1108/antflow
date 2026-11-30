@@ -13,8 +13,8 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 
 function setup() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'resolver-test-'))); dirs.push(root);
-  const fixturesRoot = join(root, 'fixtures');
-  const repo = join(fixturesRoot, 't'); mkdirSync(repo, { recursive: true });
+  const targetsRoot = join(root, 'fixtures');
+  const repo = join(targetsRoot, 't'); mkdirSync(repo, { recursive: true });
   const worktreesRoot = join(root, 'worktrees');
   const env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' };
   const git = (cwd: string, ...args: string[]) => execFileSync('git', [...GIT_SAFE_ARGS, ...args], { cwd, env, encoding: 'utf8' }).trim();
@@ -25,20 +25,20 @@ function setup() {
   writeFileSync(join(worktree, 'a.txt'), 'patched\n'); git(worktree, 'commit', '-am', 'fix');
   const expected = createHash('sha256').update(execFileSync('git', ['diff', '--binary', git(repo, 'rev-parse', 'main'), 'HEAD'], { cwd: worktree, env })).digest('hex');
   const targets = { async getByTargetId(orgId: string, targetId: string) { return orgId === 'org' && targetId === 't' ? { baseBranch: 'main' } : null; } } as unknown as SecurityTargetsRepository;
-  return { root, fixturesRoot, worktree, worktreesRoot, branch, expected, targets, git, env };
+  return { root, targetsRoot, worktree, worktreesRoot, branch, expected, targets, git, env };
 }
 
 it('maps the fix branch to its worktree and hashes the committed diff against the merge-base', async () => {
-  const { worktree, worktreesRoot, fixturesRoot, branch, expected, targets } = setup();
-  const resolver = createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets });
+  const { worktree, worktreesRoot, targetsRoot, branch, expected, targets } = setup();
+  const resolver = createFindingWorktreeResolver({ worktreesRoot, targetsRoot, targets });
   const resolved = await resolver.resolve({ orgId: 'org', targetId: 't', incidentId: 'i', findingId: 'f', branchName: branch });
   expect(resolved).toEqual({ worktreePath: worktree, currentDiffSha256: expected });
   expect(await computeCommittedDiffSha256(worktree, 'main')).toBe(expected);
 });
 
 it('fails closed on foreign targets, non-fix branches and path tricks', async () => {
-  const { worktreesRoot, fixturesRoot, branch, targets } = setup();
-  const resolver = createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets });
+  const { worktreesRoot, targetsRoot, branch, targets } = setup();
+  const resolver = createFindingWorktreeResolver({ worktreesRoot, targetsRoot, targets });
   const base = { orgId: 'org', targetId: 't', incidentId: 'i', findingId: 'f' };
   await expect(resolver.resolve({ ...base, orgId: 'other', branchName: branch })).rejects.toThrow('Target not found');
   await expect(resolver.resolve({ ...base, branchName: 'main' })).rejects.toThrow('not an AntFlow fix branch');
@@ -57,7 +57,7 @@ it('refuses a worktree of an enclosing repository, so a nested target never push
   const branch = 'antflow/fix-inc999-pp-1';
   git(outer, 'worktree', 'add', '-b', branch, join(worktreesRoot, 'inc999-pp-1'), 'main');
 
-  const resolver = createFindingWorktreeResolver({ worktreesRoot, fixturesRoot: nestedFixtures, targets });
+  const resolver = createFindingWorktreeResolver({ worktreesRoot, targetsRoot: nestedFixtures, targets });
   await expect(resolver.resolve({ orgId: 'org', targetId: 't', incidentId: 'i', findingId: 'f', branchName: branch }))
     .rejects.toThrow(/not its own git repository/);
 });

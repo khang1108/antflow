@@ -10,7 +10,7 @@ production or merges code.
 ```mermaid
 flowchart LR
   subgraph Clients
-    T["Traffic generator<br/>(npm run traffic)<br/>legit + attacker"]
+    T["Client traffic<br/>legit + attacker"]
     UI["Web UI (AntFlow)"]
   end
 

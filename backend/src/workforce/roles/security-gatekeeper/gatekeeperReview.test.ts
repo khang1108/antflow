@@ -126,7 +126,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
   async function setupGatekeeperEnv() {
     const baseDir = mkdtempSync(path.join(tmpdir(), 'antflow-gk-'));
     tempDirs.push(baseDir);
-    const fixturesRoot = path.join(baseDir, 'targets');
+    const targetsRoot = path.join(baseDir, 'targets');
     const worktreesRoot = path.join(baseDir, '.antflow-worktrees');
     const worktreePath = path.join(worktreesRoot, 'fix-sess1-fnd1');
     mkdirSync(path.join(worktreePath, 'src', 'routes'), { recursive: true });
@@ -148,7 +148,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
       'utf-8',
     );
 
-    const container = createContainer({ dbPath: ':memory:', fixturesRoot });
+    const container = createContainer({ dbPath: ':memory:', targetsRoot });
     containers.push(container);
     await container.jobs.outboxDispatcher.stop();
 
@@ -484,10 +484,10 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
   it('REQ_016_container_wires_costRecorder_into_gatekeeper_reviewer', async () => {
     const baseDir = mkdtempSync(path.join(tmpdir(), 'antflow-gk-container-'));
     tempDirs.push(baseDir);
-    const fixturesRoot = path.join(baseDir, 'targets');
+    const targetsRoot = path.join(baseDir, 'targets');
     const targetId = 'gk-wire-target';
-    const targetRoot = path.join(fixturesRoot, targetId);
-    const worktreesRoot = path.join(baseDir, '.antflow-worktrees');
+    const targetRoot = path.join(targetsRoot, targetId);
+    const worktreesRoot = path.join(baseDir, 'worktrees');
     mkdirSync(path.join(targetRoot, 'src', 'routes'), { recursive: true });
 
     const manifest = targetManifestSchema.parse({
@@ -649,7 +649,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
 
     const container = createContainer({
       dbPath: ':memory:',
-      fixturesRoot,
+      targetsRoot,
       sandbox,
       resolveWorkerModel: async (_orgId, ref) => {
         const model = ref?.includes('prototype-pollution')

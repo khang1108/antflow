@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   approvalGateArtifactSchema,
@@ -33,16 +31,6 @@ describe('security-engine Zod contracts', () => {
     expect(valid.notificationRoutes).toEqual([]);
     expect(valid.statePaths).toEqual([]);
     expect(valid.invariantProbes).toEqual([]);
-
-    const fixtureManifestPath = path.resolve(
-      process.cwd(),
-      'fixtures/targets/finledger-pay/antflow.target.json',
-    );
-    const fixtureManifestRaw = JSON.parse(readFileSync(fixtureManifestPath, 'utf-8')) as unknown;
-    const fixtureParsed = targetManifestSchema.parse(fixtureManifestRaw);
-    expect(fixtureParsed.targetId).toBe('finledger-pay');
-    expect(fixtureParsed.dependencyManifests).toEqual([]);
-    expect(fixtureParsed.notificationRoutes).toEqual([]);
 
     expect(() =>
       targetManifestSchema.parse({

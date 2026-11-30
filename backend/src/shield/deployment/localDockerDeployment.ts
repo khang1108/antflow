@@ -86,7 +86,7 @@ export interface LocalDockerDeploymentOptions {
   targetImageBuilder?: TargetSandboxImageBuilder;
   targetsRepo?: Pick<SecurityTargetsRepository, 'getByTargetId' | 'getEncryptedEnv'>;
   vaultCrypto?: VaultCrypto;
-  fixturesRoot?: string;
+  targetsRoot?: string;
   fetchImpl?: typeof fetch;
   dockerExec?: (args: string[], timeoutMs?: number) => Promise<string>;
   gitExec?: (cwd: string, args: string[]) => Promise<string>;
@@ -189,9 +189,9 @@ export function createLocalDockerDeployment(options: LocalDockerDeploymentOption
     const manifestBaseImage = validateSafeImageTag(manifest?.sandboxBuild?.baseImage, fallbackImage);
     if (manifest && options.targetImageBuilder) {
       let trustedWorkspaceDir = hostDir;
-      if (options.fixturesRoot) {
+      if (options.targetsRoot) {
         try {
-          trustedWorkspaceDir = resolveContainedPath(options.fixturesRoot, target.targetId, {
+          trustedWorkspaceDir = resolveContainedPath(options.targetsRoot, target.targetId, {
             mustExist: true,
             allowRoot: false,
           });

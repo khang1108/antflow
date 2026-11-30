@@ -3,9 +3,7 @@ import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
 import '@fontsource-variable/rethink-sans';
 import '@fontsource-variable/geist-mono';
-import abResults from 'virtual:landing-benchmarks';
 import './landing.css';
-import { buildLandingBenchmarks } from './data/landingBenchmarks';
 import { GRAPH_HOTSPOTS, landingAsset, OFFICE_HOTSPOTS } from './data/landingContent';
 import {
   gsap,
@@ -13,7 +11,6 @@ import {
   prefersReducedMotion,
   ScrollTrigger,
 } from './motion/landingMotion';
-import { Benchmarks } from './sections/Benchmarks';
 import { CloseCta } from './sections/CloseCta';
 import { ContactFooter } from './sections/ContactFooter';
 import { ExposureWindow } from './sections/ExposureWindow';
@@ -26,9 +23,6 @@ import { ProductFrame } from './sections/ProductFrame';
 import { RoleMarquee } from './sections/RoleMarquee';
 import { SignItDemo } from './sections/SignItDemo';
 import { Statement } from './sections/Statement';
-
-/** Figures from docs/benchmarks/agent-harness-v2/ab-results.json, inlined at build time. */
-const BENCHMARKS = buildLandingBenchmarks(abResults);
 
 export interface LandingPageProps {
   onSignIn: () => void;
@@ -87,10 +81,7 @@ export function LandingPage({
           onLaunchConsole={onLaunchConsole}
         />
         <main id="main">
-          <Hero
-            validEdits={BENCHMARKS.hero.validEdits}
-            injectionsBlocked={BENCHMARKS.hero.injectionsBlocked}
-          />
+          <Hero />
           <ProductFrame
             id="product"
             glow
@@ -111,7 +102,6 @@ export function LandingPage({
           <HowItWorks />
           <MascotStory />
           <SignItDemo />
-          <Benchmarks data={BENCHMARKS} />
           <ProductFrame
             id="graph"
             title="Every service."

@@ -35,7 +35,7 @@ describe('Fleet Graph Security Routes (/api/v1/security/fleet-graph)', () => {
   });
 
   it('enforces 401 auth and strict SQLite orgId isolation via targetsRepo.listByOrg', async () => {
-    const fixturesRoot = makeFixturesRoot({
+    const targetsRoot = makeFixturesRoot({
       'orders-ts': {
         '.env.sandbox': 'ORDER_TOPIC=orders.created\n',
         'src/app.ts': `
@@ -109,7 +109,7 @@ async def handle_order(consumer):
       );
     }
 
-    const fleetGraphService = new FleetGraphService({ fixturesRoot, targetsRepo });
+    const fleetGraphService = new FleetGraphService({ targetsRoot, targetsRepo });
 
     const app = Fastify();
     await app.register(
@@ -140,7 +140,7 @@ async def handle_order(consumer):
           throw new UnauthorizedError('Missing or invalid token');
         });
         registerFleetGraphRoutes(sub, {
-          fixturesRoot,
+          targetsRoot,
           targetsRepo,
           fleetGraphService,
         } as unknown as SecurityRoutesOptions);
@@ -237,11 +237,11 @@ async def handle_order(consumer):
     expect(org1L2.json().nodes.some((n: { metadata?: { sinkCategory?: string } }) => n.metadata?.sinkCategory === 'SINK_VULN_DEP_CALL')).toBe(true);
 
     // 7. L2 /targets/:id/code-snippet enforces PathContainment (403 on .env.sandbox / symlink / ..), orgId (404), & SecretRedactor
-    const outsideFile = path.join(fixturesRoot, 'outside-secret.txt');
+    const outsideFile = path.join(targetsRoot, 'outside-secret.txt');
     writeFileSync(outsideFile, 'HOST_SECRET=leak\n', 'utf-8');
-    symlinkSync(outsideFile, path.join(fixturesRoot, 'orders-ts', 'src', 'escape.ts'));
+    symlinkSync(outsideFile, path.join(targetsRoot, 'orders-ts', 'src', 'escape.ts'));
     writeFileSync(
-      path.join(fixturesRoot, 'orders-ts', 'src', 'leak.ts'),
+      path.join(targetsRoot, 'orders-ts', 'src', 'leak.ts'),
       'export const tok = "ghp_1234567890abcdef1234567890abcdef1234";\n',
       'utf-8',
     );
@@ -279,11 +279,11 @@ async def handle_order(consumer):
   });
 
   it('wires vaultCrypto into shared FleetGraphService in createContainer so vaulted .env envOverrides resolve cross-service URLs', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-container-fleet-vault-'));
-    tempDirs.push(fixturesRoot);
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-container-fleet-vault-'));
+    tempDirs.push(targetsRoot);
 
-    const callerDir = path.join(fixturesRoot, 'edge-caller');
-    const calleeDir = path.join(fixturesRoot, 'core-callee');
+    const callerDir = path.join(targetsRoot, 'edge-caller');
+    const calleeDir = path.join(targetsRoot, 'core-callee');
     mkdirSync(path.join(callerDir, 'src'), { recursive: true });
     mkdirSync(path.join(calleeDir, 'src'), { recursive: true });
     writeFileSync(
@@ -298,7 +298,7 @@ async def handle_order(consumer):
     );
 
     const { buildApp } = await import('../../../app');
-    const { app, container } = buildApp({ dbPath: ':memory:', fixturesRoot });
+    const { app, container } = buildApp({ dbPath: ':memory:', targetsRoot });
     try {
       const signup = await app.inject({
         method: 'POST',

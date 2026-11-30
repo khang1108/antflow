@@ -54,7 +54,7 @@ export interface RolloutControllerDeps {
   /** Staging replica runner; null when Docker is unavailable (tests): no canary is then possible. */
   deployment: DeploymentPort | null;
   worktreeResolver: WorktreeResolver;
-  fixturesRoot: string;
+  targetsRoot: string;
   /** Base URL of the Shield Gateway in front of the staging replica, e.g. http://127.0.0.1:4330 */
   gatewayBaseUrl: string;
   outbox?: NotificationOutboxWriter;
@@ -102,7 +102,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
 
   function deploymentTarget(orgId: string, manifest: TargetManifest): DeploymentTarget {
     if (!manifest.deployment) throw new ValidationError(`Target ${manifest.targetId} has no deployment block`);
-    const repoRoot = resolveContainedPath(deps.fixturesRoot, manifest.targetId, { mustExist: true, allowRoot: false });
+    const repoRoot = resolveContainedPath(deps.targetsRoot, manifest.targetId, { mustExist: true, allowRoot: false });
     return { orgId, targetId: manifest.targetId, repoRoot, deployment: manifest.deployment };
   }
 

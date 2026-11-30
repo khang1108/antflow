@@ -365,8 +365,8 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
   async function createRuntimeHarness() {
     const tempBase = mkdtempSync(path.join(tmpdir(), 'antflow-behavioral-flowc-'));
     tempDirs.push(tempBase);
-    const fixturesRoot = path.join(tempBase, 'targets');
-    const targetDir = path.join(fixturesRoot, 'minibank');
+    const targetsRoot = path.join(tempBase, 'targets');
+    const targetDir = path.join(targetsRoot, 'minibank');
     mkdirSync(path.join(targetDir, 'src', 'routes'), { recursive: true });
     writeFileSync(
       path.join(targetDir, 'src', 'routes', 'runtimeHandlers.ts'),
@@ -412,7 +412,7 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
 
     const container = createContainer({
       dbPath: ':memory:',
-      fixturesRoot,
+      targetsRoot,
       resolveWorkerModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_behavioral',
@@ -459,6 +459,8 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
         invariantProbes: [],
         notificationRoutes: [],
         auditSchedule: 'off',
+        testPrincipals: [],
+        businessInvariants: [],
       },
     });
 
@@ -489,7 +491,7 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
         modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         callSettings: {},
       }),
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: container.worktreesRoot,
     });
 

@@ -183,7 +183,6 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
       gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
       sandbox: { enabled: false },
       notifications: { inApp: true, slackConfigured: false },
-      demoEnabled: Boolean(options.canaryScenarios),
     };
   });
 

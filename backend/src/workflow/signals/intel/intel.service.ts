@@ -1,14 +1,11 @@
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
 import type { Clock } from '../../../core/security/ports';
 import type { RequestContext } from '../../../core/context';
-import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
 import type { IncidentService } from '../../incident/incidents.service';
 import { isTerminalIncidentStatus } from '../../incident/incidents.stateMachine';
 import type { SecurityAdvisoriesRepository, SecurityAdvisoryRecord } from './advisories.repository';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import { AppError, ValidationError } from '../../../core/errors';
-import type { WorkerService } from '../../../platform/workers/workers.service';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
 import {
   assessContextualAdvisoryImpact,
   type ContextualTargetContext,
@@ -16,15 +13,23 @@ import {
 } from './contextualRisk';
 import { assessExposure } from './exposure';
 import { parseOsvAdvisory } from './osv';
+import type { AdvisoryChainService } from '../../campaign/advisoryChain';
 import type {
   WatchdogAdvisoryAssessmentRecord,
   WatchdogAssessmentDisposition,
   WatchdogRepository,
 } from './watchdogConfig.repository';
 
+/**
+ * Design §6: an import never opens an incident by itself. `not_affected` writes a `not_present`
+ * VEX statement; `campaign_started` means the advisory chain (called? triggerable? exploitable?)
+ * now runs in the background and ends in a VEX statement, plus an incident only when the Arbiter
+ * confirms an exploit.
+ */
 export type TargetImportOutcome =
   | { targetId: string; outcome: 'not_affected'; reason: string }
-  | { targetId: string; outcome: 'incident_opened'; incidentId: string; resolvedVersion: string }
+  | { targetId: string; outcome: 'campaign_started'; resolvedVersion: string }
+  | { targetId: string; outcome: 'campaign_running' }
   | { targetId: string; outcome: 'already_open'; incidentId: string }
   | { targetId: string; outcome: 'error'; reason: string };
 
@@ -78,12 +83,10 @@ export interface IntelServiceDeps {
   advisories: SecurityAdvisoriesRepository;
   targets: SecurityTargetsRepository;
   incidents: IncidentService;
-  pipeline: IncidentPipeline;
   clock: Clock;
-  fixturesRoot: string;
-  workers: WorkerService;
-  /** Root of per-finding worktrees; core workers' workspace grants are limited to it. */
-  worktreesRoot: string;
+  targetsRoot: string;
+  /** Design §6 steps 2-4 and the VEX statement every exit writes. */
+  advisoryChain: Pick<AdvisoryChainService, 'start' | 'recordNotPresent' | 'isRunning'>;
   watchdogRepo?: Pick<WatchdogRepository, 'upsertAdvisoryAssessment' | 'listAssessmentsByAdvisoryIds'>;
   resolveTargetContext?: (
     orgId: string,
@@ -154,11 +157,9 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
     advisories,
     targets,
     incidents,
-    pipeline,
     clock,
-    fixturesRoot,
-    workers,
-    worktreesRoot,
+    targetsRoot,
+    advisoryChain,
     watchdogRepo,
     resolveTargetContext,
   } = deps;
@@ -242,7 +243,7 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
           if (open) {
             if (watchdogRepo && !options.skipContextualAssessment) {
               try {
-                const targetRoot = resolveContainedPath(fixturesRoot, target.targetId, {
+                const targetRoot = resolveContainedPath(targetsRoot, target.targetId, {
                   mustExist: true,
                   allowRoot: false,
                 });
@@ -267,50 +268,20 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
             continue;
           }
 
-          const targetRoot = resolveContainedPath(fixturesRoot, target.targetId, {
+          const targetRoot = resolveContainedPath(targetsRoot, target.targetId, {
             mustExist: true,
             allowRoot: false,
           });
           const assessment = assessExposure(core, target.manifest, targetRoot);
           if (!assessment.affected) {
+            await advisoryChain.recordNotPresent(ctx, { target, core, reason: assessment.reason });
             results.push({ targetId: target.targetId, outcome: 'not_affected', reason: assessment.reason });
             continue;
           }
-
-          // The incident's assignment belongs to the Arbiter, the deterministic orchestrator that
-          // owns the response — never to whichever worker happens to be listed first.
-          const arbiter = await ensureCoreWorker(workers, ctx, 'arbiter', target.ownerPrincipalId, {
-            workspaceRoot: worktreesRoot,
-          });
-          const incident = await incidents.open(ctx, {
-            source: 'cve',
-            workerId: arbiter.id,
-            targetId: target.targetId,
-            advisoryId: core.advisoryId,
-            accountableHumanId: target.ownerPrincipalId,
-            severity: core.severity,
-          });
-          await incidents.emitEvent(ctx, incident.id, 'ADVISORY_RECEIVED', {
-            advisoryId: core.advisoryId,
-            package: assessment.package,
-            severity: core.severity,
-          });
-          await incidents.patchDetail(ctx, incident.id, {
-            exposure: {
-              incidentId: incident.id,
-              targetId: target.targetId,
-              package: assessment.package,
-              resolvedVersion: assessment.resolvedVersion,
-              lockfilePath: assessment.lockfilePath,
-              reachablePaths: [],
-              businessFunctions: [],
-            },
-          });
-          await incidents.emitEvent(ctx, incident.id, 'EXPOSURE_ASSESSED', {
-            package: assessment.package,
-            resolvedVersion: assessment.resolvedVersion,
-            affectedRanges: assessment.affectedRanges,
-          });
+          if (advisoryChain.isRunning(ctx.orgId, target.targetId, core.advisoryId)) {
+            results.push({ targetId: target.targetId, outcome: 'campaign_running' });
+            continue;
+          }
           if (!options.skipContextualAssessment) {
             await recordContextualAssessment({
               ctx,
@@ -318,25 +289,25 @@ export function createIntelService(deps: IntelServiceDeps): IntelService {
               exposure: assessment,
               target,
               targetRoot,
-              disposition: 'incident_opened',
-              incidentId: incident.id,
+              disposition: 'campaign_started',
+              incidentId: null,
               nowIso,
             });
           }
-          pipeline.enqueue(ctx.orgId, incident.id);
-          results.push({
-            targetId: target.targetId,
-            outcome: 'incident_opened',
-            incidentId: incident.id,
-            resolvedVersion: assessment.resolvedVersion,
-          });
+          const started = advisoryChain.start(ctx, { target, targetRoot, core, rawAdvisory, exposure: assessment });
+          results.push(
+            started
+              ? { targetId: target.targetId, outcome: 'campaign_started', resolvedVersion: assessment.resolvedVersion }
+              : { targetId: target.targetId, outcome: 'campaign_running' },
+          );
         } catch (error) {
           if (!(error instanceof AppError)) throw error;
           results.push({ targetId: target.targetId, outcome: 'error', reason: error.message });
         }
       }
 
-      const opened = results.some((r) => r.outcome === 'incident_opened' || r.outcome === 'already_open');
+      // `incident_opened` is set by the chain once the Arbiter confirms an exploit.
+      const opened = results.some((r) => r.outcome === 'already_open');
       const allClean = results.every((r) => r.outcome === 'not_affected');
       if (opened) await advisories.updateStatus(ctx.orgId, core.advisoryId, 'incident_opened');
       else if (allClean && record.status !== 'incident_opened') {

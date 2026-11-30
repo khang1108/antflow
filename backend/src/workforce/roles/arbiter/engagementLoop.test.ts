@@ -27,8 +27,8 @@ import {
   type RedAgent,
   type RedContext,
 } from './engagementLoop';
-import { buildContextPack } from '../../harness/contextPack';
-import type { SanitizedCounterexample } from '../../harness/counterexampleRegistry';
+import { buildContextPack } from '../../harness/engagement/contextPack';
+import type { SanitizedCounterexample } from '../../harness/engagement/counterexampleRegistry';
 import type { SecurityCodeGraph } from '../../../engine/code-graph';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -460,6 +460,30 @@ describe('I-6: Blue never sees held-out variants; Red never sees the Remediation
     expect(importers.filter((file) => !allowed.includes(file))).toEqual([]);
     expect(
       identifierUsers.filter((file) => ![...allowed, 'workforce/roles/arbiter/variants/heldOut.ts'].includes(file)),
+    ).toEqual([]);
+  });
+
+  it('only trustGate.ts may load variant-adversary held-out variants (static import scan)', () => {
+    const storeModule = path.join(SRC_ROOT, 'workforce/roles/arbiter/variants/adversary/heldOutStore');
+    const importers: string[] = [];
+    const identifierUsers: string[] = [];
+    for (const file of listSourceFiles(SRC_ROOT)) {
+      const source = readFileSync(file, 'utf-8');
+      const relative = path.relative(SRC_ROOT, file).split(path.sep).join('/');
+      for (const match of source.matchAll(IMPORT_REGEX)) {
+        const specifier = match[1] ?? '';
+        if (!specifier.startsWith('.')) continue;
+        const resolved = path.resolve(path.dirname(file), specifier).replace(/\.(?:js|ts)$/, '');
+        if (resolved === storeModule) importers.push(relative);
+      }
+      if (source.includes('loadAdversaryHeldOutVariants')) identifierUsers.push(relative);
+    }
+    const allowed = ['workforce/roles/arbiter/trustGate.ts'];
+    expect(importers.filter((file) => !allowed.includes(file))).toEqual([]);
+    expect(
+      identifierUsers.filter(
+        (file) => ![...allowed, 'workforce/roles/arbiter/variants/adversary/heldOutStore.ts'].includes(file),
+      ),
     ).toEqual([]);
   });
 });

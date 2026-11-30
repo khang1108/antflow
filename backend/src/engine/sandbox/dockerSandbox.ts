@@ -59,6 +59,11 @@ const HARDENED_DOCKER_FLAGS: readonly string[] = [
   '65534:65534',
 ];
 
+/** Label on every long-lived service container, so leftovers can be found and reaped. */
+export const SANDBOX_SERVICE_LABEL = 'antflow.sandbox.service=1';
+const CONTAINER_ID_PATTERN = /^[a-f0-9]{12,64}$/;
+const SERVICE_ENV_KEY_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+
 export interface BuildDockerRunArgsOptions {
   image: string;
   command: string[];
@@ -66,14 +71,34 @@ export interface BuildDockerRunArgsOptions {
   containerName: string;
   containerWorkdir?: string;
   envFile?: string;
+  /**
+   * Join the network namespace of this running sandbox service instead of `--network=none`. The
+   * service itself runs with `--network=none`, so the shared namespace has loopback only: the two
+   * containers can talk to each other and to nothing else.
+   */
+  joinNetworkOf?: string;
+  /** Long-lived service container (`docker run -d`, labelled); the caller stops it. */
+  detached?: boolean;
+  /** Extra plain env for a service (e.g. PORT); keys are validated, never secrets. */
+  env?: Record<string, string>;
 }
 
 /** Pure function: assembles the exact `docker run` argv, hardened flags first. */
 export function buildDockerRunArgs(options: BuildDockerRunArgsOptions): string[] {
   const containerWorkdir = options.containerWorkdir ?? DEFAULT_CONTAINER_WORKDIR;
+  if (options.joinNetworkOf !== undefined && !CONTAINER_ID_PATTERN.test(options.joinNetworkOf)) {
+    throw new ValidationError('joinNetworkOf must be a sandbox service container id');
+  }
+  if (options.joinNetworkOf !== undefined && options.detached) {
+    throw new ValidationError('A sandbox service always runs with --network=none');
+  }
+  const hardened = options.joinNetworkOf
+    ? HARDENED_DOCKER_FLAGS.map((flag) => (flag === '--network=none' ? `--network=container:${options.joinNetworkOf}` : flag))
+    : [...HARDENED_DOCKER_FLAGS];
   const args = [
     'run',
-    ...HARDENED_DOCKER_FLAGS,
+    ...(options.detached ? ['-d', '--label', SANDBOX_SERVICE_LABEL] : []),
+    ...hardened,
     '--name',
     options.containerName,
     '-v',
@@ -83,6 +108,12 @@ export function buildDockerRunArgs(options: BuildDockerRunArgsOptions): string[]
   ];
   if (options.envFile) {
     args.push('--env-file', options.envFile);
+  }
+  for (const [key, value] of Object.entries(options.env ?? {})) {
+    if (!SERVICE_ENV_KEY_PATTERN.test(key) || BLOCKED_ENV_FILE_KEYS.test(key)) {
+      throw new ValidationError(`Sandbox env key '${key}' is not allowed`);
+    }
+    args.push('-e', `${key}=${value}`);
   }
   args.push(options.image, ...options.command);
   return args;
@@ -105,6 +136,23 @@ export interface SandboxRunOptions {
   envFilePath?: string;
   /** Optional lockfile-cached target runtime image built by TargetSandboxImageBuilder. */
   image?: string;
+  /** Run inside the (loopback-only) network namespace of a running `startService` container. */
+  joinNetworkOf?: string;
+}
+
+export interface SandboxServiceOptions {
+  command: string[];
+  hostWorkdir: string;
+  containerWorkdir?: string;
+  envFilePath?: string;
+  env?: Record<string, string>;
+  image?: string;
+}
+
+export interface SandboxServiceHandle {
+  containerId: string;
+  /** Removes the container; idempotent and best-effort. */
+  stop(): Promise<void>;
 }
 
 export interface SandboxRunResult {
@@ -122,6 +170,12 @@ export type SandboxHealth = { status: 'ok' } | { status: 'docker_unavailable'; d
 export interface SandboxExecutor {
   run(options: SandboxRunOptions): Promise<SandboxRunResult>;
   checkHealth(): Promise<SandboxHealth>;
+  /**
+   * Design §3.2 exploration instance: a long-lived, hardened, `--network=none` container running
+   * the target. Only isolated executors offer it; it does not take a `run()` concurrency slot
+   * (a slot held for a whole campaign would starve confirmation runs).
+   */
+  startService?(options: SandboxServiceOptions): Promise<SandboxServiceHandle>;
 }
 
 type SpawnFn = typeof spawn;
@@ -176,6 +230,47 @@ export class DockerSandboxExecutor implements SandboxExecutor {
     }
   }
 
+  async startService(options: SandboxServiceOptions): Promise<SandboxServiceHandle> {
+    const containerName = `antflow-svc-${randomUUID()}`;
+    const args = buildDockerRunArgs({
+      image: options.image ?? this.image,
+      command: options.command,
+      hostWorkdir: options.hostWorkdir,
+      containerWorkdir: options.containerWorkdir,
+      envFile: options.envFilePath,
+      containerName,
+      detached: true,
+      ...(options.env ? { env: options.env } : {}),
+    });
+    const out = this.execFileSyncFn('docker', args, {
+      env: buildSafeChildEnv(),
+      timeout: 180_000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const containerId = String(out).trim();
+    if (!CONTAINER_ID_PATTERN.test(containerId)) {
+      this.removeContainer(containerName);
+      throw new ValidationError('Sandbox service did not start');
+    }
+    let stopped = false;
+    return {
+      containerId,
+      stop: async () => {
+        if (stopped) return;
+        stopped = true;
+        this.removeContainer(containerId);
+      },
+    };
+  }
+
+  private removeContainer(nameOrId: string): void {
+    try {
+      this.execFileSyncFn('docker', ['rm', '-f', nameOrId], { env: buildSafeChildEnv(), timeout: 30_000, stdio: 'ignore' });
+    } catch {
+      // Best-effort: already gone.
+    }
+  }
+
   private runContained(options: SandboxRunOptions): Promise<SandboxRunResult> {
     const containerName = `antflow-sbx-${randomUUID()}`;
     const args = buildDockerRunArgs({
@@ -185,6 +280,7 @@ export class DockerSandboxExecutor implements SandboxExecutor {
       containerWorkdir: options.containerWorkdir,
       envFile: options.envFilePath,
       containerName,
+      ...(options.joinNetworkOf ? { joinNetworkOf: options.joinNetworkOf } : {}),
     });
 
     return new Promise((resolve) => {
@@ -262,6 +358,10 @@ export class LocalProcessSandboxExecutor implements SandboxExecutor {
   }
 
   async run(options: SandboxRunOptions): Promise<SandboxRunResult> {
+    if (options.joinNetworkOf) {
+      // On the host, "the service's loopback" would be the host's own loopback.
+      throw new ValidationError('The local fallback cannot join a sandbox service network');
+    }
     const release = await this.semaphore.acquire();
     try {
       return await this.runLocally(options);
@@ -342,6 +442,12 @@ class FallbackSandboxExecutor implements SandboxExecutor {
       return this.primary.run(options);
     }
     return this.fallback.run(options);
+  }
+
+  async startService(options: SandboxServiceOptions): Promise<SandboxServiceHandle> {
+    const health = await this.primary.checkHealth();
+    if (health.status !== 'ok') throw new ValidationError('Sandbox services need Docker; the local fallback has none');
+    return this.primary.startService(options);
   }
 }
 

@@ -412,6 +412,8 @@ Both teams can improve their own skill packs, through the same mechanism, gated 
 
 ## 11. Benchmark: proof that the system runs, with real numbers
 
+> **Status (2026-11-30):** the in-repo benchmark (`src/bench/`, `npm run bench:redteam`) and every in-repo fixture target were removed. Targets are only onboarded by repo link in the UI with YAML/JSON config, so nothing about a target ships in the source tree. This section is the design of record, not current code; the §10.2 skill-proposal regression has no runner until a benchmark is reintroduced outside the repo.
+
 This section is where every pitch claim comes from. Rule: **no number appears in the pitch unless
 it is produced by this benchmark, on code we did not write, and is reproducible by a judge.**
 
@@ -631,7 +633,7 @@ this spec — no parallel flag, no phased coexistence in the working tree.
 
 | File(s) | Replaced by | Current importers to rewire |
 | :--- | :--- | :--- |
-| `roles/recon-threat-modeler/hierarchicalRecon.ts` (+test) | `agents/red/red-lead.md`, `surface-mapper.md`, `harness/orchestrator/` | `reconRunner.ts` |
+| `roles/recon-threat-modeler/hierarchicalRecon.ts` (+test) | `agents/red/red-lead.md`, `surface-mapper.md`, `harness/campaign/` | `reconRunner.ts` |
 | `roles/recon-threat-modeler/reconRunner.ts` (+test) | `workflow/campaign/` | `signals/audit/audits.service.ts` |
 | `roles/red-team-verifier/exploitPhase.ts` (+test) | `playbookRunner.ts` + `exploit-author.md` + Arbiter v2 | `pipeline/03-exploit.step.ts` |
 | `roles/red-team-verifier/pttAttackTree.ts` (+test) | `playbooks/` + campaign blackboard | `incidentBlackboard.ts`, `exploitPhase.ts`, `redEngagementAgent.ts`, `bench/ab-v2/tracks.ts`, `pipeline/05-engagement.step.ts` |

@@ -19,6 +19,7 @@ import { RemediationBlock } from './blocks/RemediationBlock';
 import { ContainmentBlock } from './blocks/ContainmentBlock';
 import { ExposureClock } from './blocks/ExposureClock';
 import { RolloutBlock } from './blocks/RolloutBlock';
+import { FindingFeedbackBlock } from './blocks/FindingFeedbackBlock';
 import { useIncidentShield } from './blocks/useIncidentShield';
 
 /** Statuses with no outgoing transitions in the incident state machine. */
@@ -27,6 +28,7 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'not_reachable',
   'unsupported_runtime',
   'not_exploitable',
+  'inconclusive',
   'resolved',
   'failed',
   'cancelled',
@@ -497,6 +499,11 @@ export function IncidentCommandPage() {
             <ImpactBlock detail={detail} />
           </div>
           <RemediationBlock detail={detail} />
+          <FindingFeedbackBlock
+            incidentId={detail.incident.id}
+            terminal={isTerminal}
+            onRecorded={() => void loadDetail(detail.incident.id)}
+          />
         </div>
       ) : activeTab === 'shield' ? (
         <div className="space-y-4">

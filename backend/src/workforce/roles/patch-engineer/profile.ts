@@ -26,7 +26,14 @@ export const patchEngineerProfile: CoreWorkerProfile = {
       'Submit a RemediationPlan with each engagement-round patch.',
       'Report that a confirmed finding cannot be safely patched without human design input.',
     ],
-    capabilities: ['workspace:files:read', 'workspace:worktree:write', 'sandbox:exec:run'],
+    capabilities: [
+      'workspace:files:read',
+      'workspace:worktree:write',
+      'sandbox:exec:run',
+      'redteam:blackboard:read',
+      'redteam:blackboard:write',
+      'redteam:skill:propose',
+    ],
     escalationPolicy:
       'Escalate to the accountable human rather than attempting a patch that would require modifying the target\'s existing test suite.',
     kpis: [
@@ -40,5 +47,8 @@ export const patchEngineerProfile: CoreWorkerProfile = {
     { effect: 'allow', actionScope: 'workspace:worktree:write' },
     { effect: 'allow', actionScope: 'sandbox:exec:run' },
     { effect: 'deny', actionScope: 'governance:patch:apply' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
+    { effect: 'allow', actionScope: 'redteam:skill:propose' },
   ],
 };

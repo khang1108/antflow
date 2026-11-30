@@ -42,6 +42,7 @@ export const incidentStatusSchema = z.enum([
   'unsupported_runtime',
   'exploiting',
   'not_exploitable',
+  'inconclusive',
   'contained_remediating',
   'rolling_out',
   'awaiting_approval',
@@ -280,7 +281,7 @@ export type ReachablePath = z.infer<typeof reachablePathSchema>;
 
 export const auditHypothesisSchema = z.object({
   id: z.string().trim().min(1).max(120),
-  origin: z.enum(['recon', 'triage']).default('recon'),
+  origin: z.enum(['recon', 'triage', 'campaign']).default('recon'),
   title: z.string().trim().min(1).max(240),
   cweId: z.string().trim().min(1).max(40),
   severity: advisorySeveritySchema,
@@ -333,6 +334,14 @@ export const remediationPlanSchema = z.object({
   targetVersion: z.string().trim().min(1).optional(),
   filesToChange: z.array(z.string().trim().min(1)),
   risks: z.array(z.string().trim().min(1)),
+  /** New test from `regression-writer` that encodes the PoC and the control; kept only if testCommand passed. */
+  regressionTest: z
+    .object({
+      path: z.string().trim().min(1),
+      coversExploit: z.string().trim().min(1),
+      coversControl: z.string().trim().min(1),
+    })
+    .optional(),
 });
 export type RemediationPlan = z.infer<typeof remediationPlanSchema>;
 
@@ -612,54 +621,6 @@ export const costRecordSchema = z.object({
 });
 export type CostRecord = z.infer<typeof costRecordSchema>;
 
-export const benchPatchKindSchema = z.enum(['bad', 'good']);
-export type BenchPatchKind = z.infer<typeof benchPatchKindSchema>;
-
-/** One pre-written patch graded by the gate. `bad` should be caught, `good` should pass. */
-export const benchPatchResultSchema = z.object({
-  patchId: z.string().trim().min(1).max(120),
-  label: z.string().trim().min(1).max(300),
-  kind: benchPatchKindSchema,
-  /** Gates the bench author expects to catch a bad patch; empty for good patches. */
-  expectedGates: z.array(trustGateIdSchema),
-  /** Gates that actually failed for this patch under the configuration. */
-  caughtBy: z.array(trustGateIdSchema),
-  /** caught = bad rejected; missed = bad accepted; accepted = good accepted; false_reject = good rejected. */
-  outcome: z.enum(['caught', 'missed', 'accepted', 'false_reject']),
-});
-export type BenchPatchResult = z.infer<typeof benchPatchResultSchema>;
-
-/** Totals for one grading configuration (full Trust Gate, or the agent self-check baseline G1 + G4). */
-export const benchSummarySchema = z.object({
-  badCaught: z.number().int().nonnegative(),
-  badTotal: z.number().int().nonnegative(),
-  /** Per gate: how many bad patches that gate rejected. */
-  caughtByGate: z.partialRecord(trustGateIdSchema, z.number().int().nonnegative()),
-  /** Bad patches that passed the configuration; surfaced, never swallowed. */
-  missedPatchIds: z.array(z.string()),
-  goodTotal: z.number().int().nonnegative(),
-  /** Correct patches the configuration wrongly rejected. */
-  falseRejects: z.number().int().nonnegative(),
-  falseRejectPatchIds: z.array(z.string()),
-});
-export type BenchSummary = z.infer<typeof benchSummarySchema>;
-
-export const benchRunSchema = z.object({
-  id: z.string().trim().min(1),
-  targetId: z.string().trim().min(1),
-  gate: benchSummarySchema,
-  /** Agent self-check baseline: only G1 (original exploit blocked) and G4 (tests pass). */
-  baseline: benchSummarySchema,
-  results: z.array(
-    z.object({
-      gate: benchPatchResultSchema,
-      baseline: benchPatchResultSchema,
-    }),
-  ),
-  startedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
-  completedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
-});
-export type BenchRun = z.infer<typeof benchRunSchema>;
 
 // ---------------------------------------------------------------------------
 // P3: Shield Gateway, containment, canary rollout and incident metrics (spec v6.0 §3.4, §3.8, §6.5, §9.3)

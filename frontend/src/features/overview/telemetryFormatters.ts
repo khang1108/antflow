@@ -226,6 +226,15 @@ export function buildPipelineFunnelSummary(
       targetRoute: 'incidents',
     },
     {
+      key: 'inconclusive',
+      label: 'Inconclusive',
+      caption: 'Investigation ended with insufficient evidence',
+      count: funnel.stages.inconclusive,
+      sharePct: pctOfTotal(funnel.stages.inconclusive),
+      barTone: 'amber',
+      targetRoute: 'incidents',
+    },
+    {
       key: 'escalatedOrFailed',
       label: 'Escalated or failed',
       caption: 'Needs manual engineering review',

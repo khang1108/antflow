@@ -138,9 +138,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
       label: 'Trust Gate Rigor · M4/M5',
       value: formatPct(m4m5?.passRatePct),
       valueClass: trustPassTone,
-      subline: m4m5?.latestBench
-        ? `Bench ${m4m5.latestBench.badCaught}/${m4m5.latestBench.badTotal}`
-        : 'Bench —',
+      subline: 'Trust Gate pass rate',
       sublineTone:
         m4m5?.passRatePct !== null && m4m5?.passRatePct !== undefined
           ? m4m5.passRatePct >= 80

@@ -15,7 +15,7 @@ import { enforceWorkerGate } from '../../platform/workers/iamGate';
 import { isBlockedSensitivePath, resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
-import { loadSkillPacks } from './skills';
+import { loadSkillPacks } from './definitions/skills';
 import {
   extractAstCompoundContext,
   queryFleetKnowledgeGraph,
@@ -53,6 +53,8 @@ export interface SandboxHttpProbeResult {
   responses: SandboxHttpProbeResponse[];
   healthAliveAfter: boolean;
   error?: string;
+  /** Principal-recipe setup steps of this probe: status and variable names set, never values. */
+  setup?: Array<{ status: number | null; extracted: string[] }>;
 }
 
 export type SandboxHttpProber = (input: {
@@ -110,6 +112,8 @@ export interface SecurityToolsContext {
   trafficReader?: TrafficReader;
   containmentProposer?: ContainmentProposer;
   execFileSyncFn?: typeof execFileSync;
+  /** Org-approved skill version body (design §10.2); null serves the shipped SKILL.md. */
+  resolveSkillOverride?: (skillId: string) => Promise<string | null>;
 }
 
 function toRequestContext(context: SecurityToolsContext): RequestContext {
@@ -186,7 +190,7 @@ async function runGated<T>(context: SecurityToolsContext, params: GateParams, fn
 }
 
 const MAX_TREE_ENTRIES = 2000;
-const SKIPPED_DIR_NAMES = new Set(['node_modules', '.git', '.antflow-worktrees']);
+const SKIPPED_DIR_NAMES = new Set(['node_modules', '.git', '.antflow-worktrees', 'worktrees']);
 
 function safeReaddir(dirReal: string) {
   try {
@@ -1322,12 +1326,15 @@ export function createSecurityTools(context: SecurityToolsContext) {
       description: 'Load 1 to 4 domain security skill playbooks by ID (redacted before returning).',
       inputSchema: loadSkillInputSchema,
       execute: async (input): Promise<{ skills: Array<{ id: string; content: string }> }> =>
-        runGated(context, gateParams(context, 'workspace:files:read', input.skillIds.join(',')), () => {
+        runGated(context, gateParams(context, 'workspace:files:read', input.skillIds.join(',')), async () => {
           const packs = loadSkillPacks(input.skillIds);
+          const overrides = context.resolveSkillOverride
+            ? await Promise.all(input.skillIds.map((id) => context.resolveSkillOverride!(id)))
+            : [];
           return {
             skills: input.skillIds.map((id, idx) => ({
               id,
-              content: context.secretRedactor.redact(packs[idx] ?? ''),
+              content: context.secretRedactor.redact(overrides[idx] ?? packs[idx] ?? ''),
             })),
           };
         }),

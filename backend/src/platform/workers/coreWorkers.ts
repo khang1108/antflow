@@ -8,8 +8,9 @@ import { CORE_WORKER_PROFILES, type CoreWorkerProfile, type CoreWorkerSlug } fro
 
 // Core profiles are policy templates (action + effect). A concrete DigitalWorker needs a
 // resourceScope, and the IAM validator rejects any scope ending in ':*', so each domain gets the
-// narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`,
-// incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
+// narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`
+// for incident work sessions, `audit_*` for audit-run campaigns and `advchain_*` for advisory-chain
+// campaigns; incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
 // covers anomaly clusters (`anom_*`): Flow C triage reads a cluster's telemetry before any incident exists.
 function resourceScopesFor(actionScope: string, workspaceRoot: string): string[] {
   const [domain] = actionScope.split(':');
@@ -17,7 +18,7 @@ function resourceScopesFor(actionScope: string, workspaceRoot: string): string[]
     case 'workspace':
       return [`workspace:${workspaceRoot.replace(/\/+$/, '')}/*`];
     case 'sandbox':
-      return ['sandbox:session:sess_*'];
+      return ['sandbox:session:sess_*', 'sandbox:session:audit_*', 'sandbox:session:advchain_*'];
     case 'governance':
       return ['governance:session:sess_*'];
     case 'intel':
@@ -26,6 +27,8 @@ function resourceScopesFor(actionScope: string, workspaceRoot: string): string[]
       return ['monitoring:target:inc_*', 'monitoring:cluster:anom_*'];
     case 'containment':
       return ['containment:target:inc_*'];
+    case 'redteam':
+      return ['redteam:campaign:camp_*'];
     default:
       throw new ConflictError(`No resource scope mapping for core capability '${actionScope}'`);
   }

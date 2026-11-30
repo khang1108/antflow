@@ -65,12 +65,12 @@ describe('Security Targets Lifecycle Routes (/api/v1/security/targets/*)', () =>
   }
 
   it('enforces RBAC, SSRF guards, HTTP onboard/config/resync/deboard lifecycle, and Shield Gateway wiring', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-routes-'));
-    tempDirs.push(fixturesRoot);
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-routes-'));
+    tempDirs.push(targetsRoot);
 
-    const { app, container } = buildApp({ fixturesRoot });
+    const { app, container } = buildApp({ targetsRoot });
     const fleetGraphService = new FleetGraphService({
-      fixturesRoot,
+      targetsRoot,
       targetsRepo: container.repositories.securityTargets,
       vaultCrypto: container.security.vaultCrypto,
     });
@@ -83,7 +83,7 @@ describe('Security Targets Lifecycle Routes (/api/v1/security/targets/*)', () =>
       orgRepo: container.repositories.organizations,
       audits: container.repositories.audits,
       clock: container.security.clock,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: container.worktreesRoot,
       vaultCrypto: container.security.vaultCrypto,
       gateway: container.gateway,

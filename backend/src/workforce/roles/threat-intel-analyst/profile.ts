@@ -19,7 +19,7 @@ export const threatIntelAnalystProfile: CoreWorkerProfile = {
       'Write a one-paragraph summary that states only what the advisory says.',
     ],
     permittedOutcomes: ['Emit an AdvisoryDigest for the advisory.'],
-    capabilities: ['intel:advisory:read'],
+    capabilities: ['intel:advisory:read', 'redteam:blackboard:read', 'redteam:blackboard:write'],
     escalationPolicy:
       'Escalate to the accountable human if the advisory is ambiguous about the affected package or ranges — do not guess.',
     kpis: ['Share of proposed symbols that the static verifier confirms in the installed package.'],
@@ -29,5 +29,7 @@ export const threatIntelAnalystProfile: CoreWorkerProfile = {
     { effect: 'allow', actionScope: 'intel:advisory:read' },
     { effect: 'deny', actionScope: 'sandbox:exec:run' },
     { effect: 'deny', actionScope: 'workspace:worktree:write' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
   ],
 };

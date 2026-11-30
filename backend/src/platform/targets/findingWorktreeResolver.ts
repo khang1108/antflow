@@ -55,11 +55,11 @@ export async function computeCommittedDiffSha256(
  * worktrees of the outer repository: pushing one would upload that repository's whole history to
  * the target's GitHub repo, with every path prefixed by the fixture directory.
  */
-async function assertOwnRepository(worktreePath: string, fixturesRoot: string, targetId: string): Promise<void> {
+async function assertOwnRepository(worktreePath: string, targetsRoot: string, targetId: string): Promise<void> {
   let targetRoot: string;
   let repoRoot: string;
   try {
-    targetRoot = realpathSync(resolveContainedPath(fixturesRoot, targetId, { mustExist: true, allowRoot: false }));
+    targetRoot = realpathSync(resolveContainedPath(targetsRoot, targetId, { mustExist: true, allowRoot: false }));
     const commonDir = (await git(worktreePath, ['rev-parse', '--git-common-dir'])).trim();
     repoRoot = dirname(realpathSync(resolvePath(worktreePath, commonDir)));
   } catch {
@@ -78,7 +78,7 @@ async function assertOwnRepository(worktreePath: string, fixturesRoot: string, t
  */
 export function createFindingWorktreeResolver(deps: {
   worktreesRoot: string;
-  fixturesRoot: string;
+  targetsRoot: string;
   targets: SecurityTargetsRepository;
 }): WorktreeResolver {
   return {
@@ -103,7 +103,7 @@ export function createFindingWorktreeResolver(deps: {
       if (current !== input.branchName) {
         throw new ValidationError('Finding worktree is not on its verified branch');
       }
-      await assertOwnRepository(worktreePath, deps.fixturesRoot, input.targetId);
+      await assertOwnRepository(worktreePath, deps.targetsRoot, input.targetId);
       return {
         worktreePath,
         currentDiffSha256: await computeCommittedDiffSha256(worktreePath, target.baseBranch),

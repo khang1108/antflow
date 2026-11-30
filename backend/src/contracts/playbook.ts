@@ -1,0 +1,114 @@
+import { z } from 'zod';
+
+/**
+ * Design §4/§5: agents, playbooks and skill packs are markdown files (YAML frontmatter + body)
+ * validated against these schemas at boot. `tools:` on an agent is a request, never a grant — the
+ * loader checks it against the owner worker's effective IAM capability grants
+ * (`listEffectiveByWorker`), and every call is still IAM-gated at runtime (§4).
+ */
+
+export const agentTeamSchema = z.enum(['red', 'blue']);
+export type AgentTeam = z.infer<typeof agentTeamSchema>;
+
+export const modelTierSchema = z.enum(['frontier', 'fast']);
+export type ModelTier = z.infer<typeof modelTierSchema>;
+
+const SLUG_REGEX = /^[a-z][a-z0-9-]*$/;
+
+export const agentDefinitionFrontmatterSchema = z.object({
+  name: z.string().trim().regex(SLUG_REGEX, 'name must be a lowercase-hyphen slug'),
+  team: agentTeamSchema,
+  owner_worker: z.string().trim().min(1).max(80),
+  model_tier: modelTierSchema.default('frontier'),
+  tools: z.array(z.string().trim().min(1).max(80)).min(1),
+  skills: z.array(z.string().trim().min(1).max(80)).default([]),
+  playbooks: z.array(z.string().trim().min(1).max(80)).default([]),
+  max_steps: z.number().int().positive().max(200).default(30),
+  /**
+   * Where the agent runs: inside a red-team campaign (red-lead may spawn it), or inside the
+   * Red <-> Blue engagement of a confirmed finding (05-engagement only, never spawnable), or
+   * `standalone`: run directly by a service for one task (e.g. invariant-operationalizer).
+   */
+  stage: z.enum(['campaign', 'engagement', 'standalone']).default('campaign'),
+});
+export type AgentDefinitionFrontmatter = z.infer<typeof agentDefinitionFrontmatterSchema>;
+
+export interface AgentDefinition {
+  frontmatter: AgentDefinitionFrontmatter;
+  /** System prompt body, everything after the closing `---` of the frontmatter block. */
+  systemPrompt: string;
+  sourcePath: string;
+}
+
+export const playbookBasisSchema = z.string().trim().min(1).max(80);
+
+/**
+ * `applies_when` is evaluated by code against the live code graph (design §5 part 1); kept as an
+ * opaque, versioned query string here (e.g. a code-graph DSL expression) rather than a fixed Zod
+ * shape, so new query capability can be added without a schema migration on every playbook file.
+ */
+export const playbookAppliesWhenSchema = z.object({
+  graphQuery: z.string().trim().min(1).max(2000),
+});
+export type PlaybookAppliesWhen = z.infer<typeof playbookAppliesWhenSchema>;
+
+export const playbookMatrixDimensionSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  /** Either a literal value list, or `<applies_when>` meaning "one cell per matched graph node". */
+  values: z.union([z.array(z.string().trim().min(1).max(200)).min(1), z.literal('<applies_when>')]),
+});
+export type PlaybookMatrixDimension = z.infer<typeof playbookMatrixDimensionSchema>;
+
+export const playbookControlRuleSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  description: z.string().trim().min(1).max(300),
+  derivation: z.enum(['owner_principal', 'anonymous_principal', 'sequential_replay', 'benign_replay', 'custom']),
+});
+export type PlaybookControlRule = z.infer<typeof playbookControlRuleSchema>;
+
+export const playbookFrontmatterSchema = z.object({
+  id: z.string().trim().regex(SLUG_REGEX, 'id must be a lowercase-hyphen slug'),
+  version: z.number().int().positive(),
+  basis: z.array(playbookBasisSchema).min(1),
+  applies_when: playbookAppliesWhenSchema,
+  setup: z.array(z.string().trim().min(1).max(200)).default([]),
+  matrix: z.array(playbookMatrixDimensionSchema).default([]),
+  techniques: z.array(z.string().trim().min(1).max(200)).default([]),
+  oracle_hint: z.string().trim().min(1).max(500),
+  controls: z.array(playbookControlRuleSchema).min(1),
+  /**
+   * `fixed`: every control listed runs. `adaptive` (open-ended hunting, where the bug class is not
+   * known up front): the harness runs every listed control that discriminates for the submitted
+   * exploit, and refuses a candidate unless one of them shows causation (payload, identity or
+   * concurrency). Red never picks.
+   */
+  control_mode: z.enum(['fixed', 'adaptive']).default('fixed'),
+  /**
+   * Which campaign kinds run this playbook. Graph-wide playbooks (BOLA, race) belong to audits;
+   * an advisory campaign only verifies its advisory, never sweeps the whole target.
+   */
+  campaign_kinds: z.array(z.enum(['audit', 'advisory', 'runtime'])).min(1).default(['audit']),
+  impact: z.array(z.string().trim().min(1).max(80)).default([]),
+});
+export type PlaybookFrontmatter = z.infer<typeof playbookFrontmatterSchema>;
+
+export interface PlaybookDefinition {
+  frontmatter: PlaybookFrontmatter;
+  /** Prose body: setup narrative, technique descriptions, worked notes for the agent. */
+  body: string;
+  sourcePath: string;
+}
+
+export const skillPackFrontmatterSchema = z.object({
+  id: z.string().trim().regex(SLUG_REGEX, 'id must be a lowercase-hyphen slug'),
+  label: z.string().trim().min(1).max(120),
+  description: z.string().trim().min(1).max(500),
+  basis: z.array(playbookBasisSchema).default([]),
+});
+export type SkillPackFrontmatter = z.infer<typeof skillPackFrontmatterSchema>;
+
+export interface SkillPackDefinition {
+  frontmatter: SkillPackFrontmatter;
+  body: string;
+  sourcePath: string;
+}

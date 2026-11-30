@@ -1,7 +1,7 @@
 import type { GrantEffect } from '../platform/workers/capabilityGrant.repository';
 import type { JobDescriptionInput } from '../platform/workers/workers.schemas';
 import type { ModelTierName } from '../integrations/llm/modelRegistry';
-import type { SkillPackId } from './harness/skills/index';
+import type { SkillPackId } from './harness/definitions/skills';
 
 /** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
 export type DagWorkerSlug =

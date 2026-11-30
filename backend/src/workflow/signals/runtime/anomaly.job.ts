@@ -369,7 +369,7 @@ export interface AnomalyJobDeps {
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   vaultCrypto?: VaultCrypto;
   fleetGraphService?: FleetGraphService;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   fetchImpl?: typeof fetch;
   /** Reports a swallowed failure (triage, per-target tick). Receives only a short, secret-free summary. */
@@ -933,10 +933,10 @@ async function resolveVaultedEnvOverrides(
 }
 
 async function buildTargetCodeGraph(
-  deps: Pick<AnomalyJobDeps, 'fixturesRoot' | 'targets' | 'vaultCrypto'>,
+  deps: Pick<AnomalyJobDeps, 'targetsRoot' | 'targets' | 'vaultCrypto'>,
   target: SecurityTargetRecord,
 ) {
-  const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+  const root = resolveContainedPath(deps.targetsRoot, target.targetId, {
     mustExist: true,
     allowRoot: false,
   });
@@ -958,7 +958,7 @@ async function loadGraphHints(
   target: SecurityTargetRecord,
   cache: GraphHintsCache,
 ): Promise<RouteBehavioralHints | undefined> {
-  const cacheKey = `${deps.fixturesRoot}\u0000${target.orgId}\u0000${target.targetId}`;
+  const cacheKey = `${deps.targetsRoot}\u0000${target.orgId}\u0000${target.targetId}`;
   const nowMs = deps.clock.now().getTime();
   const cached = cache.get(cacheKey);
   if (cached && nowMs < cached.expiresAtMs) {

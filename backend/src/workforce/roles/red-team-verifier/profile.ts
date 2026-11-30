@@ -25,7 +25,14 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
       'Emit a VerificationArtifact per hypothesis with its final classification and PoC evidence.',
       'Submit a variant batch for the Arbiter to score against the frozen impact check.',
     ],
-    capabilities: ['workspace:files:read', 'sandbox:exec:run'],
+    capabilities: [
+      'workspace:files:read',
+      'sandbox:exec:run',
+      'redteam:blackboard:read',
+      'redteam:blackboard:write',
+      'redteam:candidate:submit',
+      'redteam:skill:propose',
+    ],
     escalationPolicy:
       'Escalate to the accountable human if the sandbox repeatedly fails to boot the target for reasons unrelated to the hypothesis under test.',
     kpis: [
@@ -39,5 +46,9 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
     { effect: 'allow', actionScope: 'sandbox:exec:run' },
     { effect: 'deny', actionScope: 'workspace:worktree:write' },
     { effect: 'deny', actionScope: 'governance:patch:apply' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
+    { effect: 'allow', actionScope: 'redteam:candidate:submit' },
+    { effect: 'allow', actionScope: 'redteam:skill:propose' },
   ],
 };

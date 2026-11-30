@@ -163,6 +163,8 @@ describe('REQ-013 — Trust Gate G4 flake resilience & G6 anti-shortcut guard', 
     invariantProbes: [],
     notificationRoutes: [],
     auditSchedule: 'off',
+    testPrincipals: [],
+    businessInvariants: [],
   };
 
   const ORACLE = freezeImpactOracle({

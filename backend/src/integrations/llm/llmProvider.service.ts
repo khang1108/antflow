@@ -13,7 +13,10 @@ import type { AuditRepository } from '../../core/audit/auditRepository';
 import type { RequestContext } from '../../core/context';
 import {
   buildModelCallSettings,
+  classifyModelTier,
   createDynamicLanguageModel,
+  pickModelForTier,
+  type AgentModelTier,
   type DynamicLanguageModel,
   type LlmProviderType,
   type LlmReasoningEffort,
@@ -107,7 +110,7 @@ export interface LlmProviderService {
    * Resolves a worker's model: its own selection, else the org default provider's default
    * model. Fails closed if the config is gone or the model is no longer allowed.
    */
-  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null): Promise<ResolvedWorkerModel>;
+  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null, tier?: AgentModelTier): Promise<ResolvedWorkerModel>;
   collectOrgSecrets(orgId: string): Promise<string[]>;
 }
 
@@ -513,7 +516,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       await requireSelectable(orgId, selection);
     },
 
-    async resolveWorkerModel(orgId, runtimeBindingRef) {
+    async resolveWorkerModel(orgId, runtimeBindingRef, tier) {
       const binding = decodeRuntimeBindingRef(runtimeBindingRef);
       let cfg: StoredLlmProviderConfig;
       let modelId: string;
@@ -537,6 +540,17 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         }
         cfg = fallback;
         modelId = fallbackModel;
+      }
+
+      // An agent's `model_tier` may move it to another model of that tier, but only within the
+      // provider's admin-curated allowlist; with none of that tier it keeps the worker's model.
+      if (tier && classifyModelTier(modelId) !== tier) {
+        const tierModel = pickModelForTier(cfg.allowedModels, tier, [cfg.defaultModel]);
+        if (tierModel) {
+          modelId = tierModel;
+          // The worker's effort was chosen for its own model; another model gets the provider default.
+          effort = undefined;
+        }
       }
 
       const model = createDynamicLanguageModel({

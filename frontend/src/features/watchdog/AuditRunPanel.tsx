@@ -165,13 +165,19 @@ export function AuditRunPanel({
 
       {run.status === 'running' && (
         <p className="text-xs text-zinc-400">
-          Recon &amp; Threat Modeler is reading the code graph in an isolated worktree…
+          The red team is working through the applicable playbooks against a sandboxed copy of the target…
         </p>
       )}
       {run.status === 'unsupported_runtime' && (
         <p className="text-xs text-amber-400">
           Unsupported runtime: no hypotheses can be exploited or patched, so no incident was opened.
         </p>
+      )}
+      {run.status === 'inconclusive' && (
+        <InlineAlert tone="warning">
+          Inconclusive — nothing was confirmed, but not every playbook cell has evidence, so this is not a
+          clean result. {run.error}
+        </InlineAlert>
       )}
       {run.status === 'failed' && (
         <InlineAlert tone="danger">{run.error ?? 'Audit failed'}</InlineAlert>

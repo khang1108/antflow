@@ -1,81 +1,65 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../../../core/context';
-import { ConflictError } from '../../../core/errors';
-import { targetManifestSchema, type ThreatModelArtifact } from '../../../contracts/types';
+import { ConflictError, ValidationError } from '../../../core/errors';
+import { targetManifestSchema } from '../../../contracts/types';
+import type { FindingCandidate } from '../../../contracts/campaign';
+import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
+import { hypothesisFromCandidate } from '../../campaign/targetCampaign';
 import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
 import type { AuditRunsRepository } from './audits.repository';
 import { gitRefSchema, type AuditRunRecord } from './audits.schemas';
-import { createAuditService, toAuditHypotheses, type AuditServiceDeps } from './audits.service';
+import { createAuditService, type AuditServiceDeps } from './audits.service';
 import { dueAudit } from './auditScheduler.job';
 
-const tempDirs: string[] = [];
-afterEach(() => {
-  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
-});
-
-function appTree(): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'antflow-audit-'));
-  tempDirs.push(root);
-  mkdirSync(path.join(root, 'src', 'routes'), { recursive: true });
-  writeFileSync(path.join(root, 'src', 'routes', 'transfer.ts'), 'export {};');
-  writeFileSync(path.join(root, 'src', 'ledger.ts'), 'export {};');
-  writeFileSync(path.join(root, '.env'), 'SECRET=1');
-  return root;
-}
-
-function hypothesis(
-  id: string,
-  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM',
-  affectedFiles: string[],
-): ThreatModelArtifact['hypotheses'][number] {
+function candidate(paths: Array<{ method: 'GET' | 'POST'; path: string }>): FindingCandidate {
   return {
-    id,
-    title: `Hypothesis ${id}`,
-    cweId: 'CWE-362',
-    severity,
-    affectedFiles,
-    attackVector: 'Concurrent transfers',
-    whyStaticScannerMisses: 'Needs timing',
-  };
+    id: 'cand_1',
+    campaignId: 'camp_1',
+    playbookId: 'api1-bola',
+    submittedByAgent: 'authz-prober',
+    title: 'Statement BOLA',
+    vulnClass: 'bola',
+    severity: 'HIGH',
+    exploit: { id: 'x', description: 'merchant_a reads merchant_b statement', requests: paths },
+    oracle: { combinator: 'all', probes: [] },
+    controls: [{ id: 'owner-control', description: 'owner', derivation: 'owner_principal' }],
+    ownerPrincipal: 'merchant_b',
+    status: 'confirmed',
+  } as unknown as FindingCandidate;
 }
 
-function threatModel(hypotheses: ThreatModelArtifact['hypotheses']): ThreatModelArtifact {
-  return {
-    artifactVersion: '1.0',
-    targetId: 'finledger-pay',
-    detectedStack: { language: 'node_ts', framework: 'express', runtimeSupport: 'supported', hasPackageTests: true },
-    entrypoints: [
-      { kind: 'http_route', methodOrAction: 'POST /transfers', location: 'src/routes/transfer.ts:14' },
-      { kind: 'http_route', methodOrAction: 'GET /health', location: 'src/routes/health.ts:3' },
-    ],
-    trustBoundaries: ['public HTTP'],
-    hypotheses,
-  };
-}
+const graph = {
+  artifact: {},
+  externalCalls: [],
+  edges: [],
+  nodes: [
+    {
+      id: 'r1',
+      label: 'GET /merchants/:merchantId/statements/:txId',
+      kind: 'entry_http',
+      sourceFile: 'src/routes/merchants.ts',
+      line: 14,
+      metadata: { routePath: '/merchants/:merchantId/statements/:txId', httpMethod: 'GET' },
+    },
+  ],
+} as unknown as SecurityCodeGraph;
 
-describe('I-10 — Recon threat model to audit hypotheses', () => {
-  it('keeps only real files inside the tree, matches entry points by file, and sorts most severe first', () => {
-    const root = appTree();
-    const mapped = toAuditHypotheses(
-      threatModel([
-        hypothesis('H-med', 'MEDIUM', ['src/ledger.ts']),
-        hypothesis('H-crit', 'CRITICAL', ['./src/routes/transfer.ts:14', '../../etc/passwd', '/etc/passwd', '.env']),
-        hypothesis('H-gone', 'HIGH', ['src/missing.ts', '../outside.ts']),
-        hypothesis('H-high', 'HIGH', ['src/ledger.ts#L3', 'src/ledger.ts']),
-      ]),
-      root,
+describe('I-10 — a confirmed campaign candidate becomes a hypothesis grounded in the code graph', () => {
+  it('names only routes and handler files the graph knows', () => {
+    const hypothesis = hypothesisFromCandidate(
+      candidate([{ method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1?x=1' }]),
+      graph,
     );
+    expect(hypothesis.origin).toBe('campaign');
+    expect(hypothesis.cweId).toBe('CWE-639');
+    expect(hypothesis.affectedFiles).toEqual(['src/routes/merchants.ts']);
+    expect(hypothesis.entrypoints).toEqual([
+      { kind: 'http_route', methodOrAction: 'GET /merchants/:merchantId/statements/:txId', location: 'src/routes/merchants.ts' },
+    ]);
+  });
 
-    expect(mapped.map((h) => h.id)).toEqual(['H-crit', 'H-high', 'H-med']);
-    const [crit, high] = mapped;
-    expect(crit!.origin).toBe('recon');
-    expect(crit!.affectedFiles).toEqual(['src/routes/transfer.ts']);
-    expect(crit!.entrypoints.map((e) => e.methodOrAction)).toEqual(['POST /transfers']);
-    expect(high!.affectedFiles).toEqual(['src/ledger.ts']);
-    expect(high!.entrypoints).toEqual([]);
+  it('refuses a candidate whose requests hit no known route', () => {
+    expect(() => hypothesisFromCandidate(candidate([{ method: 'POST', path: '/merchants/a/statements/b' }]), graph)).toThrow(ValidationError);
   });
 
   it('rejects base refs that could be read as git options or ranges', () => {
@@ -120,7 +104,9 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     const resolveWorkerModel = vi.fn(async () => {
       throw new Error('model resolution must not happen in this test');
     });
-    const runRecon = vi.fn(async () => ({ threatModel: null }));
+    const runCampaign = vi.fn(async () => {
+      throw new Error('the campaign must not run in this test');
+    });
     // Keeps the first run in flight until the test releases it.
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -130,16 +116,17 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
       targets: { getByTargetId: vi.fn(async () => target) },
       workers,
       resolveWorkerModel,
-      runRecon,
+      runCampaign,
+      sandbox: {},
       clock: { now: () => new Date('2026-11-25T00:00:00Z') },
-      fixturesRoot: '/nonexistent',
+      targetsRoot: '/nonexistent',
       worktreesRoot: '/nonexistent',
     } as unknown as AuditServiceDeps);
-    return { service, rows, resolveWorkerModel, runRecon, release };
+    return { service, rows, resolveWorkerModel, runCampaign, release };
   }
 
   it('an unsupported runtime finishes at once with zero tokens and never calls a model', async () => {
-    const { service, rows, resolveWorkerModel, runRecon } = setup('other');
+    const { service, rows, resolveWorkerModel, runCampaign } = setup('other');
     const result = await service.start(ctx, { targetId: 'finledger-pay', auditScope: 'full_service' });
     await service.idle();
     expect(result.status).toBe('unsupported_runtime');
@@ -148,7 +135,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     expect(run.inputTokens + run.outputTokens).toBe(0);
     expect(run.incidentIds).toEqual([]);
     expect(resolveWorkerModel).not.toHaveBeenCalled();
-    expect(runRecon).not.toHaveBeenCalled();
+    expect(runCampaign).not.toHaveBeenCalled();
   });
 
   it('a second audit of the same target while one is running is a 409', async () => {

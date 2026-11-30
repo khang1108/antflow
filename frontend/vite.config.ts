@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -10,37 +9,6 @@ function requireEnv(env: Record<string, string>, key: string): string {
     throw new Error(`Missing required environment variable: ${key}`);
   }
   return value;
-}
-
-const LANDING_BENCHMARKS_ID = 'virtual:landing-benchmarks';
-const LANDING_BENCHMARKS_RESOLVED_ID = `\0${LANDING_BENCHMARKS_ID}`;
-const LANDING_BENCHMARKS_FILE = resolve(
-  __dirname,
-  '../docs/benchmarks/agent-harness-v2/ab-results.json',
-);
-
-/**
- * Exposes docs/benchmarks/agent-harness-v2/ab-results.json to the landing page
- * as `virtual:landing-benchmarks`, read at build time. Per-trial `records` are
- * dropped so the bundle only carries the aggregate figures; the landing page
- * validates the shape with Zod (see features/landing/landingBenchmarks.ts).
- */
-function landingBenchmarksPlugin(): Plugin {
-  return {
-    name: 'antflow-landing-benchmarks',
-    resolveId(id) {
-      return id === LANDING_BENCHMARKS_ID ? LANDING_BENCHMARKS_RESOLVED_ID : undefined;
-    },
-    load(id) {
-      if (id !== LANDING_BENCHMARKS_RESOLVED_ID) return undefined;
-      this.addWatchFile(LANDING_BENCHMARKS_FILE);
-      const raw: unknown = JSON.parse(readFileSync(LANDING_BENCHMARKS_FILE, 'utf8'));
-      const stripped = JSON.stringify(raw, (key, value: unknown) =>
-        key === 'records' || key === 'datasets' ? undefined : value,
-      );
-      return `export default ${stripped};`;
-    },
-  };
 }
 
 export default defineConfig(({ mode }) => {
@@ -60,7 +28,7 @@ export default defineConfig(({ mode }) => {
         '@contracts': resolve(__dirname, 'src/contracts'),
       },
     },
-    plugins: [react(), tailwindcss(), landingBenchmarksPlugin()],
+    plugins: [react(), tailwindcss()],
     server: {
       host: '127.0.0.1',
       port,

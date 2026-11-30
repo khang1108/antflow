@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SKILL_PACK_IDS } from '../../workforce/harness/skills/index';
+import { skillPackIds } from '../../workforce/harness/definitions/skills';
 import { compileSystemPrompt, decodeRuntimeBindingRef, encodeRuntimeBindingRef } from './workerProfiles';
 import { CORE_WORKER_PROFILES } from '../../workforce/registry';
 
@@ -30,7 +30,7 @@ describe('workerProfiles', () => {
   it('only grants Core Workers skill packs that actually exist', () => {
     for (const profile of CORE_WORKER_PROFILES) {
       for (const packId of profile.skillPacks) {
-        expect(SKILL_PACK_IDS).toContain(packId);
+        expect(skillPackIds()).toContain(packId);
       }
     }
   });

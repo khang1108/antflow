@@ -19,7 +19,7 @@ export const triageHuntAnalystProfile: CoreWorkerProfile = {
       'Report hunt results with first-seen and last-seen times.',
     ],
     permittedOutcomes: ['Emit a TriageVerdict for the anomaly cluster.'],
-    capabilities: ['monitoring:traffic:read'],
+    capabilities: ['monitoring:traffic:read', 'redteam:blackboard:read', 'redteam:blackboard:write'],
     escalationPolicy:
       'Escalate to the accountable human when a cluster looks like active exploitation of an unpatched finding.',
     kpis: ['Share of verdicts later confirmed by the Red Team Operator.'],
@@ -30,5 +30,7 @@ export const triageHuntAnalystProfile: CoreWorkerProfile = {
     { effect: 'allow', actionScope: 'workspace:files:read' },
     { effect: 'deny', actionScope: 'sandbox:exec:run' },
     { effect: 'deny', actionScope: 'workspace:worktree:write' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
   ],
 };

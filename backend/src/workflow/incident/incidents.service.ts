@@ -177,6 +177,7 @@ function mapIncidentStatusToEventType(
     case "not_affected":
     case "not_reachable":
     case "unsupported_runtime":
+    case "inconclusive":
     case "not_exploitable":
     case "cancelled":
       return "AUDIT_COMPLETED";
@@ -926,6 +927,9 @@ export function createIncidentService(
 
         if (partial.hypothesis) {
           nextDetail.hypothesis = partial.hypothesis;
+        }
+        if (partial.campaignCandidate) {
+          nextDetail.campaignCandidate = partial.campaignCandidate;
         }
         if (partial.tt77SeverityRef !== undefined) {
           nextDetail.tt77SeverityRef = partial.tt77SeverityRef;

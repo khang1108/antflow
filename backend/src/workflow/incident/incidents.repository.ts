@@ -42,6 +42,8 @@ export interface IncidentDetailMetadata {
   oracles?: FrozenImpactOracle[];
   winningExploits?: WinningExploit[];
   tt77SeverityRef?: string | null;
+  /** Set when a red-team campaign opened this incident for one Arbiter-confirmed candidate. */
+  campaignCandidate?: { campaignId: string; candidateId: string };
   huntSummary?: {
     status: 'not_run' | 'clean' | 'hits_found';
     matchCount: number;

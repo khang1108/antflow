@@ -21,7 +21,8 @@ export const startAuditBodySchema = z.object({
 });
 export type StartAuditInput = z.infer<typeof startAuditBodySchema>;
 
-export const auditRunStatusSchema = z.enum(['running', 'completed', 'failed', 'unsupported_runtime']);
+/** `inconclusive`: nothing confirmed, but the campaign could not evidence every playbook cell (see `error`). */
+export const auditRunStatusSchema = z.enum(['running', 'completed', 'inconclusive', 'failed', 'unsupported_runtime']);
 export type AuditRunStatus = z.infer<typeof auditRunStatusSchema>;
 
 export const auditRunIdParamsSchema = z.object({ id: z.string().trim().min(1).max(120) });

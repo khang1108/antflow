@@ -19,6 +19,7 @@ export const securitySseEventTypeSchema = z.enum([
   'WORKER_STATUS_CHANGED',
   'TOOL_CALL_EXECUTED',
   'THREAT_MODEL_READY',
+  'FINDING_FEEDBACK_RECORDED',
   'HYPOTHESIS_VERIFIED',
   'PATCH_GENERATED',
   'DUAL_ORACLE_RESULT',
@@ -262,7 +263,6 @@ export interface RuntimeStatusDto {
     inApp: boolean;
     slackConfigured: boolean;
   };
-  demoEnabled?: boolean;
 }
 
 export interface TargetAuditScheduleDto {
@@ -407,7 +407,7 @@ export interface CreateAuditInputDto {
   baseRef?: string;
 }
 
-export type AuditRunStatus = 'running' | 'completed' | 'failed' | 'unsupported_runtime';
+export type AuditRunStatus = 'running' | 'completed' | 'inconclusive' | 'failed' | 'unsupported_runtime';
 
 export interface CreateAuditResponseDto {
   auditRunId: string;

@@ -6,7 +6,7 @@ import {
 } from '../../../platform/fleet/fleetGraph.service';
 import { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
 import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
-import { registerBenchDemoRoutes } from './bench-demo.routes';
+import { registerCampaignRoutes } from './campaigns.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
 import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';
 import { registerFleetGraphRoutes } from './fleet-graph.routes';
@@ -29,7 +29,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     options.fleetGraphService ??
     getSharedFleetGraphService(options.targetsRepo) ??
     new FleetGraphService({
-      fixturesRoot: options.fixturesRoot,
+      targetsRoot: options.targetsRoot,
       targetsRepo: options.targetsRepo,
       vaultCrypto: options.vaultCrypto,
     });
@@ -43,7 +43,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       orgRepo: options.orgRepo,
       audits: options.audits,
       clock: options.clock,
-      fixturesRoot: options.fixturesRoot,
+      targetsRoot: options.targetsRoot,
       worktreesRoot: options.worktreesRoot,
       vaultCrypto: options.vaultCrypto,
       gateway: options.gateway,
@@ -61,11 +61,11 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   registerGovernanceRoutes(app, resolvedOptions);
   registerDefenseRolloutRoutes(app, resolvedOptions);
-  registerBenchDemoRoutes(app, resolvedOptions);
   registerTargetsIntelRoutes(app, resolvedOptions);
   registerWatchdogRoutes(app, resolvedOptions);
   registerIncidentsRoutes(app, resolvedOptions);
   registerAuditsRoutes(app, resolvedOptions);
+  registerCampaignRoutes(app, resolvedOptions);
   registerFleetGraphRoutes(app, resolvedOptions);
   registerFleetCoordinationRoutes(app, resolvedOptions);
   if (resolvedOptions.telemetry) {

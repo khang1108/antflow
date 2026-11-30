@@ -10,7 +10,6 @@ import {
   assignments,
   auditEvents,
   auditRuns,
-  benchRuns,
   containmentActions,
   costRecords,
   engagementRounds,
@@ -42,7 +41,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     const built = buildApp({
       dbPath: ':memory:',
       clock,
-      fixturesRoot: tmp,
+      targetsRoot: tmp,
       watchdog: opts?.watchdog ? { enabled: true, intervalMs: 60_000 } : undefined,
       anomalyEnabled: opts?.anomaly ?? false,
     });
@@ -253,7 +252,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       falsePositiveRatePct: null,
       activeContainmentCount: 0,
     });
-    expect(parsed.kpis.m4m5Trust.latestBench).toBeNull();
     expect(parsed.kpis.m4m5Trust.passRatePct).toBeNull();
     expect(parsed.kpis.m4m5Trust.round1BypassRatePct).toBeNull();
     expect(parsed.kpis.m6Rollout.medianRollbackLatencyMs).toBeNull();
@@ -786,20 +784,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       updatedAt: '2026-11-25T11:55:00.000Z',
     });
 
-    await container.dbClient.db.insert(benchRuns).values({
-      id: 'bench_1',
-      orgId: org1.orgId,
-      targetId: 'finledger-pay',
-      badCaught: 9,
-      badTotal: 10,
-      falseRejects: 0,
-      goodTotal: 5,
-      baselineBadCaught: 4,
-      resultJson: '{}',
-      startedAt: '2026-11-25T09:00:00.000Z',
-      completedAt: '2026-11-25T09:05:00.000Z',
-    });
-
     await container.dbClient.db.insert(auditEvents).values({
       id: 'aud_denied_1',
       orgId: org1.orgId,
@@ -904,15 +888,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       round1BypassedCount: 1,
       round1BypassRatePct: 100,
       gateRejectionsByGate: { G1: 0, G2: 0, G3: 1, G4: 1, G5: 0, G6: 0, G7: 0 },
-      latestBench: {
-        targetId: 'finledger-pay',
-        badCaught: 9,
-        badTotal: 10,
-        falseRejects: 0,
-        goodTotal: 5,
-        baselineBadCaught: 4,
-        completedAt: '2026-11-25T09:05:00.000Z',
-      },
     });
 
     // M6
@@ -960,6 +935,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
         containedOrCanary: 0,
         awaitingHumanOrPrOpen: 0,
         resolved: 1,
+        inconclusive: 0,
         escalatedOrFailed: 1,
       },
     });
@@ -1020,7 +996,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(dTarget.subsystems.gateway.servingTargetsCount).toBe(0);
     expect(dTarget.kpis.m1Exposure.measuredIncidents).toBe(1);
     expect(dTarget.kpis.m2m3Shield.totalRequests).toBe(1);
-    expect(dTarget.kpis.m4m5Trust.latestBench).toBeNull();
     expect(dTarget.kpis.m7m8Operations.inputTokens).toBe(500);
 
     // 3. Strict tenant isolation: org2 sees nothing from org1

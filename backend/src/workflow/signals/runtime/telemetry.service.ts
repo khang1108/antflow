@@ -8,7 +8,6 @@ import {
   assignments,
   auditEvents,
   auditRuns,
-  benchRuns,
   containmentActions,
   costRecords,
   digitalWorkers,
@@ -88,6 +87,7 @@ const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
   rolling_out: 75,
   escalated: 65,
   contained_remediating: 60,
+  inconclusive: 50,
   failed: 50,
   cancelled: 50,
   exploiting: 40,
@@ -404,7 +404,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         orgAuditRuns,
         orgTrafficEvents,
         orgAuditEvents,
-        latestBenchRow,
         orgWatchdogRow,
         orgThreatBulletins,
       ] = await Promise.all([
@@ -500,17 +499,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           .from(auditEvents)
           .where(and(eq(auditEvents.orgId, orgId), gte(auditEvents.occurredAt, windowStartIso)))
           .orderBy(desc(auditEvents.occurredAt)),
-        deps.dbClient.db
-          .select()
-          .from(benchRuns)
-          .where(
-            targetFilter
-              ? and(eq(benchRuns.orgId, orgId), eq(benchRuns.targetId, targetFilter))
-              : eq(benchRuns.orgId, orgId),
-          )
-          .orderBy(desc(benchRuns.completedAt), desc(benchRuns.id))
-          .limit(1)
-          .get(),
         deps.dbClient.db
           .select()
           .from(watchdogConfigs)
@@ -780,6 +768,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         containedOrCanary: 0,
         awaitingHumanOrPrOpen: 0,
         resolved: 0,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       };
 
@@ -807,6 +796,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         else if (FUNNEL_CONTAINED_OR_CANARY.has(inc.status)) stages.containedOrCanary += 1;
         else if (FUNNEL_AWAITING_OR_PR.has(inc.status)) stages.awaitingHumanOrPrOpen += 1;
         else if (inc.status === 'resolved') stages.resolved += 1;
+        else if (inc.status === 'inconclusive') stages.inconclusive += 1;
         else if (FUNNEL_ESCALATED_OR_FAILED.has(inc.status)) stages.escalatedOrFailed += 1;
       }
 
@@ -878,18 +868,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       );
       const round1FindingsCount = round1InWindow.length;
       const round1BypassedCount = round1InWindow.filter((r) => r.status === 'bypassed').length;
-
-      const latestBench = latestBenchRow
-        ? {
-            targetId: latestBenchRow.targetId,
-            badCaught: latestBenchRow.badCaught,
-            badTotal: latestBenchRow.badTotal,
-            falseRejects: latestBenchRow.falseRejects,
-            goodTotal: latestBenchRow.goodTotal,
-            baselineBadCaught: latestBenchRow.baselineBadCaught,
-            completedAt: latestBenchRow.completedAt,
-          }
-        : null;
 
       // 6. M6 Rollout
       const rolloutsInWindow = orgRollouts.filter((r) => inWindow(r.startedAt, windowStartMs, nowMs));
@@ -1379,7 +1357,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             round1BypassedCount,
             round1BypassRatePct: pct(round1BypassedCount, round1FindingsCount),
             gateRejectionsByGate,
-            latestBench,
           },
           m6Rollout: {
             totalRollouts: rolloutsInWindow.length,

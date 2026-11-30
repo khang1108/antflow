@@ -1,7 +1,10 @@
 import { readFileSync, realpathSync } from 'node:fs';
+import type { SkillVersionsRepository } from '../../workforce/skills/skillVersions.repository';
+import type { DatabaseClient } from '../../db/client';
+import { parseDotEnvText } from '../../platform/targets/targetEnvVault';
 import path from 'node:path';
-import type { ContextPackRoundInput } from '../../workforce/harness/contextPack';
-import { gitExec, type EngagementAgentRuntime } from '../../workforce/harness/engagementRuntime';
+import type { ContextPackRoundInput } from '../../workforce/harness/engagement/contextPack';
+import { gitExec, type EngagementAgentRuntime } from '../../workforce/harness/engagement/engagementRuntime';
 import { resolveExploitSubject, subjectNpmPackage } from '../../workforce/harness/exploitSubject';
 import { isTestFilePath } from '../../workforce/harness/tools';
 import { evaluateWithFrozenOracle, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
@@ -19,12 +22,13 @@ import {
   type BlindFieldSchemaHint,
   type BlindRouteSchemaHints,
 } from '../../workforce/roles/arbiter/trustGate';
-import { createBlueEngagementAgent } from '../../workforce/roles/patch-engineer/blueEngagementAgent';
+import { createBlueTeam } from '../../workforce/harness/engagement/blueTeam';
+import { createPatchBreaker } from '../../workforce/harness/engagement/patchBreaker';
+import { runVariantAdversary } from '../../workforce/harness/engagement/variantAdversary';
+import { resolveTestPrincipals } from '../../workforce/harness/principals';
 import type { AutonomyPolicyReader } from '../../workforce/roles/patch-engineer/changeClassifier';
 import { attemptDependencyUpgrade, syncPackageToLockfile } from '../../workforce/roles/patch-engineer/dependencyUpgrade';
 import { applyGatekeeperReview, type GatekeeperReviewer } from '../../workforce/roles/security-gatekeeper/gatekeeperReview';
-import { createSurfaceAttackTree } from '../../workforce/roles/red-team-verifier/pttAttackTree';
-import { createRedEngagementAgent } from '../../workforce/roles/red-team-verifier/redEngagementAgent';
 import type { AuditRepository } from '../../core/audit/auditRepository';
 import type { RequestContext } from '../../core/context';
 import { NotFoundError, ValidationError } from '../../core/errors';
@@ -63,8 +67,8 @@ import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
 import type { WorkerService } from '../../platform/workers/workers.service';
 import type { SecurityFindingRecord } from '../incident/incidents.repository';
 import type { IncidentService } from '../incident/incidents.service';
-import { gitToplevel } from './03-exploit.step';
-import type { IncidentBlackboard } from '../../workforce/harness/incidentBlackboard';
+import { gitToplevel } from './findingWorktree';
+import type { IncidentBlackboard } from '../../workforce/harness/engagement/incidentBlackboard';
 import type { IncidentPipelineStep } from './incidentPipeline';
 
 const BRANCH_PREFIX = 'antflow/fix-';
@@ -90,7 +94,7 @@ export interface EngagementStepDeps {
   sandbox: SandboxExecutor;
   targetImageBuilder?: TargetSandboxImageBuilder;
   vaultCrypto?: VaultCrypto;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   /** Per-finding cap override (defaults to ENGAGEMENT_LIMITS.FINDING_TIMEOUT_MS). */
   findingTimeoutMs?: number;
@@ -102,7 +106,22 @@ export interface EngagementStepDeps {
   gatekeeper?: GatekeeperReviewer;
   fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
   fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
+  /**
+   * Store for `variant-adversary` held-out variants (design §9). Written once per finding before
+   * round 1; read back only inside the Trust Gate. Omitted = G3 uses the deterministic set only.
+   */
+  heldOutDb?: DatabaseClient;
+  /** Org-approved skill versions served by Blue's `load_skill` (design §10.2). */
+  skillVersions?: Pick<SkillVersionsRepository, 'latestApproved'>;
+  /** Self-improvement trigger (design §10.2): a held-out variant bypassed a Blue patch. Fire-and-forget. */
+  onHeldOutBypass?: (
+    ctx: RequestContext,
+    input: { targetId: string; accountableHumanId: string; ref: string; vulnClass: string; findingTitle: string; heldOutTried: number; heldOutWon: number; diff: string },
+  ) => void;
 }
+
+/** variant-adversary runs once per finding, before round 1; it must not eat the engagement budget. */
+const VARIANT_ADVERSARY_TIMEOUT_MS = 90_000;
 
 function lines(output: string): string[] {
   return output
@@ -389,9 +408,9 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
       const target = await deps.targets.getByTargetId(ctx.orgId, incident.targetId);
       if (!target) throw new NotFoundError(`Target '${incident.targetId}' is not registered`);
       const { manifest } = target;
-      const targetRoot = resolveContainedPath(deps.fixturesRoot, incident.targetId, { mustExist: true, allowRoot: false });
+      const targetRoot = resolveContainedPath(deps.targetsRoot, incident.targetId, { mustExist: true, allowRoot: false });
       const subPath = path.relative(gitToplevel(targetRoot), realpathSync(targetRoot));
-      const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
+      const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : [];
       const telemetry = bestEffortCostTelemetry(deps.costRecorder);
       const targetSandbox = bindSandboxToTargetBuilder(
         deps.sandbox,
@@ -423,6 +442,12 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
           vaultCrypto: deps.vaultCrypto,
         },
         async (envFilePath) => {
+          // The round-0 exploit carries real test-principal headers (substituted at confirmation);
+          // they are redacted out of every Blue/Red prompt, tool result, event and audit payload.
+          const envMap = envFilePath ? parseDotEnvText(readFileSync(envFilePath, 'utf-8')).envMap : {};
+          const principals = resolveTestPrincipals(manifest, envMap);
+          const principalSecrets = [...principals.values()].flatMap((p) => Object.values(p.headers));
+          const redactor = createSecretRedactor([...orgSecrets, ...principalSecrets]);
           const runtime: ScenarioRuntime = {
             startCommand: manifest.runtime.startCommand,
             healthUrl: manifest.runtime.healthUrl,
@@ -524,7 +549,6 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               findingKey: finding.findingKey,
               subject,
               beforeGraph: codeGraph,
-              redPtt: createSurfaceAttackTree({ subject, codeGraph }),
             };
             const agentRuntime: EngagementAgentRuntime = {
               ctx,
@@ -542,14 +566,39 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
               ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
               scenarioRuntime: runtime,
               blackboard,
-              lastActivePttLeafId: null,
               getRounds: trackedRecorder.getRounds,
               sandboxFor,
               costRecorder: telemetry,
               envFilePath,
+              testCommand: manifest.runtime.testCommand,
+              principals,
               redactor,
               abortSignal: poolAbort.signal,
             };
+            const adversaryKey = { orgId: ctx.orgId, incidentId: incident.id, findingKey: finding.findingKey };
+            if (deps.heldOutDb) {
+              // Before Blue's first patch: held-out variants Blue never sees, replayed only by G3.
+              // Best effort; the deterministic held-out set still runs without them.
+              await runVariantAdversary({
+                deps,
+                runtime: agentRuntime,
+                accountableHumanId: incident.accountableHumanId,
+                db: deps.heldOutDb,
+                key: adversaryKey,
+                originalExploit: original.exploit,
+                vulnClass: finding.vulnClass,
+                timeoutMs: VARIANT_ADVERSARY_TIMEOUT_MS,
+              })
+                .then((stored) =>
+                  serializedIncidents.emitEvent(ctx, incident.id, 'NODE_STARTED', {
+                    step: 'engagement',
+                    findingId: finding.id,
+                    agent: 'variant-adversary',
+                    heldOutVariantsStored: stored,
+                  }),
+                )
+                .catch(() => undefined);
+            }
             const evaluate: ScenarioEvaluator = async (scenario) => {
               try {
                 syncAdvisoryPackage();
@@ -557,6 +606,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                   oracle,
                   spec: JSON.parse(oracle.script) as unknown,
                   requests: scenario.requests,
+                  ...(scenario.setup ? { setup: scenario.setup } : {}),
                   runtime,
                   sandbox: arbiterSandbox,
                   worktreePath: appRoot,
@@ -615,12 +665,26 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                   redScenarios,
                   evaluateKnown,
                   ...(schemaHints ? { schemaHints } : {}),
+                  ...(deps.heldOutDb ? { adversaryStore: { client: deps.heldOutDb, key: adversaryKey } } : {}),
                   classification: {
                     advisoryPackage: npmPackage,
                     declaredChangeKind: declaredChangeKind ?? null,
                     policy,
                   },
                 });
+                if (gateRun.heldOutWon > 0 && deps.onHeldOutBypass) {
+                  const bypassedDiff = await gitExec(appRoot, ['diff', '--relative', `refs/heads/${manifest.baseBranch}...${commitSha}`]).catch(() => '');
+                  deps.onHeldOutBypass(ctx, {
+                    targetId: incident.targetId,
+                    accountableHumanId: incident.accountableHumanId,
+                    ref: `${finding.id}:${diffSha256.slice(0, 12)}`,
+                    vulnClass: finding.vulnClass,
+                    findingTitle: finding.title,
+                    heldOutTried: gateRun.heldOutTried,
+                    heldOutWon: gateRun.heldOutWon,
+                    diff: bypassedDiff,
+                  });
+                }
                 // Gatekeeper reviews only verified patches, before the report is persisted. Its verdict
                 // can move level 2 to level 3, never the reverse, and never touches the gate verdict.
                 let report = gateRun.report;
@@ -684,8 +748,8 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             let outcome: Awaited<ReturnType<typeof runEngagement>>;
             try {
               outcome = await runEngagement(engagementFinding, {
-                blue: createBlueEngagementAgent(deps, agentRuntime, incident.accountableHumanId),
-                red: createRedEngagementAgent(deps, agentRuntime, incident.accountableHumanId),
+                blue: createBlueTeam(deps, agentRuntime, incident.accountableHumanId),
+                red: createPatchBreaker(deps, agentRuntime, incident.accountableHumanId),
                 evaluate,
                 workspace,
                 recorder: trackedRecorder.recorder,

@@ -23,7 +23,7 @@ import {
   CounterexampleRegistry,
   sanitizeCounterexampleForBlue,
   type SanitizedCounterexample,
-} from '../../harness/counterexampleRegistry';
+} from '../../harness/engagement/counterexampleRegistry';
 import { oracleResponseProbes, scenarioFitsImpactCheck } from './arbiter';
 
 /**

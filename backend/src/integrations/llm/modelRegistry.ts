@@ -122,10 +122,39 @@ export interface ResolvedWorkerModel {
   callSettings: ModelCallSettings;
 }
 
+/** Agent-markdown `model_tier` (design §4): which class of model an agent needs, never a model name. */
+export type AgentModelTier = 'frontier' | 'fast';
+
+/**
+ * Resolves a worker's model. With `tier`, an agent run of that worker asks for that class of model:
+ * the worker's own model serves it if it is of that tier, otherwise another model of that tier
+ * from the same admin-curated provider allowlist (worker's own model when none is).
+ */
 export type WorkerModelResolver = (
   orgId: string,
   runtimeBindingRef: string | null | undefined,
+  tier?: AgentModelTier,
 ) => Promise<ResolvedWorkerModel>;
+
+const FAST_MODEL_PATTERNS: readonly RegExp[] = [/haiku/, /flash/, /\bmini\b|-mini/, /nano/, /\blite\b|-lite/, /small/, /instant/];
+
+/** Tier of a catalog modelId, by family name (small/cheap families are `fast`; everything else `frontier`). */
+export function classifyModelTier(modelId: string): AgentModelTier {
+  const normalized = normalizeModelIdForPricing(modelId);
+  return FAST_MODEL_PATTERNS.some((pattern) => pattern.test(normalized)) ? 'fast' : 'frontier';
+}
+
+/** The model of `tier` to use from an allowlist: the preferred one if it fits, else the first that does. */
+export function pickModelForTier(
+  allowedModels: readonly string[],
+  tier: AgentModelTier,
+  preferred: readonly (string | null | undefined)[],
+): string | null {
+  for (const candidate of preferred) {
+    if (candidate && allowedModels.includes(candidate) && classifyModelTier(candidate) === tier) return candidate;
+  }
+  return allowedModels.find((modelId) => classifyModelTier(modelId) === tier) ?? null;
+}
 
 /** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
 export interface ModelTokenPrice {

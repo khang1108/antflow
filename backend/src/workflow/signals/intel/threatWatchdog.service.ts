@@ -50,7 +50,7 @@ export interface ThreatWatchdogDeps {
   workers: WorkerService;
   audits: AuditRepository;
   clock: Clock;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   triggerOsvPoll: (
     ctx: RequestContext,
@@ -186,7 +186,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         targetRoot = precomputed.targetRoot;
       } else {
         try {
-          targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+          targetRoot = resolveContainedPath(deps.targetsRoot, target.targetId, {
             mustExist: true,
             allowRoot: false,
           });
@@ -506,7 +506,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         for (const target of allTargets) {
           let targetRoot: string | null = null;
           try {
-            targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+            targetRoot = resolveContainedPath(deps.targetsRoot, target.targetId, {
               mustExist: true,
               allowRoot: false,
             });
