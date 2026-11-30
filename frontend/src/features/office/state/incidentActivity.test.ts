@@ -28,6 +28,17 @@ const run: IncidentStreamEvent[] = [
 const at = (second: number) => T0 + second * 1000;
 
 describe('deriveIncidentActivity', () => {
+  it('maps v2 agent starts to their owner role and traces to recorded outcomes, not live work', () => {
+    const start = event(1, 'AGENT_THINKING_STARTED', { role: 'authz-prober', workerId: 'persistent-red-worker' });
+    const started = deriveIncidentActivity([start], at(2));
+    expect(started[roleActivityKey('Red Team Operator')]).toMatchObject({ status: 'working', label: 'authz-prober: Test cross-principal object access' });
+    const trace = event(3, 'AGENT_ATTEMPT_TRACE', { role: 'authz-prober', workerId: 'persistent-red-worker' });
+    const ended = deriveIncidentActivity([start, trace], at(4));
+    expect(ended[roleActivityKey('Red Team Operator')]).toMatchObject({ status: 'completed', label: 'authz-prober: run recorded' });
+    expect(ended['authz-prober']).toBeUndefined();
+    expect(deriveRoleTimeline([trace], 'incident-1')[roleActivityKey('Red Team Operator')]).toEqual([expect.objectContaining({ summary: 'authz-prober: run recorded' })]);
+    expect(deriveIncidentActivity([event(3, 'AGENT_ATTEMPT_TRACE', { role: 'unknown-agent' })], at(4))).toEqual({});
+  });
   it('shows the Arbiter replaying in the sandbox even though no LLM is thinking', () => {
     expect(deriveIncidentActivity(run, at(40))).toEqual({
       [roleActivityKey('Arbiter')]: {

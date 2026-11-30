@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
+import { CampaignsPage } from '@/features/campaigns/components/CampaignsPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { FleetGraphPage } from '@/features/fleet/FleetGraphPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
@@ -23,6 +24,10 @@ import { ShortcutProvider } from '@/shared/shortcuts';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
+import { ReviewWorkspaceProvider } from '@/features/security-review/components/ReviewWorkspaceProvider';
+import { ReviewWorkspaceBar } from '@/features/security-review/components/ReviewWorkspaceBar';
+import { RepositoryDetailPage } from '@/features/security-review/components/RepositoryDetailPage';
+import { IncidentFeedbackPreviewPage } from '@/features/security-review/components/FindingFeedbackPanel';
 
 function getCurrentPathname(): string {
   if (typeof window === 'undefined') return '/';
@@ -115,12 +120,20 @@ export function App() {
       ) : isAdminRoute ? (
         <AdminPage onExitAdmin={exitAdminRoute} />
       ) : (
-        <>
+        <ReviewWorkspaceProvider
+          key={`${authSession.organization.id}:${authSession.principal.id}:${authSession.sessionId}`}
+          actorId={authSession.principal.id}
+          canWrite={authSession.principal.roles.includes('org_admin')}
+        >
           <AppShell>
+            {route !== 'office' && <ReviewWorkspaceBar />}
             {route === 'office' && <VirtualOfficePage />}
             {route === 'overview' && <OverviewPage />}
             {route === 'fleet-graph' && <FleetGraphPage />}
             {route === 'repositories' && <RepositoriesPage />}
+            {route === 'repository-detail' && <RepositoryDetailPage />}
+            {route === 'incident-preview' && <IncidentFeedbackPreviewPage />}
+            {route === 'campaigns' && <CampaignsPage />}
             {route === 'incidents' && <IncidentsListPage />}
             {route === 'watchdog' && <AdvisoryImportPage />}
             {route === 'incident-command' && <IncidentCommandPage />}
@@ -138,7 +151,7 @@ export function App() {
               setEditRepoTargetId(null);
             }}
           />
-        </>
+        </ReviewWorkspaceProvider>
       )}
     </ShortcutProvider>
   );

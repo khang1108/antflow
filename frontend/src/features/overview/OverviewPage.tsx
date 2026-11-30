@@ -19,6 +19,7 @@ import { PipelineFunnelPanel } from './PipelineFunnelPanel';
 import { WorkforceCostPanel } from './WorkforceCostPanel';
 import { LiveTelemetryFeed } from './LiveTelemetryFeed';
 import { TrustBenchPanel } from './TrustBenchPanel';
+import { ReviewOverviewPanel } from '@/features/security-review/components/ReviewOverviewPanel';
 
 type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 
@@ -111,6 +112,8 @@ export function OverviewPage() {
         subsystems={dashboard?.subsystems ?? null}
         loading={loading}
       />
+
+      <ReviewOverviewPanel />
 
       {/* Floating Capsule Control & View Switcher Strip */}
       <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">

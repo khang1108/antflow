@@ -20,6 +20,7 @@ function getStatusTone(status: string): StatusTone {
     case 'passed':
     case 'immune':
       return 'emerald';
+    case 'inconclusive':
     case 'awaiting_approval':
     case 'pending':
     case 'review':

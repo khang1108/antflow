@@ -107,7 +107,7 @@ export function NewSecurityAuditModal({
       showToast(
         response.status === 'unsupported_runtime'
           ? `${activeTarget?.displayName ?? selectedTargetId}: Graphify + Threat Model still run; sandbox PoC reports UNSUPPORTED_RUNTIME`
-          : `Recon started for ${activeTarget?.displayName ?? selectedTargetId}`,
+          : `Audit started for ${activeTarget?.displayName ?? selectedTargetId}`,
       );
       onAuditCreated?.(response.auditRunId);
       onClose();
@@ -131,7 +131,7 @@ export function NewSecurityAuditModal({
     >
       <div className="mb-4 flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
         <p className="text-xs text-zinc-400">
-          Select an onboarded repository to launch Recon threat modeling and hypothesis generation.
+          Select an onboarded repository to start an isolated security investigation.
         </p>
         <Button
           type="button"

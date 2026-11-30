@@ -33,6 +33,9 @@ const rawIncidentRecordSchema = z
     status: incidentStatusSchema,
     severity: advisorySeveritySchema.nullable(),
     title: z.string().optional(),
+    detail: z.object({
+      campaignCandidate: z.object({ campaignId: z.string().min(1), candidateId: z.string().min(1) }).nullable().optional(),
+    }).optional(),
     containmentMode: z.enum(['none', 'active', 'lifted', 'expired']).optional(),
     findingsCount: z.number().int().nonnegative().optional(),
     openedAt: z.string().optional(),
@@ -371,6 +374,7 @@ export const incidentsApi = {
     if (parsed.cveBlock && parsed.impactBlock && parsed.evidenceBlock && parsed.remediationBlock) {
       return incidentDetailSchema.parse({
         incident: summary,
+        campaignCandidate: parsed.incident.detail?.campaignCandidate,
         cveBlock: parsed.cveBlock,
         impactBlock: parsed.impactBlock,
         evidenceBlock: parsed.evidenceBlock,
@@ -380,6 +384,7 @@ export const incidentsApi = {
 
     return incidentDetailSchema.parse({
       incident: summary,
+      campaignCandidate: parsed.incident.detail?.campaignCandidate,
       cveBlock: {
         digest: null,
         containment: { mode: summary.containmentMode, note: null, expiresAt: null },

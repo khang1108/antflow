@@ -13,6 +13,7 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { SkillVersionsPanel } from '@/features/security-review/components/SkillVersionsPanel';
 
 function describeApprovalResource(approval: SecurityApproval): string {
   const resource = parseSecurityApprovalResource(approval.resource);
@@ -121,10 +122,12 @@ export function ApprovalsPage() {
         </div>
       </section>
 
+      <SkillVersionsPanel />
+
       {totalCount === 0 && (
         <EmptyState
           icon={<ShieldCheck className="h-5 w-5" />}
-          title="No pending approvals"
+          title="No pending operational approvals"
           description="Requests requiring human authorization before remote Git mutations or privileged actions will appear here."
         />
       )}

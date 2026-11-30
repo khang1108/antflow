@@ -20,6 +20,7 @@ import { ContainmentBlock } from './blocks/ContainmentBlock';
 import { ExposureClock } from './blocks/ExposureClock';
 import { RolloutBlock } from './blocks/RolloutBlock';
 import { useIncidentShield } from './blocks/useIncidentShield';
+import { FindingFeedbackEntry } from '@/features/security-review/components/FindingFeedbackPanel';
 
 /** Statuses with no outgoing transitions in the incident state machine. */
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
@@ -27,6 +28,7 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   'not_reachable',
   'unsupported_runtime',
   'not_exploitable',
+  'inconclusive',
   'resolved',
   'failed',
   'cancelled',
@@ -48,6 +50,7 @@ export function IncidentCommandPage() {
   const loadDetail = useIncidentsStore((s) => s.loadDetail);
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const openCampaign = useWorkforceStore((s) => s.openCampaign);
   const isOrgAdmin = useWorkforceStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
@@ -353,6 +356,11 @@ export function IncidentCommandPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {detail?.campaignCandidate && (
+              <Button variant="secondary" onClick={() => openCampaign({ campaignId: detail.campaignCandidate!.campaignId })}>
+                Source Campaign ↗
+              </Button>
+            )}
             <Button
               variant="secondary"
               onClick={() => void loadDetail(selectedIncidentId)}
@@ -507,7 +515,10 @@ export function IncidentCommandPage() {
           <RolloutBlock rollouts={shield?.rollouts ?? []} onChanged={() => void reloadShield()} />
         </div>
       ) : activeTab === 'evidence' ? (
-        <EvidenceBlock detail={detail} />
+        <div className="space-y-4">
+          <EvidenceBlock detail={detail} />
+          <FindingFeedbackEntry incidentId={detail.incident.id} />
+        </div>
       ) : (
         <div className="space-y-4">
           {visibleCost && visibleCost.byRole.length > 0 && (

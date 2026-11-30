@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ScanSearch,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -29,6 +30,8 @@ import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
+import { useReviewWorkspace } from '@/features/security-review/components/ReviewWorkspaceProvider';
+import { PREVIEW_TARGET_ID } from '@/features/security-review/model/reviewWorkspace';
 import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
@@ -43,6 +46,9 @@ import {
 export function RepositoriesPage() {
   const authSession = useWorkforceStore((s) => s.authSession);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const openCampaign = useWorkforceStore((s) => s.openCampaign);
+  const openRepository = useWorkforceStore((s) => s.openRepository);
+  const review = useReviewWorkspace();
   const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
   const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
   const showToast = useWorkforceStore((s) => s.showToast);
@@ -242,6 +248,7 @@ export function RepositoriesPage() {
         subtitle="Manage onboarded Git repositories, CI/CD build & run YAML, vaulted sandbox .env variables, Shield Gateway routes, and 3D service pods."
         actions={
           <>
+            <Button variant="secondary" onClick={() => { review.enable(); openRepository({ targetId: PREVIEW_TARGET_ID, synthetic: true }); }}>Preview repository detail</Button>
             <Button
               variant="secondary"
               disabled={refreshing || loading}
@@ -379,7 +386,7 @@ export function RepositoriesPage() {
                       <div className="min-w-0 flex-1 space-y-2.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-                            {target.displayName}
+                            <button className="text-left hover:underline underline-offset-4" onClick={() => openRepository({ targetId: target.targetId })}>{target.displayName}</button>
                           </h2>
                           <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                             {target.targetId}
@@ -510,6 +517,11 @@ export function RepositoriesPage() {
                         >
                           <Network className="h-3 w-3" />
                           Knowledge Graph
+                        </Button>
+
+                        <Button variant="secondary" size="xs" onClick={() => openCampaign({ targetId: target.targetId })}>
+                          <ScanSearch className="h-3 w-3" />
+                          Campaigns
                         </Button>
 
                         <Button

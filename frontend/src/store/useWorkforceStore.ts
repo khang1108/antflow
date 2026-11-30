@@ -31,6 +31,9 @@ export type AppRoute =
   | 'overview'
   | 'fleet-graph'
   | 'repositories'
+  | 'repository-detail'
+  | 'incident-preview'
+  | 'campaigns'
   | 'incidents'
   | 'incident-command'
   | 'watchdog'
@@ -107,6 +110,8 @@ const INITIAL_SECURITY_STATE: SecuritySliceState = {
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
   graphNavIntent: KnowledgeGraphNavIntent | null;
+  campaignNavIntent: { campaignId?: string; targetId?: string; preview?: boolean } | null;
+  repositoryNavIntent: { targetId: string; synthetic?: boolean } | null;
   selectedWorkerId: string;
   workerFilter: string;
   workerSearch: string;
@@ -123,6 +128,8 @@ interface WorkforceState extends StoredWorkspace {
   signOut: () => Promise<void>;
 
   setRoute: (route: AppRoute) => void;
+  openCampaign: (intent: { campaignId?: string; targetId?: string; preview?: boolean }) => void;
+  openRepository: (intent: { targetId: string; synthetic?: boolean }) => void;
   openKnowledgeGraph: (intent: KnowledgeGraphNavIntent) => void;
   clearGraphNavIntent: () => void;
   selectWorker: (workerId: string) => void;
@@ -158,6 +165,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   ...initial,
   route: 'office',
   graphNavIntent: null,
+  campaignNavIntent: null,
+  repositoryNavIntent: null,
   selectedWorkerId: initial.workers[1]?.id ?? initial.workers[0]?.id ?? '',
   workerFilter: 'all',
   workerSearch: '',
@@ -266,6 +275,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       principal: structuredClone(DEFAULT_PRINCIPAL),
       workers: [],
       selectedWorkerId: '',
+      campaignNavIntent: null,
+      repositoryNavIntent: null,
       security: {
         ...state.security,
         targets: [],
@@ -275,6 +286,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   },
 
   setRoute: (route) => set({ route }),
+  openCampaign: (intent) => set({ campaignNavIntent: intent, route: 'campaigns' }),
+  openRepository: (intent) => set({ repositoryNavIntent: intent, route: 'repository-detail' }),
   openKnowledgeGraph: (intent) => set({ graphNavIntent: intent, route: 'fleet-graph' }),
   clearGraphNavIntent: () => set({ graphNavIntent: null }),
   selectWorker: (workerId) => set({ selectedWorkerId: workerId, route: 'profile' }),

@@ -1,6 +1,7 @@
 import type { IncidentStatus } from '@contracts/index';
 import type { IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import type { OfficeActivityEntry, StageRoomId, WorkerStatus } from '../model/types';
+import { AGENT_CATALOG } from '@/features/campaigns/model/redTeamView';
 
 export interface WorkerIncidentActivity {
   status: WorkerStatus;
@@ -29,6 +30,7 @@ export const FAILURE_VISIBLE_MS = 2 * 60 * 1000;
 
 /** Backend role slugs (events) -> the fixed response team's role titles (office workers). */
 const ROLE_TITLES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(AGENT_CATALOG.map((agent) => [agent.name, agent.owner])),
   'threat-intel-analyst': 'Threat Intel Analyst',
   intel: 'Threat Intel Analyst',
   'triage-hunt-analyst': 'Triage & Hunt Analyst',
@@ -334,7 +336,8 @@ export function deriveIncidentActivity(
       case 'AGENT_THINKING_STARTED':
         if (roleTitle) {
           const round = payloadNumber(payload, 'round');
-          const base = THINKING_LABELS[roleTitle] ?? 'Thinking';
+          const agent = AGENT_CATALOG.find((definition) => definition.name === payloadString(payload, 'role'));
+          const base = agent ? `${agent.name}: ${agent.task}` : THINKING_LABELS[roleTitle] ?? 'Thinking';
           const label = round > 0 ? `${base} (round ${round})` : base;
           const room = defaultStageRoomForRole(roleTitle, round);
           if (round > 0 && (roleTitle === 'Red Team Operator' || roleTitle === 'Blue Team Engineer')) {
@@ -346,6 +349,11 @@ export function deriveIncidentActivity(
         break;
       case 'AGENT_THINKING_FINISHED':
         if (roleTitle) clearActive(roleTitle);
+        break;
+      case 'AGENT_ATTEMPT_TRACE':
+        if (roleTitle) {
+          setOutcome(roleTitle, 'completed', `${payloadString(payload, 'role')}: run recorded`, atMs, defaultStageRoomForRole(roleTitle));
+        }
         break;
       case 'TOOL_CALL_EXECUTED': {
         const toolName = payloadString(payload, 'toolName');
@@ -836,7 +844,8 @@ export function deriveRoleTimeline(
       case 'AGENT_THINKING_STARTED':
         if (roleTitle) {
           const round = payloadNumber(payload, 'round');
-          const base = THINKING_LABELS[roleTitle] ?? 'Thinking';
+          const agent = AGENT_CATALOG.find((definition) => definition.name === payloadString(payload, 'role'));
+          const base = agent ? `${agent.name}: ${agent.task}` : THINKING_LABELS[roleTitle] ?? 'Thinking';
           push(
             roleTitle,
             round > 0 && (roleTitle === 'Red Team Operator' || roleTitle === 'Blue Team Engineer')
@@ -846,6 +855,9 @@ export function deriveRoleTimeline(
             event,
           );
         }
+        break;
+      case 'AGENT_ATTEMPT_TRACE':
+        if (roleTitle) push(roleTitle, 'completed', `${payloadString(payload, 'role')}: run recorded`, event);
         break;
       case 'EXPLOIT_CONFIRMED':
         push('Red Team Operator', 'completed', 'Confirmed exploitability in sandbox', event);

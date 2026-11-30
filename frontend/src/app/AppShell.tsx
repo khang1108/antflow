@@ -48,7 +48,8 @@ function readInitialDockPinned(): boolean {
 function getRouteIcon(route: AppRoute): LucideIcon {
   const matched = NAV_ITEMS.find((item) => item.id === route);
   if (matched) return matched.icon;
-  if (route === 'incident-command') return ShieldAlert;
+  if (route === 'incident-command' || route === 'incident-preview') return ShieldAlert;
+  if (route === 'repository-detail') return NAV_ITEMS.find((item) => item.id === 'repositories')?.icon ?? SettingsIcon;
   if (route === 'profile') return Users;
   return SettingsIcon;
 }
@@ -307,7 +308,8 @@ export function AppShell({ children }: AppShellProps) {
                 const active =
                   route === item.id ||
                   (item.id === 'response-team' && route === 'profile') ||
-                  (item.id === 'incidents' && route === 'incident-command');
+                  (item.id === 'repositories' && route === 'repository-detail') ||
+                  (item.id === 'incidents' && (route === 'incident-command' || route === 'incident-preview'));
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount
@@ -479,7 +481,8 @@ export function AppShell({ children }: AppShellProps) {
                 const active =
                   route === item.id ||
                   (item.id === 'response-team' && route === 'profile') ||
-                  (item.id === 'incidents' && route === 'incident-command');
+                  (item.id === 'repositories' && route === 'repository-detail') ||
+                  (item.id === 'incidents' && (route === 'incident-command' || route === 'incident-preview'));
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount

@@ -22,6 +22,8 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { WorkerGovernancePanel } from './WorkerGovernancePanel';
+import { WorkerAgentCatalog } from '@/features/campaigns/components/RedTeamCampaignDetail';
+import '@/features/campaigns/styles/red-team-workspace.css';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
 import { describeModelSelection } from '@/features/workforce/workerModelSelection';
 
@@ -179,6 +181,9 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           </p>
         </div>
       </div>
+
+      <WorkerAgentCatalog role={worker.role} />
+      <InlineAlert tone="info">Worker usage metrics use the legacy attribution model. They are not authoritative per-agent campaign costs.</InlineAlert>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
         <div className="space-y-5">

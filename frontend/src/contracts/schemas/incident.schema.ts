@@ -42,6 +42,7 @@ export const incidentStatusSchema = z.enum([
   'unsupported_runtime',
   'exploiting',
   'not_exploitable',
+  'inconclusive',
   'contained_remediating',
   'rolling_out',
   'awaiting_approval',
@@ -472,6 +473,10 @@ export type IncidentFindingDetail = z.infer<typeof incidentFindingDetailSchema>;
 
 export const incidentDetailSchema = z.object({
   incident: incidentSummarySchema,
+  campaignCandidate: z.object({
+    campaignId: z.string().min(1),
+    candidateId: z.string().min(1),
+  }).nullable().optional(),
   cveBlock: z.object({
     digest: advisoryDigestSchema.nullable(),
     containment: z.object({

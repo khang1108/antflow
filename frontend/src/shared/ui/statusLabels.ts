@@ -34,6 +34,7 @@ const LABEL_MAP: Record<string, string> = {
   unsupported_runtime: 'Unsupported runtime',
   exploiting: 'Exploiting',
   not_exploitable: 'Not exploitable',
+  inconclusive: 'Inconclusive',
   contained_remediating: 'Remediating',
   rolling_out: 'Staging canary',
   reverted: 'Canary failed',

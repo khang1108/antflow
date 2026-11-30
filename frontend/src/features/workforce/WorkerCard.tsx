@@ -2,7 +2,8 @@ import type { DigitalWorker } from '@domain/index';
 import type { WorkerOperationalMetricsDto } from '@/shared/api/workersApi';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
-import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { AGENT_CATALOG } from '@/features/campaigns/model/redTeamView';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerCardProps {
@@ -12,10 +13,8 @@ interface WorkerCardProps {
 }
 
 export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) {
-  const hasActivity = Boolean(metrics && (metrics.runsCount > 0 || metrics.sandboxRuns > 0));
-  const activityPct = metrics
-    ? Math.min(100, Math.max(hasActivity ? 18 : 0, metrics.runsCount * 14 + metrics.sandboxRuns * 8))
-    : 0;
+  const openCampaign = useWorkforceStore((state) => state.openCampaign);
+  const agents = AGENT_CATALOG.filter((agent) => agent.owner === worker.role);
 
   return (
     <article className="af-island af-island-hover flex min-w-0 flex-col justify-between gap-4 p-5">
@@ -39,29 +38,22 @@ export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) 
         </div>
 
         <p className="line-clamp-3 min-h-[48px] text-xs leading-relaxed text-zinc-400">
-          {worker.summary}
+          {worker.role === 'Red Team Operator'
+            ? 'Owns specialist agents that acquire test identities, investigate attacks, and re-attack patches. Independent confirmation belongs to the Arbiter.'
+            : worker.summary}
         </p>
 
-        <SegmentedMeter
-          value={activityPct}
-          segments={18}
-          tone={hasActivity ? 'emerald' : 'zinc'}
-          compact
-        />
+        <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+          <span>{agents.length ? `${agents.length} agent definitions` : worker.role === 'Arbiter' ? 'Deterministic verification' : 'Worker-governed execution'}</span>
+          <Button size="xs" variant="ghost" onClick={() => openCampaign({})}>Campaigns ↗</Button>
+        </div>
       </div>
 
       <div className="space-y-3 border-t border-dashed border-[#26262f] pt-3">
         <div className="flex items-center justify-between gap-2 text-[0.75rem]">
-          {hasActivity && metrics ? (
-            <span className="font-mono text-zinc-300 tabular-nums">
-              <strong className="font-medium text-zinc-100">
-                {metrics.runsCount} {metrics.runsCount === 1 ? 'run' : 'runs'}
-              </strong>{' '}
-              · ${metrics.estimatedUsd.toFixed(3)}
-            </span>
-          ) : (
-            <span className="text-zinc-500 tabular-nums">Standby · 0 runs</span>
-          )}
+          <span className="text-zinc-400 tabular-nums" title="Legacy attribution is not authoritative for campaign agent activity or cost.">
+            {metrics ? `Legacy runs: ${metrics.runsCount}` : 'Usage unavailable'}
+          </span>
           <span className="truncate text-zinc-500">
             Owner <strong className="font-medium text-zinc-300">{worker.accountableHumanName}</strong>
           </span>

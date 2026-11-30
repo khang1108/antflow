@@ -1,24 +1,11 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
-import { FlaskConical, Network, PanelsTopLeft } from 'lucide-react';
-import {
-  campaignWorkspaceReducer,
-  INITIAL_CAMPAIGN_WORKSPACE,
-  shouldShowCampaignTab,
-} from '@/features/campaigns/model/campaignWorkspace';
-import { createDemoCampaignSource } from '@/features/campaigns/data/campaignSource';
-import { CampaignWorkerBadges } from '@/features/campaigns/components/CampaignWorkerBadges';
-import { CampaignSourceSimulator } from '@/features/campaigns/components/CampaignSourceState';
-import { Button } from '@/shared/ui/Button';
+import { CampaignOfficeLink } from '@/features/campaigns/components/CampaignOfficeLink';
 import { cn } from '@/shared/lib/cn';
 import {
   OFFICE_FOCUS_DEPT_EVENT,
@@ -46,114 +33,11 @@ import {
 import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 
-const CampaignWorkspace = lazy(() =>
-  import('@/features/campaigns/components/CampaignWorkspace').then((module) => ({
-    default: module.CampaignWorkspace,
-  })),
-);
-
 export function VirtualOfficePage() {
-  const [state, dispatch] = useReducer(
-    campaignWorkspaceReducer,
-    INITIAL_CAMPAIGN_WORKSPACE,
-  );
-  const [source] = useState(createDemoCampaignSource);
-  const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
-  const showCampaign = shouldShowCampaignTab(state, snapshot.campaigns);
-  const previewCampaigns = () => {
-    source.enable();
-    const first = source.getSnapshot().campaigns[0];
-    if (first) dispatch({ type: 'open-demo', campaignId: first.id });
-  };
-  const exitDemo = () => {
-    source.reset();
-    dispatch({ type: 'leave-demo' });
-  };
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#09090b]">
-      <nav
-        aria-label="Office perspectives"
-        className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-[#24242c] bg-[#0c0c10]/90 px-3 py-2 backdrop-blur-md sm:px-4"
-      >
-        <div className="af-pill-tabs inline-flex items-center gap-1">
-          <Button
-            variant={state.officeView === 'campus' ? 'primary' : 'ghost'}
-            size="xs"
-            aria-pressed={state.officeView === 'campus'}
-            onClick={() => dispatch({ type: 'navigate', view: 'campus' })}
-          >
-            <PanelsTopLeft size={14} />
-            3D Office
-          </Button>
-          {showCampaign && (
-            <Button
-              variant={state.officeView === 'campaign' ? 'primary' : 'ghost'}
-              size="xs"
-              aria-pressed={state.officeView === 'campaign'}
-              onClick={() => dispatch({ type: 'navigate', view: 'campaign' })}
-            >
-              <Network size={14} />
-              Live Campaign <span className="rounded-full bg-black/15 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider">Demo</span>
-            </Button>
-          )}
-        </div>
-        {state.officeView === 'campaign' && snapshot.campaigns.length > 0 && (
-          <select
-            aria-label="Campaign"
-            className="af-capsule-select h-8 min-w-[230px] text-xs font-medium"
-            value={state.campaignId}
-            onChange={(event) =>
-              dispatch({
-                type: 'select-campaign',
-                campaignId: event.target.value,
-              })
-            }
-          >
-            {snapshot.campaigns.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title} · {item.target} ({item.status})
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {!state.demoEnabled ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={previewCampaigns}
-            >
-              <FlaskConical size={13} />
-              Preview campaigns
-            </Button>
-          ) : state.officeView === 'campaign' ? (
-            <CampaignSourceSimulator snapshot={snapshot} controls={source} campaignId={state.campaignId} onExit={exitDemo} />
-          ) : null}
-        </div>
-      </nav>
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {state.officeView === 'campus' ? (
-          <div className="relative h-full min-h-0">
-            <OfficeCampus />
-            {state.demoEnabled && <CampaignWorkerBadges source={snapshot} onFocus={(campaignId, sessionId) => {
-              dispatch({ type: 'select-campaign', campaignId });
-              dispatch({ type: 'select-view', view: 'swarm' });
-              dispatch({ type: 'back-to-live' });
-              dispatch({ type: 'focus-session', sessionId });
-            }} />}
-          </div>
-        ) : (
-          <Suspense
-            fallback={
-              <div className="p-6 text-sm text-zinc-400" role="status">
-                Loading campaign workspace…
-              </div>
-            }
-          >
-            <CampaignWorkspace state={state} dispatch={dispatch} source={snapshot} embeddedInOfficeNav />
-          </Suspense>
-        )}
-      </div>
+      <CampaignOfficeLink />
+      <div className="min-h-0 flex-1 overflow-hidden"><OfficeCampus /></div>
     </div>
   );
 }

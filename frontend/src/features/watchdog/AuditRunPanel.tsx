@@ -4,6 +4,7 @@ import { securityApi, type AuditRunDto } from '@/shared/api/securityApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 
 const POLL_MS = 3000;
 
@@ -52,6 +53,7 @@ export function AuditRunPanel({
   initialRuns = [],
   initialSelectedRunId = null,
 }: AuditRunPanelProps) {
+  const openCampaign = useWorkforceStore((state) => state.openCampaign);
   const [recentRuns, setRecentRuns] = useState<AuditRunDto[]>(initialRuns);
   const [selectedOverride, setSelectedOverride] = useState<{
     forPropId: string | null;
@@ -138,6 +140,7 @@ export function AuditRunPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 font-mono text-[0.6875rem] text-zinc-500">
+          <Button size="xs" variant="secondary" onClick={() => openCampaign({ targetId: run.targetId })}>Repository campaigns ↗</Button>
           {recentRuns.length > 0 && (
             <select
               aria-label="Select code audit run"
@@ -165,7 +168,7 @@ export function AuditRunPanel({
 
       {run.status === 'running' && (
         <p className="text-xs text-zinc-400">
-          Recon &amp; Threat Modeler is reading the code graph in an isolated worktree…
+          Security investigation in progress. Open repository campaigns for available Red Team v2 evidence.
         </p>
       )}
       {run.status === 'unsupported_runtime' && (

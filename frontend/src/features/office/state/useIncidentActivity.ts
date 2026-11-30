@@ -32,6 +32,7 @@ const TERMINAL: ReadonlySet<IncidentStatus> = new Set([
   'not_reachable',
   'unsupported_runtime',
   'not_exploitable',
+  'inconclusive',
   'resolved',
   'failed',
   'cancelled',

@@ -23,6 +23,7 @@ import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { formatStatusLabel } from '@/shared/ui/statusLabels';
 import { cn } from '@/shared/lib/cn';
+import { useReviewWorkspace } from '@/features/security-review/components/ReviewWorkspaceProvider';
 
 const PAGE_SIZE = 10;
 
@@ -34,6 +35,7 @@ const STATUS_OPTIONS: IncidentStatus[] = [
   'unsupported_runtime',
   'exploiting',
   'not_exploitable',
+  'inconclusive',
   'contained_remediating',
   'rolling_out',
   'awaiting_approval',
@@ -110,6 +112,7 @@ export function IncidentsListPage() {
   const loadList = useIncidentsStore((s) => s.loadList);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setRoute = useWorkforceStore((s) => s.setRoute);
+  const review = useReviewWorkspace();
 
   const [page, setPage] = useState(1);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -194,6 +197,7 @@ export function IncidentsListPage() {
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
+              <Button variant="secondary" size="sm" onClick={() => { review.enable(); setRoute('incident-preview'); }}>Preview finding feedback</Button>
               <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
                 Import Advisory
               </Button>
