@@ -7,9 +7,11 @@ Python 3 microservice for the PayMesh platform managing partner MCP tool manifes
 Runs on Python 3.11+ standard library (`ThreadingHTTPServer`) with an offline-capable `httpx` mesh transport shim (`PAYMESH_OFFLINE_MESH=1`).
 
 ```bash
-python3 -m src.server                                   # Start HTTP server on 127.0.0.1:4113
+python3 -m src.server                                   # Start HTTP server on 0.0.0.0:4113
 python3 -m unittest discover -s tests -p 'test_*.py'   # Run unit and integration test suite
 ```
+
+The server binds to all IPv4 interfaces (`0.0.0.0`). Use `localhost` or the machine's IP to connect. These sandbox fixtures are intentionally vulnerable; restrict access to a trusted test network and do not expose them to the public internet.
 
 ## HTTP Routes & Messaging Channels
 
