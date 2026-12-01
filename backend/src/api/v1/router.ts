@@ -70,6 +70,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     rulesOfEngagement: services.rulesOfEngagement,
     skillImprovement: services.skillImprovement,
     suppressions: services.suppressions,
+    playbookVersions: services.playbookVersions,
     activationRequests: services.activationRequests,
     missedBugs: services.missedBugs,
     vex: services.vex,

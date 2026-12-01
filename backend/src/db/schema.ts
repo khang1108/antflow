@@ -721,6 +721,8 @@ export const anomalyClusters = sqliteTable('anomaly_clusters', {
   triageJson: text('triage_json'),
   lastTriagedAt: text('last_triaged_at'),
   incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  // 0015: the focused campaign (audit run) a likely_attack verdict started.
+  auditRunId: text('audit_run_id'),
   firstSeenAt: text('first_seen_at').notNull(),
   lastSeenAt: text('last_seen_at').notNull(),
   createdAt: text('created_at').notNull(),

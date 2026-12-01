@@ -86,6 +86,7 @@ export interface SecurityRoutesOptions {
   campaignSteering?: import('../../../workflow/campaign/campaignSteering.service').CampaignSteeringService;
   rulesOfEngagement?: import('../../../platform/targets/rulesOfEngagement.service').RulesOfEngagementService;
   skillImprovement?: SkillImprovementService;
+  playbookVersions?: import('../../../workflow/campaign/playbookVersions.service').PlaybookVersionService;
   suppressions?: import('../../../workflow/campaign/suppression').SuppressionService;
   activationRequests?: import('../../../platform/governance/activationRequests').ActivationRequestService;
   missedBugs?: MissedBugsService;

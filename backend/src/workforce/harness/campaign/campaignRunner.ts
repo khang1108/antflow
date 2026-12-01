@@ -11,7 +11,7 @@ import type { Campaign, CampaignCellResult, CampaignKind, CampaignPlaybookRun, F
 import { MAX_DYNAMIC_CELLS } from '../../../contracts/campaign';
 import type { AgentDefinition, PlaybookDefinition } from '../../../contracts/playbook';
 import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
-import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
+import type { RawCodeGraphNode, SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
 import type { JudgeVerdict } from '../../../contracts/judge';
@@ -117,6 +117,71 @@ export interface RunRedCampaignInput {
   system?: CampaignSystemInput;
   /** Called once the campaign row exists (an audit run links itself to it, plan 6.12). */
   onCreated?: (campaignId: string) => Promise<void>;
+  /** Plan 6.10 / 6.11: a focused run (runtime anomaly, threat bulletin, graph-less target). */
+  focus?: CampaignFocus;
+}
+
+/**
+ * A focused campaign runs only the named playbooks (chosen by anomaly kind or vulnerability class,
+ * regardless of their `campaign_kinds`), with cells narrowed to the observed routes when the graph
+ * has them. If none of them matches the graph, `open-hunt` runs on the observed routes instead, so
+ * a focused run never ends with nothing to do.
+ */
+export interface CampaignFocus {
+  playbookIds: readonly string[];
+  routes?: ReadonlyArray<{ method: string; path: string }>;
+}
+
+export const FOCUS_FALLBACK_PLAYBOOK = 'open-hunt';
+
+function routeOf(node: RawCodeGraphNode): { method: string; path: string } {
+  const method = typeof node.metadata?.httpMethod === 'string' ? node.metadata.httpMethod : '';
+  const path = typeof node.metadata?.routePath === 'string' ? node.metadata.routePath : node.label;
+  return { method, path };
+}
+
+function sameRoute(a: { method: string; path: string }, b: { method: string; path: string }): boolean {
+  const norm = (p: string) => p.split('?')[0]!.replace(/\{([^}]+)\}/g, ':$1').replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ':p').replace(/\/+$/, '') || '/';
+  return (!a.method || !b.method || a.method.toUpperCase() === b.method.toUpperCase()) && norm(a.path) === norm(b.path);
+}
+
+/** Pure: the playbooks a focused run executes (see CampaignFocus). */
+export function selectFocusedPlaybooks(
+  playbooks: ReadonlyMap<string, PlaybookDefinition>,
+  members: ReadonlyArray<{ targetId: string; codeGraph: SecurityCodeGraph }>,
+  focus: CampaignFocus,
+  context: AppliesWhenContext = {},
+): ApplicablePlaybook[] {
+  const multi = members.length > 1;
+  const pick = (playbookId: string, anyRoute: boolean): ApplicablePlaybook | null => {
+    const playbook = playbooks.get(playbookId);
+    if (!playbook) return null;
+    const query = anyRoute ? 'entry_http where any' : playbook.frontmatter.applies_when.graphQuery;
+    const cells: MatrixCell[] = [];
+    const matchedRoutes: string[] = [];
+    for (const [index, member] of members.entries()) {
+      const memberContext = index === 0 ? context : { ...context, incidentPaths: undefined };
+      let matched = evaluateAppliesWhen(member.codeGraph, query, memberContext);
+      if (focus.routes && focus.routes.length > 0) {
+        const onRoute = matched.filter((node) => focus.routes!.some((r) => sameRoute(routeOf(node), r)));
+        if (onRoute.length > 0 || anyRoute) matched = onRoute;
+      }
+      if (matched.length === 0) continue;
+      const systemLevel = query.trim().startsWith(CROSS_SERVICE_PATH_KIND);
+      cells.push(...expandMatrix(playbook.frontmatter.matrix, matched).map((cell) => (systemLevel || !multi ? cell : { ...cell, service: member.targetId })));
+      matchedRoutes.push(...matched.map((node) => (systemLevel ? node.label : `${multi ? `${member.targetId}: ` : ''}${`${routeOf(node).method} ${routeOf(node).path}`.trim()}`)));
+      if (systemLevel) break;
+    }
+    return matchedRoutes.length > 0 ? { playbook, cells, matchedRoutes } : null;
+  };
+  const chosen = focus.playbookIds.map((id) => pick(id, false)).filter((entry): entry is ApplicablePlaybook => entry !== null);
+  if (chosen.length > 0) return chosen;
+  const fallback = pick(FOCUS_FALLBACK_PLAYBOOK, true);
+  if (fallback) return [fallback];
+  // Graph-less target (design §11.2 T2): no route is known yet; the playbook's cells are added as
+  // hunters register hypotheses from the live surface they crawl.
+  const openHunt = playbooks.get(FOCUS_FALLBACK_PLAYBOOK);
+  return openHunt ? [{ playbook: openHunt, cells: [], matchedRoutes: ['(no code graph: map the live surface first)'] }] : [];
 }
 
 export interface CampaignSystemMember extends SystemSnapshotMember {
@@ -320,10 +385,10 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   const memberIds = members.map((m) => m.targetId);
   const multi = members.length > 1;
   const systemPaths = input.system?.paths ?? [];
-  const applicable = selectSystemPlaybooks(lead, deps.playbooks, members, input.kind, {
-    ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}),
-    systemPaths,
-  });
+  const appliesContext = { ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}), systemPaths };
+  const applicable = input.focus
+    ? selectFocusedPlaybooks(deps.playbooks, members, input.focus, appliesContext)
+    : selectSystemPlaybooks(lead, deps.playbooks, members, input.kind, appliesContext);
   const applicableById = new Map(applicable.map((entry) => [entry.playbook.frontmatter.id, entry]));
   const applicablePlaybooks = new Map(applicable.map((entry) => [entry.playbook.frontmatter.id, entry.playbook]));
 

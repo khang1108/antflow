@@ -73,7 +73,7 @@ describe('I-10 — a confirmed campaign candidate becomes a hypothesis grounded 
 describe('I-11 — audit runs: one per target, honest unsupported runtime', () => {
   const ctx: RequestContext = { orgId: 'org_1', actorId: 'usr_1', correlationId: 'c_1' };
 
-  function setup(language: 'node_ts' | 'other') {
+  function setup(language: 'node_ts' | 'other', baseImage?: string) {
     const rows = new Map<string, AuditRunRecord>();
     const repo = {
       failInterrupted: vi.fn(async () => undefined),
@@ -102,6 +102,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
       displayName: 'FinLedger Pay',
       repoRef: 'backend/fixtures/targets/finledger-pay',
       runtime: { language, startCommand: 'npm start', testCommand: 'npm test' },
+      ...(baseImage ? { sandboxBuild: { baseImage } } : {}),
     });
     const target = { targetId: 'finledger-pay', ownerPrincipalId: 'usr_1', manifest } as unknown as SecurityTargetRecord;
     const resolveWorkerModel = vi.fn(async () => {
@@ -139,6 +140,14 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     expect(run.incidentIds).toEqual([]);
     expect(resolveWorkerModel).not.toHaveBeenCalled();
     expect(runCampaign).not.toHaveBeenCalled();
+  });
+
+  it('tier T2: a language the graph cannot parse runs when the manifest names a container image', async () => {
+    const { service, release } = setup('other', 'ghcr.io/example/app-runtime:1');
+    const result = await service.start(ctx, { targetId: 'finledger-pay', auditScope: 'full_service' });
+    expect(result.status).toBe('running');
+    release();
+    await service.idle();
   });
 
   it('a second audit of the same target while one is running is a 409', async () => {

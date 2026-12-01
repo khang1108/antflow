@@ -38,6 +38,8 @@ import { createCampaignRepository } from './workforce/harness/campaign/campaign.
 import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
 import { createMembersService, type MembersService } from './platform/auth/members.service';
 import { createActivationRequestService, type ActivationRequestService } from './platform/governance/activationRequests';
+import { createPlaybookVersionService, type PlaybookVersionService } from './workflow/campaign/playbookVersions.service';
+import { shippedPlaybooks } from './workflow/campaign/catalog.service';
 import { createFalsePositiveHandler, createSuppressionService, type SuppressionService } from './workflow/campaign/suppression';
 import { createSecretRedactor } from './engine/guardrails/secretRedactor';
 import { createRulesOfEngagementRepository } from './platform/targets/rulesOfEngagement.repository';
@@ -274,6 +276,7 @@ export interface AppContainer {
     campaignSteering: CampaignSteeringService;
     rulesOfEngagement: RulesOfEngagementService;
     suppressions: SuppressionService;
+    playbookVersions: PlaybookVersionService;
     activationRequests: ActivationRequestService;
     skillImprovement: SkillImprovementService;
     missedBugs: MissedBugsService;
@@ -569,6 +572,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const rulesOfEngagementRepo = createRulesOfEngagementRepository(dbClient);
   const rulesOfEngagement = createRulesOfEngagementService({ repo: rulesOfEngagementRepo, targets: securityTargetsRepo, audits, clock });
   const suppressions = createSuppressionService({ dbClient, clock });
+  const playbookVersions = createPlaybookVersionService({ dbClient, audits, clock, shipped: shippedPlaybooks });
   const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
@@ -597,7 +601,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         costRecorder,
         fleetGraphService,
         campaigns,
-        agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+        agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
         judgeEvidence,
         businessInvariants: businessInvariantsRepo,
@@ -688,7 +692,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     costRecorder,
     fleetGraphService,
     campaigns,
-    agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+    agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
     judgeEvidence,
     businessInvariants: businessInvariantsRepo,
@@ -715,6 +719,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
     collectOrgSecrets, vaultCrypto, fleetGraphService,
     targetsRoot, worktreesRoot,
+    // Plan 6.10: a likely attack starts a focused campaign; the audit service is built below and
+    // only called at run time.
+    startFocusedRun: (ctx, input) =>
+      auditRunsService.start(ctx, { targetId: input.targetId, auditScope: 'full_service' }, { trigger: 'runtime', focus: input.focus }),
+    campaignRunning: async (orgId, auditRunId) => (await auditRunsRepo.get(orgId, auditRunId))?.status === 'running',
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   registerSharedAnomalyRetriager(anomalyClusters, anomalyJob.reTriageCluster);
@@ -727,7 +736,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
-    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
     systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
@@ -743,6 +752,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       suppression_rule: {
         activate: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'active')),
         reject: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'rejected')),
+      },
+      playbook_version: {
+        activate: async (ctx, id) => void (await playbookVersions.activate(ctx, id)),
+        reject: async (ctx, id) => void (await playbookVersions.reject(ctx, id)),
       },
       skill_version: {
         activate: async (ctx, id) => void (await skillImprovement.approve(ctx, id)),
@@ -968,6 +981,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     syncOrgTargetsGit,
     triggerOsvPoll: triggerWatchdogPoll,
     resolveTargetContext,
+    startFocusedRun: (ctx, input) =>
+      auditRunsService.start(ctx, { targetId: input.targetId, auditScope: 'full_service' }, { trigger: 'watchdog', focus: input.focus }),
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'auto-watchdog' }),
   });
   threatWatchdog.start();
@@ -1015,6 +1030,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       auditRuns: auditRunsService,
       findingFeedback,
       suppressions,
+      playbookVersions,
       activationRequests,
       businessInvariants,
       campaignViews,

@@ -1,3 +1,4 @@
+import type { TargetManifest } from '../../contracts/types';
 import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { openSystemInstance, type SystemInstance } from '../../workforce/harness/campaign/systemInstance';
@@ -9,6 +10,7 @@ import {
   type RulesOfEngagement,
 } from '../../contracts/rulesOfEngagement';
 import type { SuppressionService } from './suppression';
+import type { PlaybookVersionService } from './playbookVersions.service';
 import type { RulesOfEngagementRepository } from '../../platform/targets/rulesOfEngagement.repository';
 import { deriveSystemAliases, type AliasLinkInput, type SystemAliasPlan } from '../../engine/sandbox/systemNetwork';
 import type { EntryExposure, SystemDescriptor } from '../../contracts/system';
@@ -48,6 +50,7 @@ import { CORE_WORKER_PROFILES } from '../../workforce/registry';
 import { createSecurityTools, type SandboxHttpProber } from '../../workforce/harness/tools';
 import type { CampaignBlackboardRepository } from '../../workforce/harness/campaign/campaignBlackboard';
 import { loadAllAgentDefinitions } from '../../workforce/harness/definitions/agents';
+import { readOpenApiSurface, withOpenApiEntrypoints } from '../../engine/code-graph/openapiSurface';
 import { loadAllPlaybookDefinitions } from '../../workforce/harness/definitions/playbooks';
 import type { CampaignRepository } from '../../workforce/harness/campaign/campaign.repository';
 import type { BusinessInvariantsRepository } from './businessInvariants.repository';
@@ -82,6 +85,8 @@ export interface TargetCampaignDeps {
   rulesOfEngagement?: Pick<RulesOfEngagementRepository, 'get'>;
   /** Plan 6.8: active (second-person-approved) suppression rules; a match is never judged. */
   suppressions?: Pick<SuppressionService, 'matchFor'>;
+  /** Plan 6.9: org-activated playbook versions laid over the shipped files. */
+  playbookVersions?: Pick<PlaybookVersionService, 'effectivePlaybooks'>;
   workers: WorkerService;
   targets: SecurityTargetsRepository;
   capabilityGrantRepository: CapabilityGrantRepository;
@@ -386,7 +391,7 @@ async function judgeWithArbiter(
   const entry = rt.members.get(entryId);
   if (!entry) throw new ValidationError(`'${entryId}' is not a member of this campaign's system`);
   if (!deps.judgeEvidence) throw new ValidationError('No judge evidence store is configured; the claim cannot be judged');
-  const definitions = loadCampaignDefinitions();
+  const definitions = await campaignDefinitionsFor(deps, ctx.orgId);
   const agent = definitions.agents.get(ARBITER_JUDGE_AGENT);
   if (!agent) throw new ValidationError(`Agent '${ARBITER_JUDGE_AGENT}' is not defined`);
   const owner = await createOwnerResolver(deps, ctx, context.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
@@ -618,6 +623,8 @@ export interface RunTargetCampaignInput extends CampaignRuntimeScope {
   sessionId: string;
   brief: string;
   incidentPaths?: RunRedCampaignInput['incidentPaths'];
+  /** Plan 6.10 / 6.11: a focused run (see CampaignFocus). */
+  focus?: RunRedCampaignInput['focus'];
   onAgentTrace?: RunRedCampaignDeps['onAgentTrace'];
 }
 
@@ -650,6 +657,13 @@ export function loadCampaignDefinitions(): Pick<RunRedCampaignDeps, 'agents' | '
   return cachedDefinitions;
 }
 
+/** The org's view: shipped agents, and each playbook at its org-activated version if any. */
+async function campaignDefinitionsFor(deps: TargetCampaignDeps, orgId: string): Promise<Pick<RunRedCampaignDeps, 'agents' | 'playbooks'>> {
+  const shipped = loadCampaignDefinitions();
+  if (!deps.playbookVersions) return shipped;
+  return { agents: shipped.agents, playbooks: await deps.playbookVersions.effectivePlaybooks(orgId) };
+}
+
 /**
  * One red-team campaign against one target worktree: red-lead and playbook agents on a shared
  * blackboard, every candidate judged by the Arbiter's differential oracle on fresh instances.
@@ -663,7 +677,7 @@ export async function buildCampaignCodeGraph(
   const { manifest } = target;
   const encryptedEnv = deps.vaultCrypto ? await deps.targets.getEncryptedEnv(ctx.orgId, target.targetId) : null;
   const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
-  return buildSecurityCodeGraph({
+  const graph = buildSecurityCodeGraph({
     workspaceRoot: scope.appRoot,
     targetId: target.targetId,
     auditScope: 'full_service',
@@ -671,7 +685,23 @@ export async function buildCampaignCodeGraph(
     envFile: manifest.runtime.envFile,
     ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
   });
+  if (!isGraphlessTarget(manifest)) return graph;
+  // Design §11.2 T2: no parser for this language; the HTTP surface comes from an OpenAPI document
+  // when the repo has one, otherwise hunters crawl the live sandbox.
+  const surface = readOpenApiSurface(scope.appRoot);
+  return surface ? withOpenApiEntrypoints(graph, surface) : graph;
 }
+
+/** Design §11.2 tier T2: a language the code graph cannot parse, but a runnable container. */
+export function isGraphlessTarget(manifest: Pick<TargetManifest, 'runtime'>): boolean {
+  return manifest.runtime.language === 'other';
+}
+
+/** Every T2 brief carries this: the graph knows nothing, so a source reading is only a lead. */
+export const GRAPHLESS_BRIEF =
+  'Tier T2 target: the code graph cannot parse this language, so it has no guards, stores or call chains. ' +
+  'Map the surface from the OpenAPI routes (if listed) or by crawling the live sandbox with sandbox_http_probe. ' +
+  'Treat anything learned from read_file_slice as unverified until a live request confirms it.';
 
 /** Core worker behind an agent's `owner_worker`, with its effective grants and its model at the agent's `effort`; cached per role and effort. */
 export function createOwnerResolver(
@@ -717,7 +747,7 @@ export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTarg
 
 async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTargetCampaignInput): Promise<TargetCampaignResult> {
   const { ctx, target } = input;
-  const definitions = loadCampaignDefinitions();
+  const definitions = await campaignDefinitionsFor(deps, ctx.orgId);
   const members = systemMembersOf(input);
   const multi = members.length > 1;
   const memberGraphs = new Map<string, SecurityCodeGraph>();
@@ -864,6 +894,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           ctx,
           targetId: target.targetId,
           kind: input.kind,
+          ...(input.focus ? { focus: input.focus } : {}),
           ...(deps.campaignStepBudget ? { budgetStepsMax: deps.campaignStepBudget } : {}),
           accountableHumanId: input.accountableHumanId,
           sessionId: input.sessionId,

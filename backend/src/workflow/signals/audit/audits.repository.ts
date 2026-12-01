@@ -1,3 +1,4 @@
+import type { AuditTrigger } from './audits.service';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
@@ -70,7 +71,7 @@ export function createAuditRunsRepository(client: DatabaseClient) {
       baseRef: string | null;
       requestedBy: string;
       startedAt: string;
-      trigger?: 'manual' | 'scheduled';
+      trigger?: AuditTrigger;
     }): Promise<AuditRunRecord> {
       const id = `audit_${randomUUID()}`;
       await client.db.insert(auditRuns).values({ id, ...input, trigger: input.trigger ?? 'manual', status: 'running' });

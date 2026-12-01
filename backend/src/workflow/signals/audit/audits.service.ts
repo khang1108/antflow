@@ -21,6 +21,8 @@ import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
 import {
   hypothesisFromCandidate,
   runTargetCampaign,
+  GRAPHLESS_BRIEF,
+  isGraphlessTarget,
   type RunTargetCampaignInput,
   type SystemMemberScope,
   type TargetCampaignDeps,
@@ -146,9 +148,30 @@ export interface StartAuditResult {
   status: AuditRunStatus;
 }
 
+/** Who started the run. Never client-supplied: the scheduler, the anomaly job and the watchdog pass theirs. */
+export type AuditTrigger = 'manual' | 'scheduled' | 'runtime' | 'watchdog';
+
+/**
+ * Plan 6.10 (design §13): a runtime anomaly or a contextual threat bulletin starts a FOCUSED
+ * campaign instead of opening an incident. The brief says what was seen and which playbook to start
+ * with; an incident (source `runtime` for anomalies) opens only for a judge-confirmed candidate.
+ */
+export interface AuditFocus {
+  brief: string;
+  incidentSource: 'audit' | 'runtime';
+  /** Playbooks to run (by anomaly kind or vulnerability class) and the observed routes. */
+  playbookIds: readonly string[];
+  routes?: ReadonlyArray<{ method: string; path: string }>;
+  onIncidentsOpened?: (incidentIds: string[]) => Promise<void>;
+}
+
+export interface StartAuditOptions {
+  trigger?: AuditTrigger;
+  focus?: AuditFocus;
+}
+
 export interface AuditService {
-  /** `trigger` is never client-supplied: only the scheduler passes `scheduled`. */
-  start(ctx: RequestContext, input: StartAuditInput, options?: { trigger?: 'manual' | 'scheduled' }): Promise<StartAuditResult>;
+  start(ctx: RequestContext, input: StartAuditInput, options?: StartAuditOptions): Promise<StartAuditResult>;
   get(ctx: RequestContext, auditRunId: string): Promise<AuditRunRecord>;
   list(ctx: RequestContext, options: { targetId?: string; systemId?: string; limit: number }): Promise<AuditRunRecord[]>;
   /** Resolves once every background run started so far has finished (tests, shutdown). */
@@ -159,6 +182,9 @@ function summarizeError(error: unknown, redactor: SecretRedactor): string {
   if (!(error instanceof Error)) return 'Audit failed';
   return redactor.redact(`${error.name}: ${error.message}`.replace(/\s+/g, ' ')).slice(0, 500);
 }
+
+/** Tier T2 focus: the API playbooks; anything they cannot match falls back to open-hunt. */
+export const GRAPHLESS_PLAYBOOKS = ['api1-bola', 'api2-broken-auth', 'api3-bopla', 'api5-bfla', 'api6-flow-race'];
 
 const CAMPAIGN_FAILURE_STATUSES: readonly CampaignStatus[] = ['failed', 'cancelled'];
 
@@ -195,6 +221,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
     run: AuditRunRecord,
     target: SecurityTargetRecord,
     system: { descriptor: SystemDescriptor; targets: SecurityTargetRecord[] },
+    focus?: AuditFocus,
   ): Promise<void> {
     const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
     const redactor = createSecretRedactor(orgSecrets);
@@ -233,6 +260,11 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         prepare: prepareWorkspace,
       });
       const { members } = prepared;
+      // Design §11.2 T2: a graph-less member gets the API playbooks as a focus (their graph predicates
+      // can only match OpenAPI routes); open-hunt covers whatever is crawled live.
+      const graphless = system.targets.some((t) => isGraphlessTarget(t.manifest));
+      const effectiveFocus: Pick<AuditFocus, 'playbookIds' | 'routes'> | undefined =
+        focus ?? (graphless ? { playbookIds: GRAPHLESS_PLAYBOOKS } : undefined);
       let result: TargetCampaignResult;
       try {
         const entry = members[0]!;
@@ -250,13 +282,17 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             appRoot: entry.appRoot,
             system: { descriptor: system.descriptor, members },
             usage,
-            kind: 'audit',
+            kind: run.trigger === 'runtime' || run.trigger === 'watchdog' ? 'runtime' : 'audit',
+            ...(effectiveFocus ? { focus: { playbookIds: effectiveFocus.playbookIds, ...(effectiveFocus.routes ? { routes: effectiveFocus.routes } : {}) } } : {}),
             findingKey: 'campaign',
             accountableHumanId: owner,
             sessionId: run.id,
             onCampaignCreated: (campaignId) => deps.repo.setCampaign(ctx.orgId, run.id, campaignId),
-            brief:
-              run.auditScope === 'diff_scoped' && run.baseRef
+            brief: focus
+              ? `Focused run ${run.id} (${run.trigger}) of ${scopeLine}. ${focus.brief}${graphless ? ` ${GRAPHLESS_BRIEF}` : ''}`
+              : graphless
+                ? `Audit run ${run.id} (${run.trigger}) of ${scopeLine}. ${GRAPHLESS_BRIEF}`
+                : run.auditScope === 'diff_scoped' && run.baseRef
                 ? `Audit run ${run.id} (${run.trigger}) of ${scopeLine}: prioritize routes changed since ${run.baseRef}, but every applicable playbook must still run.`
                 : `Audit run ${run.id} (${run.trigger}) of ${scopeLine}: full red-team campaign.`,
           },
@@ -292,13 +328,14 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
 
       const incidentIds: string[] = [];
       for (const { hypothesis, candidateId, entryTargetId } of findings) {
+        const source = focus?.incidentSource ?? 'audit';
         const incident = await deps.incidents.open(ctx, {
-          source: 'audit',
+          source,
           workerId: arbiter.id,
           targetId: entryTargetId,
           accountableHumanId: owner,
           severity: hypothesis.severity,
-          title: `[AUDIT] ${hypothesis.title}`.slice(0, 240),
+          title: `[${source === 'runtime' ? 'RUNTIME' : 'AUDIT'}] ${hypothesis.title}`.slice(0, 240),
         });
         await deps.incidents.patchDetail(ctx, incident.id, {
           hypothesis,
@@ -317,6 +354,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       }
       await finish('completed', { hypotheses, incidentIds });
       await usage.billTo(deps.costRecorder, ctx, incidentIds);
+      if (incidentIds.length > 0) await focus?.onIncidentsOpened?.(incidentIds).catch((error) => deps.onError?.('audit.focus', summarizeError(error, redactor)));
       // Enqueued after the run is recorded, most severe first.
       for (const incidentId of incidentIds) deps.pipeline.enqueue(ctx.orgId, incidentId);
     } catch (error) {
@@ -370,8 +408,9 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
           trigger: options.trigger ?? 'manual',
         });
 
-        // Honest, zero-token refusal: never pretend to audit a runtime we cannot boot or patch.
-        if (targets.some((t) => t.manifest.runtime.language === 'other')) {
+        // Honest, zero-token refusal: never pretend to audit a runtime we cannot boot. A language the
+        // graph cannot parse is fine (tier T2) as long as the manifest names a container image.
+        if (targets.some((t) => isGraphlessTarget(t.manifest) && !t.manifest.sandboxBuild?.baseImage)) {
           await deps.repo.finish(ctx.orgId, run.id, {
             status: 'unsupported_runtime',
             completedAt: deps.clock.now().toISOString(),
@@ -380,7 +419,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         }
 
         started = true;
-        const job = execute(ctx, run, target, { descriptor, targets }).finally(() => {
+        const job = execute(ctx, run, target, { descriptor, targets }, options.focus).finally(() => {
           inFlight.delete(key);
           running.delete(job);
         });

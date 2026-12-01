@@ -31,7 +31,7 @@ const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1
  * (declare → operationalize → review), and the read-only campaign blackboard.
  */
 export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, rulesOfEngagement, skillImprovement, suppressions, activationRequests, missedBugs, vex } = options;
+  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, rulesOfEngagement, skillImprovement, suppressions, playbookVersions, activationRequests, missedBugs, vex } = options;
   const engineerOnly = { preHandler: options.requireRoles(...ENGINEER_ROLES) };
 
   // Design §10 row 2: rules of engagement per target, enforced on every campaign and judge probe.
@@ -48,7 +48,32 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
 
   // Plan 6.12: what the engine ships. Prompts are not secret; tools are requests, not grants.
   app.get('/agents', async () => ({ agents: agentCatalog() }));
-  app.get('/playbooks', async () => ({ playbooks: playbookCatalog() }));
+  // Plan 6.9: each playbook with the org's versions; the active one (if any) is what campaigns use.
+  app.get('/playbooks', async (request) => {
+    const versions = playbookVersions ? await playbookVersions.list(toCtx(request)) : [];
+    return {
+      playbooks: playbookCatalog().map((entry) => {
+        const own = versions.filter((v) => v.playbookId === entry.id);
+        return { ...entry, activeVersion: own.find((v) => v.status === 'active')?.version ?? entry.shippedVersion, versions: own };
+      }),
+    };
+  });
+
+  if (playbookVersions && activationRequests) {
+    // Propose = a new version + an activation request; a second engineer activates it (§10.1).
+    app.post('/playbooks/:id/versions', engineerOnly, async (request, reply) => {
+      const { id } = idParamsSchema.parse(request.params);
+      const ctx = toCtx(request);
+      const version = await playbookVersions.propose(ctx, id, request.body);
+      const activation = await activationRequests.propose(ctx, {
+        subjectKind: 'playbook_version',
+        subjectId: version.id,
+        proposedBy: ctx.actorId,
+        proposedByKind: 'human',
+      });
+      return reply.code(201).send({ version, activationRequest: activation });
+    });
+  }
 
   if (findingFeedback) {
     // A verdict cancels the incident and (false positive) proposes a suppression rule: engineers only.

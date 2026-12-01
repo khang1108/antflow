@@ -289,6 +289,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     ];
 
     const watchdogRepo = createWatchdogRepository(container.dbClient);
+    const focused: string[] = [];
     const svc = createThreatWatchdogService({
       repo: watchdogRepo,
       targets: container.repositories.securityTargets,
@@ -317,6 +318,10 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
         }),
       }),
       presets,
+      startFocusedRun: async (_ctx, input) => {
+        focused.push(input.targetId);
+        return { auditRunId: `run_${focused.length}` };
+      },
     });
 
     // minSeverity = CRITICAL, maxCampaignsPerTick = 1:
@@ -328,12 +333,15 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     });
     const tick1 = await svc.runNow(ctx);
     expect(tick1.bulletinsProcessed).toBe(1);
-    expect(tick1.incidentsOpened).toBe(1);
+    // Plan 6.10: a contextual match starts a focused campaign, never an incident directly.
+    expect(tick1.campaignsStarted).toBe(1);
+    expect(tick1.incidentsOpened).toBe(0);
+    expect(focused).toEqual(['unauth-svc']);
 
     const { bulletins } = await svc.listBulletins(ctx.orgId);
     const elevated = bulletins.find((b) => b.bulletinKey === 'LOW-ELEVATED-01');
     expect(elevated).toBeDefined();
-    expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.outcome).toBe('incident_opened');
+    expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.outcome).toBe('campaign_started');
     expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.prefilterReason).toContain(
       'Contextual elevation',
     );

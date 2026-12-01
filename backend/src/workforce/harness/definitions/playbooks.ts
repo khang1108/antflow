@@ -9,7 +9,11 @@ import { parseFrontmatterDocument } from './frontmatter';
 const PLAYBOOKS_DIR = resolveBackendSrcPath('workforce', 'playbooks');
 
 export function loadPlaybookFile(filePath: string): PlaybookDefinition {
-  const raw = readFileSync(filePath, 'utf-8');
+  return parsePlaybookMarkdown(readFileSync(filePath, 'utf-8'), filePath);
+}
+
+/** Same validation as a shipped file; used for org-edited playbook versions (§10 row 5). */
+export function parsePlaybookMarkdown(raw: string, filePath: string): PlaybookDefinition {
   const { frontmatter, body } = parseFrontmatterDocument(raw, filePath);
   const parsed = playbookFrontmatterSchema.safeParse(frontmatter);
   if (!parsed.success) {
