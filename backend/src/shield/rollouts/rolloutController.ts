@@ -402,31 +402,33 @@ export function createRolloutController(deps: RolloutControllerDeps) {
       if (!finding) throw new NotFoundError('Finding not found in incident');
       if (finding.status !== 'verified') throw new ConflictError(`Finding is ${finding.status}, not verified`);
       if (!finding.branchName) throw new ValidationError('Finding has no fix branch');
+      // §14.8: the candidate is the fix target's repo (the member Blue patched), not necessarily the entry.
+      const repoTargetId = finding.fixTargetId ?? incident.targetId;
 
-      const manifest = await loadManifest(ctx.orgId, incident.targetId);
+      const manifest = await loadManifest(ctx.orgId, repoTargetId);
       const nowIso = clock.now().toISOString();
       const { worktreePath, currentDiffSha256 } = await deps.worktreeResolver.resolve({
-        orgId: ctx.orgId, targetId: incident.targetId, incidentId: incident.id, findingId: finding.id, branchName: finding.branchName,
+        orgId: ctx.orgId, targetId: repoTargetId, incidentId: incident.id, findingId: finding.id, branchName: finding.branchName,
       });
       const trustReport = await deps.incidentsRepo.getLatestTrustReportByFinding(ctx.orgId, finding.id);
-      const policy = await policies.findActiveForTarget(ctx.orgId, incident.targetId, nowIso);
+      const policy = await policies.findActiveForTarget(ctx.orgId, repoTargetId, nowIso);
       assertRolloutAllowed({
         trustReport, policy, manifest, currentDiffSha256, nowIso,
-        activeRollout: await repo.findActiveByTarget(ctx.orgId, incident.targetId),
+        activeRollout: await repo.findActiveByTarget(ctx.orgId, repoTargetId),
       });
       if (!policy || !trustReport) throw new ConflictError('Rollout guard invariant broken');
       const commitSha = await gitHead(worktreePath);
       const target = deploymentTarget(ctx.orgId, manifest);
 
       let rollout = await repo.create(ctx.orgId, {
-        incidentId: incident.id, findingId: finding.id, targetId: incident.targetId, policyId: policy.id,
+        incidentId: incident.id, findingId: finding.id, targetId: repoTargetId, policyId: policy.id,
         commitSha, diffSha256: currentDiffSha256, canary: policy.canary, startedBy: ctx.actorId, nowIso,
       });
       await audits.append(ctx, {
         action: 'rollout.started', targetType: 'rollout', targetId: rollout.id, outcome: 'success',
         evidence: { incidentId: incident.id, findingId: finding.id, policyId: policy.id, commitSha, diffSha256: currentDiffSha256, steps: policy.canary.steps },
       });
-      await moveIncident(ctx, rollout, { incident: 'rolling_out', finding: 'rolling_out' }, 'Trust Gate verified the fix; running a staging canary before the Draft PR', {
+      await moveIncident(ctx, rollout, { incident: 'rolling_out', finding: 'rolling_out' }, 'Tests and the arbiter-judge verified the fix; running a staging canary before the Draft PR', {
         type: 'ROLLOUT_STARTED', payload: { rolloutId: rollout.id, findingId: finding.id, commitSha, diffSha256: currentDiffSha256, steps: policy.canary.steps },
       });
       await notify(ctx, rollout, 'rollout_started', `Staging canary ${policy.canary.steps.join('/')}% started for commit ${commitSha.slice(0, 12)}`);
@@ -436,7 +438,7 @@ export function createRolloutController(deps: RolloutControllerDeps) {
         rollout = (await repo.update(ctx.orgId, rollout.id, ['pending'], { status: assertRolloutTransition(rollout.status, 'starting'), nowIso })) ?? rollout;
         const stable = await deps.deployment.ensureStable(target);
         const candidate = await deps.deployment.startCandidate(target, worktreePath, commitSha);
-        gateway.setUpstreams(ctx.orgId, incident.targetId, {
+        gateway.setUpstreams(ctx.orgId, repoTargetId, {
           stable: stable.url, candidate: { url: candidate.url, rolloutId: rollout.id }, businessRoutes: manifest.deployment?.businessRoutes,
         });
         const canary = await repo.update(ctx.orgId, rollout.id, ['starting'], { status: assertRolloutTransition('starting', 'canary'), nowIso: clock.now().toISOString() });

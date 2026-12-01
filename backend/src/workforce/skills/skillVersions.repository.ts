@@ -7,7 +7,8 @@ import { skillVersions } from '../../db/schema';
 
 export const skillVersionStatusSchema = z.enum(['proposed', 'approved', 'rejected', 'superseded']);
 export type SkillVersionStatus = z.infer<typeof skillVersionStatusSchema>;
-export const skillTriggerKindSchema = z.enum(['finding_confirmed', 'held_out_bypass', 'missed_bug']);
+/** `held_out_bypass` is the pre-§9 name of `judge_bypass`, kept so older proposals still read. */
+export const skillTriggerKindSchema = z.enum(['finding_confirmed', 'judge_bypass', 'missed_bug', 'held_out_bypass']);
 export type SkillTriggerKind = z.infer<typeof skillTriggerKindSchema>;
 
 export const skillRegressionStatusSchema = z.enum(['running', 'passed', 'failed', 'error']);

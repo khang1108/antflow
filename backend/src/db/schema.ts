@@ -529,6 +529,7 @@ export const trustReports = sqliteTable('trust_reports', {
   autonomyReason: text('autonomy_reason'),
   warningsJson: text('warnings_json').notNull().default('[]'),
   advisoryReviewJson: text('advisory_review_json'),
+  judgeSessionId: text('judge_session_id'),
   createdAt: text('created_at').notNull(),
 });
 

@@ -37,7 +37,7 @@ import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
 import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
 import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
 import { createCampaignBlackboardRepository } from './workforce/harness/campaign/campaignBlackboard';
-import type { TargetCampaignDeps } from './workflow/campaign/targetCampaign';
+import { judgePatch, type TargetCampaignDeps } from './workflow/campaign/targetCampaign';
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './workforce/roles/security-gatekeeper/gatekeeperReview';
 import { provisionResponseTeam } from './platform/workers/coreWorkers';
@@ -218,7 +218,7 @@ import { createVexService, type VexService } from './workflow/campaign/vex.servi
 import { createAdvisoryChainService, type AdvisoryChainService } from './workflow/campaign/advisoryChain';
 import { defaultArchitectureProfileStore } from './platform/targets/architectureMemory';
 import { createSkillVersionsRepository } from './workforce/skills/skillVersions.repository';
-import { createJudgeEvidenceRepository } from './workforce/roles/arbiter/evidenceRecorder';
+import { createJudgeEvidenceRepository, type JudgeEvidenceRepository } from './workforce/roles/arbiter/evidenceRecorder';
 import { createAuditRunsRepository } from './workflow/signals/audit/audits.repository';
 import { createAuditScheduler } from './workflow/signals/audit/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './workflow/signals/runtime/anomalyClusters.repository';
@@ -249,6 +249,7 @@ export interface AppContainer {
     securityAdvisories: SecurityAdvisoriesRepository;
     policies: PoliciesRepository;
     anomalyClusters: AnomalyClustersRepository;
+    judgeEvidence: JudgeEvidenceRepository;
   };
   services: {
     auth: AuthService;
@@ -459,7 +460,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
   const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targetsRoot, targets: securityTargetsRepo });
   const rolloutsRepo = createRolloutsRepository(dbClient);
-  const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
+  const judgeEvidence = createJudgeEvidenceRepository(dbClient);
+  const githubPublisher = createGitHubPublisher({ judgeEvidence, dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
     worktreeResolver,
     // Staging canary results become Draft PR evidence.
     canaryFor: async (orgId, incidentId, findingId) => (await rolloutsRepo.listByIncident(orgId, incidentId)).find((r) => r.findingId === findingId) ?? null,
@@ -554,7 +556,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
   const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
-  const judgeEvidence = createJudgeEvidenceRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
   const skillVersionsRepo = createSkillVersionsRepository(dbClient);
   const skillImprovement = createSkillImprovementService({
@@ -627,10 +628,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               resolveWorkerModel,
               costRecorder,
               fleetGraphService,
-              heldOutDb: dbClient,
               skillVersions: skillVersionsRepo,
-              onHeldOutBypass: (ctx, { targetId, accountableHumanId, ...rest }) =>
-                skillImprovement.trigger(ctx, { targetId, accountableHumanId, trigger: { kind: 'held_out_bypass', ...rest } }),
+              campaigns,
+              blackboard: campaignBlackboard,
+              judgePatch: (input) => judgePatch(campaignDeps!, input),
+              onJudgeBypass: (ctx, { targetId, accountableHumanId, ...rest }) =>
+                skillImprovement.trigger(ctx, { targetId, accountableHumanId, trigger: { kind: 'judge_bypass', ...rest } }),
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
@@ -940,6 +943,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       securityAdvisories: securityAdvisoriesRepo,
       policies: policyRepo,
       anomalyClusters,
+      judgeEvidence,
     },
     services: {
       auth: authService,

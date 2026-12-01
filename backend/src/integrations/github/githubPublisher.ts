@@ -16,39 +16,81 @@ import { approvalDecisionSchema, approvalSchema } from '../../platform/policies/
 import type { RemediationPolicy, Rollout, TrustReport, VariantMetrics } from '../../contracts/incident';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { GitHubPublisherPort, WorktreeResolver } from './githubPublisherPort';
+import type { JudgeSessionRecord } from '../../contracts/judge';
+import { enforceVerdictBoundary, type JudgeEvidenceRepository, type RecordedRequestRef } from '../../workforce/roles/arbiter/evidenceRecorder';
 
 export function computeActionFingerprint(policyId: string | null | undefined, incidentId: string, findingId: string, diffSha256: string) {
   return createHash('sha256').update(`github_draft_pr:${policyId ?? 'manual'}:${incidentId}:${findingId}:${diffSha256}`).digest('hex');
 }
 export function publishIdempotencyKey(incidentId: string, findingId: string, diffSha256: string) { return `pr:${incidentId}:${findingId}:${diffSha256}`; }
-/** NFR-02 / AC-07: nothing is published without a stored `verified` Trust Report for exactly this diff. */
+/** NFR-02 / AC-07: nothing is published without a stored `verified` verification report for exactly this diff. */
 export function trustReportProblem(report: TrustReport | null, finding: SecurityFindingRecord, currentDiffSha256: string): string | null {
-  if (!report) return 'No Trust Report for this finding';
-  if (report.findingId !== finding.id || report.incidentId !== finding.incidentId) return 'Trust Report belongs to another finding';
-  if (report.verdict !== 'verified') return 'Trust Report verdict is not verified';
-  if (report.diffSha256 !== currentDiffSha256 || report.diffSha256 !== finding.diffSha256) return 'Trust Report was issued for a different diff';
+  if (!report) return 'No verification report for this finding';
+  if (report.findingId !== finding.id || report.incidentId !== finding.incidentId) return 'Verification report belongs to another finding';
+  if (report.verdict !== 'verified') return 'Verification report verdict is not verified';
+  if (report.diffSha256 !== currentDiffSha256 || report.diffSha256 !== finding.diffSha256) return 'Verification report was issued for a different diff';
+  if (!report.judgeSessionId) return 'Verification report names no arbiter-judge patch session';
+  return null;
+}
+
+export interface PublishJudgeEvidence {
+  session: JudgeSessionRecord | null;
+  /** Requests the harness recorded in that session. */
+  requests: readonly RecordedRequestRef[];
+}
+
+/**
+ * Design §9 / §14.8: publish only on an arbiter-judge `patch` session that ruled `fixed` for THIS
+ * finding, the one the verification report and the finding's final verification name, and whose
+ * citations still satisfy the citation rule against what the harness recorded (re-checked here, in
+ * code, never taken from the stored verdict alone). The fix target must be a member it ran.
+ */
+export function judgeFixedProblem(finding: SecurityFindingRecord, report: TrustReport | null, judge: PublishJudgeEvidence): string | null {
+  const { session } = judge;
+  if (!session) return 'No arbiter-judge patch session for this finding';
+  if (session.orgId !== finding.orgId || session.findingId !== finding.id) return 'Judge session belongs to another finding';
+  if (session.purpose !== 'patch') return 'Judge session did not judge a patch';
+  if (session.id !== report?.judgeSessionId || session.id !== finding.finalVerification?.judgeSessionId) {
+    return 'Judge session is not the one that verified this diff';
+  }
+  if (session.verdict !== 'fixed' || session.verdictDowngraded) return `Judge session ruled ${session.verdict ?? 'nothing'}, not fixed`;
+  if (enforceVerdictBoundary(session.verdict, session.citedRequestIds, judge.requests).verdict !== 'fixed') {
+    return 'Judge verdict does not cite a recorded PoC replay and a recorded control from its own session';
+  }
+  const fixTarget = finding.fixTargetId;
+  const ranOn = finding.finalVerification?.verifiedOn ?? [];
+  if (fixTarget && ranOn.length > 0 && !ranOn.some((m) => m.targetId === fixTarget && m.patched)) {
+    return 'Fix target is not the patched member of the system the judge ran';
+  }
   return null;
 }
 
 export function evaluatePublishEligibility(input: {
   policy: RemediationPolicy | null; nowIso: string; finding: SecurityFindingRecord;
   currentDiffSha256: string; protection: { requiresReview: boolean } | null; trustReport: TrustReport | null;
+  judge: PublishJudgeEvidence;
 }): { kind: 'rejected'; reason: string } | { kind: 'approval_required'; reason: string } | { kind: 'auto_draft_pr'; policyId: string } {
   const { policy, finding, currentDiffSha256, protection, nowIso } = input;
   if (finding.status !== 'verified') return { kind: 'rejected', reason: 'Finding must be verified' };
   if (!finding.diffSha256 || finding.diffSha256 !== currentDiffSha256) return { kind: 'rejected', reason: 'Worktree diff changed after verification' };
   const trustProblem = trustReportProblem(input.trustReport, finding, currentDiffSha256);
   if (trustProblem) return { kind: 'rejected', reason: trustProblem };
+  const judgeProblem = judgeFixedProblem(finding, input.trustReport, input.judge);
+  if (judgeProblem) return { kind: 'rejected', reason: judgeProblem };
   if (!policy) return { kind: 'approval_required', reason: 'No active remediation policy' };
   if (policy.orgId !== finding.orgId) return { kind: 'approval_required', reason: 'Policy does not belong to the finding organization' };
   if (policy.status !== 'active' || !Number.isFinite(Date.parse(policy.expiresAt)) || Date.parse(policy.expiresAt) <= Date.parse(nowIso)) return { kind: 'approval_required', reason: 'Policy is revoked or expired' };
   if (!protection?.requiresReview) return { kind: 'approval_required', reason: 'Base branch protection does not require review' };
   if (!finding.branchName?.startsWith(policy.branchPrefix)) return { kind: 'approval_required', reason: 'Branch does not match policy prefix' };
   const verification = finding.finalVerification;
+  // Policy check names predate design §9 and stay stable (signed policies): `phase1_oracle` is the
+  // fix repo's tests; `engagement_held` and `held_out_variants` are the judge's `fixed` verdict on
+  // its own variants, which Blue never saw.
+  const judgeFixed = verification !== null && verification.judgeVerdict === 'fixed' && verification.judgeSessionId.length > 0;
   const checks: Record<string, boolean> = {
     phase1_oracle: verification?.testCommandPassed === true && verification.existingTestsUnmodified === true,
-    engagement_held: verification !== null && verification.hiddenVariantsWon === 0,
-    held_out_variants: verification !== null && verification.hiddenVariantsTried > 0 && verification.hiddenVariantsWon === 0,
+    engagement_held: judgeFixed,
+    held_out_variants: judgeFixed,
   };
   if (!verification || verification.findingId !== finding.id || verification.diffSha256 !== currentDiffSha256 ||
     !['phase1_oracle', 'engagement_held', 'held_out_variants', ...policy.requiredChecks].every(check => checks[check] === true)) {
@@ -85,6 +127,22 @@ export function renderGatekeeperReview(report: TrustReport | null): string[] {
   ];
 }
 
+/** §14.8: the system, the entry path and every member's commit the judge verified on. */
+export function renderSystemEvidence(detail: IncidentDetailResult, finding: SecurityFindingRecord): string[] {
+  const original = (detail.incident.detail.winningExploits ?? []).find((w) => w.findingId === finding.findingKey && w.round === 0);
+  const entry = finding.entryServiceId ?? detail.incident.targetId;
+  const path = (original?.exploit.requests ?? []).slice(0, 6).map((r) => `${r.service ? `${r.service}: ` : ''}${r.method} ${r.path.split('?')[0]}`);
+  const members = finding.finalVerification?.verifiedOn ?? [];
+  return [
+    '## System',
+    `System: ${finding.systemId ?? 'single service'}; entry: ${entry}${finding.entryExposure ? ` (${finding.entryExposure})` : ''}; fixed in: ${finding.fixTargetId ?? detail.incident.targetId}`,
+    ...(path.length > 0 ? [`Entry path: ${path.join(' → ')}`] : []),
+    ...(members.length > 0
+      ? [`Verified together: ${members.map((m) => `${m.targetId}@${m.commitSha ? m.commitSha.slice(0, 12) : 'unknown'}${m.patched ? ' (patched)' : ''}`).join(', ')}`]
+      : []),
+  ];
+}
+
 export function renderDraftPrBody(detail: IncidentDetailResult, finding: SecurityFindingRecord, fingerprint: string, canary: Rollout | null = null, trustReport: TrustReport | null = null) {
   const rounds = detail.findings.find(f => f.id === finding.id)?.rounds ?? [];
   const lines = [
@@ -94,11 +152,12 @@ export function renderDraftPrBody(detail: IncidentDetailResult, finding: Securit
     `Summary: ${detail.incident.detail.digest?.summary ?? finding.title}`,
     `Exposure: ${detail.incident.detail.exposure?.businessFunctions.join(', ') ?? 'See incident evidence'}`,
     `Oracle: ${finding.oracle?.scriptSha256 ?? 'See incident evidence'}`,
+    ...renderSystemEvidence(detail, finding),
     '## Red ↔ Blue timeline',
-    ...rounds.map(r => `Round ${r.roundNumber}: ${r.status}; Phase 1: ${r.phase1Passed === true ? 'PASS' : 'not passed'}; variants tried: ${r.variantsTried}; bypasses: ${r.winningVariantIds.length}`),
-    '## Held-out verification',
-    `Tried: ${finding.finalVerification?.hiddenVariantsTried ?? 0}; passed: ${(finding.finalVerification?.hiddenVariantsTried ?? 0) - (finding.finalVerification?.hiddenVariantsWon ?? 0)}; failed: ${finding.finalVerification?.hiddenVariantsWon ?? 0}`,
-    `Regression tests: ${finding.finalVerification?.testCommandPassed ? 'PASS' : 'not verified'}`,
+    ...rounds.map(r => `Round ${r.roundNumber}: ${r.status}; judge ruled fixed: ${r.phase1Passed === true ? 'yes' : 'no'}; Red variants offered: ${r.variantsTried}`),
+    '## Verification (design §9)',
+    `Fix repo tests: ${finding.finalVerification?.testCommandPassed ? 'PASS (pre-existing tests unchanged)' : 'not verified'}`,
+    `Arbiter-judge patch session: ${finding.finalVerification ? `${finding.finalVerification.judgeSessionId} ruled ${finding.finalVerification.judgeVerdict} on a fresh system with this commit` : 'none'}`,
     ...renderCanaryEvidence(canary, finding),
     ...renderGatekeeperReview(trustReport),
     `TT-77: ${detail.incident.detail.tt77SeverityRef ?? 'Not mapped'}`,
@@ -133,6 +192,8 @@ export function createGitHubPublisher(deps: {
   portForOrg: (orgId: string) => GitHubPublisherPort; worktreeResolver: WorktreeResolver;
   /** Latest staging canary for the finding (evidence only; it never gates publication). */
   canaryFor?: (orgId: string, incidentId: string, findingId: string) => Promise<Rollout | null>;
+  /** Design §9: the judge `patch` session behind the verification; absent = nothing is publishable. */
+  judgeEvidence?: Pick<JudgeEvidenceRepository, 'getSession' | 'listRequests'>;
 }) {
   const { dbClient, incidents, repo, targets, policies, audits, organizations, clock, portForOrg, worktreeResolver } = deps;
   const redactor = createSecretRedactor();
@@ -151,7 +212,8 @@ export function createGitHubPublisher(deps: {
     const detail = await incidents.get(ctx, incidentId);
     const finding = detail.findings.find(f => f.id === findingId);
     if (!finding) throw new NotFoundError('Finding not found');
-    const target = await targets.getByTargetId(ctx.orgId, detail.incident.targetId);
+    // §14.8: the Draft PR goes to the repo Blue patched (the fix target), not necessarily the entry.
+    const target = await targets.getByTargetId(ctx.orgId, finding.fixTargetId ?? detail.incident.targetId);
     if (!target?.githubRepo) throw new ValidationError('Registered GitHub target is not connected');
     if (!finding.branchName || !/^antflow\/fix-[A-Za-z0-9/_-]+$/.test(finding.branchName)) throw new ValidationError('Finding has no valid publication branch');
     return { detail, finding, target, githubRepo: target.githubRepo, branchName: finding.branchName };
@@ -175,8 +237,17 @@ export function createGitHubPublisher(deps: {
   }
 
   /** Phase 2: push the verified commit and open (or adopt) the Draft PR. No transaction is held. */
+  async function judgeEvidenceFor(ctx: RequestContext, report: TrustReport | null): Promise<PublishJudgeEvidence> {
+    if (!report?.judgeSessionId || !deps.judgeEvidence) return { session: null, requests: [] };
+    const session = await deps.judgeEvidence.getSession(ctx.orgId, report.judgeSessionId);
+    const requests = session ? await deps.judgeEvidence.listRequests(ctx.orgId, session.id) : [];
+    return { session, requests: requests.map((r) => ({ id: r.id, purpose: r.purpose })) };
+  }
+
   async function assertTrustVerified(ctx: RequestContext, data: Loaded, currentDiffSha256: string) {
-    const problem = trustReportProblem(await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id), data.finding, currentDiffSha256);
+    const report = await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id);
+    const problem =
+      trustReportProblem(report, data.finding, currentDiffSha256) ?? judgeFixedProblem(data.finding, report, await judgeEvidenceFor(ctx, report));
     if (problem) throw new ConflictError(problem);
   }
 
@@ -259,7 +330,8 @@ export function createGitHubPublisher(deps: {
     let protection: { requiresReview: boolean } | null = null;
     try { protection = await portForOrg(ctx.orgId).getBranchProtection(data.githubRepo, data.target.baseBranch); } catch { /* Unavailable protection fails closed to human approval. */ }
     const trustReport = await repo.getLatestTrustReportByFinding(ctx.orgId, data.finding.id);
-    const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: worktree.currentDiffSha256, protection, trustReport, nowIso: clock.now().toISOString() });
+    const judge = await judgeEvidenceFor(ctx, trustReport);
+    const result = evaluatePublishEligibility({ policy, finding: data.finding, currentDiffSha256: worktree.currentDiffSha256, protection, trustReport, judge, nowIso: clock.now().toISOString() });
     if (result.kind === 'rejected') throw new ConflictError(result.reason);
 
     if (result.kind === 'auto_draft_pr') {

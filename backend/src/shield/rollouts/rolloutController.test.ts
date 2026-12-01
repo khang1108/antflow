@@ -211,11 +211,12 @@ describe('RolloutController — finding.findingKey vs finding.id replayKit regre
       findingId: finding.id,
       diffSha256,
       verdict: 'verified',
-      gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({
+      gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({
         id,
         passed: true,
         detail: 'ok',
       })),
+      judgeSessionId: 'js_test',
       changeClass: 'stateless',
       changeClassReasons: ['dependency bump'],
       autonomyLevel: 2,

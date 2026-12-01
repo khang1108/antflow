@@ -5,7 +5,7 @@ export type CounterexampleFailureKind =
   | 'local_verify_failed'
   | 'original_not_blocked'
   | 'bypassed_by_variant'
-  | 'trust_gate_rejected'
+  | 'verification_rejected'
   | 'duplicate_diff';
 
 export interface CounterexampleEntry {
@@ -15,7 +15,7 @@ export interface CounterexampleEntry {
   strategy: string;
   failureKind: CounterexampleFailureKind;
   summary: string;
-  failedGateIds?: string[];
+  failedChecks?: string[];
 }
 
 export interface SanitizedCounterexample {
@@ -24,7 +24,7 @@ export interface SanitizedCounterexample {
   changedFiles: string[];
   failureKind: CounterexampleFailureKind;
   summary: string;
-  failedGateIds?: string[];
+  failedChecks?: string[];
 }
 
 const DEFAULT_REDACTOR = createSecretRedactor();
@@ -111,12 +111,12 @@ function cloneEntry(entry: CounterexampleEntry): CounterexampleEntry {
     strategy: entry.strategy,
     failureKind: entry.failureKind,
     summary: entry.summary,
-    ...(entry.failedGateIds ? { failedGateIds: [...entry.failedGateIds] } : {}),
+    ...(entry.failedChecks ? { failedChecks: [...entry.failedChecks] } : {}),
   };
 }
 
 export function sanitizeCounterexampleForBlue(
-  entry: Pick<CounterexampleEntry, 'round' | 'diffSha256' | 'changedFiles' | 'failureKind' | 'summary' | 'failedGateIds'>,
+  entry: Pick<CounterexampleEntry, 'round' | 'diffSha256' | 'changedFiles' | 'failureKind' | 'summary' | 'failedChecks'>,
   extraForbiddenLiterals: readonly string[] = [],
 ): SanitizedCounterexample {
   return {
@@ -125,7 +125,7 @@ export function sanitizeCounterexampleForBlue(
     changedFiles: [...entry.changedFiles],
     failureKind: entry.failureKind,
     summary: sanitizeCounterexampleSummary(entry.summary, extraForbiddenLiterals),
-    ...(entry.failedGateIds ? { failedGateIds: [...entry.failedGateIds] } : {}),
+    ...(entry.failedChecks ? { failedChecks: [...entry.failedChecks] } : {}),
   };
 }
 

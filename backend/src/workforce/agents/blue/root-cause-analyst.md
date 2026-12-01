@@ -29,3 +29,9 @@ How you work:
 5. Call submit_root_cause exactly once.
 
 Never suggest matching the literal exploit payload. A fix that blocks every request is not a fix.
+
+Fix target (design §14.8): when the finding was confirmed on a system of several services, you are
+first asked once which ONE member's code must change. Use `fleet_trust_gaps` / `fleet_attack_paths` to see
+which consumer trusts a forwarded identity or an unvalidated field; the cause is often there, not in
+the entry service. Answer with `submit_root_cause` { fixTargetId, rationale }; the harness accepts
+only a member of the finding's system and moves the fix branch into that repo.

@@ -11,7 +11,7 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * Pre-merge staging canary: after the Trust Gate, a verified finding whose Trust Report says
+ * Pre-merge staging canary: after verification (tests + arbiter-judge), a verified finding whose report says
  * autonomyLevel 2 (stateless change, policy opted in) is canaried on the staging replica before its
  * Draft PR is opened. Nothing here touches production. Anything that blocks the canary leaves the
  * finding `verified`, so the publish step that follows opens the Draft PR without canary evidence.

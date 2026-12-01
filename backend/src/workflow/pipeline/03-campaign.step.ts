@@ -94,6 +94,8 @@ interface ConfirmedForIncident {
   oracle: FrozenImpactOracle;
   exploit: VariantScenario;
   campaignId: string;
+  /** The arbiter-judge session that confirmed the candidate. */
+  judgeSessionId: string;
 }
 
 /**
@@ -104,7 +106,7 @@ interface ConfirmedForIncident {
  *   own worktree;
  * - a hypothesis incident (runtime anomaly, threat bulletin): a campaign runs the matching verify
  *   playbook over the hypothesis's entry points.
- * Either way only the Arbiter's differential oracle confirms, and the incident ends in the state
+ * Either way only an arbiter-judge `confirmed` session confirms, and the incident ends in the state
  * contain/engagement/rollout/publish expect.
  */
 export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep {
@@ -170,7 +172,13 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
         if (candidate && campaignRef) {
           const verdict = await reconfirmCandidate(deps, { ctx, ...scope, findingKey, candidate });
           if (verdict.accepted) {
-            confirmed = { candidate, oracle: verdict.oracle, exploit: verdict.exploit, campaignId: campaignRef.campaignId };
+            confirmed = {
+              candidate,
+              oracle: verdict.oracle,
+              exploit: verdict.exploit,
+              campaignId: campaignRef.campaignId,
+              judgeSessionId: verdict.judgeSessionId,
+            };
           }
           reason = verdict.accepted ? '' : `Arbiter could not reproduce campaign candidate ${candidate.id}: ${verdict.reason}`;
         } else {
@@ -206,7 +214,24 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
         if (!confirmed) {
           return { kind: 'terminal', status: unconfirmedStatus, reason: reason.slice(0, 1000) };
         }
+        // §14.8: system, entry member and its exposure (from the judge's measured facts).
+        const campaign = await deps.campaigns.get(ctx.orgId, confirmed.campaignId);
+        const session = deps.judgeEvidence ? await deps.judgeEvidence.getSession(ctx.orgId, confirmed.judgeSessionId) : null;
+        const entryServiceId = confirmed.candidate.entryService ?? incident.targetId;
+        const system = {
+          systemId: campaign.systemId ?? undefined,
+          entryServiceId,
+          entryExposure:
+            session?.facts?.entryExposure ?? campaign.members.find((m) => m.targetId === entryServiceId)?.exposure ?? undefined,
+        };
+        if (!campaignRef) {
+          // A hypothesis incident now names the candidate that confirmed it, like Flow A/B incidents.
+          await incidents.patchDetail(ctx, incident.id, {
+            campaignCandidate: { campaignId: confirmed.campaignId, candidateId: confirmed.candidate.id },
+          });
+        }
         const outcome = await recordConfirmedFinding(incidents, ctx, incident, {
+          system,
           confirmed,
           findingKey,
           branchName: prepared.worktree.branchName,
@@ -246,9 +271,10 @@ async function recordConfirmedFinding(
     branchName: string;
     redWorkerId: string;
     fallbackSeverity: FindingCandidate['severity'];
+    system: { systemId?: string; entryServiceId: string; entryExposure?: 'public' | 'internal' };
   },
 ): Promise<StepOutcome> {
-  const { candidate, oracle, exploit, campaignId } = input.confirmed;
+  const { candidate, oracle, exploit, campaignId, judgeSessionId } = input.confirmed;
   const finding = await incidents.attachFinding(ctx, incident.id, {
     findingKey: input.findingKey,
     title: `${candidate.title} in ${incident.targetId}`.slice(0, 240),
@@ -256,13 +282,16 @@ async function recordConfirmedFinding(
     severity: incident.severity ?? candidate.severity ?? input.fallbackSeverity,
     branchName: input.branchName,
     oracle,
+    ...(input.system.systemId ? { systemId: input.system.systemId } : {}),
+    entryServiceId: input.system.entryServiceId,
+    ...(input.system.entryExposure ? { entryExposure: input.system.entryExposure } : {}),
   });
   await recordFrozenOracle(incidents, ctx, incident.id, oracle);
   await incidents.patchDetail(ctx, incident.id, {
     winningExploit: { findingId: input.findingKey, round: 0, exploit },
   });
   await incidents.transition(ctx, incident.id, 'contained_remediating', {
-    reason: `Red-team campaign ${campaignId} confirmed ${candidate.title} via the differential oracle`,
+    reason: `Red-team campaign ${campaignId}: the arbiter-judge confirmed ${candidate.title} (session ${judgeSessionId})`,
     containmentMode: 'none',
     containmentNote: 'Exploit confirmed; deriving gateway containment',
     evidence: {
@@ -271,6 +300,10 @@ async function recordConfirmedFinding(
       campaignId,
       playbookId: candidate.playbookId,
       candidateId: candidate.id,
+      judgeSessionId,
+      systemId: input.system.systemId ?? null,
+      entryServiceId: input.system.entryServiceId,
+      entryExposure: input.system.entryExposure ?? null,
       controls: candidate.controls.map((c) => c.id),
       exploitId: exploit.id,
       requestCount: exploit.requests.length,

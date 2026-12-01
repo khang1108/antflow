@@ -18,7 +18,7 @@ describe('REQ-011 — CounterexampleRegistry & I-6 clean Blue projection', () =>
       strategy: 'code_mitigation',
       failureKind: 'bypassed_by_variant',
       summary: 'Middleware checked header only when query param was absent',
-      failedGateIds: ['G2'],
+      failedChecks: ['G2'],
     });
 
     expect(recorded.diffSha256).toBe(SHA_1);
@@ -35,12 +35,12 @@ describe('REQ-011 — CounterexampleRegistry & I-6 clean Blue projection', () =>
       diffSha256: SHA_1,
       changedFiles: ['src/routes/accounts.ts'],
       strategy: 'internal-strategy-secret: bypass via nested json',
-      failureKind: 'trust_gate_rejected',
+      failureKind: 'verification_rejected',
       summary:
         'Bypassed by red-llm-v9 and pp-held-deep-nest with oracle scriptSha256=' +
         'a'.repeat(64) +
         ' and probe {"probes":[{"path":"/debug/state"}]}',
-      failedGateIds: ['G3', 'G6'],
+      failedChecks: ['G3', 'G6'],
     });
 
     const blueView = registry.forBlue();
@@ -50,8 +50,8 @@ describe('REQ-011 — CounterexampleRegistry & I-6 clean Blue projection', () =>
       round: 1,
       diffSha256: SHA_1,
       changedFiles: ['src/routes/accounts.ts'],
-      failureKind: 'trust_gate_rejected',
-      failedGateIds: ['G3', 'G6'],
+      failureKind: 'verification_rejected',
+      failedChecks: ['G3', 'G6'],
     });
 
     // Strategy must not be projected onto SanitizedCounterexample.

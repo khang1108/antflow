@@ -3,7 +3,7 @@ import type {
   EngagementRound,
   ReachablePath,
   RemediationPlan,
-  TrustGateId,
+  VerificationCheckId,
   VariantScenario,
 } from '../../../contracts/incident';
 import {
@@ -74,8 +74,8 @@ export interface BlueContextPack {
   winningExploits: BlueContext['winningExploits'];
   previousPlan: BlueContext['previousPlan'];
   constraints: BlueContext['constraints'];
-  trustGateFeedback?: BlueContext['trustGateFeedback'];
-  trustGateFeedbackFor?: BlueContext['trustGateFeedbackFor'];
+  verificationFeedback?: BlueContext['verificationFeedback'];
+  verificationFeedbackFor?: BlueContext['verificationFeedbackFor'];
   counterexamples?: BlueContext['counterexamples'];
 }
 
@@ -86,7 +86,6 @@ export interface RedContextPack {
   exposure: RedContext['exposure'];
   graphHighlights: ContextPackGraphHighlights | null;
   roundsSummary: ContextPackRoundSummary[];
-  publicVariants: RedContext['publicVariants'];
   patchedFilesList: RedContext['patchedFilesList'];
 }
 
@@ -154,7 +153,7 @@ export type BuildContextPackInput =
       blueContext?: BlueContext;
       winningExploits?: readonly VariantScenario[];
       previousPlan?: RemediationPlan | null;
-      failedTrustGates?: readonly TrustGateId[];
+      failedChecks?: readonly VerificationCheckId[];
       counterexamples?: readonly SanitizedCounterexample[];
     }
   | {
@@ -164,7 +163,6 @@ export type BuildContextPackInput =
       rounds: readonly ContextPackRoundInput[];
       /** Pre-sanitized RedContext (when called from inside an engagement agent). */
       redContext?: RedContext;
-      publicVariants?: readonly VariantScenario[];
       patchedFilesList?: readonly string[];
     };
 
@@ -178,7 +176,7 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
         subject: input.subject,
         winningExploits: input.winningExploits ?? [],
         previousPlan: input.previousPlan ?? null,
-        failedTrustGates: input.failedTrustGates,
+        failedChecks: input.failedChecks,
         counterexamples: input.counterexamples,
       });
     const counterexamples = blue.counterexamples ?? input.counterexamples;
@@ -192,8 +190,8 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
       winningExploits: blue.winningExploits,
       previousPlan: blue.previousPlan,
       constraints: blue.constraints,
-      ...(blue.trustGateFeedback
-        ? { trustGateFeedback: blue.trustGateFeedback, trustGateFeedbackFor: blue.trustGateFeedbackFor }
+      ...(blue.verificationFeedback
+        ? { verificationFeedback: blue.verificationFeedback, verificationFeedbackFor: blue.verificationFeedbackFor }
         : {}),
       ...(counterexamples && counterexamples.length > 0
         ? { counterexamples: counterexamples.map((entry) => sanitizeCounterexampleForBlue(entry)) }
@@ -205,7 +203,6 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
     input.redContext ??
     buildRedContext({
       subject: input.subject,
-      publicVariants: input.publicVariants ?? [],
       patchedFilesList: input.patchedFilesList ?? [],
     });
   return {
@@ -215,7 +212,6 @@ export function buildContextPack(input: BuildContextPackInput): ContextPack {
     exposure: red.exposure,
     graphHighlights,
     roundsSummary: summarizeRounds(input.rounds),
-    publicVariants: red.publicVariants,
     patchedFilesList: red.patchedFilesList,
   };
 }

@@ -25,7 +25,7 @@ import { maskForAgent, runEngagementAgent } from './engagementAgent';
  *   patch-author        -> the minimal fix + RemediationPlan (the only step that can fail the round)
  *   regression-writer   -> one NEW test encoding the PoC and the control; kept only if the target's
  *                          own testCommand passes with it, otherwise the harness deletes it.
- * The engagement loop, Trust Gate and commit logic are unchanged: this is still one `BlueAgent`.
+ * The engagement loop, verification and commit logic are unchanged: this is still one `BlueAgent`.
  */
 
 /** Share of one Blue round's time each step may use; patch-author also gets whatever is left over. */
@@ -269,15 +269,16 @@ export function createBlueTeam(
       agentName: 'patch-author',
       prompt: [
         UNTRUSTED_DATA_INSTRUCTION,
-        `Engagement round ${round} for finding "${findingKey}". The request sequences below still exploit the app ` +
-          'according to the frozen impact check. Fix the root cause so that none of them (nor variants of them) works; ' +
-          'do not just blocklist these literal payloads.' +
-          (context.trustGateFeedback
-            ? context.trustGateFeedbackFor === 'dependency_upgrade'
-              ? ' The harness first tried a deterministic dependency upgrade; it was REJECTED by independent ' +
-                'verification gates (see trustGateFeedback) and has been reverted. Write your own fix.'
-              : ' Your previous candidate held against Red but was REJECTED by independent verification gates ' +
-                '(see trustGateFeedback); fix the root cause more generally, keep the app healthy and the diff in scope.'
+        `Engagement round ${round} for finding "${findingKey}". The request sequences below exploit the app. ` +
+          'Fix the root cause so that none of them (nor variants of them) works while the legitimate behaviour keeps ' +
+          'working; an independent judge replays them and its own variants on a fresh system. Do not just blocklist ' +
+          'these literal payloads.' +
+          (context.verificationFeedback
+            ? context.verificationFeedbackFor === 'dependency_upgrade'
+              ? ' The harness first tried a deterministic dependency upgrade; independent verification REJECTED it ' +
+                '(see verificationFeedback) and it has been reverted. Write your own fix.'
+              : ' Your previous candidate was REJECTED by independent verification (see verificationFeedback); ' +
+                'fix the root cause more generally and keep the fix repo tests passing.'
             : ''),
         encodeUntrustedData('blue_context', maskForAgent(runtime, context)),
         ...(rootCause ? [encodeUntrustedData('root_cause_analysis', rootCause)] : []),

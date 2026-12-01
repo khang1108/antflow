@@ -431,7 +431,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       },
     ]);
 
-    // Trust reports: fnd_det verified (0 rounds -> deterministic 0-token fix), fnd_eng failed G3 & G4 then verified
+    // Trust reports: fnd_det verified (0 rounds -> deterministic 0-token fix), fnd_eng failed judge_fixed & tests then verified
     await container.dbClient.db.insert(trustReports).values([
       {
         id: 'tr_1',
@@ -456,8 +456,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
         verdict: 'failed',
         gatesJson: JSON.stringify([
           { id: 'G1', passed: true, detail: 'ok' },
-          { id: 'G3', passed: false, detail: 'held-out bypass' },
-          { id: 'G4', passed: false, detail: 'test failed' },
+          { id: 'judge_fixed', passed: false, detail: 'judge: not_fixed' },
+          { id: 'tests', passed: false, detail: 'test failed' },
         ]),
         createdAt: '2026-11-25T11:10:00.000Z',
       },
@@ -887,7 +887,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       round1FindingsCount: 1,
       round1BypassedCount: 1,
       round1BypassRatePct: 100,
-      gateRejectionsByGate: { G1: 0, G2: 0, G3: 1, G4: 1, G5: 0, G6: 0, G7: 0 },
+      checkRejections: { tests: 1, judge_fixed: 1, integrity: 0 },
     });
 
     // M6

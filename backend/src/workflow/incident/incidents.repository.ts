@@ -31,6 +31,7 @@ import type {
   VulnClass,
 } from '../../contracts/incident';
 import { trustReportSchema } from '../../contracts/incident';
+import type { EntryExposure } from '../../contracts/system';
 import type { SecurityEventType } from '../../contracts/types';
 
 export interface IncidentDetailMetadata {
@@ -93,8 +94,19 @@ export interface SecurityFindingRecord {
   approvalRequestId: string | null;
   oracle: FrozenImpactOracle | null;
   finalVerification: FinalVerification | null;
+  /** Design §14.8: system, entry member and its exposure (set at confirmation), repo to fix (Blue). */
+  systemId: string | null;
+  entryServiceId: string | null;
+  entryExposure: EntryExposure | null;
+  fixTargetId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface FindingSystemFields {
+  systemId: string | null;
+  entryServiceId: string | null;
+  entryExposure: EntryExposure | null;
 }
 
 export interface EngagementRoundRecord {
@@ -231,8 +243,14 @@ export interface IncidentsRepository {
       status: FindingStatus;
       branchName: string | null;
       oracle: FrozenImpactOracle | null;
+      system?: FindingSystemFields;
       nowIso: string;
     },
+  ): Promise<SecurityFindingRecord>;
+  /** Design §14.8: the member Blue patches, and the fix branch now living in that repo. */
+  setFindingFixTarget(
+    ctx: RequestContext,
+    input: { incidentId: string; findingId: string; fixTargetId: string; branchName: string; nowIso: string },
   ): Promise<SecurityFindingRecord>;
   getFindingById(
     orgId: string,
@@ -362,6 +380,10 @@ function mapFindingRow(row: typeof securityFindings.$inferSelect): SecurityFindi
     finalVerification: row.finalVerificationJson
       ? (JSON.parse(row.finalVerificationJson) as FinalVerification)
       : null,
+    systemId: row.systemId,
+    entryServiceId: row.entryServiceId,
+    entryExposure: (row.entryExposure as EntryExposure | null) ?? null,
+    fixTargetId: row.fixTargetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -404,6 +426,7 @@ function mapTrustReportRow(row: typeof trustReports.$inferSelect): TrustReport &
       autonomyReason: row.autonomyReason,
       warnings: JSON.parse(row.warningsJson || '[]') as unknown,
       advisoryReview: row.advisoryReviewJson ? (JSON.parse(row.advisoryReviewJson) as unknown) : null,
+      judgeSessionId: row.judgeSessionId ?? null,
       createdAt: row.createdAt,
     }),
   };
@@ -711,6 +734,10 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         approvalRequestId: null,
         oracleJson: input.oracle ? JSON.stringify(input.oracle) : null,
         finalVerificationJson: null,
+        systemId: input.system?.systemId ?? null,
+        entryServiceId: input.system?.entryServiceId ?? null,
+        entryExposure: input.system?.entryExposure ?? null,
+        fixTargetId: null,
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
       });
@@ -734,9 +761,33 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         approvalRequestId: null,
         oracle: input.oracle,
         finalVerification: null,
+        systemId: input.system?.systemId ?? null,
+        entryServiceId: input.system?.entryServiceId ?? null,
+        entryExposure: input.system?.entryExposure ?? null,
+        fixTargetId: null,
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
       };
+    },
+
+    async setFindingFixTarget(ctx, input) {
+      await client.db
+        .update(securityFindings)
+        .set({ fixTargetId: input.fixTargetId, branchName: input.branchName, updatedAt: input.nowIso })
+        .where(
+          and(
+            eq(securityFindings.orgId, ctx.orgId),
+            eq(securityFindings.incidentId, input.incidentId),
+            eq(securityFindings.id, input.findingId),
+          ),
+        );
+      const row = await client.db
+        .select()
+        .from(securityFindings)
+        .where(and(eq(securityFindings.orgId, ctx.orgId), eq(securityFindings.id, input.findingId)))
+        .get();
+      if (!row) throw new NotFoundError(`Finding ${input.findingId} not found`);
+      return mapFindingRow(row);
     },
 
     async getFindingById(orgId, incidentId, findingId) {
@@ -1004,6 +1055,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         autonomyReason: report.autonomyReason,
         warningsJson: JSON.stringify(report.warnings),
         advisoryReviewJson: report.advisoryReview ? JSON.stringify(report.advisoryReview) : null,
+        judgeSessionId: report.judgeSessionId ?? null,
         createdAt: report.createdAt,
       });
       return { id, ...report };

@@ -29,8 +29,9 @@ import {
 import {
   canaryConfigSchema,
   gatewayRuleSchema,
-  trustGateResultSchema,
-  type TrustGateId,
+  verificationCheckIdSchema,
+  verificationCheckResultSchema,
+  type VerificationCheckId,
 } from '../../../contracts/incident';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
@@ -131,6 +132,8 @@ const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
   'recon-threat-modeler': 'recon-threat-modeler',
   recon: 'recon-threat-modeler',
   arbiter: 'arbiter',
+  'patch-verification': 'arbiter',
+  // Legacy cost records written before design §9 replaced the Trust Gate.
   'trust-gate': 'security-gatekeeper',
   'security-gatekeeper': 'security-gatekeeper',
   gatekeeper: 'security-gatekeeper',
@@ -175,7 +178,8 @@ const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
   'recon-threat-modeler': 'Recon & Threat Modeler',
   recon: 'Recon & Threat Modeler',
   arbiter: 'Arbiter',
-  'trust-gate': 'Trust Gate',
+  'patch-verification': 'Patch verification',
+  'trust-gate': 'Trust Gate (legacy)',
   'security-gatekeeper': 'Security Gatekeeper',
   gatekeeper: 'Security Gatekeeper',
   'red-team-verifier': 'Red Team Operator',
@@ -190,7 +194,7 @@ const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
 const IGNORED_FEED_EVENTS = new Set(['COST_RECORDED', 'AGENT_ATTEMPT_TRACE']);
 
 const stringArraySchema = z.array(z.string());
-const gatesArraySchema = z.array(trustGateResultSchema);
+const gatesArraySchema = z.array(verificationCheckResultSchema);
 const recordSchema = z.record(z.string(), z.unknown());
 
 function parseJsonWith<T>(raw: string | null | undefined, schema: z.ZodType<T>, fallback: T): T {
@@ -864,15 +868,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const verifiedTrustReports = trustInWindow.filter((r) => r.verdict === 'verified');
       const verifiedCount = verifiedTrustReports.length;
       const rejectedCount = totalTrustEvaluations - verifiedCount;
-      const gateRejectionsByGate: Record<TrustGateId, number> = {
-        G1: 0,
-        G2: 0,
-        G3: 0,
-        G4: 0,
-        G5: 0,
-        G6: 0,
-        G7: 0,
-      };
+      const checkRejections: Record<VerificationCheckId, number> = { tests: 0, judge_fixed: 0, integrity: 0 };
       const trustBucketStats = Array.from({ length: spec.bucketCount }, () => ({
         total: 0,
         verified: 0,
@@ -888,9 +884,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         }
         const gates = parseJsonWith(report.gatesJson, gatesArraySchema, []);
         for (const gate of gates) {
-          if (!gate.passed) {
-            gateRejectionsByGate[gate.id] += 1;
-          }
+          const id = verificationCheckIdSchema.safeParse(gate.id);
+          if (!gate.passed && id.success) checkRejections[id.data] += 1;
         }
       }
       const m4TrustPassRatePct: number[] = [];
@@ -1421,7 +1416,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             round1FindingsCount,
             round1BypassedCount,
             round1BypassRatePct: pct(round1BypassedCount, round1FindingsCount),
-            gateRejectionsByGate,
+            checkRejections,
           },
           m6Rollout: {
             totalRollouts: rolloutsInWindow.length,

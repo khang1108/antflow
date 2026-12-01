@@ -27,8 +27,11 @@ import {
 
 export type SkillImprovementTrigger =
   | { kind: 'finding_confirmed'; ref: string; candidate: FindingCandidate }
-  /** Blue never sees held-out variants, so the trigger carries counts and Blue's own diff only. */
-  | { kind: 'held_out_bypass'; ref: string; vulnClass: string; findingTitle: string; heldOutTried: number; heldOutWon: number; diff: string }
+  /**
+   * Design §9 / §10.2 trigger 1: the arbiter-judge ruled a Blue patch `not_fixed`. Blue never sees the
+   * judge's variants or evidence, so the trigger carries the session id and Blue's own diff only.
+   */
+  | { kind: 'judge_bypass'; ref: string; vulnClass: string; findingTitle: string; judgeSessionId: string; diff: string }
   /** Design §10.2 trigger 2: an engineer reported a bug the campaigns missed. */
   | { kind: 'missed_bug'; ref: string; report: { title: string; vulnClass: string; route: string | null; description: string } };
 
@@ -61,6 +64,7 @@ export interface SkillImprovementDeps {
 
 const AGENT_BY_TRIGGER: Record<SkillTriggerKind, string> = {
   finding_confirmed: 'skill-improver',
+  judge_bypass: 'patch-strategy-improver',
   held_out_bypass: 'patch-strategy-improver',
   missed_bug: 'skill-improver',
 };
@@ -191,11 +195,10 @@ export function createSkillImprovementService(deps: SkillImprovementDeps): Skill
         ? encodeUntrustedData('confirmed_finding', describeCandidate(trigger.candidate))
         : trigger.kind === 'missed_bug'
           ? encodeUntrustedData('missed_bug_report', redactor.redactObject(trigger.report))
-          : encodeUntrustedData('held_out_bypass', {
+          : encodeUntrustedData('judge_bypass', {
             vulnClass: trigger.vulnClass,
             findingTitle: trigger.findingTitle,
-            heldOutTried: trigger.heldOutTried,
-            heldOutBypassed: trigger.heldOutWon,
+            judgeVerdict: 'not_fixed',
             patchDiff: redactor.redact(trigger.diff).slice(0, 8000),
           });
     await runAgent({

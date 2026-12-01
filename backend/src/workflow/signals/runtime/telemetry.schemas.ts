@@ -84,14 +84,11 @@ export const telemetryDashboardResponseSchema = z.object({
       round1FindingsCount: z.number().int().nonnegative(),
       round1BypassedCount: z.number().int().nonnegative(),
       round1BypassRatePct: z.number().min(0).max(100).nullable(),
-      gateRejectionsByGate: z.object({
-        G1: z.number().int().nonnegative(),
-        G2: z.number().int().nonnegative(),
-        G3: z.number().int().nonnegative(),
-        G4: z.number().int().nonnegative(),
-        G5: z.number().int().nonnegative(),
-        G6: z.number().int().nonnegative(),
-        G7: z.number().int().nonnegative(),
+      /** Design §9: failed verification checks (pre-§9 G1-G7 rows are not counted). */
+      checkRejections: z.object({
+        tests: z.number().int().nonnegative(),
+        judge_fixed: z.number().int().nonnegative(),
+        integrity: z.number().int().nonnegative(),
       }),
     }),
     m6Rollout: z.object({

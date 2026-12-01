@@ -18,6 +18,9 @@ import { AUTHORIZED_SECURITY_FRAMING } from '../../workforce/harness/agentHarnes
 import type { SandboxExecutor, SandboxRunOptions, SandboxRunResult } from '../../engine/sandbox/dockerSandbox';
 import { createFindingWorktree } from '../../platform/targets/targetRegistry';
 import { createEngagementStep } from './05-engagement.step';
+import type { Campaign, FindingCandidate } from '../../contracts/campaign';
+import type { JudgePatchInput } from '../campaign/targetCampaign';
+import type { JudgeSessionOutcome } from '../../workforce/roles/arbiter/judge';
 
 function toolCallsResult(
   calls: Array<{ toolCallId: string; toolName: string; input: unknown }>,
@@ -274,6 +277,35 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
     return { container, ctx, targetRoot, worktreesRoot, targetsRoot, targetId, hypothesis };
   }
 
+  /** Design §9: a one-member campaign whose judge rules every patch `fixed` (the judge itself is tested elsewhere). */
+  function judgeFakes(targetId: string, verdicts: Array<'fixed' | 'not_fixed'> = [], judgeCalls: string[] = []) {
+    const campaignId = 'camp_harness';
+    const candidateId = 'cand_harness';
+    return {
+      ref: { campaignCandidate: { campaignId, candidateId } },
+      deps: {
+        campaigns: {
+          get: async () => ({ id: campaignId, systemId: null, members: [], targetId }) as unknown as Campaign,
+        },
+        blackboard: {
+          listCandidates: async () => [{ id: candidateId, status: 'confirmed' }] as unknown as FindingCandidate[],
+        },
+        judgePatch: async (input: JudgePatchInput): Promise<JudgeSessionOutcome> => {
+          judgeCalls.push(input.patchedTargetId);
+          return {
+            sessionId: `js_${judgeCalls.length}`,
+            verdict: verdicts[judgeCalls.length - 1] ?? 'fixed',
+            downgraded: false,
+            reasoning: 'Judge ruling on the patched system',
+            citedRequestIds: [],
+            facts: null,
+            entryExposure: 'public',
+          };
+        },
+      },
+    };
+  }
+
   function makeConfirmedOracle(findingKey: string): FrozenImpactOracle {
     return freezeImpactOracle({
       findingId: findingKey,
@@ -505,7 +537,10 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
       },
     });
 
+    const judge = judgeFakes(targetId, ['not_fixed']);
+    await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
+      ...judge.deps,
       workers: container.services.workers,
       targets: container.repositories.securityTargets,
       capabilityGrantRepository: container.repositories.capabilityGrants,
@@ -647,7 +682,10 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
         ]),
     });
 
+    const judge = judgeFakes(targetId);
+    await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
+      ...judge.deps,
       workers: container.services.workers,
       targets: container.repositories.securityTargets,
       capabilityGrantRepository: container.repositories.capabilityGrants,
@@ -760,7 +798,10 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
 
     const redModel = new MockLanguageModelV3({ doGenerate: [] });
 
+    const judge = judgeFakes(targetId);
+    await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
+      ...judge.deps,
       workers: container.services.workers,
       targets: container.repositories.securityTargets,
       capabilityGrantRepository: container.repositories.capabilityGrants,

@@ -64,7 +64,7 @@ import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAge
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
-import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome } from '../../workforce/roles/arbiter/judge';
+import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/evidenceRecorder';
 import { freezeImpactOracle } from '../../workforce/roles/arbiter/arbiter';
 
@@ -314,6 +314,7 @@ async function judgeWithArbiter(
   memberGraphs: ReadonlyMap<string, SecurityCodeGraph>,
   candidate: FindingCandidate,
   context: JudgeCandidateContext,
+  session: { purpose: 'candidate' } | { purpose: 'patch'; patch: PatchContext; findingId: string } = { purpose: 'candidate' },
 ): Promise<JudgeSessionOutcome> {
   const entryId = candidate.entryService ?? [...rt.members.keys()][0]!;
   const entry = rt.members.get(entryId);
@@ -405,7 +406,8 @@ async function judgeWithArbiter(
 
   return runJudgeSession({
     orgId: ctx.orgId,
-    purpose: 'candidate',
+    purpose: session.purpose,
+    ...(session.purpose === 'patch' ? { patch: session.patch, findingId: session.findingId } : {}),
     systemId: context.systemId,
     members: [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, exposure: m.scope.exposure })),
     campaignId: context.campaignId,
@@ -432,6 +434,51 @@ async function judgeWithArbiter(
     mask: (value) => rt.principals.mask(value),
     clock: deps.clock,
   });
+}
+
+export interface JudgePatchInput extends CampaignRuntimeScope {
+  ctx: RequestContext;
+  accountableHumanId: string;
+  incidentId: string;
+  findingId: string;
+  systemId: string;
+  /** The judge-confirmed candidate: its claim is what the patch must defeat. */
+  candidate: FindingCandidate;
+  /** Member whose appRoot (in `system.members`) is the candidate patch worktree. */
+  patchedTargetId: string;
+  /** patch-breaker's re-attack variants this round (real-header form; masked before the judge sees them). */
+  extraPocs: readonly VariantScenario[];
+}
+
+/**
+ * Design §9 step 2: an arbiter-judge `patch` session on a FRESH instance of the whole system in
+ * which `patchedTargetId` runs the candidate. It replays the original PoC plus the variants it
+ * chooses and rules `fixed` / `not_fixed` / `needs_more_evidence` under the same citation rule.
+ */
+export async function judgePatch(deps: TargetCampaignDeps, input: JudgePatchInput): Promise<JudgeSessionOutcome> {
+  const members = systemMembersOf(input);
+  if (!members.some((m) => m.target.targetId === input.patchedTargetId)) {
+    throw new ValidationError(`Patched member '${input.patchedTargetId}' is not a member of system ${input.systemId}`);
+  }
+  const principalRecipes = await deps.blackboard.listPrincipalRecipes(input.ctx.orgId, input.candidate.campaignId);
+  const memberGraphs = new Map<string, SecurityCodeGraph>();
+  for (const member of members) memberGraphs.set(member.target.targetId, await buildCampaignCodeGraph(deps, input.ctx, member));
+  const invariants = await invariantsOf(deps, input.ctx.orgId, members.map((m) => m.target.targetId));
+  return withCampaignRuntime(deps, input.ctx, { ...input, principalRecipes }, (rt) =>
+    judgeWithArbiter(
+      deps,
+      input.ctx,
+      rt,
+      memberGraphs,
+      input.candidate,
+      { campaignId: input.candidate.campaignId, incidentId: input.incidentId, systemId: input.systemId, invariants, accountableHumanId: input.accountableHumanId },
+      {
+        purpose: 'patch',
+        findingId: input.findingId,
+        patch: { patchedService: input.patchedTargetId, extraPocs: input.extraPocs.map((v) => rt.principals.mask(v)) },
+      },
+    ),
+  );
 }
 
 const VERIFY_BODY_PREVIEW = 300;
