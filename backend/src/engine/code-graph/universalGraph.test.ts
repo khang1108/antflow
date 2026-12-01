@@ -9,7 +9,7 @@ import { buildApp } from '../../app';
 import { resolveBackendSrcPath } from '../../core/config/paths';
 import type { RequestContext } from '../../core/context';
 import { ForbiddenError } from '../../core/errors';
-import type { AuditEventRecord, AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditEventRecord, AuditRepository } from '../../core/auditRepository';
 import type {
   CapabilityGrantRecord,
   CapabilityGrantRepository,
@@ -85,8 +85,8 @@ describe('Phase 1 — Zero-Leakage Universal CPG, Cross-Repo APIGraph & Fleet Pr
   describe('Test Group A — Static Anti-Leakage Source Guard', () => {
     it('A1: enforces ZERO fixture or fintech vocabulary tokens inside extractTs.ts and extractPy.ts', () => {
       const engineSourceFiles = [
-        resolveBackendSrcPath('engine', 'code-graph', 'extractTs.ts'),
-        resolveBackendSrcPath('engine', 'code-graph', 'extractPy.ts'),
+        resolveBackendSrcPath('engine', 'code-graph', 'extract', 'extractTs.ts'),
+        resolveBackendSrcPath('engine', 'code-graph', 'extract', 'extractPy.ts'),
       ];
 
       for (const filePath of engineSourceFiles) {

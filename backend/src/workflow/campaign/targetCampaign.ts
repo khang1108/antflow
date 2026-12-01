@@ -1,4 +1,5 @@
-import type { ModelTier } from '../../contracts/playbook';
+import type { ReasoningEffort } from '../../contracts/reasoningEffort';
+import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { createSandboxLifecycle, type ExplorationInstance, type SandboxLifecycle } from '../../workforce/harness/campaign/sandboxLifecycle';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { ValidationError } from '../../core/errors';
 import type { RequestContext } from '../../core/context';
 import type { Clock } from '../../core/security/ports';
 import type { VaultCrypto } from '../../core/security';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { AuditHypothesis, FrozenImpactOracle, VariantScenario } from '../../contracts/incident';
 import type { BusinessInvariant, CampaignKind, FindingCandidate } from '../../contracts/campaign';
 import { variantScenarioSchema } from '../../contracts/incident';
@@ -53,6 +54,7 @@ import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAge
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { operationalizeInvariant } from '../../workforce/roles/arbiter/invariants';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
+import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
 import { runDifferentialOracle, type DifferentialOracleResult } from '../../workforce/roles/arbiter/differentialOracle';
 
 /** Everything a red-team campaign against one registered target needs. Shared by Flow A/B/C. */
@@ -75,6 +77,15 @@ export interface TargetCampaignDeps {
   fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   campaigns: CampaignRepository;
   blackboard: CampaignBlackboardRepository;
+  /** Every agent run, persisted when it ends (cost + agent tree survive a failed campaign). */
+  agentRuns?: Pick<CampaignAgentRunRepository, 'record'>;
+  /** `ANTFLOW_CAMPAIGN_STEP_BUDGET`; the repository default applies when absent. */
+  campaignStepBudget?: number;
+  /**
+   * `ANTFLOW_MAX_CONCURRENT_CAMPAIGNS` slots, shared by every caller (audits, advisory chain,
+   * pipeline). A campaign waits for a slot before it builds its graph or boots a sandbox.
+   */
+  campaignSlots?: AsyncSemaphore;
   /** Engineer-reviewed invariants are appended to the campaign brief (design §7.2). */
   businessInvariants?: Pick<BusinessInvariantsRepository, 'listByTarget'>;
   /** Org-approved skill versions served by `load_skill` (design §10.2). */
@@ -317,15 +328,15 @@ export async function buildCampaignCodeGraph(
   });
 }
 
-/** Core worker behind an agent's `owner_worker`, with its effective grants and its model for the agent's `model_tier`; cached per role and tier. */
+/** Core worker behind an agent's `owner_worker`, with its effective grants and its model at the agent's `effort`; cached per role and effort. */
 export function createOwnerResolver(
   deps: TargetCampaignDeps,
   ctx: RequestContext,
   accountableHumanId: string,
-): (ownerWorker: string, tier: ModelTier) => Promise<CampaignAgentOwner> {
+): (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner> {
   const owners = new Map<string, Promise<CampaignAgentOwner>>();
-  return (ownerWorker, tier) => {
-    const key = `${ownerWorker}:${tier}`;
+  return (ownerWorker, effort) => {
+    const key = `${ownerWorker}:${effort}`;
     const cached = owners.get(key);
     if (cached) return cached;
     const pending = (async () => {
@@ -335,7 +346,7 @@ export function createOwnerResolver(
         workspaceRoot: deps.worktreesRoot,
       });
       const grants = await deps.capabilityGrantRepository.listEffectiveByWorker(ctx.orgId, worker.id, deps.clock.now().toISOString());
-      const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, tier);
+      const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, effort);
       return {
         workerId: worker.id,
         grants,
@@ -350,6 +361,16 @@ export function createOwnerResolver(
 }
 
 export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTargetCampaignInput): Promise<TargetCampaignResult> {
+  if (!deps.campaignSlots) return runTargetCampaignInSlot(deps, input);
+  const release = await deps.campaignSlots.acquire();
+  try {
+    return await runTargetCampaignInSlot(deps, input);
+  } finally {
+    release();
+  }
+}
+
+async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTargetCampaignInput): Promise<TargetCampaignResult> {
   const { ctx, target } = input;
   const definitions = loadCampaignDefinitions();
   const codeGraph = await buildCampaignCodeGraph(deps, ctx, input);
@@ -430,6 +451,9 @@ export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTarg
           registerPrincipal: (agentName, campaignId, recipeInput) =>
             registerPrincipalWithProbe(deps, ctx, rt, httpProber, agentName, campaignId, recipeInput),
           ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
+          ...(deps.agentRuns
+            ? { recordAgentRun: async (run: Omit<NewCampaignAgentRun, 'orgId'>) => void (await deps.agentRuns!.record({ ...run, orgId: ctx.orgId })) }
+            : {}),
           onAgentTrace: async (event) => {
             rt.usage.addLlm(event.agent, event.modelId, event.trace.totalInputTokens, event.trace.totalOutputTokens);
             await input.onAgentTrace?.(event);
@@ -439,6 +463,7 @@ export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTarg
           ctx,
           targetId: target.targetId,
           kind: input.kind,
+          ...(deps.campaignStepBudget ? { budgetStepsMax: deps.campaignStepBudget } : {}),
           accountableHumanId: input.accountableHumanId,
           sessionId: input.sessionId,
           codeGraph,
@@ -604,7 +629,7 @@ export async function operationalizeTargetInvariant(
   const codeGraph = await buildCampaignCodeGraph(deps, ctx, input);
 
   return withCampaignRuntime(deps, ctx, input, async (rt) => {
-    const owner = await createOwnerResolver(deps, ctx, input.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.model_tier);
+    const owner = await createOwnerResolver(deps, ctx, input.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
     assertAgentToolsGranted({
       agentName: agent.frontmatter.name,
       requestedTools: agent.frontmatter.tools,

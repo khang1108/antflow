@@ -24,7 +24,7 @@ const VALID_AGENT = `---
 name: authz-prober
 team: red
 owner_worker: red-team-verifier
-model_tier: frontier
+effort: medium
 tools: [query_code_graph, sandbox_http_probe, submit_candidate]
 skills: [authz-patterns]
 playbooks: [api1-bola]
@@ -76,6 +76,13 @@ describe('agent/playbook/skill definition loaders', () => {
   it('fails fast when a required agent frontmatter field is missing', () => {
     const missingOwnerWorker = VALID_AGENT.replace('owner_worker: red-team-verifier\n', '');
     expect(() => loadAgentFile(writeTempFile(missingOwnerWorker))).toThrow(ValidationError);
+  });
+
+  it('fails fast when an agent omits effort, so it can never fall back to the provider default', () => {
+    const missingEffort = VALID_AGENT.replace('effort: medium\n', '');
+    expect(() => loadAgentFile(writeTempFile(missingEffort))).toThrow(ValidationError);
+    const legacyTier = VALID_AGENT.replace('effort: medium\n', 'model_tier: fast\n');
+    expect(() => loadAgentFile(writeTempFile(legacyTier))).toThrow(ValidationError);
   });
 
   it('fails fast when the frontmatter block is absent entirely', () => {

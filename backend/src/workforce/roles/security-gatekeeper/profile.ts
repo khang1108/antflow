@@ -8,7 +8,7 @@ export const securityGatekeeperProfile: CoreWorkerProfile = {
   accentColor: 'purple',
   summary:
     'Reviews Trust-Gate-verified patches using query_code_graph and read_file_slice for authorization regressions, symptom-only fixes, and TT-77 compliance risks — advisory only (can lower autonomy to require human approval, never elevate it).',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['fintech-superapp-tt77'],
   jd: {
     mission:
@@ -30,7 +30,7 @@ export const securityGatekeeperProfile: CoreWorkerProfile = {
       'Zero Unapproved Mutations (no GitHub PR publish or patch promotion without policy or prior human approval).',
       'Dual Oracle retries used per finding (lower is better).',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'workspace:files:read' },

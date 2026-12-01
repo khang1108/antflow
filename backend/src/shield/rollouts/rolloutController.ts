@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import { ConflictError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import type { GatewayControl } from '../gateway/gatewayControl';
 import type { DeploymentPort, DeploymentTarget, Upstream } from '../deployment/deploymentPort';

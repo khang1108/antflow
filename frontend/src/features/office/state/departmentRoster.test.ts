@@ -67,7 +67,7 @@ function makeDepartments(
       name: 'AntFlow Security HQ',
       kind: 'fleet_command',
       status: overrides?.hq ?? 'idle',
-      workers: CORE_ROSTER.map((w) => ({ role: w.role, tier: 'strong' as const })),
+      workers: CORE_ROSTER.map((w) => ({ role: w.role, effort: 'medium' as const })),
     },
     {
       id: 'dept:finledger-pay',

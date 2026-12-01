@@ -8,7 +8,7 @@ export const arbiterProfile: CoreWorkerProfile = {
   accentColor: 'purple',
   summary:
     'Deterministic judge of the Red/Blue loop: runs the Phase 1 oracle, scores variants against the frozen impact check, runs Final Verify and requests approval. A fast model is used only to summarize text. Holds no SCM access.',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['fintech-superapp-tt77'],
   jd: {
     mission:
@@ -30,7 +30,7 @@ export const arbiterProfile: CoreWorkerProfile = {
       'Zero verdicts scored with an impact check other than the frozen one.',
       'Zero Unapproved Mutations (no PR publish without policy or prior human approval).',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'sandbox:exec:run' },

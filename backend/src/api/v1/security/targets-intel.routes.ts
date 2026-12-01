@@ -44,6 +44,7 @@ const onboardTargetBodySchema = z.object({
   ownerPrincipalId: z.string().trim().min(1).max(120).optional(),
   pipelineYaml: z.string().max(32_768).optional(),
   envText: z.string().max(65_536).optional(),
+  systemEnvText: z.string().max(65_536).optional(),
 });
 
 const updateTargetConfigBodySchema = z.object({
@@ -53,6 +54,8 @@ const updateTargetConfigBodySchema = z.object({
   pipelineYaml: z.string().min(1).max(32_768),
   envText: z.string().max(65_536).optional(),
   clearEnv: z.boolean().optional(),
+  systemEnvText: z.string().max(65_536).optional(),
+  clearSystemEnv: z.boolean().optional(),
 });
 
 const resyncTargetBodySchema = z

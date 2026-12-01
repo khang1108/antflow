@@ -8,7 +8,7 @@ export const patchEngineerProfile: CoreWorkerProfile = {
   accentColor: 'teal',
   summary:
     'Fixes each CONFIRMED_EXPLOITABLE finding on its own isolated worktree with a minimal root-cause patch plus a new regression test, never touching the target\'s pre-existing test files.',
-  modelTier: 'strong',
+  defaultEffort: 'medium',
   skillPacks: ['owasp-deep', 'fintech-superapp-tt77'],
   jd: {
     mission:
@@ -40,7 +40,7 @@ export const patchEngineerProfile: CoreWorkerProfile = {
       'Patch Pass@1 (first attempt clears Dual Oracle RED -> GREEN plus full test suite).',
       'Zero patches that modify a pre-existing target test file.',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'workspace:files:read' },

@@ -8,7 +8,7 @@ export const containmentOfficerProfile: CoreWorkerProfile = {
   accentColor: 'teal',
   summary:
     'Chooses a temporary mitigation from the human-signed playbook. It can only propose; the control plane checks the playbook before anything is applied.',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['fintech-superapp-tt77'],
   jd: {
     mission:
@@ -23,7 +23,7 @@ export const containmentOfficerProfile: CoreWorkerProfile = {
     escalationPolicy:
       'Escalate to the accountable human if no playbook entry fits — never propose an out-of-playbook action.',
     kpis: ['Proposals accepted by the playbook check on the first attempt.'],
-    policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'containment:action:propose' },

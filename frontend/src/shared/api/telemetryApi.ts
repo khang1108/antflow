@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { httpClient } from '@/shared/auth/authClient';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
+import { LLM_REASONING_EFFORTS } from './workersApi';
 
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
@@ -223,7 +224,7 @@ export const telemetryDashboardResponseSchema = z.object({
       roleTitle: z.string(),
       department: z.string(),
       lifecycleState: z.string(),
-      tier: z.enum(['fast', 'strong', 'deterministic']),
+      effort: z.enum([...LLM_REASONING_EFFORTS, 'deterministic']),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),

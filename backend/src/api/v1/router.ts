@@ -68,6 +68,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     skillImprovement: services.skillImprovement,
     missedBugs: services.missedBugs,
     vex: services.vex,
+    systems: services.systems,
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     vaultCrypto: container.security.vaultCrypto,

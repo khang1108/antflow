@@ -2,7 +2,7 @@
 name: root-cause-analyst
 team: blue
 owner_worker: Blue Team Engineer
-model_tier: frontier
+effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, submit_root_cause]
 skills: []
 playbooks: []

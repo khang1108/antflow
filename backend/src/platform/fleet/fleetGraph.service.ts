@@ -7,7 +7,7 @@ import type { TargetLanguage, TargetManifest } from '../../contracts/types';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import type { SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
-import { loadSandboxEnv } from '../../engine/code-graph/envResolver';
+import { loadSandboxEnv } from '../../engine/code-graph/detect/envResolver';
 import {
   buildFleetKnowledgeGraph,
   canonicalizeChannelMatchKey,
@@ -26,7 +26,7 @@ import {
   type SecurityGraphLens,
   type TargetCodeGraphResponse,
   type TargetCodeSnippetResponse,
-} from '../../engine/code-graph/graphProjection';
+} from '../../engine/code-graph/views/graphProjection';
 import { buildSecurityCodeGraph } from '../../engine/code-graph/index';
 import type { SecurityCodeGraph } from '../../engine/code-graph/types';
 

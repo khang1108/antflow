@@ -8,7 +8,7 @@ export const threatIntelAnalystProfile: CoreWorkerProfile = {
   accentColor: 'blue',
   summary:
     'Normalizes a stored security advisory into a verified AdvisoryDigest (package, ranges, vulnerable symbols, class, severity). Read-only on stored advisories — no network, sandbox, worktree or SCM access.',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['owasp-deep'],
   jd: {
     mission:
@@ -23,7 +23,7 @@ export const threatIntelAnalystProfile: CoreWorkerProfile = {
     escalationPolicy:
       'Escalate to the accountable human if the advisory is ambiguous about the affected package or ranges — do not guess.',
     kpis: ['Share of proposed symbols that the static verifier confirms in the installed package.'],
-    policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'intel:advisory:read' },

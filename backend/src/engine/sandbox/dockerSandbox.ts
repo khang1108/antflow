@@ -1,4 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
+import {
+  SYSTEM_NETWORK_LABEL,
+  SYSTEM_NETWORK_PATTERN,
+  assertNetworkAliases,
+  assertSystemNetworkName,
+  newSystemNetworkName,
+} from './systemNetwork';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ValidationError } from '../../core/errors';
@@ -77,6 +84,14 @@ export interface BuildDockerRunArgsOptions {
    * containers can talk to each other and to nothing else.
    */
   joinNetworkOf?: string;
+  /**
+   * Design §14.4: attach to a harness-created `--internal` system network instead of
+   * `--network=none`. Validated against the harness name pattern; never host/bridge. Mutually
+   * exclusive with `joinNetworkOf`.
+   */
+  internalNetwork?: string;
+  /** DNS aliases of this container on `internalNetwork` (system members only). */
+  aliases?: readonly string[];
   /** Long-lived service container (`docker run -d`, labelled); the caller stops it. */
   detached?: boolean;
   /** Extra plain env for a service (e.g. PORT); keys are validated, never secrets. */
@@ -92,9 +107,19 @@ export function buildDockerRunArgs(options: BuildDockerRunArgsOptions): string[]
   if (options.joinNetworkOf !== undefined && options.detached) {
     throw new ValidationError('A sandbox service always runs with --network=none');
   }
-  const hardened = options.joinNetworkOf
-    ? HARDENED_DOCKER_FLAGS.map((flag) => (flag === '--network=none' ? `--network=container:${options.joinNetworkOf}` : flag))
-    : [...HARDENED_DOCKER_FLAGS];
+  if (options.joinNetworkOf !== undefined && options.internalNetwork !== undefined) {
+    throw new ValidationError('A sandbox joins either a service namespace or a system network, not both');
+  }
+  if (options.aliases !== undefined && options.internalNetwork === undefined) {
+    throw new ValidationError('Network aliases need a system network');
+  }
+  const network = options.joinNetworkOf
+    ? `--network=container:${options.joinNetworkOf}`
+    : options.internalNetwork !== undefined
+      ? `--network=${assertSystemNetworkName(options.internalNetwork)}`
+      : '--network=none';
+  const aliasFlags = assertNetworkAliases(options.aliases ?? []).map((alias) => `--network-alias=${alias}`);
+  const hardened = HARDENED_DOCKER_FLAGS.flatMap((flag) => (flag === '--network=none' ? [network, ...aliasFlags] : [flag]));
   const args = [
     'run',
     ...(options.detached ? ['-d', '--label', SANDBOX_SERVICE_LABEL] : []),
@@ -138,6 +163,8 @@ export interface SandboxRunOptions {
   image?: string;
   /** Run inside the (loopback-only) network namespace of a running `startService` container. */
   joinNetworkOf?: string;
+  /** Run on a harness-created internal system network (design §14.4). */
+  internalNetwork?: string;
 }
 
 export interface SandboxServiceOptions {
@@ -147,10 +174,15 @@ export interface SandboxServiceOptions {
   envFilePath?: string;
   env?: Record<string, string>;
   image?: string;
+  /** System member (design §14.4): the internal network and the aliases it answers to. */
+  internalNetwork?: string;
+  aliases?: readonly string[];
 }
 
 export interface SandboxServiceHandle {
   containerId: string;
+  /** Last lines of the container's output (unredacted; callers redact before showing anyone). */
+  logsTail?(): Promise<string>;
   /** Removes the container; idempotent and best-effort. */
   stop(): Promise<void>;
 }
@@ -176,6 +208,16 @@ export interface SandboxExecutor {
    * (a slot held for a whole campaign would starve confirmation runs).
    */
   startService?(options: SandboxServiceOptions): Promise<SandboxServiceHandle>;
+  /** Design §14.4: creates an `--internal` network with a harness-generated name. */
+  createSystemNetwork?(): Promise<SystemNetworkHandle>;
+  /** Removes labelled system networks and service containers left by a previous process. */
+  sweepOrphans?(): Promise<void>;
+}
+
+export interface SystemNetworkHandle {
+  name: string;
+  /** Removes the network; idempotent and best-effort (members must be stopped first). */
+  remove(): Promise<void>;
 }
 
 type SpawnFn = typeof spawn;
@@ -241,6 +283,8 @@ export class DockerSandboxExecutor implements SandboxExecutor {
       containerName,
       detached: true,
       ...(options.env ? { env: options.env } : {}),
+      ...(options.internalNetwork !== undefined ? { internalNetwork: options.internalNetwork } : {}),
+      ...(options.aliases !== undefined ? { aliases: options.aliases } : {}),
     });
     const out = this.execFileSyncFn('docker', args, {
       env: buildSafeChildEnv(),
@@ -255,12 +299,71 @@ export class DockerSandboxExecutor implements SandboxExecutor {
     let stopped = false;
     return {
       containerId,
+      logsTail: async () => {
+        try {
+          return String(
+            this.execFileSyncFn('docker', ['logs', '--tail', '60', containerId], {
+              env: buildSafeChildEnv(),
+              timeout: 10_000,
+              stdio: ['ignore', 'pipe', 'pipe'],
+              maxBuffer: MAX_OUTPUT_BYTES,
+            }),
+          ).slice(-4000);
+        } catch (error) {
+          const e = error as { stdout?: unknown; stderr?: unknown };
+          return `${String(e.stdout ?? '')}${String(e.stderr ?? '')}`.slice(-4000);
+        }
+      },
       stop: async () => {
         if (stopped) return;
         stopped = true;
         this.removeContainer(containerId);
       },
     };
+  }
+
+  async createSystemNetwork(): Promise<SystemNetworkHandle> {
+    const name = newSystemNetworkName();
+    this.execFileSyncFn('docker', ['network', 'create', '--internal', '--label', SYSTEM_NETWORK_LABEL, name], {
+      env: buildSafeChildEnv(),
+      timeout: 30_000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let removed = false;
+    return {
+      name,
+      remove: async () => {
+        if (removed) return;
+        removed = true;
+        this.removeNetwork(name);
+      },
+    };
+  }
+
+  async sweepOrphans(): Promise<void> {
+    const list = (args: string[]): string[] => {
+      try {
+        return String(this.execFileSyncFn('docker', args, { env: buildSafeChildEnv(), timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }))
+          .split(/\s+/)
+          .filter((id) => id.length > 0);
+      } catch {
+        return [];
+      }
+    };
+    for (const id of list(['ps', '-aq', '--filter', `label=${SANDBOX_SERVICE_LABEL}`])) {
+      if (CONTAINER_ID_PATTERN.test(id)) this.removeContainer(id);
+    }
+    for (const name of list(['network', 'ls', '-q', '--filter', `label=${SYSTEM_NETWORK_LABEL}`, '--format', '{{.Name}}'])) {
+      if (SYSTEM_NETWORK_PATTERN.test(name)) this.removeNetwork(name);
+    }
+  }
+
+  private removeNetwork(name: string): void {
+    try {
+      this.execFileSyncFn('docker', ['network', 'rm', assertSystemNetworkName(name)], { env: buildSafeChildEnv(), timeout: 30_000, stdio: 'ignore' });
+    } catch {
+      // Best-effort: already gone.
+    }
   }
 
   private removeContainer(nameOrId: string): void {
@@ -281,6 +384,7 @@ export class DockerSandboxExecutor implements SandboxExecutor {
       envFile: options.envFilePath,
       containerName,
       ...(options.joinNetworkOf ? { joinNetworkOf: options.joinNetworkOf } : {}),
+      ...(options.internalNetwork !== undefined ? { internalNetwork: options.internalNetwork } : {}),
     });
 
     return new Promise((resolve) => {
@@ -358,7 +462,7 @@ export class LocalProcessSandboxExecutor implements SandboxExecutor {
   }
 
   async run(options: SandboxRunOptions): Promise<SandboxRunResult> {
-    if (options.joinNetworkOf) {
+    if (options.joinNetworkOf || options.internalNetwork !== undefined) {
       // On the host, "the service's loopback" would be the host's own loopback.
       throw new ValidationError('The local fallback cannot join a sandbox service network');
     }

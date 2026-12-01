@@ -205,7 +205,7 @@ function makeSampleDashboard(
         roleTitle: 'Red Team Operator',
         department: 'Offensive Security',
         lifecycleState: 'active',
-        tier: 'strong',
+        effort: 'medium',
         activeIncidentId: 'inc-1',
         activeIncidentTitle: 'Prototype pollution in split service',
         inputTokens: 20_000,

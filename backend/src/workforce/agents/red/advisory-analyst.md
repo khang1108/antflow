@@ -2,7 +2,7 @@
 name: advisory-analyst
 team: red
 owner_worker: Threat Intel Analyst
-model_tier: fast
+effort: low
 tools: [submit_trigger_assessment]
 skills: [prototype-pollution]
 playbooks: [advisory-verify]

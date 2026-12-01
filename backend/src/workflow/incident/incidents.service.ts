@@ -8,7 +8,7 @@ import { createSecretRedactor } from "../../engine/guardrails/secretRedactor";
 import type { Clock } from "../../core/security";
 import type { DatabaseClient } from "../../db/client";
 import type { AssignmentRepository } from "../../platform/workers/assignment.repository";
-import type { AuditRepository } from "../../core/audit/auditRepository";
+import type { AuditRepository } from "../../core/auditRepository";
 import type { OrganizationRepository } from "../../platform/auth/organization.repository";
 import type { RequestContext } from "../../core/context";
 import type { WorkerRepository } from "../../platform/workers/worker.repository";

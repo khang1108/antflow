@@ -1,13 +1,13 @@
 import { ConflictError, ForbiddenError, NotFoundError } from '../../core/errors';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import type { Clock } from '../../core/security/ports';
 import { advisoryDigestSchema, type AdvisoryDigest, type ReachablePath } from '../../contracts/incident';
-import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/dependencyReachability';
+import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/analyze/dependencyReachability';
 import type { SecurityCodeGraph } from '../../engine/code-graph/types';
 import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
+import { ensureCoreWorker, requireCoreProfile } from '../../platform/workers/coreWorkers';
 import { enforceWorkerGate } from '../../platform/workers/iamGate';
 import type { WorkerService } from '../../platform/workers/workers.service';
 import { deterministicThreatIntelFallback, runThreatIntel, type ThreatIntelFields } from '../../workforce/roles/threat-intel-analyst/threatIntel';
@@ -74,7 +74,11 @@ export async function buildAdvisoryDigest(
     intelMode = 'fallback_no_grant';
   }
   if (intelMode === 'llm') {
-    const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
+    const resolved = await deps.resolveWorkerModel(
+      ctx.orgId,
+      analyst.runtimeBindingRef,
+      requireCoreProfile('threat-intel-analyst').defaultEffort,
+    );
     fields = await runThreatIntel(resolved.model, core, {
       callSettings: resolved.callSettings,
       onUsage: async (u) => {

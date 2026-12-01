@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createOrganizationRepository } from '../auth/organization.repository';
-import { createAuditRepository } from '../../core/audit/auditRepository';
+import { createAuditRepository } from '../../core/auditRepository';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../core/errors';
 import { CryptoTokenGenerator, createVaultCrypto, SystemClock } from '../../core/security';
 import { createDatabaseClient } from '../../db/client';

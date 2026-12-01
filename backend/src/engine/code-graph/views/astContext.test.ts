@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { extractAstCompoundContext } from './astContext';
-import { buildSecurityCodeGraph, querySecurityCodeGraph } from './index';
+import { buildSecurityCodeGraph, querySecurityCodeGraph } from '../index';
 
 describe('REQ-004: AST-Stratified Retrieval & Sibling Discovery', () => {
   const tempDirs: string[] = [];

@@ -2,7 +2,7 @@
 name: identity-provisioner
 team: red
 owner_worker: Red Team Operator
-model_tier: fast
+effort: low
 tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, blackboard_write, register_principal_recipe, finish_task]
 skills: []
 playbooks: []

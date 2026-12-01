@@ -1,14 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import type { RouteInputField, TechnicalIoEffect } from '../../contracts/types';
+import type { RouteInputField, TechnicalIoEffect } from '../../../contracts/types';
 import type {
   ExtractedSchemaDef,
   FileExtraction,
   RawCodeGraphEdge,
   RawCodeGraphNode,
   RouterMountHint,
-} from './types';
+} from '../types';
 
 const MAX_REEXPORT_DEPTH = 5;
 const MAX_TRANSITIVE_EFFECT_DEPTH = 6;

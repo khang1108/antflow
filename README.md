@@ -6,7 +6,7 @@
 
 > **Start Here (Master Documentation):**
 > - **[`docs/SYSTEM_GUIDE.md`](./docs/SYSTEM_GUIDE.md)** *(Vietnamese — Master Guide)*: Complete `v6.4` end-to-end walkthrough, evolution across `P1 → PR #20`, and deep-dive rationale behind every engineering & security technique.
-> - **[`docs/momo_shieldops_spec.md`](./docs/momo_shieldops_spec.md)** *(Vietnamese — Canonical PRD / SRS `v6.4`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
+> - **[`docs/[SPEC] - General.md`](./docs/%5BSPEC%5D%20-%20General.md)** *(Vietnamese — Canonical PRD / SRS `v7.0`)*: Domain contracts, state machines, 25-item threat model, acceptance criteria (`AC-01..AC-13`), and live metrics (`M1..M8`).
 > - **[`docs/references/enterprise_onboarding_walkthrough_spec.md`](./docs/references/enterprise_onboarding_walkthrough_spec.md)** *(Vietnamese — Finals Enterprise Deploy & Walkthrough Spec)*: 2-plane Azure topology (`Azure Container Apps` + `Linux VM Security Runner`), lockfile-cached Git-native sandbox builder, `Product` ground-truth tab, and 1-click SSE-driven `Walkthrough`.
 > - **[`docs/benchmarks/agent-harness-v2/BENCHMARK_REPORT.md`](./docs/benchmarks/agent-harness-v2/BENCHMARK_REPORT.md)** *(English — Paired A/B Empirical Benchmark)*: Reproducible evaluation of `Agent Harness v2` across `SecBench.js`, `CVE-Bench`, `CyberSecEval v2`, and `SWE-bench Lite`.
 > - **[`backend/README.md`](./backend/README.md)** *(Vietnamese — Backend System Walkthrough)*: Module-by-module algorithms, HTTP/SSE APIs, SQLite baseline schema (`0001_baseline.sql`), and invariant test suites (`P-1..P-6`, `I-1..I-9`).
@@ -67,7 +67,7 @@ AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Worker
 ├── docs/
 │   ├── README.md                    # Documentation index & navigation map
 │   ├── SYSTEM_GUIDE.md              # ★ Master Vietnamese guide: architecture, examples & 4 core highlights
-│   ├── momo_shieldops_spec.md       # Canonical PRD / SRS (v6.3) with embedded SVG diagrams
+│   ├── [SPEC] - General.md          # Canonical PRD / SRS (v7.0)
 │   ├── architecture.md              # Architecture Decision Records (ADRs 001–007)
 │   ├── references/                  # Deep-dive sub-specs & OSS research (KG UI spec, 7-OSS analysis)
 │   ├── diagrams/                    # 19 verified standalone SVGs (19 src/*.html) + 2 Mermaid companions

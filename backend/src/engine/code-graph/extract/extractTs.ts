@@ -7,8 +7,8 @@ import {
   type RouteInputField,
   type SinkCategory,
   type TechnicalIoEffect,
-} from '../../contracts/types';
-import { resolveEnvPlaceholders } from './envResolver';
+} from '../../../contracts/types';
+import { resolveEnvPlaceholders } from '../detect/envResolver';
 import type {
   ExternalPackageCall,
   ExtractedImport,
@@ -22,7 +22,7 @@ import type {
   RouterMountHint,
   StateAccessHint,
   UnresolvedCallHint,
-} from './types';
+} from '../types';
 
 const STATE_WRITE_SINK_CATEGORY: SinkCategory = SINK_STATE_WRITE;
 

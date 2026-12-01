@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../core/errors
 import type { Clock } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
 import { auditEvents, auditRuns, costRecords } from '../../db/schema';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type {
   CapabilityGrantRecord,
   CapabilityGrantRepository,

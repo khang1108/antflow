@@ -2,7 +2,7 @@
 name: threat-modeler
 team: red
 owner_worker: Recon & Threat Modeler
-model_tier: frontier
+effort: medium
 tools: [query_code_graph, read_file_slice, blackboard_read, blackboard_write, register_hypothesis, finish_task]
 skills: [owasp-deep]
 playbooks: [open-hunt]

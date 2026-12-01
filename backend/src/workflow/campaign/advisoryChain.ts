@@ -139,7 +139,7 @@ export function readCallSiteExcerpts(
 export async function runAdvisoryTriggerAssessment(deps: TargetCampaignDeps, input: TriggerAssessmentInput): Promise<TriggerAssessment | null> {
   const agent = loadCampaignDefinitions().agents.get(ADVISORY_ANALYST_AGENT);
   if (!agent) throw new ValidationError(`Agent '${ADVISORY_ANALYST_AGENT}' is not defined`);
-  const owner = await createOwnerResolver(deps, input.ctx, input.target.ownerPrincipalId)(agent.frontmatter.owner_worker, agent.frontmatter.model_tier);
+  const owner = await createOwnerResolver(deps, input.ctx, input.target.ownerPrincipalId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
   assertAgentToolsGranted({
     agentName: agent.frontmatter.name,
     requestedTools: agent.frontmatter.tools,

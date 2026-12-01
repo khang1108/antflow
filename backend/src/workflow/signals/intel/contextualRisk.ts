@@ -1,4 +1,4 @@
-import { findDependencyReachability } from '../../../engine/code-graph/dependencyReachability';
+import { findDependencyReachability } from '../../../engine/code-graph/analyze/dependencyReachability';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { AdvisorySeverity, ReachablePath } from '../../../contracts/incident';
 import { SINK_STATE_WRITE, type TargetManifest } from '../../../contracts/types';

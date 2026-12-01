@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { createSecretRedactor } from '../guardrails/secretRedactor';
+import { createSecretRedactor } from '../../guardrails/secretRedactor';
 
 const envRedactor = createSecretRedactor();
 

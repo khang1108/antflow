@@ -72,6 +72,16 @@ const backendEnvSchema = z.object({
     z.coerce.number().int().min(1).max(2).optional(),
   ),
   ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK: optionalBooleanFlag,
+  /** Plan phase 0.2: total agent steps one campaign may spend (red-lead + every hunter). */
+  ANTFLOW_CAMPAIGN_STEP_BUDGET: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(10).max(2_000).optional(),
+  ),
+  /** Plan phase 0.3: campaigns running at once per backend process. */
+  ANTFLOW_MAX_CONCURRENT_CAMPAIGNS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(4).optional(),
+  ),
   ANTFLOW_GITHUB_SANDBOX_TOKEN: optionalTrimmedString,
   ANTFLOW_GITHUB_SANDBOX_REPO: z.preprocess(
     emptyToUndefined,
@@ -142,6 +152,10 @@ export interface SecurityEngineConfig {
     image: string;
     maxConcurrent: number;
     allowLocalFallback: boolean;
+  };
+  campaign: {
+    stepBudget: number;
+    maxConcurrent: number;
   };
   github: {
     token?: string;
@@ -323,6 +337,10 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
         image: parsed.ANTFLOW_SANDBOX_IMAGE ?? 'antflow-sandbox:latest',
         maxConcurrent: parsed.ANTFLOW_MAX_CONCURRENT_SANDBOXES ?? 2,
         allowLocalFallback: parsed.ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK,
+      },
+      campaign: {
+        stepBudget: parsed.ANTFLOW_CAMPAIGN_STEP_BUDGET ?? 160,
+        maxConcurrent: parsed.ANTFLOW_MAX_CONCURRENT_CAMPAIGNS ?? 1,
       },
       github: {
         token: parsed.ANTFLOW_GITHUB_SANDBOX_TOKEN,

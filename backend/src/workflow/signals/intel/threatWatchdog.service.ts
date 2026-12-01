@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import { ConflictError } from '../../../core/errors';
 import type { VaultCrypto } from '../../../core/security';

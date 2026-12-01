@@ -2,7 +2,7 @@
 name: surface-mapper
 team: red
 owner_worker: Recon & Threat Modeler
-model_tier: fast
+effort: low
 tools: [query_code_graph, read_file_slice, blackboard_read, blackboard_write, finish_task]
 skills: []
 playbooks: [api1-bola, api6-flow-race]

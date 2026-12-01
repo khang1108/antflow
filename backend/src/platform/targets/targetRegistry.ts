@@ -4,7 +4,7 @@ import { ConflictError, ForbiddenError, ValidationError } from '../../core/error
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../../engine/guardrails/secretRedactor';
 
-// Mirrors the hardened git-exec convention from code-graph/detect.ts's
+// Mirrors the hardened git-exec convention from code-graph/detect/detect.ts's
 // runSafeGitDiff(): disable fsmonitor/hooks/submodule recursion so a
 // cloned repository can never run arbitrary hooks on the control plane.
 export const GIT_SAFE_ARGS = [

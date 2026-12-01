@@ -29,6 +29,21 @@ import {
 const EXPLORATION_BOOT_TIMEOUT_MS = 45_000;
 const COPY_SKIP = new Set(['.git', '.antflow']);
 
+/**
+ * Private copy of a worktree for a long-lived instance, so whatever the running app writes never
+ * leaks into the worktree (or into a confirmation run).
+ */
+export function copyWorktreeInto(appRoot: string, workdir: string): void {
+  // The sandbox runs as nobody; the copy keeps the worktree's own file modes.
+  chmodSync(workdir, 0o755);
+  cpSync(appRoot, workdir, {
+    recursive: true,
+    // Keep relative links (node_modules/.bin) relative, so they resolve inside the container.
+    verbatimSymlinks: true,
+    filter: (source) => !COPY_SKIP.has(path.basename(source)) || source === appRoot,
+  });
+}
+
 export interface OpenExplorationInstanceInput {
   /** Must offer `startService` (an isolated executor). */
   sandbox: SandboxExecutor;
@@ -85,14 +100,7 @@ export function createSandboxLifecycle(options: SandboxLifecycleOptions = {}): S
         rmSync(workdir, { recursive: true, force: true });
       };
       try {
-        // The sandbox runs as nobody; the copy keeps the worktree's own file modes.
-        chmodSync(workdir, 0o755);
-        cpSync(input.appRoot, workdir, {
-          recursive: true,
-          // Keep relative links (node_modules/.bin) relative, so they resolve inside the container.
-          verbatimSymlinks: true,
-          filter: (source) => !COPY_SKIP.has(path.basename(source)) || source === input.appRoot,
-        });
+        copyWorktreeInto(input.appRoot, workdir);
         service = await startService({
           command: target.command,
           hostWorkdir: workdir,

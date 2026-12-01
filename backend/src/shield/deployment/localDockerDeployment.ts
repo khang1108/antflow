@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { ConflictError, ValidationError } from '../../core/errors';
 import type { VaultCrypto } from '../../core/security';
-import { resolveContainedEnvFilePath } from '../../engine/code-graph/envResolver';
+import { resolveContainedEnvFilePath } from '../../engine/code-graph/detect/envResolver';
 import type { TargetManifest } from '../../contracts/types';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv } from '../../engine/guardrails/secretRedactor';

@@ -5,7 +5,7 @@ import type { IncidentService } from '../../../workflow/incident/incidents.servi
 import type { IncidentsRepository } from '../../../workflow/incident/incidents.repository';
 import type { SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import type { OrganizationRepository } from '../../../platform/auth/organization.repository';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { IntelService } from '../../../workflow/signals/intel/intel.service';
 import type { Clock, VaultCrypto } from '../../../core/security';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
@@ -44,6 +44,7 @@ import type { CampaignViewService } from '../../../workflow/campaign/campaignVie
 import type { SkillImprovementService } from '../../../workflow/campaign/skillImprovement.service';
 import type { MissedBugsService } from '../../../workflow/campaign/missedBugs.service';
 import type { VexService } from '../../../workflow/campaign/vex.service';
+import type { SystemsService } from '../../../platform/systems/systems.service';
 
 export interface SecurityRoutesOptions {
   policies: PoliciesService;
@@ -85,6 +86,7 @@ export interface SecurityRoutesOptions {
   skillImprovement?: SkillImprovementService;
   missedBugs?: MissedBugsService;
   vex?: VexService;
+  systems?: SystemsService;
   pipeline: IncidentPipeline;
   clock: Clock;
   vaultCrypto?: VaultCrypto;

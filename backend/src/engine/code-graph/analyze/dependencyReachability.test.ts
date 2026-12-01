@@ -6,7 +6,7 @@ import {
   businessFunctionFromEntrypoint,
   findDependencyReachability,
 } from './dependencyReachability';
-import { buildSecurityCodeGraph, querySecurityCodeGraph } from './index';
+import { buildSecurityCodeGraph, querySecurityCodeGraph } from '../index';
 
 // I-4: dependency reachability must be exact. A missed path closes a live incident as
 // `not_reachable`; a phantom path wastes the exploit budget.

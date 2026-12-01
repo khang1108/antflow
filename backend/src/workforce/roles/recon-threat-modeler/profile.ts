@@ -8,7 +8,7 @@ export const reconThreatModelerProfile: CoreWorkerProfile = {
   accentColor: 'blue',
   summary:
     'Leads every red-team campaign: red-lead plans which playbooks run and spawns the hunters, surface-mapper posts the route, principal and object inventory from the Security Graphify map.',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
   jd: {
     mission:
@@ -36,7 +36,7 @@ export const reconThreatModelerProfile: CoreWorkerProfile = {
       'Applicable playbooks run per campaign (must be 100% for a clean close).',
       'Campaign steps spent per Arbiter-confirmed finding.',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'workspace:files:read' },

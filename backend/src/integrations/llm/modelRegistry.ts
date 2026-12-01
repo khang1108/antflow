@@ -5,6 +5,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV3, LanguageModelV4 } from '@ai-sdk/provider';
 import { ValidationError } from '../../core/errors';
+import { REASONING_EFFORTS, type ReasoningEffort } from '../../contracts/reasoningEffort';
 
 export const LLM_PROVIDER_TYPES = [
   'bedrock',
@@ -87,8 +88,8 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
 }
 
 /** Reasoning effort a worker runs its model at; absent means the provider's own default. */
-export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-export type LlmReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number];
+export const LLM_REASONING_EFFORTS = REASONING_EFFORTS;
+export type LlmReasoningEffort = ReasoningEffort;
 
 /** Extra generateText settings carrying a worker's effort to its provider. */
 export interface ModelCallSettings {
@@ -122,39 +123,16 @@ export interface ResolvedWorkerModel {
   callSettings: ModelCallSettings;
 }
 
-/** Agent-markdown `model_tier` (design §4): which class of model an agent needs, never a model name. */
-export type AgentModelTier = 'frontier' | 'fast';
-
 /**
- * Resolves a worker's model. With `tier`, an agent run of that worker asks for that class of model:
- * the worker's own model serves it if it is of that tier, otherwise another model of that tier
- * from the same admin-curated provider allowlist (worker's own model when none is).
+ * Resolves a worker's model. An agent always runs on its owner worker's model; `effort` is the
+ * reasoning effort the agent (or the worker profile, for a worker's own calls) asks for, capped by
+ * any effort an org admin pinned on the worker's binding (`effectiveEffort`).
  */
 export type WorkerModelResolver = (
   orgId: string,
   runtimeBindingRef: string | null | undefined,
-  tier?: AgentModelTier,
+  effort?: LlmReasoningEffort,
 ) => Promise<ResolvedWorkerModel>;
-
-const FAST_MODEL_PATTERNS: readonly RegExp[] = [/haiku/, /flash/, /\bmini\b|-mini/, /nano/, /\blite\b|-lite/, /small/, /instant/];
-
-/** Tier of a catalog modelId, by family name (small/cheap families are `fast`; everything else `frontier`). */
-export function classifyModelTier(modelId: string): AgentModelTier {
-  const normalized = normalizeModelIdForPricing(modelId);
-  return FAST_MODEL_PATTERNS.some((pattern) => pattern.test(normalized)) ? 'fast' : 'frontier';
-}
-
-/** The model of `tier` to use from an allowlist: the preferred one if it fits, else the first that does. */
-export function pickModelForTier(
-  allowedModels: readonly string[],
-  tier: AgentModelTier,
-  preferred: readonly (string | null | undefined)[],
-): string | null {
-  for (const candidate of preferred) {
-    if (candidate && allowedModels.includes(candidate) && classifyModelTier(candidate) === tier) return candidate;
-  }
-  return allowedModels.find((modelId) => classifyModelTier(modelId) === tier) ?? null;
-}
 
 /** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
 export interface ModelTokenPrice {
@@ -197,5 +175,3 @@ export function resolveModelTokenPrice(modelId: string): ModelTokenPrice | null 
   return null;
 }
 
-/** Coarse model size label on a core worker profile, shown in telemetry; the model itself comes from the DB catalog. */
-export type ModelTierName = 'fast' | 'strong';

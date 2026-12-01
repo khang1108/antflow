@@ -2,7 +2,7 @@
 name: patch-breaker
 team: red
 owner_worker: Red Team Operator
-model_tier: frontier
+effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, sandbox_http_probe, run_in_sandbox, submit_variants]
 skills: []
 playbooks: []

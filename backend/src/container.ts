@@ -1,4 +1,7 @@
 import { homedir } from 'node:os';
+import { createSystemsService, type SystemsService } from './platform/systems/systems.service';
+import { createSystemOverridesRepository } from './platform/systems/systemOverrides.repository';
+import { AsyncSemaphore } from './core/queue/asyncSemaphore';
 import { dirname, join } from 'node:path';
 import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
 import type { RequestContext } from './core/context';
@@ -32,6 +35,7 @@ import {
 } from './integrations/github/githubIntegration.service';
 import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
 import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
+import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
 import { createCampaignBlackboardRepository } from './workforce/harness/campaign/campaignBlackboard';
 import type { TargetCampaignDeps } from './workflow/campaign/targetCampaign';
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
@@ -104,7 +108,7 @@ import {
   createAssignmentRepository,
   type AssignmentRepository,
 } from './platform/workers/assignment.repository';
-import { createAuditRepository, type AuditRepository } from './core/audit/auditRepository';
+import { createAuditRepository, type AuditRepository } from './core/auditRepository';
 import {
   createCapabilityGrantRepository,
   type CapabilityGrantRepository,
@@ -152,6 +156,8 @@ export interface ContainerOptions {
   /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
   slackWebhookUrl?: string;
   fleetGraphService?: FleetGraphService;
+  /** ANTFLOW_CAMPAIGN_STEP_BUDGET / ANTFLOW_MAX_CONCURRENT_CAMPAIGNS (plan phase 0.2/0.3). */
+  campaign?: SecurityEngineConfig['campaign'];
 }
 
 export interface RuntimeStatusSnapshot {
@@ -258,6 +264,7 @@ export interface AppContainer {
     skillImprovement: SkillImprovementService;
     missedBugs: MissedBugsService;
     vex: VexService;
+    systems: SystemsService;
     advisoryChain: AdvisoryChainService;
     notifications: NotificationOutbox;
     policies: PoliciesService;
@@ -425,6 +432,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       vaultCrypto,
     });
   registerSharedFleetGraphService(securityTargetsRepo, fleetGraphService);
+  const systems = createSystemsService({
+    targetsRepo: securityTargetsRepo,
+    overrides: createSystemOverridesRepository(dbClient),
+    fleetGraph: async (orgId) => (await fleetGraphService.getFleetGraph(orgId)).fleet,
+    audits,
+    clock,
+  });
   provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
     const { failures } = await provisionResponseTeam(
       workerService,
@@ -459,7 +473,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     officer: createContainmentOfficerPort({
       workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock, worktreesRoot,
       // Late-bound: the resolver is built further down, the review only runs after startup.
-      resolveWorkerModel: (orgId, ref) => resolveWorkerModel(orgId, ref),
+      resolveWorkerModel: (orgId, ref, effort) => resolveWorkerModel(orgId, ref, effort),
       costRecorder,
       accountableHumanOf: async (ctx, incidentId) => (await incidentService.get(ctx, incidentId)).incident.accountableHumanId,
     }),
@@ -525,7 +539,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
 
   const resolveWorkerModel: WorkerModelResolver =
     options.resolveWorkerModel ??
-    ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
+    ((orgId, ref, effort) => llmProviderService.resolveWorkerModel(orgId, ref, effort));
   const targetImageBuilder = options.targetImageBuilder;
   const collectOrgSecrets = async (orgId: string): Promise<string[]> => {
     const [llmSecrets, targetSecrets] = await Promise.all([
@@ -536,6 +550,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   };
   const jobQueue = createJobQueue({ concurrency: 2 });
   const campaigns = createCampaignRepository(dbClient);
+  const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
+  const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
   const skillVersionsRepo = createSkillVersionsRepository(dbClient);
@@ -563,6 +579,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         costRecorder,
         fleetGraphService,
         campaigns,
+        agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
         businessInvariants: businessInvariantsRepo,
         skillVersions: skillVersionsRepo,
@@ -648,6 +665,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     costRecorder,
     fleetGraphService,
     campaigns,
+    agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
     businessInvariants: businessInvariantsRepo,
     skillVersions: skillVersionsRepo,
@@ -685,7 +703,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
-    sandbox: options.sandbox, targetImageBuilder, campaigns, blackboard: campaignBlackboard,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   const findingFeedback = createFindingFeedbackService({ repo: createFindingFeedbackRepository(dbClient), incidents: incidentService, clock });
@@ -934,6 +952,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       skillImprovement,
       missedBugs,
       vex,
+      systems,
       advisoryChain,
       notifications,
       policies,

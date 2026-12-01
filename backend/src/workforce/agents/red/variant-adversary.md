@@ -2,7 +2,7 @@
 name: variant-adversary
 team: red
 owner_worker: Red Team Operator
-model_tier: fast
+effort: low
 tools: [query_code_graph, read_file_slice, search_code, submit_held_out_variants]
 skills: []
 playbooks: []

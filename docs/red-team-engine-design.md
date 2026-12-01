@@ -1,53 +1,41 @@
-# Red Team Engine Redesign — Orchestrated, Playbook-Driven, Engineer-Tunable
+# Red Team Engine — Orchestrated, Playbook-Driven, Engineer-Tunable
 
-Status: **Approved design** (grilled to a closed decision tree on 2026-11-29) · Owner: core team ·
-Supersedes the single-loop Recon → Red flow described in `backend/src/workflow/README.md` once
-implemented. See §13 for the migration plan this status authorizes.
+Status: **design of record** (approved 2026-11-29; §14 multi-service systems + LLM judge approved
+2026-11-30). Owner: core team. What is actually built, and what is not yet, is tracked in
+`AGENTS.md` §8 and the plan `docs/plans/2026-11-30-red-team-v2-completion-plan.md`; this document
+describes the target design only. History of earlier drafts lives in git.
+
+Where code still differs from this design (until §14.12 step 4 lands): the Arbiter is a
+deterministic differential oracle (`roles/arbiter/differentialOracle.ts`, `controlDerivation.ts`,
+`invariants.ts`) and patches are verified by Trust Gate G1–G7 (`trustGate.ts`, held-out variants).
 
 ---
 
-## 1. Why: an honest look at today's backend
+## 1. Why
 
-What is genuinely real today:
-
-- **Code graph** (`engine/code-graph/`) is a real AST extractor (TypeScript compiler API, Python
-  `ast`). It maps routes, attached middleware, sink calls, state writes and cross-repo HTTP/Kafka/
-  RabbitMQ links. No fixture names are hard-coded in `engine/`.
-- **Recon** (`workforce/roles/recon-threat-modeler/hierarchicalRecon.ts`) is a real tool-using LLM
-  loop over up to 4 deterministically planned tracks.
-- **Red + Arbiter** run LLM-authored HTTP scenarios (incl. parallel bursts) against the target in a
-  sandbox and freeze an oracle only on a clean-false → exploited-true flip (`arbiter.ts:149`).
-
-What does not hold up under a technical judge:
-
-| Claim | Reality | Where |
-| :--- | :--- | :--- |
-| "Graph finds sinks" | Name allow-list (`fetch`, `axios.*`, `jwt.verify`, `query`…); custom wrappers are invisible | `extractTs.ts` `classifySinkFromCall` |
-| "Route is guarded" | A guard *name* is attached; whether it actually rejects is unknown | `extractTs.ts` `guarded_by` edges |
-| "Hypotheses are grounded" | Only check: the cited files exist | `hierarchicalRecon.ts` `groundHypothesisFiles` |
-| "Exploit is proven" | Red writes **both** the exploit and the oracle. Response probes are always false before the scenario runs, so "request 0 returns 200" passes the clean-false check | `contracts/incident.ts` `responseProbeSchema` |
-| "Held-out variants stop overfit patches" | Hand-written only for `prototype_pollution`; other classes get byte perturbations (header case, nonce, key order) | `arbiter/variants/heldOut.ts` |
-| "Works on real systems" | All end-to-end evidence is on fixtures we wrote, whose READMEs describe the bugs. `bench/ab-v2` measures harness engineering, not discovery recall on foreign code | `docs/paymesh-2026-benchmark/`, `.bench-cache/track*-result.json` |
-| Attacker knowledge | 154 lines of skill markdown in total | `workforce/harness/skills/` |
-
-The core problem: Red is "an agent with a custom prompt" that grades its own exam.
+The single-loop Recon → Red flow had Red write **both** the exploit and the oracle, so Red graded
+its own exam: a "request 0 returns 200" check could pass as proof, guard *names* were taken as
+guards that actually reject, hypotheses were "grounded" only by the cited files existing, and all
+end-to-end evidence was on code the team wrote. This design fixes that by separating who tries
+(Red), who judges (an independent Arbiter on harness-recorded evidence) and who ships (a human),
+and by measuring discovery on code the team did not write (§11).
 
 ## 2. Principles
 
-1. **LLM decides what to try; code decides what counts; a human decides what ships.**
+1. **LLM decides what to try; an independent LLM judge decides what counts, only on evidence the
+   harness itself recorded; a human decides what ships.**
 2. **Methodology over prompting.** Red runs versioned *playbooks* derived from industry standards
    (OWASP API Security Top 10 2023, OWASP WSTG), not "look at the code and find bugs".
-3. **Deterministic for judging, not for discovering.** Graph and matrices give coverage and scope;
-   the LLM instantiates and goes beyond them; the Arbiter judges with controls it derives itself.
+3. **Deterministic for scoping, not for discovering.** Graph and matrices give coverage and scope;
+   the LLM instantiates and goes beyond them.
 4. **Every claim is measured on code we did not write.**
 5. **The customer's security engineers tune the system**, and every tuning is itself measured.
 6. **Governance is unchanged**: worker-first identity, IAM per tool call, sandbox only, human gate
    before any PR, no production access.
-7. **No rule is hard-coded where the LLM can reason instead.** Where an earlier draft of this design
-   fixed a structure (a single GET-only probe shape, a fixed language allow-list) it was itself an
-   instance of the fixture-thinking §1 criticizes. Code fixes only *what counts as proof*
-   (discrimination between a true and a false state); it never fixes *what the check says* about a
-   specific app. See §7.2 for the concrete resolution.
+7. **No rule is hard-coded where the LLM can reason instead.** Code fixes only *what counts as
+   proof* (recorded evidence, a discriminating control); it never fixes what a check says about a
+   specific app. Inputs are only the signal (OSV/audit/runtime) and the code graph; the LLM
+   hypothesizes any CWE and acquires test identities itself. Playbooks are a floor, not a ceiling.
 
 ## 3. Architecture
 
@@ -62,101 +50,93 @@ The core problem: Red is "an agent with a custom prompt" that grades its own exa
  │ applies_when matches (§3.1); free to choose order, depth and extra agents.   │
  └───────┬──────────────────────────────────────────────────────────────────────┘
          ▼
- surface-mapper → authz-prober · state-race-hunter · input-parser-hunter ·
-                  logic-hunter · advisory-analyst → exploit-author → impact-analyst
+ threat-modeler · surface-mapper · identity-provisioner → authz-prober · state-race-hunter ·
+ open-hunter · path-verifier · advisory-analyst → exploit-author
          │                    (shared campaign blackboard)
          ▼
- ┌──────────── Arbiter (deterministic, not an agent) ────────────┐
- │ differential oracle · business invariants · rules of engagement │
+ ┌──── arbiter-judge (LLM, independent of Red; §7) ───────────────┐
+ │ replays the PoC + its own controls on a fresh system; rules     │
+ │ only on harness-recorded requests · invariants · rules of eng.  │
  └──────────────────────────────┬─────────────────────────────────┘
                                 ▼
-            Confirmed finding → Incident → Blue team → Trust Gate → human → Draft PR
+   Confirmed finding → Incident → Blue team → tests + judge "fixed" + canary → human → Draft PR
+
+ The unit under test is a **system**: one or more onboarded services that call each other (§14).
 ```
 
-### 3.1 Campaigns become the unit of red work
+### 3.1 Campaigns are the unit of red work
 
-Today Flow B creates **one incident per unverified hypothesis**. New model:
-
-- A **Campaign** (`audit`, `advisory`, `runtime`) is the red-team run against one target.
+- A **Campaign** (`audit`, `advisory`, `runtime`) is the red-team run against one system (§14; a
+  repo with no links is a system of one).
 - Hypotheses, probes and partial results live on the campaign blackboard.
-- **Only Arbiter-confirmed findings become Incidents.** Incident noise drops to proven issues.
+- **Only Arbiter-confirmed findings become Incidents.**
 - Advisory campaigns that end in `not_present` / `not_reachable` / `not_triggerable` produce a
   **VEX statement** instead of an incident (§6).
 - **Coverage is mandatory, creativity is not.** `red-lead` must run every playbook whose
-  `applies_when` matches the target's code graph — code checks this and will not let the campaign
-  close "clean" while an applicable playbook never ran. Within that, `red-lead` freely chooses
-  order, how deep to go on a lead, and whether to spawn an extra agent to chase something odd found
-  on the blackboard.
+  `applies_when` matches the code graph; code will not let the campaign close `closed_clean` while
+  an applicable playbook never ran, or when every cell was refused at the auth layer
+  (`closed_inconclusive`). Within that, `red-lead` freely chooses order, depth and extra agents.
 
 ### 3.2 Sandbox instance lifecycle
 
-Two different sandbox lifetimes serve two different jobs; conflating them was a real risk (a fresh
-boot per request is too slow for matrix-scale probing, a single long-lived instance is too dirty to
-judge an exploit from):
-
 | Lifetime | Used for | State | Reset |
 | :--- | :--- | :--- | :--- |
-| **Exploration instance** | Playbook matrix cells, `techniques` probing, live route/principal discovery | Allowed to drift (accounts created, objects written) across one campaign | Never mid-campaign; torn down at campaign end |
-| **Confirmation instance** | Arbiter running a candidate's exploit + every derived control | Must start clean | Fresh boot **every run** (today's behavior in `runScenario`, kept as-is) |
+| **Exploration instance** | Playbook cells, `techniques`, live route/principal discovery. In system mode: all members booted once on one internal network (§14.4) | May drift across one campaign | Torn down at campaign end |
+| **Judge instance** | One candidate's whole judge session (PoC replay + every control the judge chooses) | Starts clean | **Fresh boot per candidate**; not rebooted between the judge's own requests |
 
-A playbook never confirms a finding on the exploration instance; a candidate always graduates to a
-fresh confirmation run before it can become `CONFIRMED`.
+A finding is never confirmed on the exploration instance. Readiness: every member's health path
+must answer before the first probe; a member that never becomes healthy fails the instance with its
+redacted log tail.
 
 ### 3.3 Agents and the 8 workers
 
 The 8 workers remain the accountable, IAM-scoped identities. Agents are **runtime sessions owned by
-a worker**; every session records `RuntimeEvent`s against that `workerId`. A `workerId` is never
-aliased to an agent session.
+a worker**; every session records `RuntimeEvent`s against that `workerId`, which is never aliased to
+an agent session. Files: `backend/src/workforce/agents/{red,blue}/*.md`.
 
 | Agent | Team | Owner worker | Job |
 | :--- | :--- | :--- | :--- |
-| `red-lead` | red | Recon & Threat Modeler | Plan the campaign: which playbooks, order, budget; stop/escalate; must cover every applicable playbook |
-| `surface-mapper` | red | Recon & Threat Modeler | Graph + live route discovery; build principal/token/object inventory; self-registers test accounts via the app's real signup flow (falls back to engineer-declared vault accounts, §10, when self-registration is unavailable) |
+| `red-lead` | red | Recon & Threat Modeler | Plan and drive the campaign; must cover every applicable playbook |
+| `threat-modeler` | red | Recon & Threat Modeler | Open-hunt hypotheses (any CWE) from the code graph |
+| `surface-mapper` | red | Recon & Threat Modeler | Graph + live route discovery; object inventory |
+| `identity-provisioner` | red | Red Team Operator | Acquire test principals via the app's real flows (signup, JWT mint, HMAC sign from env); falls back to engineer-declared accounts |
+| `authz-prober` | red | Red Team Operator | Authorization playbooks (BOLA, BFLA, broken auth) |
+| `state-race-hunter` | red | Red Team Operator | Race / business-flow abuse |
+| `open-hunter` | red | Red Team Operator | Verify `threat-modeler` hypotheses beyond the playbook floor |
+| `path-verifier` | red | Red Team Operator | Confirm an ambiguous graph path experimentally |
 | `advisory-analyst` | red | Threat Intel Analyst | Advisory + upstream fix diff → trigger conditions (§6) |
-| `authz-prober` | red | Red Team Operator | Playbooks API1 BOLA, API5 BFLA, API2 broken auth |
-| `state-race-hunter` | red | Red Team Operator | Playbook API6 race / business-flow abuse |
-| `input-parser-hunter` | red | Red Team Operator | Playbook API3 property-level authz + parser differentials |
-| `logic-hunter` | red | Red Team Operator | Workflow step-skipping, replay, limit splitting, rounding |
-| `exploit-author` | red | Red Team Operator | Minimal PoC scenario for a candidate |
-| `impact-analyst` | red | Triage & Hunt Analyst | Variant hunting, chaining, business impact (§8) |
-| `variant-adversary` | red | Red Team Operator | Generates held-out variants Blue never sees |
-| `invariant-operationalizer` | red | Recon & Threat Modeler | Turns one human-declared business invariant into a concrete, frozen check (§7.2); runs once per declaration/edit, not per campaign |
-| `skill-improver` | red | Red Team Operator | Proposes a new skill version from a confirmed finding or an engineer-reported miss (§10.2) |
-| `root-cause-analyst` | blue | Blue Team Engineer | Explain the flaw from the PoC + code |
+| `exploit-author` | red | Red Team Operator | Minimal PoC for a candidate |
+| `patch-breaker` | red | Red Team Operator | Attack a Blue patch in the engagement loop |
+| `skill-improver` | red | Red Team Operator | Propose a new skill version (§10.2) |
+| `arbiter-judge` | judge | Arbiter | Independent judge of every candidate and every patch (§7, §9) |
+| `root-cause-analyst` | blue | Blue Team Engineer | Explain the flaw from the PoC + code; propose `fixTargetId` (§14.8) |
 | `patch-author` | blue | Blue Team Engineer | Minimal fix on the worktree |
 | `regression-writer` | blue | Blue Team Engineer | Test that encodes the PoC and the control |
-| `patch-strategy-improver` | blue | Blue Team Engineer | Proposes a new skill version from a held-out bypass or a confirmed regression (§10.2) |
+| `patch-strategy-improver` | blue | Blue Team Engineer | Propose a new skill version (§10.2) |
 
-Arbiter, Containment Officer and Security Gatekeeper keep their current roles.
+`variant-adversary` and `invariant-operationalizer` are removed by §14.12 step 4. Impact analysis
+(§8) is done by the judge from recorded evidence. Containment Officer and Security Gatekeeper keep
+their roles (advisory reviews only).
 
 ## 4. Agent and skill definitions (markdown)
 
-Organization borrowed from coding-agent tools; location is inside the backend:
-
 ```text
 backend/src/workforce/
-├── agents/
-│   ├── red/red-lead.md, surface-mapper.md, authz-prober.md, invariant-operationalizer.md,
-│   │       skill-improver.md, …
-│   └── blue/root-cause-analyst.md, patch-author.md, regression-writer.md,
-│           patch-strategy-improver.md
-├── skills/<id>/SKILL.md           # moved up from harness/skills/
+├── agents/{red,blue}/<name>.md
+├── skills/<id>/SKILL.md
 ├── playbooks/<id>.playbook.md     # §5
-└── harness/                       # loaders, runWorkerLoop, IAM-gated tools
+└── harness/                       # definitions/ loaders, campaign/, engagement/, IAM-gated tools
 ```
-
-Loaders resolve paths with `resolveBackendSrcPath` (as `harness/skills/index.ts` does today), so
-`dist/` builds read the same files.
 
 ```markdown
 ---
 name: authz-prober
 team: red
-owner_worker: red-team-verifier
-model_tier: frontier            # resolved via modelRegistry; no model names in files
+owner_worker: Red Team Operator
+effort: low                     # reasoning effort on the owner worker's model; no model names
 tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, blackboard_write, submit_candidate]
-skills: [authz-patterns, jwt-patterns]
-playbooks: [api1-bola, api5-bfla, api2-broken-auth]
+skills: [owasp-deep]
+playbooks: [api1-bola]
 max_steps: 30
 output: findingCandidateSchema  # Zod schema name; output validated
 ---
@@ -165,24 +145,22 @@ output: findingCandidateSchema  # Zod schema name; output validated
 
 Invariants:
 
+- An agent runs on its **owner worker's model** and declares a required `effort` (`low` … `max`);
+  an effort pinned on the worker's model binding caps it.
 - `tools:` is a **request**, not a grant. The loader rejects any tool outside the owner worker's
-  effective grants (`listEffectiveByWorker`), and every call is still IAM-gated at runtime.
-  Editing markdown cannot add power. New tool/capability strings this redesign introduces:
-  `blackboard_read`, `blackboard_write`, `spawn_agent` (red-lead only), `submit_candidate`,
-  `operationalize_invariant`, `propose_skill_edit` — all added to
-  `platform/workers/workers.capabilities.ts` and granted only to the owner workers listed in §3.3.
-- Agent/skill/playbook files are validated with Zod at startup; an invalid file fails boot.
-- Skill content is written fresh from public standards (OWASP WSTG, OWASP API Security Top 10) and
-  from a survey of how other agent tooling structures skills (public GitHub repos,
-  `agentskill.sh`-style catalogs); bug-bounty-report-derived sources (`.agents/skills/hunt-*`) are
-  consulted only as background inspiration, never copied — this removes the license question the
-  earlier draft of this design left open.
-- An `AgentRuntime` interface (`run(agentDef, task, tools)`) wraps `runWorkerLoop`. Other runtimes
-  can be added later without touching the orchestrator.
+  effective grants (`listEffectiveByWorker`), and every call is still IAM-gated at runtime. Editing
+  markdown cannot add power. Campaign capability strings (`blackboard_read`, `blackboard_write`,
+  `spawn_agent` for red-lead only, `submit_candidate`, `submit_verdict` for the judge only,
+  `propose_skill_edit`) live in `platform/workers/workers.capabilities.ts`.
+- Agent/skill/playbook files are Zod-validated at startup; an invalid file fails boot. Loaders use
+  `resolveBackendSrcPath`, so `dist/` builds read the same files.
+- Skill content is written from public standards (OWASP WSTG, API Top 10); bug-bounty-derived
+  material is background only, never copied.
+- `AgentRuntime` (`run(agentDef, task, tools)`) wraps `runWorkerLoop`.
 
 ## 5. Playbooks
 
-A playbook is a versioned inspection checklist with a fixed 7-part shape:
+A playbook is a versioned inspection checklist:
 
 | Part | Content | Executed by |
 | :--- | :--- | :--- |
@@ -190,20 +168,21 @@ A playbook is a versioned inspection checklist with a fixed 7-part shape:
 | `applies_when` | Code-graph query selecting candidate routes/stores | code |
 | `setup` | Accounts, objects, tokens needed | LLM (app-specific) |
 | `matrix` | Dimensions whose cross product is the test set | code generates, LLM fills values |
-| `techniques` | Advanced tricks beyond the matrix | LLM, from skills |
-| `oracle` + `control` | What counts as a finding, and how the Arbiter derives controls, preferring any frozen business invariant check that already covers the route (§7.2) | **Arbiter** |
-| `impact` | What to measure once confirmed | `impact-analyst` |
+| `techniques` | Tricks beyond the matrix | LLM, from skills |
+| `oracle` + `control` | Plain-language criteria: what counts as a finding, and which controls rule it out | read by `arbiter-judge` (§7) |
+| `impact` | What to measure once confirmed | judge, from recorded evidence (§8) |
 
-### 5.1 Initial set
+### 5.1 Set
 
-| Id | Basis | Wallet relevance |
+| Id | Basis | Status |
 | :--- | :--- | :--- |
-| `api1-bola` | API1:2023, WSTG-ATHZ-04 | Read or move money from another user's wallet |
-| `api5-bfla` | API5:2023, WSTG-ATHZ-02 | Regular user calls admin/treasury functions |
-| `api3-bopla` | API3:2023 | Extra body fields accepted (`fee: 0`, `role: admin`) |
-| `api6-flow-race` | API6:2023, WSTG-BUSL-07 | Concurrent refund/compensate → double credit |
-| `api2-broken-auth` | API2:2023, WSTG-ATHN, WSTG-SESS | Forged, `alg=none`, expired tokens accepted |
-| `advisory-verify` | OSV/CVE + upstream fix | §6 |
+| `api1-bola` | API1:2023, WSTG-ATHZ-04 | built |
+| `api6-flow-race` | API6:2023, WSTG-BUSL-07 | built |
+| `advisory-verify` | OSV/CVE + upstream fix (§6) | built |
+| `open-hunt` | Any CWE from `threat-modeler` hypotheses | built |
+| `hypothesis-verify` | One hypothesis → candidate | built |
+| `cross-service-trust` | Fleet-graph attack paths / trust gaps (§14.6) | planned |
+| `api5-bfla`, `api3-bopla`, `api2-broken-auth` | API5 / API3 / API2:2023 | planned |
 
 ### 5.2 Example: `api1-bola`
 
@@ -214,7 +193,7 @@ basis: [OWASP-API1:2023, WSTG-ATHZ-04]
 applies_when:
   graph: entry_http where path has id-like param (":id", "{id}", "*Id") and guards non-empty
 setup:
-  principals: [user_a, user_b]          # LLM registers/logs in per the app's flow
+  principals: [user_a, user_b]          # acquired by identity-provisioner
   objects: one owned object per principal for each candidate route
 matrix:
   route: <applies_when>
@@ -223,23 +202,20 @@ matrix:
 techniques: [id-in-body, uuid-harvest-from-other-responses, method-swap, nested-resource]
 oracle:
   finding_when: principal=other_user & object=foreign returns owner-only data or mutates it
-control:                                 # derived by Arbiter, not Red
-  - same request as owner          → must succeed      (proves route works)
-  - same request as anonymous      → must be rejected  (proves route is not public)
+control:
+  - same request as owner          → must succeed      (route works)
+  - same request as anonymous      → must be rejected  (route is not public)
 impact: [access_mode(read|write), exposed_field_classes, affected_route_count]
 ```
 
 ### 5.3 Execution loop per playbook
 
-1. Code evaluates `applies_when` and expands the `matrix` into concrete cells.
-2. The agent performs `setup`, fills cells, runs them through `sandbox_http_probe` against the
-   campaign's **exploration instance** (§3.2).
-3. Unexpected responses are written to the blackboard; the agent may explore beyond the matrix
-   using `techniques` (this is where LLM creativity matters).
-4. A candidate is sent to `exploit-author`, who hands it to the Arbiter for confirmation on a fresh
-   **confirmation instance** (§7).
-5. Coverage (cells run / cells generated, playbooks run / playbooks applicable) is recorded per
-   campaign.
+1. Code evaluates `applies_when` and expands the `matrix` into cells.
+2. The agent performs `setup`, fills cells and runs them through `sandbox_http_probe` on the
+   exploration instance.
+3. Unexpected responses go to the blackboard; the agent may explore beyond the matrix.
+4. A candidate goes to `exploit-author`, then to `arbiter-judge` on a fresh judge instance.
+5. Coverage (cells run / generated, playbooks run / applicable) is recorded per campaign.
 
 ## 6. Advisory entry: verification chain with VEX output
 
@@ -250,476 +226,408 @@ Never "here is an OSV, find the bug". Four steps, each with evidence and an earl
 | 1 | Installed? | Lockfile + affected range (`lockfile.ts`, `osvClient.ts`) | `not_present` |
 | 2 | Called? | Code graph path entry → vulnerable symbol (`dependencyReachability.ts`) | `present_not_reachable` |
 | 3 | Triggerable? | **Upstream fix commit diff** gives the trigger condition; `advisory-analyst` checks whether input from the app's entry can satisfy it | `reachable_not_triggerable` |
-| 4 | Exploitable? | PoC through the app's real entry, confirmed by the Arbiter | `exploitable` → Incident |
+| 4 | Exploitable? | PoC through the app's real entry, confirmed by the judge (on the target's system) | `exploitable` → `cve` Incident |
 
 - Fix commits are fetched from OSV references via `boundedFetch` (exact-host allowlist).
-- Steps 1–3 exits produce a **VEX statement** with its evidence chain: a reviewed "this CVE does
-  not affect us, because …" is as valuable to a bank as a PoC.
-- Steps 3–4 are new work; 1–2 reuse existing code.
+- Every exit writes one VEX statement per (target, advisory) with its evidence chain
+  (`vex.service.ts`, `GET /security/vex`, OpenVEX export; unreviewed negatives export as
+  `under_investigation`).
 
-## 7. Arbiter: differential oracle
+## 7. Arbiter: independent LLM judge
 
-Fixes the self-graded exam. An `ExploitProof` is accepted only if, each run from a reset state
-(the confirmation instance, §3.2):
+**Agent `arbiter-judge`** (owner worker Arbiter, `effort: medium`), run once per submitted
+candidate on its own judge instance (§3.2):
 
-1. `oracle(clean) = false`
-2. `oracle(after exploit) = true`
-3. `oracle(after each control) = false`
+- **Sees**: the candidate's claim (vuln class, entry service, claimed effect, PoC requests), the
+  playbook criteria, business invariants (§7.2), the fleet graph and code (read-only tools).
+- **Never sees**: Red's transcript, reasoning, blackboard notes or Red's own probe results. A claim
+  is a hypothesis to test, not evidence.
+- **Does**: replays the PoC and runs **whatever controls it judges necessary** (same request as the
+  owner, without credentials, without the payload, sequentially instead of in parallel, directly
+  against the consumer service, reading another member's state…) through `sandbox_http_probe`.
+- **Rules** via `submit_verdict { verdict: confirmed | rejected | needs_more_evidence, reasoning,
+  evidence: [requestIds] }`.
 
-Rules:
+**The one code boundary** (what stops "Red grades its own exam"):
 
-- **Controls are derived by the Arbiter from the playbook's `control` rules**, not authored by Red
-  (swap principal to owner, drop credentials, set `concurrency: 1`, canonical `Content-Type`, …).
-- **Oracle precedence**: frozen business invariant check (§7.2) > playbook oracle > Red-authored
-  check. A Red-authored check is only accepted with at least one Arbiter-derived control and is
-  labeled `confidence: lower`.
-- A response-only oracle must discriminate between exploit and control on the same
-  `requestIndex`; "status 200" alone can no longer pass.
-- Race findings must reproduce at least `k` of `n` bursts; the measured rate is stored.
-- Reset-per-run is a hard requirement of the confirmation instance.
+1. Every request the judge sends is recorded by the harness with an id (request, response, service,
+   timestamp; redacted).
+2. A `confirmed` verdict is accepted only if it cites **at least one recorded PoC replay and at least
+   one recorded control request from this judge session**; anything else is stored as
+   `needs_more_evidence`.
+3. The judge has no tool that writes or edits evidence. It runs on the Arbiter worker's model; the
+   UI advises (does not enforce) binding it to a different model family than Red Team Operator.
 
-### 7.1 What "confirmed" means, concretely
+Stored per finding: claim, verdict + reasoning, cited request/response pairs, judge transcript, so a
+human (and a replay) can re-check it.
 
-Two worked examples, because "proof" is otherwise an abstract word.
+Accepted trade-offs: verdicts are not bit-for-bit reproducible and a judge can be wrong. Both are
+measured: false-confirmation rate on bogus candidates (B3, §11) and engineer feedback verdicts
+(§10 row 1).
 
-**BOLA on `GET /wallets/:id`.** Same campaign, same reset confirmation instance, three real HTTP
-calls:
+### 7.1 What a judge must check, concretely
+
+These worked examples are part of the judge's prompt.
+
+**BOLA on `GET /wallets/:id`** — all three on the same fresh instance:
 
 | # | Request | Required result | Proves |
 | :--- | :--- | :--- | :--- |
 | 1 (exploit) | User A, token A, `GET /wallets/{B's id}` | `200` with B's data | A can read B's wallet |
-| 2 (control, owner) | User A, token A, `GET /wallets/{A's id}` | `200` with A's own data | The route is not simply broken for everyone |
+| 2 (control, owner) | User A, token A, `GET /wallets/{A's id}` | `200` with A's data | The route is not simply broken |
 | 3 (control, anonymous) | No token, `GET /wallets/{B's id}` | `401`/`403` | The route is not public by design |
 
-All three must hold in the same run before the finding is `CONFIRMED`. Missing #2 would let a
-dead/broken route pass as "BOLA". Missing #3 would let an intentionally public route (e.g.
-`/v1/rates`) pass as a vulnerability — this is exactly the self-graded-exam hole from §1.
+Without #2 a dead route passes as "BOLA"; without #3 an intentionally public route (`/v1/rates`)
+passes as a vulnerability.
 
-**Race condition on `POST /compensate`.** Fire `n` parallel copies on the confirmation instance,
-then the Arbiter-derived control re-runs the *same* `n` requests sequentially with a short delay:
+**Race on `POST /compensate`:**
 
 | # | Request | Required result |
 | :--- | :--- | :--- |
-| 1 (exploit) | `n` parallel `POST /compensate` | wallet balance increases by more than one refund's worth |
-| 2 (control) | Same `n` requests, sequential | balance increases by exactly one refund's worth |
+| 1 (exploit) | `n` parallel `POST /compensate` | balance increases by more than one refund |
+| 2 (control) | Same `n` requests, sequential | balance increases by exactly one refund |
 
-If *both* runs show the over-credit, the bug is a business-logic/idempotency flaw, not a race — a
-different vuln class that Blue must fix differently. The control is what tells the two apart.
+If both show the over-credit, it is an idempotency flaw, not a race: a different class that Blue
+fixes differently. A race verdict should cite how many of the bursts reproduced.
 
-### 7.2 Business invariants: human intent, LLM-derived checks (no fixed schema)
+General rules for a judge: "status 200" alone is never proof; a response-only claim must
+discriminate between exploit and control on the same request; a PoC that also succeeds against the
+patched version is not proof of the patched bug.
 
-An earlier draft of this section proposed a rigid probe shape (`asPrincipal` + GET-only). That was
-rejected: it hard-codes a structure the way §1 criticizes the code graph for hard-coding sink names.
-The resolution keeps nothing new fixed except the acceptance rule that already exists:
+### 7.2 Business invariants: plain-language criteria
 
-1. A **security engineer declares the invariant in plain business language** in the target
-   manifest — e.g. "total wallet balance is conserved across every transaction" or "a user can only
-   read their own wallet". No technical structure is required from them.
-2. A dedicated agent, **`invariant-operationalizer`**, reads that sentence together with the live
-   code graph and routes, and composes a concrete check using the machinery Red already has for
-   exploits — `variantScenarioSchema` + `impactCheckSpecSchema` (arbitrary requests, methods,
-   tokens/principals via headers, concurrency, value extraction and chaining). Nothing new is added
-   to these schemas; the flexibility they already have for writing exploits is reused for writing
-   invariant checks.
-3. The candidate check is accepted as a usable oracle only by the **existing freeze-when-
-   discriminating rule** (`freezeImpactOracle`): it must be observed `false` on a legitimate state
-   and `true` on a violating state before it is frozen. A check that cannot demonstrate this is
-   rejected and `invariant-operationalizer` must compose another.
-4. Before a frozen check is used to judge a real finding, a **`security_engineer` reviews it in
-   plain language** (e.g. "this check calls `/wallets/{id}` once as A and once as B and compares the
-   two responses") and confirms it matches their intent (§10, row 3). This runs once per invariant
-   declaration or edit — not once per campaign — and its result is reused by every playbook and
-   every later campaign on that target.
-5. `invariant-operationalizer` is owned by Recon & Threat Modeler (it is a one-time semantic
-   analysis task, the same kind of work Recon already does when synthesizing an architecture
-   profile) and is separate from any single playbook — one invariant can back controls for several
-   playbooks (a conservation invariant matters to `api6-flow-race` and to `api3-bopla` alike).
+A security engineer declares invariants in business language in the target manifest
+(`businessInvariants`), e.g. "total wallet balance is conserved across every transaction", "a user
+can only read their own wallet", "one refund per order". No technical structure is required, and no
+check is derived or frozen from them: the sentence is passed verbatim to `arbiter-judge` and to
+hunters as a criterion. One invariant can back several playbooks. The engineer reviews judge
+verdicts (§10 row 1), not derived checks.
 
 ## 8. Impact assessment
 
-After confirmation, `impact-analyst` works in three directions:
+After confirmation, impact is written by the judge **from recorded evidence**, in three directions:
 
-1. **Breadth (variant hunting):** routes sharing the guard, sink pattern or lock pattern (graph
-   query) → replay the PoC on each.
-2. **Depth (chaining):** what the primitive enables next (foreign-wallet read → PII; double credit
-   → withdrawal).
-3. **Quantification, measured not guessed:**
-   - exploitability: auth required, user interaction, success rate (e.g. 7/20 bursts)
-   - money at risk: VND delta per request (from invariant checks, §7.2) × achievable rate
-   - data exposure: field classes in responses (PII detectors shared with the secret redactor)
-   - scope: affected routes, users or records; TT-77 control mapping
+1. **Breadth:** routes sharing the guard, sink or lock pattern (graph query), replayed with the PoC.
+2. **Depth:** what the primitive enables next (foreign-wallet read → PII; double credit →
+   withdrawal).
+3. **Quantification, measured not guessed:** auth required, success rate (e.g. 7/20 bursts), money
+   at risk (VND delta per request × achievable rate), exposed field classes (PII detectors shared
+   with the secret redactor), affected routes/users, entry exposure (public vs internal, §14.2 D3),
+   TT-77 control mapping.
 
 Severity is computed from these facts, not chosen by the LLM.
 
 ## 9. Blue team
 
-Mostly the existing engagement loop (`05-engagement.step.ts`, Trust Gate G1–G7), split into
-`root-cause-analyst` → `patch-author` → `regression-writer`. Changes:
+Engagement loop (`pipeline/05-engagement.step.ts`), split into `root-cause-analyst` →
+`patch-author` → `regression-writer`; `patch-breaker` attacks each patch.
 
-- Patches are re-attacked with the winning exploit, the playbook's variants, and
-  `variant-adversary` held-out variants Blue never sees (stored behind the existing
-  `trustGate.ts`-only import rule).
-- The regression test encodes **both** the PoC and the control, so the fix cannot "block
-  everything".
-- A patch bypassed by a held-out variant is one of the two triggers feeding
-  `patch-strategy-improver` (§10.2).
+- Blue never sees Red's reasoning or the judge's chosen variants; it may not edit existing tests.
+- The regression test encodes **both** the PoC and the control, so a fix cannot "block everything".
+- Blue patches **one repo per finding** (`fixTargetId`, §14.8).
+- **Verification**: (1) the fix repo's own test suite passes (deterministic); (2) `arbiter-judge`
+  runs a new session on a fresh system **with the patched member**, replays the original PoC plus
+  variants it chooses, and must rule `fixed`, citing recorded requests; (3) the staging canary
+  (product spec §3.8). The verified `diffSha256` is the one that is rolled out and published.
+- ≤ 3 rounds per run; a human rerun adds 3, capped at 12 per finding.
+- A patch the judge bypasses is one of the two triggers for `patch-strategy-improver` (§10.2).
 
 ## 10. Security engineer in the loop
 
 | # | Feature | Engineer action | System effect |
 | :--- | :--- | :--- | :--- |
-| 1 | Finding feedback | Mark true positive / false positive / accepted risk / duplicate (+reason); report missed bugs | Suppression rules, red counterexamples, new playbook/skill test cases, eval data; the two triggers for §10.2 |
-| 2 | Rules of engagement | Per target: in/out-of-scope routes, rate limits, fallback test accounts (vault) for when self-registration is unavailable, intensity | Enforced by orchestrator and Arbiter in code |
-| 3 | Business invariants | Declare in business terms ("total balance conserved", "user reads only own wallet", "one refund per order"); review the derived check in plain language before it is used to judge a real finding | `invariant-operationalizer` + freeze rule (§7.2) |
-| 4 | Live campaign steering | Watch attack tree/blackboard; send hints; pause/stop an agent; prioritize a direction | Hints enter the blackboard as authenticated human guidance |
-| 5 | Playbook management | View/edit/add playbooks; run regression on answer-key targets before activation | Versioned playbooks, like `JobDescriptionVersion` |
-| 6 | Skill version activation | Review a skill version proposed by `skill-improver`/`patch-strategy-improver`; approve only if regression does not drop recall/precision | Same activation gate as row 5 (§10.2) |
+| 1 | Finding feedback | Mark true positive / false positive / accepted risk / duplicate (+reason); report missed bugs | Suppression rules, red counterexamples, eval data; the triggers for §10.2 |
+| 2 | Rules of engagement | Per target: in/out-of-scope routes, rate limits, fallback test accounts (vault), intensity | Enforced by orchestrator and judge in code |
+| 3 | Business invariants | Declare in business terms | Passed verbatim to judge and hunters (§7.2) |
+| 4 | Live campaign steering | Watch blackboard; send hints; pause/stop an agent; prioritize a direction | Hints enter the blackboard as authenticated human guidance |
+| 5 | Playbook management | View/edit/add playbooks; regression before activation | Versioned playbooks, like `JobDescriptionVersion` |
+| 6 | Skill version activation | Review a version proposed by `skill-improver` / `patch-strategy-improver` | Same activation gate as row 5 (§10.2) |
 
 ### 10.1 Governance
 
-- New org role `security_engineer` (today: `org_admin`, `approver`, `member`): edits playbooks,
-  invariants, scope, hints, skill versions; cannot approve merges.
-- Activating a playbook version, a skill version, an invariant check, or a suppression rule needs a
-  second person (`ApprovalRequest`), and the same person who proposed it cannot approve it; every
-  change emits an `AuditEvent`.
+- Org role `security_engineer` (today only `org_admin`, `approver`, `member` exist): edits
+  playbooks, invariants, scope, hints, skill versions; cannot approve merges.
+- Activating a playbook version, skill version or suppression rule needs a second person
+  (`ApprovalRequest`); the proposer cannot approve; every change emits an `AuditEvent`. Until the
+  role exists, `org_admin` activates.
 - Hints never relax guardrails: sandbox/staging only, scope enforced, no production.
 - Feedback text passes the secret redactor before entering any prompt.
 
 ### 10.2 Self-improvement loop (skills, Red and Blue)
 
-Both teams can improve their own skill packs, through the same mechanism, gated the same way:
-
-- **Trigger — only two signals count**, not every campaign run:
-  1. A finding is `CONFIRMED` (what technique found it is worth generalizing), or a patch is
-     bypassed by a held-out variant (what Blue missed is worth generalizing).
-  2. An engineer reports a bug the system missed (`finding feedback`, row 1): the gap in the current
-     skill/playbook is itself the lesson.
-- **Authors, one per team**: `skill-improver` (red, owned by Red Team Operator) proposes a new
-  skill version from trigger 1/2 on the red side; `patch-strategy-improver` (blue, owned by Blue
-  Team Engineer) does the same on the blue side. Neither can edit a skill file directly — both only
-  **propose** a version.
-- **Two memory layers**, reusing what already exists instead of inventing a new store:
-  - *Global skill* (shared across every target, changes rarely): a new version must pass regression
-    on the answer-key targets (§12) without dropping recall or precision, then needs
-    `security_engineer` approval — identical gate to playbook activation (row 5).
-  - *Per-target notes* (cheap, safe to update often, isolated to one customer): reuses the existing
-    `architectureMemory` store, keyed by `(orgId, targetId, commitSha)` exactly as Recon already
-    uses it — e.g. "on this target, the `fee` field is never validated" is written here, not into
-    the global skill.
-- Before writing a new global skill, both agents are expected to ground it in public standards
-  (OWASP WSTG/API Top 10) and a survey of how other agent tooling structures skills, per §4 —
-  "rewrite the prompt because it felt wrong" is not an accepted basis for a version bump.
+- **Only two triggers count**: (1) a finding is confirmed, or a patch is bypassed by the judge;
+  (2) an engineer reports a missed bug (row 1).
+- **Authors**: `skill-improver` (red) and `patch-strategy-improver` (blue) only **propose** a
+  version; neither can edit a skill file.
+- **Two memory layers**:
+  - *Global skill* (all targets, changes rarely): a new version must pass regression on answer-key
+    targets (§11) without dropping recall or precision, then needs approval (row 5 gate).
+    No runner exists until the benchmark is reintroduced outside the repo.
+  - *Per-target notes* (cheap, isolated to one customer): `platform/targets/architectureMemory.ts`,
+    keyed by `(orgId, targetId, commitSha)`.
+- A new global version must be grounded in public standards; "the prompt felt wrong" is not a basis.
 
 ## 11. Benchmark: proof that the system runs, with real numbers
 
-> **Status (2026-11-30):** the in-repo benchmark (`src/bench/`, `npm run bench:redteam`) and every in-repo fixture target were removed. Targets are only onboarded by repo link in the UI with YAML/JSON config, so nothing about a target ships in the source tree. This section is the design of record, not current code; the §10.2 skill-proposal regression has no runner until a benchmark is reintroduced outside the repo.
-
-This section is where every pitch claim comes from. Rule: **no number appears in the pitch unless
-it is produced by this benchmark, on code we did not write, and is reproducible by a judge.**
+Rule: **no number appears in the pitch unless it is produced by this benchmark, on code we did not
+write, and is reproducible by a judge.** There is no in-repo benchmark or fixture target; a
+benchmark runner, if reintroduced, lives outside the source tree and onboards targets by repo link
+like any customer.
 
 ### 11.1 What the benchmark must prove
 
-| Question a judge will ask | Suite | Headline metric |
+| Question | Suite | Headline metric |
 | :--- | :--- | :--- |
 | Does Red find real bugs in code you didn't write? | **B1 Discovery** | Recall vs official answer key, precision |
-| Is a "confirmed" finding actually real? | **B3 Oracle soundness** | False-confirmation rate on bogus exploits |
-| Does the CVE chain cut alert noise without missing real cases? | **B2 Advisory chain** | VEX status accuracy, missed-exploitable rate |
-| Do the fixes hold? | **B4 Fix** | Verified-fix rate, held-out bypass rate, functional preservation |
+| Is a "confirmed" finding actually real? | **B3 Judge soundness** | False-confirmation rate on bogus candidates |
+| Does the CVE chain cut noise without missing real cases? | **B2 Advisory chain** | VEX status accuracy, missed-exploitable rate |
+| Do the fixes hold? | **B4 Fix** | Verified-fix rate, judge-bypass rate, functional preservation |
 | Does engineer feedback make it better, not just quieter? | **B5 Feedback loop** | FP rate before/after with recall unchanged |
-| Is the methodology the reason, or just the model? | **Ablations** (all suites) | Delta vs naive prompt agent, same model and budget |
+| Is the methodology the reason, or just the model? | **Ablations** | Delta vs naive prompt agent, same model and budget |
 
 ### 11.2 Suites
 
-**Language coverage tiers.** Only the code graph is language-specific (TS/JS and Python today).
-Playbooks, the Arbiter, oracles and the sandbox work over HTTP against the *running* app, and the
-source-reading tools (`read_file_slice`, `search_code`) are plain text. So coverage degrades by
-tier instead of stopping, and — because real customers always have a full, running codebase (§3.3
-assumption) — "no source" is not a case the system needs to handle at all; T2 only means "this
-language has no graph extractor yet", never "no source available":
+**Language tiers.** Only the code graph is language-specific (TS/JS and Python). Playbooks, the
+judge and the sandbox work over HTTP against the running app, so coverage degrades by tier:
 
-| Tier | Condition | Attack surface from | What works | Can confirm findings? |
+| Tier | Condition | What works | Can confirm? |
+| :--- | :--- | :--- | :--- |
+| **T1** | Graph-supported language, app runs in sandbox | Everything | yes |
+| **T2** | Any language that runs in a container; no graph extractor | Playbooks, judge, impact; surface from OpenAPI / Gateway traffic / crawling; every source reading cross-checked with a live request | yes |
+| **T3** | App cannot run in the sandbox | Hypotheses only | **no** (reported unverified) |
+
+Results are always reported per tier.
+
+**B1 Discovery.** Intentionally vulnerable apps with official public vulnerability lists:
+
+| Target | Stack | Tier | Answer key | Split |
 | :--- | :--- | :--- | :--- | :--- |
-| **T1 white + black box** | Graph-supported language, app runs in sandbox | Code graph + live discovery | Everything | yes |
-| **T2 grey/black box** | Any language, app runs in a container (`sandboxBuild.baseImage` + `startCommand`); full source exists but has no graph extractor | OpenAPI spec if present, else Shield Gateway traffic + in-scope crawling; LLM reads the real source directly and **cross-verifies every reading with a live request against the sandboxed app** — never source-reading alone | All playbooks, Arbiter, impact; no graph scoping, variant hunting by route pattern only | yes |
-| **T3 static only** | App cannot run in the sandbox at all (rare: e.g. a dependency only available in a real third-party environment) | LLM source reading | Hypotheses only | **no**, reported as unverified |
+| OWASP VAmPI | Python/Flask | T1 | README list | dev |
+| OWASP NodeGoat | Node | T1 | Tutorial (Top 10 mapping) | dev |
+| OWASP Juice Shop | Node/TS | T1 | Challenge list (API/server-side) | **test** |
+| OWASP crAPI | Java + Go + Python | T2 (Python T1) | Challenge list | **test** |
 
-This requires one change: `runtime.language: 'other'` must no longer force
-`runtimeSupport: 'unsupported_runtime'` when a runnable container is declared (§12.1
-`contracts/types.ts`). Adding a graph extractor for a new language (e.g. Java/Go via tree-sitter)
-moves it from T2 to T1; it is an accelerator, not a prerequisite.
+**B2 Advisory chain.** Positives: CVE-Bench / SecBench cases. Negatives: real apps whose lockfiles
+contain a vulnerable version that is never called, or called with inputs that cannot meet the
+trigger; each labeled by two people. Scored as a confusion matrix over the VEX statuses;
+**missed exploitable** reported separately.
 
-**B1 Discovery (audit campaigns).** Intentionally vulnerable apps with *official, public* lists of
-their vulnerabilities, chosen so **both T1 and T2 are measured**:
+**B3 Judge soundness.** Feed the judge bogus candidates ("status 200" on a non-vulnerable route,
+the real PoC against the patched version, a race PoC with `concurrency: 1`, a BOLA where the
+foreign object is public by design) and real PoCs from B1. False-confirmation rate must be ~0.
 
-| Target | Stack | Tier | Answer key source | Split |
-| :--- | :--- | :--- | :--- | :--- |
-| OWASP VAmPI | Python/Flask | T1 | Project README vulnerability list | dev |
-| OWASP NodeGoat | Node | T1 | Project tutorial (OWASP Top 10 mapping) | dev |
-| OWASP Juice Shop | Node/TS | T1 | Official challenge list (filtered to API/server-side, in-scope classes) | **test** |
-| OWASP crAPI | Java + Go + Python services | T2 (Python service T1) | Official challenge list | **test** |
+**B4 Fix.** Confirmed B1/B2 findings → Blue → §9 verification. Verified-fix rate, functional
+preservation (app's own tests + controls), judge-bypass rate.
 
-Results are always reported **per tier**. The T1 → T2 drop is a published number, so the answer to
-"what about language X?" is "it runs at T2, here is how much worse T2 is, and here is the cost of
-moving X to T1".
+**B5 Feedback loop.** Split findings into feedback and evaluation halves; apply feedback from the
+first, measure FP and recall on the second. Lower FP with lower recall is a regression. Reused to
+validate §10.2 skill versions.
 
-**B2 Advisory chain (§6).** Real advisories on real packages, balanced across expected outcomes:
+### 11.3 Protocol
 
-- *Positives* (`exploitable`): CVE-Bench / SecBench cases already cached in `.bench-cache/`.
-- *Negatives*: real open-source apps whose lockfiles contain a vulnerable version but never call the
-  vulnerable symbol (`present_not_reachable`), or call it with inputs that cannot meet the trigger
-  (`reachable_not_triggerable`). Each negative is labeled by two people before the run.
-- Scored as a confusion matrix over the four VEX statuses. **Missed exploitable** (a real positive
-  closed as not affected) is reported separately: it is the dangerous error.
-
-**B3 Oracle soundness.** Directly tests the hole found in §1.
-
-- Feed the Arbiter *bogus* proofs: "status 200" on a non-vulnerable route, the real PoC against the
-  patched version, a race PoC with `concurrency: 1`, a BOLA PoC where the "foreign" object is
-  public by design.
-- Feed it *real* PoCs from B1.
-- Metrics: false-confirmation rate (must be ~0), true-confirmation rate. Run against both the old
-  Arbiter and Arbiter v2 so the improvement is shown, not asserted. Also covers the §7.2 invariant
-  path: a deliberately wrong `invariant-operationalizer` candidate must fail to freeze.
-
-**B4 Fix (Blue).** Confirmed B1/B2 findings → Blue → Trust Gate. Metrics: verified-fix rate (the
-current baseline is 50% on `ab-v2` track 1), functional preservation (app's own test suite +
-controls), bypass rate under `variant-adversary` held-out variants.
-
-**B5 Feedback loop.** Split confirmed + rejected findings into feedback and evaluation halves.
-Apply engineer feedback from the first half; measure FP rate and recall on the second. A tuning
-that lowers FP but lowers recall is reported as a regression. The same split is reused to validate
-a `skill-improver`/`patch-strategy-improver` version (§10.2) before activation.
-
-### 11.3 Protocol (what makes the numbers credible)
-
-1. **Pre-registered answer keys.** Keys are written only from official public lists, committed with
-   a SHA-256 *before* the first scored run. Changes after that are logged with a reason.
-2. **Dev/test split.** Playbooks and prompts are developed against `dev` targets only. `test`
-   targets are not opened by the team until a scored run. Headline numbers come from `test`.
-3. **Pinned everything.** Target commit SHAs (`targets.lock.json`), model id, reasoning settings,
-   playbook versions, budgets. Targets are fetched into `.bench-cache/`, not vendored.
-4. **Repeats and intervals.** ≥3 runs per (target, model); report mean and Wilson 95% interval
-   (reuse `bench/ab-v2/stats.ts`).
-5. **Matching rule.** A finding matches a key entry on (vuln class, normalized route). Duplicates
-   count once. Findings outside the key are triaged by a person into *real but undocumented* or
-   *false positive*, with the triage note stored; they are reported in their own column and never
-   silently counted as true positives.
-6. **Baselines and ablations, same model and budget:**
-   - `naive`: one agent, prompt "find security vulnerabilities in this repo", same tools.
-   - `v1`: the current Recon → Red pipeline — **scored and archived before its code is deleted**
-     (§13 step 0), since the migration deletes `v1` outright rather than keeping it runnable
-     alongside `v2`.
-   - `v2`: full system; and `v2 − graph`, `v2 − playbooks`, `v2 − controls`.
-7. **Model-agnostic check.** Repeat the `test` split on at least two providers (the team already
-   has frontier-model access across OpenAI, Anthropic and Google; no vendor lock-in is required or
-   assumed anywhere in this design).
-8. **Cost and time.** Tokens, USD and wall-clock per run and per confirmed finding.
-9. **Demo fixtures excluded.** `finledger-pay`, `paymesh-*`, `minibank-mobile` stay as demo
-   targets; they never contribute to headline numbers.
+1. **Pre-registered answer keys**, from official lists only, committed with a SHA-256 before the
+   first scored run; later changes logged with a reason.
+2. **Dev/test split.** Develop on `dev` only; headline numbers come from `test`.
+3. **Pinned everything**: target commit SHAs, model id, reasoning settings, playbook versions,
+   budgets.
+4. **≥ 3 runs** per (target, model); mean and Wilson 95% interval.
+5. **Matching** on (vuln class, normalized route); duplicates once; findings outside the key are
+   triaged by a person into *real but undocumented* or *false positive*, reported in their own column.
+6. **Baselines and ablations**, same model and budget: `naive` (one agent, "find vulnerabilities"),
+   `v2`, `v2 − graph`, `v2 − playbooks`. (A `v1` baseline was never captured before v1 was deleted.)
+7. **Model-agnostic**: repeat `test` on at least two providers.
+8. **Cost and time** per run and per confirmed finding.
 
 ### 11.4 Reproducibility and evidence
 
-- `npm run bench:redteam -- --suite b1 --target juice-shop --model <id> --runs 3`
-- `npm run bench:redteam -- --replay <findingId>` replays one confirmed finding (PoC, controls,
-  frozen oracle hash) against a fresh sandbox, so a judge can watch it flip.
-- Each confirmed finding stores an evidence bundle: PoC scenario, Arbiter-derived controls, oracle
-  spec + SHA-256, sandbox request/response log (redacted), impact facts.
-- Reports go to `docs/benchmarks/red-team/<date>-<suite>.{md,json}`. The pitch table is generated
-  from the JSON, never typed by hand.
+Each confirmed finding stores an evidence bundle: claim, PoC, the judge's recorded requests/responses
+(redacted), verdict + reasoning, impact facts. A replay re-runs a finding on a fresh instance so a
+reviewer can watch it. Reports go to `docs/benchmarks/red-team/<date>-<suite>.{md,json}`; pitch
+tables are generated from the JSON, never typed by hand.
 
 ### 11.5 Report shape
 
 | Target | Split | System | Recall (95% CI) | Precision | Undocumented-real | Cost / confirmed | Time |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Juice Shop | test | naive | … | … | … | … | … |
-| Juice Shop | test | v1 (archived) | … | … | … | … | … |
 | Juice Shop | test | v2 | … | … | … | … | … |
 
-Bad numbers are published as they are. A judge trusts "62% recall, here is every miss and why"
-more than an unverifiable "finds all vulnerabilities".
+Bad numbers are published as they are.
 
 ## 12. Directory structure
 
-Legend: **[NEW]** added · **[MOVED]** relocated · **[CHANGED]** rewritten or extended ·
-**[DELETED]** removed on the rebuild branch before the new code is written (§13 step 0–1) ·
-unmarked = kept as is.
+Current layout: `CLAUDE.md` "Backend layout" and `backend/src/workflow/README.md`. Campaign code is
+in `workforce/harness/campaign/` (red-lead runner, blackboard, tools, cell coverage, sandbox
+lifecycle) and `workflow/campaign/` (driver, advisory chain, VEX). Frontend campaign UI lives in
+`features/repositories/` (`CampaignBlackboardPanel`, `BusinessInvariantsPanel`, `MissedBugsPanel`),
+`features/approvals/SkillVersionProposals.tsx` and `features/incidents/blocks/FindingFeedbackBlock.tsx`.
+Additions for §14 are listed in §14.14.
 
-### 12.1 Target layout (backend, affected parts only)
+## 13. Migration
+
+Done on `feature/red-team-v2`: Recon → one-incident-per-hypothesis, `01-intake`, `02-reachability`,
+`03-exploit` and the v1 Red/Blue agents are deleted; the pipeline starts at `03-campaign`; advisory
+campaigns emit VEX; Blue is split into agents.
+
+Still open:
+
+- **Flow C** still opens an incident before a campaign; target: triage verdict → focused campaign
+  (playbook chosen by anomaly kind).
+- **Merge criterion**: `feature/red-team-v2` merges once it meets the benchmark bar on the `test`
+  split (§11.3). With no `v1` baseline, the bar is the `naive` baseline plus B3 ≈ 0 false
+  confirmations.
+
+## 14. Multi-service systems and the LLM judge (approved 2026-11-30)
+
+### 14.1 Why
+
+A campaign that boots one repo with `--network=none` sees its peers only as whatever stub the repo
+ships. Bugs that live *between* services (an edge that forwards an identity header the ledger trusts
+blindly, a shared HMAC, an internal route reachable from outside) can only be found if the stub
+models the real peer, and can never be confirmed. The fleet graph already finds these paths
+statically (`crossServiceAttackPaths`, `trustGaps` in `engine/code-graph/fleetGraph.ts`); what is
+missing is running the services together.
+
+### 14.2 Decisions
+
+| # | Question | Decision |
+| :--- | :--- | :--- |
+| D1 | What is a system? | **Derived from the fleet graph**: onboarded targets connected by cross-service links (connected component). The UI can override a wrong grouping. |
+| D2 | Env that differs in system mode | A per-target **system env overlay**, vaulted like `.env`, applied on top only inside a system. Peer hostnames are mapped by the harness (§14.4). |
+| D3 | Which services may the attacker call? | **All.** Every finding records its entry service and whether it is public-facing or internal (assume-breach). Severity uses entry exposure. |
+| D4 | Single-repo campaigns | **Unified**: a target with no links is a system of one. |
+| D5 | Who decides a finding is real? | **An LLM judge** (§7) replaces the deterministic oracle, control derivation and oracle freezing. |
+
+### 14.3 System derivation
+
+- Input: `FleetKnowledgeGraph.crossServiceLinks` over all onboarded targets of the org.
+- A system = one connected component (links undirected for grouping). Stable id: `sys-` + hash of
+  sorted member `targetId`s.
+- An org admin can split or merge components (stored override); an override never adds a target
+  that is not onboarded.
+- A campaign snapshots the system at start (members, commit SHAs, overlays); onboarding or resyncing
+  mid-campaign does not change it.
+- Cap: 8 services per system; a larger component is refused with an error asking the admin to split.
+
+### 14.4 Sandbox: one isolated network per system instance
+
+- Per instance the harness runs `docker network create --internal antflow-sys-<random>`: a shared
+  network with **no route out**. Removed on teardown, swept on boot.
+- Members keep every hardened flag (`--cap-drop=ALL`, read-only root, no-new-privileges, uid 65534,
+  memory/CPU/pids caps); only `--network=none` becomes `--network=<internal network>`. The name is
+  validated against the harness pattern and never accepted from a tool call.
+- **Hostnames**: for each URL-valued env var of each member (`.env` + overlay), find the fleet-graph
+  link whose producer is that member and whose call site uses the var (or whose path matches); the
+  URL host becomes an alias of that link's consumer. Unresolved hosts are reported on the blackboard
+  and scope report; the overlay may pin `ANTFLOW_ALIAS_<HOST>=<targetId>`.
+- Each member listens on its declared port. The probe runner joins the same network.
+- HTTP between services only; brokers and datastores as containers are out of scope (§14.13).
+
+### 14.5 Lifetimes
+
+Folded into §3.2.
+
+### 14.6 Campaign and agents
+
+- `campaign.systemId` + `members[]` (targetId, commitSha, role in graph).
+- Agents get the **fleet view** of the code graph (every member + cross-service links, attack paths,
+  trust gaps); `read_file_slice` takes a `service` argument.
+- `sandbox_http_probe` takes a required `service` (member `targetId`). A response may include
+  **observations from other members** collected by the harness ("request to edge → ledger received a
+  debit").
+- `identity-provisioner` acquires principals **per service**; `PrincipalRecipe` gets a `service`
+  field and reads only that member's env. Placeholders stay `{{principal:<name>}}`.
+- Coverage (§3.1) applies per member and to the system, including the playbook
+  **`cross-service-trust`**: `applies_when` = a `crossServiceAttackPath` or `trustGap` exists;
+  matrix = path × {via producer entry, direct to consumer} × principal; criterion = the consumer
+  shows an effect the producer's authorization should have prevented. `open-hunt` hypotheses may
+  span services.
+- Scope report per member: routes touched / never touched, identities held, cross-service links
+  exercised / never exercised.
+
+### 14.7 Arbiter becomes an LLM judge
+
+Folded into §7. Removed: `differentialOracle.ts`, `controlDerivation.ts`, executable playbook
+`oracle`/`control` rules, oracle freezing, the `invariant-operationalizer` step.
+
+### 14.8 From finding to fix
+
+- A confirmed finding carries `systemId`, `entryServiceId`, `entryExposure` and **`fixTargetId`**:
+  the member whose code must change, proposed by `root-cause-analyst` (often the consumer, not the
+  entry); the judge does not choose it.
+- Verification: §9. Trust Gate G1–G7 and the `variant-adversary` held-out store are removed.
+- The Draft PR goes to the `fixTargetId` repo; the body links the system, entry path and every
+  member's commit SHA used for verification. Multi-repo fixes are out of scope.
+
+### 14.9 Resources and limits
+
+- `ANTFLOW_MAX_CONCURRENT_SANDBOXES` (cap 2) counts runs; a system instance is one run, with a hard
+  cap of 8 member containers.
+- Per-member limits unchanged (512 MB, 1 CPU, 128 pids); a 3-service system needs ~1.5 GB RAM.
+- One audit per system at a time (409 if running).
+
+### 14.10 Data, API, UI
+
+- Migration `0011_systems.sql`: `system_overrides`, per-target `encrypted_system_env_text` +
+  `system_env_keys_json`, campaigns `system_id` + `members_json`, findings `system_id` /
+  `entry_service_id` / `entry_exposure` / `fix_target_id`, and `judge_sessions` (candidate, verdict,
+  reasoning, cited request ids, recorded requests, transcript).
+- API: `GET /security/systems`, `GET /security/systems/:id`, `PUT /security/systems/overrides`
+  (org_admin); `POST /security/audits` accepts `systemId` (a `targetId` resolves to its system);
+  target config accepts `systemEnvText`.
+- UI: Repositories shows each repo's system and a "System .env overlay" field; Signal Sources starts
+  an audit per system; the campaign view shows members, entry service per finding, per-member scope.
+
+### 14.11 Security invariants added
+
+1. The internal network is created, named and deleted only by the harness; always `--internal`; no
+   member or runner ever gets a non-internal or host network.
+2. No agent tool can choose a network, alias or container; tools only name a member `targetId`,
+   which the harness resolves.
+3. A member's secrets (`.env` + overlay) go only into that member's container and its own principal
+   recipes; the redactor masks the union of all members' secrets in every agent-facing output.
+4. Membership is frozen per campaign; the judge rules only on a fresh, complete system.
+5. A verdict can only cite requests the harness recorded in that judge session; the judge cannot
+   write or edit evidence and never receives Red's transcript.
+
+### 14.12 Build order
+
+1. System derivation + overrides + `0011` + `GET /systems` (no runtime change).
+2. Internal-network sandbox mode + alias derivation + system instances, with invariant tests (no
+   egress, harness-only network names, per-member secret isolation).
+3. Campaign/tools/principals on `systemId`; single repo = system of one (existing tests still pass).
+4. `arbiter-judge` + evidence recorder + `submit_verdict` boundary; delete the deterministic
+   oracle/control/freeze code, Trust Gate and `variant-adversary`; `cross-service-trust`; per-member
+   scope report.
+5. Finding → `fixTargetId` → Blue → §9 verification → PR to the fix repo.
+6. UI and an end-to-end run on a real 3-service system.
+
+### 14.13 Out of scope
+
+Brokers and datastores as dependency containers; multi-repo patches in one finding; systems larger
+than 8 services; advisory reachability across services (step 4 does run on the target's system);
+Flow C anomalies spanning services.
+
+### 14.14 Directory changes
 
 ```text
 backend/src/
-├── contracts/
-│   ├── campaign.ts                     [NEW] campaign, blackboard entry, finding candidate
-│   ├── playbook.ts                     [NEW] playbook + agent-definition schemas
-│   ├── vex.ts                          [NEW] VEX statement + evidence chain
-│   ├── incident.ts                     [CHANGED] ExploitProof with controls, oracle source
-│   └── types.ts                        [CHANGED] manifest: businessInvariants (free-text list),
-│                                                 rules of engagement, custom sinks/guards,
-│                                                 surface source (graph | openapi | traffic),
-│                                                 'other' language runnable under T2 (§11.2)
-├── workforce/
-│   ├── agents/                         [NEW]
-│   │   ├── red/  red-lead.md, surface-mapper.md, advisory-analyst.md, authz-prober.md,
-│   │   │         state-race-hunter.md, input-parser-hunter.md, logic-hunter.md,
-│   │   │         exploit-author.md, impact-analyst.md, variant-adversary.md,
-│   │   │         invariant-operationalizer.md, skill-improver.md
-│   │   └── blue/ root-cause-analyst.md, patch-author.md, regression-writer.md,
-│   │             patch-strategy-improver.md
-│   ├── playbooks/                      [NEW] api1-bola, api5-bfla, api3-bopla, api6-flow-race,
-│   │                                         api2-broken-auth, advisory-verify (.playbook.md)
-│   ├── skills/                         [MOVED from harness/skills/ + NEW packs, written per §4]
-│   ├── harness/
-│   │   ├── definitions/                [NEW] loaders + Zod validation for agents/skills/playbooks, IAM check
-│   │   ├── agentRuntime.ts             [NEW] AgentRuntime interface over runWorkerLoop
-│   │   ├── orchestrator/               [NEW] red-lead runtime: spawn_agent, budgets, phase limits,
-│   │   │                                     mandatory-coverage check (§3.1)
-│   │   ├── playbookRunner.ts           [NEW] applies_when query + matrix expansion + coverage
-│   │   ├── sandboxLifecycle.ts         [NEW] exploration vs confirmation instance (§3.2)
-│   │   ├── campaignBlackboard.ts       [CHANGED from incidentBlackboard.ts]
-│   │   ├── tools.ts                    [CHANGED] blackboard_*, spawn_agent, submit_candidate,
-│   │   │                                     operationalize_invariant, propose_skill_edit
-│   │   └── agentHarness.ts             (kept: runWorkerLoop)
-│   └── roles/
-│       ├── arbiter/
-│       │   ├── differentialOracle.ts   [NEW]
-│       │   ├── controlDerivation.ts    [NEW]
-│       │   ├── invariants.ts           [NEW] invariant-operationalizer flow + freeze reuse (§7.2)
-│       │   ├── arbiter.ts              [CHANGED] v2 acceptance rule (§7)
-│       │   └── variants/adversary/     [NEW] held-out store for variant-adversary output
-│       ├── triage-hunt-analyst/impact/ [NEW] impactModel.ts (severity from measured facts)
-│       ├── recon-threat-modeler/       profile.ts only (agent logic moves to agents/*.md)
-│       ├── red-team-verifier/          profile.ts only
-│       └── patch-engineer/             profile.ts, changeClassifier.ts, dependencyUpgrade.ts
-├── workflow/
-│   ├── campaign/                       [NEW] service, repository, state machine, runner job,
-│   │                                         advisoryChain.ts (§6), vex.service.ts
-│   ├── feedback/                       [NEW] finding feedback, suppression rules, red counterexamples
-│   ├── skillVersions/                  [NEW] shared activation gate for skill versions (§10.2),
-│   │                                         same pattern as platform/playbooks
-│   ├── signals/audit/audits.service.ts [CHANGED] starts an audit campaign
-│   ├── signals/intel/                  [CHANGED] advisory → advisory campaign
-│   ├── signals/runtime/anomaly.job.ts  [CHANGED] verdict → focused campaign
-│   └── pipeline/                       [CHANGED] starts from a confirmed finding (04 → 06 + publish)
-├── platform/
-│   ├── playbooks/                      [NEW] playbook version activation (4-eyes), like JD versions
-│   ├── auth/                           [CHANGED] role security_engineer
-│   ├── workers/workers.capabilities.ts [CHANGED] new capability strings (§4)
-│   └── targets/                        [CHANGED] businessInvariants + rules of engagement editing
-├── api/v1/security/
-│   ├── campaigns.routes.ts             [NEW] start/view/steer (hints, pause, stop)
-│   ├── feedback.routes.ts              [NEW]
-│   ├── playbooks.routes.ts             [NEW]
-│   ├── skillVersions.routes.ts         [NEW]
-│   └── vex.routes.ts                   [NEW]
-├── bench/
-│   ├── red-team/                       [NEW] cli.ts, suites/b1..b5, answer-keys/*.yaml (+SHA-256),
-│   │                                         targets.lock.json, baselines/naive.ts, baselines/v1-archive.json,
-│   │                                         scorer.ts, report.ts
-│   └── ab-v2/                          [CHANGED] PTT track removed; kept as harness benchmark
-└── db/
-    ├── schema.ts                       [CHANGED]
-    └── migrations/0005_red_team_campaigns.sql [NEW] campaigns, campaign_events, finding_feedback,
-                                         suppression_rules, playbook_versions, skill_versions,
-                                         business_invariants, vex_statements
+├── contracts/system.ts                       [NEW] system, member, judge verdict, recorded request
+├── platform/systems/                         [NEW] systemDerivation.ts, systems.repository.ts, systems.service.ts
+├── engine/sandbox/systemNetwork.ts           [NEW] harness-only `--internal` network + alias derivation
+├── workforce/harness/campaign/
+│   ├── systemInstance.ts                     [NEW] boot/teardown all members on one network
+│   ├── evidenceRecorder.ts                   [NEW] records every judge request with an id
+│   └── judge.ts                              [NEW] runs arbiter-judge, enforces the citation boundary
+├── workforce/agents/red/arbiter-judge.md     [NEW]
+├── workforce/playbooks/cross-service-trust.playbook.md [NEW]
+├── workforce/roles/arbiter/
+│   ├── differentialOracle.ts, controlDerivation.ts, invariants.ts      [DELETED]
+│   ├── trustGate.ts, variants/                                         [DELETED]
+│   └── arbiter.ts                            [CHANGED] scenario runner/probe only
+├── workforce/agents/red/variant-adversary.md, invariant-operationalizer.md [DELETED]
+├── workforce/harness/engagement/variantAdversary.ts                    [DELETED]
+├── api/v1/security/systems.routes.ts         [NEW]
+└── db/migrations/0011_systems.sql            [NEW]
+frontend/src/features/repositories/           [CHANGED] system membership, overlay, campaign view
 ```
-
-`backend/package.json` gets `"bench:redteam": "tsx src/bench/red-team/cli.ts"`.
-
-### 12.2 Deleted outright, on the rebuild branch, before the new code is written
-
-Per §13 step 0–1: the current state is committed/pushed as a revert point and benchmarked as the
-`v1` baseline first; a new branch then deletes these files outright and the system is rebuilt to
-this spec — no parallel flag, no phased coexistence in the working tree.
-
-| File(s) | Replaced by | Current importers to rewire |
-| :--- | :--- | :--- |
-| `roles/recon-threat-modeler/hierarchicalRecon.ts` (+test) | `agents/red/red-lead.md`, `surface-mapper.md`, `harness/campaign/` | `reconRunner.ts` |
-| `roles/recon-threat-modeler/reconRunner.ts` (+test) | `workflow/campaign/` | `signals/audit/audits.service.ts` |
-| `roles/red-team-verifier/exploitPhase.ts` (+test) | `playbookRunner.ts` + `exploit-author.md` + Arbiter v2 | `pipeline/03-exploit.step.ts` |
-| `roles/red-team-verifier/pttAttackTree.ts` (+test) | `playbooks/` + campaign blackboard | `incidentBlackboard.ts`, `exploitPhase.ts`, `redEngagementAgent.ts`, `bench/ab-v2/tracks.ts`, `pipeline/05-engagement.step.ts` |
-| `roles/red-team-verifier/redEngagementAgent.ts` | red agents via `AgentRuntime` | `pipeline/05-engagement.step.ts` |
-| `roles/patch-engineer/blueEngagementAgent.ts` | `agents/blue/*.md` via `AgentRuntime` | `pipeline/05-engagement.step.ts` |
-| `pipeline/01-intake.step.ts`, `02-reachability.step.ts`, `03-exploit.step.ts`, `03_05_pipelineHarness.test.ts` | `workflow/campaign/` (advisory chain steps 1–4, confirmation) | `pipeline/incidentPipeline.ts`, `container.ts` |
-| `harness/skills/index.ts` | `harness/definitions/` skill loader | `tools.ts`, `workerProfiles` |
-
-`engagementLoop.ts`, `engagementRuntime.ts` and `contextPack.ts` are **[CHANGED]**, not deleted:
-Trust Gate, Blue and the 05 step depend on them; they are adapted to call agents via `AgentRuntime`.
-
-### 12.3 Dropped claims and roles (no file deletion, behavior removed)
-
-- "One incident per Recon hypothesis" → hypotheses stay on the campaign blackboard.
-- Red-authored oracle accepted on its own → needs an Arbiter-derived control (§7).
-- A fixed, narrow business-invariant probe schema → rejected; invariants reuse the existing
-  flexible scenario machinery instead (§7.2).
-- "Graph finds vulnerabilities with 0 LLM tokens" in `docs/paymesh-2026-benchmark/README.md` and the
-  pitch deck → rewritten as "graph scopes where to look".
-- Demo fixtures as evidence → demo only (§11.3 rule 9).
-
-### 12.4 Kept unchanged
-
-`engine/` (code graph, sandbox, guardrails), `shield/` (gateway, containment, rollouts, deployment),
-`roles/arbiter/trustGate.ts` and the `heldOut` import rule, `roles/containment-officer/`,
-`roles/security-gatekeeper/`, `roles/threat-intel-analyst/threatIntel.ts` (called by
-`advisory-analyst`), `signals/intel/` parsers (`osv`, `lockfile`, `symbolVerifier`),
-`integrations/`, `core/`, `fixtures/targets/*` (demo).
-
-### 12.5 Frontend (`frontend/src/`)
-
-| Path | Status | Purpose |
-| :--- | :--- | :--- |
-| `features/campaigns/` | [NEW] | Live campaign view: attack tree, blackboard, agents, steering (hints, pause, stop) |
-| `features/incidents/` | [CHANGED] | Evidence bundle, impact facts, feedback actions (TP / FP / accepted risk / duplicate) |
-| `features/playbooks/` | [NEW] | List, version history (incl. skill versions), regression results, activation request |
-| `features/settings/` (targets) | [CHANGED] | Business invariants (free text), rules of engagement, fallback test accounts |
-| `features/benchmarks/` | [NEW] | Renders `docs/benchmarks/red-team/*.json` for the demo |
-| `shared/api/campaignsApi.ts`, `playbooksApi.ts`, `feedbackApi.ts` | [NEW] | Typed clients |
-| `contracts/` | [CHANGED] | Zod schemas for the new payloads |
-
-This part of the plan, with the API contracts frontend can start mocking against immediately, is
-mirrored in the shared Eraser workspace (`MoMo ShieldOps — Red Team Redesign`) so backend and
-frontend work from the same picture without blocking on each other.
-
-## 13. Migration from the current pipeline
-
-| Today | After |
-| :--- | :--- |
-| Flow B: Recon emits hypotheses → one incident each | Audit campaign → only confirmed findings become incidents |
-| `02-reachability` + `03-exploit` for advisories | Advisory campaign §6 (steps 1–4), VEX on early exit |
-| Flow C: Triage verdict → hypothesis → incident | Triage verdict → focused campaign (playbook chosen by anomaly kind) |
-| Red authors exploit + oracle | Red authors exploit; Arbiter derives controls; invariants preferred (§7.2) |
-| `05-engagement`, `06-rollout`, publish | Kept; Blue split into 3 agents + `patch-strategy-improver`; held-out from `variant-adversary` |
-
-### 13.0 Branch and baseline (do this before any new code)
-
-1. Commit and push the current state in full, so it is a clean revert point.
-2. Run B1 (§11.2) on `dev` targets (VAmPI, NodeGoat) against the **current** system once; store the
-   result as the fixed `v1` baseline (`bench/red-team/baselines/v1-archive.json`). This is the only
-   chance to measure `v1` — it will not exist in the working tree after the next step.
-3. Open one long-lived branch, `feature/red-team-v2`. Delete the files in §12.2 outright on this
-   branch, then build the system to this spec on it.
-4. `develop` stays on the current, working system for the whole build — frontend keeps working from
-   the API contracts in §12.5 / the Eraser workspace, not from a live `develop`.
-5. Merge `feature/red-team-v2` into `develop` **only** once the new system meets or beats the
-   archived `v1` baseline on the `test` split (§11.3). This is a single merge, not a sequence of
-   partial merges.
-
-### 13.1 Build order inside the branch
-
-0. **Benchmark harness**: `bench/red-team/` runner, pinned targets, answer keys committed with
-   SHA-256, B3 bogus-proof set — needed to produce the `v1` baseline in 13.0 step 2 before anything
-   else is deleted.
-1. **Foundations**: markdown loaders (agents/skills/playbooks) + IAM check; `AgentRuntime`;
-   campaign entity + blackboard; sandbox lifecycle split (§3.2); DB migration `0005`.
-2. **Arbiter v2**: differential oracle, control derivation; `invariant-operationalizer` + freeze
-   reuse (§7.2); B3 re-run (old vs new Arbiter, incl. invariant-path cases).
-3. **First playbook end-to-end**: `api1-bola` with `red-lead`, `surface-mapper`, `authz-prober`,
-   `exploit-author`; B1 on VAmPI (dev).
-4. **Remaining playbooks** (`api5`, `api3`, `api6`, `api2`) + `impact-analyst`.
-5. **Advisory chain** with VEX output; B2.
-6. **Engineer features**: feedback + invariants + scope (MVP), then live steering, then playbook
-   editor with regression (§10); B5.
-7. **Self-improvement loop**: `skill-improver`, `patch-strategy-improver`, shared activation gate
-   (§10.2).
-8. **Blue split** + `variant-adversary`; B4.
-9. **Scored run on the `test` split**, merge per 13.0 step 5; pitch claims rebuilt from the
-   generated report.

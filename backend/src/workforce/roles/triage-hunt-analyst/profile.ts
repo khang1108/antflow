@@ -8,7 +8,7 @@ export const triageHuntAnalystProfile: CoreWorkerProfile = {
   accentColor: 'pink',
   summary:
     'Classifies anomaly clusters from PII-redacted traffic, matches them against known findings and CVEs, and reads hunt results. Read-only on telemetry.',
-  modelTier: 'fast',
+  defaultEffort: 'low',
   skillPacks: ['anti-scam-patterns'],
   jd: {
     mission:
@@ -23,7 +23,7 @@ export const triageHuntAnalystProfile: CoreWorkerProfile = {
     escalationPolicy:
       'Escalate to the accountable human when a cluster looks like active exploitation of an unpatched finding.',
     kpis: ['Share of verdicts later confirmed by the Red Team Operator.'],
-    policyRefs: ['docs/momo_shieldops_spec.md#4.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'monitoring:traffic:read' },

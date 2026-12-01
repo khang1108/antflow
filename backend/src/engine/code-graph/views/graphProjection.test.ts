@@ -2,16 +2,16 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ForbiddenError } from '../../core/errors';
-import { createSecretRedactor } from '../guardrails/secretRedactor';
+import { ForbiddenError } from '../../../core/errors';
+import { createSecretRedactor } from '../../guardrails/secretRedactor';
 import {
   buildSecurityCodeGraph,
   extractContainedCodeSnippet,
   MAX_PROJECTED_NODES,
   MAX_SNIPPET_LINES,
   projectSecurityCodeGraph,
-} from './index';
-import type { SecurityCodeGraph } from './types';
+} from '../index';
+import type { SecurityCodeGraph } from '../types';
 
 describe('Graph Projection & Contained Code Snippet', () => {
   const tempDirs: string[] = [];

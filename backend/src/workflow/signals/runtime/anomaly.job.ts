@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { and, desc, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestContext } from '../../../core/context';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import type { VaultCrypto } from '../../../core/security';
 import type { Clock } from '../../../core/security/ports';
@@ -32,7 +32,7 @@ import { evaluateOp, readJsonPath } from '../../../shield/rollouts/rolloutProbes
 import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
+import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
 import type { WorkerService } from '../../../platform/workers/workers.service';
 import {
   decideClusterAction,
@@ -554,7 +554,11 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
           targetId: record.id,
         } as const;
         await enforceWorkerGate(gateBaseCtx, trafficGateReq);
-        const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
+        const resolved = await deps.resolveWorkerModel(
+          ctx.orgId,
+          analyst.runtimeBindingRef,
+          requireCoreProfile('triage-hunt-analyst').defaultEffort,
+        );
         const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
         const redactor = createSecretRedactor(orgSecrets);
         const triageTools: Partial<SecurityToolSet> = {

@@ -11,7 +11,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 export const RESULT_MARKER = 'ANTFLOW_SCENARIO_RESULT:';
-const HOST = '127.0.0.1';
+// Loopback unless attach mode names a system member alias (design §14.4): the runner then sits
+// on the system's `--internal` Docker network, which has no route out, so the alias is the only
+// thing it can reach besides the other members.
+let targetHost = '127.0.0.1';
+const MEMBER_HOST_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62})$/;
 const MAX_BODY_CHARS = 256 * 1024;
 const PREVIEW_CHARS = 500;
 const DIAGNOSTIC_CHARS = 1500;
@@ -271,7 +275,7 @@ export function request(port, spec, timeoutMs) {
     }
     try {
       const req = http.request(
-        { host: HOST, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
+        { host: targetHost, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
         (res) => {
           let body = '';
           res.setEncoding('utf8');
@@ -454,6 +458,12 @@ export async function runScenario(config) {
   // loopback this runner shares; nothing is started or killed here, and it is probe-only.
   if (config.attach === true) {
     if (config.mode !== 'probe') return { ok: false, error: 'runner_error', detail: 'attach mode is probe-only' };
+    if (config.host !== undefined) {
+      if (typeof config.host !== 'string' || !MEMBER_HOST_PATTERN.test(config.host)) {
+        return { ok: false, error: 'runner_error', detail: 'invalid member host' };
+      }
+      targetHost = config.host;
+    }
     return runAgainstApp(config, { exited: false, diagnostics: 'app not reachable on the shared loopback' });
   }
   const [command, ...args] = config.startCommand;

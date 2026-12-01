@@ -4,7 +4,7 @@ import type {
   TargetManifest,
   TopologyChannel,
 } from '../../contracts/types';
-import { resolveEnvPlaceholders } from './envResolver';
+import { resolveEnvPlaceholders } from './detect/envResolver';
 import type { RawCodeGraphNode, SecurityCodeGraph } from './types';
 
 export interface FleetServiceInput {

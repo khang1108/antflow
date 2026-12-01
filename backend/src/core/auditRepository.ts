@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
-import type { DatabaseClient } from '../../db/client';
-import { auditEvents } from '../../db/schema';
-import type { RequestContext } from '../context';
+import type { DatabaseClient } from '../db/client';
+import { auditEvents } from '../db/schema';
+import type { RequestContext } from './context';
 
 export interface AuditEventRecord {
   id: string;

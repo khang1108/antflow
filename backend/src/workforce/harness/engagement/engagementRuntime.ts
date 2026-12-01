@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { skillOverrideResolver, type SkillVersionsRepository } from '../../skills/skillVersions.repository';
 import { promisify } from 'node:util';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import type { Clock } from '../../../core/security/ports';
 import type { SecurityCodeGraph, FleetKnowledgeGraph } from '../../../engine/code-graph';
@@ -10,7 +10,7 @@ import { buildSafeChildEnv, type SecretRedactor } from '../../../engine/guardrai
 import type { SandboxExecutor } from '../../../engine/sandbox/dockerSandbox';
 import type { IncidentBlackboard } from './incidentBlackboard';
 import type { BestEffortCostTelemetry } from '../../../integrations/llm/costRecorder';
-import type { AgentModelTier, WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
+import type { LlmReasoningEffort, WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
 import { GIT_SAFE_ARGS } from '../../../platform/targets/targetRegistry';
 import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
 import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
@@ -164,13 +164,13 @@ export async function resolveEngagementWorkerPrompt(
   runtime: EngagementAgentRuntime,
   slug: CoreWorkerSlug,
   accountableHumanId: string,
-  tier?: AgentModelTier,
+  effort?: LlmReasoningEffort,
 ) {
   const profile = requireCoreProfile(slug);
   const worker = await ensureCoreWorker(deps.workers, runtime.ctx, slug, accountableHumanId, {
     workspaceRoot: deps.worktreesRoot,
   });
-  const resolved = await deps.resolveWorkerModel(runtime.ctx.orgId, worker.runtimeBindingRef, tier);
+  const resolved = await deps.resolveWorkerModel(runtime.ctx.orgId, worker.runtimeBindingRef, effort ?? profile.defaultEffort);
   const systemPrompt = compileSystemPrompt({
     displayName: profile.displayName,
     roleTitle: profile.roleTitle,

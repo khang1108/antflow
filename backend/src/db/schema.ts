@@ -349,6 +349,9 @@ export const securityTargets = sqliteTable('security_targets', {
   pipelineYaml: text('pipeline_yaml'),
   encryptedEnvText: text('encrypted_env_text'),
   envKeysJson: text('env_keys_json').notNull().default('[]'),
+  /** §14.2 D2: env overlay applied only when the target runs inside a system (vaulted). */
+  encryptedSystemEnvText: text('encrypted_system_env_text'),
+  systemEnvKeysJson: text('system_env_keys_json').notNull().default('[]'),
   auditSchedule: text('audit_schedule').notNull().default('off'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
@@ -423,6 +426,11 @@ export const securityFindings = sqliteTable('security_findings', {
   approvalRequestId: text('approval_request_id'),
   oracleJson: text('oracle_json'),
   finalVerificationJson: text('final_verification_json'),
+  /** §14.8: where the finding entered its system and which member repo must change. */
+  systemId: text('system_id'),
+  entryServiceId: text('entry_service_id'),
+  entryExposure: text('entry_exposure'),
+  fixTargetId: text('fix_target_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -823,9 +831,84 @@ export const campaigns = sqliteTable('campaigns', {
   playbookRunsJson: text('playbook_runs_json').notNull().default('[]'),
   budgetStepsUsed: integer('budget_steps_used').notNull().default(0),
   budgetStepsMax: integer('budget_steps_max').notNull().default(400),
+  /** §14.3: the system this campaign attacks and its frozen member snapshot. */
+  systemId: text('system_id'),
+  membersJson: text('members_json').notNull().default('[]'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   closedAt: text('closed_at'),
+});
+
+// §14.3 — see 0011_systems.sql.
+export const systemOverrides = sqliteTable('system_overrides', {
+  orgId: text('org_id')
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  overridesJson: text('overrides_json').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// Plan phase 0.1 — every agent run of a campaign, written when the run ends.
+export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  campaignId: text('campaign_id').notNull(),
+  agent: text('agent').notNull(),
+  workerId: text('worker_id').notNull(),
+  modelId: text('model_id').notNull(),
+  effort: text('effort'),
+  playbookId: text('playbook_id'),
+  steps: integer('steps').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  estimatedUsd: real('estimated_usd'),
+  stopReason: text('stop_reason'),
+  summary: text('summary'),
+  startedAt: text('started_at').notNull(),
+  finishedAt: text('finished_at').notNull(),
+});
+
+// §14.7 — one LLM judge session per candidate or patch verification.
+export const judgeSessions = sqliteTable('judge_sessions', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  campaignId: text('campaign_id'),
+  candidateId: text('candidate_id'),
+  incidentId: text('incident_id'),
+  findingId: text('finding_id'),
+  purpose: text('purpose').notNull(),
+  systemId: text('system_id').notNull(),
+  verdict: text('verdict'),
+  verdictDowngraded: integer('verdict_downgraded', { mode: 'boolean' }).notNull().default(false),
+  reasoning: text('reasoning'),
+  citedRequestIdsJson: text('cited_request_ids_json').notNull().default('[]'),
+  factsJson: text('facts_json'),
+  modelId: text('model_id'),
+  transcriptJson: text('transcript_json'),
+  startedAt: text('started_at').notNull(),
+  finishedAt: text('finished_at'),
+});
+
+// §14.7 — every request a judge sends, recorded by the harness.
+export const judgeRequests = sqliteTable('judge_requests', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id')
+    .notNull()
+    .references(() => judgeSessions.id, { onDelete: 'cascade' }),
+  seq: integer('seq').notNull(),
+  serviceId: text('service_id').notNull(),
+  purpose: text('purpose').notNull(),
+  requestJson: text('request_json').notNull(),
+  responseJson: text('response_json').notNull(),
+  recordedAt: text('recorded_at').notNull(),
 });
 
 // Append-only log replayed by campaignBlackboard.ts — see 0005_red_team_campaigns.sql.

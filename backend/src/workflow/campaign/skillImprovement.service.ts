@@ -118,7 +118,7 @@ export function createSkillImprovementService(deps: SkillImprovementDeps): Skill
       resourceScope: `redteam:skill:${trigger.ref}`,
       nowIso,
     });
-    const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, agent.frontmatter.model_tier);
+    const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, agent.frontmatter.effort);
     const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
     const override = skillOverrideResolver(deps.repo, ctx.orgId);
     const team = agent.frontmatter.team;

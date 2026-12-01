@@ -11,11 +11,11 @@ import {
   targetLanguageSchema,
   technicalIoEffectSchema,
   type TargetLanguage,
-} from '../../contracts/types';
-import { resolveContainedPath } from '../guardrails/pathContainment';
-import type { SecretRedactor } from '../guardrails/secretRedactor';
-import { findDependencyReachability } from './dependencyReachability';
-import type { RawCodeGraphEdge, RawCodeGraphNode, SecurityCodeGraph } from './types';
+} from '../../../contracts/types';
+import { resolveContainedPath } from '../../guardrails/pathContainment';
+import type { SecretRedactor } from '../../guardrails/secretRedactor';
+import { findDependencyReachability } from '../analyze/dependencyReachability';
+import type { RawCodeGraphEdge, RawCodeGraphNode, SecurityCodeGraph } from '../types';
 
 export const MAX_PROJECTED_NODES = 150;
 export const MAX_PROJECTED_EDGES = 300;

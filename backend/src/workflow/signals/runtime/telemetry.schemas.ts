@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REASONING_EFFORTS } from '../../../contracts/reasoningEffort';
 
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
@@ -223,7 +224,7 @@ export const telemetryDashboardResponseSchema = z.object({
       roleTitle: z.string(),
       department: z.string(),
       lifecycleState: z.string(),
-      tier: z.enum(['fast', 'strong', 'deterministic']),
+      effort: z.enum([...REASONING_EFFORTS, 'deterministic']),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),

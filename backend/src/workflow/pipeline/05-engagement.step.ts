@@ -29,7 +29,7 @@ import { resolveTestPrincipals } from '../../workforce/harness/principals';
 import type { AutonomyPolicyReader } from '../../workforce/roles/patch-engineer/changeClassifier';
 import { attemptDependencyUpgrade, syncPackageToLockfile } from '../../workforce/roles/patch-engineer/dependencyUpgrade';
 import { applyGatekeeperReview, type GatekeeperReviewer } from '../../workforce/roles/security-gatekeeper/gatekeeperReview';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import { NotFoundError, ValidationError } from '../../core/errors';
 import type { VaultCrypto } from '../../core/security';

@@ -74,7 +74,7 @@ export async function runEngagementAgent(input: RunEngagementAgentInput): Promis
     runtime,
     input.slug,
     input.accountableHumanId,
-    definition.frontmatter.model_tier,
+    definition.frontmatter.effort,
   );
   input.onWorker?.(worker.id);
   if (worker.roleTitle !== definition.frontmatter.owner_worker) {

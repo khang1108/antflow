@@ -2,6 +2,7 @@
 name: patch-strategy-improver
 team: blue
 owner_worker: Blue Team Engineer
+effort: medium
 stage: standalone
 tools: [load_skill, record_target_note, propose_skill_edit]
 max_steps: 14

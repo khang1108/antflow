@@ -2,7 +2,7 @@
 name: authz-prober
 team: red
 owner_worker: Red Team Operator
-model_tier: fast
+effort: low
 tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, blackboard_write, submit_candidate, record_cell_result, finish_task]
 skills: [owasp-deep]
 playbooks: [api1-bola]

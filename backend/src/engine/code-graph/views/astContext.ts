@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { buildSafeChildEnv } from '../guardrails/secretRedactor';
+import { buildSafeChildEnv } from '../../guardrails/secretRedactor';
 
 export interface ExtractAstCompoundContextOptions {
   filePath: string;

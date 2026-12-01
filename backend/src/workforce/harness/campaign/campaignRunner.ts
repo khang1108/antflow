@@ -1,4 +1,6 @@
 import type { LanguageModelV3 } from '@ai-sdk/provider';
+import type { NewCampaignAgentRun } from './campaignAgentRuns.repository';
+import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
 import type { ToolSet } from 'ai';
 import { ValidationError } from '../../../core/errors';
 import type { RequestContext } from '../../../core/context';
@@ -6,7 +8,8 @@ import type { Clock } from '../../../core/security/ports';
 import type { Campaign, CampaignCellResult, CampaignKind, CampaignPlaybookRun, FindingCandidate } from '../../../contracts/campaign';
 import { MAX_DYNAMIC_CELLS } from '../../../contracts/campaign';
 import type { FrozenImpactOracle } from '../../../contracts/incident';
-import type { AgentDefinition, ModelTier, PlaybookDefinition } from '../../../contracts/playbook';
+import type { AgentDefinition, PlaybookDefinition } from '../../../contracts/playbook';
+import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
@@ -52,8 +55,8 @@ export interface RunRedCampaignDeps {
   agents: ReadonlyMap<string, AgentDefinition>;
   playbooks: ReadonlyMap<string, PlaybookDefinition>;
   clock: Clock;
-  /** Resolves an agent's `owner_worker` (a core worker roleTitle) to that worker, its grants and its model for `tier`. */
-  resolveOwner: (ownerWorker: string, tier: ModelTier) => Promise<CampaignAgentOwner>;
+  /** Resolves an agent's `owner_worker` (a core worker roleTitle) to that worker, its grants and its model at the agent's `effort`. */
+  resolveOwner: (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner>;
   /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for a worker. */
   securityToolsFor: (workerId: string) => ToolSet;
   /** The Arbiter: runs the differential oracle for one candidate on fresh confirmation instances. */
@@ -61,6 +64,11 @@ export interface RunRedCampaignDeps {
   /** Org-approved versions of the skill packs agents preload (design §10.2); shipped files otherwise. */
   resolveSkillOverride?: SkillOverrideResolver;
   onAgentTrace?: (event: { agent: string; workerId: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
+  /**
+   * Persists one agent run as soon as it ends — successful or not — so cost and the agent tree
+   * survive a campaign that fails mid-way (plan phase 0.1).
+   */
+  recordAgentRun?: (run: Omit<NewCampaignAgentRun, 'orgId'>) => Promise<void>;
   /**
    * Test-probes and registers a principal recipe (register_principal_recipe). Absent = the
    * campaign cannot acquire identities and only declared principals exist.
@@ -419,7 +427,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     options: { playbookId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
   ): Promise<{ summary: string; trace: WorkerAttemptTrace }> {
     assertBudgetNotExceeded(await refresh());
-    const owner = await deps.resolveOwner(agent.frontmatter.owner_worker, agent.frontmatter.model_tier);
+    const owner = await deps.resolveOwner(agent.frontmatter.owner_worker, agent.frontmatter.effort);
     assertAgentToolsGranted({
       agentName: agent.frontmatter.name,
       requestedTools: agent.frontmatter.tools,
@@ -462,19 +470,51 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       `\n${input.principals.describeForPrompt()}`,
     ].join('\n');
 
+    const startedAt = deps.clock.now().toISOString();
+    const runBase = {
+      campaignId,
+      agent: agent.frontmatter.name,
+      workerId: owner.workerId,
+      modelId: owner.modelId,
+      effort: agent.frontmatter.effort,
+      playbookId: options.playbookId ?? null,
+      startedAt,
+    };
     const result = await runAgent({
-      model: owner.model,
-      callSettings: owner.callSettings,
-      agent,
-      task: fullTask,
-      tools,
-      fsm: fsmFor(Object.keys(tools)),
-      maxSteps: Math.max(1, Math.min(agent.frontmatter.max_steps, remaining)),
-      ...(deps.resolveSkillOverride ? { resolveSkillOverride: deps.resolveSkillOverride } : {}),
-      extractOutput: ({ toolResults }) => toolResults,
+        model: owner.model,
+        callSettings: owner.callSettings,
+        agent,
+        task: fullTask,
+        tools,
+        fsm: fsmFor(Object.keys(tools)),
+        maxSteps: Math.max(1, Math.min(agent.frontmatter.max_steps, remaining)),
+        ...(deps.resolveSkillOverride ? { resolveSkillOverride: deps.resolveSkillOverride } : {}),
+        extractOutput: ({ toolResults }) => toolResults,
+      }).catch(async (error: unknown) => {
+      await deps.recordAgentRun?.({
+        ...runBase,
+        steps: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedUsd: null,
+        stopReason: 'error',
+        summary: input.principals.mask(error instanceof Error ? error.message : String(error)),
+        finishedAt: deps.clock.now().toISOString(),
+      });
+      throw error;
     });
     await chargeSteps(result.trace.steps.length);
     const summary = finishSummary(result.trace, result.text, result.output);
+    await deps.recordAgentRun?.({
+      ...runBase,
+      steps: result.trace.steps.length,
+      inputTokens: result.trace.totalInputTokens,
+      outputTokens: result.trace.totalOutputTokens,
+      estimatedUsd: estimateLlmCostUsd(owner.modelId, result.trace.totalInputTokens, result.trace.totalOutputTokens),
+      stopReason: result.trace.haltedReason,
+      summary: input.principals.mask(summary),
+      finishedAt: deps.clock.now().toISOString(),
+    });
     await note(
       'note',
       input.principals.mask(agentRunDigest(agent.frontmatter.name, owner.modelId, result.trace, result.output, summary)),

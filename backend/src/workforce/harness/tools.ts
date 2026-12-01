@@ -7,7 +7,7 @@ import * as ts from 'typescript';
 import { z } from 'zod';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
 import type { RequestContext } from '../../core/context';
 import { GIT_SAFE_ARGS } from '../../platform/targets/targetRegistry';

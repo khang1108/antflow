@@ -160,10 +160,15 @@ export function extractRedactionSecretsFromEnv(parsed: ParsedDotEnv): string[] {
 
 export async function collectTargetSecretsForOrg(
   orgId: string,
-  targetsRepo: Pick<SecurityTargetsRepository, 'listEncryptedEnvsByOrg'>,
+  targetsRepo: Pick<SecurityTargetsRepository, 'listEncryptedEnvsByOrg'> &
+    Partial<Pick<SecurityTargetsRepository, 'listEncryptedSystemEnvsByOrg'>>,
   vaultCrypto: VaultCrypto,
 ): Promise<string[]> {
-  const rows = await targetsRepo.listEncryptedEnvsByOrg(orgId);
+  // §14.11 invariant 3: the redactor masks the union of every member's `.env` and system overlay.
+  const rows = [
+    ...(await targetsRepo.listEncryptedEnvsByOrg(orgId)),
+    ...(targetsRepo.listEncryptedSystemEnvsByOrg ? await targetsRepo.listEncryptedSystemEnvsByOrg(orgId) : []),
+  ];
   const secrets: string[] = [];
   for (const row of rows) {
     try {
@@ -223,4 +228,59 @@ export async function withMaterializedTargetEnvFile<T>(
   const diskFallback = path.join(options.targetRoot, options.fallbackEnvFile);
   const fallbackPath = existsSync(diskFallback) ? diskFallback : undefined;
   return fn(fallbackPath);
+}
+
+export interface MaterializedMemberEnv {
+  /** 0o600 file holding `.env` with the system overlay on top; undefined when both are empty. */
+  envFilePath: string | undefined;
+  /** Same values, for alias derivation only (never logged, never sent to an agent). */
+  env: Record<string, string>;
+}
+
+export interface MaterializeSystemEnvOptions {
+  orgId: string;
+  targetIds: readonly string[];
+  worktreesRoot: string;
+  targetsRepo: Pick<SecurityTargetsRepository, 'getEncryptedEnv' | 'getEncryptedSystemEnv'>;
+  vaultCrypto?: VaultCrypto;
+}
+
+/**
+ * Design §14.2 D2 / §14.11 invariant 3: one env file per system member = its own `.env` with its
+ * own system overlay applied on top. A member's file only ever holds that member's values; all
+ * files are removed in `finally`.
+ */
+export async function withMaterializedSystemEnvFiles<T>(
+  options: MaterializeSystemEnvOptions,
+  fn: (byTarget: ReadonlyMap<string, MaterializedMemberEnv>) => Promise<T>,
+): Promise<T> {
+  const written: string[] = [];
+  const byTarget = new Map<string, MaterializedMemberEnv>();
+  try {
+    for (const targetId of options.targetIds) {
+      const merged: Record<string, string> = Object.create(null) as Record<string, string>;
+      if (options.vaultCrypto) {
+        const base = decryptTargetDotEnv(options.vaultCrypto, await options.targetsRepo.getEncryptedEnv(options.orgId, targetId));
+        const overlay = decryptTargetDotEnv(
+          options.vaultCrypto,
+          await options.targetsRepo.getEncryptedSystemEnv(options.orgId, targetId),
+        );
+        for (const { key, value } of [...(base?.entries ?? []), ...(overlay?.entries ?? [])]) merged[key] = value;
+      }
+      const keys = Object.keys(merged);
+      if (keys.length === 0) {
+        byTarget.set(targetId, { envFilePath: undefined, env: {} });
+        continue;
+      }
+      const envDir = path.join(options.worktreesRoot, '.sandbox-env');
+      mkdirSync(envDir, { recursive: true, mode: 0o700 });
+      const filePath = path.join(envDir, `sys-env-${randomUUID()}.env`);
+      writeFileSync(filePath, `${keys.map((k) => `${k}=${merged[k]}`).join('\n')}\n`, { encoding: 'utf-8', mode: 0o600 });
+      written.push(filePath);
+      byTarget.set(targetId, { envFilePath: filePath, env: { ...merged } });
+    }
+    return await fn(byTarget);
+  } finally {
+    for (const filePath of written) rmSync(filePath, { force: true });
+  }
 }

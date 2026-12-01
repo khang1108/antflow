@@ -2,7 +2,7 @@
 name: red-lead
 team: red
 owner_worker: Recon & Threat Modeler
-model_tier: frontier
+effort: medium
 tools: [query_code_graph, blackboard_read, blackboard_write, spawn_agent, finish_task]
 skills: []
 playbooks: [api1-bola, api6-flow-race, open-hunt, advisory-verify, hypothesis-verify]

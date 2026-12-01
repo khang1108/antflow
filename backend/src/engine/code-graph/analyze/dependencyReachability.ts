@@ -1,4 +1,4 @@
-import { reachablePathSchema, type ReachablePath } from '../../contracts/incident';
+import { reachablePathSchema, type ReachablePath } from '../../../contracts/incident';
 import { computeAttackPaths } from './analyze';
 import type {
   DependencyReachabilityFilter,
@@ -6,7 +6,7 @@ import type {
   RawCodeGraphEdge,
   RawCodeGraphNode,
   SecurityCodeGraph,
-} from './types';
+} from '../types';
 
 const SINK_LABEL_PREFIX = 'SINK_VULN_DEP_CALL:';
 

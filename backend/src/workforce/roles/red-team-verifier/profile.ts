@@ -8,7 +8,7 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
   accentColor: 'pink',
   summary:
     'Boots the full target application in a --network=none Docker sandbox and runs real HTTP/concurrency PoCs against each hypothesis, confirming exploits and dismissing decoys as DISPROVED_FALSE_POSITIVE.',
-  modelTier: 'strong',
+  defaultEffort: 'medium',
   skillPacks: ['owasp-deep', 'anti-scam-patterns', 'prototype-pollution'],
   jd: {
     mission:
@@ -39,7 +39,7 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
       'Verified Exploit Precision (share of CONFIRMED findings that survive the Dual Oracle).',
       'Zero PoC runs that touch the target\'s own test files.',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'workspace:files:read' },

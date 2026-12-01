@@ -196,10 +196,48 @@ test:
 gateway:
   upstreamUrl: https://mopay-gateway.southeastasia.azurecontainerapps.io
 `,
+          systemEnvText: 'LEDGER_URL=http://ledger:3002\nINTERNAL_HMAC=overlay_secret_9f8e7d6c5b\n',
         },
       });
       expect(adminPut.statusCode).toBe(200);
       expect(adminPut.body).not.toContain('secret_value_abc123456');
+      // §14.2 D2: the system overlay is vaulted; only its keys come back.
+      expect(adminPut.body).not.toContain('overlay_secret_9f8e7d6c5b');
+      expect(adminPut.json().target).toMatchObject({
+        hasSystemEnvVars: true,
+        systemEnvKeys: ['LEDGER_URL', 'INTERNAL_HMAC'],
+      });
+
+      // §14.3: a target with no links is a system of one; no vaulted value leaks through /systems.
+      const systemsRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/security/systems',
+        headers: { authorization: `Bearer ${admin1.token}` },
+      });
+      expect(systemsRes.statusCode).toBe(200);
+      expect(systemsRes.body).not.toContain('overlay_secret_9f8e7d6c5b');
+      expect(systemsRes.body).not.toContain('secret_value_abc123456');
+      const systemsBody = systemsRes.json() as { systems: Array<{ systemId: string; members: Array<{ targetId: string; exposure: string }> }> };
+      expect(systemsBody.systems).toHaveLength(1);
+      expect(systemsBody.systems[0]!.members).toEqual([
+        expect.objectContaining({ targetId: 'mopay-gateway', exposure: 'public' }),
+      ]);
+
+      // Overrides: org_admin only, and never a target that is not onboarded.
+      const memberOverride = await app.inject({
+        method: 'PUT',
+        url: '/api/v1/security/systems/overrides',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: { groups: [{ targetIds: ['mopay-gateway'] }] },
+      });
+      expect(memberOverride.statusCode).toBe(403);
+      const unknownOverride = await app.inject({
+        method: 'PUT',
+        url: '/api/v1/security/systems/overrides',
+        headers: { authorization: `Bearer ${admin1.token}` },
+        payload: { groups: [{ targetIds: ['mopay-gateway', 'not-onboarded'] }] },
+      });
+      expect(unknownOverride.statusCode).toBe(400);
       expect(adminPut.json().target).toMatchObject({
         targetId: 'mopay-gateway',
         displayName: 'MoPay Payment Gateway',

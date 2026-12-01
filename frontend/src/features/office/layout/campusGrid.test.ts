@@ -18,7 +18,7 @@ function makeFleetCommand(): CampusDepartment {
     name: 'Fleet Command',
     kind: 'fleet_command',
     status: 'idle',
-    workers: [{ role: 'Arbiter', tier: 'strong' }],
+    workers: [{ role: 'Arbiter', effort: 'medium' }],
   };
 }
 
@@ -30,7 +30,7 @@ function makeRepo(id: string, displayName?: string): CampusDepartment {
     kind: 'repo_department',
     targetId: id,
     status: 'idle',
-    workers: [{ role: 'Red Team Operator', tier: 'strong' }],
+    workers: [{ role: 'Red Team Operator', effort: 'medium' }],
   };
 }
 

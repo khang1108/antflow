@@ -2,6 +2,7 @@
 name: invariant-operationalizer
 team: red
 owner_worker: Recon & Threat Modeler
+effort: medium
 stage: standalone
 tools:
   - query_code_graph

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { OrganizationRepository } from '../auth/organization.repository';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock, VaultCrypto } from '../../core/security';
@@ -114,6 +114,9 @@ export interface TargetConfigDto {
   pipelineYaml: string;
   envKeys: string[];
   hasEnvVars: boolean;
+  /** §14.2 D2: keys only; overlay values never leave the vault. */
+  systemEnvKeys: string[];
+  hasSystemEnvVars: boolean;
   gatewayUpstreamUrl: string | null;
 }
 
@@ -160,6 +163,8 @@ export interface OnboardTargetInput {
   ownerPrincipalId?: string;
   pipelineYaml?: string;
   envText?: string;
+  /** §14.2 D2: env applied on top of `.env` only when the target runs inside a system. */
+  systemEnvText?: string;
 }
 
 export interface UpdateTargetConfigInput {
@@ -169,6 +174,8 @@ export interface UpdateTargetConfigInput {
   pipelineYaml: string;
   envText?: string;
   clearEnv?: boolean;
+  systemEnvText?: string;
+  clearSystemEnv?: boolean;
 }
 
 export type GitExecFn = (
@@ -340,6 +347,16 @@ function writeGitManagedMarker(
 }
 
 export class TargetOnboardingService {
+  /** Validates and vaults a dotenv text (same parser, size cap and blocked keys as `.env`). */
+  private vaultEnvText(text: string | undefined): { encrypted: string | null; keys: string[] } {
+    if (!text || text.trim().length === 0) return { encrypted: null, keys: [] };
+    if (this.deps.vaultCrypto) {
+      const encrypted = encryptTargetDotEnv(this.deps.vaultCrypto, text);
+      return { encrypted: encrypted.encryptedEnvText, keys: encrypted.envKeys };
+    }
+    return { encrypted: null, keys: parseDotEnvText(text).envKeys };
+  }
+
   private readonly gitExec: GitExecFn;
   private readonly redactor: SecretRedactor;
   private readonly architectureMemory: TargetArchitectureProfileStore;
@@ -587,6 +604,8 @@ export class TargetOnboardingService {
       pipelineYaml,
       envKeys: [...record.envKeys],
       hasEnvVars: record.hasEnvVars,
+      systemEnvKeys: [...record.systemEnvKeys],
+      hasSystemEnvVars: record.hasSystemEnvVars,
       gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,
     };
   }
@@ -622,6 +641,7 @@ export class TargetOnboardingService {
         envKeys = parsedEnv.envKeys;
       }
     }
+    const systemEnv = this.vaultEnvText(input.systemEnvText);
 
     mkdirSync(this.deps.targetsRoot, { recursive: true });
     const finalTargetDir = resolveContainedPath(this.deps.targetsRoot, targetId, {
@@ -708,6 +728,8 @@ export class TargetOnboardingService {
         pipelineYaml: compiled.canonicalYaml,
         encryptedEnvText,
         envKeys,
+        encryptedSystemEnvText: systemEnv.encrypted,
+        systemEnvKeys: systemEnv.keys,
         ownerPrincipalId,
         nowIso,
       });
@@ -811,6 +833,9 @@ export class TargetOnboardingService {
       }
     }
 
+    const updateSystemEnv = Boolean(input.clearSystemEnv) || (input.systemEnvText ?? '').trim().length > 0;
+    const systemEnv = input.clearSystemEnv ? { encrypted: null, keys: [] } : this.vaultEnvText(input.systemEnvText);
+
     const meta = readManagedTargetMeta(this.deps.targetsRoot, targetId);
     const source = meta.source;
     const branchChanged = nextBranch !== existing.baseBranch;
@@ -850,6 +875,9 @@ export class TargetOnboardingService {
       encryptedEnvText,
       envKeys,
       updateEnv,
+      encryptedSystemEnvText: systemEnv.encrypted,
+      systemEnvKeys: systemEnv.keys,
+      updateSystemEnv,
       nowIso,
     });
     if (!updated) {
@@ -869,6 +897,8 @@ export class TargetOnboardingService {
         language: updated.manifest.runtime.language,
         updatedEnv: updateEnv,
         envKeysCount: updated.envKeys.length,
+        updatedSystemEnv: updateSystemEnv,
+        systemEnvKeysCount: updated.systemEnvKeys.length,
         gatewayUpstreamUrl: updated.manifest.production?.upstreamUrl ?? null,
       }),
     });

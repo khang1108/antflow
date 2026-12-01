@@ -45,9 +45,9 @@ function initialsForName(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
-function tierBadgeClass(tier: TelemetryWorkforceItem['tier']): string {
-  if (tier === 'strong') return 'border-zinc-700 bg-[#17171b] text-amber-400';
-  if (tier === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
+function effortBadgeClass(effort: TelemetryWorkforceItem['effort']): string {
+  if (effort === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
+  if (effort !== 'low') return 'border-zinc-700 bg-[#17171b] text-amber-400';
   return 'border-zinc-800 bg-[#17171b] text-zinc-300';
 }
 
@@ -184,11 +184,11 @@ export function WorkforceCostPanel({
                           {wt.displayName}
                         </button>
                         <span
-                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${tierBadgeClass(
-                            wt.tier,
+                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${effortBadgeClass(
+                            wt.effort,
                           )}`}
                         >
-                          {wt.tier}
+                          {wt.effort}
                         </span>
                         <StatusPill status={wt.lifecycleState} subtle />
                       </div>

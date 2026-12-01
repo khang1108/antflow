@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { asSchema } from 'ai';
 import { ForbiddenError, NotFoundError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
-import type { AuditEventRecord, AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditEventRecord, AuditRepository } from '../../core/auditRepository';
 import type {
   CapabilityGrantRecord,
   CapabilityGrantRepository,

@@ -341,7 +341,7 @@ async function executeRunnerInSandbox<T extends { ok: true }>(
   runtime: ScenarioRuntime,
   configPayload: Record<string, unknown>,
   outputSchema: z.ZodType<T | { ok: false; error: string; detail?: string }>,
-  options: { redactor?: SecretRedactor; joinNetworkOf?: string } = {},
+  options: { redactor?: SecretRedactor; joinNetworkOf?: string; internalNetwork?: string } = {},
 ): Promise<T> {
   const runId = randomUUID();
   const scratchDir = path.join(worktreePath, SCRATCH_DIR);
@@ -357,6 +357,7 @@ async function executeRunnerInSandbox<T extends { ok: true }>(
       hostWorkdir: worktreePath,
       envFilePath: runtime.envFilePath,
       ...(options.joinNetworkOf ? { joinNetworkOf: options.joinNetworkOf } : {}),
+      ...(options.internalNetwork ? { internalNetwork: options.internalNetwork } : {}),
     });
     if (run.timedOut) throw new ValidationError('Scenario runner timed out inside the sandbox');
 
@@ -521,7 +522,13 @@ export async function probeSandboxHttp(
 
 export interface ProbeRunningServiceInput {
   /** The exploration instance's container (design §3.2), already running the target. */
-  serviceContainerId: string;
+  serviceContainerId?: string;
+  /**
+   * Design §14.4: a member of a running system instance. The runner joins the system's
+   * harness-created `--internal` network and calls the member by its alias. Exactly one of
+   * `serviceContainerId` / `systemMember` is required.
+   */
+  systemMember?: { internalNetwork: string; host: string };
   requests: readonly VariantRequest[];
   setup?: readonly VariantRequest[];
   runtime: ScenarioRuntime;
@@ -543,6 +550,9 @@ export async function probeRunningService(
   input: ProbeRunningServiceInput,
   options: { redactor?: SecretRedactor } = {},
 ): Promise<ProbeSandboxHttpResult> {
+  if ((input.serviceContainerId === undefined) === (input.systemMember === undefined)) {
+    throw new ValidationError('A probe attaches to exactly one service container or system member');
+  }
   const requests = validateRequests(input.requests);
   const setup = validateSetup(input.setup);
   const target = resolveRuntimeTarget(input.runtime);
@@ -564,9 +574,12 @@ export async function probeRunningService(
         requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
         requests,
         ...(setup.length > 0 ? { setup } : {}),
+        ...(input.systemMember ? { host: input.systemMember.host } : {}),
       },
       probeRunnerOutputSchema,
-      { ...options, joinNetworkOf: input.serviceContainerId },
+      input.systemMember
+        ? { ...options, internalNetwork: input.systemMember.internalNetwork }
+        : { ...options, joinNetworkOf: input.serviceContainerId },
     );
     const result: ProbeSandboxHttpResult = {
       ok: true,

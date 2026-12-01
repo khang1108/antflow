@@ -277,7 +277,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(parsed.activeDefenses.pendingApprovals).toEqual([]);
     expect(parsed.pipelineFunnel.stages.totalIntake).toBe(0);
     expect(parsed.workforceTelemetry.length).toBe(8);
-    expect(parsed.workforceTelemetry.find((w) => w.slug === 'arbiter')?.tier).toBe('deterministic');
+    expect(parsed.workforceTelemetry.find((w) => w.slug === 'arbiter')?.effort).toBe('deterministic');
     expect(parsed.liveFeed).toEqual([]);
     expect(parsed.recentOperations).toEqual([]);
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REASONING_EFFORTS } from './reasoningEffort';
 
 /**
  * Design §4/§5: agents, playbooks and skill packs are markdown files (YAML frontmatter + body)
@@ -10,8 +11,11 @@ import { z } from 'zod';
 export const agentTeamSchema = z.enum(['red', 'blue']);
 export type AgentTeam = z.infer<typeof agentTeamSchema>;
 
-export const modelTierSchema = z.enum(['frontier', 'fast']);
-export type ModelTier = z.infer<typeof modelTierSchema>;
+/**
+ * An agent runs on its owner worker's model and only declares how hard it reasons. Required, with no
+ * default: an agent that omits it would silently run at the provider's own (often high) default.
+ */
+export const agentEffortSchema = z.enum(REASONING_EFFORTS);
 
 const SLUG_REGEX = /^[a-z][a-z0-9-]*$/;
 
@@ -19,7 +23,7 @@ export const agentDefinitionFrontmatterSchema = z.object({
   name: z.string().trim().regex(SLUG_REGEX, 'name must be a lowercase-hyphen slug'),
   team: agentTeamSchema,
   owner_worker: z.string().trim().min(1).max(80),
-  model_tier: modelTierSchema.default('frontier'),
+  effort: agentEffortSchema,
   tools: z.array(z.string().trim().min(1).max(80)).min(1),
   skills: z.array(z.string().trim().min(1).max(80)).default([]),
   playbooks: z.array(z.string().trim().min(1).max(80)).default([]),
@@ -30,7 +34,9 @@ export const agentDefinitionFrontmatterSchema = z.object({
    * `standalone`: run directly by a service for one task (e.g. invariant-operationalizer).
    */
   stage: z.enum(['campaign', 'engagement', 'standalone']).default('campaign'),
-});
+})
+  // Unknown keys fail boot, so a stale field (e.g. the removed `model_tier`) cannot linger unnoticed.
+  .strict();
 export type AgentDefinitionFrontmatter = z.infer<typeof agentDefinitionFrontmatterSchema>;
 
 export interface AgentDefinition {

@@ -682,7 +682,7 @@ Mỗi tool đều đi qua IAM gate (`platform/workers/iamGate.ts`). Gate dùng `
 
 ## 8. Đội 8 digital worker
 
-Mỗi org mới được tạo sẵn 8 worker (`platform/workers/coreWorkers.ts` → `provisionResponseTeam`, gắn qua hook `onOrganizationCreated`). Hồ sơ của mỗi worker (danh tính, JD, mẫu capability, `modelTier`) nằm ở `workforce/roles/<slug>/profile.ts`; thứ tự cố định nằm ở `workforce/registry.ts`. Người dùng **không tạo hay xoá** worker. Người dùng chỉ quản trị: đổi model, đổi người chịu trách nhiệm, tạm dừng, thêm grant `deny`/`require_approval`.
+Mỗi org mới được tạo sẵn 8 worker (`platform/workers/coreWorkers.ts` → `provisionResponseTeam`, gắn qua hook `onOrganizationCreated`). Hồ sơ của mỗi worker (danh tính, JD, mẫu capability, `defaultEffort`) nằm ở `workforce/roles/<slug>/profile.ts`; thứ tự cố định nằm ở `workforce/registry.ts`. Người dùng **không tạo hay xoá** worker. Người dùng chỉ quản trị: đổi model, đổi người chịu trách nhiệm, tạm dừng, thêm grant `deny`/`require_approval`.
 
 | Worker (`slug`) | Model | Vai trò trong code hiện tại |
 | :-- | :-- | :-- |

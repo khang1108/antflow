@@ -5,7 +5,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import type { Clock } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
 import { approvalRequests, workSessions } from '../../db/schema';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { OrganizationRepository } from '../../platform/auth/organization.repository';
 import type { RequestContext } from '../../core/context';
 import type { IncidentService, IncidentDetailResult } from '../../workflow/incident/incidents.service';

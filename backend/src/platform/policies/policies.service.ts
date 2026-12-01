@@ -2,7 +2,7 @@ import type { DatabaseClient } from '../../db/client';
 import type { Clock } from '../../core/security';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { RequestContext } from '../../core/context';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { OrganizationRepository } from '../auth/organization.repository';
 import type { SecurityTargetsRepository } from '../targets/targets.repository';
 import { assertPolicyTransition } from '../../workflow/incident/incidents.stateMachine';
