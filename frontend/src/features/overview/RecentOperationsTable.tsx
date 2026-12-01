@@ -161,7 +161,7 @@ export function RecentOperationsTable({
         <button
           type="button"
           onClick={() => onNavigate('incidents')}
-          className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
         >
           View all <ArrowRight className="h-3 w-3" />
         </button>
@@ -179,7 +179,7 @@ export function RecentOperationsTable({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-dashed border-[#26262f] text-[0.7rem] font-medium text-zinc-400">
+              <tr className="border-b border-dashed border-[var(--border-subtle-strong)] text-[0.7rem] font-medium text-zinc-400">
                 <th className="py-2.5 pr-3 font-medium">Operation</th>
                 <th className="px-3 py-2.5 font-medium">Status</th>
                 <th className="px-3 py-2.5 font-medium">Progress</th>
@@ -187,7 +187,7 @@ export function RecentOperationsTable({
                 <th className="py-2.5 pl-3 text-right font-medium">Updated</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-dashed divide-[#26262f]">
+            <tbody className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
               {operations.map((op) => {
                 const badge = sourceBadgeMeta(op.source);
                 const SourceIcon = badge.Icon;
@@ -246,7 +246,7 @@ export function RecentOperationsTable({
 
                     <td className="px-3 py-3">
                       {avatars.length === 0 ? (
-                        <span className="text-[0.7rem] text-zinc-500">—</span>
+                        <span className="text-[0.7rem] text-zinc-400">—</span>
                       ) : (
                         <div className="flex items-center">
                           {avatars.map((av) => (
@@ -272,7 +272,7 @@ export function RecentOperationsTable({
                     <td className="py-3 pl-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2 text-xs text-zinc-300 tabular-nums">
                         <span>{formatShortDate(op.updatedAt)}</span>
-                        <MoreVertical className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-300" />
+                        <MoreVertical className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-300" />
                       </div>
                     </td>
                   </tr>

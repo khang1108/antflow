@@ -104,7 +104,7 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
 
   return (
     <section className="af-island space-y-4 p-5">
-      <div className="border-b border-dashed border-[#26262f] pb-3">
+      <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="text-xs font-semibold text-zinc-100">Team Governance &amp; IAM</h2>
       </div>
 
@@ -143,9 +143,9 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
+        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
           <div className="flex items-center gap-2">
-            <span className="text-zinc-500">Lifecycle</span>
+            <span className="text-zinc-400">Lifecycle</span>
             <StatusPill status={worker.lifecycleState} />
           </div>
           <Button
@@ -163,12 +163,12 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
           </Button>
         </div>
 
-        <div className="space-y-2.5 border-t border-dashed border-[#26262f] pt-3">
+        <div className="space-y-2.5 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
           <div className="text-[0.75rem] font-medium text-zinc-300">Active IAM Grants</div>
           {activeGrants.length === 0 ? (
-            <p className="text-[0.75rem] text-zinc-500">No active grants.</p>
+            <p className="text-[0.75rem] text-zinc-400">No active grants.</p>
           ) : (
-            <ul className="af-subcard divide-y divide-dashed divide-[#26262f]">
+            <ul className="af-subcard divide-y divide-dashed divide-[var(--border-subtle-strong)]">
               {activeGrants.map((g) => (
                 <li
                   key={g.id}
@@ -198,7 +198,7 @@ export function WorkerGovernancePanel({ detail, onChanged }: WorkerGovernancePan
                       Revoke
                     </Button>
                   ) : (
-                    <span className="shrink-0 text-[0.6875rem] text-zinc-500">Locked</span>
+                    <span className="shrink-0 text-[0.6875rem] text-zinc-400">Locked</span>
                   )}
                 </li>
               ))}

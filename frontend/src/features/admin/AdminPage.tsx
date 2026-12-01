@@ -123,7 +123,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
         <div className="inline-flex h-10 min-w-0 items-center gap-2.5 rounded-full border border-[#26262e] bg-[#121217]/92 px-4 text-xs shadow-[0_10px_26px_rgba(0,0,0,0.42)] backdrop-blur-md">
           <img src={logoUrl} alt="AntFlow" className="h-5 w-5 shrink-0 object-contain" />
           <span className="font-semibold text-zinc-100">AntFlow</span>
-          <span className="text-zinc-600">·</span>
+          <span className="text-zinc-400">·</span>
           <span className="truncate text-zinc-400">Admin Portal</span>
         </div>
 
@@ -160,6 +160,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
     );
   }
 
+  const [adminTab, setAdminTab] = useState<'runtime' | 'llm' | 'github'>('runtime');
   const regionProfiles = bedrockProfiles[llmAwsRegion.trim()] ?? [];
   const curatedModelsForType = curatedModels?.[llmProviderType] ?? [];
 
@@ -363,7 +364,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
 
         {/* Admin Summary Strip Island */}
         <section className="af-island overflow-hidden">
-          <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+          <div className="grid grid-cols-2 divide-y divide-dashed divide-[var(--border-subtle-strong)] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
             <div className="p-4">
               <div className="af-kpi-label">Encrypted AI Providers</div>
               <div className="mt-1.5 af-kpi-value text-zinc-100">
@@ -391,48 +392,78 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
           </div>
         </section>
 
+        <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <div role="tablist" aria-label="Admin portal sections" className="af-pill-tabs">
+            {(
+              [
+                { id: 'runtime', label: 'Runtime & Channels' },
+                { id: 'llm', label: 'AI Model Providers' },
+                { id: 'github', label: 'GitHub Connection' },
+              ] as const
+            ).map((tab) => {
+              const selected = adminTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setAdminTab(tab.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                      : 'text-zinc-400 hover:bg-[var(--bg-surface)] hover:text-zinc-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Secret-blind Runtime Subsystems & Notification Channels */}
-        {showRuntime && (
+        {showRuntime && adminTab === 'runtime' && (
         <section
           data-testid="admin-runtime-status"
           className="af-island space-y-4 p-5"
         >
-          <div className="border-b border-dashed border-[#26262f] pb-3">
+          <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <h2 className="text-sm font-semibold text-zinc-100">Runtime Subsystems &amp; Notification Channels</h2>
-            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+            <p className="mt-0.5 text-[0.75rem] text-zinc-400">
               Live control-plane readiness across P4 signal sources, Shield Gateway, Docker sandbox, and outbox channels.
             </p>
           </div>
           {runtimeStatus ? (
             <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">OSV Watchdog (Flow A)</dt>
+                <dt className="text-[0.75rem] text-zinc-400">OSV Watchdog (Flow A)</dt>
                 <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
                   <span>Every {Math.round(runtimeStatus.watchdog.intervalMs / 60_000)}m</span>
                   <StatusPill status={runtimeStatus.watchdog.enabled ? 'active' : 'off'} subtle />
                 </dd>
               </div>
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">Flow C Anomaly Monitor</dt>
+                <dt className="text-[0.75rem] text-zinc-400">Flow C Anomaly Monitor</dt>
                 <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
                   <span>{runtimeStatus.anomaly.windowSeconds}s window</span>
                   <StatusPill status={runtimeStatus.anomaly.enabled ? 'active' : 'off'} subtle />
                 </dd>
               </div>
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">Audit Scheduler (Flow B)</dt>
+                <dt className="text-[0.75rem] text-zinc-400">Audit Scheduler (Flow B)</dt>
                 <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
                   <span>0{runtimeStatus.auditScheduler.scheduledHour}:00 server time</span>
                   <StatusPill status={runtimeStatus.auditScheduler.enabled ? 'active' : 'off'} subtle />
                 </dd>
               </div>
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">Shield Gateway</dt>
+                <dt className="text-[0.75rem] text-zinc-400">Shield Gateway</dt>
                 <dd className="mt-1 flex items-center justify-between gap-2 font-mono text-zinc-200">
                   <span className="truncate">
                     127.0.0.1:{runtimeStatus.gateway.port}
                     {typeof runtimeStatus.gateway.servingTargetsCount === 'number' && (
-                      <span className="text-zinc-500">
+                      <span className="text-zinc-400">
                         {' '}
                         · {runtimeStatus.gateway.servingTargetsCount}{' '}
                         {runtimeStatus.gateway.servingTargetsCount === 1 ? 'target' : 'targets'}
@@ -452,35 +483,35 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                 </dd>
               </div>
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">Docker Sandbox</dt>
+                <dt className="text-[0.75rem] text-zinc-400">Docker Sandbox</dt>
                 <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
                   <span>--network=none</span>
                   <StatusPill status={runtimeStatus.sandbox.enabled ? 'active' : 'off'} subtle />
                 </dd>
               </div>
               <div className="af-subcard p-3.5">
-                <dt className="text-[0.75rem] text-zinc-500">Notification Channels</dt>
+                <dt className="text-[0.75rem] text-zinc-400">Notification Channels</dt>
                 <dd className="mt-1 flex items-center justify-between font-mono text-zinc-200">
                   <span>In-App active</span>
-                  <span className={runtimeStatus.notifications.slackConfigured ? 'text-emerald-400' : 'text-zinc-500'}>
+                  <span className={runtimeStatus.notifications.slackConfigured ? 'text-emerald-400' : 'text-zinc-400'}>
                     {runtimeStatus.notifications.slackConfigured ? 'Slack configured' : 'Slack not configured'}
                   </span>
                 </dd>
               </div>
             </dl>
           ) : (
-            <p className="text-xs text-zinc-500">Loading runtime subsystem status…</p>
+            <p className="text-xs text-zinc-400">Loading runtime subsystem status…</p>
           )}
         </section>
         )}
 
         {/* Organization AI Model Providers */}
-        {showProviders && (
+        {showProviders && adminTab === 'llm' && (
         <section className="af-island space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
             <div>
               <h2 className="text-sm font-semibold text-zinc-100">AI Model Providers</h2>
-              <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+              <p className="mt-0.5 text-[0.75rem] text-zinc-400">
                 Credentials are encrypted at rest and never exposed to Digital Workers or browser state.
               </p>
             </div>
@@ -578,7 +609,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                         ? (regionProfiles[0]?.id ?? 'global.anthropic.claude-haiku-4-5-20251001-v1:0')
                         : (curatedModelsForType[0] ?? 'gpt-4o')
                     }
-                    className="w-full resize-y rounded-2xl border border-[#282830] bg-[#121217] px-3.5 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400"
+                    className="w-full resize-y rounded-2xl border border-[var(--border-input)] bg-[#121217] px-3.5 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/45 focus-visible:border-zinc-400"
                   />
                   {llmProviderType !== 'bedrock' && curatedModelsForType.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -591,7 +622,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                               parsedLlmModels.includes(m) ? prev : `${prev.trim()}\n${m}`.trim(),
                             )
                           }
-                          className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+                          className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
                         >
                           + {m}
                         </button>
@@ -599,7 +630,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     </div>
                   )}
                   {parsedLlmModels.length > 0 && (
-                    <p className="text-[0.6875rem] text-zinc-500">
+                    <p className="text-[0.6875rem] text-zinc-400">
                       {parsedLlmModels.length} model{parsedLlmModels.length > 1 ? 's' : ''} — default:{' '}
                       <span className="font-mono text-zinc-300">{parsedLlmModels[0]}</span>
                     </p>
@@ -641,7 +672,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
           )}
 
           {llmProviders.length === 0 ? (
-            <p className="af-subcard border-dashed px-4 py-6 text-center text-xs text-zinc-500">
+            <p className="af-subcard border-dashed px-4 py-6 text-center text-xs text-zinc-400">
               No AI providers configured yet. Click <strong className="text-zinc-300">Add Provider</strong> to store organization API keys and allow-listed models.
             </p>
           ) : (
@@ -661,7 +692,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                           <strong className="text-sm font-semibold text-zinc-100">
                             {cfg.displayName}
                           </strong>
-                          <span className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                          <span className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {cfg.provider}
                           </span>
                           {cfg.isDefault && (
@@ -670,7 +701,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-500">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-400">
                           {cfg.apiKeyHint && <span>Key {cfg.apiKeyHint}</span>}
                           {cfg.baseUrl && <span>{cfg.baseUrl}</span>}
                           {cfg.awsRegion && <span>Region {cfg.awsRegion}</span>}
@@ -725,7 +756,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                         {cfg.allowedModels.map((modelId) => (
                           <span
                             key={modelId}
-                            className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                            className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                           >
                             {modelId}
                           </span>
@@ -741,7 +772,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     {rotatingKeyFor === cfg.id && (
                       <form
                         onSubmit={(event) => void handleRotateLlmKey(event, cfg.id)}
-                        className="disclosure-enter flex flex-wrap gap-2 border-t border-dashed border-[#26262f] pt-3"
+                        className="disclosure-enter flex flex-wrap gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3"
                       >
                         <input
                           type="password"
@@ -762,7 +793,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
 
                     {/* Inline allowed models editor */}
                     {editingModelsFor === cfg.id && (
-                      <div className="disclosure-enter border-t border-dashed border-[#26262f] pt-3">
+                      <div className="disclosure-enter border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                         <LlmAllowedModelsEditor
                           config={cfg}
                           onCancel={() => setEditingModelsFor(null)}
@@ -777,7 +808,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     )}
 
                     {/* Connection probe footer */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                       <div className="flex flex-wrap items-center gap-2">
                         {cfg.allowedModels.length > 0 && (
                           <select
@@ -824,12 +855,12 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
         )}
 
         {/* Organization GitHub Connection */}
-        {showGithub && (
+        {showGithub && adminTab === 'github' && (
         <section className="af-island space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
             <div>
               <h2 className="text-sm font-semibold text-zinc-100">GitHub Connection</h2>
-              <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+              <p className="mt-0.5 text-[0.75rem] text-zinc-400">
                 Connect repositories for Draft PR publishing. Human approval or a signed policy is always enforced.
               </p>
             </div>
@@ -853,7 +884,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                   <strong className="font-medium text-zinc-100">
                     @{githubStatus.installation.accountLogin}
                   </strong>
-                  <span className="font-mono text-[0.75rem] text-zinc-500">
+                  <span className="font-mono text-[0.75rem] text-zinc-400">
                     {githubStatus.installation.accountType} · {githubStatus.installation.repositorySelection} repos · #{githubStatus.installation.installationId}
                   </span>
                 </div>
@@ -889,7 +920,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
               </div>
 
               {githubRepos && (
-                <div className="space-y-2 border-t border-dashed border-[#26262f] pt-3">
+                <div className="space-y-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                   <div className="text-[0.75rem] font-medium text-zinc-400">
                     Authorized Repositories ({githubRepos.length})
                   </div>
@@ -900,10 +931,10 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                         href={repo.htmlUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center justify-between gap-2 rounded-full border border-[#282830] bg-[#121217] px-3.5 py-2 font-mono text-[0.75rem] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+                        className="flex items-center justify-between gap-2 rounded-full border border-[var(--border-input)] bg-[#121217] px-3.5 py-2 font-mono text-[0.75rem] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
                       >
                         <span className="truncate">{repo.fullName}</span>
-                        <span className="shrink-0 text-[0.6875rem] text-zinc-500">
+                        <span className="shrink-0 text-[0.6875rem] text-zinc-400">
                           {repo.private ? 'private' : 'public'} · {repo.defaultBranch}
                         </span>
                       </a>

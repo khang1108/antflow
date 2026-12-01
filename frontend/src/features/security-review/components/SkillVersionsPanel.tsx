@@ -6,7 +6,7 @@ import type { PreviewSkill, ReviewResult } from '../model/reviewWorkspace';
 
 export function SkillVersionsPanel() {
   const review = useReviewWorkspace();
-  if (!review.state) return <ReviewUnavailable title="Skill upgrade reviews" description="Skill proposals, sample regression states, and human decisions are available in the isolated FE preview. No real skill can be activated before backend integration." />;
+  if (!review.state) return <ReviewUnavailable title="Skill upgrade reviews" description="Skill proposal reviews (preview mode)." />;
   return <SkillVersionsPreview />;
 }
 function SkillVersionsPreview() {
@@ -15,7 +15,7 @@ function SkillVersionsPreview() {
   const state = review.state;
   if (!state) return null;
   const visible = state.skills.filter((skill) => !filter || skill.status === filter);
-  return <section className="af-island review-ui review-section" aria-label="Skill upgrade reviews"><div className="review-row"><div><h2>Skill upgrade reviews · Synthetic</h2><p>Proposals require a passed, exact-version sample regression before simulated approval. No worker skill, model, IAM grant, or real deployment changes.</p></div><label className="review-label">Proposal status<select aria-label="Skill proposal status" className="af-capsule-select" value={filter} onChange={(event) => setFilter(event.target.value)}>{['', 'proposed', 'approved', 'rejected', 'superseded'].map((status) => <option key={status} value={status}>{status || 'All proposals'}</option>)}</select></label></div>
+  return <section className="af-island review-ui review-section" aria-label="Skill upgrade reviews"><div className="review-row"><div><h2>Skill upgrade reviews · Synthetic</h2><p>Requires passed regression before approval.</p></div><label className="review-label">Proposal status<select aria-label="Skill proposal status" className="af-capsule-select" value={filter} onChange={(event) => setFilter(event.target.value)}>{['', 'proposed', 'approved', 'rejected', 'superseded'].map((status) => <option key={status} value={status}>{status || 'All proposals'}</option>)}</select></label></div>
     {!visible.length && <p>No proposals match this filter.</p>}
     {visible.map((skill) => <SkillCard key={`${skill.id}:${skill.revision}`} skill={skill} />)}
   </section>;

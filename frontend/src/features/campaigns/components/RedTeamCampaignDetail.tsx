@@ -40,6 +40,11 @@ export function RedTeamCampaignDetail({ detail, targets, workers, fetchedAt, err
   const agents = campaignAgents(detail);
   const confirmed = candidates.filter((candidate) => candidate.status === 'confirmed');
   const targetName = targets.find((target) => target.targetId === campaign.targetId)?.displayName ?? campaign.targetId;
+  const tabCounts: Partial<Record<DetailTab, string>> = {
+    agents: String(agents.length),
+    coverage: `${coverage.recorded}/${coverage.generated}`,
+    evidence: String(candidates.length),
+  };
   function tabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : -1;
     const selected = TABS[next];
@@ -47,36 +52,39 @@ export function RedTeamCampaignDetail({ detail, targets, workers, fetchedAt, err
   }
   return (
     <div className="rt-campaigns">
-      <div className="rt-toolbar">
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> Campaigns</Button>
-        <span className="rt-muted">{synthetic ? 'Synthetic records · not connected' : `${error ? 'Last successful snapshot' : 'Read-only · polled data'} · ${campaignTimestamp(fetchedAt)}`}</span>
-        <Button variant="secondary" size="sm" onClick={onRefresh}><RefreshCw size={14} /> Refresh</Button>
-      </div>
       {error && <InlineAlert tone="warning">{error}</InlineAlert>}
       <header className="af-island rt-header">
+        <div className="rt-header-top">
+          {!synthetic && <Button variant="ghost" size="xs" onClick={onBack}><ArrowLeft size={14} /> Campaigns</Button>}
+          <span className="rt-muted">{synthetic ? 'Synthetic · not connected' : `${error ? 'Last snapshot' : 'Polled'} · ${campaignTimestamp(fetchedAt)}`}</span>
+          <Button variant="secondary" size="xs" onClick={onRefresh}><RefreshCw size={13} /> Refresh</Button>
+        </div>
         <div className="rt-heading"><div><p className="rt-eyebrow">{campaign.kind} campaign · {campaign.id}</p><h1>{targetName}</h1></div><CampaignStatusBadge status={campaign.status} /></div>
         <p>{CAMPAIGN_STATES[campaign.status].explanation}</p>
-        <div className="rt-facts">
-          <div><span>Started</span><strong>{campaignTimestamp(campaign.createdAt)}</strong></div>
-          <div><span>Closed</span><strong>{campaignTimestamp(campaign.closedAt)}</strong></div>
-          <div><span>Candidates</span><strong>{candidates.length}</strong></div>
-          <div><span>Recorded confirmations</span><strong>{confirmed.length}</strong></div>
-          <div className="rt-budget"><span>Step budget used · not completion</span><strong>{campaign.budgetStepsUsed} / {campaign.budgetStepsMax} steps</strong><meter aria-label="Step budget used" min={0} max={campaign.budgetStepsMax} value={Math.min(campaign.budgetStepsUsed, campaign.budgetStepsMax)} /></div>
+        <div className="rt-kpi-grid">
+          <div className="rt-kpi" data-tone={confirmed.length > 0 ? 'danger' : 'neutral'}><span>Confirmed findings</span><strong>{confirmed.length}</strong></div>
+          <div className="rt-kpi" data-tone={candidates.length > 0 ? 'warning' : 'neutral'}><span>Candidates</span><strong>{candidates.length}</strong></div>
+          <div className="rt-kpi"><span>Coverage</span><strong>{coverage.recorded} / {coverage.generated}</strong></div>
+          <div className="rt-kpi rt-budget"><span>Step budget</span><strong>{campaign.budgetStepsUsed} / {campaign.budgetStepsMax}</strong><meter aria-label="Step budget used" min={0} max={campaign.budgetStepsMax} value={Math.min(campaign.budgetStepsUsed, campaign.budgetStepsMax)} /></div>
         </div>
-        <div className="rt-links"><Button variant="ghost" size="xs" onClick={() => onTarget(campaign.targetId)}>Repository <ArrowUpRight size={12} /></Button><Button variant="ghost" size="xs" onClick={onSignals}>Signal Sources <ArrowUpRight size={12} /></Button><span className="rt-muted">Campaign cost unavailable · audit linkage is not supplied by this API.</span></div>
+        <div className="rt-links">
+          <Button variant="ghost" size="xs" onClick={() => onTarget(campaign.targetId)}>Repository <ArrowUpRight size={12} /></Button>
+          <Button variant="ghost" size="xs" onClick={onSignals}>Signal Sources <ArrowUpRight size={12} /></Button>
+          <span className="rt-muted">Started {campaignTimestamp(campaign.createdAt)} · Closed {campaignTimestamp(campaign.closedAt)}</span>
+        </div>
       </header>
       <div className="rt-detail-layout">
         <section className="af-island rt-workbench" aria-label="Campaign investigation">
           <div className="af-pill-tabs rt-tabs" role="tablist" aria-label="Campaign detail">
-            {TABS.map((item, index) => <button key={item.id} id={`rt-tab-${item.id}`} role="tab" aria-selected={tab === item.id} aria-controls="rt-detail-panel" tabIndex={tab === item.id ? 0 : -1} onKeyDown={(event) => tabKey(event, index)} onClick={() => setTab(item.id)}>{item.label}</button>)}
+            {TABS.map((item, index) => <button key={item.id} id={`rt-tab-${item.id}`} role="tab" aria-selected={tab === item.id} aria-controls="rt-detail-panel" tabIndex={tab === item.id ? 0 : -1} onKeyDown={(event) => tabKey(event, index)} onClick={() => setTab(item.id)}>{item.label}{tabCounts[item.id] !== undefined && <span className="rt-tab-count">{tabCounts[item.id]}</span>}</button>)}
           </div>
           <div id="rt-detail-panel" role="tabpanel" aria-labelledby={`rt-tab-${tab}`} className="rt-panel">
             {tab === 'summary' && <>
               <h2>Investigation at a glance</h2>
-              <p>{coverage.recorded} of {coverage.generated} generated cells have recorded outcomes; {coverage.blocked} blocked. Recorded outcomes are not all successful tests.</p>
+              <p>{coverage.recorded} of {coverage.generated} generated cells recorded · {coverage.blocked} blocked.</p>
               <div className="rt-summary-pair">
                 <section><h3>Playbooks</h3>{campaign.playbookRuns.length ? campaign.playbookRuns.map((run) => <div className="rt-summary-row" key={run.playbookId}><span>{PLAYBOOK_LABELS[run.playbookId] ?? run.playbookId}</span><span>{run.status}</span></div>) : <p>No playbook inventory supplied.</p>}<Button size="xs" variant="ghost" onClick={() => setTab('coverage')}>Inspect coverage →</Button></section>
-                <section><h3>Independent judgment</h3><p>{confirmed.length} confirmed · {candidates.filter((candidate) => candidate.status === 'submitted' || candidate.status === 'needs_more_evidence').length} awaiting judgment or evidence.</p><p>Discovery ending does not mean remediation or publication has finished.</p><Button size="xs" variant="ghost" onClick={() => setTab('evidence')}>Inspect candidates →</Button></section>
+                <section><h3>Independent judgment</h3><p>{confirmed.length} confirmed · {candidates.filter((candidate) => candidate.status === 'submitted' || candidate.status === 'needs_more_evidence').length} awaiting judgment or evidence.</p><Button size="xs" variant="ghost" onClick={() => setTab('evidence')}>Inspect candidates →</Button></section>
               </div>
               <h3>Latest recorded activity</h3>{entries.length ? <Entry entry={[...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]!} /> : <p>No activity recorded yet.</p>}
               <h3>Test identities</h3>{campaignPrincipals(entries).length ? <div className="rt-principals">{campaignPrincipals(entries).map((principal) => <code key={principal}>{principal}</code>)}</div> : <p>No test-principal placeholders recorded. This does not prove that identities were unavailable.</p>}
@@ -123,9 +131,11 @@ function CampaignActivity({ entries, agent, onAgent }: { entries: CampaignEntry[
   const names = [...new Set(entries.map(recordedAgentName))].sort();
   const visible = entries.filter((entry) => (!agent || recordedAgentName(entry) === agent) && (!kind || entry.kind === kind)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return <aside className="af-island rt-activity" aria-label="Campaign activity">
-    <h2>Activity & Blackboard</h2><p className="rt-muted">Recorded observations, not a live command channel.</p>
-    <label>Agent<select aria-label="Agent" className="af-capsule-select" value={agent} onChange={(event) => onAgent(event.target.value)}><option value="">All agents</option>{names.map((name) => <option key={name}>{name}</option>)}</select></label>
-    <label>Entry type<select aria-label="Entry type" className="af-capsule-select" value={kind} onChange={(event) => setKind(event.target.value)}><option value="">All types</option>{['note', 'hypothesis', 'probe_result', 'hint', 'escalation'].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <h2>Activity & Blackboard</h2>
+    <div className="rt-activity-filters">
+      <label>Agent<select aria-label="Agent" className="af-capsule-select" value={agent} onChange={(event) => onAgent(event.target.value)}><option value="">All agents</option>{names.map((name) => <option key={name}>{name}</option>)}</select></label>
+      <label>Entry type<select aria-label="Entry type" className="af-capsule-select" value={kind} onChange={(event) => setKind(event.target.value)}><option value="">All types</option>{['note', 'hypothesis', 'probe_result', 'hint', 'escalation'].map((name) => <option key={name}>{name}</option>)}</select></label>
+    </div>
     <div className="rt-activity-feed">{visible.length ? visible.map((entry) => <Entry key={entry.id} entry={entry} />) : <p>No matching activity.</p>}</div>
   </aside>;
 }

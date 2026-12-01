@@ -111,62 +111,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
     expect(result.byRole[0]?.role).toBe('patch-engineer');
   });
 
-  it('validates latestBench and runBench calls', async () => {
-    const getSpy = vi.spyOn(httpClient, 'get').mockResolvedValue({
-      run: null,
-      unexpectedCatchPatchIds: [],
-      running: [{ runId: 'bench_1', targetId: 'minibank-mobile' }],
-      lastFailure: null,
-    });
-    const postSpy = vi.spyOn(httpClient, 'post').mockResolvedValue({
-      runId: 'bench_1',
-      targetId: 'minibank-mobile',
-      status: 'queued',
-    });
-
-    const started = await incidentsApi.runBench('minibank-mobile');
-    expect(postSpy).toHaveBeenCalledWith('/security/bench/bad-patches/run', {
-      targetId: 'minibank-mobile',
-    });
-    expect(started.status).toBe('queued');
-
-    const latest = await incidentsApi.latestBench('minibank-mobile');
-    expect(getSpy).toHaveBeenCalledWith('/security/bench/bad-patches/latest?targetId=minibank-mobile');
-    expect(latest.running).toHaveLength(1);
-  });
-
-  it('parses latestBench with unexpectedCatchPatchIds and a completed run', async () => {
-    const summary = {
-      badCaught: 3,
-      badTotal: 4,
-      caughtByGate: { G1: 2, G4: 1 },
-      missedPatchIds: ['bad-4'],
-      goodTotal: 2,
-      falseRejects: 0,
-      falseRejectPatchIds: [],
-    };
-    vi.spyOn(httpClient, 'get').mockResolvedValue({
-      run: {
-        id: 'bench_1',
-        targetId: 'minibank-mobile',
-        gate: summary,
-        baseline: { ...summary, badCaught: 1 },
-        results: [],
-        startedAt: '2026-11-23T08:00:00.000Z',
-        completedAt: '2026-11-23T08:05:00.000Z',
-      },
-      unexpectedCatchPatchIds: ['bad-2'],
-      running: [],
-      lastFailure: null,
-    });
-    const latest = await incidentsApi.latestBench('minibank-mobile');
-    expect(latest.unexpectedCatchPatchIds).toEqual(['bad-2']);
-    expect(latest.run?.gate.badCaught).toBe(3);
-  });
-
-  it('rejects malformed latestBench and cost responses', async () => {
-    vi.spyOn(httpClient, 'get').mockResolvedValue({ run: null });
-    await expect(incidentsApi.latestBench('minibank-mobile')).rejects.toThrow();
+  it('rejects malformed cost responses', async () => {
     vi.spyOn(httpClient, 'get').mockResolvedValue({ incidentId: 'inc_1', totals: {}, byRole: [], records: [] });
     await expect(incidentsApi.getCost('inc_1')).rejects.toThrow();
   });

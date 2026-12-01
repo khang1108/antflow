@@ -47,7 +47,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
 
   return (
     <section className="af-island af-island-hover">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
             <Radio className="h-4 w-4 text-emerald-400" />
@@ -85,7 +85,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
           No telemetry events match this filter in the current window.
         </div>
       ) : (
-        <div className="max-h-96 divide-y divide-dashed divide-[#26262f] overflow-y-auto">
+        <div className="max-h-96 divide-y divide-dashed divide-[var(--border-subtle-strong)] overflow-y-auto">
           {filtered.map((item) => (
             <div
               key={item.id}
@@ -99,7 +99,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-medium text-zinc-200">{item.actorLabel}</span>
-                    <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 text-[0.74rem] text-zinc-300">
+                    <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2 py-0.5 text-[0.74rem] text-zinc-300">
                       {CATEGORY_LABEL[item.category]}
                     </span>
                     {item.targetId && (

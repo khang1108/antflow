@@ -475,17 +475,6 @@ export const incidentsApi = {
     return incidentCostResponseSchema.parse(raw);
   },
 
-  async latestBench(targetId?: string): Promise<LatestBenchResponse> {
-    const suffix = targetId ? `?targetId=${encodeURIComponent(targetId)}` : '';
-    const raw = await httpClient.get<unknown>(`/security/bench/bad-patches/latest${suffix}`);
-    return latestBenchResponseSchema.parse(raw);
-  },
-
-  async runBench(targetId: string): Promise<RunBenchResponse> {
-    const raw = await httpClient.post<unknown>('/security/bench/bad-patches/run', { targetId });
-    return runBenchResponseSchema.parse(raw);
-  },
-
   streamEvents(
     id: string,
     cursor: number,

@@ -75,13 +75,13 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-[#26262f] bg-[#121217] p-4">
+    <div className="space-y-3 rounded-2xl border border-[var(--border-subtle-strong)] bg-[#121217] p-4">
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-      {suggestionNote && <p className="text-[0.75rem] text-zinc-500">{suggestionNote}</p>}
+      {suggestionNote && <p className="text-[0.75rem] text-zinc-400">{suggestionNote}</p>}
 
       <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
         {options.length === 0 && (
-          <p className="text-[0.75rem] text-zinc-500">No models yet — add one below.</p>
+          <p className="text-[0.75rem] text-zinc-400">No models yet — add one below.</p>
         )}
         {options.map((modelId) => (
           <label

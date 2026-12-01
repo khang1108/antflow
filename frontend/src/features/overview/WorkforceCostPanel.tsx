@@ -46,9 +46,9 @@ function initialsForName(name: string): string {
 }
 
 function tierBadgeClass(tier: TelemetryWorkforceItem['tier']): string {
-  if (tier === 'strong') return 'border-zinc-700 bg-[#17171b] text-amber-400';
-  if (tier === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
-  return 'border-zinc-800 bg-[#17171b] text-zinc-300';
+  if (tier === 'strong') return 'border-zinc-700 bg-[var(--bg-elevated)] text-amber-400';
+  if (tier === 'deterministic') return 'border-zinc-700 bg-[var(--bg-elevated)] text-emerald-400';
+  return 'border-zinc-800 bg-[var(--bg-elevated)] text-zinc-300';
 }
 
 export function WorkforceCostPanel({
@@ -75,7 +75,7 @@ export function WorkforceCostPanel({
     <div className="space-y-4">
       {/* Deterministic 0-Token vs LLM summary + IAM Guard */}
       <div className="af-island overflow-hidden">
-        <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
             <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
             <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
@@ -127,7 +127,7 @@ export function WorkforceCostPanel({
 
       {/* 8 Core Digital Workers Cost & Activity Breakdown */}
       <section className="af-island af-island-hover">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <Cpu className="h-4 w-4 text-zinc-300" />
@@ -137,7 +137,7 @@ export function WorkforceCostPanel({
               Per-worker token spend, sandbox runtime, and active incident assignment
             </p>
           </div>
-          <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
             {workforceTelemetry.length} workers
           </span>
         </div>
@@ -147,7 +147,7 @@ export function WorkforceCostPanel({
             No worker telemetry recorded for this window.
           </div>
         ) : (
-          <div className="divide-y divide-dashed divide-[#26262f]">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {workforceTelemetry.map((wt) => {
               const matchedWorker = workers.find(
                 (w) =>
@@ -239,7 +239,7 @@ export function WorkforceCostPanel({
 
       {/* Trust Gate G1-G7 Catch Matrix */}
       <section className="af-island af-island-hover p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />

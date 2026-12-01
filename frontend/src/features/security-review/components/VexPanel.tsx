@@ -10,7 +10,7 @@ const VEX_LABELS = {
 };
 export function VexPanel() {
   const review = useReviewWorkspace();
-  if (!review.state) return <ReviewUnavailable title="Advisory verification & VEX" description="The VEX review/export frontend is ready for preview. No live statements or negative security conclusions are supplied until backend integration is connected." />;
+  if (!review.state) return <ReviewUnavailable title="Advisory verification & VEX" description="VEX preview ready (backend not connected)." />;
   return <VexPreview />;
 }
 function VexPreview() {
@@ -18,7 +18,7 @@ function VexPreview() {
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [exportJson, setExportJson] = useState('');
-  if (!review.state) return <ReviewUnavailable title="Advisory verification & VEX" description="The VEX review/export frontend is ready for preview. No live statements or negative security conclusions are supplied until backend integration is connected." />;
+  if (!review.state) return <ReviewUnavailable title="Advisory verification & VEX" description="VEX preview ready (backend not connected)." />;
   const state = review.state;
   const visible = state.vex.filter((statement) => !filter || statement.status === filter);
   const selected = selectedId ? visible.find((statement) => statement.id === selectedId) : visible[0];

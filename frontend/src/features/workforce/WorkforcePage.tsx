@@ -79,7 +79,7 @@ export function WorkforcePage() {
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
           <input
             type="search"
             aria-label="Search workers"

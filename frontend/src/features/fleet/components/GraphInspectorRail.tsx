@@ -88,11 +88,11 @@ export function GraphInspectorRail({
   return (
     <aside
       data-testid="graph-inspector-rail"
-      className="flex h-full w-full shrink-0 flex-col border-t border-dashed border-[#26262f] bg-[#121217]/95 lg:w-[360px] lg:border-t-0 lg:border-l"
+      className="flex h-full w-full shrink-0 flex-col border-t border-dashed border-[var(--border-subtle-strong)] bg-[#121217]/95 lg:w-[360px] lg:border-t-0 lg:border-l"
     >
-      <div className="flex items-center justify-between border-b border-dashed border-[#26262f] px-4 py-3.5">
+      <div className="flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] px-4 py-3.5">
         <div className="min-w-0">
-          <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+          <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-400 uppercase">
             {selection.kind === 'fleet_service'
               ? 'Service Node (L1)'
               : selection.kind === 'l2_node'
@@ -111,7 +111,7 @@ export function GraphInspectorRail({
           type="button"
           onClick={onClose}
           aria-label="Close inspector"
-          className="grid h-8 w-8 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+          className="grid h-8 w-8 place-items-center rounded-full border border-[var(--border-input)] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -122,19 +122,19 @@ export function GraphInspectorRail({
           <>
             <dl className="af-subcard grid grid-cols-2 gap-3 p-3.5 font-mono text-[0.76rem]">
               <div>
-                <dt className="text-zinc-500">Files</dt>
+                <dt className="text-zinc-400">Files</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.files}</dd>
               </div>
               <div>
-                <dt className="text-zinc-500">Entrypoints</dt>
+                <dt className="text-zinc-400">Entrypoints</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.entrypoints}</dd>
               </div>
               <div>
-                <dt className="text-zinc-500">Sinks</dt>
+                <dt className="text-zinc-400">Sinks</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.sinks}</dd>
               </div>
               <div>
-                <dt className="text-zinc-500">External Calls</dt>
+                <dt className="text-zinc-400">External Calls</dt>
                 <dd className="text-zinc-100 tabular-nums">{selection.service.externalCalls}</dd>
               </div>
             </dl>
@@ -151,11 +151,11 @@ export function GraphInspectorRail({
             )}
 
             <div className="space-y-2">
-              <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+              <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-400 uppercase">
                 Connected Peer Channels ({selection.relatedLinks.length})
               </div>
               {selection.relatedLinks.length === 0 ? (
-                <p className="text-zinc-500">No cross-service channels stitched for this target.</p>
+                <p className="text-zinc-400">No cross-service channels stitched for this target.</p>
               ) : (
                 <ul className="space-y-1.5 font-mono text-[0.76rem]">
                   {selection.relatedLinks.map((l, idx) => {
@@ -212,20 +212,20 @@ export function GraphInspectorRail({
           <>
             <dl className="af-subcard space-y-2 p-3.5 font-mono text-[0.76rem]">
               <div className="flex justify-between gap-2">
-                <dt className="text-zinc-500">Location</dt>
+                <dt className="text-zinc-400">Location</dt>
                 <dd className="truncate text-zinc-200">
                   {selection.node.sourceFile}:{selection.node.line}
                 </dd>
               </div>
               {selection.node.metadata?.sinkCategory && (
                 <div className="flex justify-between gap-2">
-                  <dt className="text-zinc-500">Sink Category</dt>
+                  <dt className="text-zinc-400">Sink Category</dt>
                   <dd className="text-rose-400">{selection.node.metadata.sinkCategory}</dd>
                 </div>
               )}
               {selection.node.guarded !== undefined && (
                 <div className="flex justify-between gap-2">
-                  <dt className="text-zinc-500">Code Guard</dt>
+                  <dt className="text-zinc-400">Code Guard</dt>
                   <dd className={selection.node.guarded ? 'text-emerald-400' : 'text-amber-400'}>
                     {selection.node.guarded ? 'GUARDED_BY present' : 'Unguarded'}
                   </dd>
@@ -233,13 +233,13 @@ export function GraphInspectorRail({
               )}
               {selection.node.shieldStatus && selection.node.shieldStatus !== 'none' && (
                 <div className="flex justify-between gap-2">
-                  <dt className="text-zinc-500">Shield Gateway</dt>
+                  <dt className="text-zinc-400">Shield Gateway</dt>
                   <dd className="text-emerald-400">{selection.node.shieldStatus}</dd>
                 </div>
               )}
               {selection.node.inDiffBlastRadius && (
                 <div className="flex justify-between gap-2">
-                  <dt className="text-zinc-500">Blast Radius</dt>
+                  <dt className="text-zinc-400">Blast Radius</dt>
                   <dd className="text-amber-400">Impacted by patch/finding</dd>
                 </div>
               )}
@@ -263,7 +263,7 @@ export function GraphInspectorRail({
 
             {(selection.node.metadata?.ioEffects?.length ?? 0) > 0 && (
               <div className="space-y-1.5">
-                <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+                <div className="font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-400 uppercase">
                   I/O Effects
                 </div>
                 <div className="flex flex-wrap gap-1.5 font-mono text-[0.7rem]">
@@ -291,7 +291,7 @@ export function GraphInspectorRail({
               (selection.node.metadata?.inputSchemaName ||
                 (selection.node.metadata?.inputSchemaFields?.length ?? 0) > 0) && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-400 uppercase">
                     <span>Input Schema</span>
                     {selection.node.metadata?.inputSchemaName && (
                       <span className="truncate font-semibold text-zinc-300 normal-case">
@@ -335,11 +335,11 @@ export function GraphInspectorRail({
         {selection.kind === 'l2_edge' && (
           <dl className="af-subcard space-y-2 p-3.5 font-mono text-[0.76rem]">
             <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Relation</dt>
+              <dt className="text-zinc-400">Relation</dt>
               <dd className="text-zinc-100">{selection.edge.relation}</dd>
             </div>
             <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Confidence</dt>
+              <dt className="text-zinc-400">Confidence</dt>
               <dd
                 className={
                   selection.edge.confidence === 'EXTRACTED' ? 'text-emerald-400' : 'text-amber-400'
@@ -350,7 +350,7 @@ export function GraphInspectorRail({
             </div>
             {selection.edge.location && (
               <div className="flex justify-between gap-2">
-                <dt className="text-zinc-500">Call Site</dt>
+                <dt className="text-zinc-400">Call Site</dt>
                 <dd className="truncate text-zinc-200">{selection.edge.location}</dd>
               </div>
             )}
@@ -359,19 +359,19 @@ export function GraphInspectorRail({
 
         {snippetRequest && (
           <div className="space-y-2" data-testid="redacted-code-peek">
-            <div className="flex items-center justify-between font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-500 uppercase">
+            <div className="flex items-center justify-between font-mono text-[0.72rem] font-semibold tracking-wider text-zinc-400 uppercase">
               <span className="inline-flex items-center gap-1">
                 <Code2 className="h-3.5 w-3.5" />
                 Redacted Read-Only Peek
               </span>
-              <span className="inline-flex items-center gap-1 text-zinc-500">
+              <span className="inline-flex items-center gap-1 text-zinc-400">
                 <Lock className="h-3 w-3" />
                 ≤ 25 lines
               </span>
             </div>
 
             {loadingSnippet ? (
-              <div className="af-subcard p-3 font-mono text-[0.76rem] text-zinc-500">
+              <div className="af-subcard p-3 font-mono text-[0.76rem] text-zinc-400">
                 Loading contained source slice…
               </div>
             ) : activeSnippetError ? (
@@ -389,7 +389,7 @@ export function GraphInspectorRail({
                         isFocus ? 'bg-[#fb923c]/15 text-zinc-100' : 'text-zinc-400'
                       }`}
                     >
-                      <span className="w-8 shrink-0 text-right text-zinc-600 select-none tabular-nums">
+                      <span className="w-8 shrink-0 text-right text-zinc-400 select-none tabular-nums">
                         {ln.lineNumber}
                       </span>
                       <span className="whitespace-pre">{ln.text || ' '}</span>

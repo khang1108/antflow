@@ -337,7 +337,7 @@ export function IncidentCommandPage() {
             <button
               type="button"
               onClick={() => setRoute('incidents')}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.72rem] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-[0.72rem] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
             >
               <ArrowLeft className="h-3 w-3" />
               Incidents
@@ -385,7 +385,7 @@ export function IncidentCommandPage() {
         </div>
 
         {/* Single quiet metadata rail */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-500 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-dashed border-[var(--border-subtle-strong)] pt-3 text-[0.75rem] text-zinc-400 tabular-nums">
           <span className="font-mono text-zinc-400">{selectedIncidentId}</span>
           {detail && (
             <>
@@ -496,7 +496,7 @@ export function IncidentCommandPage() {
       </div>
 
       {!detail ? (
-        <div className="af-island p-8 text-center text-xs text-zinc-500">
+        <div className="af-island p-8 text-center text-xs text-zinc-400">
           {loadingDetail ? 'Loading incident command…' : 'Incident detail unavailable.'}
         </div>
       ) : activeTab === 'summary' ? (
@@ -528,9 +528,9 @@ export function IncidentCommandPage() {
                 {visibleCost.byRole.map((bucket) => (
                   <span
                     key={bucket.role}
-                    className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1"
+                    className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1"
                   >
-                    <span className="text-zinc-500">{bucket.role}:</span>{' '}
+                    <span className="text-zinc-400">{bucket.role}:</span>{' '}
                     <span className="text-zinc-200">${bucket.estimatedUsd.toFixed(4)}</span>
                   </span>
                 ))}
@@ -548,14 +548,14 @@ export function IncidentCommandPage() {
               <div className="af-subcard flex max-h-56 flex-col gap-1 overflow-auto p-3.5 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
                 {liveEvents.map((ev) => (
                   <div key={ev.sequenceNumber}>
-                    <span className="text-zinc-600">#{ev.sequenceNumber}</span> · {ev.eventType}
+                    <span className="text-zinc-400">#{ev.sequenceNumber}</span> · {ev.eventType}
                   </div>
                 ))}
               </div>
             </section>
           ) : (
             agentTraces.length === 0 && (
-              <div className="af-island p-8 text-center text-xs text-zinc-500">
+              <div className="af-island p-8 text-center text-xs text-zinc-400">
                 No agent traces or live stream events recorded yet.
               </div>
             )

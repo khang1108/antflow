@@ -109,7 +109,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
         : 'neutral',
       metaLine: m1 ? `${m1.openIncidentsCount} open` : '— open',
       Icon: Clock,
-      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      iconBoxClass: 'border border-zinc-800 bg-[var(--bg-elevated)] text-zinc-200',
       strokeColor: '#e4e4e7',
       values: latencyValues,
     },
@@ -129,7 +129,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
             : 'neutral',
       metaLine: m2m3 ? `${m2m3.activeContainmentCount} shields` : '— shields',
       Icon: ShieldCheck,
-      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      iconBoxClass: 'border border-zinc-800 bg-[var(--bg-elevated)] text-zinc-200',
       strokeColor: blockSparkColor,
       values: shieldValues,
     },
@@ -149,7 +149,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
           : 'neutral',
       metaLine: m4m5 ? `R1 bypass ${formatPct(m4m5.round1BypassRatePct)}` : 'R1 bypass —',
       Icon: Sparkles,
-      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      iconBoxClass: 'border border-zinc-800 bg-[var(--bg-elevated)] text-zinc-200',
       strokeColor: trustSparkColor,
       values: trustValues,
     },
@@ -164,7 +164,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
       sublineTone: m7m8 && m7m8.deterministicZeroTokenFixes > 0 ? 'emerald' : 'neutral',
       metaLine: m7m8 ? `${m7m8.iamDeniedCount} IAM denied` : 'IAM denied —',
       Icon: DollarSign,
-      iconBoxClass: 'border border-zinc-800 bg-[#17171b] text-zinc-200',
+      iconBoxClass: 'border border-zinc-800 bg-[var(--bg-elevated)] text-zinc-200',
       strokeColor: '#34d399',
       values: spendValues,
     },
@@ -175,7 +175,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
       aria-label="Key security metrics"
       className="af-island overflow-hidden"
     >
-      <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x xl:divide-dashed xl:divide-[#26262f]">
+      <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x xl:divide-dashed xl:divide-[var(--border-subtle-strong)]">
         {cards.map((card) => {
           const spark = buildSparklineGeometry(card.values, 76, 34, 4);
           const gradId = `kpi-spark-${card.id}`;
@@ -184,7 +184,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
           return (
             <div
               key={card.id}
-              className="group relative flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#16161d]/70 sm:border-b sm:border-dashed sm:border-[#26262f] xl:border-b-0"
+              className="group relative flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#16161d]/70 sm:border-b sm:border-dashed sm:border-[var(--border-subtle-strong)] xl:border-b-0"
             >
               {/* Top row: circular icon badge + full untruncated label */}
               <div className="flex items-center gap-2.5">
@@ -210,7 +210,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
                   <span className={`font-medium ${SUBLINE_TONE_CLASS[card.sublineTone]}`}>
                     {card.subline}
                   </span>
-                  <span className="text-zinc-600">·</span>
+                  <span className="text-zinc-400">·</span>
                   <span className="text-zinc-400">{card.metaLine}</span>
                 </div>
               </div>

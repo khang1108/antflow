@@ -146,7 +146,7 @@ export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPagePro
 
       {/* Floating Pill Header Bar (synced with LandingNav) */}
       <header className="relative z-20 px-4 pt-3.5 sm:px-6">
-        <div className="mx-auto flex h-[54px] w-full max-w-[1040px] items-center justify-between gap-4 rounded-full border border-zinc-700/60 bg-[#0c0c0e]/75 px-3 pl-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md">
+        <div className="mx-auto flex h-[54px] w-full max-w-[1040px] items-center justify-between gap-4 rounded-full border border-zinc-700/60 bg-[var(--bg-sidebar)]/75 px-3 pl-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-md">
           <div className="flex items-center gap-3">
             {onBackToHome ? (
               <button
@@ -181,7 +181,7 @@ export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPagePro
                 </span>
               </div>
             )}
-            <span className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#141418] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400 sm:inline-flex">
+            <span className="hidden items-center gap-1.5 rounded-full border border-zinc-800 bg-[#141418] px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-zinc-400 sm:inline-flex">
               {isAdminContext ? 'Admin Portal' : 'Security Console'}
             </span>
           </div>
@@ -394,7 +394,7 @@ export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPagePro
 
           <div className="my-5 flex items-center gap-3">
             <div className="h-px flex-1 bg-[#27272a]" />
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-zinc-400">
               or continue with
             </span>
             <div className="h-px flex-1 bg-[#27272a]" />
@@ -450,8 +450,8 @@ export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPagePro
       </main>
 
       {/* Bottom Operational Footer Strip */}
-      <footer className="relative z-10 border-t border-zinc-800/60 bg-[#09090b]/70 px-5 py-3 backdrop-blur-sm sm:px-8">
-        <div className="mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-zinc-500">
+      <footer className="relative z-10 border-t border-zinc-800/60 bg-[var(--bg-canvas)]/70 px-5 py-3 backdrop-blur-sm sm:px-8">
+        <div className="mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-zinc-400">
           <span>Secret-blind session · Action-bound human approval</span>
           <span>AntFlow Security Workforce · HCMC</span>
         </div>

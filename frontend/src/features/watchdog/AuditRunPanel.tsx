@@ -130,7 +130,7 @@ export function AuditRunPanel({
   const tokens = run.inputTokens + run.outputTokens;
   return (
     <section data-testid="audit-run-panel" className="af-island space-y-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <div className="flex min-w-0 items-center gap-2">
           <ScanSearch className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
           <h2 className="truncate text-xs font-semibold text-zinc-100">
@@ -139,7 +139,7 @@ export function AuditRunPanel({
           <StatusPill status={run.status} subtle />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[0.6875rem] text-zinc-500">
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[0.6875rem] text-zinc-400">
           <Button size="xs" variant="secondary" onClick={() => openCampaign({ targetId: run.targetId })}>Repository campaigns ↗</Button>
           {recentRuns.length > 0 && (
             <select
@@ -181,7 +181,7 @@ export function AuditRunPanel({
       )}
 
       {run.hypotheses.length > 0 && (
-        <div className="divide-y divide-dashed divide-[#26262f] text-xs">
+        <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
           {run.hypotheses.map((hypothesis, index) => {
             const incidentId = run.incidentIds[index];
             return (
@@ -198,7 +198,7 @@ export function AuditRunPanel({
                     </span>
                     <span className="truncate text-zinc-100">{hypothesis.title}</span>
                   </div>
-                  <div className="truncate pl-0.5 font-mono text-[0.6875rem] text-zinc-500">
+                  <div className="truncate pl-0.5 font-mono text-[0.6875rem] text-zinc-400">
                     {hypothesis.cweId} · {hypothesis.affectedFiles.join(', ')}
                   </div>
                 </div>
@@ -214,7 +214,7 @@ export function AuditRunPanel({
       )}
 
       {run.status === 'completed' && (
-        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3 text-xs text-zinc-400">
+        <div className="flex items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3 text-xs text-zinc-400">
           <span>
             {run.incidentIds.length} incident(s) opened · queued for Red Team exploit, most severe
             first

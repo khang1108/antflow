@@ -31,7 +31,7 @@ function ContainmentReviewNote({ review }: { review: ContainmentReview }) {
           {' '}({review.matchedLegitRequests}/{review.sampledLegitRequests} legit requests)
         </span>
       </div>
-      {review.sampledLegitRequests === 0 && <p className="text-zinc-500">No recent legitimate traffic to replay yet.</p>}
+      {review.sampledLegitRequests === 0 && <p className="text-zinc-400">No recent legitimate traffic to replay yet.</p>}
       <p className="break-words text-zinc-300">{review.rationale ?? 'Rationale unavailable (model not reachable); the replay numbers above still apply.'}</p>
     </div>
   );
@@ -65,18 +65,18 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
 
   return (
     <section className="af-island p-5" data-testid="containment-block">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
           Containment (Shield Gateway)
         </h2>
-        <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-0.5 text-[0.72rem] text-zinc-400">
+        <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-0.5 text-[0.72rem] text-zinc-400">
           Human-approved · expires automatically
         </span>
       </div>
 
       {actions.length === 0 ? (
-        <p className="text-xs text-zinc-500">No containment proposed for this incident.</p>
+        <p className="text-xs text-zinc-400">No containment proposed for this incident.</p>
       ) : (
         <ul className="space-y-3">
           {actions.map((a) => (
@@ -84,7 +84,7 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="break-words text-xs font-medium text-zinc-100">{a.rule.description}</div>
-                  <div className="mt-0.5 break-all font-mono text-[0.75rem] text-zinc-500">
+                  <div className="mt-0.5 break-all font-mono text-[0.75rem] text-zinc-400">
                     {a.rule.method ?? 'ANY'} {a.rule.path} · {a.rule.matchers.map((m) => `${m.location}~/${m.pattern}/`).join(' | ')}
                   </div>
                 </div>
@@ -94,9 +94,9 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
                   : a.status} />
               </div>
               <dl className="grid grid-cols-1 gap-3 text-[0.75rem] sm:grid-cols-3">
-                <div><dt className="text-zinc-500">Activated</dt><dd className="font-mono text-zinc-300">{fmt(a.activatedAt)}</dd></div>
-                <div><dt className="text-zinc-500">Expires</dt><dd className="font-mono text-zinc-300">{fmt(a.expiresAt)}</dd></div>
-                <div><dt className="text-zinc-500">Lifted</dt><dd className="break-words font-mono text-zinc-300">{a.liftedAt ? `${fmt(a.liftedAt)} (${a.liftReason ?? ''})` : '—'}</dd></div>
+                <div><dt className="text-zinc-400">Activated</dt><dd className="font-mono text-zinc-300">{fmt(a.activatedAt)}</dd></div>
+                <div><dt className="text-zinc-400">Expires</dt><dd className="font-mono text-zinc-300">{fmt(a.expiresAt)}</dd></div>
+                <div><dt className="text-zinc-400">Lifted</dt><dd className="break-words font-mono text-zinc-300">{a.liftedAt ? `${fmt(a.liftedAt)} (${a.liftReason ?? ''})` : '—'}</dd></div>
               </dl>
               {a.review && <ContainmentReviewNote review={a.review} />}
               {a.status === 'pending_approval' && (
@@ -119,7 +119,7 @@ export function ContainmentBlock({ actions, detectionRules, onChanged, merged }:
       )}
 
       {detectionRules.length > 0 && (
-        <div className="mt-3 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-400">
+        <div className="mt-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3 text-[0.75rem] text-zinc-400">
           Detection rules:{' '}
           {detectionRules.map((d) => (
             <span key={d.id} className="mr-3 font-mono">{d.rule.id} · {d.hits} hits</span>

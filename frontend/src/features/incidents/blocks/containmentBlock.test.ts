@@ -51,7 +51,7 @@ it('formats deployment evidence and history as labeled, wrapping metadata', () =
     history: [{ kind: 'deployment_confirmed' as const, at: '2026-01-07T23:00:00.000Z', actorId: 'reviewer-with-a-long-identifier', note: 'Manual attestation' }],
   };
   const html = renderToStaticMarkup(createElement(ContainmentBlock, { actions: [confirmed], detectionRules: [], onChanged: () => undefined, merged: true }));
-  expect(html).toContain('<dt class="text-zinc-500">Environment</dt>');
+  expect(html).toContain('<dt class="text-zinc-400">Environment</dt>');
   expect(html).toContain('Human attestation only');
   expect(html).toMatch(/datetime="2026-01-07T23:00:00.000Z"/i);
   expect(html).toContain('break-all font-mono');

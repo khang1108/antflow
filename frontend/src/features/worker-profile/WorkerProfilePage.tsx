@@ -188,7 +188,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
         <div className="space-y-5">
           <section className="af-island space-y-4 p-5">
-            <div className="border-b border-dashed border-[#26262f] pb-3">
+            <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">
                 Job Description · v{jdVersionNumber}
               </h2>
@@ -224,7 +224,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                   {jdCapabilities.map((cap) => (
                     <span
                       key={cap}
-                      className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                      className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                     >
                       {cap}
                     </span>
@@ -242,7 +242,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                   {jdPolicyRefs.map((ref) => (
                     <span
                       key={ref}
-                      className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                      className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
                     >
                       {ref}
                     </span>
@@ -253,9 +253,9 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           </section>
 
           <section className="af-island space-y-4 p-5">
-            <div className="flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
+            <div className="flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">Performance Contract</h2>
-              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs font-medium text-zinc-200 tabular-nums">
+              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs font-medium text-zinc-200 tabular-nums">
                 {metrics
                   ? metrics.runsCount > 0
                     ? `${metrics.runsCount} ${metrics.runsCount === 1 ? 'run' : 'runs'}`
@@ -269,35 +269,35 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             {metrics ? (
               <div className="space-y-3">
                 <div className="af-subcard overflow-hidden">
-                  <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                  <div className="grid grid-cols-2 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                     <div className="p-3.5">
-                      <div className="text-[0.6875rem] text-zinc-500">Execution runs</div>
+                      <div className="text-[0.6875rem] text-zinc-400">Execution runs</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
                         {metrics.runsCount > 0 ? metrics.runsCount.toLocaleString() : 'No runs yet'}
                       </div>
                     </div>
                     <div className="p-3.5">
-                      <div className="text-[0.6875rem] text-zinc-500">Total tokens</div>
+                      <div className="text-[0.6875rem] text-zinc-400">Total tokens</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
                         {totalTokens.toLocaleString()}
                       </div>
-                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-400 tabular-nums">
                         {metrics.inputTokens.toLocaleString()} in ·{' '}
                         {metrics.outputTokens.toLocaleString()} out
                       </div>
                     </div>
                     <div className="p-3.5">
-                      <div className="text-[0.6875rem] text-zinc-500">Estimated USD</div>
+                      <div className="text-[0.6875rem] text-zinc-400">Estimated USD</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
                         ${metrics.estimatedUsd.toFixed(4)}
                       </div>
                     </div>
                     <div className="p-3.5">
-                      <div className="text-[0.6875rem] text-zinc-500">Sandbox runs</div>
+                      <div className="text-[0.6875rem] text-zinc-400">Sandbox runs</div>
                       <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
                         {metrics.sandboxRuns.toLocaleString()}
                       </div>
-                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                      <div className="mt-0.5 font-mono text-[0.6875rem] text-zinc-400 tabular-nums">
                         {formatSandboxDuration(metrics.sandboxMs)}
                       </div>
                     </div>
@@ -337,7 +337,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                 )}
               </div>
             ) : (
-              <p className="af-subcard px-3.5 py-3 text-xs text-zinc-500">
+              <p className="af-subcard px-3.5 py-3 text-xs text-zinc-400">
                 {backendMissing
                   ? 'Local preview worker — operational telemetry is only recorded for backend-managed workers.'
                   : 'Loading verified execution telemetry from backend…'}
@@ -355,7 +355,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
               </div>
             )}
 
-            <p className="text-[0.75rem] text-zinc-500">
+            <p className="text-[0.75rem] text-zinc-400">
               Metrics update from verified operational events and traceable execution evidence.
             </p>
           </section>
@@ -363,10 +363,10 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
 
         <div className="space-y-5">
           <section className="af-island p-5">
-            <h2 className="border-b border-dashed border-[#26262f] pb-3 text-xs font-semibold text-zinc-100">
+            <h2 className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3 text-xs font-semibold text-zinc-100">
               Enterprise Identity
             </h2>
-            <dl className="divide-y divide-dashed divide-[#26262f] text-xs">
+            <dl className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
               {[
                 ['Worker ID', worker.id],
                 ['Organization', worker.orgId],
@@ -376,7 +376,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
                 ['Lifecycle state', backendDetail?.worker.lifecycleState ?? worker.lifecycle],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3 py-2.5">
-                  <dt className="text-zinc-500">{label}</dt>
+                  <dt className="text-zinc-400">{label}</dt>
                   <dd className="truncate text-right font-mono text-[0.75rem] text-zinc-200">
                     {value}
                   </dd>
@@ -386,7 +386,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           </section>
 
           <section className="af-island p-5">
-            <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
               <h2 className="text-xs font-semibold text-zinc-100">AI Model</h2>
               {backendDetail && (
                 <Button variant="secondary" size="xs" onClick={toggleEditing}>
@@ -395,14 +395,14 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
               )}
             </div>
 
-            <dl className="divide-y divide-dashed divide-[#26262f] text-xs">
+            <dl className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
               {[
                 ['Provider', modelSummary.provider],
                 ['Model', modelSummary.model],
                 ['Reasoning effort', modelSummary.effort],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3 py-2.5">
-                  <dt className="text-zinc-500">{label}</dt>
+                  <dt className="text-zinc-400">{label}</dt>
                   <dd className="truncate text-right font-mono text-[0.75rem] text-zinc-200">
                     {value}
                   </dd>
@@ -411,7 +411,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             </dl>
 
             {backendMissing && (
-              <p className="mt-2 text-[0.75rem] text-zinc-500">
+              <p className="mt-2 text-[0.75rem] text-zinc-400">
                 Local preview worker — not backed by the server, so the model cannot be changed.
               </p>
             )}
@@ -419,7 +419,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
             {editingLlm && backendDetail && (
               <form
                 onSubmit={handleSaveWorkerLlm}
-                className="disclosure-enter mt-3 space-y-3 border-t border-dashed border-[#26262f] pt-3"
+                className="disclosure-enter mt-3 space-y-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3"
               >
                 {llmError && <InlineAlert tone="danger">{llmError}</InlineAlert>}
 

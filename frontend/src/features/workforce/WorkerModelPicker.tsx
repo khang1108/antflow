@@ -82,7 +82,7 @@ export function WorkerModelPicker({
           ))}
         </select>
         {catalog.length === 0 && (
-          <span className="text-[0.6875rem] font-normal text-zinc-500">
+          <span className="text-[0.6875rem] font-normal text-zinc-400">
             No models available yet — ask an org admin to add a provider and allow models.
           </span>
         )}

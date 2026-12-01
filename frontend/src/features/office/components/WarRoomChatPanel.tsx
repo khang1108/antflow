@@ -346,7 +346,7 @@ export function WarRoomChatPanel({
         )}
       >
         {/* War Room Group Header */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] bg-[rgba(17,17,21,0.94)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#1b1b23] text-sky-300 ring-1 ring-[#2c2c35]">
               <Radio className="h-4 w-4" />
@@ -363,7 +363,7 @@ export function WarRoomChatPanel({
                 <h2 className="truncate text-[0.8125rem] leading-tight font-semibold tracking-[-0.01em] text-zinc-100">
                   SOC War Room
                 </h2>
-                <span className="rounded-full border border-[#282830] bg-[#16161c] px-2 py-px font-mono text-[0.6rem] font-medium text-zinc-400">
+                <span className="rounded-full border border-[var(--border-input)] bg-[#16161c] px-2 py-px font-mono text-[0.6rem] font-medium text-zinc-400">
                   1-way SSE
                 </span>
               </div>
@@ -413,7 +413,7 @@ export function WarRoomChatPanel({
         </header>
 
         {/* Pinned Incident Filter & Search Sub-bar */}
-        <div className="shrink-0 space-y-1.5 border-b border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-3.5 py-2 text-[0.6875rem]">
+        <div className="shrink-0 space-y-1.5 border-b border-dashed border-[var(--border-subtle-strong)] bg-[rgba(17,17,21,0.94)] px-3.5 py-2 text-[0.6875rem]">
           <div className="flex items-center gap-1.5">
             <select
               aria-label="Filter War Room by incident"
@@ -445,7 +445,7 @@ export function WarRoomChatPanel({
 
           {searchOpen && (
             <div className="disclosure-enter relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-zinc-500" />
+              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-zinc-400" />
               <input
                 ref={searchInputRef}
                 type="search"
@@ -460,7 +460,7 @@ export function WarRoomChatPanel({
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 text-zinc-500 hover:text-zinc-200"
+                  className="absolute right-2.5 text-zinc-400 hover:text-zinc-200"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -478,10 +478,10 @@ export function WarRoomChatPanel({
           >
             {sections.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-                <span className="rounded-full border border-[#26262f] bg-[#16161c]/95 px-3 py-1 text-[0.72rem] font-medium text-zinc-300 shadow-sm">
+                <span className="rounded-full border border-[var(--border-subtle-strong)] bg-[#16161c]/95 px-3 py-1 text-[0.72rem] font-medium text-zinc-300 shadow-sm">
                   No messages yet
                 </span>
-                <p className="mt-2 max-w-[16rem] text-[0.6875rem] leading-relaxed text-zinc-500">
+                <p className="mt-2 max-w-[16rem] text-[0.6875rem] leading-relaxed text-zinc-400">
                   {searchQuery || roleFilter || incidentFilter !== 'all'
                     ? 'No War Room events match the current filter.'
                     : 'Live agent handoffs, exploit checks, and Trust Gate verdicts stream here automatically.'}
@@ -492,7 +492,7 @@ export function WarRoomChatPanel({
                 <div key={section.dayKey} className="mb-2">
                   {/* Inline Date Pill */}
                   <div className="my-2 flex justify-center">
-                    <span className="rounded-full border border-[#26262f] bg-[#16161c]/95 px-2.5 py-0.5 text-[0.65rem] font-medium text-zinc-300 shadow-sm">
+                    <span className="rounded-full border border-[var(--border-subtle-strong)] bg-[#16161c]/95 px-2.5 py-0.5 text-[0.65rem] font-medium text-zinc-300 shadow-sm">
                       {section.dayLabel}
                     </span>
                   </div>
@@ -726,7 +726,7 @@ export function WarRoomChatPanel({
         </div>
 
         {/* Honest Broadcast Channel Footer Bar */}
-        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[#26262f] bg-[rgba(17,17,21,0.94)] px-4 py-2.5 text-[0.6875rem] text-zinc-400">
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] bg-[rgba(17,17,21,0.94)] px-4 py-2.5 text-[0.6875rem] text-zinc-400">
           <span className="truncate">
             Broadcast channel · Redacted 1-way SSE ({visibleMessages.length})
           </span>
@@ -738,7 +738,7 @@ export function WarRoomChatPanel({
                 setSearchQuery('');
                 onClearRoleFilter();
               }}
-              className="shrink-0 rounded-full border border-[#282830] bg-[#16161c] px-2.5 py-0.5 text-[0.65rem] font-medium text-sky-400 transition-colors hover:border-sky-400/40 hover:text-sky-300"
+              className="shrink-0 rounded-full border border-[var(--border-input)] bg-[#16161c] px-2.5 py-0.5 text-[0.65rem] font-medium text-sky-400 transition-colors hover:border-sky-400/40 hover:text-sky-300"
             >
               Reset
             </button>

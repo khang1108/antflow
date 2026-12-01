@@ -28,7 +28,7 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
 
   return (
     <section className="af-island af-island-hover flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
             Security Intake &amp; Triage Funnel
@@ -90,7 +90,7 @@ export function PipelineFunnelPanel({ funnel, onNavigate }: PipelineFunnelPanelP
                         <span className="font-medium text-zinc-200 group-hover:text-white">
                           {stage.label}
                         </span>
-                        <span className="ml-2 text-[0.74rem] font-normal text-zinc-500">
+                        <span className="ml-2 text-[0.74rem] font-normal text-zinc-400">
                           {stage.caption}
                         </span>
                       </span>

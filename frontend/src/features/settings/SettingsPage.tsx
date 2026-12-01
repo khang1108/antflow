@@ -98,12 +98,12 @@ export function SettingsPage() {
           onSubmit={(event) => void handleSaveProfile(event)}
           className="af-island space-y-4 p-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
             <div className="flex min-w-0 items-center gap-3">
               <Avatar initials={principal.initials} size="md" />
               <div className="min-w-0">
                 <h2 className="text-xs font-semibold text-zinc-100">Account &amp; Workspace</h2>
-                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-500">
+                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-400">
                   Identity and permissions within {organization.name}
                 </p>
               </div>
@@ -112,7 +112,7 @@ export function SettingsPage() {
               {roles.map((role) => (
                 <span
                   key={role}
-                  className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                  className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                 >
                   {role}
                 </span>
@@ -139,7 +139,7 @@ export function SettingsPage() {
                 className={INPUT_CLASS}
               />
               {!isOrgAdmin && (
-                <span className="block text-[0.6875rem] text-zinc-500">
+                <span className="block text-[0.6875rem] text-zinc-400">
                   Only org_admin can rename the organization.
                 </span>
               )}
@@ -158,7 +158,7 @@ export function SettingsPage() {
             </label>
           </div>
 
-          <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3">
+          <div className="flex justify-end border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
             <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving…' : 'Save profile'}
@@ -168,17 +168,17 @@ export function SettingsPage() {
 
         {/* Right Island: Available AI Models */}
         <section className="af-island space-y-4 p-5">
-          <div className="border-b border-dashed border-[#26262f] pb-3.5">
+          <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
             <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
-            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+            <p className="mt-0.5 text-[0.75rem] text-zinc-400">
               Models enabled by your organization administrator for Digital Workers.
             </p>
           </div>
 
           {!modelsLoaded ? (
-            <p className="text-xs text-zinc-500">Loading available models…</p>
+            <p className="text-xs text-zinc-400">Loading available models…</p>
           ) : availableProviders.length === 0 ? (
-            <p className="af-subcard border-dashed px-4 py-4 text-xs text-zinc-500">
+            <p className="af-subcard border-dashed px-4 py-4 text-xs text-zinc-400">
               No AI models are enabled for your organization yet. Contact your administrator to
               configure AI providers.
             </p>
@@ -191,7 +191,7 @@ export function SettingsPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <strong className="font-semibold text-zinc-100">{provider.displayName}</strong>
-                    <span className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                    <span className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                       {provider.provider}
                     </span>
                   </div>
@@ -199,7 +199,7 @@ export function SettingsPage() {
                     {provider.models.map((model) => (
                       <span
                         key={model}
-                        className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                        className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                       >
                         {model}
                       </span>

@@ -276,7 +276,7 @@ export function AntMascot3D() {
   return (
     <div ref={containerRef} className="relative h-full w-full">
       {!loaded && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[11px] text-zinc-500">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[11px] text-zinc-400">
           Initializing 3D unit…
         </div>
       )}

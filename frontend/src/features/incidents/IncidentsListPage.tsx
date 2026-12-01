@@ -67,7 +67,7 @@ function severityTextClass(severity: string | null | undefined): string {
   if (s === 'CRITICAL') return 'font-semibold text-rose-400';
   if (s === 'HIGH') return 'font-semibold text-amber-400';
   if (s === 'MEDIUM') return 'text-zinc-200';
-  return 'text-zinc-500';
+  return 'text-zinc-400';
 }
 
 function sourceIconMeta(source: IncidentSource) {
@@ -171,41 +171,38 @@ export function IncidentsListPage() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Incidents</h1>
+          <p className="mt-1 text-xs text-zinc-400">
+            Active response queue across CVE advisories, code audits, and runtime signals.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadList()}
+            disabled={loadingList}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => { review.enable(); setRoute('incident-preview'); }}>Preview finding feedback</Button>
+          <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
+            Import Advisory
+          </Button>
+        </div>
+      </div>
+
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
       {/* Master-Detail 2-Island Split */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.58fr_1fr]">
         {/* Left Island: Incident Records Table + Inline Filters + Pagination */}
         <section className="af-island flex flex-col p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[1.05rem] font-semibold tracking-[-0.018em] text-zinc-100">
-                Incident Records
-              </h1>
-              <p className="mt-0.5 text-[0.78rem] text-zinc-400">
-                Active response queue across CVE advisories, code audits, and runtime signals
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadList()}
-                disabled={loadingList}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-                Refresh
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => { review.enable(); setRoute('incident-preview'); }}>Preview finding feedback</Button>
-              <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
-                Import Advisory
-              </Button>
-            </div>
-          </div>
-
           {/* Capsule Filter Strip */}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-dashed border-[#26262f] pb-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -215,7 +212,7 @@ export function IncidentsListPage() {
               className="flex min-w-[200px] flex-1 items-center gap-2"
             >
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
                 <input
                   type="text"
                   aria-label="Filter by target ID"
@@ -242,11 +239,27 @@ export function IncidentsListPage() {
               className="af-capsule-select"
             >
               <option value="">All statuses</option>
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {formatStatusLabel(status)}
-                </option>
-              ))}
+              <optgroup label="Action Needed">
+                {STATUS_OPTIONS.filter((s) => ACTION_NEEDED_STATUSES.has(s)).map((status) => (
+                  <option key={status} value={status}>
+                    {formatStatusLabel(status)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="In Progress">
+                {STATUS_OPTIONS.filter((s) => !ACTION_NEEDED_STATUSES.has(s) && !RESOLVED_STATUSES.has(s)).map((status) => (
+                  <option key={status} value={status}>
+                    {formatStatusLabel(status)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Resolved / Closed">
+                {STATUS_OPTIONS.filter((s) => RESOLVED_STATUSES.has(s)).map((status) => (
+                  <option key={status} value={status}>
+                    {formatStatusLabel(status)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
 
             <select
@@ -270,7 +283,7 @@ export function IncidentsListPage() {
           </div>
 
           {loadingList && incidents.length === 0 ? (
-            <div className="py-12 text-center text-xs text-zinc-500">Loading incidents…</div>
+            <div className="py-12 text-center text-xs text-zinc-400">Loading incidents…</div>
           ) : incidents.length === 0 ? (
             <div className="pt-4">
               <EmptyState
@@ -287,7 +300,7 @@ export function IncidentsListPage() {
           ) : (
             <>
               {/* Column Header */}
-              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[#26262f] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
+              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
                 <span>Incident</span>
                 <span>Target</span>
                 <span>Source</span>
@@ -298,7 +311,7 @@ export function IncidentsListPage() {
               </div>
 
               {/* Capsule Rows with Dashed Separators */}
-              <div className="divide-y divide-dashed divide-[#26262f] py-1">
+              <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] py-1">
                 {pagedIncidents.map((incident) => {
                   const meta = sourceIconMeta(incident.source);
                   const SourceIcon = meta.Icon;
@@ -340,7 +353,7 @@ export function IncidentsListPage() {
                         <div className="truncate font-mono text-zinc-300">{incident.targetId}</div>
 
                         <div>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 font-mono text-[0.72rem] uppercase text-zinc-300">
+                          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2 py-0.5 font-mono text-[0.72rem] uppercase text-zinc-300">
                             {incident.source}
                           </span>
                         </div>
@@ -360,7 +373,7 @@ export function IncidentsListPage() {
                         </div>
 
                         <div className="hidden justify-end md:flex">
-                          <ArrowUpRight className="h-3.5 w-3.5 text-zinc-500" />
+                          <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
                         </div>
                       </button>
                     </div>
@@ -370,7 +383,7 @@ export function IncidentsListPage() {
 
               {/* Capsule Pagination Bar */}
               {totalPages > 1 && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#26262f] pt-4">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-4">
                   <Button
                     variant="ghost"
                     size="xs"
@@ -421,7 +434,7 @@ export function IncidentsListPage() {
           {previewIncident && previewMeta ? (
             <>
               {/* Preview Header */}
-              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[#26262f] pb-4">
+              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
                 <div className="flex min-w-0 items-center gap-3">
                   <span
                     className={cn(
@@ -458,7 +471,7 @@ export function IncidentsListPage() {
                   {previewIncident.severity && (
                     <span
                       className={cn(
-                        'rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] uppercase',
+                        'rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] uppercase',
                         severityTextClass(previewIncident.severity),
                       )}
                     >
@@ -470,7 +483,7 @@ export function IncidentsListPage() {
               </div>
             </>
           ) : (
-            <div className="border-b border-dashed border-[#26262f] pb-4">
+            <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
               <h2 className="text-sm font-semibold text-zinc-100">Queue Telemetry</h2>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Hover or select an incident record to inspect details.
@@ -480,7 +493,7 @@ export function IncidentsListPage() {
 
           {/* 3-Column Dashed Metric Strip */}
           <div className="af-subcard overflow-hidden">
-            <div className="grid grid-cols-3 divide-x divide-dashed divide-[#26262f]">
+            <div className="grid grid-cols-3 divide-x divide-dashed divide-[var(--border-subtle-strong)]">
               <div className="px-3.5 py-3">
                 <div className="af-kpi-label">Total Queue</div>
                 <div className="mt-1.5 af-kpi-value text-zinc-100">

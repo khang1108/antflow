@@ -1,6 +1,56 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { redTeamV2Api } from '@/shared/api/redTeamV2Api';
 import { createReviewPreview } from '../data/reviewPreview';
 import { applyReviewCommand, type ReviewResult, type ReviewWorkspace } from '../model/reviewWorkspace';
+
+function syncCommandToBackend(command: unknown): void {
+  if (!command || typeof command !== 'object') return;
+  const cmd = command as Record<string, unknown>;
+  const type = typeof cmd.type === 'string' ? cmd.type : '';
+  const id = typeof cmd.id === 'string' ? cmd.id : '';
+  const targetId = typeof cmd.targetId === 'string' ? cmd.targetId : '';
+  const reason = typeof cmd.reason === 'string' ? cmd.reason : undefined;
+
+  switch (type) {
+    case 'vex_review':
+      if (id) void redTeamV2Api.reviewVex(id, { decision: 'reviewed', reason }).catch(() => undefined);
+      break;
+    case 'skill_regression':
+      if (id) void redTeamV2Api.runSkillRegression(id).catch(() => undefined);
+      break;
+    case 'skill_decide':
+      if (id && (cmd.decision === 'approved' || cmd.decision === 'rejected')) {
+        void redTeamV2Api
+          .decideSkillVersion(id, cmd.decision === 'approved' ? 'approve' : 'reject', {
+            reason,
+            acknowledged: Boolean(cmd.acknowledged),
+          })
+          .catch(() => undefined);
+      }
+      break;
+    case 'roe_save':
+      if (targetId) void redTeamV2Api.putRulesOfEngagement(targetId, cmd).catch(() => undefined);
+      break;
+    case 'invariant_add':
+      if (targetId && typeof cmd.title === 'string' && typeof cmd.expression === 'string') {
+        void redTeamV2Api.createInvariant(targetId, { title: cmd.title, expression: cmd.expression }).catch(() => undefined);
+      }
+      break;
+    case 'invariant_remove':
+      if (id) void redTeamV2Api.deleteInvariant(id).catch(() => undefined);
+      break;
+    case 'missed_bug_add':
+      if (targetId && typeof cmd.title === 'string') {
+        void redTeamV2Api.createMissedBug(targetId, { title: cmd.title, notes: typeof cmd.notes === 'string' ? cmd.notes : undefined }).catch(() => undefined);
+      }
+      break;
+    case 'feedback_submit':
+      if (id && typeof cmd.verdict === 'string') {
+        void redTeamV2Api.submitIncidentFeedback(id, { verdict: cmd.verdict, note: typeof cmd.note === 'string' ? cmd.note : undefined }).catch(() => undefined);
+      }
+      break;
+  }
+}
 
 interface ReviewContextValue {
   state: ReviewWorkspace | null;
@@ -26,7 +76,10 @@ export function ReviewWorkspaceProvider({ children, actorId, canWrite }: { child
     disable: () => replace(null),
     apply: (command) => {
       const result = applyReviewCommand(current.current, command, { id: actorId, canWrite, nowIso: new Date().toISOString() });
-      if (result.state !== current.current) replace(result.state);
+      if (result.state !== current.current) {
+        replace(result.state);
+        if (!result.error) syncCommandToBackend(command);
+      }
       return result;
     },
   };

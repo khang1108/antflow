@@ -781,14 +781,14 @@ export function CampusViewport3D({
                 isSelected
                   ? 'border-[#f4f4f5] bg-[#181820]/95 text-[#f4f4f5] ring-2 ring-[#f4f4f5]/25'
                   : active
-                    ? 'border-[#3f3f46] bg-[#111115]/94 text-[#f4f4f5] hover:border-[#34d399]'
-                    : 'border-[#27272e] bg-[#111115]/88 text-zinc-300 hover:border-[#3f3f46] hover:text-[#f4f4f5]',
+                    ? 'border-[var(--border-strong)] bg-[#111115]/94 text-[#f4f4f5] hover:border-[#34d399]'
+                    : 'border-[#27272e] bg-[#111115]/88 text-zinc-300 hover:border-[var(--border-strong)] hover:text-[#f4f4f5]',
               )}
             >
               <span className={cn('h-2 w-2 shrink-0 rounded-full', dotClass)} />
               <span className="truncate">{meta.shortLabel}</span>
               {count > 0 && (
-                <span className="rounded-full bg-[#22222b] px-1.5 py-px text-[10px] font-semibold text-zinc-200 tabular-nums">
+                <span className="rounded-full bg-[#22222b] px-1.5 py-px text-[11px] font-semibold text-zinc-200 tabular-nums">
                   {count}
                 </span>
               )}
@@ -831,7 +831,7 @@ export function CampusViewport3D({
               }}
               style={{ left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
+                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(worker.role)
                   ? isSelected
                     ? 'z-10 border-[#fb7185] bg-[#291319] text-[#f4f4f5] ring-2 ring-[#fb7185]/35'
@@ -866,9 +866,9 @@ export function CampusViewport3D({
               {showTargetTag && (
                 <span
                   className={cn(
-                    'max-w-[74px] truncate rounded-full px-1 py-[1px] font-mono text-[8px] font-semibold',
+                    'max-w-[74px] truncate rounded-full px-1 py-[1px] font-mono text-[11px] font-semibold',
                     isSelected && !isRedTeam(worker.role)
-                      ? 'bg-[#09090b]/15 text-[#09090b]'
+                      ? 'bg-[var(--bg-canvas)]/15 text-[#09090b]'
                       : 'bg-emerald-400/15 text-emerald-300',
                   )}
                 >

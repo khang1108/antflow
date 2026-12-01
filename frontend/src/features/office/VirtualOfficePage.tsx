@@ -35,7 +35,7 @@ import { useIncidentActivity } from './state/useIncidentActivity';
 
 export function VirtualOfficePage() {
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#09090b]">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]">
       <CampaignOfficeLink />
       <div className="min-h-0 flex-1 overflow-hidden"><OfficeCampus /></div>
     </div>
@@ -223,7 +223,7 @@ function OfficeCampus() {
   return (
     <section
       aria-label="3D Virtual Office Workspace"
-      className="relative h-full w-full overflow-hidden bg-[#09090b] select-none"
+      className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] select-none"
     >
       <CampusViewport3D
         ref={viewportRef}

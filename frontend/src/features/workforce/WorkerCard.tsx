@@ -49,12 +49,12 @@ export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) 
         </div>
       </div>
 
-      <div className="space-y-3 border-t border-dashed border-[#26262f] pt-3">
+      <div className="space-y-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
         <div className="flex items-center justify-between gap-2 text-[0.75rem]">
           <span className="text-zinc-400 tabular-nums" title="Legacy attribution is not authoritative for campaign agent activity or cost.">
             {metrics ? `Legacy runs: ${metrics.runsCount}` : 'Usage unavailable'}
           </span>
-          <span className="truncate text-zinc-500">
+          <span className="truncate text-zinc-400">
             Owner <strong className="font-medium text-zinc-300">{worker.accountableHumanName}</strong>
           </span>
         </div>

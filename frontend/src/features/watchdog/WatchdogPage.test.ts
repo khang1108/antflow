@@ -437,7 +437,7 @@ describe('Watchdog / Signal Sources UI Components', () => {
       }),
     );
     expect(expandedRawHtml).toContain('data-testid="raw-osv-disclosure-form"');
-    expect(expandedRawHtml).toContain('Run slow-fix canary (demo)');
+    expect(expandedRawHtml).not.toContain('Run slow-fix canary (demo)');
   });
 
   it('hides demo canary unless demoEnabled===true, renders AI triage rationale, and gates Re-triage by org_admin', () => {
@@ -513,7 +513,7 @@ describe('Watchdog / Signal Sources UI Components', () => {
         initialAnomalies: clusters,
       }),
     );
-    expect(demoAdminHtml).toContain('Run slow-fix canary (demo)');
+    expect(demoAdminHtml).not.toContain('Run slow-fix canary (demo)');
     expect(demoAdminHtml).toContain('title="Re-run AI triage on this anomaly cluster"');
   });
 

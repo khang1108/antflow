@@ -97,8 +97,9 @@ export function App() {
 
   if (!authInitialized) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-500">
-        Loading AntFlow…
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-200" aria-hidden="true" />
+        <span>Loading AntFlow…</span>
       </div>
     );
   }

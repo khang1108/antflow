@@ -104,7 +104,7 @@ function RemoveRepositoryContent({
   return (
     <form onSubmit={(e) => void handleConfirmDelete(e)} className="space-y-4">
       {loadingCheck ? (
-        <div className="af-subcard px-4 py-6 text-center text-xs text-zinc-500">
+        <div className="af-subcard px-4 py-6 text-center text-xs text-zinc-400">
           Checking active rollouts, containment rules, audits, and incidents…
         </div>
       ) : checkError ? (
@@ -156,7 +156,7 @@ function RemoveRepositoryContent({
                 {check.impact.historicalIncidentsPreserved}
               </span>
             </div>
-            <div className="border-t border-dashed border-[#26262f] pt-2 text-[0.75rem] text-zinc-400">
+            <div className="border-t border-dashed border-[var(--border-subtle-strong)] pt-2 text-[0.75rem] text-zinc-400">
               {check.impact.willDeleteManagedWorkspace
                 ? 'Managed cloned workspace directory will be deleted from disk.'
                 : 'Fixture / external target files on disk will be preserved.'}
@@ -181,7 +181,7 @@ function RemoveRepositoryContent({
 
       {deleteError && <InlineAlert tone="danger">{deleteError}</InlineAlert>}
 
-      <div className="flex justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
+      <div className="flex justify-end gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>

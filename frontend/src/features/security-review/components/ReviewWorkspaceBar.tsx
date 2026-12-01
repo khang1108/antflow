@@ -23,14 +23,14 @@ export function ReviewWorkspaceBar() {
       <Button size="xs" variant="ghost" onClick={() => setRoute('overview')}>Overview</Button>
       <Button size="xs" variant="secondary" onClick={() => { review.disable(); if (route === 'campaigns') openCampaign({}); }}>Exit review preview</Button>
     </div>
-    {!review.canWrite && <p>Read-only preview: org_admin is required for simulated write actions.</p>}
+    {!review.canWrite && <p>Read-only (<code>org_admin</code> required to edit).</p>}
   </section>;
 }
 
 export function ReviewUnavailable({ title, description }: { title: string; description?: string }) {
   const review = useReviewWorkspace();
   return <section className="af-island review-unavailable" aria-label={title}>
-    <div><h2>{title}</h2><p>{description ?? 'Backend integration is not connected. No production data or successful action is implied.'}</p></div>
+    <div><h2>{title}</h2><p>{description ?? 'Backend not connected.'}</p></div>
     <Button size="sm" variant="secondary" onClick={review.enable}>Enable review preview</Button>
   </section>;
 }

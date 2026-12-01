@@ -111,7 +111,7 @@ export function NotificationBell({
           variant === 'rail' ? 'h-10 w-10' : 'h-9 w-9',
           open
             ? 'border-zinc-500 bg-zinc-100 text-zinc-950'
-            : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100',
+            : 'border-[var(--border-input)] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100',
         )}
       >
         <Bell className="h-4 w-4" />
@@ -125,22 +125,22 @@ export function NotificationBell({
       {open && (
         <div
           className={cn(
-            'popover-enter fixed z-50 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[22px] border border-[#282830] bg-[#121217] shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)] sm:absolute',
-            'bottom-16 left-3 sm:bottom-auto sm:left-auto',
+            'popover-enter fixed z-50 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[22px] border border-[var(--border-input)] bg-[#121217] shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)] sm:absolute',
+            'max-sm:bottom-16 max-sm:left-3',
             POPOVER_POSITION_CLASS[placement],
           )}
         >
-          <div className="flex items-center justify-between border-b border-dashed border-[#26262f] px-4 py-3">
+          <div className="flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] px-4 py-3">
             <span className="text-xs font-semibold text-zinc-100">Notifications</span>
-            <span className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-500 tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400 tabular-nums">
               <CheckCheck className="h-3 w-3" />
               {unreadCount} unread
             </span>
           </div>
 
-          <div className="max-h-80 divide-y divide-dashed divide-[#26262f] overflow-y-auto p-1.5">
+          <div className="max-h-80 divide-y divide-dashed divide-[var(--border-subtle-strong)] overflow-y-auto p-1.5">
             {notifications.length === 0 ? (
-              <div className="px-4 py-7 text-center text-xs text-zinc-500">
+              <div className="px-4 py-7 text-center text-xs text-zinc-400">
                 No security notifications yet.
               </div>
             ) : (
@@ -167,7 +167,7 @@ export function NotificationBell({
                         <span className="truncate text-xs font-medium text-zinc-100">
                           {item.title}
                         </span>
-                        <span className="shrink-0 text-[0.6875rem] text-zinc-500 tabular-nums">
+                        <span className="shrink-0 text-[0.6875rem] text-zinc-400 tabular-nums">
                           {formatRelativeTime(item.createdAt)}
                         </span>
                       </div>

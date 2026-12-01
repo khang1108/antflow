@@ -47,16 +47,16 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-lg overflow-hidden rounded-[24px] border border-[#282830] bg-[#121217] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]"
+        className="w-full max-w-lg overflow-hidden rounded-[24px] border border-[var(--border-input)] bg-[#121217] shadow-[0_24px_64px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]"
       >
-        <div className="flex items-center gap-2.5 border-b border-dashed border-[#26262f] px-4 py-3">
+        <div className="flex items-center gap-2.5 border-b border-dashed border-[var(--border-subtle-strong)] px-4 py-3">
           <Search className="h-4 w-4 text-zinc-400" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to view or response team member..."
-            className="w-full bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+            className="w-full rounded-md bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/45"
           />
           <kbd className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
             ESC
@@ -66,7 +66,7 @@ export function CommandPalette() {
         <div className="max-h-80 overflow-y-auto p-2 text-xs">
           {matchedNav.length > 0 && (
             <div className="mb-2">
-              <div className="px-3 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
+              <div className="px-3 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-400 uppercase">
                 Views
               </div>
               {matchedNav.map((item) => (
@@ -88,7 +88,7 @@ export function CommandPalette() {
 
           {matchedWorkers.length > 0 && (
             <div>
-              <div className="px-3 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-500 uppercase">
+              <div className="px-3 py-1 text-[0.6875rem] font-medium tracking-wider text-zinc-400 uppercase">
                 Response Team
               </div>
               {matchedWorkers.map((w) => (
@@ -103,16 +103,16 @@ export function CommandPalette() {
                 >
                   <span className="truncate">
                     <strong className="font-medium text-zinc-100">{w.name}</strong>
-                    <span className="text-zinc-500"> · {w.role}</span>
+                    <span className="text-zinc-400"> · {w.role}</span>
                   </span>
-                  <span className="ml-2 shrink-0 text-[0.6875rem] text-zinc-500">{w.department}</span>
+                  <span className="ml-2 shrink-0 text-[0.6875rem] text-zinc-400">{w.department}</span>
                 </button>
               ))}
             </div>
           )}
 
           {matchedNav.length === 0 && matchedWorkers.length === 0 && (
-            <div className="px-3 py-6 text-center text-xs text-zinc-500">
+            <div className="px-3 py-6 text-center text-xs text-zinc-400">
               No matching views or workers.
             </div>
           )}

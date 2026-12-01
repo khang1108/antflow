@@ -13,23 +13,26 @@ import {
 } from 'lucide-react';
 import type { AppRoute } from '@/store/useWorkforceStore';
 
+export type NavGroup = 'command' | 'intel' | 'workforce';
+
 export interface NavItem {
   id: AppRoute;
   label: string;
   icon: LucideIcon;
+  group: NavGroup;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'fleet-graph', label: 'Fleet Graph', icon: Network },
-  { id: 'repositories', label: 'Repositories', icon: FolderGit2 },
-  { id: 'campaigns', label: 'Campaigns', icon: ScanSearch },
-  { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
-  { id: 'watchdog', label: 'Signal Sources', icon: Radar },
-  { id: 'policies', label: 'Policies', icon: FileCheck2 },
-  { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'response-team', label: 'Response Team', icon: Users },
-  { id: 'office', label: '3D Office', icon: Building2 },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'command' },
+  { id: 'campaigns', label: 'Campaigns', icon: ScanSearch, group: 'command' },
+  { id: 'incidents', label: 'Incidents', icon: ShieldAlert, group: 'command' },
+  { id: 'approvals', label: 'Approvals', icon: ShieldCheck, group: 'command' },
+  { id: 'fleet-graph', label: 'Fleet Graph', icon: Network, group: 'intel' },
+  { id: 'repositories', label: 'Repositories', icon: FolderGit2, group: 'intel' },
+  { id: 'watchdog', label: 'Signal Sources', icon: Radar, group: 'intel' },
+  { id: 'policies', label: 'Policies', icon: FileCheck2, group: 'workforce' },
+  { id: 'response-team', label: 'Response Team', icon: Users, group: 'workforce' },
+  { id: 'office', label: '3D Office', icon: Building2, group: 'workforce' },
 ];
 
 export const ROUTE_TITLES: Record<AppRoute, string> = {

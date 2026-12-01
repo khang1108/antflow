@@ -291,7 +291,7 @@ export function OfficeViewport3D({
     <div
       className={cn(
         'relative h-full w-full overflow-hidden',
-        scrollPassthrough ? 'bg-[#09090b]' : 'bg-[#0d0d12]',
+        scrollPassthrough ? 'bg-[var(--bg-canvas)]' : 'bg-[#0d0d12]',
       )}
     >
       <div ref={containerRef} className="h-full w-full" />
@@ -326,7 +326,7 @@ export function OfficeViewport3D({
               }}
               style={{ left: 0, top: 0 }}
               className={cn(
-                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-md transition-shadow select-none',
+                'pointer-events-auto absolute items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold shadow-md transition-shadow select-none',
                 isRedTeam(w.role)
                   ? isSelected
                     ? 'z-10 border-[#fb7185] bg-[#291319] text-[#f4f4f5] ring-2 ring-[#fb7185]/35'

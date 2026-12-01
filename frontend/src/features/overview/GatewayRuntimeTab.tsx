@@ -100,7 +100,7 @@ export function GatewayRuntimeTab({
 
       {/* Staging Canary Rollouts & M6 Rollback Latency */}
       <section className="af-island af-island-hover">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <FlaskConical className="h-4 w-4 text-zinc-300" />
@@ -135,7 +135,7 @@ export function GatewayRuntimeTab({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-dashed border-[#26262f] text-[0.72rem] text-zinc-400">
+                <tr className="border-b border-dashed border-[var(--border-subtle-strong)] text-[0.72rem] text-zinc-400">
                   <th className="px-5 py-3 font-medium">Target / Finding</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Weight</th>
@@ -144,7 +144,7 @@ export function GatewayRuntimeTab({
                   <th className="px-5 py-3 text-right font-medium">Started</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-dashed divide-[#26262f]">
+              <tbody className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
                 {rollouts.map((r) => (
                   <tr
                     key={r.id}
@@ -181,7 +181,7 @@ export function GatewayRuntimeTab({
       {/* Bottom 2-col: Open Anomaly Clusters + Recent Blocked Detections */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="af-island af-island-hover flex flex-col">
-          <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
                 <AlertTriangle className="h-4 w-4 text-amber-400" />
@@ -191,12 +191,12 @@ export function GatewayRuntimeTab({
                 Grouped 5xx spikes, latency shifts, 2xx behavioral drift, and suspicious probe patterns
               </p>
             </div>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
               {clusters.length}
             </span>
           </div>
 
-          <div className="flex-1 divide-y divide-dashed divide-[#26262f]">
+          <div className="flex-1 divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {clusters.length === 0 ? (
               <div className="px-5 py-8 text-center text-xs text-zinc-400">
                 No open anomaly clusters detected.
@@ -248,7 +248,7 @@ export function GatewayRuntimeTab({
                         <button
                           type="button"
                           onClick={() => onOpenIncident(cluster.incidentId!)}
-                          className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-xs text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-50"
+                          className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-xs text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-50"
                         >
                           Inspect
                         </button>
@@ -262,7 +262,7 @@ export function GatewayRuntimeTab({
         </section>
 
         <section className="af-island af-island-hover flex flex-col">
-          <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
+          <div className="flex items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
                 <ShieldAlert className="h-4 w-4 text-rose-400" />
@@ -272,12 +272,12 @@ export function GatewayRuntimeTab({
                 PII-masked paths intercepted by active Shield Gateway block rules
               </p>
             </div>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
               {detections.length}
             </span>
           </div>
 
-          <div className="max-h-72 flex-1 divide-y divide-dashed divide-[#26262f] overflow-y-auto">
+          <div className="max-h-72 flex-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] overflow-y-auto">
             {detectionsError ? (
               <div className="px-5 py-6 text-xs text-rose-400">{detectionsError}</div>
             ) : detections.length === 0 ? (

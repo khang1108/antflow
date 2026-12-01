@@ -28,7 +28,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
   const passPct = Math.round((passedCount / GATE_IDS.length) * 100);
 
   return (
-    <div className="space-y-3.5 rounded-2xl border border-[#26262f] bg-[#121217] p-4">
+    <div className="space-y-3.5 rounded-2xl border border-[var(--border-subtle-strong)] bg-[#121217] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-[0.75rem] font-semibold text-zinc-200">Trust Gate G1–G7</span>
@@ -40,13 +40,13 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
           )}
           {report.autonomyLevel !== null && (
             <span className="inline-flex items-center gap-1 text-[0.75rem] text-zinc-400">
-              <Lock className="h-3 w-3 text-zinc-500" />
+              <Lock className="h-3 w-3 text-zinc-400" />
               Level {report.autonomyLevel}
               {report.autonomyLevel === 2 ? ' (staging canary)' : ' (proposal / human review)'}
             </span>
           )}
         </div>
-        <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400" title={report.diffSha256}>
+        <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400" title={report.diffSha256}>
           diff:{report.diffSha256.slice(0, 12)}
         </span>
       </div>
@@ -64,13 +64,13 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
         <div className="space-y-0.5 text-[0.75rem] text-zinc-400">
           {report.changeClassReasons.length > 0 && (
             <p>
-              <span className="text-zinc-500">Classification: </span>
+              <span className="text-zinc-400">Classification: </span>
               {report.changeClassReasons.join(' · ')}
             </p>
           )}
           {report.autonomyReason && (
             <p>
-              <span className="text-zinc-500">Autonomy: </span>
+              <span className="text-zinc-400">Autonomy: </span>
               {report.autonomyReason}
             </p>
           )}
@@ -87,7 +87,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
           return (
             <div
               key={gate.id}
-              className="flex items-start gap-2 rounded-2xl border border-[#26262f] bg-[#17171e] px-3 py-2 text-[0.75rem]"
+              className="flex items-start gap-2 rounded-2xl border border-[var(--border-subtle-strong)] bg-[#17171e] px-3 py-2 text-[0.75rem]"
             >
               {gate.passed ? (
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -103,7 +103,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
                     {gate.passed ? 'pass' : 'fail'}
                   </span>
                 </div>
-                <p className="mt-0.5 break-words text-[0.6875rem] text-zinc-500">{gate.detail}</p>
+                <p className="mt-0.5 break-words text-[0.6875rem] text-zinc-400">{gate.detail}</p>
               </div>
             </div>
           );
@@ -113,7 +113,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
       {report.advisoryReview && (
         <div
           data-testid="gatekeeper-advisory-review"
-          className="space-y-2 rounded-2xl border border-[#26262f] bg-[#17171e] px-3.5 py-3 text-[0.75rem]"
+          className="space-y-2 rounded-2xl border border-[var(--border-subtle-strong)] bg-[#17171e] px-3.5 py-3 text-[0.75rem]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +130,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
                 {report.advisoryReview.verdict}
               </span>
             </div>
-            <span className="font-mono text-[0.6875rem] text-zinc-500">
+            <span className="font-mono text-[0.6875rem] text-zinc-400">
               {report.advisoryReview.focusPolicyRef}
             </span>
           </div>
@@ -138,7 +138,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
             <p className="break-words text-zinc-300">{report.advisoryReview.summaryMarkdown}</p>
           )}
           {report.advisoryReview.findings.length > 0 && (
-            <ul className="space-y-1.5 border-t border-dashed border-[#26262f] pt-2">
+            <ul className="space-y-1.5 border-t border-dashed border-[var(--border-subtle-strong)] pt-2">
               {report.advisoryReview.findings.map((item, idx) => (
                 <li key={`${item.ruleRef}-${idx}`} className="space-y-0.5 text-[0.75rem]">
                   <div className="flex items-center gap-2 font-mono text-[0.6875rem]">
@@ -146,7 +146,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
                     <span className="text-amber-300">{item.severity}</span>
                   </div>
                   <p className="text-zinc-400">{item.rationale}</p>
-                  <p className="text-zinc-500">Action: {item.recommendedAction}</p>
+                  <p className="text-zinc-400">Action: {item.recommendedAction}</p>
                 </li>
               ))}
             </ul>
