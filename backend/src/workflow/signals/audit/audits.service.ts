@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { RequestContext } from '../../../core/context';
 import { ConflictError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { AdvisorySeverity, AuditHypothesis } from '../../../contracts/incident';
-import type { CampaignStatus } from '../../../contracts/campaign';
+import type { CampaignStatus, FindingCandidate } from '../../../contracts/campaign';
+import type { SecurityCodeGraph } from '../../../engine/code-graph';
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
 import { CampaignUsageLedger } from '../../campaign/campaignUsage';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../../../engine/guardrails/secretRedactor';
@@ -20,9 +21,12 @@ import type { SystemDescriptor } from '../../../contracts/system';
 import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
 import {
   hypothesisFromCandidate,
+  rejudgeCampaign,
   runTargetCampaign,
   GRAPHLESS_BRIEF,
   isGraphlessTarget,
+  type RejudgeCampaignInput,
+  type RejudgeCampaignResult,
   type RunTargetCampaignInput,
   type SystemMemberScope,
   type TargetCampaignDeps,
@@ -88,6 +92,8 @@ export interface PrepareSystemWorkspacesInput {
   worktreesRoot: string;
   /** The entry member's ref; every other member is checked out at its base branch. */
   entryBaseRef: string;
+  /** Pins members to these refs (a re-judge checks out the campaign's frozen commits). */
+  memberBaseRefs?: ReadonlyMap<string, string>;
   prepare: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
 }
 
@@ -108,7 +114,7 @@ export function prepareSystemWorkspaces(input: PrepareSystemWorkspacesInput): { 
         auditRunId: input.targets.length > 1 ? `${input.runId}-${memberTarget.targetId}` : input.runId,
         targetRoot,
         worktreesRoot: input.worktreesRoot,
-        baseRef: index === 0 ? input.entryBaseRef : memberTarget.manifest.baseBranch,
+        baseRef: input.memberBaseRefs?.get(memberTarget.targetId) ?? (index === 0 ? input.entryBaseRef : memberTarget.manifest.baseBranch),
       });
       workspaces.push(workspace);
       return {
@@ -140,6 +146,7 @@ export interface AuditServiceDeps extends Omit<TargetCampaignDeps, 'sandbox'> {
   systems?: Pick<SystemsService, 'resolveRunnable'>;
   /** Seams for tests; production runs the real campaign in a real git worktree. */
   runCampaign?: (deps: TargetCampaignDeps, input: RunTargetCampaignInput) => Promise<TargetCampaignResult>;
+  rejudgeCampaign?: (deps: TargetCampaignDeps, input: RejudgeCampaignInput) => Promise<RejudgeCampaignResult>;
   prepareWorkspace?: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
 }
 
@@ -172,6 +179,11 @@ export interface StartAuditOptions {
 
 export interface AuditService {
   start(ctx: RequestContext, input: StartAuditInput, options?: StartAuditOptions): Promise<StartAuditResult>;
+  /**
+   * Re-runs only the judging step of an inconclusive run's campaign (fresh arbiter-judge sessions
+   * for its unsettled candidates, on the campaign's frozen commits); confirmed ones open incidents.
+   */
+  rejudge(ctx: RequestContext, auditRunId: string): Promise<StartAuditResult>;
   get(ctx: RequestContext, auditRunId: string): Promise<AuditRunRecord>;
   list(ctx: RequestContext, options: { targetId?: string; systemId?: string; limit: number }): Promise<AuditRunRecord[]>;
   /** Resolves once every background run started so far has finished (tests, shutdown). */
@@ -197,6 +209,7 @@ const CAMPAIGN_FAILURE_STATUSES: readonly CampaignStatus[] = ['failed', 'cancell
  */
 export function createAuditService(deps: AuditServiceDeps): AuditService {
   const runCampaign = deps.runCampaign ?? runTargetCampaign;
+  const rejudgeRun = deps.rejudgeCampaign ?? rejudgeCampaign;
   const prepareWorkspace = deps.prepareWorkspace ?? prepareAuditWorkspace;
   const inFlight = new Set<string>();
 
@@ -215,6 +228,76 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
   }
   const running = new Set<Promise<void>>();
   void deps.repo.failInterrupted(deps.clock.now().toISOString()).catch(() => undefined);
+
+  type Finding = { hypothesis: AuditHypothesis; candidateId: string; entryTargetId: string };
+  type FinishRun = (status: Exclude<AuditRunStatus, 'running'>, extra: Omit<FinishAuditRunInput, 'status' | 'completedAt'>) => Promise<void>;
+
+  /** Grounds each confirmed candidate in its entry member's graph; an ungroundable one is dropped. */
+  function groundFindings(
+    confirmed: ReadonlyArray<{ candidate: FindingCandidate }>,
+    memberGraphs: ReadonlyMap<string, SecurityCodeGraph>,
+    fallback: SecurityCodeGraph,
+    entryId: string,
+    redactor: SecretRedactor,
+  ): Finding[] {
+    const findings: Finding[] = [];
+    for (const { candidate } of confirmed) {
+      const entryTargetId = candidate.entryService ?? entryId;
+      try {
+        findings.push({ hypothesis: hypothesisFromCandidate(candidate, memberGraphs.get(entryTargetId) ?? fallback), candidateId: candidate.id, entryTargetId });
+      } catch (error) {
+        deps.onError?.('audit.ground', summarizeError(error, redactor));
+      }
+    }
+    return findings.sort((a, b) => SEVERITY_RANK[a.hypothesis.severity] - SEVERITY_RANK[b.hypothesis.severity]);
+  }
+
+  /** One incident per grounded, judge-confirmed finding, enqueued most severe first. */
+  async function openIncidents(
+    ctx: RequestContext,
+    run: AuditRunRecord,
+    findings: readonly Finding[],
+    campaignId: string,
+    owner: string,
+    arbiterId: string,
+    usage: CampaignUsageLedger,
+    finish: FinishRun,
+    focus: AuditFocus | undefined,
+    redactor: SecretRedactor,
+  ): Promise<void> {
+    const hypotheses = findings.map((f) => f.hypothesis);
+    const incidentIds: string[] = [];
+    for (const { hypothesis, candidateId, entryTargetId } of findings) {
+      const source = focus?.incidentSource ?? 'audit';
+      const incident = await deps.incidents.open(ctx, {
+        source,
+        workerId: arbiterId,
+        targetId: entryTargetId,
+        accountableHumanId: owner,
+        severity: hypothesis.severity,
+        title: `[${source === 'runtime' ? 'RUNTIME' : 'AUDIT'}] ${hypothesis.title}`.slice(0, 240),
+      });
+      await deps.incidents.patchDetail(ctx, incident.id, {
+        hypothesis,
+        campaignCandidate: { campaignId: campaignId, candidateId },
+      });
+      await deps.incidents.emitEvent(ctx, incident.id, 'THREAT_MODEL_READY', {
+        auditRunId: run.id,
+        campaignId: campaignId,
+        candidateId,
+        hypothesisId: hypothesis.id,
+        cweId: hypothesis.cweId,
+        severity: hypothesis.severity,
+        affectedFiles: hypothesis.affectedFiles,
+      });
+      incidentIds.push(incident.id);
+    }
+    await finish('completed', { hypotheses, incidentIds });
+    await usage.billTo(deps.costRecorder, ctx, incidentIds);
+    if (incidentIds.length > 0) await focus?.onIncidentsOpened?.(incidentIds).catch((error) => deps.onError?.('audit.focus', summarizeError(error, redactor)));
+    // Enqueued after the run is recorded, most severe first.
+    for (const incidentId of incidentIds) deps.pipeline.enqueue(ctx.orgId, incidentId);
+  }
 
   async function execute(
     ctx: RequestContext,
@@ -303,17 +386,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
 
       // Grounded in the code graph before any incident exists; an ungroundable candidate is dropped.
       // A finding is grounded in, and its incident opened on, the member its exploit entered.
-      const findings: Array<{ hypothesis: AuditHypothesis; candidateId: string; entryTargetId: string }> = [];
-      for (const confirmed of result.confirmed) {
-        const entryTargetId = confirmed.candidate.entryService ?? target.targetId;
-        try {
-          const graph = result.memberGraphs.get(entryTargetId) ?? result.codeGraph;
-          findings.push({ hypothesis: hypothesisFromCandidate(confirmed.candidate, graph), candidateId: confirmed.candidate.id, entryTargetId });
-        } catch (error) {
-          deps.onError?.('audit.ground', summarizeError(error, redactor));
-        }
-      }
-      findings.sort((a, b) => SEVERITY_RANK[a.hypothesis.severity] - SEVERITY_RANK[b.hypothesis.severity]);
+      const findings = groundFindings(result.confirmed, result.memberGraphs, result.codeGraph, target.targetId, redactor);
       const hypotheses = findings.map((f) => f.hypothesis);
 
       if (findings.length === 0 && CAMPAIGN_FAILURE_STATUSES.includes(result.campaign.status)) {
@@ -326,37 +399,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         return;
       }
 
-      const incidentIds: string[] = [];
-      for (const { hypothesis, candidateId, entryTargetId } of findings) {
-        const source = focus?.incidentSource ?? 'audit';
-        const incident = await deps.incidents.open(ctx, {
-          source,
-          workerId: arbiter.id,
-          targetId: entryTargetId,
-          accountableHumanId: owner,
-          severity: hypothesis.severity,
-          title: `[${source === 'runtime' ? 'RUNTIME' : 'AUDIT'}] ${hypothesis.title}`.slice(0, 240),
-        });
-        await deps.incidents.patchDetail(ctx, incident.id, {
-          hypothesis,
-          campaignCandidate: { campaignId: result.campaign.id, candidateId },
-        });
-        await deps.incidents.emitEvent(ctx, incident.id, 'THREAT_MODEL_READY', {
-          auditRunId: run.id,
-          campaignId: result.campaign.id,
-          candidateId,
-          hypothesisId: hypothesis.id,
-          cweId: hypothesis.cweId,
-          severity: hypothesis.severity,
-          affectedFiles: hypothesis.affectedFiles,
-        });
-        incidentIds.push(incident.id);
-      }
-      await finish('completed', { hypotheses, incidentIds });
-      await usage.billTo(deps.costRecorder, ctx, incidentIds);
-      if (incidentIds.length > 0) await focus?.onIncidentsOpened?.(incidentIds).catch((error) => deps.onError?.('audit.focus', summarizeError(error, redactor)));
-      // Enqueued after the run is recorded, most severe first.
-      for (const incidentId of incidentIds) deps.pipeline.enqueue(ctx.orgId, incidentId);
+      await openIncidents(ctx, run, findings, result.campaign.id, owner, arbiter.id, usage, finish, focus, redactor);
     } catch (error) {
       const summary = summarizeError(error, redactor);
       deps.onError?.('audit.run', summary);
@@ -428,6 +471,111 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       } finally {
         if (!started) inFlight.delete(key);
       }
+    },
+
+    async rejudge(ctx, auditRunId) {
+      const run = await deps.repo.get(ctx.orgId, auditRunId);
+      if (!run) throw new NotFoundError(`Audit run '${auditRunId}' not found`);
+      if (run.status !== 'inconclusive' || !run.campaignId) {
+        throw new ValidationError(`Only an inconclusive audit run with a campaign can be re-judged; run ${run.id} is ${run.status}`);
+      }
+      if (!deps.sandbox) throw new ValidationError('No sandbox is configured; the judge cannot boot the system');
+      const campaign = await deps.campaigns.get(ctx.orgId, run.campaignId);
+      const memberIds = campaign.members.length > 0 ? campaign.members.map((m) => m.targetId) : [run.targetId];
+      const key = `${ctx.orgId}:${run.systemId ?? systemIdFor([run.targetId])}`;
+      if (inFlight.has(key)) throw new ConflictError(`An audit of '${run.systemId ?? run.targetId}' is already running`);
+      const targets: SecurityTargetRecord[] = [];
+      for (const id of [run.targetId, ...memberIds.filter((m) => m !== run.targetId)]) {
+        const record = await deps.targets.getByTargetId(ctx.orgId, id);
+        if (!record) throw new NotFoundError(`Target '${id}' not found`);
+        targets.push(record);
+      }
+      const target = targets[0]!;
+      const descriptor: SystemDescriptor = {
+        systemId: run.systemId ?? systemIdFor([run.targetId]),
+        members: targets.map((t) => ({
+          targetId: t.targetId,
+          displayName: t.displayName,
+          exposure: campaign.members.find((m) => m.targetId === t.targetId)?.exposure ?? 'public',
+        })),
+        links: [],
+        origin: 'derived',
+        error: null,
+      };
+      const frozen = new Map(campaign.members.filter((m) => m.commitSha).map((m) => [m.targetId, m.commitSha!]));
+      inFlight.add(key);
+      const sandbox = deps.sandbox;
+      const job = (async () => {
+        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
+        const redactor = createSecretRedactor(orgSecrets);
+        const usage = new CampaignUsageLedger();
+        const finish: FinishRun = (status, extra) => {
+          const totals = usage.totals();
+          return deps.repo.finish(ctx.orgId, run.id, {
+            status,
+            completedAt: deps.clock.now().toISOString(),
+            modelId: totals.dominantModelId,
+            inputTokens: (run.inputTokens ?? 0) + totals.inputTokens,
+            outputTokens: (run.outputTokens ?? 0) + totals.outputTokens,
+            estimatedUsd: run.estimatedUsd === null && totals.estimatedUsd === null ? null : (run.estimatedUsd ?? 0) + (totals.estimatedUsd ?? 0),
+            ...extra,
+          });
+        };
+        try {
+          const owner = target.ownerPrincipalId;
+          const prepared = prepareSystemWorkspaces({
+            runId: `${run.id}-rejudge`,
+            descriptor,
+            targets,
+            targetsRoot: deps.targetsRoot,
+            worktreesRoot: deps.worktreesRoot,
+            entryBaseRef: frozen.get(target.targetId) ?? run.headCommit ?? target.manifest.baseBranch,
+            memberBaseRefs: frozen,
+            prepare: prepareWorkspace,
+          });
+          let result: RejudgeCampaignResult;
+          try {
+            const entry = prepared.members[0]!;
+            result = await rejudgeRun(
+              { ...deps, sandbox },
+              {
+                ctx,
+                target,
+                targetRoot: entry.targetRoot,
+                appRoot: entry.appRoot,
+                system: { descriptor, members: prepared.members },
+                usage,
+                accountableHumanId: owner,
+                sessionId: run.id,
+                campaignId: campaign.id,
+                findingKey: 'campaign',
+              },
+            );
+          } finally {
+            prepared.cleanup();
+          }
+          const findings = groundFindings(result.confirmed, result.memberGraphs, result.codeGraph, target.targetId, redactor);
+          const verdicts = result.ruled.map((r) => r.verdict).join(', ');
+          if (findings.length === 0) {
+            await finish('inconclusive', {
+              hypotheses: [],
+              error: redactor.redact(`Campaign ${campaign.id} re-judged (${verdicts}); nothing confirmed. ${run.error ?? ''}`).slice(0, 1000),
+            });
+            return;
+          }
+          const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, { workspaceRoot: deps.worktreesRoot });
+          await openIncidents(ctx, run, findings, campaign.id, owner, arbiter.id, usage, finish, undefined, redactor);
+        } catch (error) {
+          const summary = summarizeError(error, redactor);
+          deps.onError?.('audit.rejudge', summary);
+          await finish('inconclusive', { error: `Re-judge failed: ${summary}` }).catch(() => undefined);
+        }
+      })().finally(() => {
+        inFlight.delete(key);
+        running.delete(job);
+      });
+      running.add(job);
+      return { auditRunId: run.id, status: 'running' };
     },
 
     async get(ctx, auditRunId) {

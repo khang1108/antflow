@@ -24,7 +24,7 @@ import type { Clock } from '../../core/security/ports';
 import type { VaultCrypto } from '../../core/security';
 import type { AuditRepository } from '../../core/auditRepository';
 import type { AuditHypothesis, FrozenImpactOracle, VariantScenario } from '../../contracts/incident';
-import type { BusinessInvariant, CampaignKind, FindingCandidate } from '../../contracts/campaign';
+import type { BusinessInvariant, Campaign, CampaignKind, FindingCandidate } from '../../contracts/campaign';
 import { variantScenarioSchema } from '../../contracts/incident';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
@@ -680,6 +680,111 @@ export interface ConfirmedTargetFinding {
   oracle: FrozenImpactOracle;
   /** The exploit with real principal headers, as the Arbiter ran it (kept server-side only). */
   exploit: VariantScenario;
+}
+
+/** At most this many unsettled candidates are judged by one re-judge request. */
+export const MAX_CANDIDATES_REJUDGED = 10;
+
+export interface RejudgeCampaignInput extends CampaignRuntimeScope {
+  ctx: RequestContext;
+  accountableHumanId: string;
+  /** The audit run's work session: the judge's probes are gated on its sandbox grant. */
+  sessionId: string;
+  campaignId: string;
+  findingKey: string;
+}
+
+export interface RejudgeCampaignResult {
+  campaign: Campaign;
+  confirmed: ConfirmedTargetFinding[];
+  ruled: Array<{ candidateId: string; verdict: string }>;
+  codeGraph: SecurityCodeGraph;
+  memberGraphs: ReadonlyMap<string, SecurityCodeGraph>;
+}
+
+/**
+ * Re-runs only the judging step of a campaign that closed inconclusive (for example because every
+ * judge session failed at the provider). Exploration is not repeated: each candidate still
+ * `submitted` or `needs_more_evidence` gets a NEW arbiter-judge session on a fresh instance of the
+ * system, checked out at the campaign's frozen commits, under the same citation rule (design §7).
+ * A confirmed candidate closes the campaign `closed_confirmed`; nothing else changes its status.
+ */
+export async function rejudgeCampaign(deps: TargetCampaignDeps, input: RejudgeCampaignInput): Promise<RejudgeCampaignResult> {
+  const { ctx } = input;
+  const campaign = await deps.campaigns.get(ctx.orgId, input.campaignId);
+  if (campaign.status !== 'closed_inconclusive') {
+    throw new ValidationError(`Only an inconclusive campaign can be re-judged; campaign ${campaign.id} is ${campaign.status}`);
+  }
+  const unsettled = (await deps.blackboard.listCandidates(ctx.orgId, campaign.id)).filter(
+    (c) => c.status === 'submitted' || c.status === 'needs_more_evidence',
+  );
+  if (unsettled.length === 0) throw new ValidationError(`Campaign ${campaign.id} has no unsettled candidate to judge`);
+  const members = systemMembersOf(input);
+  const memberIds = members.map((m) => m.target.targetId);
+  const frozen = new Map((campaign.members ?? []).map((m) => [m.targetId, m.commitSha]));
+  for (const member of members) {
+    const expected = frozen.get(member.target.targetId);
+    if (expected && member.commitSha && expected !== member.commitSha) {
+      throw new ValidationError(`Member ${member.target.targetId} is at ${member.commitSha}, not the campaign's frozen commit ${expected}`);
+    }
+  }
+  const principalRecipes = await deps.blackboard.listPrincipalRecipes(ctx.orgId, campaign.id);
+  const memberGraphs = new Map<string, SecurityCodeGraph>();
+  for (const member of members) memberGraphs.set(member.target.targetId, await buildCampaignCodeGraph(deps, ctx, member));
+  const invariants = await invariantsOf(deps, ctx.orgId, memberIds);
+  const systemId = input.system?.descriptor.systemId ?? systemIdFor([input.target.targetId]);
+  const arbiterCtx = { ...ctx, actorId: 'arbiter' };
+
+  return withCampaignRuntime(deps, ctx, { ...input, principalRecipes }, async (rt) => {
+    const confirmed: ConfirmedTargetFinding[] = [];
+    const ruled: Array<{ candidateId: string; verdict: string }> = [];
+    for (const candidate of unsettled.slice(0, MAX_CANDIDATES_REJUDGED)) {
+      const rule = deps.suppressions ? await deps.suppressions.matchFor(ctx.orgId, input.target.targetId, candidate) : null;
+      if (rule) {
+        await deps.blackboard.resolveCandidate(arbiterCtx, {
+          candidateId: candidate.id,
+          campaignId: campaign.id,
+          status: 'rejected',
+          rejectionReason: `Suppressed by rule ${rule.id}: ${rule.reason}`.slice(0, 1000),
+        });
+        ruled.push({ candidateId: candidate.id, verdict: 'suppressed' });
+        continue;
+      }
+      let outcome: { sessionId: string | null; verdict: string; reasoning: string };
+      try {
+        outcome = await judgeWithArbiter(deps, ctx, rt, memberGraphs, candidate, {
+          sessionId: input.sessionId,
+          campaignId: campaign.id,
+          systemId,
+          invariants,
+          accountableHumanId: input.accountableHumanId,
+        });
+      } catch (error) {
+        outcome = { sessionId: null, verdict: 'needs_more_evidence', reasoning: error instanceof Error ? error.message : String(error) };
+      }
+      ruled.push({ candidateId: candidate.id, verdict: outcome.verdict });
+      if (outcome.verdict === 'confirmed' && outcome.sessionId) {
+        const resolved = await deps.blackboard.resolveCandidate(arbiterCtx, { candidateId: candidate.id, campaignId: campaign.id, status: 'confirmed' });
+        confirmed.push({
+          candidate: resolved,
+          judgeSessionId: outcome.sessionId,
+          oracle: freezeConfirmedClaim(input.findingKey, resolved, deps.clock.now().toISOString()),
+          exploit: rt.principals.resolveScenario(resolved.exploit),
+        });
+      } else {
+        await deps.blackboard.resolveCandidate(arbiterCtx, {
+          candidateId: candidate.id,
+          campaignId: campaign.id,
+          status: outcome.verdict === 'rejected' ? 'rejected' : 'needs_more_evidence',
+          rejectionReason: rt.principals.mask(outcome.reasoning).slice(0, 1000),
+        });
+      }
+    }
+    const nowIso = deps.clock.now().toISOString();
+    const closed =
+      confirmed.length > 0 ? await deps.campaigns.update(ctx.orgId, campaign.id, { status: 'closed_confirmed', closedAt: nowIso }, nowIso) : campaign;
+    return { campaign: closed, confirmed, ruled, codeGraph: memberGraphs.get(input.target.targetId)!, memberGraphs };
+  });
 }
 
 export interface TargetCampaignResult extends Omit<RedCampaignResult, 'confirmed'> {

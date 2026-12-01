@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../../../core/context';
 import { ConflictError, ValidationError } from '../../../core/errors';
@@ -199,5 +202,88 @@ describe('I-11 — scheduled audits: opt-in, once per window, never over an acti
     for (const schedule of ['nightly_diff', 'weekly_full'] as const) {
       expect(dueAudit(schedule, sunday2am, [run({ status: 'running' })])).toBeNull();
     }
+  });
+});
+
+describe('re-judging an inconclusive audit run (judging step only)', () => {
+  const ctx: RequestContext = { orgId: 'org_1', actorId: 'usr_1', correlationId: 'c_1' };
+
+  function setup(status: AuditRunRecord['status'], verdict: string) {
+    const run: AuditRunRecord = {
+      id: 'audit_1', orgId: 'org_1', targetId: 'svc-a', systemId: 'sys-abc', auditScope: 'full_service', baseRef: null,
+      requestedBy: 'usr_1', startedAt: '2026-12-01T00:00:00Z', campaignId: 'camp_1', trigger: 'manual', headCommit: 'aaa111',
+      status, hypotheses: [], incidentIds: [], error: 'judge failed', completedAt: '2026-12-01T01:00:00Z', modelId: null,
+      inputTokens: 100, outputTokens: 10, estimatedUsd: 1,
+    } as AuditRunRecord;
+    const rows = new Map([[run.id, run]]);
+    const repo = {
+      failInterrupted: vi.fn(async () => undefined),
+      get: vi.fn(async (_o: string, id: string) => rows.get(id) ?? null),
+      finish: vi.fn(async (_o: string, id: string, input: Parameters<AuditRunsRepository['finish']>[2]) => {
+        rows.set(id, { ...rows.get(id)!, ...input });
+      }),
+    };
+    const manifest = (targetId: string) =>
+      targetManifestSchema.parse({ targetId, displayName: targetId, repoRef: `https://example.invalid/${targetId}`, runtime: { language: 'node_ts', startCommand: 'npm start', testCommand: 'npm test' } });
+    const targets = new Map(['svc-a', 'svc-b'].map((id) => [id, { targetId: id, displayName: id, ownerPrincipalId: 'usr_1', manifest: manifest(id) } as unknown as SecurityTargetRecord]));
+    const campaigns = {
+      get: vi.fn(async () => ({
+        id: 'camp_1',
+        status: 'closed_inconclusive',
+        members: [
+          { targetId: 'svc-a', displayName: 'svc-a', exposure: 'public', commitSha: 'aaa111' },
+          { targetId: 'svc-b', displayName: 'svc-b', exposure: 'internal', commitSha: 'bbb222' },
+        ],
+      })),
+    };
+    const prepareWorkspace = vi.fn((input: { baseRef: string; auditRunId: string }) => ({
+      appRoot: `/scratch/${input.auditRunId}`,
+      headCommit: input.baseRef,
+      cleanup: () => undefined,
+    }));
+    const rejudgeCampaign = vi.fn(async () => ({
+      campaign: { id: 'camp_1' },
+      confirmed: [],
+      ruled: [{ candidateId: 'cand_1', verdict }],
+      codeGraph: graph,
+      memberGraphs: new Map(),
+    }));
+    const incidents = { open: vi.fn() };
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-rejudge-'));
+    for (const id of targets.keys()) mkdirSync(path.join(targetsRoot, id));
+    const service = createAuditService({
+      repo: repo as unknown as AuditRunsRepository,
+      targets: { getByTargetId: vi.fn(async (_o: string, id: string) => targets.get(id) ?? null) },
+      campaigns,
+      incidents,
+      prepareWorkspace,
+      rejudgeCampaign,
+      runCampaign: vi.fn(async () => {
+        throw new Error('exploration must not run again on a re-judge');
+      }),
+      sandbox: {},
+      clock: { now: () => new Date('2026-12-01T02:00:00Z') },
+      targetsRoot,
+      worktreesRoot: '/scratch',
+    } as unknown as AuditServiceDeps);
+    return { service, rows, prepareWorkspace, rejudgeCampaign, incidents };
+  }
+
+  it('refuses a run that is not inconclusive, without judging anything', async () => {
+    const { service, rejudgeCampaign } = setup('completed', 'confirmed');
+    await expect(service.rejudge(ctx, 'audit_1')).rejects.toBeInstanceOf(ValidationError);
+    expect(rejudgeCampaign).not.toHaveBeenCalled();
+  });
+
+  it("judges on the campaign's frozen commits and opens no incident when nothing is confirmed", async () => {
+    const { service, rows, prepareWorkspace, rejudgeCampaign, incidents } = setup('inconclusive', 'needs_more_evidence');
+    const result = await service.rejudge(ctx, 'audit_1');
+    await service.idle();
+    expect(result.status).toBe('running');
+    expect(rejudgeCampaign).toHaveBeenCalledTimes(1);
+    expect(prepareWorkspace.mock.calls.map(([input]) => input.baseRef)).toEqual(['aaa111', 'bbb222']);
+    expect(incidents.open).not.toHaveBeenCalled();
+    expect(rows.get('audit_1')?.status).toBe('inconclusive');
+    expect(rows.get('audit_1')?.incidentIds).toEqual([]);
   });
 });
