@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../core/errors
 import type { Clock } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
 import { auditEvents, auditRuns, costRecords } from '../../db/schema';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type {
   CapabilityGrantRecord,
   CapabilityGrantRepository,
@@ -60,7 +60,8 @@ const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
   'recon-threat-modeler': 'recon-threat-modeler',
   recon: 'recon-threat-modeler',
   arbiter: 'arbiter',
-  'trust-gate': 'security-gatekeeper',
+  'patch-verification': 'arbiter',
+  'trust-gate': 'security-gatekeeper', // legacy cost records
   'security-gatekeeper': 'security-gatekeeper',
   gatekeeper: 'security-gatekeeper',
   'red-team-verifier': 'red-team-verifier',

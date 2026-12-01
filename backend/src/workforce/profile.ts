@@ -1,7 +1,7 @@
 import type { GrantEffect } from '../platform/workers/capabilityGrant.repository';
 import type { JobDescriptionInput } from '../platform/workers/workers.schemas';
-import type { ModelTierName } from '../integrations/llm/modelRegistry';
-import type { SkillPackId } from './harness/skills/index';
+import type { ReasoningEffort } from '../contracts/reasoningEffort';
+import type { SkillPackId } from './harness/definitions/skills';
 
 /** The v4.2 four-stage audit pipeline (dagExecutor); kept as its own type so it need not know the v5.0 roles. */
 export type DagWorkerSlug =
@@ -29,7 +29,11 @@ export interface CoreWorkerProfile {
   department: string;
   accentColor: 'purple' | 'teal' | 'blue' | 'pink';
   summary: string;
-  modelTier: ModelTierName;
+  /**
+   * Reasoning effort for the worker's own model calls (not agent runs, which declare their own
+   * `effort`). An effort an org admin pins on the worker's binding caps it.
+   */
+  defaultEffort: ReasoningEffort;
   skillPacks: SkillPackId[];
   jd: JobDescriptionInput;
   /**

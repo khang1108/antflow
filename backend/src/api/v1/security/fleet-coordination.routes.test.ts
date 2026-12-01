@@ -36,7 +36,7 @@ describe('Fleet Coordination Security Routes (/api/v1/security/fleet/*)', () => 
   });
 
   it('enforces 401, strict orgId isolation, per-repo 8-worker departments, dispatch, and peer negotiation', async () => {
-    const fixturesRoot = makeFixturesRoot({
+    const targetsRoot = makeFixturesRoot({
       'gateway-ts': {
         'src/app.ts': `
           import express from 'express';
@@ -108,7 +108,7 @@ async def handle(consumer):
       );
     }
 
-    const fleetGraphService = new FleetGraphService({ fixturesRoot, targetsRepo });
+    const fleetGraphService = new FleetGraphService({ targetsRoot, targetsRepo });
     const fleetCoordinationService = new FleetCoordinationService(fleetGraphService);
 
     const app = Fastify();
@@ -141,7 +141,7 @@ async def handle(consumer):
           throw new UnauthorizedError('Missing or invalid token');
         });
         registerFleetCoordinationRoutes(sub, {
-          fixturesRoot,
+          targetsRoot,
           targetsRepo,
           fleetGraphService,
           fleetCoordinationService,

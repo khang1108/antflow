@@ -4,7 +4,7 @@ import type { DatabaseClient } from '../../../db/client';
 import { anomalyClusters } from '../../../db/schema';
 import type { AnomalyCluster } from './anomalyHeuristics';
 
-export type AnomalyClusterStatus = 'open' | 'attached' | 'triaged' | 'incident_opened' | 'needs_human' | 'triage_unavailable';
+export type AnomalyClusterStatus = 'open' | 'attached' | 'triaged' | 'campaign_started' | 'incident_opened' | 'needs_human' | 'triage_unavailable';
 
 export interface AnomalyClusterRecord {
   id: string;
@@ -18,6 +18,8 @@ export interface AnomalyClusterRecord {
   triageLabel: string | null;
   lastTriagedAt: string | null;
   incidentId: string | null;
+  /** Plan 6.10: the focused campaign this cluster started, if any. */
+  auditRunId: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -52,6 +54,7 @@ function mapRow(row: typeof anomalyClusters.$inferSelect): AnomalyClusterRecord 
     triageLabel: row.triageLabel,
     lastTriagedAt: row.lastTriagedAt,
     incidentId: row.incidentId,
+    auditRunId: row.auditRunId ?? null,
     firstSeenAt: row.firstSeenAt,
     lastSeenAt: row.lastSeenAt,
   };
@@ -141,6 +144,7 @@ export function createAnomalyClustersRepository(client: DatabaseClient) {
       patch: {
         status?: AnomalyClusterStatus;
         incidentId?: string | null;
+        auditRunId?: string | null;
         triageLabel?: string | null;
         triageJson?: string | null;
         lastTriagedAt?: string;

@@ -13,6 +13,8 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { LearnedArtifactApprovals } from './LearnedArtifactApprovals';
+import { SkillVersionProposals } from './SkillVersionProposals';
 
 function describeApprovalResource(approval: SecurityApproval): string {
   const resource = parseSecurityApprovalResource(approval.resource);
@@ -270,6 +272,8 @@ export function ApprovalsPage() {
           </div>
         </section>
       )}
+      <LearnedArtifactApprovals />
+      <SkillVersionProposals />
     </div>
   );
 }

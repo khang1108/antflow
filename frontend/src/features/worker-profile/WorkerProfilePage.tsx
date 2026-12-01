@@ -21,6 +21,7 @@ import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { WorkerAgentCostsPanel } from './WorkerAgentCostsPanel';
 import { WorkerGovernancePanel } from './WorkerGovernancePanel';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
 import { describeModelSelection } from '@/features/workforce/workerModelSelection';
@@ -439,6 +440,7 @@ function WorkerProfileView({ worker }: { worker: DigitalWorker }) {
           {backendDetail && (
             <WorkerGovernancePanel detail={backendDetail} onChanged={handleGovernanceChanged} />
           )}
+          <WorkerAgentCostsPanel workerId={worker.id} role={worker.role} />
         </div>
       </div>
     </div>

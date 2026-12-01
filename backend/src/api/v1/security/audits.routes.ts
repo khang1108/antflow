@@ -24,6 +24,12 @@ export const registerAuditsRoutes: SecurityRouteRegistrar = (app, options) => {
     return reply.code(202).send(result);
   });
 
+  // Re-runs only the judging step of an inconclusive run (fresh arbiter-judge sessions); poll GET /audits/:id.
+  app.post('/audits/:id/rejudge', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    const { id } = auditRunIdParamsSchema.parse(request.params);
+    return reply.code(202).send(await auditRuns.rejudge(toCtx(request), id));
+  });
+
   app.get('/audits', async (request) => {
     const query = listAuditRunsQuerySchema.parse(request.query);
     return { auditRuns: await auditRuns.list(toCtx(request), query) };

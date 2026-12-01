@@ -267,10 +267,9 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       gateway: { port: 4330, listening: true, servingTargetsCount: 1 },
       sandbox: { enabled: true },
       notifications: { inApp: true, slackConfigured: false },
-      demoEnabled: false,
     });
     const runtime = await api.getRuntimeStatus();
-    expect(runtime.demoEnabled).toBe(false);
+    expect(runtime.notifications.inApp).toBe(true);
   });
 
   it('parses legacy & enriched advisories and executes 1-click advisory lookup', async () => {
@@ -330,8 +329,7 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       results: [
         {
           targetId: 'finledger-pay',
-          outcome: 'incident_opened',
-          incidentId: 'inc-99',
+          outcome: 'campaign_started',
           resolvedVersion: '4.17.11',
         },
       ],
@@ -341,7 +339,7 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       advisoryId: 'GHSA-jf85-cpcp-j695',
       targetIds: ['finledger-pay'],
     });
-    expect(lookup.results[0]?.outcome).toBe('incident_opened');
+    expect(lookup.results[0]?.outcome).toBe('campaign_started');
   });
 
   it('calls retriageAnomaly and extracts triage rationale safely', async () => {

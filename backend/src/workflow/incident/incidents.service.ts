@@ -8,7 +8,7 @@ import { createSecretRedactor } from "../../engine/guardrails/secretRedactor";
 import type { Clock } from "../../core/security";
 import type { DatabaseClient } from "../../db/client";
 import type { AssignmentRepository } from "../../platform/workers/assignment.repository";
-import type { AuditRepository } from "../../core/audit/auditRepository";
+import type { AuditRepository } from "../../core/auditRepository";
 import type { OrganizationRepository } from "../../platform/auth/organization.repository";
 import type { RequestContext } from "../../core/context";
 import type { WorkerRepository } from "../../platform/workers/worker.repository";
@@ -101,6 +101,13 @@ export interface IncidentService {
     incidentId: string,
     input: AttachFindingInput,
   ): Promise<SecurityFindingRecord>;
+  /** Design §14.8: records the member Blue patches (validated by the caller) and its fix branch. */
+  setFindingFixTarget(
+    ctx: RequestContext,
+    incidentId: string,
+    findingId: string,
+    input: { fixTargetId: string; branchName: string },
+  ): Promise<SecurityFindingRecord>;
   transitionFinding(
     ctx: RequestContext,
     incidentId: string,
@@ -177,6 +184,7 @@ function mapIncidentStatusToEventType(
     case "not_affected":
     case "not_reachable":
     case "unsupported_runtime":
+    case "inconclusive":
     case "not_exploitable":
     case "cancelled":
       return "AUDIT_COMPLETED";
@@ -533,6 +541,11 @@ export function createIncidentService(
           status: "confirmed",
           branchName: input.branchName ?? null,
           oracle: input.oracle ?? null,
+          system: {
+            systemId: input.systemId ?? null,
+            entryServiceId: input.entryServiceId ?? null,
+            entryExposure: input.entryExposure ?? null,
+          },
           nowIso,
         });
 
@@ -551,6 +564,24 @@ export function createIncidentService(
 
         return finding;
       });
+    },
+
+    async setFindingFixTarget(ctx, incidentId, findingId, input) {
+      const finding = await incidentsRepo.setFindingFixTarget(ctx, {
+        incidentId,
+        findingId,
+        fixTargetId: input.fixTargetId,
+        branchName: input.branchName,
+        nowIso: clock.now().toISOString(),
+      });
+      await auditRepo.append(ctx, {
+        action: "incident.finding_fix_target_set",
+        targetType: "security_finding",
+        targetId: findingId,
+        outcome: "success",
+        evidence: { incidentId, fixTargetId: input.fixTargetId, branchName: input.branchName },
+      });
+      return finding;
     },
 
     async transitionFinding(ctx, incidentId, findingId, to, rawOptions) {
@@ -926,6 +957,9 @@ export function createIncidentService(
 
         if (partial.hypothesis) {
           nextDetail.hypothesis = partial.hypothesis;
+        }
+        if (partial.campaignCandidate) {
+          nextDetail.campaignCandidate = partial.campaignCandidate;
         }
         if (partial.tt77SeverityRef !== undefined) {
           nextDetail.tt77SeverityRef = partial.tt77SeverityRef;

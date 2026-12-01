@@ -51,6 +51,11 @@ export interface WatchdogDeps {
   incidents: {
     list(ctx: RequestContext): Promise<Array<{ id?: string; targetId: string; advisoryId: string | null }>>;
   };
+  /**
+   * Design §6: a target/advisory pair the advisory chain already answered (any VEX statement) is
+   * known, exactly like one with an incident, so a tick never re-runs the chain for it.
+   */
+  vex?: { list(orgId: string): Promise<Array<{ targetId: string; advisoryId: string }>> };
   intel: {
     importAdvisory(
       ctx: RequestContext,
@@ -60,7 +65,7 @@ export interface WatchdogDeps {
   };
   osv: Pick<OsvClient, 'queryBatch' | 'getVuln'>;
   clock: Clock;
-  fixturesRoot: string;
+  targetsRoot: string;
   budget?: WatchdogBudget;
   /** Short, secret-free operational lines (budget truncation, per-target failures). */
   log?: (line: string) => void;
@@ -194,7 +199,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
       targetByKey.set(targetKey, target);
       let packages: LockedPackage[];
       try {
-        const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+        const root = resolveContainedPath(deps.targetsRoot, target.targetId, {
           mustExist: true,
           allowRoot: false,
         });
@@ -236,6 +241,8 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
       string,
       {
         incidents: Array<{ id?: string; targetId: string; advisoryId: string | null }>;
+        /** Target/advisory pairs with a VEX statement. */
+        answered: Array<{ targetId: string; advisoryId: string }>;
         advisories: SecurityAdvisoryRecord[];
         incidentsOpened: number;
         queuedCount: number;
@@ -256,6 +263,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
         const ctx = systemCtx(orgId, nowIso);
         state = {
           incidents: await deps.incidents.list(ctx),
+          answered: deps.vex ? (await deps.vex.list(orgId)).map(({ targetId, advisoryId }) => ({ targetId, advisoryId })) : [],
           advisories: await deps.advisories.listByOrg(orgId),
           incidentsOpened: 0,
           queuedCount: 0,
@@ -283,7 +291,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
       const pending: SecurityTargetRecord[] = [];
       for (const target of targets) {
         const state = await orgState(target.orgId);
-        if (knownIdentities(target.targetId, state.incidents, state.advisories).has(hit.vulnId)) {
+        if (knownIdentities(target.targetId, [...state.incidents, ...state.answered], state.advisories).has(hit.vulnId)) {
           result.skippedKnown += 1;
           state.skippedKnown += 1;
         } else {
@@ -351,7 +359,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
           }
         }
 
-        const known = knownIdentities(target.targetId, state.incidents, state.advisories);
+        const known = knownIdentities(target.targetId, [...state.incidents, ...state.answered], state.advisories);
         if (
           identities.some(
             (id) => known.has(id) || state.seenCandidateKeys.has(`${target.targetId}\u0000${id}`),
@@ -416,7 +424,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
             continue;
           }
           const identities = [core.advisoryId, ...core.aliases];
-          const known = knownIdentities(target.targetId, state.incidents, state.advisories);
+          const known = knownIdentities(target.targetId, [...state.incidents, ...state.answered], state.advisories);
           if (identities.some((id) => known.has(id))) {
             const matchingInc = state.incidents.find(
               (inc) => inc.targetId === target.targetId && inc.advisoryId && identities.includes(inc.advisoryId),
@@ -567,7 +575,7 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
       for (const item of actionable) {
         const { core, target, contextual } = item;
         const identities = [core.advisoryId, ...core.aliases];
-        const known = knownIdentities(target.targetId, state.incidents, state.advisories);
+        const known = knownIdentities(target.targetId, [...state.incidents, ...state.answered], state.advisories);
         if (identities.some((id) => known.has(id))) {
           result.skippedKnown += 1;
           state.skippedKnown += 1;
@@ -618,14 +626,15 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
             importOpts,
           );
           for (const outcome of imported.results) {
-            if (outcome.outcome === 'incident_opened') {
-              result.incidentsOpened += 1;
-              state.incidentsOpened += 1;
+            if (outcome.outcome === 'campaign_started' || outcome.outcome === 'campaign_running') {
+              // Design §6: the advisory chain now runs; an incident opens only if the Arbiter
+              // confirms an exploit, and every other exit is a VEX statement. A started chain
+              // spends the same per-tick budget a new incident used to (it is what costs tokens).
+              if (outcome.outcome === 'campaign_started') {
+                result.incidentsOpened += 1;
+                state.incidentsOpened += 1;
+              }
               if (touched) touched.openedOrQueued = true;
-              state.incidents.push({
-                targetId: outcome.targetId,
-                advisoryId: imported.advisory.advisoryId,
-              });
               if (deps.watchdogRepo) {
                 await deps.watchdogRepo.upsertAdvisoryAssessment({
                   orgId,
@@ -637,8 +646,8 @@ export function createOsvWatchdog(deps: WatchdogDeps) {
                   reachabilityTier: contextual.reachabilityTier,
                   systemImpactLevel: contextual.systemImpactLevel,
                   systemImpactScore: contextual.systemImpactScore,
-                  disposition: 'incident_opened',
-                  incidentId: outcome.incidentId,
+                  disposition: 'campaign_started',
+                  incidentId: null,
                   matchedEntrypoints: contextual.matchedEntrypoints,
                   hasAuthGuard: contextual.hasAuthGuard,
                   structuralSignals: contextual.structuralSignals,

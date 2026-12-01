@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, lte, or } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
 import { notificationOutbox as table, organizations } from '../../db/schema';
 import type { Clock } from '../../core/security';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { IncidentService } from '../../workflow/incident/incidents.service';
 import { notificationSchema } from '../../contracts/incident';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';

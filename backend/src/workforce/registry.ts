@@ -11,13 +11,9 @@ import { arbiterProfile } from './roles/arbiter/profile';
 export type { CoreWorkerCapabilityTemplate, CoreWorkerProfile, CoreWorkerSlug, DagWorkerSlug } from './profile';
 
 /**
- * The Built-in Core Workers. The first four are the v4.2 audit pipeline
- * (docs/momo_shieldops_spec.md §3.1.1): Recon -> Red-Team Verifier -> Patch
- * Engineer -> Security Gatekeeper. The last four complete the v5.0 six-role
- * response team (§4.1): Threat Intel Analyst, Containment Officer, Triage &
- * Hunt Analyst and Arbiter. `red-team-verifier` / `patch-engineer` keep their
- * slugs (stored worker identity) but are presented as Red Team Operator /
- * Blue Team Engineer.
+ * The 8 core workers of the fixed response team (docs/[SPEC] - General.md §4.1).
+ * `red-team-verifier` / `patch-engineer` keep their slugs (stored worker
+ * identity) but are presented as Red Team Operator / Blue Team Engineer.
  */
 export const CORE_WORKER_PROFILES: readonly CoreWorkerProfile[] = [
   reconThreatModelerProfile,

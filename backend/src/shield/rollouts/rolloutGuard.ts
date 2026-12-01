@@ -31,7 +31,7 @@ export function assertRolloutAllowed(input: AssertRolloutAllowedInput): void {
     throw new RolloutNotAllowedError(`Trust Report autonomy level is ${trustReport.autonomyLevel ?? 'unclassified'}, not 2`);
   }
   if (trustReport.diffSha256 !== input.currentDiffSha256) {
-    throw new RolloutNotAllowedError('worktree diff changed since the Trust Gate verified it (diffSha256 mismatch)');
+    throw new RolloutNotAllowedError('worktree diff changed since verification graded it (diffSha256 mismatch)');
   }
   if (!manifest.deployment) throw new RolloutNotAllowedError(`target ${manifest.targetId} has no deployment block`);
   if (input.activeRollout) throw new RolloutNotAllowedError(`rollout ${input.activeRollout.id} is already active on this target`);

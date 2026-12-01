@@ -29,8 +29,8 @@ describe('RolloutController — finding.findingKey vs finding.id replayKit regre
   it('succeeds when incident.detail.oracles and winningExploits are keyed by finding.findingKey while finding.id is fnd_...', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'rollout-ctrl-test-'));
     tempDirs.push(root);
-    const fixturesRoot = path.join(root, 'fixtures');
-    const targetDir = path.join(fixturesRoot, 'minibank-mobile');
+    const targetsRoot = path.join(root, 'fixtures');
+    const targetDir = path.join(targetsRoot, 'minibank-mobile');
     mkdirSync(targetDir, { recursive: true });
     writeFileSync(path.join(targetDir, 'index.js'), 'console.log("ok");\n', 'utf-8');
 
@@ -95,7 +95,7 @@ describe('RolloutController — finding.findingKey vs finding.id replayKit regre
     const container = createContainer({
       dbPath: ':memory:',
       clock,
-      fixturesRoot,
+      targetsRoot,
       deployment,
       worktreeResolver: {
         async resolve() {
@@ -211,11 +211,12 @@ describe('RolloutController — finding.findingKey vs finding.id replayKit regre
       findingId: finding.id,
       diffSha256,
       verdict: 'verified',
-      gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({
+      gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({
         id,
         passed: true,
         detail: 'ok',
       })),
+      judgeSessionId: 'js_test',
       changeClass: 'stateless',
       changeClassReasons: ['dependency bump'],
       autonomyLevel: 2,
@@ -251,7 +252,7 @@ describe('RolloutController — finding.findingKey vs finding.id replayKit regre
           return { worktreePath: realpathSync(worktreeDir), currentDiffSha256: diffSha256 };
         },
       },
-      fixturesRoot,
+      targetsRoot,
       gatewayBaseUrl: 'http://127.0.0.1:4330',
       probeClientFor: () => ({
         health: async () => true,

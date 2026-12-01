@@ -1,5 +1,5 @@
 import { and, between, desc, eq, isNotNull, isNull, or } from 'drizzle-orm';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import type { Clock } from '../../../core/security/ports';
 import type { DatabaseClient } from '../../../db/client';
@@ -193,7 +193,7 @@ export function createContainmentOfficerPort(deps: ContainmentOfficerDeps): Cont
       const authState = takeAuth(workerId, ctx.correlationId);
       if (!authState) throw new Error('Officer not authorized');
       const profile = requireCoreProfile('containment-officer');
-      const resolved = await deps.resolveWorkerModel(ctx.orgId, authState.runtimeBindingRef);
+      const resolved = await deps.resolveWorkerModel(ctx.orgId, authState.runtimeBindingRef, profile.defaultEffort);
       const instructions = compileSystemPrompt({
         displayName: profile.displayName,
         roleTitle: profile.roleTitle,

@@ -91,6 +91,7 @@ export type ThreatHuntOutcome =
   | 'not_applicable'
   | 'immune'
   | 'incident_opened'
+  | 'campaign_started'
   | 'already_open'
   | 'failed';
 

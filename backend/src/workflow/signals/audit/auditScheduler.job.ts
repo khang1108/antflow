@@ -49,7 +49,9 @@ export function dueAudit(
 
 export interface AuditSchedulerDeps {
   targets: { listAll(): Promise<SecurityTargetRecord[]> };
-  runs: { list(orgId: string, options: { targetId?: string; limit: number }): Promise<AuditRunRecord[]> };
+  runs: { list(orgId: string, options: { targetId?: string; systemId?: string; limit: number }): Promise<AuditRunRecord[]> };
+  /** §14.6: the system a target belongs to; members of one system share one schedule history. */
+  systemOf?: (orgId: string, targetId: string) => Promise<string>;
   audits: Pick<AuditService, 'start'>;
   clock: Clock;
   log?: (line: string) => void;
@@ -67,11 +69,22 @@ export function createAuditScheduler(deps: AuditSchedulerDeps, intervalMs = AUDI
   async function runTick(): Promise<string[]> {
     const now = deps.clock.now();
     const started: string[] = [];
+    const systemsSeen = new Set<string>();
     for (const target of await deps.targets.listAll()) {
       const schedule = target.auditSchedule ?? target.manifest.auditSchedule;
       if (schedule === 'off') continue;
       try {
-        const due = dueAudit(schedule, now, await deps.runs.list(target.orgId, { targetId: target.targetId, limit: 20 }));
+        // One audit per system: a system already handled this tick is skipped, and the schedule
+        // history is the system's (any member's run counts), plus the target's pre-system runs.
+        const systemId = deps.systemOf ? await deps.systemOf(target.orgId, target.targetId) : null;
+        if (systemId) {
+          if (systemsSeen.has(`${target.orgId}:${systemId}`)) continue;
+          systemsSeen.add(`${target.orgId}:${systemId}`);
+        }
+        const history = await deps.runs.list(target.orgId, { targetId: target.targetId, limit: 20 });
+        const systemRuns = systemId ? await deps.runs.list(target.orgId, { systemId, limit: 20 }) : [];
+        const runs = [...new Map([...history, ...systemRuns].map((r) => [r.id, r])).values()];
+        const due = dueAudit(schedule, now, runs);
         if (!due) continue;
         const result = await deps.audits.start(
           systemCtx(target.orgId, target.targetId, now.toISOString()),

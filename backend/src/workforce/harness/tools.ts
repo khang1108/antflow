@@ -7,7 +7,7 @@ import * as ts from 'typescript';
 import { z } from 'zod';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
 import type { RequestContext } from '../../core/context';
 import { GIT_SAFE_ARGS } from '../../platform/targets/targetRegistry';
@@ -15,7 +15,7 @@ import { enforceWorkerGate } from '../../platform/workers/iamGate';
 import { isBlockedSensitivePath, resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
-import { loadSkillPacks } from './skills';
+import { loadSkillPacks } from './definitions/skills';
 import {
   extractAstCompoundContext,
   queryFleetKnowledgeGraph,
@@ -53,10 +53,16 @@ export interface SandboxHttpProbeResult {
   responses: SandboxHttpProbeResponse[];
   healthAliveAfter: boolean;
   error?: string;
+  /** Principal-recipe setup steps of this probe: status and variable names set, never values. */
+  setup?: Array<{ status: number | null; extracted: string[] }>;
+  /** Design §14.6: what other system members logged during this probe (redacted). */
+  observations?: Array<{ service: string; lines: string[] }>;
 }
 
 export type SandboxHttpProber = (input: {
   findingId?: string;
+  /** Design §14.6: the system member (targetId) to probe; required when the system has several. */
+  service?: string;
   requests: VariantRequest[];
 }) => Promise<SandboxHttpProbeResult> | SandboxHttpProbeResult;
 
@@ -110,6 +116,8 @@ export interface SecurityToolsContext {
   trafficReader?: TrafficReader;
   containmentProposer?: ContainmentProposer;
   execFileSyncFn?: typeof execFileSync;
+  /** Org-approved skill version body (design §10.2); null serves the shipped SKILL.md. */
+  resolveSkillOverride?: (skillId: string) => Promise<string | null>;
 }
 
 function toRequestContext(context: SecurityToolsContext): RequestContext {
@@ -186,7 +194,7 @@ async function runGated<T>(context: SecurityToolsContext, params: GateParams, fn
 }
 
 const MAX_TREE_ENTRIES = 2000;
-const SKIPPED_DIR_NAMES = new Set(['node_modules', '.git', '.antflow-worktrees']);
+const SKIPPED_DIR_NAMES = new Set(['node_modules', '.git', '.antflow-worktrees', 'worktrees']);
 
 function safeReaddir(dirReal: string) {
   try {
@@ -815,6 +823,8 @@ const writeNewFileInputSchema = z.object({
 
 const sandboxHttpProbeInputSchema = z.object({
   findingId: z.string().trim().min(1).max(64).optional(),
+  /** Member targetId to send to (required on a multi-service system; a request may override it). */
+  service: z.string().trim().regex(/^[a-z0-9-]{1,80}$/).optional(),
   requests: z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS),
 });
 
@@ -1322,12 +1332,15 @@ export function createSecurityTools(context: SecurityToolsContext) {
       description: 'Load 1 to 4 domain security skill playbooks by ID (redacted before returning).',
       inputSchema: loadSkillInputSchema,
       execute: async (input): Promise<{ skills: Array<{ id: string; content: string }> }> =>
-        runGated(context, gateParams(context, 'workspace:files:read', input.skillIds.join(',')), () => {
+        runGated(context, gateParams(context, 'workspace:files:read', input.skillIds.join(',')), async () => {
           const packs = loadSkillPacks(input.skillIds);
+          const overrides = context.resolveSkillOverride
+            ? await Promise.all(input.skillIds.map((id) => context.resolveSkillOverride!(id)))
+            : [];
           return {
             skills: input.skillIds.map((id, idx) => ({
               id,
-              content: context.secretRedactor.redact(packs[idx] ?? ''),
+              content: context.secretRedactor.redact(overrides[idx] ?? packs[idx] ?? ''),
             })),
           };
         }),
@@ -1456,7 +1469,8 @@ export function createSecurityTools(context: SecurityToolsContext) {
     }),
 
     sandbox_http_probe: tool({
-      description: 'Probe the sandboxed application over HTTP via the configured httpProber port.',
+      description:
+        'Probe the sandboxed application over HTTP. On a multi-service system pass `service` (a member targetId); a single request may name another member with its own `service`.',
       inputSchema: sandboxHttpProbeInputSchema,
       execute: async (
         input,
@@ -1476,6 +1490,7 @@ export function createSecurityTools(context: SecurityToolsContext) {
             httpProbeCount += 1;
             const result = await context.httpProber({
               findingId: input.findingId,
+              ...(input.service ? { service: input.service } : {}),
               requests: input.requests,
             });
             return context.secretRedactor.redactObject(result);

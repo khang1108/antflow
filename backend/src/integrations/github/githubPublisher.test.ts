@@ -12,6 +12,7 @@ import { createFakeGitHubPublisherPort } from './fakeGitHubPublisherPort';
 import { computeActionFingerprint, evaluatePublishEligibility, publishIdempotencyKey } from './githubPublisher';
 import { createGitHubAppClient } from './githubAppClient';
 import { safeGitArgs } from './githubPublisherPort';
+import { newJudgeRequestId } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 
 const close: (() => Promise<void>)[] = [];
 const dirs: string[] = [];
@@ -53,11 +54,42 @@ async function setup() {
   for (const status of ['blue_patching', 'oracle_check', 'red_reattack', 'held'] as const) {
     await c.services.incidents.recordRound(ctx, incident.id, finding.id, { roundNumber: 1, status, phase1Passed: true, variantsTried: 2, winningVariantIds: [], oracleRetries: 0 });
   }
-  const verified = await c.services.incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', { diffSha256: diff, finalVerification: { findingId: finding.id, diffSha256: diff, hiddenVariantsTried: 3, hiddenVariantsWon: 0, testCommandPassed: true, existingTestsUnmodified: true } });
-  const trustReport = await c.repositories.incidents.createTrustReport(ctx, { incidentId: incident.id, findingId: finding.id, diffSha256: diff, verdict: 'verified', gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })), changeClass: null, changeClassReasons: [], autonomyLevel: null, autonomyReason: null, warnings: [], advisoryReview: null, createdAt: now.toISOString() });
+  const judgeSessionId = await recordFixedJudgeSession(c, ctx.orgId, incident.id, finding.id, now.toISOString());
+  const verified = await c.services.incidents.transitionFinding(ctx, incident.id, finding.id, 'verified', { diffSha256: diff, finalVerification: finalVerification(finding.id, diff, judgeSessionId) });
+  const trustReport = await c.repositories.incidents.createTrustReport(ctx, verifiedReport(incident.id, finding.id, diff, judgeSessionId, now.toISOString()));
   const input = { incidentId: incident.id, findingId: finding.id };
   const sign = () => c.services.policies.signPolicy(ctx, { targetId: 'test', githubRepo: 'example/test', expiresAt: '2026-02-01T00:00:00.000Z' });
-  return { ...built, c, ctx, fake, input, incident, verified, diff, sign, now, root, git, trustReport, token: signed.token };
+  return { ...built, c, ctx, fake, input, incident, verified, diff, sign, now, root, git, trustReport, judgeSessionId, token: signed.token };
+}
+
+type Container = ReturnType<typeof buildApp>['container'];
+
+/** A judge `patch` session that ruled `fixed`, citing one recorded PoC replay and one recorded control. */
+async function recordFixedJudgeSession(c: Container, orgId: string, incidentId: string, findingId: string, nowIso: string, cite: 'both' | 'poc_only' = 'both') {
+  const judge = c.repositories.judgeEvidence;
+  const sessionId = await judge.startSession({ orgId, purpose: 'patch', systemId: 'sys-000000000001', incidentId, findingId, startedAt: nowIso });
+  const poc = newJudgeRequestId();
+  const ctl = newJudgeRequestId();
+  for (const [id, purpose] of [[poc, 'poc_replay'], [ctl, 'control']] as const) {
+    await judge.recordRequest({ orgId, id, sessionId, serviceId: 'test', purpose, request: {}, response: { status: 403 }, recordedAt: nowIso });
+  }
+  await judge.finishSession(orgId, sessionId, {
+    verdict: 'fixed', verdictDowngraded: false, reasoning: 'PoC blocked, owner still served',
+    citedRequestIds: cite === 'both' ? [poc, ctl] : [poc], facts: null, modelId: 'mock', transcript: [], finishedAt: nowIso,
+  });
+  return sessionId;
+}
+
+function finalVerification(findingId: string, diff: string, judgeSessionId: string) {
+  return { findingId, diffSha256: diff, testCommandPassed: true as const, existingTestsUnmodified: true as const, judgeSessionId, judgeVerdict: 'fixed' as const, verifiedOn: [] };
+}
+
+function verifiedReport(incidentId: string, findingId: string, diff: string, judgeSessionId: string | null, nowIso: string) {
+  return {
+    incidentId, findingId, diffSha256: diff, verdict: 'verified' as const,
+    gates: (['tests', 'judge_fixed', 'integrity'] as const).map(id => ({ id, passed: true, detail: 'passed' })),
+    judgeSessionId, changeClass: null, changeClassReasons: [], autonomyLevel: null, autonomyReason: null, warnings: [], advisoryReview: null, createdAt: nowIso,
+  };
 }
 
 it('I-8 automatically opens only a draft, is idempotent, and resolves after human merge', async () => {
@@ -95,17 +127,48 @@ it('requires approval without policy, consumes once, and rejects replay', async 
   expect(fake.openedPrs).toHaveLength(1);
 });
 
-it('fails closed on revoked/expired policies, disabled protection, missing checks and changed diffs', async () => {
-  const { c, ctx, fake, input, sign, verified, diff, now, trustReport } = await setup();
+it('§9 refuses to publish without an arbiter-judge `fixed` verdict that cites recorded requests of its own session', async () => {
+  const { c, ctx, sign, verified, diff, now, trustReport, judgeSessionId, incident } = await setup();
   const policy = await sign();
-  const eligible = { policy, finding: verified, currentDiffSha256: diff, nowIso: now.toISOString(), protection: { requiresReview: true }, trustReport };
+  const judgeOf = async (id: string) => ({
+    session: await c.repositories.judgeEvidence.getSession(ctx.orgId, id),
+    requests: (await c.repositories.judgeEvidence.listRequests(ctx.orgId, id)).map((r) => ({ id: r.id, purpose: r.purpose })),
+  });
+  const base = { policy, finding: verified, currentDiffSha256: diff, nowIso: now.toISOString(), protection: { requiresReview: true }, trustReport };
+  const good = await judgeOf(judgeSessionId);
+  expect(evaluatePublishEligibility({ ...base, judge: good }).kind).toBe('auto_draft_pr');
+  // No session at all, or a report that names none.
+  expect(evaluatePublishEligibility({ ...base, judge: { session: null, requests: [] } }).kind).toBe('rejected');
+  expect(evaluatePublishEligibility({ ...base, trustReport: { ...trustReport, judgeSessionId: null }, judge: good }).kind).toBe('rejected');
+  // A stored `fixed` that does not cite a recorded control is re-checked in code and refused.
+  const pocOnly = await recordFixedJudgeSession(c, ctx.orgId, incident.id, verified.id, now.toISOString(), 'poc_only');
+  const pocOnlyFinding = { ...verified, finalVerification: { ...verified.finalVerification!, judgeSessionId: pocOnly } };
+  expect(
+    evaluatePublishEligibility({ ...base, finding: pocOnlyFinding, trustReport: { ...trustReport, judgeSessionId: pocOnly }, judge: await judgeOf(pocOnly) }).kind,
+  ).toBe('rejected');
+  // Not `fixed`, downgraded, or another finding's session.
+  expect(evaluatePublishEligibility({ ...base, judge: { ...good, session: { ...good.session!, verdict: 'not_fixed' } } }).kind).toBe('rejected');
+  expect(evaluatePublishEligibility({ ...base, judge: { ...good, session: { ...good.session!, verdictDowngraded: true } } }).kind).toBe('rejected');
+  expect(evaluatePublishEligibility({ ...base, judge: { ...good, session: { ...good.session!, findingId: 'fnd_other' } } }).kind).toBe('rejected');
+  // The fix target must be the member the judge ran patched.
+  const elsewhere = { ...verified, fixTargetId: 'ledger', finalVerification: { ...verified.finalVerification!, verifiedOn: [{ targetId: 'test', commitSha: null, patched: true }] } };
+  expect(evaluatePublishEligibility({ ...base, finding: elsewhere, judge: good }).kind).toBe('rejected');
+});
+
+it('fails closed on revoked/expired policies, disabled protection, missing checks and changed diffs', async () => {
+  const { c, ctx, fake, input, sign, verified, diff, now, trustReport, judgeSessionId } = await setup();
+  const policy = await sign();
+  const session = await c.repositories.judgeEvidence.getSession(ctx.orgId, judgeSessionId);
+  const requests = (await c.repositories.judgeEvidence.listRequests(ctx.orgId, judgeSessionId)).map((r) => ({ id: r.id, purpose: r.purpose }));
+  const eligible = { policy, finding: verified, currentDiffSha256: diff, nowIso: now.toISOString(), protection: { requiresReview: true }, trustReport, judge: { session, requests } };
   expect(evaluatePublishEligibility(eligible).kind).toBe('auto_draft_pr');
   expect(evaluatePublishEligibility({ ...eligible, trustReport: null }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, trustReport: { ...trustReport, verdict: 'failed' } }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, trustReport: { ...trustReport, diffSha256: '0'.repeat(64) } }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, policy: { ...policy, status: 'revoked' } }).kind).toBe('approval_required');
   expect(evaluatePublishEligibility({ ...eligible, policy: { ...policy, expiresAt: '2025-01-01T00:00:00Z' } }).kind).toBe('approval_required');
-  expect(evaluatePublishEligibility({ ...eligible, finding: { ...verified, finalVerification: null } }).kind).toBe('approval_required');
+  // No final verification naming the judge session -> nothing to publish.
+  expect(evaluatePublishEligibility({ ...eligible, finding: { ...verified, finalVerification: null } }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, finding: { ...verified, branchName: 'evil' } }).kind).toBe('approval_required');
   expect(evaluatePublishEligibility({ ...eligible, finding: { ...verified, status: 'engaging' } }).kind).toBe('rejected');
   expect(evaluatePublishEligibility({ ...eligible, currentDiffSha256: '0'.repeat(64) }).kind).toBe('rejected');
@@ -203,31 +266,9 @@ it('transitions incident out of awaiting_approval on rejected approval (escalate
     branchName: 'antflow/fix-test-finding-2',
   });
   await c.services.incidents.transitionFinding(ctx, incident.id, f2.id, 'engaging');
-  await c.services.incidents.transitionFinding(ctx, incident.id, f2.id, 'verified', {
-    diffSha256: diff,
-    finalVerification: {
-      findingId: f2.id,
-      diffSha256: diff,
-      hiddenVariantsTried: 3,
-      hiddenVariantsWon: 0,
-      testCommandPassed: true,
-      existingTestsUnmodified: true,
-    },
-  });
-  await c.repositories.incidents.createTrustReport(ctx, {
-    incidentId: incident.id,
-    findingId: f2.id,
-    diffSha256: diff,
-    verdict: 'verified',
-    gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map(id => ({ id, passed: true, detail: 'passed' })),
-    changeClass: null,
-    changeClassReasons: [],
-    autonomyLevel: null,
-    autonomyReason: null,
-    warnings: [],
-    advisoryReview: null,
-    createdAt: now.toISOString(),
-  });
+  const f2Judge = await recordFixedJudgeSession(c, ctx.orgId, incident.id, f2.id, now.toISOString());
+  await c.services.incidents.transitionFinding(ctx, incident.id, f2.id, 'verified', { diffSha256: diff, finalVerification: finalVerification(f2.id, diff, f2Judge) });
+  await c.repositories.incidents.createTrustReport(ctx, verifiedReport(incident.id, f2.id, diff, f2Judge, now.toISOString()));
 
   const pending1 = await c.services.githubPublisher.publishFinding(ctx, input);
   expect((await c.services.incidents.get(ctx, incident.id)).incident.status).toBe('awaiting_approval');

@@ -14,6 +14,7 @@ import {
   openRepoOnboardingModal,
 } from '@/features/repositories/repositories.utils';
 import { useWorkforceStore } from '../../store/useWorkforceStore';
+import { systemOf, useSystems } from '../repositories/useSystems';
 
 interface NewSecurityAuditModalProps {
   open: boolean;
@@ -81,6 +82,9 @@ export function NewSecurityAuditModal({
   }, [open, applyTargetsResponse]);
 
   const activeTarget = targets.find((t) => t.targetId === selectedTargetId);
+  // Design §14.6: an audit attacks the whole system the chosen repository belongs to; it is the entry.
+  const systems = useSystems();
+  const activeSystem = selectedTargetId ? systemOf(systems.data, selectedTargetId) : null;
 
   function handleSelectTarget(target: RegisteredTargetDto) {
     setSelectedTargetId(target.targetId);
@@ -198,6 +202,14 @@ export function NewSecurityAuditModal({
                 );
               })}
             </div>
+          )}
+          {activeSystem && (
+            <p className="mt-2 text-[0.6875rem] text-zinc-500" data-testid="audit-system-scope">
+              {activeSystem.members.length > 1
+                ? `Audits system ${activeSystem.systemId}: ${activeSystem.members.map((m) => m.displayName).join(', ')} (entry: ${activeTarget?.displayName ?? selectedTargetId}).`
+                : 'This repository is a system of one.'}
+              {activeSystem.error && <span className="text-amber-300/80"> {activeSystem.error}</span>}
+            </p>
           )}
           {activeTarget?.language === 'other' && (
             <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">

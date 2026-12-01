@@ -1,5 +1,6 @@
 import { httpClient } from '@/shared/auth/authClient';
 import type { CrossServiceAttackPath, CrossServiceLink } from './fleetGraphApi';
+import type { LlmReasoningEffortDto } from './workersApi';
 
 export type DepartmentStatus = 'idle' | 'active' | 'negotiating';
 
@@ -11,7 +12,7 @@ export interface FleetDepartment {
   targetId?: string;
   language?: 'node_ts' | 'python' | 'other';
   status: DepartmentStatus;
-  workers: Array<{ role: string; tier: 'fast' | 'strong' }>;
+  workers: Array<{ role: string; effort: LlmReasoningEffortDto }>;
 }
 
 export type NegotiationMessageKind = 'proposal' | 'ack' | 'counter' | 'agreed';

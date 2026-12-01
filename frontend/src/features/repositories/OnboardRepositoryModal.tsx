@@ -1,4 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { RulesOfEngagementPanel } from './RulesOfEngagementPanel';
+import { BusinessInvariantsPanel } from './BusinessInvariantsPanel';
+import { CampaignBlackboardPanel } from './CampaignBlackboardPanel';
+import { MissedBugsPanel } from './MissedBugsPanel';
 import {
   Building2,
   CheckCircle2,
@@ -87,6 +91,8 @@ function OnboardRepositoryContent({
   const [envText, setEnvText] = useState('');
   const [existingEnvKeys, setExistingEnvKeys] = useState<string[]>([]);
   const [clearEnv, setClearEnv] = useState(false);
+  const [systemEnvText, setSystemEnvText] = useState('');
+  const [clearSystemEnv, setClearSystemEnv] = useState(false);
 
   const [loadingConfig, setLoadingConfig] = useState(isEditMode);
   const [submitting, setSubmitting] = useState(false);
@@ -245,6 +251,8 @@ function OnboardRepositoryContent({
         pipelineYaml,
         envText,
         clearEnv,
+        systemEnvText,
+        clearSystemEnv,
       });
       if (!built.ok) {
         setSubmitError(built.error);
@@ -652,6 +660,31 @@ function OnboardRepositoryContent({
           }
           className={CODE_TEXTAREA_CLASS}
         />
+
+        {isEditMode && (
+          <div className="space-y-1.5 pt-2" data-testid="system-env-overlay">
+            <div className="flex items-center justify-between gap-2 text-[0.75rem]">
+              <span className="text-zinc-300">System .env overlay</span>
+              <label className="inline-flex items-center gap-1.5 text-zinc-500">
+                <input type="checkbox" checked={clearSystemEnv} onChange={(e) => setClearSystemEnv(e.target.checked)} /> Clear stored overlay
+              </label>
+            </div>
+            <p className="text-[0.6875rem] text-zinc-500">
+              Applied on top of this repo's .env only when it runs inside its system (e.g. peer URLs like LEDGER_URL=http://ledger:3002). Vaulted;
+              never shown again. Leave empty to keep the stored overlay.
+            </p>
+            <textarea
+              aria-label="System .env overlay"
+              rows={3}
+              spellCheck={false}
+              disabled={clearSystemEnv}
+              value={systemEnvText}
+              onChange={(e) => setSystemEnvText(e.target.value)}
+              placeholder={'LEDGER_SERVICE_URL=http://ledger:3002'}
+              className={CODE_TEXTAREA_CLASS}
+            />
+          </div>
+        )}
       </section>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
@@ -715,13 +748,23 @@ export function OnboardRepositoryModal({
       maxWidthClassName="max-w-[52rem]"
     >
       {open && (
-        <OnboardRepositoryContent
-          key={editTargetId ?? '__new__'}
-          editTargetId={editTargetId}
-          onClose={handleClose}
-          onOnboarded={onOnboarded}
-          onCompletedChange={setCompletedTitle}
-        />
+        <>
+          <OnboardRepositoryContent
+            key={editTargetId ?? '__new__'}
+            editTargetId={editTargetId}
+            onClose={handleClose}
+            onOnboarded={onOnboarded}
+            onCompletedChange={setCompletedTitle}
+          />
+          {editTargetId && !completedTitle && (
+            <>
+              <RulesOfEngagementPanel targetId={editTargetId} />
+              <BusinessInvariantsPanel targetId={editTargetId} />
+              <CampaignBlackboardPanel targetId={editTargetId} />
+              <MissedBugsPanel targetId={editTargetId} />
+            </>
+          )}
+        </>
       )}
     </Modal>
   );

@@ -29,6 +29,8 @@ import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
+import { SystemBadge, SystemsPanel } from './SystemsPanel';
+import { systemOf, useSystems } from './useSystems';
 import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
@@ -48,6 +50,7 @@ export function RepositoriesPage() {
   const showToast = useWorkforceStore((s) => s.showToast);
 
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
+  const systems = useSystems();
 
   const [targets, setTargets] = useState<RegisteredTargetDto[]>([]);
   const [fleetCrossLinksCount, setFleetCrossLinksCount] = useState<number | null>(null);
@@ -387,6 +390,7 @@ export function RepositoriesPage() {
                           <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
+                          <SystemBadge system={systemOf(systems.data, target.targetId)} targetId={target.targetId} />
                           {(target.ecosystems && target.ecosystems.length > 0
                             ? target.ecosystems
                             : null
@@ -572,6 +576,8 @@ export function RepositoriesPage() {
           )}
         </div>
       )}
+
+      <SystemsPanel data={systems.data} reload={systems.reload} isOrgAdmin={isOrgAdmin} />
 
       <RemoveRepositoryModal
         open={removeTarget !== null}

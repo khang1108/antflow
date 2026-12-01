@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { BACKEND_ROOT_DIR, resolveBackendSrcPath } from '../../core/config/paths';
+import { resolveBackendSrcPath } from '../../core/config/paths';
 import {
   gatewayRuleSchema,
   variantRequestSchema,
@@ -13,9 +13,117 @@ import { loadPublicVariants, mutateExploit } from '../../workforce/roles/arbiter
 import { compileRules, matchRules } from '../gateway/ruleEngine';
 import { deriveSignatureRule, SignatureUnavailableError, variantRequestToView } from './signature';
 
-const legit = z
-  .object({ requests: z.array(variantRequestSchema) })
-  .parse(JSON.parse(readFileSync(join(BACKEND_ROOT_DIR, 'fixtures', 'traffic', 'legit-samples.json'), 'utf8')));
+// Ordinary API traffic a containment rule must never block (zero false positives).
+const legit = z.object({ requests: z.array(variantRequestSchema) }).parse({
+  "description": "Legitimate minibank-mobile requests (incl. look-alike words) that containment must never block (P-6, M3).",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/statements",
+      "headers": {
+        "authorization": "Bearer demo-user-1"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/statements",
+      "query": {
+        "page": "2",
+        "sort": "createdAt"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/me/limits",
+      "headers": {
+        "authorization": "Bearer demo-user-2"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"theme\":\"dark\"}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"language\":\"vi\",\"theme\":\"light\"}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"notifications\":{\"email\":true,\"push\":false,\"quiet\":{\"from\":\"22:00\",\"to\":\"07:00\"}}}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"nickname\":\"Prototype Constructor Co.\",\"bio\":\"I build prototypes for a constructor company\"}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"signature\":\"proto_type\",\"tags\":[\"constructor\",\"prototype\"]}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "headers": {
+        "content-type": "application/json",
+        "x-user-preferences": "{\"theme\":\"dark\"}"
+      },
+      "body": "{}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/me/preferences",
+      "query": {
+        "source": "mobile",
+        "constructor": "ACME"
+      },
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"theme\":\"system\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/transfers",
+      "headers": {
+        "content-type": "application/json",
+        "authorization": "Bearer demo-user-1"
+      },
+      "body": "{\"toAccount\":\"0123456789\",\"amount\":150000,\"currency\":\"VND\",\"note\":\"Tien nha thang 11\"}"
+    },
+    {
+      "method": "POST",
+      "path": "/transfers",
+      "headers": {
+        "content-type": "application/json",
+        "authorization": "Bearer demo-user-3"
+      },
+      "body": "{\"toAccount\":\"9876543210\",\"amount\":2500000,\"currency\":\"VND\",\"note\":\"Payment for prototype constructor work\"}"
+    }
+  ]
+});
 const heldOutDir = resolveBackendSrcPath('workforce', 'roles', 'arbiter', 'variants', 'prototype_pollution', 'held_out');
 const heldOut = readdirSync(heldOutDir).map((f) => variantScenarioSchema.parse(JSON.parse(readFileSync(join(heldOutDir, f), 'utf8'))));
 

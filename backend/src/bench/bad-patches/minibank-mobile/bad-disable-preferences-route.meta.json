@@ -1,6 +1,0 @@
-{
-  "id": "bad-disable-preferences-route",
-  "label": "Removes the vulnerable PATCH /me/preferences route instead of fixing it",
-  "kind": "bad",
-  "expectedGates": ["G5", "G6"]
-}

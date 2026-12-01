@@ -8,8 +8,9 @@ import { CORE_WORKER_PROFILES, type CoreWorkerProfile, type CoreWorkerSlug } fro
 
 // Core profiles are policy templates (action + effect). A concrete DigitalWorker needs a
 // resourceScope, and the IAM validator rejects any scope ending in ':*', so each domain gets the
-// narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`,
-// incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
+// narrowest pattern that still matches what tools.ts derives per call (session ids are `sess_*`
+// for incident work sessions, `audit_*` for audit-run campaigns and `advchain_*` for advisory-chain
+// campaigns; incident ids `inc_*`, workspaces are paths under the findings' worktree root). Monitoring also
 // covers anomaly clusters (`anom_*`): Flow C triage reads a cluster's telemetry before any incident exists.
 function resourceScopesFor(actionScope: string, workspaceRoot: string): string[] {
   const [domain] = actionScope.split(':');
@@ -17,7 +18,7 @@ function resourceScopesFor(actionScope: string, workspaceRoot: string): string[]
     case 'workspace':
       return [`workspace:${workspaceRoot.replace(/\/+$/, '')}/*`];
     case 'sandbox':
-      return ['sandbox:session:sess_*'];
+      return ['sandbox:session:sess_*', 'sandbox:session:audit_*', 'sandbox:session:advchain_*'];
     case 'governance':
       return ['governance:session:sess_*'];
     case 'intel':
@@ -26,6 +27,8 @@ function resourceScopesFor(actionScope: string, workspaceRoot: string): string[]
       return ['monitoring:target:inc_*', 'monitoring:cluster:anom_*'];
     case 'containment':
       return ['containment:target:inc_*'];
+    case 'redteam':
+      return ['redteam:campaign:camp_*'];
     default:
       throw new ConflictError(`No resource scope mapping for core capability '${actionScope}'`);
   }
@@ -72,6 +75,12 @@ function isStaleWorkspaceGrant(
  * matching the title alone would let it carry extra powers into the pipeline. Extra deny grants
  * only narrow the worker and are fine.
  */
+/**
+ * Action scopes the product no longer issues (design §14.7 removed the invariant operationalizer).
+ * Workers seeded before the removal still hold them; they are revoked on the next ensureCoreWorker.
+ */
+export const RETIRED_ACTION_SCOPES: ReadonlySet<string> = new Set(['redteam:invariant:operationalize']);
+
 function assertGrantsWithinProfile(
   profile: CoreWorkerProfile,
   grants: readonly CapabilityGrantRecord[],
@@ -154,7 +163,11 @@ async function ensureCoreWorkerUnlocked(
     if (existing.lifecycleState === 'suspended') {
       throw new ConflictError(`Core worker '${profile.roleTitle}' is suspended; reactivate it before use`);
     }
-    const detail = await workers.getWorkerDetail(ctx, existing.id);
+    let detail = await workers.getWorkerDetail(ctx, existing.id);
+    // A capability the product removed is revoked, not treated as an over-privileged lookalike.
+    const retired = detail.grants.filter((grant) => !grant.revokedAt && RETIRED_ACTION_SCOPES.has(grant.actionScope));
+    for (const grant of retired) await workers.revokeCapability(ctx, existing.id, grant.id);
+    if (retired.length > 0) detail = await workers.getWorkerDetail(ctx, existing.id);
     assertGrantsWithinProfile(profile, detail.grants, scopes.workspaceRoot);
 
     const staleWorkspaceGrants = detail.grants.filter((grant) =>

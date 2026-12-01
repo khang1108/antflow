@@ -31,14 +31,17 @@ const backendEnvSchema = z.object({
     .int()
     .positive('ANTFLOW_PORT must be a positive integer'),
   ANTFLOW_DB_PATH: z.string().trim().min(1, 'ANTFLOW_DB_PATH is required'),
+  /**
+   * Where onboarded repositories are cloned (one directory per targetId). Kept out of the source
+   * tree so no target code or secrets ever live in the repo. Worktrees go to its sibling `worktrees/`.
+   */
+  ANTFLOW_TARGETS_ROOT: z.preprocess(emptyToUndefined, z.string().trim().min(1).default('~/.local/share/antflow/targets')),
   ANTFLOW_SESSION_TTL_MS: z.coerce
     .number()
     .int()
     .positive('ANTFLOW_SESSION_TTL_MS must be a positive integer'),
   /** Shield Gateway (P3). Always bound to 127.0.0.1; only the port is configurable. */
   ANTFLOW_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).default(4330),
-  /** Enables demo-only routes (canary scenarios). "1" or "true". */
-  ANTFLOW_DEMO: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
   /** Flow C: heuristic anomaly clusters over gateway traffic + LLM triage. */
   ANTFLOW_ANOMALY: z.preprocess(emptyToUndefined, z.enum(['0', '1', 'true', 'false']).optional().transform((v) => v === '1' || v === 'true')),
   /** Slack incoming webhook (https://hooks.slack.com/services/...). A secret: never logged. */
@@ -69,6 +72,16 @@ const backendEnvSchema = z.object({
     z.coerce.number().int().min(1).max(2).optional(),
   ),
   ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK: optionalBooleanFlag,
+  /** Plan phase 0.2: total agent steps one campaign may spend (red-lead + every hunter). */
+  ANTFLOW_CAMPAIGN_STEP_BUDGET: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(10).max(2_000).optional(),
+  ),
+  /** Plan phase 0.3: campaigns running at once per backend process. */
+  ANTFLOW_MAX_CONCURRENT_CAMPAIGNS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(4).optional(),
+  ),
   ANTFLOW_GITHUB_SANDBOX_TOKEN: optionalTrimmedString,
   ANTFLOW_GITHUB_SANDBOX_REPO: z.preprocess(
     emptyToUndefined,
@@ -140,6 +153,10 @@ export interface SecurityEngineConfig {
     maxConcurrent: number;
     allowLocalFallback: boolean;
   };
+  campaign: {
+    stepBudget: number;
+    maxConcurrent: number;
+  };
   github: {
     token?: string;
     repo?: string;
@@ -177,9 +194,9 @@ export interface BackendEnv {
   host: string;
   port: number;
   dbPath: string;
+  targetsRoot: string;
   sessionTtlMs: number;
   gateway: { host: '127.0.0.1'; port: number };
-  demoEnabled: boolean;
   anomalyEnabled: boolean;
   watchdog: { enabled: boolean; intervalMs: number };
   slackWebhookUrl?: string;
@@ -266,9 +283,9 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
     host: parsed.ANTFLOW_HOST,
     port: parsed.ANTFLOW_PORT,
     dbPath: expandHomePath(parsed.ANTFLOW_DB_PATH),
+    targetsRoot: expandHomePath(parsed.ANTFLOW_TARGETS_ROOT),
     sessionTtlMs: parsed.ANTFLOW_SESSION_TTL_MS,
     gateway: { host: '127.0.0.1', port: parsed.ANTFLOW_GATEWAY_PORT },
-    demoEnabled: parsed.ANTFLOW_DEMO,
     anomalyEnabled: parsed.ANTFLOW_ANOMALY,
     watchdog: { enabled: parsed.ANTFLOW_WATCHDOG, intervalMs: parsed.ANTFLOW_WATCHDOG_INTERVAL_MS },
     slackWebhookUrl: parsed.ANTFLOW_SLACK_WEBHOOK_URL,
@@ -320,6 +337,10 @@ export function parseBackendEnv(source: NodeJS.ProcessEnv): BackendEnv {
         image: parsed.ANTFLOW_SANDBOX_IMAGE ?? 'antflow-sandbox:latest',
         maxConcurrent: parsed.ANTFLOW_MAX_CONCURRENT_SANDBOXES ?? 2,
         allowLocalFallback: parsed.ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK,
+      },
+      campaign: {
+        stepBudget: parsed.ANTFLOW_CAMPAIGN_STEP_BUDGET ?? 160,
+        maxConcurrent: parsed.ANTFLOW_MAX_CONCURRENT_CAMPAIGNS ?? 1,
       },
       github: {
         token: parsed.ANTFLOW_GITHUB_SANDBOX_TOKEN,

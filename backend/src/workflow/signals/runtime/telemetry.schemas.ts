@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REASONING_EFFORTS } from '../../../contracts/reasoningEffort';
 
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
@@ -83,26 +84,12 @@ export const telemetryDashboardResponseSchema = z.object({
       round1FindingsCount: z.number().int().nonnegative(),
       round1BypassedCount: z.number().int().nonnegative(),
       round1BypassRatePct: z.number().min(0).max(100).nullable(),
-      gateRejectionsByGate: z.object({
-        G1: z.number().int().nonnegative(),
-        G2: z.number().int().nonnegative(),
-        G3: z.number().int().nonnegative(),
-        G4: z.number().int().nonnegative(),
-        G5: z.number().int().nonnegative(),
-        G6: z.number().int().nonnegative(),
-        G7: z.number().int().nonnegative(),
+      /** Design §9: failed verification checks (pre-§9 G1-G7 rows are not counted). */
+      checkRejections: z.object({
+        tests: z.number().int().nonnegative(),
+        judge_fixed: z.number().int().nonnegative(),
+        integrity: z.number().int().nonnegative(),
       }),
-      latestBench: z
-        .object({
-          targetId: z.string(),
-          badCaught: z.number().int().nonnegative(),
-          badTotal: z.number().int().nonnegative(),
-          falseRejects: z.number().int().nonnegative(),
-          goodTotal: z.number().int().nonnegative(),
-          baselineBadCaught: z.number().int().nonnegative(),
-          completedAt: z.string(),
-        })
-        .nullable(),
     }),
     m6Rollout: z.object({
       totalRollouts: z.number().int().nonnegative(),
@@ -169,6 +156,7 @@ export const telemetryDashboardResponseSchema = z.object({
       containedOrCanary: z.number().int().nonnegative(),
       awaitingHumanOrPrOpen: z.number().int().nonnegative(),
       resolved: z.number().int().nonnegative(),
+      inconclusive: z.number().int().nonnegative(),
       escalatedOrFailed: z.number().int().nonnegative(),
     }),
   }),
@@ -233,7 +221,7 @@ export const telemetryDashboardResponseSchema = z.object({
       roleTitle: z.string(),
       department: z.string(),
       lifecycleState: z.string(),
-      tier: z.enum(['fast', 'strong', 'deterministic']),
+      effort: z.enum([...REASONING_EFFORTS, 'deterministic']),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),

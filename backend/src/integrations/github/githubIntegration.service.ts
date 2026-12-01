@@ -1,7 +1,7 @@
 import type { SecurityEngineConfig } from '../../core/config/env';
 import { UnauthorizedError, ValidationError } from '../../core/errors';
 import type { Clock, TokenGenerator } from '../../core/security';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import {
   createGitHubAppClient,

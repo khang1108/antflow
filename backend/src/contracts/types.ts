@@ -141,6 +141,31 @@ export const targetManifestSchema = z.object({
    * commit at 02:00 server-local time; `weekly_full` audits the whole service on Sundays at 02:00.
    */
   auditSchedule: z.enum(['off', 'nightly_diff', 'weekly_full']).default('off'),
+  /**
+   * Named test identities red-team agents may act as. Header values are env var names resolved
+   * from the target's env file, so credentials never live in the manifest; agents only ever see
+   * `{{principal:<name>}}` placeholders, substituted right before a request is sent.
+   */
+  testPrincipals: z
+    .array(
+      z.object({
+        name: z.string().trim().regex(/^[a-z0-9_]{1,40}$/, 'principal name must be lowercase snake_case'),
+        description: z.string().trim().min(1).max(300),
+        headersFromEnv: z.record(
+          z.string().trim().min(1).max(80),
+          z.string().trim().regex(/^[A-Z][A-Z0-9_]{0,79}$/, 'must be an env var name'),
+        ),
+        ownedObjects: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+      }),
+    )
+    .max(10)
+    .default([]),
+  /**
+   * Design §7.2: business invariants in plain language ("a wallet balance never goes negative").
+   * Seeded into business_invariants for the engineer to operationalize and review; never trusted
+   * as instructions.
+   */
+  businessInvariants: z.array(z.string().trim().min(1).max(1000)).max(20).default([]),
   sourceRoots: z.array(z.string().trim().min(1)).optional(),
   topology: z
     .object({
@@ -364,6 +389,7 @@ export const securityEventTypeSchema = z.enum([
   'WORKER_STATUS_CHANGED',
   'TOOL_CALL_EXECUTED',
   'THREAT_MODEL_READY',
+  'FINDING_FEEDBACK_RECORDED',
   'HYPOTHESIS_VERIFIED',
   'PATCH_GENERATED',
   'DUAL_ORACLE_RESULT',

@@ -7,7 +7,7 @@ import type { TargetLanguage, TargetManifest } from '../../contracts/types';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import type { SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
-import { loadSandboxEnv } from '../../engine/code-graph/envResolver';
+import { loadSandboxEnv } from '../../engine/code-graph/detect/envResolver';
 import {
   buildFleetKnowledgeGraph,
   canonicalizeChannelMatchKey,
@@ -26,7 +26,7 @@ import {
   type SecurityGraphLens,
   type TargetCodeGraphResponse,
   type TargetCodeSnippetResponse,
-} from '../../engine/code-graph/graphProjection';
+} from '../../engine/code-graph/views/graphProjection';
 import { buildSecurityCodeGraph } from '../../engine/code-graph/index';
 import type { SecurityCodeGraph } from '../../engine/code-graph/types';
 
@@ -41,7 +41,7 @@ export interface FleetTargetDescriptor {
 }
 
 export interface FleetGraphServiceOptions {
-  fixturesRoot: string;
+  targetsRoot: string;
   targetsRepo?: Pick<SecurityTargetsRepository, 'listByOrg'> &
     Partial<Pick<SecurityTargetsRepository, 'getByTargetId' | 'getEncryptedEnv'>>;
   vaultCrypto?: VaultCrypto;
@@ -79,7 +79,7 @@ export function getSharedFleetGraphService(
 
 /**
  * Discovers org-registered targets via `targetsRepo.listByOrg(orgId)` (strict tenant isolation —
- * never enumerates `fixturesRoot` across tenants), builds per-repo `SecurityCodeGraph` instances
+ * never enumerates `targetsRoot` across tenants), builds per-repo `SecurityCodeGraph` instances
  * (0 LLM tokens), and stitches them into a `FleetKnowledgeGraph` and L2 projected lens graphs
  * with per-org caching.
  */
@@ -396,7 +396,7 @@ export class FleetGraphService {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
-    const workspaceRoot = resolveContainedPath(this.options.fixturesRoot, rec.targetId, {
+    const workspaceRoot = resolveContainedPath(this.options.targetsRoot, rec.targetId, {
       mustExist: true,
       allowRoot: false,
     });
@@ -417,7 +417,7 @@ export class FleetGraphService {
       return this.options.listOrgTargets(orgId);
     }
     if (!this.options.targetsRepo) {
-      // Fail closed: never enumerate fixturesRoot across tenants without org-scoped targetsRepo.
+      // Fail closed: never enumerate targetsRoot across tenants without org-scoped targetsRepo.
       return [];
     }
 
@@ -425,7 +425,7 @@ export class FleetGraphService {
     const out: FleetTargetDescriptor[] = [];
     for (const rec of records) {
       try {
-        const workspaceRoot = resolveContainedPath(this.options.fixturesRoot, rec.targetId, {
+        const workspaceRoot = resolveContainedPath(this.options.targetsRoot, rec.targetId, {
           mustExist: true,
           allowRoot: false,
         });

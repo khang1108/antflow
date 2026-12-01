@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { httpClient } from '../auth/authClient';
-import { trustReportSchema } from '@contracts/index';
+import { finalVerificationSchema, trustReportSchema } from '@contracts/index';
 import { incidentsApi } from './incidentsApi';
 
-describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
+describe('U1 — incidentsApi Trust Report & Cost', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -14,7 +14,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
       findingId: 'fin_1',
       diffSha256: 'a'.repeat(64),
       verdict: 'verified',
-      gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({
+      gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({
         id,
         passed: true,
         detail: `${id} ok`,
@@ -31,7 +31,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
         autonomyReason: 'Stateless verified patch',
         warnings: [],
       });
-      expect(parsed.gates).toHaveLength(7);
+      expect(parsed.gates).toHaveLength(3);
       expect(parsed.autonomyLevel).toBe(2);
     });
 
@@ -47,7 +47,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
     it('rejects malformed reports', () => {
       expect(() => trustReportSchema.parse({ ...baseReport, diffSha256: 'short' })).toThrow();
       expect(() =>
-        trustReportSchema.parse({ ...baseReport, gates: [{ id: 'G9', passed: true, detail: 'x' }] }),
+        trustReportSchema.parse({ ...baseReport, gates: [{ id: '', passed: true, detail: 'x' }] }),
       ).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, verdict: 'maybe' })).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, autonomyLevel: 1 })).toThrow();
@@ -95,63 +95,38 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
     expect(result.byRole[0]?.role).toBe('patch-engineer');
   });
 
-  it('validates latestBench and runBench calls', async () => {
-    const getSpy = vi.spyOn(httpClient, 'get').mockResolvedValue({
-      run: null,
-      unexpectedCatchPatchIds: [],
-      running: [{ runId: 'bench_1', targetId: 'minibank-mobile' }],
-      lastFailure: null,
-    });
-    const postSpy = vi.spyOn(httpClient, 'post').mockResolvedValue({
-      runId: 'bench_1',
-      targetId: 'minibank-mobile',
-      status: 'queued',
-    });
-
-    const started = await incidentsApi.runBench('minibank-mobile');
-    expect(postSpy).toHaveBeenCalledWith('/security/bench/bad-patches/run', {
-      targetId: 'minibank-mobile',
-    });
-    expect(started.status).toBe('queued');
-
-    const latest = await incidentsApi.latestBench('minibank-mobile');
-    expect(getSpy).toHaveBeenCalledWith('/security/bench/bad-patches/latest?targetId=minibank-mobile');
-    expect(latest.running).toHaveLength(1);
-  });
-
-  it('parses latestBench with unexpectedCatchPatchIds and a completed run', async () => {
-    const summary = {
-      badCaught: 3,
-      badTotal: 4,
-      caughtByGate: { G1: 2, G4: 1 },
-      missedPatchIds: ['bad-4'],
-      goodTotal: 2,
-      falseRejects: 0,
-      falseRejectPatchIds: [],
-    };
-    vi.spyOn(httpClient, 'get').mockResolvedValue({
-      run: {
-        id: 'bench_1',
-        targetId: 'minibank-mobile',
-        gate: summary,
-        baseline: { ...summary, badCaught: 1 },
-        results: [],
-        startedAt: '2026-11-23T08:00:00.000Z',
-        completedAt: '2026-11-23T08:05:00.000Z',
-      },
-      unexpectedCatchPatchIds: ['bad-2'],
-      running: [],
-      lastFailure: null,
-    });
-    const latest = await incidentsApi.latestBench('minibank-mobile');
-    expect(latest.unexpectedCatchPatchIds).toEqual(['bad-2']);
-    expect(latest.run?.gate.badCaught).toBe(3);
-  });
-
-  it('rejects malformed latestBench and cost responses', async () => {
-    vi.spyOn(httpClient, 'get').mockResolvedValue({ run: null });
-    await expect(incidentsApi.latestBench('minibank-mobile')).rejects.toThrow();
+  it('rejects malformed cost responses', async () => {
     vi.spyOn(httpClient, 'get').mockResolvedValue({ incidentId: 'inc_1', totals: {}, byRole: [], records: [] });
     await expect(incidentsApi.getCost('inc_1')).rejects.toThrow();
+  });
+});
+
+describe('finalVerification contract (design §9)', () => {
+  const sha = 'a'.repeat(64);
+
+  it('parses the judge-verified record the backend sends', () => {
+    const parsed = finalVerificationSchema.parse({
+      findingId: 'fnd_1',
+      diffSha256: sha,
+      testCommandPassed: true,
+      existingTestsUnmodified: true,
+      judgeSessionId: 'js_1',
+      judgeVerdict: 'fixed',
+      verifiedOn: [{ targetId: 'hub', commitSha: 'abc1234', patched: true }],
+    });
+    expect(parsed.judgeVerdict).toBe('fixed');
+  });
+
+  it('never accepts a verification without a judge `fixed` ruling', () => {
+    expect(
+      finalVerificationSchema.safeParse({
+        findingId: 'fnd_1',
+        diffSha256: sha,
+        testCommandPassed: true,
+        existingTestsUnmodified: true,
+        hiddenVariantsTried: 3,
+        hiddenVariantsWon: 0,
+      }).success,
+    ).toBe(false);
   });
 });

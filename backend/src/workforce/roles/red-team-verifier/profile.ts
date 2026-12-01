@@ -8,7 +8,7 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
   accentColor: 'pink',
   summary:
     'Boots the full target application in a --network=none Docker sandbox and runs real HTTP/concurrency PoCs against each hypothesis, confirming exploits and dismissing decoys as DISPROVED_FALSE_POSITIVE.',
-  modelTier: 'strong',
+  defaultEffort: 'medium',
   skillPacks: ['owasp-deep', 'anti-scam-patterns', 'prototype-pollution'],
   jd: {
     mission:
@@ -25,19 +25,30 @@ export const redTeamVerifierProfile: CoreWorkerProfile = {
       'Emit a VerificationArtifact per hypothesis with its final classification and PoC evidence.',
       'Submit a variant batch for the Arbiter to score against the frozen impact check.',
     ],
-    capabilities: ['workspace:files:read', 'sandbox:exec:run'],
+    capabilities: [
+      'workspace:files:read',
+      'sandbox:exec:run',
+      'redteam:blackboard:read',
+      'redteam:blackboard:write',
+      'redteam:candidate:submit',
+      'redteam:skill:propose',
+    ],
     escalationPolicy:
       'Escalate to the accountable human if the sandbox repeatedly fails to boot the target for reasons unrelated to the hypothesis under test.',
     kpis: [
       'Verified Exploit Precision (share of CONFIRMED findings that survive the Dual Oracle).',
       'Zero PoC runs that touch the target\'s own test files.',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
   capabilities: [
     { effect: 'allow', actionScope: 'workspace:files:read' },
     { effect: 'allow', actionScope: 'sandbox:exec:run' },
     { effect: 'deny', actionScope: 'workspace:worktree:write' },
     { effect: 'deny', actionScope: 'governance:patch:apply' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
+    { effect: 'allow', actionScope: 'redteam:candidate:submit' },
+    { effect: 'allow', actionScope: 'redteam:skill:propose' },
   ],
 };

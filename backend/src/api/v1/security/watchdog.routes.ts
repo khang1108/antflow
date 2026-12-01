@@ -109,7 +109,7 @@ export const registerWatchdogRoutes: SecurityRouteRegistrar = (app, options) => 
       let targetRoot: string | null = null;
       let rootError: string | undefined;
       try {
-        targetRoot = resolveContainedPath(options.fixturesRoot, target.targetId, {
+        targetRoot = resolveContainedPath(options.targetsRoot, target.targetId, {
           mustExist: true,
           allowRoot: false,
         });

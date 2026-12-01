@@ -53,7 +53,8 @@ const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatus[]> = 
   not_affected: [],
   not_reachable: [],
   unsupported_runtime: [],
-  exploiting: ['not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
+  exploiting: ['inconclusive', 'not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
+  inconclusive: [],
   not_exploitable: [],
   contained_remediating: [
     'rolling_out',

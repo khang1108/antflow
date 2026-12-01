@@ -5,6 +5,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV3, LanguageModelV4 } from '@ai-sdk/provider';
 import { ValidationError } from '../../core/errors';
+import { REASONING_EFFORTS, type ReasoningEffort } from '../../contracts/reasoningEffort';
 
 export const LLM_PROVIDER_TYPES = [
   'bedrock',
@@ -87,8 +88,8 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
 }
 
 /** Reasoning effort a worker runs its model at; absent means the provider's own default. */
-export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-export type LlmReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number];
+export const LLM_REASONING_EFFORTS = REASONING_EFFORTS;
+export type LlmReasoningEffort = ReasoningEffort;
 
 /** Extra generateText settings carrying a worker's effort to its provider. */
 export interface ModelCallSettings {
@@ -122,9 +123,15 @@ export interface ResolvedWorkerModel {
   callSettings: ModelCallSettings;
 }
 
+/**
+ * Resolves a worker's model. An agent always runs on its owner worker's model; `effort` is the
+ * reasoning effort the agent (or the worker profile, for a worker's own calls) asks for, capped by
+ * any effort an org admin pinned on the worker's binding (`effectiveEffort`).
+ */
 export type WorkerModelResolver = (
   orgId: string,
   runtimeBindingRef: string | null | undefined,
+  effort?: LlmReasoningEffort,
 ) => Promise<ResolvedWorkerModel>;
 
 /** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
@@ -168,5 +175,3 @@ export function resolveModelTokenPrice(modelId: string): ModelTokenPrice | null 
   return null;
 }
 
-/** Coarse model size label on a core worker profile, shown in telemetry; the model itself comes from the DB catalog. */
-export type ModelTierName = 'fast' | 'strong';

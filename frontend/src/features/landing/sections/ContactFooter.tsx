@@ -8,7 +8,6 @@ const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; 
       { href: '#product', label: '3D Virtual Office' },
       { href: '#how', label: 'How it works' },
       { href: '#meet', label: 'Incident flow' },
-      { href: '#bench', label: 'Benchmarks' },
       { href: '#graph', label: 'Fleet graph' },
     ],
   },
@@ -16,9 +15,9 @@ const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; 
     title: 'Docs',
     links: [
       { href: repoDoc('docs/SYSTEM_GUIDE.md'), label: 'System guide' },
-      { href: repoDoc('docs/architecture.md'), label: 'Architecture decisions' },
+      { href: repoDoc('docs/red-team-engine-design.md'), label: 'Red team design' },
       { href: BENCHMARK_REPORT_URL, label: 'Benchmark report' },
-      { href: repoDoc('docs/momo_shieldops_spec.md'), label: 'Product spec' },
+      { href: repoDoc('docs/%5BSPEC%5D%20-%20General.md'), label: 'Product spec' },
     ],
   },
   {

@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildSecurityCodeGraph } from '../../../engine/code-graph/index';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import { targetManifestSchema, type TargetManifest } from '../../../contracts/types';
-import { createReachabilityStep } from '../../pipeline/02-reachability.step';
-import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
+import { assessAdvisoryReachability } from '../../campaign/advisoryEvidence';
+import type { AdvisoryDigest } from '../../../contracts/incident';
 import {
   assessContextualAdvisoryImpact,
   scoreStructuralTargetSensitivity,
@@ -19,16 +19,16 @@ afterEach(() => {
   while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
-function makeWorkspace(files: Record<string, string>): { fixturesRoot: string; targetRoot: string } {
-  const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-risk-'));
-  tempDirs.push(fixturesRoot);
-  const targetRoot = path.join(fixturesRoot, 'checkout-service');
+function makeWorkspace(files: Record<string, string>): { targetsRoot: string; targetRoot: string } {
+  const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-risk-'));
+  tempDirs.push(targetsRoot);
+  const targetRoot = path.join(targetsRoot, 'checkout-service');
   for (const [rel, content] of Object.entries(files)) {
     const full = path.join(targetRoot, rel);
     mkdirSync(path.dirname(full), { recursive: true });
     writeFileSync(full, content, 'utf-8');
   }
-  return { fixturesRoot, targetRoot };
+  return { targetsRoot, targetRoot };
 }
 
 function makeManifest(overrides: Partial<TargetManifest> = {}): TargetManifest {
@@ -219,7 +219,7 @@ describe('Contextual Risk Engine (v7.0 structural scoring & zero-leakage)', () =
     expect(rUncalled.systemImpactScore).toBeGreaterThan(rDev.systemImpactScore);
   });
 
-  it('traces transitive lockfile importers in assessContextualAdvisoryImpact and 02-reachability.step.ts', async () => {
+  it('traces transitive lockfile importers in assessContextualAdvisoryImpact and the advisory chain reachability', () => {
     const lockfile = {
       lockfileVersion: 3,
       packages: {
@@ -235,7 +235,7 @@ describe('Contextual Risk Engine (v7.0 structural scoring & zero-leakage)', () =
       },
     };
 
-    const { fixturesRoot, targetRoot } = makeWorkspace({
+    const { targetRoot } = makeWorkspace({
       'package-lock.json': JSON.stringify(lockfile),
       'src/routes.ts': `
         import express from 'express';
@@ -273,70 +273,26 @@ describe('Contextual Risk Engine (v7.0 structural scoring & zero-leakage)', () =
     expect(assessed.matchedEntrypoints).toEqual(['POST /webhooks']);
     expect(assessed.structuralSignals).toContain('transitive_importer_reachability');
 
-    // Pipeline step 02-reachability must resolve via direct lockfile importer instead of closing not_reachable
-    const patches: Array<Record<string, unknown>> = [];
-    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
-    const step = createReachabilityStep({
-      fixturesRoot,
-      targets: {
-        getByTargetId: async () => ({ manifest }) as unknown as SecurityTargetRecord,
-      },
-    });
-
-    const outcome = await step.run({
-      ctx: { orgId: 'org_1', actorId: 'usr_1', correlationId: 'corr_trans' },
-      incident: {
-        id: 'inc_transitive',
-        targetId: 'checkout-service',
-        source: 'cve',
-        status: 'triaging',
-        detail: {
-          digest: {
-            advisoryId: advisory.advisoryId,
-            aliases: [],
-            ecosystem: 'npm',
-            package: 'follow-redirects',
-            affectedRanges: advisory.affectedRanges,
-            fixedVersions: ['1.15.6'],
-            vulnerableSymbols: [],
-            symbolsVerified: false,
-            vulnClass: 'ssrf',
-            severity: 'HIGH',
-            publishedAt: advisory.publishedAt,
-            summary: advisory.summary,
-          },
-          exposure: {
-            incidentId: 'inc_transitive',
-            targetId: 'checkout-service',
-            package: 'follow-redirects',
-            resolvedVersion: '1.15.4',
-            lockfilePath: 'package-lock.json',
-            reachablePaths: [],
-            businessFunctions: [],
-          },
-        },
-      } as unknown as Parameters<typeof step.run>[0]['incident'],
-      incidents: {
-        patchDetail: async (_ctx: unknown, _id: string, patch: Record<string, unknown>) => {
-          patches.push(patch);
-        },
-        emitEvent: async (
-          _ctx: unknown,
-          _id: string,
-          type: string,
-          payload: Record<string, unknown>,
-        ) => {
-          events.push({ type, payload });
-        },
-      } as unknown as Parameters<typeof step.run>[0]['incidents'],
-    });
-
-    expect(outcome.kind).toBe('continue');
-    expect(events[0]?.type).toBe('REACHABILITY_ASSESSED');
-    expect(events[0]?.payload.matchMode).toBe('transitive_importer');
-    expect(events[0]?.payload.directImporters).toEqual(['axios']);
-    expect(events[0]?.payload.pathCount).toBeGreaterThan(0);
-    expect(patches).toHaveLength(1);
+    // Advisory chain step 2 must resolve via the direct lockfile importer instead of stopping at
+    // present_not_reachable.
+    const digest = {
+      advisoryId: advisory.advisoryId,
+      aliases: [],
+      ecosystem: 'npm',
+      package: 'follow-redirects',
+      affectedRanges: advisory.affectedRanges,
+      fixedVersions: ['1.15.6'],
+      vulnerableSymbols: [],
+      symbolsVerified: false,
+      vulnClass: 'ssrf',
+      severity: 'HIGH',
+      publishedAt: advisory.publishedAt,
+      summary: advisory.summary,
+    } as unknown as AdvisoryDigest;
+    const reach = assessAdvisoryReachability({ graph, digest, targetRoot, lockfilePath: 'package-lock.json' });
+    expect(reach.matchMode).toBe('transitive_importer');
+    expect(reach.directImporters).toEqual(['axios']);
+    expect(reach.reachablePaths.length).toBeGreaterThan(0);
   });
 
   it('classifies internal_code_called and ungraphable_prod_dep accurately', () => {

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
+import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
 import { z } from 'zod';
 import type { Clock } from '../../../core/security';
 import type { DatabaseClient } from '../../../db/client';
@@ -8,7 +9,8 @@ import {
   assignments,
   auditEvents,
   auditRuns,
-  benchRuns,
+  campaignAgentRuns,
+  campaigns,
   containmentActions,
   costRecords,
   digitalWorkers,
@@ -27,14 +29,16 @@ import {
 import {
   canaryConfigSchema,
   gatewayRuleSchema,
-  trustGateResultSchema,
-  type TrustGateId,
+  verificationCheckIdSchema,
+  verificationCheckResultSchema,
+  type VerificationCheckId,
 } from '../../../contracts/incident';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
 import { TERMINAL_INCIDENT_STATUSES } from '../../incident/incidents.stateMachine';
 import { ACTIVE_ROLLOUT_STATUSES } from '../../../shield/rollouts/rollouts.stateMachine';
 import { CORE_WORKER_PROFILES, type CoreWorkerSlug } from '../../../workforce/registry';
+import { loadAllAgentDefinitions } from '../../../workforce/harness/definitions/agents';
 import {
   telemetryDashboardQuerySchema,
   telemetryDashboardResponseSchema,
@@ -88,6 +92,7 @@ const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
   rolling_out: 75,
   escalated: 65,
   contained_remediating: 60,
+  inconclusive: 50,
   failed: 50,
   cancelled: 50,
   exploiting: 40,
@@ -127,6 +132,8 @@ const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
   'recon-threat-modeler': 'recon-threat-modeler',
   recon: 'recon-threat-modeler',
   arbiter: 'arbiter',
+  'patch-verification': 'arbiter',
+  // Legacy cost records written before design §9 replaced the Trust Gate.
   'trust-gate': 'security-gatekeeper',
   'security-gatekeeper': 'security-gatekeeper',
   gatekeeper: 'security-gatekeeper',
@@ -139,6 +146,30 @@ const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
   containment: 'containment-officer',
 };
 
+/**
+ * Campaign usage is recorded under the agent name (`idor-hunter`, `red-lead`, ...). Each agent
+ * belongs to one owner worker (`owner_worker` = role title), so cost rolls up to that worker.
+ */
+let agentOwnerSlugCache: ReadonlyMap<string, string> | null = null;
+function agentOwnerSlugs(): ReadonlyMap<string, string> {
+  if (agentOwnerSlugCache) return agentOwnerSlugCache;
+  const map = new Map<string, string>();
+  try {
+    for (const [name, def] of loadAllAgentDefinitions()) {
+      const match = PROFILE_BY_ROLE_TITLE.get(def.frontmatter.owner_worker);
+      if (match) map.set(name, match.profile.slug);
+    }
+  } catch {
+    // Definitions are validated at boot; telemetry never fails because of them.
+  }
+  agentOwnerSlugCache = map;
+  return map;
+}
+
+function slugForRole(role: string): string {
+  return ROLE_TO_SLUG[role] ?? agentOwnerSlugs().get(role) ?? role;
+}
+
 const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
   'threat-intel-analyst': 'Threat Intel Analyst',
   intel: 'Threat Intel Analyst',
@@ -147,7 +178,8 @@ const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
   'recon-threat-modeler': 'Recon & Threat Modeler',
   recon: 'Recon & Threat Modeler',
   arbiter: 'Arbiter',
-  'trust-gate': 'Trust Gate',
+  'patch-verification': 'Patch verification',
+  'trust-gate': 'Trust Gate (legacy)',
   'security-gatekeeper': 'Security Gatekeeper',
   gatekeeper: 'Security Gatekeeper',
   'red-team-verifier': 'Red Team Operator',
@@ -162,7 +194,7 @@ const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
 const IGNORED_FEED_EVENTS = new Set(['COST_RECORDED', 'AGENT_ATTEMPT_TRACE']);
 
 const stringArraySchema = z.array(z.string());
-const gatesArraySchema = z.array(trustGateResultSchema);
+const gatesArraySchema = z.array(verificationCheckResultSchema);
 const recordSchema = z.record(z.string(), z.unknown());
 
 function parseJsonWith<T>(raw: string | null | undefined, schema: z.ZodType<T>, fallback: T): T {
@@ -221,21 +253,21 @@ function toBucketIndex(
   return Math.min(bucketCount - 1, Math.max(0, Math.floor((ts - windowStartMs) / bucketMs)));
 }
 
-function workerSlugAndTier(roleTitle: string): {
+function workerSlugAndEffort(roleTitle: string): {
   slug: string;
-  tier: 'fast' | 'strong' | 'deterministic';
+  effort: ReasoningEffort | 'deterministic';
   order: number;
 } {
   const match = PROFILE_BY_ROLE_TITLE.get(roleTitle);
   if (match) {
-    const tier = match.profile.slug === 'arbiter' ? 'deterministic' : match.profile.modelTier;
-    return { slug: match.profile.slug, tier, order: match.order };
+    const effort = match.profile.slug === 'arbiter' ? 'deterministic' : match.profile.defaultEffort;
+    return { slug: match.profile.slug, effort, order: match.order };
   }
   const fallbackSlug = roleTitle
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return { slug: fallbackSlug || 'worker', tier: 'fast', order: Number.MAX_SAFE_INTEGER };
+  return { slug: fallbackSlug || 'worker', effort: 'low', order: Number.MAX_SAFE_INTEGER };
 }
 
 function summarizeRule(ruleJson: string, fallbackKind: string): string {
@@ -404,7 +436,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         orgAuditRuns,
         orgTrafficEvents,
         orgAuditEvents,
-        latestBenchRow,
         orgWatchdogRow,
         orgThreatBulletins,
       ] = await Promise.all([
@@ -502,17 +533,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           .orderBy(desc(auditEvents.occurredAt)),
         deps.dbClient.db
           .select()
-          .from(benchRuns)
-          .where(
-            targetFilter
-              ? and(eq(benchRuns.orgId, orgId), eq(benchRuns.targetId, targetFilter))
-              : eq(benchRuns.orgId, orgId),
-          )
-          .orderBy(desc(benchRuns.completedAt), desc(benchRuns.id))
-          .limit(1)
-          .get(),
-        deps.dbClient.db
-          .select()
           .from(watchdogConfigs)
           .where(eq(watchdogConfigs.orgId, orgId))
           .limit(1)
@@ -522,6 +542,19 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           .from(threatBulletins)
           .where(eq(threatBulletins.orgId, orgId)),
       ]);
+
+      const orgCampaignAgentRuns = await deps.dbClient.db
+        .select({
+          workerId: campaignAgentRuns.workerId,
+          targetId: campaigns.targetId,
+          inputTokens: campaignAgentRuns.inputTokens,
+          outputTokens: campaignAgentRuns.outputTokens,
+          estimatedUsd: campaignAgentRuns.estimatedUsd,
+          startedAt: campaignAgentRuns.startedAt,
+        })
+        .from(campaignAgentRuns)
+        .innerJoin(campaigns, eq(campaigns.id, campaignAgentRuns.campaignId))
+        .where(and(eq(campaignAgentRuns.orgId, orgId), gte(campaignAgentRuns.startedAt, windowStartIso)));
 
       const incidentMap = new Map(orgIncidents.map((inc) => [inc.id, inc]));
       const sessionToIncident = new Map(orgIncidents.map((inc) => [inc.sessionId, inc]));
@@ -780,6 +813,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         containedOrCanary: 0,
         awaitingHumanOrPrOpen: 0,
         resolved: 0,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       };
 
@@ -807,6 +841,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         else if (FUNNEL_CONTAINED_OR_CANARY.has(inc.status)) stages.containedOrCanary += 1;
         else if (FUNNEL_AWAITING_OR_PR.has(inc.status)) stages.awaitingHumanOrPrOpen += 1;
         else if (inc.status === 'resolved') stages.resolved += 1;
+        else if (inc.status === 'inconclusive') stages.inconclusive += 1;
         else if (FUNNEL_ESCALATED_OR_FAILED.has(inc.status)) stages.escalatedOrFailed += 1;
       }
 
@@ -833,15 +868,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const verifiedTrustReports = trustInWindow.filter((r) => r.verdict === 'verified');
       const verifiedCount = verifiedTrustReports.length;
       const rejectedCount = totalTrustEvaluations - verifiedCount;
-      const gateRejectionsByGate: Record<TrustGateId, number> = {
-        G1: 0,
-        G2: 0,
-        G3: 0,
-        G4: 0,
-        G5: 0,
-        G6: 0,
-        G7: 0,
-      };
+      const checkRejections: Record<VerificationCheckId, number> = { tests: 0, judge_fixed: 0, integrity: 0 };
       const trustBucketStats = Array.from({ length: spec.bucketCount }, () => ({
         total: 0,
         verified: 0,
@@ -857,9 +884,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         }
         const gates = parseJsonWith(report.gatesJson, gatesArraySchema, []);
         for (const gate of gates) {
-          if (!gate.passed) {
-            gateRejectionsByGate[gate.id] += 1;
-          }
+          const id = verificationCheckIdSchema.safeParse(gate.id);
+          if (!gate.passed && id.success) checkRejections[id.data] += 1;
         }
       }
       const m4TrustPassRatePct: number[] = [];
@@ -878,18 +904,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       );
       const round1FindingsCount = round1InWindow.length;
       const round1BypassedCount = round1InWindow.filter((r) => r.status === 'bypassed').length;
-
-      const latestBench = latestBenchRow
-        ? {
-            targetId: latestBenchRow.targetId,
-            badCaught: latestBenchRow.badCaught,
-            badTotal: latestBenchRow.badTotal,
-            falseRejects: latestBenchRow.falseRejects,
-            goodTotal: latestBenchRow.goodTotal,
-            baselineBadCaught: latestBenchRow.baselineBadCaught,
-            completedAt: latestBenchRow.completedAt,
-          }
-        : null;
 
       // 6. M6 Rollout
       const rolloutsInWindow = orgRollouts.filter((r) => inWindow(r.startedAt, windowStartMs, nowMs));
@@ -964,7 +978,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             spendBucketsRaw[costBucketIdx]! + Math.max(0, cost.estimatedUsd);
         }
 
-        const mappedSlug = ROLE_TO_SLUG[cost.role] ?? cost.role;
+        const mappedSlug = slugForRole(cost.role);
         addWorkerCost(mappedSlug, {
           inputTokens: cost.inputTokens,
           outputTokens: cost.outputTokens,
@@ -973,6 +987,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           sandboxMs: cost.sandboxMs,
         });
       }
+
+      const workerSlugById = new Map(orgWorkers.map((w) => [w.id, workerSlugAndEffort(w.roleTitle).slug]));
 
       // Only sum audit_runs when incidentIdsJson is empty (non-empty already wrote cost_records).
       for (const run of orgAuditRuns) {
@@ -989,13 +1005,35 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           spendBucketsRaw[runBucketIdx] = spendBucketsRaw[runBucketIdx]! + Math.max(0, usd);
         }
 
-        addWorkerCost('recon-threat-modeler', {
-          inputTokens: run.inputTokens,
-          outputTokens: run.outputTokens,
-          estimatedUsd: usd,
-          sandboxRuns: 0,
-          sandboxMs: 0,
-        });
+        // No incident → no cost_records. Attribute to the owner workers of the campaign agent runs
+        // recorded for this target during the audit; whatever is left (red-lead, advisory chain
+        // agents outside the campaign runner) stays with Recon, which leads the audit.
+        const runEndIso = run.completedAt ?? nowIso;
+        let leftIn = run.inputTokens;
+        let leftOut = run.outputTokens;
+        let leftUsd = usd;
+        for (const agentRun of orgCampaignAgentRuns) {
+          if (agentRun.targetId !== run.targetId) continue;
+          if (agentRun.startedAt < run.startedAt || agentRun.startedAt > runEndIso) continue;
+          const owner = workerSlugById.get(agentRun.workerId);
+          if (!owner) continue;
+          const inTok = Math.min(leftIn, agentRun.inputTokens);
+          const outTok = Math.min(leftOut, agentRun.outputTokens);
+          const agentUsd = Math.min(leftUsd, agentRun.estimatedUsd ?? 0);
+          leftIn -= inTok;
+          leftOut -= outTok;
+          leftUsd -= agentUsd;
+          addWorkerCost(owner, { inputTokens: inTok, outputTokens: outTok, estimatedUsd: agentUsd, sandboxRuns: 0, sandboxMs: 0 });
+        }
+        if (leftIn > 0 || leftOut > 0 || leftUsd > 0) {
+          addWorkerCost('recon-threat-modeler', {
+            inputTokens: leftIn,
+            outputTokens: leftOut,
+            estimatedUsd: leftUsd,
+            sandboxRuns: 0,
+            sandboxMs: 0,
+          });
+        }
       }
 
       const m7SpendUsd = spendBucketsRaw.map((usd) => round6(Math.max(0, usd)));
@@ -1048,7 +1086,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         const payload = parseJsonWith(ev.sanitizedPayloadJson, recordSchema, {});
         const role = payloadStr(payload, 'role');
         const workerId = payloadStr(payload, 'workerId');
-        const slug = role ? ROLE_TO_SLUG[role] ?? role : null;
+        const slug = role ? slugForRole(role) : null;
 
         if (ev.eventType === 'AGENT_THINKING_FINISHED' && slug) {
           finishedRolesBySession.add(`${ev.sessionId}:${slug}`);
@@ -1078,7 +1116,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const workforceTelemetry = orgWorkers
         .filter((w) => w.lifecycleState !== 'retired')
         .map((worker) => {
-          const meta = workerSlugAndTier(worker.roleTitle);
+          const meta = workerSlugAndEffort(worker.roleTitle);
           const stats = workerStatsBySlug.get(meta.slug) ?? {
             inputTokens: 0,
             outputTokens: 0,
@@ -1097,7 +1135,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
               roleTitle: worker.roleTitle,
               department: worker.department,
               lifecycleState: worker.lifecycleState,
-              tier: meta.tier,
+              effort: meta.effort,
               activeIncidentId: activeInc?.id ?? null,
               activeIncidentTitle: activeInc?.title ?? null,
               inputTokens: stats.inputTokens,
@@ -1278,7 +1316,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         const assignment = assignmentMap.get(inc.assignmentId);
         const assignedWorker = assignment ? workerMap.get(assignment.workerId) : undefined;
         if (assignedWorker) {
-          slugs.add(workerSlugAndTier(assignedWorker.roleTitle).slug);
+          slugs.add(workerSlugAndEffort(assignedWorker.roleTitle).slug);
         }
         let workerSlugs = [...slugs].slice(0, MAX_OPERATION_WORKERS);
         if (workerSlugs.length === 0) {
@@ -1378,8 +1416,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             round1FindingsCount,
             round1BypassedCount,
             round1BypassRatePct: pct(round1BypassedCount, round1FindingsCount),
-            gateRejectionsByGate,
-            latestBench,
+            checkRejections,
           },
           m6Rollout: {
             totalRollouts: rolloutsInWindow.length,

@@ -316,6 +316,8 @@ export function buildUpdateConfigPayload(draft: {
   pipelineYaml: string;
   envText?: string;
   clearEnv?: boolean;
+  systemEnvText?: string;
+  clearSystemEnv?: boolean;
 }): { ok: true; payload: UpdateTargetConfigInputDto } | { ok: false; error: string } {
   const yamlErr = validatePipelineYamlBasic(draft.pipelineYaml);
   if (yamlErr) {
@@ -335,6 +337,11 @@ export function buildUpdateConfigPayload(draft: {
       ...(draft.githubRepo !== undefined ? { githubRepo: githubRepo || null } : {}),
       pipelineYaml: draft.pipelineYaml,
       ...(draft.clearEnv ? { clearEnv: true } : envText ? { envText } : {}),
+      ...(draft.clearSystemEnv
+        ? { clearSystemEnv: true }
+        : draft.systemEnvText?.trim()
+          ? { systemEnvText: draft.systemEnvText.trim() }
+          : {}),
     },
   };
 }

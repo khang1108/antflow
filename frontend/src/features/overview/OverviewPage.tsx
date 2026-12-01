@@ -18,7 +18,6 @@ import { GatewayRuntimeTab } from './GatewayRuntimeTab';
 import { PipelineFunnelPanel } from './PipelineFunnelPanel';
 import { WorkforceCostPanel } from './WorkforceCostPanel';
 import { LiveTelemetryFeed } from './LiveTelemetryFeed';
-import { TrustBenchPanel } from './TrustBenchPanel';
 
 type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 
@@ -37,7 +36,6 @@ export function OverviewPage() {
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
-  const isAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [windowDuration, setWindowDuration] = useState<TelemetryWindow>('24h');
   const [selectedTargetId, setSelectedTargetId] = useState('');
@@ -262,11 +260,6 @@ export function OverviewPage() {
               m4m5={dashboard?.kpis.m4m5Trust ?? null}
               onOpenIncident={handleOpenIncident}
               onSelectWorker={selectWorker}
-            />
-            <TrustBenchPanel
-              authenticated={Boolean(authSession)}
-              isAdmin={isAdmin}
-              targets={dashboard?.targets ?? []}
             />
             <LiveTelemetryFeed
               items={dashboard?.liveFeed ?? []}

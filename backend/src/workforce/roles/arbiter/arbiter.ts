@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { resolveBackendSrcPath } from '../../../core/config/paths';
@@ -10,6 +11,7 @@ import {
   frozenImpactOracleSchema,
   impactCheckSpecSchema,
   MAX_SCENARIO_REQUESTS,
+  MAX_SETUP_REQUESTS,
   variantRequestSchema,
   variantScenarioSchema,
   type FrozenImpactOracle,
@@ -216,6 +218,8 @@ export interface ScenarioRuntime {
 
 export interface RunScenarioInput {
   requests: readonly VariantRequest[];
+  /** Principal-recipe credential acquisition, replayed on this boot before the clean measurement. */
+  setup?: readonly VariantRequest[];
   impactCheck: unknown;
   runtime: ScenarioRuntime;
   bootTimeoutMs?: number;
@@ -233,15 +237,28 @@ export interface ScenarioResponse {
   error?: string;
 }
 
+/** One setup step's outcome: its status and the variable names it set (never their values). */
+export interface SetupStepReport {
+  status: number | null;
+  extracted: string[];
+}
+
 export interface ScenarioResult {
   impactBefore: boolean;
   impactAfter: boolean;
   responses: ScenarioResponse[];
   healthAliveAfter?: boolean;
+  setup?: SetupStepReport[];
 }
+
+const setupStepReportSchema = z.object({
+  status: z.number().int().nullable(),
+  extracted: z.array(z.string().max(64)).max(10),
+});
 
 const scenarioResponseSchema = z.object({
   index: z.number().int().nonnegative(),
+  service: z.string().max(80).optional(),
   copy: z.number().int().nonnegative().optional(),
   status: z.number().int().nullable(),
   headers: z.record(z.string(), z.string()).optional(),
@@ -257,6 +274,7 @@ const runnerOutputSchema = z.discriminatedUnion('ok', [
     impactAfter: z.boolean(),
     responses: z.array(scenarioResponseSchema),
     healthAliveAfter: z.boolean().optional(),
+    setup: z.array(setupStepReportSchema).max(MAX_SETUP_REQUESTS).optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string(), detail: z.string().optional() }),
 ]);
@@ -267,11 +285,12 @@ const probeRunnerOutputSchema = z.discriminatedUnion('ok', [
     mode: z.literal('probe').optional(),
     responses: z.array(scenarioResponseSchema),
     healthAliveAfter: z.boolean().optional(),
+    setup: z.array(setupStepReportSchema).max(MAX_SETUP_REQUESTS).optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string(), detail: z.string().optional() }),
 ]);
 
-function resolveRuntimeTarget(runtime: ScenarioRuntime): { port: number; readyPath: string; command: string[] } {
+export function resolveRuntimeTarget(runtime: ScenarioRuntime): { port: number; readyPath: string; command: string[] } {
   const command = runtime.startCommand.trim().split(/\s+/).filter((token) => token.length > 0);
   if (command.length === 0) throw new ValidationError('Scenario runtime has an empty startCommand');
   if (!runtime.healthUrl) return { port: 3000, readyPath: '/', command };
@@ -290,6 +309,18 @@ function resolveRuntimeTarget(runtime: ScenarioRuntime): { port: number; readyPa
     readyPath: `${url.pathname}${url.search}` || '/',
     command,
   };
+}
+
+function validateSetup(rawSetup: readonly VariantRequest[] | undefined): VariantRequest[] {
+  if (!rawSetup || rawSetup.length === 0) return [];
+  const parsed = z.array(variantRequestSchema).max(MAX_SETUP_REQUESTS).safeParse(rawSetup);
+  if (!parsed.success) throw new ValidationError(`Setup request rejected: ${parsed.error.issues[0]?.message ?? 'invalid setup'}`);
+  for (const req of parsed.data) {
+    const problem = pathProblem(req.path);
+    if (problem) throw new ValidationError(`Setup request rejected: ${problem}`);
+    if ((req.concurrency ?? 1) > 1) throw new ValidationError('Setup requests are sent once; concurrency is not allowed');
+  }
+  return parsed.data;
 }
 
 function validateRequests(rawRequests: readonly VariantRequest[]): VariantRequest[] {
@@ -311,7 +342,7 @@ async function executeRunnerInSandbox<T extends { ok: true }>(
   runtime: ScenarioRuntime,
   configPayload: Record<string, unknown>,
   outputSchema: z.ZodType<T | { ok: false; error: string; detail?: string }>,
-  options: { redactor?: SecretRedactor } = {},
+  options: { redactor?: SecretRedactor; joinNetworkOf?: string; internalNetwork?: string } = {},
 ): Promise<T> {
   const runId = randomUUID();
   const scratchDir = path.join(worktreePath, SCRATCH_DIR);
@@ -326,6 +357,8 @@ async function executeRunnerInSandbox<T extends { ok: true }>(
       command: ['node', `${SCRATCH_DIR}/${runnerFile}`, `${SCRATCH_DIR}/${configFile}`],
       hostWorkdir: worktreePath,
       envFilePath: runtime.envFilePath,
+      ...(options.joinNetworkOf ? { joinNetworkOf: options.joinNetworkOf } : {}),
+      ...(options.internalNetwork ? { internalNetwork: options.internalNetwork } : {}),
     });
     if (run.timedOut) throw new ValidationError('Scenario runner timed out inside the sandbox');
 
@@ -383,6 +416,7 @@ export async function runScenario(
   const review = reviewImpactCheck(input.impactCheck);
   if (!review.ok) throw new ValidationError(`Impact check rejected: ${review.reason}`);
   const requests = validateRequests(input.requests);
+  const setup = validateSetup(input.setup);
   if (!scenarioFitsImpactCheck(review.spec, { requests })) {
     // Fail closed: callers treat a ValidationError as "exploited", never as "held".
     throw new ValidationError('Scenario does not send the request (or parallel copies) the impact check reads responses from');
@@ -401,6 +435,7 @@ export async function runScenario(
       bootTimeoutMs: input.bootTimeoutMs ?? 15_000,
       requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
       requests,
+      ...(setup.length > 0 ? { setup } : {}),
       impactCheck: review.spec,
     },
     runnerOutputSchema,
@@ -412,6 +447,7 @@ export async function runScenario(
     impactAfter: parsed.impactAfter,
     responses: parsed.responses,
     ...(parsed.healthAliveAfter !== undefined ? { healthAliveAfter: parsed.healthAliveAfter } : {}),
+    ...(parsed.setup ? { setup: parsed.setup } : {}),
   };
   // Response bodies can echo secrets from the target's env; this is the LLM-facing edge.
   return options.redactor ? options.redactor.redactObject(result) : result;
@@ -422,6 +458,7 @@ export interface EvaluateWithFrozenOracleInput {
   /** The check the caller wants to score with; must canonically equal the frozen one. */
   spec: unknown;
   requests: readonly VariantRequest[];
+  setup?: readonly VariantRequest[];
   runtime: ScenarioRuntime;
   sandbox: SandboxExecutor;
   worktreePath: string;
@@ -430,6 +467,7 @@ export interface EvaluateWithFrozenOracleInput {
 
 export interface ProbeSandboxHttpInput {
   requests: readonly VariantRequest[];
+  setup?: readonly VariantRequest[];
   runtime: ScenarioRuntime;
   bootTimeoutMs?: number;
   requestTimeoutMs?: number;
@@ -439,6 +477,7 @@ export interface ProbeSandboxHttpResult {
   ok: true;
   responses: ScenarioResponse[];
   healthAliveAfter: boolean;
+  setup?: SetupStepReport[];
 }
 
 /**
@@ -452,6 +491,7 @@ export async function probeSandboxHttp(
   options: { redactor?: SecretRedactor } = {},
 ): Promise<ProbeSandboxHttpResult> {
   const requests = validateRequests(input.requests);
+  const setup = validateSetup(input.setup);
   const target = resolveRuntimeTarget(input.runtime);
 
   const parsed = await executeRunnerInSandbox(
@@ -466,6 +506,7 @@ export async function probeSandboxHttp(
       bootTimeoutMs: input.bootTimeoutMs ?? 15_000,
       requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
       requests,
+      ...(setup.length > 0 ? { setup } : {}),
     },
     probeRunnerOutputSchema,
     options,
@@ -475,8 +516,88 @@ export async function probeSandboxHttp(
     ok: true,
     responses: parsed.responses,
     healthAliveAfter: parsed.healthAliveAfter ?? false,
+    ...(parsed.setup ? { setup: parsed.setup } : {}),
   };
   return options.redactor ? options.redactor.redactObject(result) : result;
+}
+
+export interface ProbeRunningServiceInput {
+  /** The exploration instance's container (design §3.2), already running the target. */
+  serviceContainerId?: string;
+  /**
+   * Design §14.4: a member of a running system instance. The runner joins the system's
+   * harness-created `--internal` network and calls the member by its alias. Exactly one of
+   * `serviceContainerId` / `systemMember` is required.
+   */
+  systemMember?: {
+    internalNetwork: string;
+    host: string;
+    /** Every member's alias → port; lets a request name another member via `service` (§14.6). */
+    members?: Readonly<Record<string, number>>;
+  };
+  requests: readonly VariantRequest[];
+  setup?: readonly VariantRequest[];
+  runtime: ScenarioRuntime;
+  /** How long to wait for the app to answer its health path (first probe after boot). */
+  bootTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  /** Parent dir for the runner's scratch dir; must be mountable by Docker (OS temp dir by default). */
+  scratchRoot?: string;
+}
+
+/**
+ * Design §3.2 exploration probing: runs the same probe runner, but in a separate one-shot sandbox
+ * that shares the long-lived exploration instance's loopback-only network, so state persists
+ * across probes. The runner gets an empty scratch directory and no target env — it only talks HTTP.
+ * Probe output is exploration evidence only; nothing confirms on this instance.
+ */
+export async function probeRunningService(
+  sandbox: SandboxExecutor,
+  input: ProbeRunningServiceInput,
+  options: { redactor?: SecretRedactor } = {},
+): Promise<ProbeSandboxHttpResult> {
+  if ((input.serviceContainerId === undefined) === (input.systemMember === undefined)) {
+    throw new ValidationError('A probe attaches to exactly one service container or system member');
+  }
+  const requests = validateRequests(input.requests);
+  const setup = validateSetup(input.setup);
+  const target = resolveRuntimeTarget(input.runtime);
+  if (input.scratchRoot) mkdirSync(input.scratchRoot, { recursive: true });
+  const scratchRoot = mkdtempSync(path.join(input.scratchRoot ?? os.tmpdir(), 'antflow-probe-'));
+  // mkdtemp is 0700; the sandbox runs as nobody and must be able to read the runner.
+  chmodSync(scratchRoot, 0o755);
+  try {
+    const parsed = await executeRunnerInSandbox(
+      sandbox,
+      scratchRoot,
+      { startCommand: input.runtime.startCommand },
+      {
+        mode: 'probe',
+        attach: true,
+        port: target.port,
+        readyPath: target.readyPath,
+        bootTimeoutMs: input.bootTimeoutMs ?? 5_000,
+        requestTimeoutMs: input.requestTimeoutMs ?? 3_000,
+        requests,
+        ...(setup.length > 0 ? { setup } : {}),
+        ...(input.systemMember ? { host: input.systemMember.host } : {}),
+        ...(input.systemMember?.members ? { members: input.systemMember.members } : {}),
+      },
+      probeRunnerOutputSchema,
+      input.systemMember
+        ? { ...options, internalNetwork: input.systemMember.internalNetwork }
+        : { ...options, joinNetworkOf: input.serviceContainerId },
+    );
+    const result: ProbeSandboxHttpResult = {
+      ok: true,
+      responses: parsed.responses,
+      healthAliveAfter: parsed.healthAliveAfter ?? false,
+      ...(parsed.setup ? { setup: parsed.setup } : {}),
+    };
+    return options.redactor ? options.redactor.redactObject(result) : result;
+  } finally {
+    rmSync(scratchRoot, { recursive: true, force: true });
+  }
 }
 
 /** Scores a scenario with the frozen check only; any other check is refused before running. */
@@ -487,7 +608,12 @@ export async function evaluateWithFrozenOracle(
   const result = await runScenario(
     input.sandbox,
     input.worktreePath,
-    { requests: input.requests, impactCheck: frozenSpec, runtime: input.runtime },
+    {
+      requests: input.requests,
+      ...(input.setup ? { setup: input.setup } : {}),
+      impactCheck: frozenSpec,
+      runtime: input.runtime,
+    },
     { redactor: input.redactor },
   );
   return { ...result, exploited: result.impactAfter };

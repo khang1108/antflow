@@ -5,7 +5,7 @@ Target's source tree. Produces a Zod-validated `CodeGraphArtifact`
 (`godNodes`, `attackPaths`, `sharedStateContention`, `surprisingConnections`,
 `diffBlastRadiusFiles`) that downstream security `DigitalWorker`s
 (Recon, Red-Team, Advisory) query instead of re-reading raw files. See
-`docs/momo_shieldops_spec.md` section 6.3 for the canonical schema.
+`docs/[SPEC] - General.md` section 6.3 (schema in `backend/src/contracts/types.ts`) for the canonical schema.
 
 ## Pipeline
 
@@ -15,12 +15,20 @@ detect()  →  extract (TS/JS | Python)  →  mergeAndEnrichExtractions()  →  
 
 | Module | Entry point(s) | Input → Output |
 |---|---|---|
-| `detect.ts` | `detectRepositoryFiles(options)` | workspace root → classified `DetectedRepoFile[]`, path-contained and sensitive-file-filtered, optionally `diff_scoped` to `git diff` output |
-| `extractTs.ts` | `extractTypeScriptFile(absolutePath, relativePath)` | one TS/JS file → `FileExtraction` (uses `ts.createSourceFile`, no LLM) |
-| `extractPy.ts` | `extractPythonFiles(workspaceRootReal, pyFiles)` | all Python files, one `python3 -c` subprocess, `ast` stdlib → `FileExtraction[]` |
-| `securityEnricher.ts` | `mergeAndEnrichExtractions(extractions)` | per-file extractions → one global `{ nodes, edges }`: resolves cross-file calls, propagates router `guarded_by` middleware chains through mounts, prunes degree-0 helper nodes |
-| `analyze.ts` | `computeSharedStateContention`, `computeAttackPaths`, `computeGodNodes`, `computeSurprisingConnections`, `computeDiffBlastRadius` | merged graph → the five analysis sections of the artifact |
-| `index.ts` | `buildSecurityCodeGraph(options)`, `querySecurityCodeGraph(graph, input)`, `renderCodeGraphReport(graph)` | orchestrates the above; query has 7 modes (`overview`, `attack_paths`, `middleware_chain`, `shared_state`, `god_nodes`, `blast_radius`, `search_symbol`) |
+| `detect/detect.ts` | `detectRepositoryFiles(options)` | workspace root → classified `DetectedRepoFile[]`, path-contained and sensitive-file-filtered, optionally `diff_scoped` to `git diff` output |
+| `detect/envResolver.ts` | `loadSandboxEnv`, `resolveEnvPlaceholders` | contained `.env.sandbox` → redacted env map used to resolve `process.env.X` / `os.getenv` in extractors |
+| `extract/extractTs.ts` | `extractTypeScriptFile(absolutePath, relativePath)` | one TS/JS file → `FileExtraction` (uses `ts.createSourceFile`, no LLM) |
+| `extract/extractPy.ts` | `extractPythonFiles(workspaceRootReal, pyFiles)` | all Python files, one `python3 -c` subprocess, `ast` stdlib → `FileExtraction[]` |
+| `analyze/securityEnricher.ts` | `mergeAndEnrichExtractions(extractions)` | per-file extractions → one global `{ nodes, edges }`: resolves cross-file calls, propagates router `guarded_by` middleware chains through mounts, prunes degree-0 helper nodes |
+| `analyze/analyze.ts` | `computeSharedStateContention`, `computeAttackPaths`, `computeGodNodes`, `computeSurprisingConnections`, `computeDiffBlastRadius` | merged graph → the five analysis sections of the artifact |
+| `analyze/dependencyReachability.ts` | `findDependencyReachability(graph, filter)` | graph + package filter → entrypoint-to-dependency reachable paths |
+| `views/graphProjection.ts` | security-lens projections | graph → bounded UI projections (`<= 150` nodes / `<= 300` edges) and redacted code peek |
+| `views/astContext.ts` | `extractAstCompoundContext` | graph + file → symbol skeleton / sibling handler context for agents |
+| `fleetGraph.ts` | `buildFleetKnowledgeGraph`, `canonicalizeChannelMatchKey` | per-target graphs → cross-repo `FleetKnowledgeGraph` (APIGraph L1) |
+| `build.ts` | `buildSecurityCodeGraph(options)` | orchestrates detect → extract → enrich → analyze → `codeGraphArtifactSchema.parse()` |
+| `query.ts` | `querySecurityCodeGraph(graph, input, { fleet })` | all `query_code_graph` modes (`overview`, `attack_paths`, `middleware_chain`, `trace_call_chain`, `inspect_route_contract`, `find_shared_io`, `fleet_*`, …) |
+| `report.ts` | `renderCodeGraphReport(graph)` | graph → markdown summary |
+| `index.ts` | — | public barrel; import from `engine/code-graph` (or `engine/code-graph/types`) outside this module |
 | `types.ts` | — | `DetectedRepoFile`, `RawCodeGraphNode`, `RawCodeGraphEdge`, `FileExtraction`, `SecurityCodeGraph`, query types |
 
 ## Node/edge model

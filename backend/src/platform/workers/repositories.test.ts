@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app';
 import { createDatabaseClient } from '../../db/client';
 import { createAssignmentRepository } from './assignment.repository';
-import { createAuditRepository } from '../../core/audit/auditRepository';
+import { createAuditRepository } from '../../core/auditRepository';
 import { createOrganizationRepository } from '../auth/organization.repository';
 import { ConflictError, NotFoundError, type RequestContext } from '../../core/context';
 import { createWorkerRepository } from './worker.repository';

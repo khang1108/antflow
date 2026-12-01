@@ -33,6 +33,8 @@ export type AppRoute =
   | 'repositories'
   | 'incidents'
   | 'incident-command'
+  | 'campaigns'
+  | 'playbooks'
   | 'watchdog'
   | 'response-team'
   | 'profile'

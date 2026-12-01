@@ -1,3 +1,4 @@
+import type { AuditFocus } from '../audit/audits.service';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -131,6 +132,7 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
     dbClient.raw.exec('PRAGMA foreign_keys = OFF;');
     let now = T0 + 60_000;
     const statuses = new Map<string, IncidentStatus>();
+    const runs = new Map<string, boolean>();
     const calls = { triage: 0, opened: [] as string[], attached: [] as string[] };
     const deps: AnomalyServiceDeps = {
       repo: createAnomalyClustersRepository(dbClient),
@@ -145,32 +147,33 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
         return options.verdict === undefined ? LIKELY : options.verdict;
       },
       routeFiles: async () => options.files ?? ['src/routes/accounts.ts'],
-      openRuntimeIncident: async () => {
-        const id = `inc_${calls.opened.length + 1}`;
+      startRuntimeCampaign: async () => {
+        const id = `run_${calls.opened.length + 1}`;
         calls.opened.push(id);
-        statuses.set(id, 'exploiting');
-        return id;
+        runs.set(id, true);
+        return { auditRunId: id };
       },
+      campaignRunning: async (_orgId, id) => runs.get(id) ?? false,
     };
     const service = createAnomalyService(deps);
     const run = () => service.processClusters(TARGET, detectAnomalies(window([...healthy, ...enumeration])), [...healthy, ...enumeration]);
-    return { run, service, repo: deps.repo, calls, statuses, advance: (ms: number) => (now += ms) };
+    return { run, service, repo: deps.repo, calls, statuses, runs, advance: (ms: number) => (now += ms) };
   }
 
-  it('opens one incident for a likely attack, then tracks the same cluster key instead of opening a second', async () => {
+  it('starts one focused campaign for a likely attack (no incident yet), then tracks the key while it runs', async () => {
     const h = await harness();
-    expect(await h.run()).toEqual([{ key: 'minibank:auth_failures:/accounts/:id', outcome: 'incident_opened', incidentId: 'inc_1' }]);
+    expect(await h.run()).toEqual([{ key: 'minibank:auth_failures:/accounts/:id', outcome: 'campaign_started', auditRunId: 'run_1' }]);
     h.advance(2 * 60 * 60_000);
     expect((await h.run())[0]?.outcome).toBe('tracked_open_incident');
     expect((await h.run())[0]?.outcome).toBe('tracked_open_incident');
-    expect(h.calls.opened).toEqual(['inc_1']);
+    expect(h.calls.opened).toEqual(['run_1']);
     expect(h.calls.triage).toBe(1);
 
-    // Once that incident is closed, the analyst may look again, but at most once per hour.
-    h.statuses.set('inc_1', 'resolved');
+    // Once that campaign has finished, the analyst may look again, but at most once per hour.
+    h.runs.set('run_1', false);
     await h.run();
-    expect(h.calls.opened).toEqual(['inc_1', 'inc_2']);
-    h.statuses.set('inc_2', 'not_exploitable');
+    expect(h.calls.opened).toEqual(['run_1', 'run_2']);
+    h.runs.set('run_2', false);
     expect((await h.run())[0]?.outcome).toBe('tracked_rate_limited');
     expect(h.calls.triage).toBe(2);
   });
@@ -210,9 +213,9 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
         return LIKELY;
       },
       routeFiles: async () => ['src/routes/preferences.ts'],
-      openRuntimeIncident: async () => {
+      startRuntimeCampaign: async () => {
         calls.opened += 1;
-        return 'inc_new';
+        return { auditRunId: 'run_new' };
       },
     });
     const events = [...healthy, ...pollution];
@@ -259,12 +262,12 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
         return verdictToReturn;
       },
       routeFiles: async () => ['src/routes/accounts.ts'],
-      openRuntimeIncident: async () => {
-        const id = `inc_${calls.opened.length + 1}`;
+      startRuntimeCampaign: async () => {
+        const id = `run_${calls.opened.length + 1}`;
         calls.opened.push(id);
-        statuses.set(id, 'exploiting');
-        return id;
+        return { auditRunId: id };
       },
+      campaignRunning: async () => true,
     });
 
     const events = [...healthy, ...enumeration];
@@ -293,15 +296,16 @@ describe('I-8 — Flow C: one cluster -> at most one open runtime incident; know
     verdictToReturn = LIKELY;
     const ctx = { orgId: 'org1', actorId: 'hp1', correlationId: 'corr-retriage' };
     const retried = await service.reTriageCluster(ctx, storedAfterNoise!.id);
-    expect(retried.outcome).toBe('incident_opened');
-    expect(retried.incidentId).toBe('inc_1');
-    expect(retried.cluster.status).toBe('incident_opened');
+    expect(retried.outcome).toBe('campaign_started');
+    expect(retried.auditRunId).toBe('run_1');
+    expect(retried.incidentId).toBeNull();
+    expect(retried.cluster.status).toBe('campaign_started');
 
-    // Re-triaging while an open incident exists tracks it without opening a duplicate.
+    // Re-triaging while that campaign runs tracks it without starting a duplicate.
     const repeat = await service.reTriageCluster(ctx, storedAfterNoise!.id);
     expect(repeat.outcome).toBe('tracked_open_incident');
-    expect(repeat.incidentId).toBe('inc_1');
-    expect(calls.opened).toEqual(['inc_1']);
+    expect(repeat.auditRunId).toBe('run_1');
+    expect(calls.opened).toEqual(['run_1']);
 
     // Cross-org retriage fails closed with NotFoundError.
     await expect(
@@ -365,8 +369,8 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
   async function createRuntimeHarness() {
     const tempBase = mkdtempSync(path.join(tmpdir(), 'antflow-behavioral-flowc-'));
     tempDirs.push(tempBase);
-    const fixturesRoot = path.join(tempBase, 'targets');
-    const targetDir = path.join(fixturesRoot, 'minibank');
+    const targetsRoot = path.join(tempBase, 'targets');
+    const targetDir = path.join(targetsRoot, 'minibank');
     mkdirSync(path.join(targetDir, 'src', 'routes'), { recursive: true });
     writeFileSync(
       path.join(targetDir, 'src', 'routes', 'runtimeHandlers.ts'),
@@ -412,7 +416,7 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
 
     const container = createContainer({
       dbPath: ':memory:',
-      fixturesRoot,
+      targetsRoot,
       resolveWorkerModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_behavioral',
@@ -459,10 +463,13 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
         invariantProbes: [],
         notificationRoutes: [],
         auditSchedule: 'off',
+        testPrincipals: [],
+        businessInvariants: [],
       },
     });
 
     const enqueuedIncidentIds: string[] = [];
+    const focused: { targetId: string; focus: AuditFocus }[] = [];
     const repo = createAnomalyClustersRepository(container.dbClient);
     const ports = createAnomalyPorts({
       dbClient: container.dbClient,
@@ -489,21 +496,27 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
         modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         callSettings: {},
       }),
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: container.worktreesRoot,
+      startFocusedRun: async (_ctx, input) => {
+        focused.push(input);
+        return { auditRunId: `run_${focused.length}` };
+      },
     });
 
     return {
       container,
       ctx,
       target,
+      repo,
       service: createAnomalyService(ports),
       enqueuedIncidentIds,
+      focused,
     };
   }
 
   it('catches all 4 200 OK behavioral kinds with invariants: [] and opens 1 source=runtime incident per cluster key', async () => {
-    const { container, ctx, target, service, enqueuedIncidentIds } = await createRuntimeHarness();
+    const { container, ctx, target, repo, service, enqueuedIncidentIds, focused } = await createRuntimeHarness();
 
     const events: WindowEvent[] = [
       timedEvent({ method: 'POST', path: '/orders/42/redeem', principal: 'racer', atMs: 10_000 }),
@@ -523,38 +536,34 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
       'trust_sequence_drift',
     ]);
 
+    // Plan 6.10: each key starts one focused campaign with the playbook for its kind; no incident yet.
     const firstOutcomes = await service.processClusters(target, clusters, events);
-    expect(firstOutcomes.map((o) => o.outcome)).toEqual([
-      'incident_opened',
-      'incident_opened',
-      'incident_opened',
-      'incident_opened',
+    expect(firstOutcomes.map((o) => o.outcome)).toEqual(['campaign_started', 'campaign_started', 'campaign_started', 'campaign_started']);
+    expect(enqueuedIncidentIds).toHaveLength(0);
+    expect(focused.map((f) => f.focus.incidentSource)).toEqual(['runtime', 'runtime', 'runtime', 'runtime']);
+    expect(focused.map((f) => /playbook ([a-z0-9-]+)/.exec(f.focus.brief)?.[1])).toEqual([
+      'api6-flow-race',
+      'api3-bopla',
+      'api1-bola',
+      'cross-service-trust',
     ]);
-    expect(enqueuedIncidentIds).toHaveLength(4);
 
-    const openedCwes: string[] = [];
-    for (const outcome of firstOutcomes) {
-      expect(outcome.incidentId).toBeDefined();
-      const fetched = await container.services.incidents.get(ctx, outcome.incidentId!);
-      expect(fetched.incident.source).toBe('runtime');
-      expect(fetched.incident.detail.hypothesis?.origin).toBe('triage');
-      openedCwes.push(fetched.incident.detail.hypothesis?.cweId ?? '');
-    }
-    expect(openedCwes).toEqual(['CWE-362', 'CWE-20', 'CWE-639', 'CWE-841']);
-
-    // Re-processing the same cluster keys while runtime incidents remain open tracks them without opening duplicates.
+    // Re-processing while those campaigns run starts no duplicate.
     const secondOutcomes = await service.processClusters(target, clusters, events);
-    expect(secondOutcomes.map((o) => o.outcome)).toEqual([
-      'tracked_open_incident',
-      'tracked_open_incident',
-      'tracked_open_incident',
-      'tracked_open_incident',
-    ]);
-    expect(enqueuedIncidentIds).toHaveLength(4);
+    expect(secondOutcomes.map((o) => o.outcome)).toEqual(['tracked_open_incident', 'tracked_open_incident', 'tracked_open_incident', 'tracked_open_incident']);
+    expect(focused).toHaveLength(4);
+
+    // A judge-confirmed exploit opens the runtime incident and links it back to the cluster.
+    const incident = await container.services.incidents.open(ctx, { source: 'runtime', targetId: target.targetId, accountableHumanId: ctx.actorId, severity: 'HIGH' });
+    await focused[2]!.focus.onIncidentsOpened!([incident.id]);
+    const linked = await repo.getByKey(ctx.orgId, clusters[2]!.key);
+    expect(linked?.status).toBe('incident_opened');
+    expect(linked?.incidentId).toBe(incident.id);
+    expect(linked?.auditRunId).toBe('run_3');
   });
 
   it('deduplicates write-route behavioral clusters when invariant_violation already covers the write route', async () => {
-    const { container, ctx, target, service } = await createRuntimeHarness();
+    const { target, service } = await createRuntimeHarness();
 
     const events: WindowEvent[] = [
       timedEvent({ method: 'GET', path: '/ledger/balance', principal: 'probe', atMs: 30_000 }),
@@ -591,12 +600,8 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
 
     const outcomes = await service.processClusters(target, clusters, events);
     expect(outcomes.map((o) => [o.key, o.outcome])).toEqual([
-      ['minibank:invariant_violation:/ledger/balance', 'incident_opened'],
-      ['minibank:bola_enumeration:/workspaces/:id', 'incident_opened'],
+      ['minibank:invariant_violation:/ledger/balance', 'campaign_started'],
+      ['minibank:bola_enumeration:/workspaces/:id', 'campaign_started'],
     ]);
-    for (const outcome of outcomes) {
-      const fetched = await container.services.incidents.get(ctx, outcome.incidentId!);
-      expect(fetched.incident.source).toBe('runtime');
-    }
   });
 });

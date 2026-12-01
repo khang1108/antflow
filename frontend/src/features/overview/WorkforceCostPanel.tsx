@@ -26,16 +26,12 @@ interface WorkforceCostPanelProps {
 }
 
 const TRUST_GATE_META: ReadonlyArray<{
-  id: keyof TelemetryDashboardResponse['kpis']['m4m5Trust']['gateRejectionsByGate'];
+  id: keyof TelemetryDashboardResponse['kpis']['m4m5Trust']['checkRejections'];
   label: string;
 }> = [
-  { id: 'G1', label: 'Original exploit' },
-  { id: 'G2', label: 'Public & Red variants' },
-  { id: 'G3', label: 'Held-out variants' },
-  { id: 'G4', label: 'Target tests' },
-  { id: 'G5', label: 'App health & invariants' },
-  { id: 'G6', label: 'Diff scope' },
-  { id: 'G7', label: 'Diff integrity' },
+  { id: 'tests', label: "Fix repo's tests" },
+  { id: 'judge_fixed', label: 'Judge: exploit still works' },
+  { id: 'integrity', label: 'Diff integrity' },
 ];
 
 function initialsForName(name: string): string {
@@ -45,9 +41,9 @@ function initialsForName(name: string): string {
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
-function tierBadgeClass(tier: TelemetryWorkforceItem['tier']): string {
-  if (tier === 'strong') return 'border-zinc-700 bg-[#17171b] text-amber-400';
-  if (tier === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
+function effortBadgeClass(effort: TelemetryWorkforceItem['effort']): string {
+  if (effort === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
+  if (effort !== 'low') return 'border-zinc-700 bg-[#17171b] text-amber-400';
   return 'border-zinc-800 bg-[#17171b] text-zinc-300';
 }
 
@@ -66,7 +62,7 @@ export function WorkforceCostPanel({
   );
   const maxSandboxMs = Math.max(1, ...workforceTelemetry.map((w) => w.sandboxMs));
 
-  const gateCounts = m4m5?.gateRejectionsByGate;
+  const gateCounts = m4m5?.checkRejections;
   const maxGateRejection = gateCounts
     ? Math.max(1, ...TRUST_GATE_META.map((g) => gateCounts[g.id]))
     : 1;
@@ -184,11 +180,11 @@ export function WorkforceCostPanel({
                           {wt.displayName}
                         </button>
                         <span
-                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${tierBadgeClass(
-                            wt.tier,
+                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${effortBadgeClass(
+                            wt.effort,
                           )}`}
                         >
-                          {wt.tier}
+                          {wt.effort}
                         </span>
                         <StatusPill status={wt.lifecycleState} subtle />
                       </div>
@@ -237,13 +233,13 @@ export function WorkforceCostPanel({
         )}
       </section>
 
-      {/* Trust Gate G1-G7 Catch Matrix */}
+      {/* Patch verification (design §9) rejection matrix */}
       <section className="af-island af-island-hover p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              Trust Gate G1–G7 Rejection Matrix
+              Patch verification rejections
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
               Bad or incomplete patches caught by each deterministic gate before human PR review

@@ -3,7 +3,7 @@ import { ValidationError } from '../../../core/errors';
 import {
   targetCodeGraphQuerySchema,
   targetCodeSnippetQuerySchema,
-} from '../../../engine/code-graph/graphProjection';
+} from '../../../engine/code-graph/views/graphProjection';
 import { responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const fleetGraphQuerySchema = z.discriminatedUnion('query', [

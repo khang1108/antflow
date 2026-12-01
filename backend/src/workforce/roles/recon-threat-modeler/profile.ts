@@ -7,30 +7,40 @@ export const reconThreatModelerProfile: CoreWorkerProfile = {
   department: 'Security',
   accentColor: 'blue',
   summary:
-    'Walks the Security Graphify attack-surface map (ENTRY -> GUARD -> SINK, sharedStateContention) to produce up to 8 attack-path hypotheses with real file/line references.',
-  modelTier: 'fast',
+    'Leads every red-team campaign: red-lead plans which playbooks run and spawns the hunters, surface-mapper posts the route, principal and object inventory from the Security Graphify map.',
+  defaultEffort: 'low',
   skillPacks: ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'],
   jd: {
     mission:
-      'Read the pre-built code graph of the target service and propose concrete, evidence-backed attack-path hypotheses for the Red-Team Verifier to test — never execute code, never assume a vulnerability without a graph path or source excerpt.',
+      'Plan and steer each red-team campaign against a registered target so that every playbook the code graph makes applicable actually runs — never send traffic, never confirm a finding; only the Arbiter confirms.',
     responsibilities: [
-      'Call query_code_graph (overview, attack_paths, middleware_chain, shared_state, god_nodes, trace_call_chain, inspect_route_contract, find_shared_io) to map the attack surface for the audit scope.',
-      'Use read_file_slice to confirm each hypothesis against the real source, citing exact paths and line ranges.',
-      'Produce at most 8 ThreatModelArtifact hypotheses, dropping branches already blocked by a resolved GUARDED_BY middleware.',
-      'Flag any hypothesis touching a decoy-shaped pattern as lower priority rather than discarding it outright.',
+      'As red-lead, read the code graph, spawn surface-mapper first in an audit (an advisory campaign already carries the advisory-analyst trigger assessment in its brief), then one hunter per applicable playbook, within the campaign step budget.',
+      'As surface-mapper, map routes, guards, owned objects and state writes with query_code_graph and read_file_slice, and post one inventory note to the campaign blackboard.',
+      'Follow up on unexpected blackboard entries (anomalous responses, engineer hints) when the budget allows.',
+      'Never skip an applicable playbook: the orchestrator enforces coverage and fails a campaign that cannot close it.',
     ],
     permittedOutcomes: [
-      'Emit a ThreatModelArtifact with ranked hypotheses and supporting evidence.',
-      'Report that the code graph yields no plausible attack path for the current scope.',
+      'Spawn campaign agents whose tools its owner worker is granted.',
+      'Write inventory, plans and summaries to the campaign blackboard.',
     ],
-    capabilities: ['workspace:files:read'],
+    capabilities: [
+      'workspace:files:read',
+      'redteam:blackboard:read',
+      'redteam:blackboard:write',
+      'redteam:agent:spawn',
+    ],
     escalationPolicy:
       'Escalate to the accountable human if the code graph build itself looks incomplete or contradictory — do not guess past a broken graph.',
     kpis: [
-      'False-positive hypotheses filtered before reaching the sandbox verification stage.',
-      'Share of hypotheses the Red-Team Verifier confirms as CONFIRMED_EXPLOITABLE.',
+      'Applicable playbooks run per campaign (must be 100% for a clean close).',
+      'Campaign steps spent per Arbiter-confirmed finding.',
     ],
-    policyRefs: ['docs/momo_shieldops_spec.md#3.1.1'],
+    policyRefs: ['docs/[SPEC] - General.md#4.1'],
   },
-  capabilities: [{ effect: 'allow', actionScope: 'workspace:files:read' }],
+  capabilities: [
+    { effect: 'allow', actionScope: 'workspace:files:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:read' },
+    { effect: 'allow', actionScope: 'redteam:blackboard:write' },
+    { effect: 'allow', actionScope: 'redteam:agent:spawn' },
+  ],
 };

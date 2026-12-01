@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowRight, FlaskConical, RefreshCw } from 'lucide-react';
+import { Activity, ArrowRight, RefreshCw } from 'lucide-react';
 import type { TrafficEvent } from '@contracts/index';
 import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
@@ -40,7 +40,6 @@ function extractEvidencePills(evidence: Record<string, unknown> | undefined): st
 
 export interface GatewayMonitorPanelProps {
   onOpenIncident: (incidentId: string) => void;
-  demoEnabled?: boolean;
   initialTargetId?: string;
   initialTargets?: SecurityTargetSummary[];
   initialTraffic?: TrafficSummary | null;
@@ -54,7 +53,6 @@ export interface GatewayMonitorPanelProps {
  */
 export function GatewayMonitorPanel({
   onOpenIncident,
-  demoEnabled = false,
   initialTargetId = '',
   initialTargets = [],
   initialTraffic = null,
@@ -74,7 +72,6 @@ export function GatewayMonitorPanel({
   const [detections, setDetections] = useState<TrafficEvent[]>(initialDetections);
   const [anomalies, setAnomalies] = useState<AnomalyClusterDto[]>(initialAnomalies);
   const [error, setError] = useState<string | null>(null);
-  const [scenarioBusy, setScenarioBusy] = useState(false);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
   const [retriageBusyId, setRetriageBusyId] = useState<string | null>(null);
 
@@ -142,19 +139,6 @@ export function GatewayMonitorPanel({
     };
   }, [targetId]);
 
-  const runScenario = async () => {
-    setScenarioBusy(true);
-    setScenarioNote(null);
-    try {
-      const started = await shieldApi.runCanaryScenario('slow-fix', targetId);
-      onOpenIncident(started.incidentId);
-    } catch (err) {
-      setScenarioNote(err instanceof Error ? err.message : 'Scenario failed to start');
-    } finally {
-      setScenarioBusy(false);
-    }
-  };
-
   const handleRetriage = async (clusterId: string) => {
     setRetriageBusyId(clusterId);
     setScenarioNote(null);
@@ -190,16 +174,6 @@ export function GatewayMonitorPanel({
               </option>
             ))}
           </select>
-          {demoEnabled === true && (
-            <Button
-              variant="secondary"
-              disabled={!isOrgAdmin || !targetId || scenarioBusy}
-              onClick={() => void runScenario()}
-              title={isOrgAdmin ? 'Demo only (ANTFLOW_DEMO=1)' : 'org_admin required'}
-            >
-              <FlaskConical className="h-3.5 w-3.5" /> Run slow-fix canary (demo)
-            </Button>
-          )}
         </div>
       </div>
 

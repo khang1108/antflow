@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { tool } from 'ai';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import type { Clock } from '../../../core/security/ports';
 import type { WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
 import { bestEffortCostTelemetry, type CostTelemetry } from '../../../integrations/llm/costRecorder';
 import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
+import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
 import type { WorkerService } from '../../../platform/workers/workers.service';
 import { buildSecurityCodeGraph, type FleetKnowledgeGraph } from '../../../engine/code-graph';
 import type { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
@@ -163,7 +163,11 @@ export function createGatekeeperReviewer(deps: GatekeeperReviewerDeps): Gatekeep
             targetId: input.findingId,
           },
         );
-        const resolved = await deps.resolveWorkerModel(ctx.orgId, gatekeeper.runtimeBindingRef);
+        const resolved = await deps.resolveWorkerModel(
+          ctx.orgId,
+          gatekeeper.runtimeBindingRef,
+          requireCoreProfile('security-gatekeeper').defaultEffort,
+        );
         const codeGraph = buildSecurityCodeGraph({
           workspaceRoot: input.worktreePath,
           targetId: input.targetId ?? 'gatekeeper-review',

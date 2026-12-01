@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, isNull, ne, or } from 'drizzle-orm';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import type { Clock } from '../../../core/security/ports';
 import type { DatabaseClient } from '../../../db/client';
