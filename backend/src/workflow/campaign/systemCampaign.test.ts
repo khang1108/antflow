@@ -55,12 +55,30 @@ describe('§14.6 system campaign invariants', () => {
   });
 
   it('a member cell is only evidenced by traffic to that member', () => {
-    const cell = { service: 'ledger', route: '/debits/:id', principal: 'other_user' };
-    const onEdge = [{ agent: 'a', service: 'edge', method: 'GET', path: '/debits/1', statuses: [200] }];
-    const onLedger = [{ agent: 'a', service: 'ledger', method: 'GET', path: '/debits/1', statuses: [200] }];
+    const cell = { service: 'ledger', route: '/debits/:id', principal: 'owner' };
+    const onEdge = [{ agent: 'a', service: 'edge', method: 'GET', path: '/debits/1', principals: ['alice'], statuses: [200] }];
+    const onLedger = [{ agent: 'a', service: 'ledger', method: 'GET', path: '/debits/1', principals: ['alice'], statuses: [200] }];
     const base = { cell, outcome: 'probed_negative' as const, playbookCandidateIds: new Set<string>() };
     expect(checkCellEvidence({ ...base, probes: onEdge }).ok).toBe(false);
     expect(checkCellEvidence({ ...base, probes: onLedger }).ok).toBe(true);
+  });
+
+  it('one request cannot evidence a cell of another method, principal or ownership context (review F4)', () => {
+    const probe = (method: string, principals: string[]) => ({ agent: 'a', method, path: '/wallets/w1', principals, statuses: [200] });
+    const base = { outcome: 'probed_negative' as const, playbookCandidateIds: new Set<string>() };
+    const foreignPost = { route: 'POST /wallets/:id', principal: 'other_user', object: 'foreign' };
+    // A lone GET as the owner fills nothing on POST, nor a foreign context.
+    expect(checkCellEvidence({ ...base, cell: foreignPost, probes: [probe('GET', ['alice'])] }).ok).toBe(false);
+    expect(checkCellEvidence({ ...base, cell: foreignPost, probes: [probe('POST', ['alice'])] }).ok).toBe(false);
+    expect(checkCellEvidence({ ...base, cell: foreignPost, probes: [probe('POST', ['alice']), probe('GET', ['bob'])] }).ok).toBe(true);
+    // Anonymous cells need an unauthenticated request; authenticated cells an authenticated one.
+    const anonymous = { route: 'POST /wallets/:id', principal: 'anonymous', object: 'own' };
+    expect(checkCellEvidence({ ...base, cell: anonymous, probes: [probe('POST', ['alice'])] }).ok).toBe(false);
+    expect(checkCellEvidence({ ...base, cell: anonymous, probes: [probe('POST', [])] }).ok).toBe(true);
+    // A swapped-verb cell needs a method other than the documented one.
+    const swapped = { route: 'GET /wallets/:id', principal: 'low_privilege_user', verb: 'swapped' };
+    expect(checkCellEvidence({ ...base, cell: swapped, probes: [probe('GET', ['alice'])] }).ok).toBe(false);
+    expect(checkCellEvidence({ ...base, cell: swapped, probes: [probe('DELETE', ['alice'])] }).ok).toBe(true);
   });
 
   it('a candidate on a multi-service system must name a member as its entry', () => {

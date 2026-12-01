@@ -52,6 +52,17 @@ export interface OpenSystemInstanceInput {
   scratchRoot?: string;
   bootTimeoutMs?: number;
   probe?: typeof probeRunningService;
+  /**
+   * Design §14.9: a system instance counts as one sandbox run against
+   * `ANTFLOW_MAX_CONCURRENT_SANDBOXES`. The slot is held from boot until `close()` (or a failed
+   * boot), whatever the member count; shared by exploration and judge instances process-wide.
+   */
+  slots?: SystemInstanceSlots;
+}
+
+/** A process-wide slot pool (an `AsyncSemaphore`). */
+export interface SystemInstanceSlots {
+  acquire(): Promise<() => void>;
 }
 
 /** What another member logged while a probe ran (§14.6 "request to edge → ledger received a debit"). */
@@ -101,12 +112,17 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
   const redact = (text: string) => (input.redactor ? input.redactor.redact(text) : text);
   if (input.scratchRoot) mkdirSync(input.scratchRoot, { recursive: true });
 
+  const release = input.slots ? await input.slots.acquire() : () => undefined;
   let network: SystemNetworkHandle | undefined;
   const running: RunningMember[] = [];
   const teardown = async () => {
-    for (const r of running) await r.service?.stop();
-    await network?.remove();
-    for (const r of running) rmSync(r.workdir, { recursive: true, force: true });
+    try {
+      for (const r of running) await r.service?.stop();
+      await network?.remove();
+      for (const r of running) rmSync(r.workdir, { recursive: true, force: true });
+    } finally {
+      release();
+    }
   };
 
   try {

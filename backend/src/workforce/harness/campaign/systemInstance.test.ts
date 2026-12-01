@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxExecutor, SandboxServiceOptions } from '../../../engine/sandbox/dockerSandbox';
+import { AsyncSemaphore } from '../../../core/queue/asyncSemaphore';
 import { openSystemInstance } from './systemInstance';
 
 describe('openSystemInstance (design §14.4, §14.11 invariant 3)', () => {
@@ -70,6 +71,41 @@ describe('openSystemInstance (design §14.4, §14.11 invariant 3)', () => {
     await inst.close();
     expect(f.stops).toHaveBeenCalledTimes(2);
     expect(f.removeNet).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds one sandbox slot per whole instance until close, and frees it on a failed boot (§14.9, review F5)', async () => {
+    const slots = new AsyncSemaphore(1);
+    const open = (f: ReturnType<typeof fakeSandbox>) => {
+      const m = members();
+      return openSystemInstance({
+        sandbox: f.sandbox,
+        clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+        members: m.list,
+        aliases: { aliasesByMember: {}, unresolved: [] },
+        scratchRoot: m.scratch,
+        probe: f.probe as never,
+        slots,
+      });
+    };
+    const first = await open(fakeSandbox());
+    const second = fakeSandbox();
+    let secondOpened = false;
+    const pending = open(second).then((inst) => {
+      secondOpened = true;
+      return inst;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Two members, one slot: the second instance has not booted a single container yet.
+    expect(secondOpened).toBe(false);
+    expect(second.started).toHaveLength(0);
+    await first.close();
+    const inst = await pending;
+    expect(second.started).toHaveLength(2);
+    await inst.close();
+
+    await expect(open(fakeSandbox('ledger'))).rejects.toThrow();
+    const afterFailure = await open(fakeSandbox());
+    await afterFailure.close();
   });
 
   it('tears everything down and redacts the log tail when a member never becomes ready', async () => {

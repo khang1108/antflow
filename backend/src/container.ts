@@ -166,6 +166,8 @@ export interface ContainerOptions {
   fleetGraphService?: FleetGraphService;
   /** ANTFLOW_CAMPAIGN_STEP_BUDGET / ANTFLOW_MAX_CONCURRENT_CAMPAIGNS (plan phase 0.2/0.3). */
   campaign?: SecurityEngineConfig['campaign'];
+  /** ANTFLOW_MAX_CONCURRENT_SANDBOXES (cap 2): also the ceiling on live system instances (§14.9). */
+  sandboxMaxConcurrent?: number;
 }
 
 export interface RuntimeStatusSnapshot {
@@ -574,6 +576,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const suppressions = createSuppressionService({ dbClient, clock });
   const playbookVersions = createPlaybookVersionService({ dbClient, audits, clock, shipped: shippedPlaybooks });
   const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
+  // Design §14.9: a system instance (exploration or judge) is one sandbox run, whatever its member count.
+  const systemSlots = new AsyncSemaphore(Math.min(2, Math.max(1, options.sandboxMaxConcurrent ?? 2)));
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
   const skillVersionsRepo = createSkillVersionsRepository(dbClient);
@@ -601,7 +605,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         costRecorder,
         fleetGraphService,
         campaigns,
-        agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+        agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
         judgeEvidence,
         businessInvariants: businessInvariantsRepo,
@@ -692,7 +696,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     costRecorder,
     fleetGraphService,
     campaigns,
-    agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+    agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
     judgeEvidence,
     businessInvariants: businessInvariantsRepo,
@@ -710,7 +714,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock,
     watchdogEnabled: Boolean(options.watchdog?.enabled),
     anomalyEnabled: Boolean(options.anomalyEnabled),
-    maxConcurrentSandboxes: 2,
+    maxConcurrentSandboxes: Math.min(2, Math.max(1, options.sandboxMaxConcurrent ?? 2)),
   });
   const anomalyClusters = createAnomalyClustersRepository(dbClient);
   const anomalyJob = createAnomalyJob({
@@ -736,7 +740,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
-    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
     systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),

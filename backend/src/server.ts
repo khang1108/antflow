@@ -44,6 +44,7 @@ const { app, container } = buildApp({
   github: env.security.github,
   sandbox,
   campaign: env.security.campaign,
+  sandboxMaxConcurrent: env.security.sandbox.maxConcurrent,
   targetImageBuilder,
   deployment,
   gatewayPort: env.gateway.port,

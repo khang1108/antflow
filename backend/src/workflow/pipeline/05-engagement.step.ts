@@ -659,6 +659,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                           billingIncidentId: incident.id,
                           accountableHumanId: incident.accountableHumanId,
                           incidentId: incident.id,
+                          sessionId: incident.sessionId,
                           findingId: finding.id,
                           systemId: scope.systemId,
                           candidate: confirmed.candidate,

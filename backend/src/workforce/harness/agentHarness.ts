@@ -162,6 +162,8 @@ export interface WorkerLoopOptions<TOOLS extends ToolSet = ToolSet, OUT = unknow
     scratchpad?: InvestigationScratchpad;
   }) => OUT;
   onStepUsage?: (usage: StepUsageEvent) => Promise<void> | void;
+  /** Checked after every step (once onStepUsage ran): true ends the loop, e.g. a shared budget ran out. */
+  shouldStop?: () => boolean;
   abortSignal?: AbortSignal;
 }
 
@@ -1028,6 +1030,7 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
       stepCountIs(maxExtendedSteps),
       ({ steps }) => steps.length >= effectiveMaxSteps,
       () => doomLoopTriggered || terminalSucceeded,
+      () => options.shouldStop?.() === true,
     ],
     onStepFinish: async (step) => {
       const stepPhase = currentPhase;

@@ -63,6 +63,7 @@ function baseInput(evidence: JudgeEvidenceRepository, script: (tools: ToolSet) =
     redactObject: (v) => v,
     mask: (v) => v,
     clock: { now: () => new Date('2026-12-01T00:00:00Z') },
+    authorizeTool: async () => undefined,
     runAgentFn: (async (options: { tools: ToolSet; task: string }) => {
       seenTools.push(...Object.keys(options.tools));
       seenTask.push(options.task);
@@ -112,6 +113,31 @@ describe('§14.7 arbiter-judge boundary', () => {
       }),
     );
     expect(outcome.verdict).toBe('confirmed');
+  });
+
+  it('IAM-gates every judge tool call: a denied probe never reaches the instance, a denied verdict is never stored (review F7)', async () => {
+    const { repo, requests } = memoryEvidence();
+    let opened = false;
+    const gated: string[] = [];
+    const input = baseInput(repo, async (tools) => {
+      await expect(exec(tools, 'sandbox_http_probe')({ purpose: 'poc_replay', requests: [{ method: 'GET', path: '/wallets/b' }] })).rejects.toThrow(/denied/);
+      await expect(exec(tools, 'submit_verdict')({ verdict: 'confirmed', reasoning: 'x', evidence: [] })).rejects.toThrow(/denied/);
+    });
+    const outcome = await runJudgeSession({
+      ...input,
+      openInstance: async () => {
+        opened = true;
+        return input.openInstance();
+      },
+      authorizeTool: async (tool) => {
+        gated.push(tool);
+        throw new Error(`${tool} denied`);
+      },
+    });
+    expect(gated).toEqual(['sandbox_http_probe', 'submit_verdict']);
+    expect(opened).toBe(false);
+    expect(requests).toHaveLength(0);
+    expect(outcome.verdict).toBe('needs_more_evidence');
   });
 
   it('rejects citations of request ids this session never recorded (another session, invented)', () => {

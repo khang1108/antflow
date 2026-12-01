@@ -10,6 +10,7 @@ import {
   runWorkerLoop,
   type WorkerFsmConfig,
   type WorkerLoopExtractedStepResult,
+  type WorkerLoopOptions,
   type WorkerLoopResult,
 } from './agentHarness';
 
@@ -83,6 +84,10 @@ export interface RunAgentOptions<TOOLS extends ToolSet = ToolSet, OUT = unknown>
   abortSignal?: AbortSignal;
   /** Org-approved skill versions for the agent's preloaded `skills:` (shipped file otherwise). */
   resolveSkillOverride?: SkillOverrideResolver;
+  /** Called after every model step, before the stop check (per-step budget charging, telemetry). */
+  onStepUsage?: WorkerLoopOptions['onStepUsage'];
+  /** True ends the run after the current step (a shared campaign budget ran out). */
+  shouldStop?: () => boolean;
   extractOutput?: (result: {
     text: string;
     toolResults: WorkerLoopExtractedStepResult[];
@@ -109,6 +114,8 @@ export async function runAgent<TOOLS extends ToolSet = ToolSet, OUT = unknown>(
     maxSteps: options.maxSteps ?? options.agent.frontmatter.max_steps,
     timeoutMs: options.timeoutMs,
     ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+    ...(options.onStepUsage ? { onStepUsage: options.onStepUsage } : {}),
+    ...(options.shouldStop ? { shouldStop: options.shouldStop } : {}),
     includeAuthorizedSecurityFraming: true,
     extractOutput: options.extractOutput,
   });

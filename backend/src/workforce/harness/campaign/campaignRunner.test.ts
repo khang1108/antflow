@@ -173,7 +173,18 @@ const BOLA_CELLS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
 /** The hunter probes the route once, records every cell as `outcome`, then finishes. */
 const recordingHunter = (outcome: string) =>
   scripted([
-      call('sandbox_http_probe', { requests: [{ method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1' }] }, 'p1'),
+      // One request per cell context: anonymous, the owner, and a foreign principal (review F4).
+      call(
+        'sandbox_http_probe',
+        {
+          requests: [
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1' },
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1', headers: { Authorization: '{{principal:merchant_b}}' } },
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1', headers: { Authorization: '{{principal:merchant_a}}' } },
+          ],
+        },
+        'p1',
+      ),
       ...BOLA_CELLS.map((cellId, i) =>
         call('record_cell_result', { playbookId: 'api1-bola', cellId, outcome, evidence: 'GET the foreign statement' }, `r${i}`),
       ),
@@ -239,6 +250,39 @@ describe('runRedCampaign — §3.1 mandatory coverage and Arbiter-only confirmat
     expect(ruledOutResult.campaign.status).toBe('closed_inconclusive');
   });
 
+  it('never closes clean while a candidate is unsettled by the judge (review F2)', async () => {
+    const hunter = scripted([
+      call(
+        'submit_candidate',
+        { playbookId: 'api1-bola', title: 'Statement BOLA', vulnClass: 'bola', severity: 'HIGH', exploit, impactCheck, ownerPrincipal: 'merchant_b' },
+        's1',
+      ),
+      call(
+        'sandbox_http_probe',
+        {
+          requests: [
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1' },
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1', headers: { Authorization: '{{principal:merchant_b}}' } },
+            { method: 'GET', path: '/merchants/merchant-b/statements/tx-statement-b-1', headers: { Authorization: '{{principal:merchant_a}}' } },
+          ],
+        },
+        'p1',
+      ),
+      ...BOLA_CELLS.map((cellId, i) =>
+        call('record_cell_result', { playbookId: 'api1-bola', cellId, outcome: 'probed_negative', evidence: 'probed' }, `r${i}`),
+      ),
+      call('finish_task', { summary: 'covered' }, 'h9'),
+    ]);
+    const { deps, input } = setup({ reconModel: skippingLead(), redModel: hunter, verdict: () => 'needs_more_evidence' });
+
+    const result = await runRedCampaign(deps, input);
+
+    expect(result.campaign.playbookRuns[0]?.status).toBe('done');
+    expect(result.candidates[0]?.status).toBe('needs_more_evidence');
+    expect(result.campaign.status).toBe('closed_inconclusive');
+    expect(result.summary).toMatch(/unresolved/);
+  });
+
   it('fails instead of closing clean when the playbook hunter errors', async () => {
     const { deps, input } = setup({
       reconModel: skippingLead(),
@@ -264,7 +308,7 @@ function byAgent(scripts: Record<string, LanguageModelV3GenerateResult[]>, fallb
     doGenerate: async (options) => {
       const system = options.prompt.find((m) => m.role === 'system');
       const text = typeof system?.content === 'string' ? system.content : '';
-      const name = Object.keys(scripts).find((agent) => text.startsWith(`You are ${agent}.`));
+      const name = Object.keys(scripts).find((agent) => text.startsWith(`You are ${agent}.`) || text.startsWith(`You are ${agent},`));
       const steps = name ? scripts[name]! : fallback;
       const key = name ?? '*';
       const i = counters.get(key) ?? 0;
@@ -273,6 +317,32 @@ function byAgent(scripts: Record<string, LanguageModelV3GenerateResult[]>, fallb
     },
   });
 }
+
+describe('runRedCampaign — one shared step budget (review F3)', () => {
+  it('never lets a parent and its spawned children spend more than the campaign budget', async () => {
+    const probeForever = () =>
+      scripted([call('sandbox_http_probe', { requests: [{ method: 'GET', path: '/merchants/m/statements/t' }] }, 'p')]);
+    const { deps, input } = setup({
+      reconModel: byAgent(
+        {
+          'red-lead': [
+            call('spawn_agent', { agent: 'authz-prober', task: 'cover api1-bola', playbookId: 'api1-bola' }, 's1'),
+            call('spawn_agent', { agent: 'authz-prober', task: 'again', playbookId: 'api1-bola' }, 's2'),
+            call('finish_task', { summary: 'done' }, 's3'),
+          ],
+        },
+        [call('finish_task', { summary: 'nothing to do' }, 'l1')],
+      ),
+      redModel: probeForever(),
+      verdict: rejectAll,
+    });
+
+    const result = await runRedCampaign(deps, { ...input, budgetStepsMax: 4 });
+
+    expect(result.campaign.budgetStepsUsed).toBeLessThanOrEqual(4);
+    expect(result.campaign.status).not.toBe('closed_clean');
+  });
+});
 
 describe('runRedCampaign — open hunt (LLM-formed hypotheses)', () => {
   it('only accepts hypotheses on a route the code graph exposes, and never closes clean while one is unevidenced', async () => {

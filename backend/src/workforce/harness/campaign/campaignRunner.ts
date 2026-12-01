@@ -74,9 +74,16 @@ export interface RunRedCampaignDeps {
    * The returned verdict has already passed the citation rule.
    */
   judgeCandidate: (candidate: FindingCandidate, playbook: PlaybookDefinition) => Promise<{ sessionId: string; verdict: JudgeVerdict; reasoning: string }>;
+  /**
+   * Called once exploration is over and before the first judge session: the long-lived
+   * exploration instance is released so a judge's fresh instance never waits on it (§14.9 slots).
+   */
+  beforeJudging?: () => Promise<void>;
   /** Org-approved versions of the skill packs agents preload (design §10.2); shipped files otherwise. */
   resolveSkillOverride?: SkillOverrideResolver;
   onAgentTrace?: (event: { agent: string; workerId: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
+  /** Tokens a run spent before it failed or was stopped (no trace exists); goes to the same ledger. */
+  onFailedRunUsage?: (event: { agent: string; modelId: string; inputTokens: number; outputTokens: number }) => Promise<void> | void;
   /**
    * Persists one agent run as soon as it ends — successful or not — so cost and the agent tree
    * survive a campaign that fails mid-way (plan phase 0.1).
@@ -484,6 +491,14 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     return Math.max(0, current.budgetStepsMax - used);
   }
 
+  /**
+   * One shared step budget for the whole agent tree (review F3). Every model step is charged as
+   * it finishes; a parent's step that spawned a child is still in flight (uncharged) while the
+   * child runs, so it is reserved here and the child gets only what is left after it.
+   */
+  let inFlightSteps = 0;
+  const budgetLeft = () => campaign.budgetStepsMax - campaign.budgetStepsUsed - inFlightSteps;
+
   /** Every request the campaign's agents really sent to the sandbox; cell evidence is checked against it. */
   const observedProbes: ObservedProbe[] = [];
 
@@ -526,9 +541,16 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         ...(observedServices.length > 0 ? { observedServices } : {}),
         method: String(request.method ?? 'GET'),
         path: request.path,
+        principals: principalsIn(request),
         statuses,
       });
     });
+  }
+
+  /** Principal names a request authenticated as, from its `{{principal:name}}` placeholders. */
+  function principalsIn(request: unknown): string[] {
+    const text = JSON.stringify(request) ?? '';
+    return [...new Set([...text.matchAll(/\{\{principal:([A-Za-z0-9_.-]+)\}\}/g)].map((m) => m[1]!))];
   }
 
   async function recordCellResult(agentName: string, input: RecordCellResultInput) {
@@ -620,7 +642,12 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
    */
   function scopeReport(final: Campaign): { full: string; short: string } {
     const touched = graphRoutes.filter((route) =>
-      observedProbes.some((probe) => (probe.service ?? memberIds[0]) === route.service && routeMatches(route.path, probe.path)),
+      observedProbes.some(
+        (probe) =>
+          (probe.service ?? memberIds[0]) === route.service &&
+          routeMatches(route.path, probe.path) &&
+          (!route.method || route.method.toUpperCase() === probe.method.toUpperCase()),
+      ),
     );
     const untouched = graphRoutes.filter((route) => !touched.includes(route));
     const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`.trim();
@@ -709,7 +736,12 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const steeringAbort = new AbortController();
     const gatedTools = gateTools(tools, gate, steeringAbort);
 
-    const remaining = campaign.budgetStepsMax - campaign.budgetStepsUsed;
+    const remaining = budgetLeft();
+    if (remaining <= 0) {
+      throw new ValidationError(
+        `Campaign ${campaignId} has no step budget left for ${agent.frontmatter.name} (${campaign.budgetStepsUsed}/${campaign.budgetStepsMax} used, ${inFlightSteps} reserved by running parents)`,
+      );
+    }
     const entry = options.playbookId ? applicableById.get(options.playbookId) : undefined;
     const fullTask = [
       `Campaign ${campaignId}, ${multi ? systemLine() : `target ${input.targetId}`}.`,
@@ -728,6 +760,8 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       playbookId: options.playbookId ?? null,
       startedAt,
     };
+    // Per-step usage, so a run that fails or is stopped midway still records what it spent.
+    const used = { steps: 0, inputTokens: 0, outputTokens: 0 };
     const result = await runAgent({
         model: owner.model,
         callSettings: owner.callSettings,
@@ -736,7 +770,14 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         tools: gatedTools,
         fsm: fsmFor(Object.keys(tools)),
         abortSignal: steeringAbort.signal,
-        maxSteps: Math.max(1, Math.min(agent.frontmatter.max_steps, remaining)),
+        maxSteps: Math.min(agent.frontmatter.max_steps, remaining),
+        onStepUsage: async (step) => {
+          used.steps += 1;
+          used.inputTokens += step.inputTokens;
+          used.outputTokens += step.outputTokens;
+          await chargeSteps(1);
+        },
+        shouldStop: () => budgetLeft() <= 0,
         ...(deps.resolveSkillOverride ? { resolveSkillOverride: deps.resolveSkillOverride } : {}),
         extractOutput: ({ toolResults }) => toolResults,
       }).catch(async (raw: unknown) => {
@@ -745,17 +786,19 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       const error = reason instanceof SteeringStop ? reason : raw;
       await deps.recordAgentRun?.({
         ...runBase,
-        steps: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        estimatedUsd: null,
+        steps: used.steps,
+        inputTokens: used.inputTokens,
+        outputTokens: used.outputTokens,
+        estimatedUsd: estimateLlmCostUsd(owner.modelId, used.inputTokens, used.outputTokens),
         stopReason: error instanceof SteeringStop ? 'stopped_by_human' : 'error',
         summary: input.principals.mask(error instanceof Error ? error.message : String(error)),
         finishedAt: deps.clock.now().toISOString(),
       });
+      if (used.steps > 0) {
+        await deps.onFailedRunUsage?.({ agent: agent.frontmatter.name, modelId: owner.modelId, inputTokens: used.inputTokens, outputTokens: used.outputTokens });
+      }
       throw error;
     });
-    await chargeSteps(result.trace.steps.length);
     // Design §4: an agent that declares `output:` and never produced it stops as `missing_output`.
     const outputMissing = !declaredOutputSatisfied(agent.frontmatter, result.output);
     const summary = outputMissing
@@ -784,6 +827,19 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       trace: result.trace,
     });
     return { summary, trace: result.trace };
+  }
+
+  /**
+   * spawn_agent runs inside one of the caller's model steps, which stays uncharged until the child
+   * returns: reserve that step so the child only gets the budget left after it (review F3).
+   */
+  async function spawnFromAgentStep(request: SpawnAgentInput): Promise<SpawnAgentResult> {
+    inFlightSteps += 1;
+    try {
+      return await spawn(request);
+    } finally {
+      inFlightSteps -= 1;
+    }
   }
 
   /** Spawns one sub-agent; a hunter spawned with a playbookId is what marks that playbook as run. */
@@ -888,7 +944,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
               .join('; ')}.`,
             ...applicable.map((entry) => playbookBrief(entry, campaign.playbookRuns.find((r) => r.playbookId === entry.playbook.frontmatter.id))),
           ].join('\n\n'),
-          { spawnAgent: spawn },
+          { spawnAgent: spawnFromAgentStep },
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -965,6 +1021,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       };
     }
     const submitted = (await deps.blackboard.listCandidates(ctx.orgId, campaignId)).filter((c) => c.status === 'submitted');
+    await deps.beforeJudging?.();
     const arbiterCtx = { ...ctx, actorId: 'arbiter' };
     for (const candidate of submitted.slice(0, MAX_CANDIDATES_JUDGED)) {
       const playbook = applicablePlaybooks.get(candidate.playbookId);
@@ -1021,6 +1078,16 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       const outcomes = `cells: ${tally('probed_negative')} probed negative, ${tally('blocked')} blocked, ${tally('not_applicable')} not applicable, ${tally('candidate_submitted')} with a rejected candidate`;
       try {
         assertCoverageComplete(final, applicable.map((e) => e.playbook.frontmatter.id));
+        // A candidate the judge could not settle (needs_more_evidence, judge failure) or never
+        // reached (the MAX_CANDIDATES_JUDGED cap) is missing evidence, not a negative result.
+        const unresolved = (await deps.blackboard.listCandidates(ctx.orgId, campaignId)).filter(
+          (c) => c.status === 'submitted' || c.status === 'needs_more_evidence',
+        );
+        if (unresolved.length > 0) {
+          throw new ValidationError(
+            `${unresolved.length} candidate(s) are unresolved (${unresolved.map((c) => `${c.title}: ${c.status}`).join('; ').slice(0, 600)}); an unsettled candidate is not evidence the target is safe`,
+          );
+        }
         // A blocked cell means the attack never got past a guard (no identity, no signature): an
         // honest result, but not evidence the target is safe.
         const blocked = tally('blocked');

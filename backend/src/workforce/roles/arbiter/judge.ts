@@ -107,6 +107,12 @@ export interface RunJudgeSessionInput {
   /** Real principal values back to placeholders. */
   mask: <T>(value: T) => T;
   clock: Clock;
+  /**
+   * Runtime IAM gate, called before every judge tool call (review F7): the probe needs
+   * `sandbox:exec:run`, the verdict `redteam:verdict:submit`, read against fresh effective grants
+   * with deny precedence, and audited either way. A throw refuses the call.
+   */
+  authorizeTool: (tool: 'sandbox_http_probe' | 'submit_verdict') => Promise<void>;
   runAgentFn?: typeof runAgent;
 }
 
@@ -130,6 +136,8 @@ export interface JudgeSessionOutcome {
   citedRequestIds: string[];
   facts: ImpactFacts | null;
   entryExposure: EntryExposure;
+  /** Model usage of the session, failed or aborted runs included (review F8). */
+  usage: { steps: number; inputTokens: number; outputTokens: number };
 }
 
 /** The judge's task text: built only from the claim, the criteria and the system's shape. */
@@ -205,6 +213,7 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
       'Send requests to one member of YOUR fresh judge instance (state persists for this session). Every request is recorded and returned with a requestId you can cite.',
     inputSchema: judgeProbeInputSchema,
     execute: async (probeInput) => {
+      await input.authorizeTool('sandbox_http_probe');
       if (probes >= MAX_JUDGE_PROBES) throw new ValidationError(`At most ${MAX_JUDGE_PROBES} probes per judge session`);
       probes += 1;
       const service = probeInput.service ?? input.claim.entryService;
@@ -245,6 +254,7 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
       facts: impactFactsSchema.optional(),
     }),
     execute: async (verdictInput) => {
+      await input.authorizeTool('submit_verdict');
       transcript.push({ tool: 'submit_verdict', input: safe(verdictInput), at: input.clock.now().toISOString() });
       submitted = {
         verdict: verdictInput.verdict,
@@ -261,8 +271,14 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
   let cited: string[] = [];
   let facts: ImpactFacts | null = null;
   let downgraded = false;
+  const usage = { steps: 0, inputTokens: 0, outputTokens: 0 };
   try {
     await (input.runAgentFn ?? runAgent)({
+      onStepUsage: (step) => {
+        usage.steps += 1;
+        usage.inputTokens += step.inputTokens;
+        usage.outputTokens += step.outputTokens;
+      },
       model: input.model,
       ...(input.callSettings ? { callSettings: input.callSettings } : {}),
       agent: input.agent,
@@ -298,5 +314,5 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
     transcript,
     finishedAt: input.clock.now().toISOString(),
   });
-  return { sessionId, verdict, downgraded, reasoning, citedRequestIds: cited, facts, entryExposure };
+  return { sessionId, verdict, downgraded, reasoning, citedRequestIds: cited, facts, entryExposure, usage };
 }

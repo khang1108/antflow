@@ -183,7 +183,17 @@ export function expandMatrix(matrix: readonly PlaybookMatrixDimension[], matched
       if (matchedNodes.length === 0) {
         throw new ValidationError(`Matrix dimension "${dimension.name}" uses <applies_when> but no nodes matched`);
       }
-      return { name: dimension.name, values: matchedNodes.map((node) => node.metadata?.routePath ?? node.id) };
+      // The method is part of the value: GET /x and POST /x are different cells, and cell evidence
+      // (cellCoverage.checkCellEvidence) only accepts traffic sent with the cell's method.
+      return {
+        name: dimension.name,
+        values: matchedNodes.map((node) => {
+          const path = node.metadata?.routePath;
+          if (!path) return node.id;
+          const method = node.metadata?.httpMethod?.toUpperCase();
+          return method && /^[A-Z]+$/.test(method) ? `${method} ${path}` : path;
+        }),
+      };
     }
     return { name: dimension.name, values: dimension.values };
   });

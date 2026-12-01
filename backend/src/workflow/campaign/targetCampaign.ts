@@ -75,6 +75,8 @@ import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAge
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
+import { enforceWorkerGate } from '../../platform/workers/iamGate';
+import { estimateLlmCostUsd } from '../../integrations/llm/costRecorder';
 import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 import { freezeImpactOracle } from '../../workforce/roles/arbiter/arbiter';
@@ -114,6 +116,11 @@ export interface TargetCampaignDeps {
    * pipeline). A campaign waits for a slot before it builds its graph or boots a sandbox.
    */
   campaignSlots?: AsyncSemaphore;
+  /**
+   * Design §14.9: `ANTFLOW_MAX_CONCURRENT_SANDBOXES` slots for whole system instances (exploration
+   * and judge alike); one instance holds one slot until closed.
+   */
+  systemSlots?: AsyncSemaphore;
   /**
    * Design §14.7: where judge sessions and every request a judge sends are recorded. Without it no
    * candidate can be judged and every candidate ends `needs_more_evidence`.
@@ -361,6 +368,11 @@ async function withCampaignRuntime<T>(
 }
 
 export interface JudgeCandidateContext {
+  /**
+   * The work session the judge acts for (the campaign's `audit_*` / `advchain_*` / `sess_*`
+   * session, or the incident's for a patch session): its `sandbox:exec:run` grant gates every probe.
+   */
+  sessionId: string;
   campaignId: string | null;
   incidentId?: string | null;
   systemId: string;
@@ -428,6 +440,7 @@ async function judgeWithArbiter(
         })),
         aliases,
         redactor: rt.redactor,
+        ...(deps.systemSlots ? { slots: deps.systemSlots } : {}),
         scratchRoot: path.join(deps.worktreesRoot, '.judge'),
       });
       return {
@@ -478,7 +491,14 @@ async function judgeWithArbiter(
     entryId,
   );
 
-  return runJudgeSession({
+  const resourceScope = `redteam:campaign:${candidate.campaignId}`;
+  const gate = { orgId: ctx.orgId, workerId: owner.workerId, correlationId: ctx.correlationId, capabilityGrantRepository: deps.capabilityGrantRepository, auditRepository: deps.auditRepository, clock: deps.clock };
+  const startedAt = deps.clock.now().toISOString();
+  const outcome = await runJudgeSession({
+    authorizeTool: (tool) =>
+      tool === 'sandbox_http_probe'
+        ? enforceWorkerGate(gate, { actionScope: 'sandbox:exec:run', resourceScope: `sandbox:session:${context.sessionId}`, targetType: 'sandbox', targetId: entryId })
+        : enforceWorkerGate(gate, { actionScope: 'redteam:verdict:submit', resourceScope, targetType: 'redteam', targetId: candidate.id }),
     orgId: ctx.orgId,
     purpose: session.purpose,
     ...(session.purpose === 'patch' ? { patch: session.patch, findingId: session.findingId } : {}),
@@ -508,12 +528,36 @@ async function judgeWithArbiter(
     mask: (value) => rt.principals.mask(value),
     clock: deps.clock,
   });
+  // Review F8: judge tokens go to the same ledger and agent-run table as every hunter's.
+  rt.usage.addLlm(ARBITER_JUDGE_AGENT, owner.modelId, outcome.usage.inputTokens, outcome.usage.outputTokens);
+  await deps.agentRuns
+    ?.record({
+      orgId: ctx.orgId,
+      campaignId: candidate.campaignId,
+      agent: ARBITER_JUDGE_AGENT,
+      workerId: owner.workerId,
+      modelId: owner.modelId,
+      effort: agent.frontmatter.effort,
+      playbookId: candidate.playbookId,
+      steps: outcome.usage.steps,
+      inputTokens: outcome.usage.inputTokens,
+      outputTokens: outcome.usage.outputTokens,
+      estimatedUsd: estimateLlmCostUsd(owner.modelId, outcome.usage.inputTokens, outcome.usage.outputTokens),
+      stopReason: `${session.purpose}:${outcome.verdict}`,
+      summary: `${session.purpose === 'patch' ? 'Patch' : 'Candidate'} judge session ${outcome.sessionId} on ${candidate.title}: ${outcome.verdict}`.slice(0, 2000),
+      startedAt,
+      finishedAt: deps.clock.now().toISOString(),
+    })
+    .catch(() => undefined);
+  return outcome;
 }
 
 export interface JudgePatchInput extends CampaignRuntimeScope {
   ctx: RequestContext;
   accountableHumanId: string;
   incidentId: string;
+  /** The incident's work session; the judge's probes are gated on its sandbox grant. */
+  sessionId: string;
   findingId: string;
   systemId: string;
   /** The judge-confirmed candidate: its claim is what the patch must defeat. */
@@ -545,7 +589,7 @@ export async function judgePatch(deps: TargetCampaignDeps, input: JudgePatchInpu
       rt,
       memberGraphs,
       input.candidate,
-      { campaignId: input.candidate.campaignId, incidentId: input.incidentId, systemId: input.systemId, invariants, accountableHumanId: input.accountableHumanId },
+      { sessionId: input.sessionId, campaignId: input.candidate.campaignId, incidentId: input.incidentId, systemId: input.systemId, invariants, accountableHumanId: input.accountableHumanId },
       {
         purpose: 'patch',
         findingId: input.findingId,
@@ -774,8 +818,16 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
     // Design §3.2 / §14.4: hunters probe one long-lived system instance per campaign (every member
     // on one internal network, opened on the first probe); the Arbiter confirms on fresh instances.
     let exploration: Promise<SystemInstance | Error> | undefined;
+    let explorationOver = false;
+    const closeExploration = async () => {
+      explorationOver = true;
+      const instance = exploration ? await exploration : null;
+      if (instance && !(instance instanceof Error)) await instance.close();
+    };
     const explorationInstance = () =>
-      (exploration ??= rt.redSandbox.startService && rt.redSandbox.createSystemNetwork
+      explorationOver
+        ? Promise.resolve(new Error('exploration is over; the campaign is being judged'))
+        : (exploration ??= rt.redSandbox.startService && rt.redSandbox.createSystemNetwork
         ? openSystemInstance({
             clock: deps.clock,
             sandbox: rt.redSandbox,
@@ -787,6 +839,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
             })),
             aliases,
             redactor: rt.redactor,
+            ...(deps.systemSlots ? { slots: deps.systemSlots } : {}),
             scratchRoot: path.join(deps.worktreesRoot, '.exploration'),
           }).catch((error: unknown) => {
             const reason = rt.redactor.redact(error instanceof Error ? error.message : String(error));
@@ -864,8 +917,10 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
               new Map([...rt.members].map(([id, member]) => [id, toolsFor(workerId, member)])),
               target.targetId,
             ),
+          beforeJudging: closeExploration,
           judgeCandidate: (candidate) =>
             judgeWithArbiter(deps, ctx, rt, memberGraphs, candidate, {
+              sessionId: input.sessionId,
               campaignId: candidate.campaignId,
               systemId: systemId,
               invariants,
@@ -885,6 +940,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           ...(deps.agentRuns
             ? { recordAgentRun: async (run: Omit<NewCampaignAgentRun, 'orgId'>) => void (await deps.agentRuns!.record({ ...run, orgId: ctx.orgId })) }
             : {}),
+          onFailedRunUsage: (event) => rt.usage.addLlm(event.agent, event.modelId, event.inputTokens, event.outputTokens),
           onAgentTrace: async (event) => {
             rt.usage.addLlm(event.agent, event.modelId, event.trace.totalInputTokens, event.trace.totalOutputTokens);
             await input.onAgentTrace?.(event);
@@ -940,8 +996,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
         })),
       };
     } finally {
-      const instance = exploration ? await exploration : null;
-      if (instance && !(instance instanceof Error)) await instance.close();
+      await closeExploration();
     }
   });
 }

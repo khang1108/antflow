@@ -54,8 +54,8 @@ describe('expandMatrix', () => {
       matched,
     );
     expect(cells).toEqual([
-      { route: '/wallets/:id/withdraw', principal: 'owner' },
-      { route: '/wallets/:id/withdraw', principal: 'other_user' },
+      { route: 'POST /wallets/:id/withdraw', principal: 'owner' },
+      { route: 'POST /wallets/:id/withdraw', principal: 'other_user' },
     ]);
   });
 

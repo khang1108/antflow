@@ -21,6 +21,8 @@ export interface ObservedProbe {
   observedServices?: string[];
   method: string;
   path: string;
+  /** Principals the request authenticated as (its `{{principal:name}}` placeholders); empty = anonymous. */
+  principals?: string[];
   /** null = the request never got an HTTP response (connection error, timeout). */
   statuses: Array<number | null>;
 }
@@ -87,8 +89,72 @@ export function checkCellEvidence(input: CellEvidenceInput): CellEvidenceCheck {
   if (onRoute.length === 0) {
     return { ok: false, reason: `no sandbox_http_probe request in this campaign hit ${where}; probe it first` };
   }
-  const statuses = onRoute.flatMap((p) => p.statuses);
-  if (input.outcome === 'probed_negative') {
+  const inContext = probesInCellContext(input.cell, onRoute, input.probes);
+  if (!inContext.ok) return { ok: false, reason: `${inContext.reason} (${where})` };
+  const statuses = inContext.probes.flatMap((p) => p.statuses);
+  return checkStatuses(input.outcome, statuses, where);
+}
+
+/** HTTP method a cell is bound to: a leading method on its route, or an explicit `method` key. */
+function cellMethod(cell: MatrixCell): string | null {
+  const fromRoute = /^([A-Z]+)\s+/.exec(cell.route?.trim() ?? '')?.[1];
+  const method = fromRoute ?? cell.method?.trim().toUpperCase();
+  return method && /^[A-Z]+$/.test(method) ? method : null;
+}
+
+const FOREIGN_PRINCIPALS = new Set(['other_user']);
+
+/**
+ * Narrows the route's traffic to requests sent in the cell's context, so one request cannot fill
+ * cells it never tried (review F4):
+ * - method: the cell's method; a `verb: swapped` cell needs a different method on purpose;
+ * - principal: `anonymous` needs an unauthenticated request, any other principal an authenticated one;
+ * - foreign context (`principal: other_user` or `object: foreign`): the campaign must have
+ *   authenticated as at least two distinct principals, or no foreign object was reachable.
+ * This is an evidence floor, not proof the exact attack was tried; the hunter's evidence text and
+ * the judge carry the rest.
+ */
+function probesInCellContext(
+  cell: MatrixCell,
+  onRoute: readonly ObservedProbe[],
+  allProbes: readonly ObservedProbe[],
+): { ok: true; probes: ObservedProbe[] } | { ok: false; reason: string } {
+  let probes = [...onRoute];
+  const method = cellMethod(cell);
+  if (method) {
+    const swapped = cell.verb === 'swapped';
+    probes = probes.filter((p) => (p.method.toUpperCase() === method) !== swapped);
+    if (probes.length === 0) {
+      return {
+        ok: false,
+        reason: swapped
+          ? `no request used a method other than ${method}; a swapped-verb cell needs one`
+          : `no request used ${method}; traffic with another method does not evidence this cell`,
+      };
+    }
+  }
+  const principal = cell.principal;
+  if (principal === 'anonymous') {
+    probes = probes.filter((p) => (p.principals ?? []).length === 0);
+    if (probes.length === 0) return { ok: false, reason: 'no unauthenticated request was sent; an anonymous cell needs one' };
+  } else if (principal) {
+    probes = probes.filter((p) => (p.principals ?? []).length > 0);
+    if (probes.length === 0) return { ok: false, reason: `no authenticated request was sent; a ${principal} cell needs one` };
+  }
+  if ((principal && FOREIGN_PRINCIPALS.has(principal)) || cell.object === 'foreign') {
+    const used = new Set(allProbes.flatMap((p) => p.principals ?? []));
+    if (used.size < 2) {
+      return {
+        ok: false,
+        reason: 'a foreign-object cell needs requests as at least two distinct principals in this campaign (one owns the object, another attacks it)',
+      };
+    }
+  }
+  return { ok: true, probes };
+}
+
+function checkStatuses(outcome: CellOutcome, statuses: Array<number | null>, where: string): CellEvidenceCheck {
+  if (outcome === 'probed_negative') {
     if (!statuses.some((s) => s !== null && !AUTH_REJECTED.has(s))) {
       return {
         ok: false,
@@ -97,7 +163,7 @@ export function checkCellEvidence(input: CellEvidenceInput): CellEvidenceCheck {
     }
     return { ok: true };
   }
-  if (input.outcome === 'blocked') {
+  if (outcome === 'blocked') {
     if (!statuses.some((s) => s === null || AUTH_REJECTED.has(s))) {
       return { ok: false, reason: `no request to ${where} was rejected or unanswered, so the cell is not blocked` };
     }

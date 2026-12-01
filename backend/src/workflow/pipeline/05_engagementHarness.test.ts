@@ -298,6 +298,7 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
             downgraded: false,
             reasoning: 'Judge ruling on the patched system',
             citedRequestIds: [],
+            usage: { steps: 1, inputTokens: 0, outputTokens: 0 },
             facts: null,
             entryExposure: 'public',
           };
