@@ -17,6 +17,24 @@ export type AgentTeam = z.infer<typeof agentTeamSchema>;
  */
 export const agentEffortSchema = z.enum(REASONING_EFFORTS);
 
+/**
+ * Design §4 `output:`: the registered result contract an agent must end with. Each name is the
+ * Zod schema of a terminal tool's input (the tool validates it); a run that ends without one
+ * successful call of any listed tool has no output, whatever its text says.
+ */
+export const AGENT_OUTPUT_CONTRACTS = {
+  rootCauseSchema: ['submit_root_cause'],
+  remediationPlanSchema: ['submit_remediation_plan', 'report_unpatchable'],
+  regressionTestSchema: ['submit_regression_test'],
+  variantsSchema: ['submit_variants'],
+  judgeVerdictSchema: ['submit_verdict'],
+  triggerAssessmentSchema: ['submit_trigger_assessment'],
+  findingCandidateSchema: ['submit_candidate'],
+  taskSummarySchema: ['finish_task'],
+} as const satisfies Record<string, readonly string[]>;
+export type AgentOutputContract = keyof typeof AGENT_OUTPUT_CONTRACTS;
+const agentOutputNames = Object.keys(AGENT_OUTPUT_CONTRACTS) as [AgentOutputContract, ...AgentOutputContract[]];
+
 const SLUG_REGEX = /^[a-z][a-z0-9-]*$/;
 
 export const agentDefinitionFrontmatterSchema = z.object({
@@ -34,6 +52,7 @@ export const agentDefinitionFrontmatterSchema = z.object({
    * `standalone`: run directly by a service for one task (e.g. invariant-operationalizer).
    */
   stage: z.enum(['campaign', 'engagement', 'standalone']).default('campaign'),
+  output: z.enum(agentOutputNames).optional(),
 })
   // Unknown keys fail boot, so a stale field (e.g. the removed `model_tier`) cannot linger unnoticed.
   .strict();
@@ -117,4 +136,14 @@ export interface SkillPackDefinition {
   frontmatter: SkillPackFrontmatter;
   body: string;
   sourcePath: string;
+}
+
+/** True when the agent declares no output, or one of its contract's tools succeeded at least once. */
+export function declaredOutputSatisfied(
+  frontmatter: Pick<AgentDefinitionFrontmatter, 'output'>,
+  calls: ReadonlyArray<{ toolName: string; isError?: boolean }>,
+): boolean {
+  if (!frontmatter.output) return true;
+  const tools: readonly string[] = AGENT_OUTPUT_CONTRACTS[frontmatter.output];
+  return calls.some((c) => tools.includes(c.toolName) && !c.isError);
 }

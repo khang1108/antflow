@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { resolveBackendSrcPath } from '../../../core/config/paths';
 import { ValidationError } from '../../../core/errors';
-import { agentDefinitionFrontmatterSchema, type AgentDefinition } from '../../../contracts/playbook';
+import { AGENT_OUTPUT_CONTRACTS, agentDefinitionFrontmatterSchema, type AgentDefinition } from '../../../contracts/playbook';
 import { parseFrontmatterDocument } from './frontmatter';
 import { skillPackIds } from './skills';
 
@@ -20,6 +20,13 @@ export function loadAgentFile(filePath: string): AgentDefinition {
   }
   if (body.length === 0) {
     throw new ValidationError(`${filePath}: agent markdown must have a non-empty system prompt body`);
+  }
+  const output = parsed.data.output;
+  if (output) {
+    const contractTools: readonly string[] = AGENT_OUTPUT_CONTRACTS[output];
+    if (!contractTools.some((t) => parsed.data.tools.includes(t))) {
+      throw new ValidationError(`${filePath}: output '${output}' needs one of [${contractTools.join(', ')}] in tools`);
+    }
   }
   return { frontmatter: parsed.data, systemPrompt: body, sourcePath: filePath };
 }

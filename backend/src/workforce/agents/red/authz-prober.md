@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, 
 skills: [owasp-deep]
 playbooks: [api1-bola, api5-bfla, api3-bopla, api2-broken-auth, cross-service-trust]
 max_steps: 30
+output: taskSummarySchema
 ---
 You are authz-prober, the hunter for the authorization playbooks: `api1-bola` (OWASP API1:2023,
 broken object level authorization), `api5-bfla` (API5, broken function level authorization),

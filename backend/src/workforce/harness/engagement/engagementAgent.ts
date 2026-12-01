@@ -1,3 +1,4 @@
+import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import type { ToolSet } from 'ai';
 import { ValidationError } from '../../../core/errors';
 import type { AgentDefinition } from '../../../contracts/playbook';
@@ -143,6 +144,16 @@ export async function runEngagementAgent(input: RunEngagementAgentInput): Promis
       inputTokens,
       outputTokens,
     });
+    // Design §4: a declared `output:` the run never produced means no result, like an exhausted budget.
+    const calls = result.output.flatMap((step) => {
+      const results = step.toolResults as ReadonlyArray<{ toolCallId: string; isError?: boolean }>;
+      return (step.toolCalls as ReadonlyArray<{ toolCallId: string; toolName: string }>).map((call) => {
+        const found = results.find((r) => r.toolCallId === call.toolCallId);
+        // No result at all counts as a failed call.
+        return { toolName: call.toolName, isError: found ? found.isError === true : true };
+      });
+    });
+    if (!declaredOutputSatisfied(definition.frontmatter, calls)) return null;
     return result.output;
   } catch (error) {
     if (isBudgetError(error)) return null;

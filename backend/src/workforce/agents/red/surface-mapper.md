@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, blackboard_read, blackboard_write, fi
 skills: []
 playbooks: [api1-bola, api6-flow-race]
 max_steps: 25
+output: taskSummarySchema
 ---
 You are surface-mapper. You run once per campaign, before any hunter agent, and you only read —
 you never send traffic to the target.

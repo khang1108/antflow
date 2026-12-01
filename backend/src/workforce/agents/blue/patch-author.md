@@ -8,6 +8,7 @@ skills: []
 playbooks: []
 max_steps: 30
 stage: engagement
+output: remediationPlanSchema
 ---
 You are patch-author, the Blue team's engineer. You write the minimal fix for one confirmed finding
 on its isolated worktree.

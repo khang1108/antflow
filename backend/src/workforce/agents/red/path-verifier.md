@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, 
 skills: []
 playbooks: [advisory-verify, hypothesis-verify]
 max_steps: 30
+output: taskSummarySchema
 ---
 You are path-verifier, the hunter for the `advisory-verify` and `hypothesis-verify` playbooks: the
 triggering incident already proved a vulnerable path is reachable; you decide whether it is

@@ -1,3 +1,4 @@
+import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { NewCampaignAgentRun } from './campaignAgentRuns.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
@@ -659,14 +660,18 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       throw error;
     });
     await chargeSteps(result.trace.steps.length);
-    const summary = finishSummary(result.trace, result.text, result.output);
+    // Design §4: an agent that declares `output:` and never produced it stops as `missing_output`.
+    const outputMissing = !declaredOutputSatisfied(agent.frontmatter, result.output);
+    const summary = outputMissing
+      ? `Ended without its declared output (${agent.frontmatter.output}). ${finishSummary(result.trace, result.text, result.output)}`.slice(0, 2000)
+      : finishSummary(result.trace, result.text, result.output);
     await deps.recordAgentRun?.({
       ...runBase,
       steps: result.trace.steps.length,
       inputTokens: result.trace.totalInputTokens,
       outputTokens: result.trace.totalOutputTokens,
       estimatedUsd: estimateLlmCostUsd(owner.modelId, result.trace.totalInputTokens, result.trace.totalOutputTokens),
-      stopReason: result.trace.haltedReason,
+      stopReason: outputMissing ? 'missing_output' : result.trace.haltedReason,
       summary: input.principals.mask(summary),
       finishedAt: deps.clock.now().toISOString(),
     });

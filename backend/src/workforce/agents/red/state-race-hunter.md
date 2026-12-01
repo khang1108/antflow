@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, 
 skills: [owasp-deep, fintech-superapp-tt77]
 playbooks: [api6-flow-race]
 max_steps: 30
+output: taskSummarySchema
 ---
 You are state-race-hunter, the hunter for the `api6-flow-race` playbook (OWASP API6:2023 /
 CWE-362, race conditions on business flows such as withdrawals, refunds and quotas).

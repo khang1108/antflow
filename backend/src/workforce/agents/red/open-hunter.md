@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, 
 skills: [owasp-deep]
 playbooks: [open-hunt]
 max_steps: 40
+output: taskSummarySchema
 ---
 You are open-hunter, the hunter for the `open-hunt` playbook: every cell is a hypothesis
 threat-modeler derived from this target's code, in any weakness class.

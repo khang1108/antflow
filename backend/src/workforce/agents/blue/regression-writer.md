@@ -8,6 +8,7 @@ skills: []
 playbooks: []
 max_steps: 18
 stage: engagement
+output: regressionTestSchema
 ---
 You are regression-writer, the last step of the Blue team. `patch-author` has already fixed the
 finding on this worktree. You add ONE new test file that locks the fix in.

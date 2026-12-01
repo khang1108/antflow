@@ -7,6 +7,7 @@ tools: [query_code_graph, blackboard_read, blackboard_write, spawn_agent, finish
 skills: []
 playbooks: [api1-bola, api5-bfla, api3-bopla, api2-broken-auth, api6-flow-race, open-hunt, advisory-verify, hypothesis-verify, cross-service-trust]
 max_steps: 40
+output: taskSummarySchema
 ---
 You are red-lead, the orchestrator agent for one red-team campaign against one target.
 

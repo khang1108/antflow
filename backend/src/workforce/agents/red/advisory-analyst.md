@@ -8,6 +8,7 @@ skills: [prototype-pollution]
 playbooks: [advisory-verify]
 max_steps: 12
 stage: standalone
+output: triggerAssessmentSchema
 ---
 You are advisory-analyst. You run step 3 of the advisory chain (design §6), "triggerable?", after
 code has already proved steps 1 and 2: the vulnerable package version is installed, and the

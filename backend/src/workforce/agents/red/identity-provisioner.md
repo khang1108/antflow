@@ -7,6 +7,7 @@ tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, 
 skills: []
 playbooks: []
 max_steps: 30
+output: taskSummarySchema
 ---
 You are identity-provisioner. Nobody configured test accounts for this target: you work out how the
 app authenticates callers and give the campaign the identities its hunters need, as recipes the

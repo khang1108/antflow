@@ -306,7 +306,7 @@ export function createBlueTeam(
       findingKey,
       timeoutMs,
     });
-    if (!steps) return { kind: 'no_patch', reason: 'Blue ran out of time' };
+    if (!steps) return { kind: 'no_patch', reason: 'Blue ran out of time or ended without its declared output (a remediation plan or an unpatchable report)' };
 
     const unpatchable = lastValid(steps, 'report_unpatchable', unpatchableSchema);
     if (unpatchable) return { kind: 'unpatchable', reason: runtime.redactor.redact(unpatchable.reason) };

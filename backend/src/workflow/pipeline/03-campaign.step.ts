@@ -6,6 +6,7 @@ import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { removeFindingWorktree } from '../../platform/targets/targetRegistry';
 import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
 import { recordFrozenOracle } from '../../workforce/roles/arbiter/arbiter';
+import { assessImpact, type ImpactAssessment } from '../../workforce/roles/arbiter/impactModel';
 import {
   resolveExploitSubject,
   subjectLabel,
@@ -224,6 +225,17 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
           entryExposure:
             session?.facts?.entryExposure ?? campaign.members.find((m) => m.targetId === entryServiceId)?.exposure ?? undefined,
         };
+        // Design §8: severity is computed from the judge's measured facts and the field classes in
+        // its recorded responses, never chosen by a model. No facts (judge evidence unavailable)
+        // keeps the deterministic fallback chain below.
+        const impact: ImpactAssessment | null =
+          session?.facts && deps.judgeEvidence
+            ? assessImpact({
+                facts: session.facts,
+                entryExposure: system.entryExposure ?? 'public',
+                recordedResponses: (await deps.judgeEvidence.listRequests(ctx.orgId, session.id)).map((r) => JSON.stringify(r.response ?? null)),
+              })
+            : null;
         if (!campaignRef) {
           // A hypothesis incident now names the candidate that confirmed it, like Flow A/B incidents.
           await incidents.patchDetail(ctx, incident.id, {
@@ -236,6 +248,7 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
           findingKey,
           branchName: prepared.worktree.branchName,
           redWorkerId: red.id,
+          impact,
           fallbackSeverity: subject ? subjectSeverity(subject) : confirmed.candidate.severity,
         });
         keepWorktree = true;
@@ -271,6 +284,7 @@ async function recordConfirmedFinding(
     branchName: string;
     redWorkerId: string;
     fallbackSeverity: FindingCandidate['severity'];
+    impact: ImpactAssessment | null;
     system: { systemId?: string; entryServiceId: string; entryExposure?: 'public' | 'internal' };
   },
 ): Promise<StepOutcome> {
@@ -279,7 +293,7 @@ async function recordConfirmedFinding(
     findingKey: input.findingKey,
     title: `${candidate.title} in ${incident.targetId}`.slice(0, 240),
     vulnClass: findingVulnClass(candidate.vulnClass),
-    severity: incident.severity ?? candidate.severity ?? input.fallbackSeverity,
+    severity: input.impact?.severity ?? incident.severity ?? candidate.severity ?? input.fallbackSeverity,
     branchName: input.branchName,
     oracle,
     ...(input.system.systemId ? { systemId: input.system.systemId } : {}),
@@ -308,6 +322,9 @@ async function recordConfirmedFinding(
       exploitId: exploit.id,
       requestCount: exploit.requests.length,
       impactCheckSha256: oracle.scriptSha256,
+      ...(input.impact
+        ? { impact: { severity: input.impact.severity, score: input.impact.score, reasons: input.impact.reasons, exposedFieldClasses: input.impact.exposedFieldClasses, successRate: input.impact.successRate } }
+        : {}),
       branchName: input.branchName,
       workerId: input.redWorkerId,
     },
