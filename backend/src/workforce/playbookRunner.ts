@@ -99,6 +99,10 @@ function evaluatePredicate(
       return MUTATING_METHODS.has((node.metadata?.httpMethod ?? '').toUpperCase());
     case 'reaches state write':
       return reachesStateWrite(graph, node.id);
+    case 'path looks privileged':
+      return PRIVILEGED_SEGMENT.test(`/${node.metadata?.routePath ?? ''}/`);
+    case 'path looks like auth flow':
+      return AUTH_FLOW_SEGMENT.test(`/${node.metadata?.routePath ?? ''}/`);
     case 'on advisory path':
       return context.incidentPaths?.kind === 'advisory' && onIncidentPath(node, context.incidentPaths.paths);
     case 'on hypothesis path':
@@ -109,6 +113,12 @@ function evaluatePredicate(
 }
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** API5 (BFLA) surface: a path segment naming an administrative or operator function. */
+const PRIVILEGED_SEGMENT =
+  /\/(admin|admins|administrator|internal|manage|management|staff|ops|operator|backoffice|back-office|superuser|root|roles?|permissions?|moderation|support|config|settings|users)(?=[/?:]|$)/i;
+/** API2 (broken authentication) surface: a path segment naming a credential or session flow. */
+const AUTH_FLOW_SEGMENT =
+  /\/(auth|login|log-in|signin|sign-in|signup|sign-up|register|token|tokens|refresh|logout|session|sessions|password|passwords|reset|forgot|otp|mfa|2fa|verify|oauth|sso|jwt|magic-link|pin)(?=[/?:]|$)/i;
 const MAX_CALL_DEPTH = 8;
 
 /** True when a `writes_state` edge is reachable from `startId` through `calls` edges (bounded BFS). */
