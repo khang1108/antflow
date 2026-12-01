@@ -25,6 +25,10 @@ export const campaignStatusSchema = z.enum([
 ]);
 export type CampaignStatus = z.infer<typeof campaignStatusSchema>;
 
+/** Design §10 row 4: a human's steering of a running campaign, read by the runner between steps. */
+export const campaignControlSchema = z.enum(['run', 'paused', 'stop_requested']);
+export type CampaignControl = z.infer<typeof campaignControlSchema>;
+
 /**
  * What a hunter reports for one matrix cell (`record_cell_result`). The orchestrator checks the
  * evidence against the probes it actually saw before storing it; a hunter's word alone never counts.
@@ -80,6 +84,9 @@ export const campaignSchema = z.object({
   playbookRuns: z.array(campaignPlaybookRunSchema).default([]),
   budgetStepsUsed: z.number().int().nonnegative().default(0),
   budgetStepsMax: z.number().int().positive().default(400),
+  control: campaignControlSchema.default('run'),
+  /** Agents a human stopped individually; the runner never spawns or continues them. */
+  stoppedAgents: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
   createdAt: isoDatetime(),
   updatedAt: isoDatetime(),
   closedAt: isoDatetime().nullable().default(null),
@@ -143,7 +150,8 @@ export const blackboardEntrySchema = z.object({
   id: z.string().trim().min(1),
   campaignId: z.string().trim().min(1),
   authorAgent: z.string().trim().min(1).max(120),
-  kind: z.enum(['note', 'hypothesis', 'probe_result', 'hint', 'escalation']),
+  /** `human_hint`: authenticated human guidance (design §10 row 4); only the steering API writes it. */
+  kind: z.enum(['note', 'hypothesis', 'probe_result', 'hint', 'escalation', 'human_hint']),
   body: z.string().trim().min(1).max(4000),
   relatedPlaybookId: z.string().trim().min(1).max(120).nullable().default(null),
   createdAt: isoDatetime(),

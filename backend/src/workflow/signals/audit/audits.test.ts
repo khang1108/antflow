@@ -83,7 +83,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
         [...rows.values()].find((r) => r.systemId === systemId && r.status === 'running') ?? null),
       create: vi.fn(async (input: Parameters<AuditRunsRepository['create']>[0]) => {
         const run: AuditRunRecord = {
-          id: `audit_${rows.size + 1}`, ...input, systemId: input.systemId ?? null, trigger: 'manual', headCommit: null, status: 'running', hypotheses: [],
+          id: `audit_${rows.size + 1}`, ...input, systemId: input.systemId ?? null, campaignId: null, trigger: 'manual', headCommit: null, status: 'running', hypotheses: [],
           incidentIds: [], error: null, completedAt: null, modelId: null, inputTokens: 0, outputTokens: 0, estimatedUsd: null,
         };
         rows.set(run.id, run);
@@ -93,6 +93,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
         rows.set(id, { ...rows.get(id)!, ...input });
       }),
       setHeadCommit: vi.fn(async () => undefined),
+      setCampaign: vi.fn(async () => undefined),
       get: vi.fn(async (_orgId: string, id: string) => rows.get(id) ?? null),
       list: vi.fn(async () => [...rows.values()]),
     };

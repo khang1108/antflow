@@ -19,6 +19,8 @@ function baseCampaign(overrides: Partial<Campaign> = {}): Campaign {
     playbookRuns: [],
     budgetStepsUsed: 0,
     budgetStepsMax: 400,
+    control: 'run',
+    stoppedAgents: [],
     createdAt: NOW,
     updatedAt: NOW,
     closedAt: null,

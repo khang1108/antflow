@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, type SQL } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
 import { campaigns } from '../../../db/schema';
 import { NotFoundError } from '../../../core/context';
@@ -7,6 +7,7 @@ import {
   campaignPlaybookRunSchema,
   campaignSchema,
   type Campaign,
+  type CampaignControl,
   type CampaignKind,
   type CampaignPlaybookRun,
   type CampaignStatus,
@@ -33,12 +34,24 @@ export interface CampaignPatch {
   playbookRuns?: CampaignPlaybookRun[];
   budgetStepsUsed?: number;
   closedAt?: string | null;
+  control?: CampaignControl;
+  stoppedAgents?: readonly string[];
+}
+
+export interface CampaignListFilter {
+  targetId?: string;
+  systemId?: string;
+  kind?: CampaignKind;
+  status?: CampaignStatus;
+  limit?: number;
 }
 
 export interface CampaignRepository {
   create(input: CreateCampaignInput): Promise<Campaign>;
   get(orgId: string, campaignId: string): Promise<Campaign>;
   listByTarget(orgId: string, targetId: string, limit?: number): Promise<Campaign[]>;
+  /** Org-wide list, newest first (plan 6.12). */
+  list(orgId: string, filter?: CampaignListFilter): Promise<Campaign[]>;
   update(orgId: string, campaignId: string, patch: CampaignPatch, nowIso: string): Promise<Campaign>;
 }
 
@@ -58,6 +71,8 @@ function toCampaign(row: CampaignRow): Campaign {
     playbookRuns: z.array(campaignPlaybookRunSchema).parse(JSON.parse(row.playbookRunsJson)),
     budgetStepsUsed: row.budgetStepsUsed,
     budgetStepsMax: row.budgetStepsMax,
+    control: row.control,
+    stoppedAgents: z.array(z.string()).catch([]).parse(JSON.parse(row.stoppedAgentsJson)),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
@@ -122,6 +137,22 @@ export function createCampaignRepository(client: DatabaseClient): CampaignReposi
       return rows.map(toCampaign);
     },
 
+    async list(orgId, filter = {}) {
+      const where: SQL[] = [eq(campaigns.orgId, orgId)];
+      if (filter.targetId) where.push(eq(campaigns.targetId, filter.targetId));
+      if (filter.systemId) where.push(eq(campaigns.systemId, filter.systemId));
+      if (filter.kind) where.push(eq(campaigns.kind, filter.kind));
+      if (filter.status) where.push(eq(campaigns.status, filter.status));
+      const rows = await client.db
+        .select()
+        .from(campaigns)
+        .where(and(...where))
+        .orderBy(desc(campaigns.createdAt))
+        .limit(Math.min(Math.max(filter.limit ?? 50, 1), 200))
+        .all();
+      return rows.map(toCampaign);
+    },
+
     async update(orgId, campaignId, patch, nowIso) {
       await load(orgId, campaignId);
       await client.db
@@ -131,6 +162,8 @@ export function createCampaignRepository(client: DatabaseClient): CampaignReposi
           ...(patch.playbookRuns !== undefined ? { playbookRunsJson: JSON.stringify(patch.playbookRuns) } : {}),
           ...(patch.budgetStepsUsed !== undefined ? { budgetStepsUsed: patch.budgetStepsUsed } : {}),
           ...(patch.closedAt !== undefined ? { closedAt: patch.closedAt } : {}),
+          ...(patch.control !== undefined ? { control: patch.control } : {}),
+          ...(patch.stoppedAgents !== undefined ? { stoppedAgentsJson: JSON.stringify([...patch.stoppedAgents]) } : {}),
           updatedAt: nowIso,
         })
         .where(and(eq(campaigns.orgId, orgId), eq(campaigns.id, campaignId)));

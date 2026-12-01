@@ -79,6 +79,8 @@ export interface RunAgentOptions<TOOLS extends ToolSet = ToolSet, OUT = unknown>
   fsm: WorkerFsmConfig;
   maxSteps?: number;
   timeoutMs?: number;
+  /** Live steering (design §10 row 4): aborting stops the run between steps. */
+  abortSignal?: AbortSignal;
   /** Org-approved skill versions for the agent's preloaded `skills:` (shipped file otherwise). */
   resolveSkillOverride?: SkillOverrideResolver;
   extractOutput?: (result: {
@@ -106,6 +108,7 @@ export async function runAgent<TOOLS extends ToolSet = ToolSet, OUT = unknown>(
     fsm: options.fsm,
     maxSteps: options.maxSteps ?? options.agent.frontmatter.max_steps,
     timeoutMs: options.timeoutMs,
+    ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
     includeAuthorizedSecurityFraming: true,
     extractOutput: options.extractOutput,
   });

@@ -700,6 +700,8 @@ export const auditRuns = sqliteTable('audit_runs', {
   inputTokens: integer('input_tokens').notNull().default(0),
   outputTokens: integer('output_tokens').notNull().default(0),
   estimatedUsd: real('estimated_usd'),
+  /** Plan 6.12 — see 0014_engineer_in_loop.sql. */
+  campaignId: text('campaign_id'),
 });
 
 // UNIQUE(org_id, cluster_key) is declared in 0013_p4_sources.sql.
@@ -837,6 +839,9 @@ export const campaigns = sqliteTable('campaigns', {
   /** §14.3: the system this campaign attacks and its frozen member snapshot. */
   systemId: text('system_id'),
   membersJson: text('members_json').notNull().default('[]'),
+  /** Plan 6.6 live steering: `run` | `paused` | `stop_requested`. */
+  control: text('control').notNull().default('run'),
+  stoppedAgentsJson: text('stopped_agents_json').notNull().default('[]'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   closedAt: text('closed_at'),
@@ -1030,4 +1035,65 @@ export const vexStatements = sqliteTable('vex_statements', {
   reviewNote: text('review_note'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+});
+
+// Plan phase 6 — see 0014_engineer_in_loop.sql.
+export const targetRulesOfEngagement = sqliteTable('target_rules_of_engagement', {
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  rulesJson: text('rules_json').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const activationRequests = sqliteTable('activation_requests', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  subjectKind: text('subject_kind').notNull(),
+  subjectId: text('subject_id').notNull(),
+  proposedBy: text('proposed_by').notNull(),
+  proposedByKind: text('proposed_by_kind').notNull(),
+  status: text('status').notNull(),
+  decidedBy: text('decided_by'),
+  decisionNote: text('decision_note'),
+  expiresAt: text('expires_at').notNull(),
+  decidedAt: text('decided_at'),
+  consumedAt: text('consumed_at'),
+  createdAt: text('created_at').notNull(),
+});
+
+export const suppressionRules = sqliteTable('suppression_rules', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  targetId: text('target_id').notNull(),
+  vulnClass: text('vuln_class').notNull(),
+  method: text('method'),
+  pathPattern: text('path_pattern'),
+  reason: text('reason').notNull(),
+  sourceIncidentId: text('source_incident_id'),
+  proposedBy: text('proposed_by').notNull(),
+  status: text('status').notNull(),
+  createdAt: text('created_at').notNull(),
+  activatedAt: text('activated_at'),
+});
+
+export const playbookVersions = sqliteTable('playbook_versions', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  playbookId: text('playbook_id').notNull(),
+  version: integer('version').notNull(),
+  markdown: text('markdown').notNull(),
+  rationale: text('rationale').notNull(),
+  proposedBy: text('proposed_by').notNull(),
+  status: text('status').notNull(),
+  createdAt: text('created_at').notNull(),
+  activatedAt: text('activated_at'),
 });

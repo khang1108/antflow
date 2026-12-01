@@ -3,7 +3,18 @@ import { recordFindingFeedbackBodySchema } from '../../../workflow/incident/find
 import { skillVersionStatusSchema } from '../../../workforce/skills/skillVersions.repository';
 import { reportMissedBugBodySchema } from '../../../workflow/campaign/missedBugs.service';
 import { reviewVexBodySchema, vexListQuerySchema } from '../../../workflow/campaign/vex.service';
-import { incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
+import { campaignKindSchema, campaignStatusSchema } from '../../../contracts/campaign';
+import { agentCatalog, playbookCatalog } from '../../../workflow/campaign/catalog.service';
+import { campaignAgentParamsSchema, campaignHintBodySchema } from '../../../workflow/campaign/campaignSteering.service';
+import { ENGINEER_ROLES, incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
+
+const campaignListQuerySchema = z.object({
+  targetId: z.string().trim().min(1).max(120).optional(),
+  systemId: z.string().trim().min(1).max(120).optional(),
+  kind: campaignKindSchema.optional(),
+  status: campaignStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
 
 const idParamsSchema = z.object({ id: z.string().trim().min(1).max(120) });
 const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1).max(1000) }).strict();
@@ -13,7 +24,11 @@ const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1
  * (declare → operationalize → review), and the read-only campaign blackboard.
  */
 export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { findingFeedback, businessInvariants, campaignViews, skillImprovement, missedBugs, vex } = options;
+  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, skillImprovement, missedBugs, vex } = options;
+
+  // Plan 6.12: what the engine ships. Prompts are not secret; tools are requests, not grants.
+  app.get('/agents', async () => ({ agents: agentCatalog() }));
+  app.get('/playbooks', async () => ({ playbooks: playbookCatalog() }));
 
   if (findingFeedback) {
     app.post('/incidents/:id/feedback', async (request, reply) => {
@@ -53,9 +68,34 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return responseRedactor.redactObject({ campaigns: await campaignViews.listByTarget(toCtx(request), id) });
     });
 
+    app.get('/campaigns', async (request) => {
+      const query = campaignListQuerySchema.parse(request.query);
+      return responseRedactor.redactObject({ campaigns: await campaignViews.list(toCtx(request), query) });
+    });
+
     app.get('/campaigns/:id', async (request) => {
       const { id } = idParamsSchema.parse(request.params);
       return responseRedactor.redactObject(await campaignViews.get(toCtx(request), id));
+    });
+  }
+
+  // Design §10 row 4: live steering by an authenticated engineer.
+  if (campaignSteering) {
+    const engineer = { preHandler: options.requireRoles(...ENGINEER_ROLES) };
+    app.post('/campaigns/:id/hints', engineer, async (request, reply) => {
+      const { id } = idParamsSchema.parse(request.params);
+      const { text } = campaignHintBodySchema.parse(request.body);
+      return reply.code(201).send(await campaignSteering.hint(toCtx(request), id, text));
+    });
+    for (const action of ['pause', 'resume', 'stop'] as const) {
+      app.post(`/campaigns/:id/${action}`, engineer, async (request) => {
+        const { id } = idParamsSchema.parse(request.params);
+        return responseRedactor.redactObject(await campaignSteering.control(toCtx(request), id, action));
+      });
+    }
+    app.post('/campaigns/:id/agents/:agent/stop', engineer, async (request) => {
+      const { id, agent } = campaignAgentParamsSchema.parse(request.params);
+      return responseRedactor.redactObject(await campaignSteering.stopAgent(toCtx(request), id, agent));
     });
   }
 

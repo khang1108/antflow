@@ -1,4 +1,5 @@
 import { declaredOutputSatisfied } from '../../../contracts/playbook';
+import { awaitSteering, gateTools, SteeringStop } from './steering';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { NewCampaignAgentRun } from './campaignAgentRuns.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
@@ -86,6 +87,13 @@ export interface RunRedCampaignDeps {
    * campaign cannot acquire identities and only declared principals exist.
    */
   registerPrincipal?: (agentName: string, campaignId: string, input: RegisterPrincipalRecipeInput) => Promise<RegisterPrincipalReport>;
+  /**
+   * Design §10 row 1 / plan 6.8: an ACTIVE suppression rule (activated by a second person) matching
+   * the candidate. A suppressed candidate is rejected with the rule id and never reaches the judge.
+   */
+  suppressionFor?: (candidate: FindingCandidate) => Promise<{ ruleId: string; reason: string } | null>;
+  /** Seam for tests; the steering gate's wait between polls while paused. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface RunRedCampaignInput {
@@ -107,6 +115,8 @@ export interface RunRedCampaignInput {
    * first member is the entry member; `targetId`/`codeGraph` must be that member's.
    */
   system?: CampaignSystemInput;
+  /** Called once the campaign row exists (an audit run links itself to it, plan 6.12). */
+  onCreated?: (campaignId: string) => Promise<void>;
 }
 
 export interface CampaignSystemMember extends SystemSnapshotMember {
@@ -339,6 +349,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   });
   const campaignId = campaign.id;
   const resourceScope = `redteam:campaign:${campaignId}`;
+  if (input.onCreated) await input.onCreated(campaignId).catch(() => undefined);
 
   const note = (kind: 'note' | 'escalation', body: string, playbookId?: string) =>
     deps.blackboard.appendEntry(ctx, {
@@ -382,6 +393,18 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     campaign = await deps.campaigns.get(ctx.orgId, campaignId);
     return campaign;
   }
+
+  // Design §10 row 4: every agent step first passes the human's steering (pause waits, stop aborts).
+  const steeringFor = (agentName: string) => () =>
+    awaitSteering(
+      {
+        read: refresh,
+        nowMs: () => deps.clock.now().getTime(),
+        sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      },
+      agentName,
+    );
+  const campaignStopped = async () => (await refresh()).control === 'stop_requested';
 
   async function updateRun(playbookId: string, patch: Partial<CampaignPlaybookRun>): Promise<void> {
     const current = await refresh();
@@ -616,6 +639,10 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       tools[name] = implementation;
     }
     if (!tools[FINISH_TASK_TOOL]) tools[FINISH_TASK_TOOL] = available[FINISH_TASK_TOOL]!;
+    const gate = steeringFor(agent.frontmatter.name);
+    await gate();
+    const steeringAbort = new AbortController();
+    const gatedTools = gateTools(tools, gate, steeringAbort);
 
     const remaining = campaign.budgetStepsMax - campaign.budgetStepsUsed;
     const entry = options.playbookId ? applicableById.get(options.playbookId) : undefined;
@@ -641,19 +668,23 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         callSettings: owner.callSettings,
         agent,
         task: fullTask,
-        tools,
+        tools: gatedTools,
         fsm: fsmFor(Object.keys(tools)),
+        abortSignal: steeringAbort.signal,
         maxSteps: Math.max(1, Math.min(agent.frontmatter.max_steps, remaining)),
         ...(deps.resolveSkillOverride ? { resolveSkillOverride: deps.resolveSkillOverride } : {}),
         extractOutput: ({ toolResults }) => toolResults,
-      }).catch(async (error: unknown) => {
+      }).catch(async (raw: unknown) => {
+      // An abort the steering gate caused surfaces as the provider's AbortError; report the stop.
+      const reason: unknown = steeringAbort.signal.reason;
+      const error = reason instanceof SteeringStop ? reason : raw;
       await deps.recordAgentRun?.({
         ...runBase,
         steps: 0,
         inputTokens: 0,
         outputTokens: 0,
         estimatedUsd: null,
-        stopReason: 'error',
+        stopReason: error instanceof SteeringStop ? 'stopped_by_human' : 'error',
         summary: input.principals.mask(error instanceof Error ? error.message : String(error)),
         finishedAt: deps.clock.now().toISOString(),
       });
@@ -722,8 +753,19 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         budgetRemaining: Math.max(0, current.budgetStepsMax - current.budgetStepsUsed),
       };
     } catch (error) {
+      if (error instanceof SteeringStop && error.scope === 'agent') {
+        await note('note', `${error.message}; red-lead continues without it.`, request.playbookId);
+        const current = await refresh();
+        return {
+          agent: agent.frontmatter.name,
+          haltedReason: 'stopped_by_human',
+          summary: error.message,
+          stepsUsed: 0,
+          budgetRemaining: Math.max(0, current.budgetStepsMax - current.budgetStepsUsed),
+        };
+      }
       const message = error instanceof Error ? error.message : String(error);
-      await note('escalation', `Agent ${agent.frontmatter.name} failed: ${message}`, request.playbookId);
+      await note('escalation', `Agent ${agent.frontmatter.name} ${error instanceof SteeringStop ? 'stopped' : 'failed'}: ${message}`, request.playbookId);
       throw error;
     }
   }
@@ -794,8 +836,13 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         const playbookId = entry.playbook.frontmatter.id;
         const hunter = [...deps.agents.values()].find((a) => isPlaybookHunter(a, playbookId));
         for (let attempt = 0; attempt < MAX_ORCHESTRATOR_HUNTER_RUNS; attempt += 1) {
+          if (await campaignStopped()) break;
           const run = (await refresh()).playbookRuns.find((r) => r.playbookId === playbookId);
           if (run?.status === 'done') break;
+          if (hunter && campaign.stoppedAgents.includes(hunter.frontmatter.name)) {
+            await note('note', `${hunter.frontmatter.name} was stopped by a human; ${playbookId} stays incomplete.`, playbookId);
+            break;
+          }
           if (allCells(entry, run).length === 0) {
             // Nothing to cover (open-hunt with no hypothesis); the scope report says so.
             await updateRun(playbookId, { status: 'done', completedAt: deps.clock.now().toISOString() });
@@ -826,7 +873,9 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
               ].join(' '),
             });
           } catch (error) {
-            hunterErrors.push(`${hunter.frontmatter.name} on ${playbookId}: ${error instanceof Error ? error.message : String(error)}`);
+            if (!(error instanceof SteeringStop)) {
+              hunterErrors.push(`${hunter.frontmatter.name} on ${playbookId}: ${error instanceof Error ? error.message : String(error)}`);
+            }
             break;
           }
         }
@@ -836,11 +885,36 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     // The Arbiter, never Red, decides (design §7): one arbiter-judge session per candidate, on a
     // fresh system instance, seeing only the claim. Its verdict maps 1:1 to the candidate status.
     const confirmed: ConfirmedCampaignFinding[] = [];
+    // A human stop ends the campaign here: nothing more is spent, not even on judging.
+    if (await campaignStopped()) {
+      const nowIso = deps.clock.now().toISOString();
+      campaign = await deps.campaigns.update(ctx.orgId, campaignId, { status: 'cancelled', closedAt: nowIso }, nowIso);
+      await note('note', 'Campaign stopped by a human; submitted candidates were not judged.');
+      const scope = scopeReport(await refresh());
+      return {
+        campaign,
+        candidates: await deps.blackboard.listCandidates(ctx.orgId, campaignId),
+        confirmed,
+        summary: `Stopped by a human. Scope: ${scope.short}`,
+        scope: scope.full,
+      };
+    }
     const submitted = (await deps.blackboard.listCandidates(ctx.orgId, campaignId)).filter((c) => c.status === 'submitted');
     const arbiterCtx = { ...ctx, actorId: 'arbiter' };
     for (const candidate of submitted.slice(0, MAX_CANDIDATES_JUDGED)) {
       const playbook = applicablePlaybooks.get(candidate.playbookId);
       if (!playbook) continue;
+      const suppressed = deps.suppressionFor ? await deps.suppressionFor(candidate) : null;
+      if (suppressed) {
+        await deps.blackboard.resolveCandidate(arbiterCtx, {
+          candidateId: candidate.id,
+          campaignId,
+          status: 'rejected',
+          rejectionReason: `Suppressed by rule ${suppressed.ruleId}: ${suppressed.reason}`.slice(0, 1000),
+        });
+        await note('note', `${candidate.title} matches active suppression rule ${suppressed.ruleId}; not judged.`, candidate.playbookId);
+        continue;
+      }
       let ruling: { sessionId: string | null; verdict: JudgeVerdict; reasoning: string };
       try {
         ruling = await deps.judgeCandidate(candidate, playbook);

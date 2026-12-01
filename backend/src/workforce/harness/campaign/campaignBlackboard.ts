@@ -20,7 +20,7 @@ import { principalRecipeSchema, type PrincipalRecipe } from '../../../contracts/
  * replayed into its current state rather than an in-place update.
  */
 
-const BLACKBOARD_ENTRY_KINDS = new Set(['note', 'hypothesis', 'probe_result', 'hint', 'escalation']);
+const BLACKBOARD_ENTRY_KINDS = new Set(['note', 'hypothesis', 'probe_result', 'hint', 'escalation', 'human_hint']);
 const CANDIDATE_SUBMITTED_KIND = 'candidate_submitted';
 const CANDIDATE_RESOLVED_KIND = 'candidate_resolved';
 const PRINCIPAL_REGISTERED_KIND = 'principal_registered';

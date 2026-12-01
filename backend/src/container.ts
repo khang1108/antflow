@@ -208,6 +208,7 @@ import { createFindingFeedbackService, type FindingFeedbackService } from './wor
 import { createBusinessInvariantsRepository } from './workflow/campaign/businessInvariants.repository';
 import { createBusinessInvariantsService, type BusinessInvariantsService } from './workflow/campaign/businessInvariants.service';
 import { createCampaignViewService, type CampaignViewService } from './workflow/campaign/campaignView.service';
+import { createCampaignSteeringService, type CampaignSteeringService } from './workflow/campaign/campaignSteering.service';
 import {
   createSkillImprovementService,
   type SkillImprovementService,
@@ -263,6 +264,7 @@ export interface AppContainer {
     findingFeedback: FindingFeedbackService;
     businessInvariants: BusinessInvariantsService;
     campaignViews: CampaignViewService;
+    campaignSteering: CampaignSteeringService;
     skillImprovement: SkillImprovementService;
     missedBugs: MissedBugsService;
     vex: VexService;
@@ -719,7 +721,20 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   });
   const findingFeedback = createFindingFeedbackService({ repo: createFindingFeedbackRepository(dbClient), incidents: incidentService, clock });
   const businessInvariants = createBusinessInvariantsService({ repo: businessInvariantsRepo, targets: securityTargetsRepo, clock });
-  const campaignViews = createCampaignViewService({ campaigns, blackboard: campaignBlackboard, collectOrgSecrets });
+  const campaignViews = createCampaignViewService({
+    campaigns,
+    blackboard: campaignBlackboard,
+    agentRuns: campaignAgentRuns,
+    judgeEvidence,
+    collectOrgSecrets,
+  });
+  const campaignSteering = createCampaignSteeringService({
+    campaigns,
+    blackboard: campaignBlackboard,
+    audits,
+    clock,
+    collectOrgSecrets,
+  });
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
   const auditScheduler = createAuditScheduler({
     targets: securityTargetsRepo, runs: auditRunsRepo, audits: auditRunsService, clock,
@@ -958,6 +973,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       findingFeedback,
       businessInvariants,
       campaignViews,
+      campaignSteering,
       skillImprovement,
       missedBugs,
       vex,

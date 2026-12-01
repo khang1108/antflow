@@ -83,6 +83,7 @@ export interface SecurityRoutesOptions {
   findingFeedback?: FindingFeedbackService;
   businessInvariants?: BusinessInvariantsService;
   campaignViews?: CampaignViewService;
+  campaignSteering?: import('../../../workflow/campaign/campaignSteering.service').CampaignSteeringService;
   skillImprovement?: SkillImprovementService;
   missedBugs?: MissedBugsService;
   vex?: VexService;
@@ -96,6 +97,12 @@ export interface SecurityRoutesOptions {
   worktreesRoot?: string;
   authenticate: preHandlerHookHandler;
 }
+
+/**
+ * Design §10.1: roles that may steer campaigns and edit engineer-owned settings (scope, invariants,
+ * hints, proposals). Neither can approve a merge; activation additionally needs a second person.
+ */
+export const ENGINEER_ROLES = ['org_admin', 'security_engineer'] as const;
 
 export type SecurityRouteRegistrar = (app: FastifyInstance, options: SecurityRoutesOptions) => void;
 

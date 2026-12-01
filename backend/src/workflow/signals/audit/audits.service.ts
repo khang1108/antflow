@@ -254,6 +254,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             findingKey: 'campaign',
             accountableHumanId: owner,
             sessionId: run.id,
+            onCampaignCreated: (campaignId) => deps.repo.setCampaign(ctx.orgId, run.id, campaignId),
             brief:
               run.auditScope === 'diff_scoped' && run.baseRef
                 ? `Audit run ${run.id} (${run.trigger}) of ${scopeLine}: prioritize routes changed since ${run.baseRef}, but every applicable playbook must still run.`

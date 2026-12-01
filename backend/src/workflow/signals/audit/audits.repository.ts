@@ -27,6 +27,7 @@ function mapRow(row: typeof auditRuns.$inferSelect): AuditRunRecord {
     orgId: row.orgId,
     targetId: row.targetId,
     systemId: row.systemId,
+    campaignId: row.campaignId,
     auditScope: row.auditScope,
     trigger: row.trigger,
     baseRef: row.baseRef,
@@ -114,6 +115,13 @@ export function createAuditRunsRepository(client: DatabaseClient) {
       );
       const rows = await client.db.select().from(auditRuns).where(where).orderBy(desc(auditRuns.startedAt)).limit(options.limit);
       return rows.map(mapRow);
+    },
+
+    async setCampaign(orgId: string, id: string, campaignId: string): Promise<void> {
+      await client.db
+        .update(auditRuns)
+        .set({ campaignId })
+        .where(and(eq(auditRuns.orgId, orgId), eq(auditRuns.id, id)));
     },
 
     async setHeadCommit(orgId: string, id: string, headCommit: string): Promise<void> {

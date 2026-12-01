@@ -47,6 +47,8 @@ export interface AuditRunRecord {
   /** The entry member of the audited system. */
   targetId: string;
   systemId: string | null;
+  /** Plan 6.12: the campaign this run drives, set as soon as the campaign exists. */
+  campaignId: string | null;
   auditScope: string;
   trigger: string;
   baseRef: string | null;

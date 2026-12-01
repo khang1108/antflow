@@ -65,6 +65,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     findingFeedback: services.findingFeedback,
     businessInvariants: services.businessInvariants,
     campaignViews: services.campaignViews,
+    campaignSteering: services.campaignSteering,
     skillImprovement: services.skillImprovement,
     missedBugs: services.missedBugs,
     vex: services.vex,

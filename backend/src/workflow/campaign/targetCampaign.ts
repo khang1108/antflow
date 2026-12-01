@@ -150,6 +150,8 @@ export interface CampaignRuntimeScope {
    * the entry member and must be `target`.
    */
   system?: CampaignSystemScope;
+  /** Plan 6.12: called once the campaign row exists (an audit run links itself to it). */
+  onCampaignCreated?: (campaignId: string) => Promise<void>;
 }
 
 /** One member of the system, checked out at the campaign's frozen commit. */
@@ -801,6 +803,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           principals: rt.principals,
           brief: briefWithInvariants(input.brief, invariants),
           ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}),
+          ...(input.onCampaignCreated ? { onCreated: input.onCampaignCreated } : {}),
           // §14.3: the system and each member's commit are frozen into the campaign at start.
           system: {
             systemId,
