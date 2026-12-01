@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AgentDefinition, PlaybookDefinition } from '../../contracts/playbook';
 import { loadAllAgentDefinitions } from '../../workforce/harness/definitions/agents';
 import { loadAllPlaybookDefinitions } from '../../workforce/harness/definitions/playbooks';
@@ -27,6 +28,8 @@ export interface PlaybookCatalogEntry {
   shippedVersion: number;
   frontmatter: PlaybookDefinition['frontmatter'];
   body: string;
+  /** The shipped file verbatim: the starting point of an org edit (design §10 row 5). */
+  markdown: string;
 }
 
 let agentsCache: Map<string, AgentDefinition> | undefined;
@@ -58,6 +61,12 @@ export function shippedPlaybooks(): ReadonlyMap<string, PlaybookDefinition> {
 
 export function playbookCatalog(): PlaybookCatalogEntry[] {
   return [...shippedPlaybooks().values()]
-    .map((p) => ({ id: p.frontmatter.id, shippedVersion: p.frontmatter.version, frontmatter: p.frontmatter, body: p.body }))
+    .map((p) => ({
+      id: p.frontmatter.id,
+      shippedVersion: p.frontmatter.version,
+      frontmatter: p.frontmatter,
+      body: p.body,
+      markdown: readFileSync(p.sourcePath, 'utf-8'),
+    }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }

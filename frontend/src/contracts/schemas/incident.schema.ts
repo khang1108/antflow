@@ -392,17 +392,18 @@ export const incidentSummarySchema = z.object({
 });
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 
-// Trust Gate (spec v6.0 §3.6); declared before the finding detail that embeds the latest report.
-/** G1 original exploit, G2 public variants, G3 held-out variants, G4 tests, G5 app health, G6 diff scope, G7 integrity. */
-export const trustGateIdSchema = z.enum(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']);
-export type TrustGateId = z.infer<typeof trustGateIdSchema>;
+// Patch verification (design §9); declared before the finding detail that embeds the latest report.
+/** tests = the fix repo's own tests, judge_fixed = an arbiter-judge `patch` session, integrity = diff checks. */
+export const verificationCheckIdSchema = z.enum(['tests', 'judge_fixed', 'integrity']);
+export type VerificationCheckId = z.infer<typeof verificationCheckIdSchema>;
 
-export const trustGateResultSchema = z.object({
-  id: trustGateIdSchema,
+/** Read leniently: reports written before design §9 carry the retired Trust Gate ids (G1–G7). */
+export const verificationCheckResultSchema = z.object({
+  id: z.string().trim().min(1).max(40),
   passed: z.boolean(),
   detail: z.string().max(500),
 });
-export type TrustGateResult = z.infer<typeof trustGateResultSchema>;
+export type VerificationCheckResult = z.infer<typeof verificationCheckResultSchema>;
 
 /** Deterministic classification of a verified diff; never taken from Blue's self-reported changeKind. */
 export const changeClassSchema = z.enum(['stateless', 'stateful']);
@@ -440,7 +441,9 @@ export const trustReportSchema = z.object({
   findingId: z.string().trim().min(1),
   diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
   verdict: trustVerdictSchema,
-  gates: z.array(trustGateResultSchema).max(7),
+  gates: z.array(verificationCheckResultSchema).max(7),
+  /** The arbiter-judge `patch` session behind `judge_fixed`; null on pre-§9 reports. */
+  judgeSessionId: z.string().trim().min(1).max(80).nullable().default(null),
   changeClass: changeClassSchema.nullable().default(null),
   changeClassReasons: z.array(z.string()).default([]),
   autonomyLevel: autonomyLevelSchema.nullable().default(null),
@@ -472,8 +475,13 @@ export const incidentFindingDetailSchema = z.object({
   remediationPlans: z.array(remediationPlanSchema).default([]),
   rounds: z.array(engagementRoundSchema).default([]),
   finalVerification: finalVerificationSchema.nullable(),
-  /** Latest Trust Report for this finding (null until the Trust Gate ran). */
+  /** Latest patch-verification report for this finding (null until verification ran). */
   trustReport: trustReportSchema.nullable().default(null),
+  /** Design §14.8: the system, the member the exploit entered (and its exposure), and the repo Blue fixes. */
+  systemId: z.string().trim().min(1).nullable().default(null),
+  entryServiceId: z.string().trim().min(1).nullable().default(null),
+  entryExposure: z.enum(['public', 'internal']).nullable().default(null),
+  fixTargetId: z.string().trim().min(1).nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
   updatedAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });

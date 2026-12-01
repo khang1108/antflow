@@ -77,7 +77,7 @@ export function RemediationBlock({ detail }: RemediationBlockProps) {
                 <TrustReportBlock report={finding.trustReport} />
               ) : (
                 <div className="text-[0.75rem] text-zinc-500">
-                  Trust Gate G1–G7 verification pending.
+                  Patch verification pending (tests → arbiter-judge → diff integrity).
                 </div>
               )}
 
@@ -85,7 +85,7 @@ export function RemediationBlock({ detail }: RemediationBlockProps) {
                 <div className="flex items-center gap-2 text-[0.75rem] text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Held-out Final Verify:{' '}
+                    Legacy held-out verify (before design §9):{' '}
                     <strong className="font-medium">
                       {finding.finalVerification.hiddenVariantsTried}
                     </strong>{' '}

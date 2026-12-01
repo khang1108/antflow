@@ -195,7 +195,7 @@ export interface ThreatHuntRunDto {
   trigger: 'auto' | 'manual';
   prefilterMatched: boolean;
   prefilterReason: string;
-  outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'already_open' | 'failed';
+  outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'campaign_started' | 'already_open' | 'failed';
   incidentId: string | null;
   matchedFiles: string[];
   createdAt: string;
@@ -345,6 +345,9 @@ export interface UpdateTargetConfigInputDto {
   pipelineYaml: string;
   envText?: string;
   clearEnv?: boolean;
+  /** Design §14.11: values layered on top of every member's .env when this repo runs inside its system. */
+  systemEnvText?: string;
+  clearSystemEnv?: boolean;
 }
 
 export interface PrepareTargetSandboxResponseDto {
@@ -538,6 +541,8 @@ export function createSecurityApi(client: HttpClient) {
         osvTick: WatchdogTickDto | null;
         bulletinsProcessed: number;
         incidentsOpened: number;
+        /** Plan 6.10: a contextual bulletin match starts a focused campaign, never an incident directly. */
+        campaignsStarted: number;
       }>('/security/watchdog/run-now', {}),
 
     listWatchdogBulletins: () =>

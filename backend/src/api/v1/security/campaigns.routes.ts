@@ -114,6 +114,7 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return responseRedactor.redactObject({ campaigns: await campaignViews.listByTarget(toCtx(request), id) });
     });
 
+    app.get('/agent-costs', async (request) => ({ agentCosts: await campaignViews.agentCosts(toCtx(request)) }));
     app.get('/campaigns', async (request) => {
       const query = campaignListQuerySchema.parse(request.query);
       return responseRedactor.redactObject({ campaigns: await campaignViews.list(toCtx(request), query) });

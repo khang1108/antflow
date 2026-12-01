@@ -33,10 +33,6 @@ export interface BusinessInvariantDto {
   reviewedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  /** Plain-language rendering of the frozen check: what the engineer approves. */
-  frozenCheckSummary: string | null;
-  operationalizing: boolean;
-  lastOperationalizeError: string | null;
 }
 
 export interface CampaignPlaybookRunDto {
@@ -49,24 +45,50 @@ export interface CampaignPlaybookRunDto {
   completedAt: string | null;
 }
 
+export type CampaignKindDto = 'audit' | 'advisory' | 'runtime';
+export type CampaignStatusDto =
+  | 'planning'
+  | 'running'
+  | 'awaiting_confirmation'
+  | 'closed_confirmed'
+  | 'closed_clean'
+  | 'closed_inconclusive'
+  | 'failed'
+  | 'cancelled';
+export type CampaignControlDto = 'run' | 'paused' | 'stop_requested';
+
+export interface CampaignMemberDto {
+  targetId: string;
+  displayName: string;
+  exposure: 'public' | 'internal';
+  commitSha: string | null;
+}
+
 export interface CampaignDto {
   id: string;
   targetId: string;
-  kind: 'audit' | 'advisory' | 'runtime';
-  status: string;
+  systemId: string | null;
+  members: CampaignMemberDto[];
+  kind: CampaignKindDto;
+  status: CampaignStatusDto;
   accountableHumanId: string;
   playbookRuns: CampaignPlaybookRunDto[];
   budgetStepsUsed: number;
   budgetStepsMax: number;
+  /** Design §10 row 4: live steering state, read by the runner before every agent step. */
+  control: CampaignControlDto;
+  stoppedAgents: string[];
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
 }
 
+export const ACTIVE_CAMPAIGN_STATUSES: readonly CampaignStatusDto[] = ['planning', 'running', 'awaiting_confirmation'];
+
 export interface BlackboardEntryDto {
   id: string;
   authorAgent: string;
-  kind: 'note' | 'hypothesis' | 'probe_result' | 'hint' | 'escalation';
+  kind: 'note' | 'hypothesis' | 'probe_result' | 'hint' | 'escalation' | 'human_hint';
   body: string;
   relatedPlaybookId: string | null;
   createdAt: string;
@@ -82,13 +104,181 @@ export interface FindingCandidateDto {
   status: string;
   rejectionReason: string | null;
   incidentId: string | null;
+  /** Design §14.6: the member the exploit entered; null = the campaign's entry member. */
+  entryService: string | null;
+  confidence: 'standard' | 'lower';
   submittedAt: string;
+}
+
+export interface CampaignAgentRunDto {
+  id: string;
+  agent: string;
+  workerId: string;
+  modelId: string;
+  effort: string | null;
+  playbookId: string | null;
+  steps: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number | null;
+  stopReason: string | null;
+  summary: string | null;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export type JudgeVerdictDto = 'confirmed' | 'not_confirmed' | 'inconclusive' | 'fixed' | 'not_fixed';
+
+export interface JudgeSessionDto {
+  id: string;
+  candidateId: string | null;
+  purpose: 'candidate' | 'patch';
+  systemId: string;
+  verdict: JudgeVerdictDto | null;
+  verdictDowngraded: boolean;
+  reasoning: string | null;
+  citedRequestIds: string[];
+  modelId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface JudgeRequestDto {
+  id: string;
+  seq: number;
+  serviceId: string;
+  purpose: string;
+  /** Placeholder form ({{principal:x}}), redacted server-side. */
+  request: unknown;
+  response: unknown;
+  recordedAt: string;
+}
+
+export interface CampaignPrincipalDto {
+  name: string;
+  description: string;
+  service: string | null;
+  ownedObjects: string[];
 }
 
 export interface CampaignDetailDto {
   campaign: CampaignDto;
   entries: BlackboardEntryDto[];
   candidates: FindingCandidateDto[];
+  agentRuns: CampaignAgentRunDto[];
+  principals: CampaignPrincipalDto[];
+  hypotheses: Array<Record<string, string>>;
+  judgeSessions: Record<string, Array<{ session: JudgeSessionDto; citedRequests: JudgeRequestDto[] }>>;
+}
+
+export interface CampaignListFilterDto {
+  targetId?: string;
+  systemId?: string;
+  kind?: CampaignKindDto;
+  status?: CampaignStatusDto;
+  limit?: number;
+}
+
+export interface AgentCatalogEntryDto {
+  name: string;
+  team: string;
+  ownerWorker: string;
+  effort: string;
+  stage: string;
+  requestedTools: string[];
+  skills: string[];
+  playbooks: string[];
+  maxSteps: number;
+  output: string | null;
+  systemPrompt: string;
+}
+
+export type PlaybookVersionStatusDto = 'proposed' | 'active' | 'superseded' | 'rejected';
+
+export interface PlaybookVersionDto {
+  id: string;
+  playbookId: string;
+  version: number;
+  markdown: string;
+  rationale: string;
+  proposedBy: string;
+  status: PlaybookVersionStatusDto;
+  /** No regression runner ships (the in-repo benchmark was removed); activation needs a second approver. */
+  regression: 'not_available';
+  createdAt: string;
+  activatedAt: string | null;
+}
+
+export interface PlaybookCatalogEntryDto {
+  id: string;
+  shippedVersion: number;
+  activeVersion: number;
+  frontmatter: { id: string; version: number; basis: string[]; campaign_kinds: string[]; techniques: string[]; oracle_hint: string };
+  body: string;
+  /** The shipped file verbatim (frontmatter + body). */
+  markdown: string;
+  versions: PlaybookVersionDto[];
+}
+
+export type ActivationSubjectKindDto = 'playbook_version' | 'skill_version' | 'suppression_rule';
+export type ActivationStatusDto = 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed';
+
+export interface ActivationRequestDto {
+  id: string;
+  subjectKind: ActivationSubjectKindDto;
+  subjectId: string;
+  proposedBy: string;
+  proposedByKind: 'human' | 'agent';
+  status: ActivationStatusDto;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  expiresAt: string;
+  decidedAt: string | null;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
+export type SuppressionStatusDto = 'proposed' | 'active' | 'rejected' | 'revoked';
+
+export interface SuppressionRuleDto {
+  id: string;
+  targetId: string;
+  vulnClass: string;
+  method: string | null;
+  pathPattern: string | null;
+  reason: string;
+  sourceIncidentId: string | null;
+  proposedBy: string;
+  status: SuppressionStatusDto;
+  createdAt: string;
+  activatedAt: string | null;
+}
+
+export interface FallbackPrincipalDto {
+  name: string;
+  description: string;
+  /** Header name -> env var name in the target's vaulted .env (never a secret value). */
+  headersFromEnv: Record<string, string>;
+  ownedObjects: string[];
+}
+
+export interface RulesOfEngagementDto {
+  inScope: string[];
+  outOfScope: string[];
+  rateLimitPerMinute: number;
+  intensity: 'low' | 'standard' | 'high';
+  fallbackPrincipals: FallbackPrincipalDto[];
+}
+
+export interface AgentCostDto {
+  workerId: string;
+  agent: string;
+  modelId: string;
+  runs: number;
+  steps: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedUsd: number | null;
 }
 
 export type SkillVersionStatus = 'proposed' | 'approved' | 'rejected' | 'superseded';
@@ -101,7 +291,7 @@ export interface SkillVersionDto {
   body: string;
   rationale: string;
   proposedByAgent: string;
-  triggerKind: 'finding_confirmed' | 'held_out_bypass' | 'missed_bug';
+  triggerKind: string;
   triggerRef: string;
   targetId: string;
   status: SkillVersionStatus;
@@ -207,17 +397,55 @@ export function createCampaignsApi(client: HttpClient) {
       client.get<{ invariants: BusinessInvariantDto[] }>(`/security/targets/${enc(targetId)}/invariants`),
     declareInvariant: (targetId: string, statement: string) =>
       client.post<BusinessInvariantDto>(`/security/targets/${enc(targetId)}/invariants`, { statement }),
-    operationalizeInvariant: (invariantId: string) =>
-      client.post<BusinessInvariantDto>(`/security/invariants/${enc(invariantId)}/operationalize`, {}),
-    reviewInvariant: (invariantId: string) =>
-      client.post<BusinessInvariantDto>(`/security/invariants/${enc(invariantId)}/review`, {}),
     deleteInvariant: (invariantId: string) =>
       client.delete<void>(`/security/invariants/${enc(invariantId)}`),
 
     listCampaigns: (targetId: string) =>
       client.get<{ campaigns: CampaignDto[] }>(`/security/targets/${enc(targetId)}/campaigns`),
+    listAllCampaigns: (filter: CampaignListFilterDto = {}) => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filter)) if (value !== undefined) params.set(key, String(value));
+      const q = params.toString();
+      return client.get<{ campaigns: CampaignDto[] }>(`/security/campaigns${q ? `?${q}` : ''}`);
+    },
     getCampaign: (campaignId: string) =>
       client.get<CampaignDetailDto>(`/security/campaigns/${enc(campaignId)}`),
+    addHint: (campaignId: string, text: string) =>
+      client.post<{ entryId: string }>(`/security/campaigns/${enc(campaignId)}/hints`, { text }),
+    steerCampaign: (campaignId: string, action: 'pause' | 'resume' | 'stop') =>
+      client.post<CampaignDto>(`/security/campaigns/${enc(campaignId)}/${action}`, {}),
+    stopAgent: (campaignId: string, agent: string) =>
+      client.post<CampaignDto>(`/security/campaigns/${enc(campaignId)}/agents/${enc(agent)}/stop`, {}),
+    agentCosts: () => client.get<{ agentCosts: AgentCostDto[] }>('/security/agent-costs'),
+
+    listAgents: () => client.get<{ agents: AgentCatalogEntryDto[] }>('/security/agents'),
+    listPlaybooks: () => client.get<{ playbooks: PlaybookCatalogEntryDto[] }>('/security/playbooks'),
+    proposePlaybookVersion: (playbookId: string, input: { markdown: string; rationale: string }) =>
+      client.post<{ version: PlaybookVersionDto; activationRequest: ActivationRequestDto }>(`/security/playbooks/${enc(playbookId)}/versions`, input),
+
+    listActivationRequests: (filter: { subjectKind?: ActivationSubjectKindDto; status?: ActivationStatusDto } = {}) => {
+      const params = new URLSearchParams();
+      if (filter.subjectKind) params.set('subjectKind', filter.subjectKind);
+      if (filter.status) params.set('status', filter.status);
+      const q = params.toString();
+      return client.get<{ activationRequests: ActivationRequestDto[] }>(`/security/activation-requests${q ? `?${q}` : ''}`);
+    },
+    decideActivation: (id: string, decision: 'approved' | 'rejected', note?: string) =>
+      client.post<ActivationRequestDto>(`/security/activation-requests/${enc(id)}/decide`, note ? { decision, note } : { decision }),
+
+    listSuppressionRules: (filter: { targetId?: string; status?: SuppressionStatusDto } = {}) => {
+      const params = new URLSearchParams();
+      if (filter.targetId) params.set('targetId', filter.targetId);
+      if (filter.status) params.set('status', filter.status);
+      const q = params.toString();
+      return client.get<{ suppressionRules: SuppressionRuleDto[] }>(`/security/suppression-rules${q ? `?${q}` : ''}`);
+    },
+    revokeSuppressionRule: (id: string) => client.post<SuppressionRuleDto>(`/security/suppression-rules/${enc(id)}/revoke`, {}),
+
+    getRulesOfEngagement: (targetId: string) =>
+      client.get<{ targetId: string; rules: RulesOfEngagementDto; updatedAt: string | null }>(`/security/targets/${enc(targetId)}/rules-of-engagement`),
+    putRulesOfEngagement: (targetId: string, rules: RulesOfEngagementDto) =>
+      client.put<{ targetId: string; rules: RulesOfEngagementDto; updatedAt: string | null }>(`/security/targets/${enc(targetId)}/rules-of-engagement`, rules),
 
     listSkillVersions: (status?: SkillVersionStatus) =>
       client.get<{ skillVersions: SkillVersionDto[] }>(`/security/skill-versions${status ? `?status=${status}` : ''}`),

@@ -343,7 +343,7 @@ export function AdvisoryImportPage({
       setBulletins(bulRes.bulletins);
       await Promise.all([loadAdvisories(), loadCoverageAndHistory()]);
       showToast(
-        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.incidentsOpened} incident(s) opened.`,
+        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.campaignsStarted} focused campaign(s) started. Incidents open only for judge-confirmed exploits.`,
       );
     } catch (err) {
       setPollError(err instanceof Error ? err.message : 'Failed to run watchdog');

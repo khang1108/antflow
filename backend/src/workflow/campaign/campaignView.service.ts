@@ -3,7 +3,7 @@ import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { BlackboardEntry, Campaign, FindingCandidate } from '../../contracts/campaign';
 import type { JudgeRequestRecord, JudgeSessionRecord } from '../../contracts/judge';
 import type { CampaignListFilter, CampaignRepository } from '../../workforce/harness/campaign/campaign.repository';
-import type { CampaignAgentRun, CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
+import type { AgentCostSummary, CampaignAgentRun, CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
 import type { CampaignBlackboardRepository } from '../../workforce/harness/campaign/campaignBlackboard';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 
@@ -37,6 +37,8 @@ export interface CampaignViewService {
   /** Org-wide list (plan 6.12), filterable by target, system, kind and status. */
   list(ctx: RequestContext, filter: CampaignListFilter): Promise<Campaign[]>;
   get(ctx: RequestContext, campaignId: string): Promise<CampaignDetailView>;
+  /** Plan 7.7: per-agent cost under each owner worker, across the org's campaigns. */
+  agentCosts(ctx: RequestContext): Promise<AgentCostSummary[]>;
 }
 
 const PLACEHOLDER = /^\s*(Bearer\s+)?\{\{principal:[a-z0-9_]+\}\}\s*$/i;
@@ -65,7 +67,7 @@ function scrubCandidate(candidate: FindingCandidate): FindingCandidate {
 export function createCampaignViewService(deps: {
   campaigns: CampaignRepository;
   blackboard: CampaignBlackboardRepository;
-  agentRuns?: Pick<CampaignAgentRunRepository, 'listByCampaign'>;
+  agentRuns?: Pick<CampaignAgentRunRepository, 'listByCampaign' | 'costsByAgent'>;
   judgeEvidence?: Pick<JudgeEvidenceRepository, 'listSessionsByCandidate' | 'listRequests'>;
   collectOrgSecrets: (orgId: string) => Promise<string[]>;
 }): CampaignViewService {
@@ -85,6 +87,9 @@ export function createCampaignViewService(deps: {
   }
 
   return {
+    async agentCosts(ctx) {
+      return deps.agentRuns ? deps.agentRuns.costsByAgent(ctx.orgId) : [];
+    },
     async listByTarget(ctx, targetId) {
       return deps.campaigns.listByTarget(ctx.orgId, targetId, 20);
     },

@@ -1,27 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Scale, Trash2, Wand2 } from 'lucide-react';
+import { Scale, Trash2 } from 'lucide-react';
 import { campaignsApi, type BusinessInvariantDto } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { StatusPill } from '@/shared/ui/StatusPill';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 
-/** Maps the §7.2 lifecycle onto StatusPill's shared status vocabulary (and its colours). */
-function stageOf(inv: BusinessInvariantDto): string {
-  if (inv.operationalizing) return 'running';
-  if (!inv.frozenCheck) return 'draft';
-  if (!inv.reviewedBy) return 'awaiting_approval';
-  return 'approved';
-}
-
 /**
- * Design §7.2: an engineer (or the manifest) states a business rule in plain language; the
- * invariant-operationalizer composes a check, the Arbiter freezes it only if it reads false on the
- * clean app and true on a violation, and the engineer approves its plain-language summary. Only
- * reviewed invariants reach a red-team campaign.
+ * Design §7.2 (v2): an engineer (or the manifest) states a business rule in plain language. There is
+ * no compose/freeze/review step any more: the arbiter-judge reads every invariant of the system and
+ * cites the recorded requests that show a violation. Declare and delete only.
  */
 export function BusinessInvariantsPanel({ targetId }: { targetId: string }) {
-  const isOrgAdmin = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
+  const isEngineer = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).some((r) => r === 'org_admin' || r === 'security_engineer'));
   const [invariants, setInvariants] = useState<BusinessInvariantDto[]>([]);
   const [statement, setStatement] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,14 +41,6 @@ export function BusinessInvariantsPanel({ targetId }: { targetId: string }) {
     };
   }, [targetId]);
 
-  // Operationalization runs in the background on the backend; poll while any is in flight.
-  const anyRunning = invariants.some((inv) => inv.operationalizing);
-  useEffect(() => {
-    if (!anyRunning) return;
-    const timer = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(timer);
-  }, [anyRunning, load]);
-
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -79,77 +61,39 @@ export function BusinessInvariantsPanel({ targetId }: { targetId: string }) {
         <span>Business invariants</span>
       </div>
       <p className="text-[0.75rem] text-zinc-500">
-        Rules that must always hold (e.g. “a wallet balance never goes negative”). An agent turns each into a sandbox check;
-        the Arbiter freezes it only if it really tells a violation apart from normal use, and you approve it before campaigns use it.
+        Rules that must always hold (e.g. “a wallet balance never goes negative”). Every campaign on this repository's system
+        hands them to the arbiter-judge, which confirms a violation only by citing the recorded requests that show it.
       </p>
 
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
       <ul className="space-y-2">
-        {invariants.map((inv) => {
-          const stage = stageOf(inv);
-          return (
-            <li key={inv.id} className="rounded-2xl border border-[#26262f] bg-[#14141a] p-3">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-xs text-zinc-100">{inv.statement}</p>
-                <StatusPill status={stage} />
-              </div>
-              <p className="mt-1 text-[0.6875rem] text-zinc-600">
-                {inv.declaredBy === 'manifest' ? 'from antflow.target.json' : 'declared in AntFlow'}
-                {inv.reviewedAt && ` · reviewed ${new Date(inv.reviewedAt).toLocaleString()}`}
-              </p>
-              {inv.frozenCheckSummary && (
-                <p className="mt-2 rounded-xl border border-dashed border-[#2b2b34] p-2 font-mono text-[0.6875rem] leading-relaxed text-zinc-300">
-                  {inv.frozenCheckSummary}
-                </p>
+        {invariants.map((inv) => (
+          <li key={inv.id} className="rounded-2xl border border-[#26262f] bg-[#14141a] p-3">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs text-zinc-100">{inv.statement}</p>
+              {isEngineer && inv.declaredBy !== 'manifest' && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void act(() => campaignsApi.deleteInvariant(inv.id))}
+                  aria-label="Delete invariant"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </Button>
               )}
-              {inv.lastOperationalizeError && !inv.operationalizing && (
-                <p className="mt-2 text-[0.6875rem] text-amber-300/80">{inv.lastOperationalizeError}</p>
-              )}
-              {isOrgAdmin && (
-                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={busy || inv.operationalizing}
-                    onClick={() => void act(() => campaignsApi.operationalizeInvariant(inv.id))}
-                  >
-                    <Wand2 className="h-3 w-3" />
-                    {inv.frozenCheck ? 'Recompose check' : 'Compose check'}
-                  </Button>
-                  {inv.frozenCheck && !inv.reviewedBy && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="primary"
-                      disabled={busy || inv.operationalizing}
-                      onClick={() => void act(() => campaignsApi.reviewInvariant(inv.id))}
-                    >
-                      <CheckCircle2 className="h-3 w-3" /> Approve check
-                    </Button>
-                  )}
-                  {inv.declaredBy !== 'manifest' && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      disabled={busy || inv.operationalizing}
-                      onClick={() => void act(() => campaignsApi.deleteInvariant(inv.id))}
-                      aria-label="Delete invariant"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
+            </div>
+            <p className="mt-1 text-[0.6875rem] text-zinc-600">
+              {inv.declaredBy === 'manifest' ? 'from antflow.target.json (edit the manifest to remove it)' : 'declared in AntFlow'}
+            </p>
+          </li>
+        ))}
         {invariants.length === 0 && <li className="text-[0.75rem] text-zinc-600">No invariants declared yet.</li>}
       </ul>
 
-      {isOrgAdmin && (
+      {isEngineer && (
         <div className="flex gap-2">
           <input
             className="af-capsule-input w-full"

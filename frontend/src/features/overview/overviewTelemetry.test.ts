@@ -97,15 +97,7 @@ function makeSampleDashboard(
         round1FindingsCount: 4,
         round1BypassedCount: 1,
         round1BypassRatePct: 25,
-        gateRejectionsByGate: {
-          G1: 0,
-          G2: 0,
-          G3: 1,
-          G4: 0,
-          G5: 0,
-          G6: 0,
-          G7: 0,
-        },
+        checkRejections: { tests: 0, judge_fixed: 1, integrity: 0 },
       },
       m6Rollout: {
         totalRollouts: 2,
@@ -287,7 +279,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           round1FindingsCount: 0,
           round1BypassedCount: 0,
           round1BypassRatePct: null,
-          gateRejectionsByGate: { G1: 0, G2: 0, G3: 0, G4: 0, G5: 0, G6: 0, G7: 0 },
+          checkRejections: { tests: 0, judge_fixed: 0, integrity: 0 },
         },
         m6Rollout: {
           totalRollouts: 0,

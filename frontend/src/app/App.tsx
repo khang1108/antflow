@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { CampaignsPage } from '@/features/campaigns/CampaignsPage';
+import { PlaybooksPage } from '@/features/campaigns/PlaybooksPage';
 import { FleetGraphPage } from '@/features/fleet/FleetGraphPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
@@ -124,6 +126,8 @@ export function App() {
             {route === 'incidents' && <IncidentsListPage />}
             {route === 'watchdog' && <AdvisoryImportPage />}
             {route === 'incident-command' && <IncidentCommandPage />}
+            {route === 'campaigns' && <CampaignsPage />}
+            {route === 'playbooks' && <PlaybooksPage />}
             {route === 'response-team' && <WorkforcePage />}
             {route === 'profile' && <WorkerProfilePage />}
             {route === 'approvals' && <ApprovalsPage />}

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sum } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
 import { campaignAgentRuns } from '../../../db/schema';
 
@@ -30,6 +30,20 @@ export interface CampaignAgentRunRepository {
   record(run: NewCampaignAgentRun): Promise<CampaignAgentRun>;
   listByCampaign(orgId: string, campaignId: string): Promise<CampaignAgentRun[]>;
   listByWorkers(orgId: string, workerIds: readonly string[]): Promise<CampaignAgentRun[]>;
+  /** Plan 7.7: per (owner worker, agent, model) totals across every campaign of the org. */
+  costsByAgent(orgId: string): Promise<AgentCostSummary[]>;
+}
+
+export interface AgentCostSummary {
+  workerId: string;
+  agent: string;
+  modelId: string;
+  runs: number;
+  steps: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Null when no run of this group had a price (never borrowed from another model). */
+  estimatedUsd: number | null;
 }
 
 const MAX_SUMMARY_CHARS = 2_000;
@@ -85,6 +99,33 @@ export function createCampaignAgentRunRepository(dbClient: DatabaseClient): Camp
         .where(and(eq(campaignAgentRuns.orgId, orgId), inArray(campaignAgentRuns.workerId, [...workerIds])))
         .all();
       return rows.map(toRun);
+    },
+    async costsByAgent(orgId) {
+      const rows = await dbClient.db
+        .select({
+          workerId: campaignAgentRuns.workerId,
+          agent: campaignAgentRuns.agent,
+          modelId: campaignAgentRuns.modelId,
+          runs: count(),
+          steps: sum(campaignAgentRuns.steps),
+          inputTokens: sum(campaignAgentRuns.inputTokens),
+          outputTokens: sum(campaignAgentRuns.outputTokens),
+          estimatedUsd: sum(campaignAgentRuns.estimatedUsd),
+        })
+        .from(campaignAgentRuns)
+        .where(eq(campaignAgentRuns.orgId, orgId))
+        .groupBy(campaignAgentRuns.workerId, campaignAgentRuns.agent, campaignAgentRuns.modelId)
+        .all();
+      return rows.map((row) => ({
+        workerId: row.workerId,
+        agent: row.agent,
+        modelId: row.modelId,
+        runs: Number(row.runs),
+        steps: Number(row.steps ?? 0),
+        inputTokens: Number(row.inputTokens ?? 0),
+        outputTokens: Number(row.outputTokens ?? 0),
+        estimatedUsd: row.estimatedUsd === null ? null : Number(row.estimatedUsd),
+      }));
     },
   };
 }

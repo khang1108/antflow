@@ -14,7 +14,7 @@ describe('U1 — incidentsApi Trust Report & Cost', () => {
       findingId: 'fin_1',
       diffSha256: 'a'.repeat(64),
       verdict: 'verified',
-      gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({
+      gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({
         id,
         passed: true,
         detail: `${id} ok`,
@@ -31,7 +31,7 @@ describe('U1 — incidentsApi Trust Report & Cost', () => {
         autonomyReason: 'Stateless verified patch',
         warnings: [],
       });
-      expect(parsed.gates).toHaveLength(7);
+      expect(parsed.gates).toHaveLength(3);
       expect(parsed.autonomyLevel).toBe(2);
     });
 
@@ -47,7 +47,7 @@ describe('U1 — incidentsApi Trust Report & Cost', () => {
     it('rejects malformed reports', () => {
       expect(() => trustReportSchema.parse({ ...baseReport, diffSha256: 'short' })).toThrow();
       expect(() =>
-        trustReportSchema.parse({ ...baseReport, gates: [{ id: 'G9', passed: true, detail: 'x' }] }),
+        trustReportSchema.parse({ ...baseReport, gates: [{ id: '', passed: true, detail: 'x' }] }),
       ).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, verdict: 'maybe' })).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, autonomyLevel: 1 })).toThrow();

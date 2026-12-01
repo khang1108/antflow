@@ -93,7 +93,9 @@ export function FindingFeedbackBlock({ incidentId, terminal, onRecorded }: Findi
       <p className="mt-1 text-xs text-zinc-500">
         {terminal
           ? 'This incident is closed; a verdict is still recorded for the team’s finding history.'
-          : 'False positive, accepted risk, or duplicate stops this incident here — no Draft PR is opened.'}
+          : 'False positive, accepted risk, or duplicate stops this incident here — no Draft PR is opened.'}{' '}
+        A false positive also proposes a narrow suppression rule (this repository, class and route) that a second engineer must activate
+        under Approvals, and adds a counterexample note to the repository's memory. Engineers only.
       </p>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
