@@ -478,11 +478,25 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     );
   const campaignStopped = async () => (await refresh()).control === 'stop_requested';
 
-  async function updateRun(playbookId: string, patch: Partial<CampaignPlaybookRun>): Promise<void> {
+  /**
+   * Every playbook-run write is read-modify-write on the campaign row, and a model may issue several
+   * tool calls in one step (12 `register_hypothesis` calls were seen in a live run, all answered
+   * with `c1`, 11 of them lost). They are serialized here so no update overwrites another.
+   */
+  let campaignWrites: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = campaignWrites.then(work, work);
+    campaignWrites = result.catch(() => undefined);
+    return result;
+  };
+
+  async function applyRun(playbookId: string, patch: Partial<CampaignPlaybookRun>): Promise<void> {
     const current = await refresh();
     const runs = current.playbookRuns.map((run) => (run.playbookId === playbookId ? { ...run, ...patch } : run));
     campaign = await deps.campaigns.update(ctx.orgId, campaignId, { playbookRuns: runs }, deps.clock.now().toISOString());
   }
+  const updateRun = (playbookId: string, patch: Partial<CampaignPlaybookRun>): Promise<void> =>
+    serialized(() => applyRun(playbookId, patch));
 
   async function chargeSteps(steps: number): Promise<number> {
     const current = await refresh();
@@ -553,7 +567,9 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     return [...new Set([...text.matchAll(/\{\{principal:([A-Za-z0-9_.-]+)\}\}/g)].map((m) => m[1]!))];
   }
 
-  async function recordCellResult(agentName: string, input: RecordCellResultInput) {
+  const recordCellResult = (agentName: string, input: RecordCellResultInput) =>
+    serialized(() => recordCellResultNow(agentName, input));
+  async function recordCellResultNow(agentName: string, input: RecordCellResultInput) {
     const entry = applicableById.get(input.playbookId);
     if (!entry) throw new ValidationError(`Playbook '${input.playbookId}' does not apply to this campaign`);
     const index = Number(input.cellId.slice(1)) - 1;
@@ -579,7 +595,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       recordedAt: deps.clock.now().toISOString(),
     };
     const cellResults = [...(run?.cellResults ?? []).filter((r) => r.cellId !== input.cellId), result];
-    await updateRun(input.playbookId, { cellResults, cellsRun: cellResults.length });
+    await applyRun(input.playbookId, { cellResults, cellsRun: cellResults.length });
     const missing = missingCellIds(cells.length, cellResults);
     return { cellsCovered: cellResults.length, cellsTotal: cells.length, missing };
   }
@@ -590,7 +606,9 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       .map((node) => ({ service: member.targetId, method: (node.metadata?.httpMethod ?? '').toUpperCase(), path: node.metadata!.routePath! })),
   );
 
-  async function registerHypothesis(agentName: string, hypothesis: RegisterHypothesisInput) {
+  const registerHypothesis = (agentName: string, hypothesis: RegisterHypothesisInput) =>
+    serialized(() => registerHypothesisNow(agentName, hypothesis));
+  async function registerHypothesisNow(agentName: string, hypothesis: RegisterHypothesisInput) {
     const entry = applicableById.get(OPEN_HUNT);
     if (!entry) throw new ValidationError(`Playbook ${OPEN_HUNT} does not apply to this campaign`);
     const requested = hypothesis.route.trim().replace(/^[A-Z]+\s+/, '');
@@ -628,7 +646,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     };
     const next = [...dynamicCells, cell];
     // A new cell re-opens the playbook: it is only done once this cell is evidenced too.
-    await updateRun(OPEN_HUNT, {
+    await applyRun(OPEN_HUNT, {
       dynamicCells: next,
       cellsGenerated: entry.cells.length + next.length,
       ...(run?.status === 'done' ? { status: 'running', completedAt: null } : {}),

@@ -376,4 +376,30 @@ describe('runRedCampaign — open hunt (LLM-formed hypotheses)', () => {
     expect(result.campaign.status).toBe('closed_inconclusive');
     expect(result.scope).toBeDefined();
   });
+
+  it('keeps every hypothesis a model registers in one step (parallel tool calls must not overwrite each other)', async () => {
+    const hypothesis = (n: number) =>
+      call(
+        'register_hypothesis',
+        { route: 'GET /merchants/m1/statements/t1', cwe: `CWE-${100 + n}`, title: `Hypothesis ${n}`, rationale: 'unchecked input', files: [] },
+        `p${n}`,
+      );
+    const parallel: LanguageModelV3GenerateResult = {
+      ...hypothesis(1),
+      content: [1, 2, 3].flatMap((n) => hypothesis(n).content),
+    };
+    const { deps, input } = setup({
+      reconModel: byAgent(
+        { 'threat-modeler': [parallel, call('finish_task', { summary: 'three hypotheses' }, 'p9')] },
+        [call('finish_task', { summary: 'nothing to do' }, 'l1')],
+      ),
+      redModel: recordingHunter('probed_negative'),
+      verdict: rejectAll,
+    });
+
+    const result = await runRedCampaign(deps, input);
+
+    const openHunt = result.campaign.playbookRuns.find((r) => r.playbookId === 'open-hunt');
+    expect(openHunt?.dynamicCells?.map((c) => c.title)).toEqual(['Hypothesis 1', 'Hypothesis 2', 'Hypothesis 3']);
+  });
 });
