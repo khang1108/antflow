@@ -198,7 +198,10 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
   const recorded: RecordedRequestRef[] = [];
   const transcript: Array<{ tool: string; input: unknown; at: string }> = [];
   let submitted: JudgeSubmission | null = null;
-  let instance: JudgeInstance | null = null;
+  // One instance per session, opened on the first probe. The promise is shared so parallel probe
+  // calls in one model step never open a second instance (a leaked one held its sandbox slot forever
+  // and deadlocked the next judge session in a live run).
+  let instance: Promise<JudgeInstance> | null = null;
   let probes = 0;
   const safe = <T>(value: T): T => input.mask(input.redactObject(value));
 
@@ -219,8 +222,8 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
       const service = probeInput.service ?? input.claim.entryService;
       if (!memberIds.includes(service)) throw new ValidationError(`'${service}' is not a member (members: ${memberIds.join(', ')})`);
       transcript.push({ tool: 'sandbox_http_probe', input: safe(probeInput), at: input.clock.now().toISOString() });
-      instance ??= await input.openInstance();
-      const result = safe(await instance.probe(service, probeInput.requests));
+      instance ??= input.openInstance();
+      const result = safe(await (await instance).probe(service, probeInput.requests));
       const ids: string[] = [];
       for (const [index, request] of probeInput.requests.entries()) {
         const id = newJudgeRequestId();
@@ -290,8 +293,8 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
   } catch (error) {
     reasoning = `Judge session failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
-    const open = instance as JudgeInstance | null;
-    if (open) await open.close().catch(() => undefined);
+    const opening = instance as Promise<JudgeInstance> | null;
+    if (opening) await opening.then((open) => open.close()).catch(() => undefined);
   }
   const final = submitted as JudgeSubmission | null;
   if (final) {

@@ -140,6 +140,30 @@ describe('§14.7 arbiter-judge boundary', () => {
     expect(outcome.verdict).toBe('needs_more_evidence');
   });
 
+  it('parallel probes in one step share one instance, and that instance is closed (no leaked sandbox slot)', async () => {
+    const { repo } = memoryEvidence();
+    let opened = 0;
+    let closed = 0;
+    const input = baseInput(repo, async (tools) => {
+      const probe = exec(tools, 'sandbox_http_probe');
+      await Promise.all([
+        probe({ purpose: 'poc_replay', requests: [{ method: 'GET', path: '/wallets/b' }] }),
+        probe({ purpose: 'control', requests: [{ method: 'GET', path: '/wallets/b' }] }),
+      ]);
+    });
+    await runJudgeSession({
+      ...input,
+      openInstance: async () => {
+        opened += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const instance = await input.openInstance();
+        return { ...instance, close: async () => void (closed += 1) };
+      },
+    });
+    expect(opened).toBe(1);
+    expect(closed).toBe(1);
+  });
+
   it('rejects citations of request ids this session never recorded (another session, invented)', () => {
     const recorded = [
       { id: 'jr_aaaaaaaaaaaaaaaa', purpose: 'poc_replay' as const },
