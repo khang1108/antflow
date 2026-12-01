@@ -88,7 +88,8 @@ async function startProcessAndWaitForUrl(
       const match = urlRegex.exec(stdoutBuf);
       if (match?.[1]) {
         clearTimeout(timer);
-        resolve(match[1]);
+        // Wildcard bind addresses are not client destinations; keep test requests on loopback.
+        resolve(match[1].replace('http://0.0.0.0:', 'http://127.0.0.1:'));
       }
     };
 
@@ -130,6 +131,21 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
 
   afterAll(async () => {
     await Promise.all(runningTargets.map((target) => target.stop()));
+  });
+
+  it.each(['127.0.0.1', '0.0.0.0'])('uses loopback requests for a server advertising %s', async (host) => {
+    const target = await startProcessAndWaitForUrl(
+      process.execPath,
+      ['-e', `console.log('READY http://${host}:4111'); setInterval(() => {}, 1000);`],
+      FIXTURES_ROOT,
+      {},
+      /READY (http:\/\/(?:127\.0\.0\.1|0\.0\.0\.0):\d+)/,
+    );
+    try {
+      expect(target.baseUrl).toBe('http://127.0.0.1:4111');
+    } finally {
+      await target.stop();
+    }
   });
 
   it('discovers all 3 paymesh-* targets alongside minibank-mobile and finledger-pay via TargetRegistry', () => {
@@ -512,7 +528,7 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
           PAYMESH_PARTNER_HUB_URL: 'http://paymesh-partner-hub.internal:4113',
           JWT_SANDBOX_SECRET: 'sandbox-only-edge-secret',
         },
-        /paymesh-edge listening on (http:\/\/127\.0\.0\.1:\d+)/,
+        /paymesh-edge listening on (http:\/\/(?:127\.0\.0\.1|0\.0\.0\.0):\d+)/,
       ),
       startProcessAndWaitForUrl(
         process.execPath,
@@ -523,7 +539,7 @@ describe('PayMesh 2026 Polyglot Microservices Benchmark (TS + Python)', () => {
           PAYMESH_OFFLINE_MESH: '1',
           INTERNAL_HMAC_SECRET: 'sandbox-only-ledger-hmac',
         },
-        /paymesh-ledger listening on (http:\/\/127\.0\.0\.1:\d+)/,
+        /paymesh-ledger listening on (http:\/\/(?:127\.0\.0\.1|0\.0\.0\.0):\d+)/,
       ),
       startProcessAndWaitForUrl(
         'python3',
