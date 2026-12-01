@@ -44,6 +44,7 @@ export interface SubmitFindingCandidateInput {
   oracle: FindingCandidate['oracle'];
   controls: FindingCandidate['controls'];
   ownerPrincipal?: string | null;
+  entryService?: string | null;
   confidence?: FindingCandidate['confidence'];
 }
 
@@ -160,6 +161,7 @@ export function createCampaignBlackboardRepository(client: DatabaseClient): Camp
         oracle: input.oracle,
         controls: input.controls,
         ownerPrincipal: input.ownerPrincipal ?? null,
+        entryService: input.entryService ?? null,
         confidence: input.confidence ?? 'standard',
         status: 'submitted',
         rejectionReason: null,
@@ -236,6 +238,7 @@ export function createCampaignBlackboardRepository(client: DatabaseClient): Camp
               oracle: payload.oracle,
               controls: payload.controls,
               ownerPrincipal: payload.ownerPrincipal ?? null,
+              entryService: payload.entryService ?? null,
               confidence: payload.confidence ?? 'standard',
               status: 'submitted',
               rejectionReason: null,

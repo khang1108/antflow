@@ -244,6 +244,11 @@ export const variantRequestSchema = z.object({
     )
     .optional(),
   parallelGroup: z.string().trim().min(1).max(60).optional(),
+  /**
+   * Design §14.6: the system member (targetId) this request goes to. Omitted = the scenario's
+   * entry service. Only a system instance can route it; elsewhere it must name that one member.
+   */
+  service: z.string().trim().regex(/^[a-z0-9-]{1,80}$/, 'service must be a member targetId').optional(),
 });
 export type VariantRequest = z.infer<typeof variantRequestSchema>;
 

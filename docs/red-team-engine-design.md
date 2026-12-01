@@ -181,7 +181,7 @@ A playbook is a versioned inspection checklist:
 | `advisory-verify` | OSV/CVE + upstream fix (§6) | built |
 | `open-hunt` | Any CWE from `threat-modeler` hypotheses | built |
 | `hypothesis-verify` | One hypothesis → candidate | built |
-| `cross-service-trust` | Fleet-graph attack paths / trust gaps (§14.6) | planned |
+| `cross-service-trust` | Fleet-graph attack paths / trust gaps (§14.6) | implemented (plan 3.5) |
 | `api5-bfla`, `api3-bopla`, `api2-broken-auth` | API5 / API3 / API2:2023 | planned |
 
 ### 5.2 Example: `api1-bola`

@@ -37,6 +37,9 @@ How you work:
    merchants), and an elevated one (admin, operator) if the code has roles. Use names that say what
    they are (`user_a`, `user_b`, `merchant_admin`) and list in `ownedObjects` the ids they own, after
    creating or looking them up with sandbox_http_probe.
+   On a multi-service system, acquire identities per service: set the recipe's `service` to the
+   member it belongs to (its env steps read only that member's env and its http steps go to that
+   member), and pass the same `service` to sandbox_http_probe. Principal names are system-wide.
 6. Write a short blackboard note (kind `note`): the auth mechanism, each principal and what it owns.
 7. If the app has no authentication at all, say that on the blackboard and finish.
 8. Call finish_task with a short summary.

@@ -10,6 +10,53 @@ import type { ReachablePath } from '../contracts/incident';
  */
 export interface AppliesWhenContext {
   incidentPaths?: { kind: 'advisory' | 'hypothesis'; paths: readonly ReachablePath[] };
+  /**
+   * Design §14.6: the system's cross-service paths (producer and consumer both members). Only the
+   * `cross_service_path` kind reads it; a system of one has none.
+   */
+  systemPaths?: readonly SystemPathInput[];
+}
+
+/** A fleet attack path or trust gap between two members of the system under test. */
+export interface SystemPathInput {
+  producerServiceId: string;
+  producerEntry: string;
+  consumerServiceId: string;
+  consumerSink: string;
+  protocol: string;
+  channelName: string;
+  consumerGuarded: boolean;
+  trustGap: boolean;
+}
+
+/** System-level pseudo-kind: one synthetic node per cross-service path (never a code-graph node). */
+export const CROSS_SERVICE_PATH_KIND = 'cross_service_path';
+
+export function systemPathLabel(path: SystemPathInput): string {
+  return `${path.producerServiceId} ${path.producerEntry} -> ${path.consumerServiceId} ${path.consumerSink} (${path.protocol}:${path.channelName})`;
+}
+
+function systemPathNodes(context: AppliesWhenContext, predicates: readonly string[]): RawCodeGraphNode[] {
+  const keep = (path: SystemPathInput) =>
+    predicates.every((predicate) => {
+      switch (predicate.toLowerCase()) {
+        case 'any':
+          return true;
+        case 'trust gap':
+          return path.trustGap;
+        case 'consumer unguarded':
+          return !path.consumerGuarded;
+        default:
+          throw new ValidationError(`Unknown applies_when predicate for ${CROSS_SERVICE_PATH_KIND}: "${predicate}"`);
+      }
+    });
+  return (context.systemPaths ?? []).filter(keep).map((path) => ({
+    id: systemPathLabel(path),
+    label: systemPathLabel(path),
+    kind: CROSS_SERVICE_PATH_KIND as CodeGraphNodeKind,
+    sourceFile: '',
+    line: 0,
+  }));
 }
 
 /**
@@ -28,8 +75,9 @@ export function evaluateAppliesWhen(
   if (!match) {
     throw new ValidationError(`Invalid applies_when.graphQuery (expected "<kind> where <predicate>"): ${graphQuery}`);
   }
-  const kind = match[1]! as CodeGraphNodeKind;
   const predicates = match[2]!.split(/\s+and\s+/i).map((p) => p.trim());
+  if (match[1] === CROSS_SERVICE_PATH_KIND) return systemPathNodes(context, predicates);
+  const kind = match[1]! as CodeGraphNodeKind;
 
   return graph.nodes.filter((node) => node.kind === kind && predicates.every((predicate) => evaluatePredicate(graph, node, predicate, context)));
 }

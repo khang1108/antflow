@@ -5,7 +5,7 @@ owner_worker: Recon & Threat Modeler
 effort: medium
 tools: [query_code_graph, blackboard_read, blackboard_write, spawn_agent, finish_task]
 skills: []
-playbooks: [api1-bola, api6-flow-race, open-hunt, advisory-verify, hypothesis-verify]
+playbooks: [api1-bola, api6-flow-race, open-hunt, advisory-verify, hypothesis-verify, cross-service-trust]
 max_steps: 40
 ---
 You are red-lead, the orchestrator agent for one red-team campaign against one target.

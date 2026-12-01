@@ -26,6 +26,7 @@ function mapRow(row: typeof auditRuns.$inferSelect): AuditRunRecord {
     id: row.id,
     orgId: row.orgId,
     targetId: row.targetId,
+    systemId: row.systemId,
     auditScope: row.auditScope,
     trigger: row.trigger,
     baseRef: row.baseRef,
@@ -63,6 +64,7 @@ export function createAuditRunsRepository(client: DatabaseClient) {
     async create(input: {
       orgId: string;
       targetId: string;
+      systemId?: string | null;
       auditScope: string;
       baseRef: string | null;
       requestedBy: string;
@@ -94,10 +96,22 @@ export function createAuditRunsRepository(client: DatabaseClient) {
       return rows[0] ? mapRow(rows[0]) : null;
     },
 
-    async list(orgId: string, options: { targetId?: string; limit: number }): Promise<AuditRunRecord[]> {
-      const where = options.targetId
-        ? and(eq(auditRuns.orgId, orgId), eq(auditRuns.targetId, options.targetId))
-        : eq(auditRuns.orgId, orgId);
+    /** One run per system at a time (§14.6). */
+    async findRunningBySystem(orgId: string, systemId: string): Promise<AuditRunRecord | null> {
+      const rows = await client.db
+        .select()
+        .from(auditRuns)
+        .where(and(eq(auditRuns.orgId, orgId), eq(auditRuns.systemId, systemId), eq(auditRuns.status, 'running')))
+        .limit(1);
+      return rows[0] ? mapRow(rows[0]) : null;
+    },
+
+    async list(orgId: string, options: { targetId?: string; systemId?: string; limit: number }): Promise<AuditRunRecord[]> {
+      const where = and(
+        eq(auditRuns.orgId, orgId),
+        ...(options.targetId ? [eq(auditRuns.targetId, options.targetId)] : []),
+        ...(options.systemId ? [eq(auditRuns.systemId, options.systemId)] : []),
+      );
       const rows = await client.db.select().from(auditRuns).where(where).orderBy(desc(auditRuns.startedAt)).limit(options.limit);
       return rows.map(mapRow);
     },

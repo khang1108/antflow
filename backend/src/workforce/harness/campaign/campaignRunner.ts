@@ -14,7 +14,16 @@ import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
 import type { DifferentialOracleResult } from '../../roles/arbiter/differentialOracle';
-import { evaluateAppliesWhen, expandMatrix, type AppliesWhenContext, type MatrixCell } from '../../playbookRunner';
+import {
+  CROSS_SERVICE_PATH_KIND,
+  evaluateAppliesWhen,
+  expandMatrix,
+  systemPathLabel,
+  type AppliesWhenContext,
+  type MatrixCell,
+  type SystemPathInput,
+} from '../../playbookRunner';
+import type { EntryExposure, SystemSnapshotMember } from '../../../contracts/system';
 import { assertAgentToolsGranted, runAgent } from '../agentRuntime';
 import type { SkillOverrideResolver } from '../definitions/skills';
 import type { WorkerAttemptTrace, WorkerFsmConfig } from '../agentHarness';
@@ -90,6 +99,24 @@ export interface RunRedCampaignInput {
   /** Paths the triggering incident already proved reachable; scopes the verify playbooks. */
   incidentPaths?: AppliesWhenContext['incidentPaths'];
   budgetStepsMax?: number;
+  /**
+   * Design §14.6: the system under test. Absent = a system of one (`targetId` + `codeGraph`). The
+   * first member is the entry member; `targetId`/`codeGraph` must be that member's.
+   */
+  system?: CampaignSystemInput;
+}
+
+export interface CampaignSystemMember extends SystemSnapshotMember {
+  codeGraph: SecurityCodeGraph;
+}
+
+export interface CampaignSystemInput {
+  systemId: string;
+  members: CampaignSystemMember[];
+  /** Fleet attack paths / trust gaps whose producer and consumer are both members. */
+  paths: SystemPathInput[];
+  /** Hosts in member env the harness could not map to a member (§14.4). */
+  unresolvedHosts?: ReadonlyArray<{ targetId: string; envKey: string; host: string; reason: string }>;
 }
 
 export interface ConfirmedCampaignFinding {
@@ -193,6 +220,47 @@ export function selectApplicablePlaybooks(
   return applicable;
 }
 
+/**
+ * Design §14.6: applicability over a whole system. Node-kind playbooks are evaluated on every
+ * member's graph; with several members each cell carries the member it belongs to (`service`).
+ * `cross_service_path` playbooks are evaluated once, on the system's cross-service paths.
+ */
+export function selectSystemPlaybooks(
+  lead: AgentDefinition,
+  playbooks: ReadonlyMap<string, PlaybookDefinition>,
+  members: ReadonlyArray<{ targetId: string; codeGraph: SecurityCodeGraph }>,
+  kind: CampaignKind,
+  context: AppliesWhenContext = {},
+): ApplicablePlaybook[] {
+  if (members.length === 1) return selectApplicablePlaybooks(lead, playbooks, members[0]!.codeGraph, kind, context);
+  const applicable: ApplicablePlaybook[] = [];
+  for (const playbookId of lead.frontmatter.playbooks) {
+    const playbook = playbooks.get(playbookId);
+    if (!playbook) throw new ValidationError(`red-lead references unknown playbook '${playbookId}'`);
+    if (!playbook.frontmatter.campaign_kinds.includes(kind)) continue;
+    const query = playbook.frontmatter.applies_when.graphQuery;
+    const cells: MatrixCell[] = [];
+    const matchedRoutes: string[] = [];
+    for (const [index, member] of members.entries()) {
+      // The triggering incident's paths (advisory, hypothesis) are the entry member's.
+      const memberContext = index === 0 ? context : { ...context, incidentPaths: undefined };
+      const matched = evaluateAppliesWhen(member.codeGraph, query, memberContext);
+      if (matched.length === 0) continue;
+      const systemLevel = query.trim().startsWith(CROSS_SERVICE_PATH_KIND);
+      cells.push(...expandMatrix(playbook.frontmatter.matrix, matched).map((cell) => (systemLevel ? cell : { ...cell, service: member.targetId })));
+      matchedRoutes.push(
+        ...matched.map((node) =>
+          systemLevel ? node.label : `${member.targetId}: ${`${node.metadata?.httpMethod ?? ''} ${node.metadata?.routePath ?? node.label}`.trim()}`,
+        ),
+      );
+      if (systemLevel) break;
+    }
+    if (matchedRoutes.length === 0) continue;
+    applicable.push({ playbook, cells, matchedRoutes });
+  }
+  return applicable;
+}
+
 /** Static matrix cells, then the cells added while the campaign ran (open-hunt hypotheses). */
 function allCells(entry: ApplicablePlaybook, run: Pick<CampaignPlaybookRun, 'dynamicCells'> | undefined): MatrixCell[] {
   return [...entry.cells, ...(run?.dynamicCells ?? [])];
@@ -231,8 +299,16 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   const lead = deps.agents.get(RED_LEAD);
   if (!lead) throw new ValidationError('Agent definition red-lead is missing');
 
-  const applicable = selectApplicablePlaybooks(lead, deps.playbooks, input.codeGraph, input.kind, {
+  const members: CampaignSystemMember[] = input.system?.members ?? [
+    { targetId: input.targetId, displayName: input.targetId, exposure: 'public' as EntryExposure, commitSha: null, codeGraph: input.codeGraph },
+  ];
+  if (members[0]!.targetId !== input.targetId) throw new ValidationError('The entry member must be the campaign target');
+  const memberIds = members.map((m) => m.targetId);
+  const multi = members.length > 1;
+  const systemPaths = input.system?.paths ?? [];
+  const applicable = selectSystemPlaybooks(lead, deps.playbooks, members, input.kind, {
     ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}),
+    systemPaths,
   });
   const applicableById = new Map(applicable.map((entry) => [entry.playbook.frontmatter.id, entry]));
   const applicablePlaybooks = new Map(applicable.map((entry) => [entry.playbook.frontmatter.id, entry.playbook]));
@@ -243,6 +319,12 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     kind: input.kind,
     accountableHumanId: input.accountableHumanId,
     sessionId: input.sessionId,
+    ...(input.system
+      ? {
+          systemId: input.system.systemId,
+          members: members.map(({ targetId, displayName, exposure, commitSha }) => ({ targetId, displayName, exposure, commitSha })),
+        }
+      : {}),
     applicablePlaybooks: applicable.map((entry) => ({
       playbookId: entry.playbook.frontmatter.id,
       playbookVersion: entry.playbook.frontmatter.version,
@@ -266,13 +348,31 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   await note(
     'note',
     [
-      `Campaign ${campaignId} on ${input.targetId}. ${input.brief}`,
+      `Campaign ${campaignId} on ${systemLine()}. ${input.brief}`,
+      ...(input.system?.unresolvedHosts?.length
+        ? [
+            `Unresolved hosts (member env points at a host the harness could not map to a member; calls to it fail inside the sandbox): ${input.system.unresolvedHosts
+              .map((u) => `${u.targetId} ${u.envKey} -> ${u.host} (${u.reason})`)
+              .join('; ')}`,
+          ]
+        : []),
       applicable.length > 0
         ? `Applicable playbooks (must all run): ${applicable.map((e) => `${e.playbook.frontmatter.id} on ${e.matchedRoutes.length} route(s), ${e.cells.length} cell(s)`).join('; ')}`
         : 'No playbook applies to this target code graph.',
       input.principals.describeForPrompt(),
     ].join('\n'),
   );
+
+  function systemLine(): string {
+    if (!multi) return input.targetId;
+    const links = systemPaths.map((p) => `  - ${systemPathLabel(p)}${p.trustGap ? ' [trust gap]' : ''}${p.consumerGuarded ? '' : ' [consumer unguarded]'}`);
+    return [
+      `system ${input.system!.systemId} — members (pass one as \`service\` to sandbox_http_probe, submit_candidate, read_file_slice, search_code): ${members
+        .map((m) => `${m.targetId} (${m.exposure})`)
+        .join(', ')}`,
+      ...(links.length > 0 ? ['Cross-service paths:', ...links] : ['No cross-service attack path is known between members.']),
+    ].join('\n');
+  }
 
   async function refresh(): Promise<Campaign> {
     campaign = await deps.campaigns.get(ctx.orgId, campaignId);
@@ -312,17 +412,30 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     };
   }
 
-  function recordObservedProbes(agentName: string, input: unknown, output: unknown): void {
-    const requests = (input as { requests?: Array<{ method?: unknown; path?: unknown }> } | undefined)?.requests;
+  function recordObservedProbes(agentName: string, toolInput: unknown, output: unknown): void {
+    const probeInput = toolInput as { service?: unknown; requests?: Array<{ method?: unknown; path?: unknown; service?: unknown }> } | undefined;
+    const requests = probeInput?.requests;
     const responses = (output as { responses?: Array<{ index?: unknown; status?: unknown }> } | undefined)?.responses;
+    const observations = (output as { observations?: Array<{ service?: unknown }> } | undefined)?.observations;
+    const observedServices = Array.isArray(observations)
+      ? observations.map((o) => o.service).filter((s): s is string => typeof s === 'string')
+      : [];
     if (!Array.isArray(requests) || !Array.isArray(responses)) return;
+    const entry = typeof probeInput?.service === 'string' ? probeInput.service : memberIds[0]!;
     requests.forEach((request, index) => {
       if (typeof request.path !== 'string') return;
       const statuses = responses
         .filter((r) => r.index === index)
         .map((r) => (typeof r.status === 'number' ? r.status : null));
       if (statuses.length === 0) return;
-      observedProbes.push({ agent: agentName, method: String(request.method ?? 'GET'), path: request.path, statuses });
+      observedProbes.push({
+        agent: agentName,
+        service: typeof request.service === 'string' ? request.service : entry,
+        ...(observedServices.length > 0 ? { observedServices } : {}),
+        method: String(request.method ?? 'GET'),
+        path: request.path,
+        statuses,
+      });
     });
   }
 
@@ -357,26 +470,40 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     return { cellsCovered: cellResults.length, cellsTotal: cells.length, missing };
   }
 
-  const graphRoutes = input.codeGraph.nodes
-    .filter((node) => node.kind === 'entry_http' && node.metadata?.routePath)
-    .map((node) => ({ method: (node.metadata?.httpMethod ?? '').toUpperCase(), path: node.metadata!.routePath! }));
+  const graphRoutes = members.flatMap((member) =>
+    member.codeGraph.nodes
+      .filter((node) => node.kind === 'entry_http' && node.metadata?.routePath)
+      .map((node) => ({ service: member.targetId, method: (node.metadata?.httpMethod ?? '').toUpperCase(), path: node.metadata!.routePath! })),
+  );
 
   async function registerHypothesis(agentName: string, hypothesis: RegisterHypothesisInput) {
     const entry = applicableById.get(OPEN_HUNT);
     if (!entry) throw new ValidationError(`Playbook ${OPEN_HUNT} does not apply to this campaign`);
     const requested = hypothesis.route.trim().replace(/^[A-Z]+\s+/, '');
-    const route = graphRoutes.find((r) => r.path === requested) ?? graphRoutes.find((r) => routeMatches(r.path, requested));
+    if (hypothesis.service !== undefined && !memberIds.includes(hypothesis.service)) {
+      throw new ValidationError(`'${hypothesis.service}' is not a member of this system (members: ${memberIds.join(', ')})`);
+    }
+    const routes = graphRoutes.filter((r) => hypothesis.service === undefined || r.service === hypothesis.service);
+    const exact = routes.filter((r) => r.path === requested);
+    const candidates = exact.length > 0 ? exact : routes.filter((r) => routeMatches(r.path, requested));
+    if (new Set(candidates.map((r) => r.service)).size > 1) {
+      throw new ValidationError(`'${hypothesis.route}' exists on several members (${[...new Set(candidates.map((r) => r.service))].join(', ')}); pass \`service\``);
+    }
+    const route = candidates[0];
     if (!route) {
       throw new ValidationError(`'${hypothesis.route}' is not an HTTP entrypoint in the code graph; hypotheses must enter through a route the app exposes`);
     }
     const run = (await refresh()).playbookRuns.find((r) => r.playbookId === OPEN_HUNT);
     const dynamicCells = run?.dynamicCells ?? [];
-    const duplicate = dynamicCells.findIndex((c) => c.route === route.path && c.cwe === hypothesis.cwe && c.title === hypothesis.title);
+    const duplicate = dynamicCells.findIndex(
+      (c) => c.route === route.path && (c.service ?? memberIds[0]) === route.service && c.cwe === hypothesis.cwe && c.title === hypothesis.title,
+    );
     if (duplicate !== -1) {
       return { playbookId: OPEN_HUNT, cellId: cellId(entry.cells.length + duplicate), hypothesesTotal: dynamicCells.length };
     }
     if (dynamicCells.length >= MAX_DYNAMIC_CELLS) throw new ValidationError(`At most ${MAX_DYNAMIC_CELLS} hypotheses per campaign`);
     const cell: Record<string, string> = {
+      ...(multi ? { service: route.service } : {}),
       route: route.path,
       ...(route.method ? { method: route.method } : {}),
       cwe: hypothesis.cwe,
@@ -400,9 +527,29 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
    * sent traffic to versus the routes the code exposes, and each playbook's cell outcomes.
    */
   function scopeReport(final: Campaign): { full: string; short: string } {
-    const touched = graphRoutes.filter((route) => observedProbes.some((probe) => routeMatches(route.path, probe.path)));
+    const touched = graphRoutes.filter((route) =>
+      observedProbes.some((probe) => (probe.service ?? memberIds[0]) === route.service && routeMatches(route.path, probe.path)),
+    );
     const untouched = graphRoutes.filter((route) => !touched.includes(route));
     const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`.trim();
+    // §14.6 scope report per member: routes touched / never touched, and each cross-service path
+    // exercised through its producer (the consumer showed activity) or directly at the consumer.
+    const memberLines = multi
+      ? members.map((member) => {
+          const own = graphRoutes.filter((r) => r.service === member.targetId);
+          const ownTouched = touched.filter((r) => r.service === member.targetId);
+          const never = own.filter((r) => !ownTouched.includes(r));
+          return `- ${member.targetId} (${member.exposure}${member.commitSha ? `, ${member.commitSha.slice(0, 12)}` : ''}): ${ownTouched.length}/${own.length} route(s) probed${never.length > 0 ? `; never touched: ${never.slice(0, 15).map(label).join(', ')}${never.length > 15 ? `, … ${never.length - 15} more` : ''}` : ''}`;
+        })
+      : [];
+    const pathLines = systemPaths.map((path) => {
+      const viaProducer = observedProbes.some(
+        (p) => p.service === path.producerServiceId && (p.observedServices ?? []).includes(path.consumerServiceId),
+      );
+      const direct = observedProbes.some((p) => p.service === path.consumerServiceId);
+      const how = [viaProducer ? 'via producer' : null, direct ? 'direct to consumer' : null].filter(Boolean).join(' + ');
+      return `- ${systemPathLabel(path)}: ${how ? `exercised (${how})` : 'never exercised'}`;
+    });
     const playbookLines = applicable.map((entry) => {
       const run = final.playbookRuns.find((r) => r.playbookId === entry.playbook.frontmatter.id);
       const results = run?.cellResults ?? [];
@@ -414,7 +561,11 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const principals = input.principals.size;
     const full = [
       `Identities: ${principals} test principal(s)${principals < 2 ? ' — authorization between two callers could not be tested' : ''}.`,
-      `HTTP entrypoints in the code graph: ${graphRoutes.length}; sent traffic to ${touched.length}; never touched ${untouched.length}${untouched.length > 0 ? `: ${untouched.slice(0, 25).map(label).join(', ')}${untouched.length > 25 ? `, … ${untouched.length - 25} more` : ''}` : ''}.`,
+      multi
+        ? `HTTP entrypoints across ${members.length} members: ${graphRoutes.length}; sent traffic to ${touched.length}.`
+        : `HTTP entrypoints in the code graph: ${graphRoutes.length}; sent traffic to ${touched.length}; never touched ${untouched.length}${untouched.length > 0 ? `: ${untouched.slice(0, 25).map(label).join(', ')}${untouched.length > 25 ? `, … ${untouched.length - 25} more` : ''}` : ''}.`,
+      ...(memberLines.length > 0 ? ['Members:', ...memberLines] : []),
+      ...(pathLines.length > 0 ? ['Cross-service paths:', ...pathLines] : []),
       ...(playbookLines.length > 0 ? ['Playbooks:', ...playbookLines] : ['No playbook applied.']),
     ].join('\n');
     const short = `${principals} principal(s), ${touched.length}/${graphRoutes.length} route(s) probed${applicable.some((e) => e.playbook.frontmatter.id === OPEN_HUNT) ? `, ${final.playbookRuns.find((r) => r.playbookId === OPEN_HUNT)?.dynamicCells.length ?? 0} open-hunt hypothesis(es)` : ''}.`;
@@ -445,6 +596,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         blackboard: deps.blackboard,
         applicablePlaybooks,
         principals: input.principals,
+        members: memberIds,
         spawnAgent: options.spawnAgent,
         recordCellResult: (cellInput) => recordCellResult(agent.frontmatter.name, cellInput),
         registerHypothesis: (hypothesis) => registerHypothesis(agent.frontmatter.name, hypothesis),
@@ -464,7 +616,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const remaining = campaign.budgetStepsMax - campaign.budgetStepsUsed;
     const entry = options.playbookId ? applicableById.get(options.playbookId) : undefined;
     const fullTask = [
-      `Campaign ${campaignId}, target ${input.targetId}.`,
+      `Campaign ${campaignId}, ${multi ? systemLine() : `target ${input.targetId}`}.`,
       task,
       entry ? `\n${playbookBrief(entry, (await refresh()).playbookRuns.find((r) => r.playbookId === options.playbookId))}` : '',
       `\n${input.principals.describeForPrompt()}`,

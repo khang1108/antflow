@@ -1592,6 +1592,10 @@ async def issue_invoice(
       expect(JSON.stringify(org2Fleet.fleet)).not.toContain('org1-');
       expect(JSON.stringify(org2Fleet.fleet)).not.toContain('unregistered-rogue-svc');
 
+      // This suite is about fleet wiring, not systems: audit org1-bff as a system of one (§14.3
+      // admin override) so the scripted single-target campaign below stays what it tests.
+      await container.services.systems!.putOverrides(org1Ctx, { groups: [{ targetIds: ['org1-bff'] }] });
+
       // Run Flow B audit -> red-team campaign -> incident -> Arbiter re-confirm -> 05-engagement (Blue + Red) -> gatekeeperReview!
       const auditStart = await container.services.auditRuns.start(org1Ctx, {
         targetId: 'org1-bff',

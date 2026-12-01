@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ValidationError } from '../../core/errors';
 import type { VaultCrypto } from '../../core/security';
@@ -243,6 +243,8 @@ export interface MaterializeSystemEnvOptions {
   worktreesRoot: string;
   targetsRepo: Pick<SecurityTargetsRepository, 'getEncryptedEnv' | 'getEncryptedSystemEnv'>;
   vaultCrypto?: VaultCrypto;
+  /** On-disk `.env` per member, used when no vaulted `.env` is stored (as the single-target path). */
+  fallbacks?: Readonly<Record<string, { targetRoot: string; envFile: string }>>;
 }
 
 /**
@@ -259,14 +261,19 @@ export async function withMaterializedSystemEnvFiles<T>(
   try {
     for (const targetId of options.targetIds) {
       const merged: Record<string, string> = Object.create(null) as Record<string, string>;
-      if (options.vaultCrypto) {
-        const base = decryptTargetDotEnv(options.vaultCrypto, await options.targetsRepo.getEncryptedEnv(options.orgId, targetId));
-        const overlay = decryptTargetDotEnv(
-          options.vaultCrypto,
-          await options.targetsRepo.getEncryptedSystemEnv(options.orgId, targetId),
-        );
-        for (const { key, value } of [...(base?.entries ?? []), ...(overlay?.entries ?? [])]) merged[key] = value;
+      const base = options.vaultCrypto
+        ? decryptTargetDotEnv(options.vaultCrypto, await options.targetsRepo.getEncryptedEnv(options.orgId, targetId))
+        : null;
+      const overlay = options.vaultCrypto
+        ? decryptTargetDotEnv(options.vaultCrypto, await options.targetsRepo.getEncryptedSystemEnv(options.orgId, targetId))
+        : null;
+      let baseEntries = base?.entries ?? [];
+      const fallback = options.fallbacks?.[targetId];
+      if (baseEntries.length === 0 && fallback) {
+        const diskPath = path.join(fallback.targetRoot, fallback.envFile);
+        if (existsSync(diskPath)) baseEntries = parseDotEnvText(readFileSync(diskPath, 'utf-8')).entries;
       }
+      for (const { key, value } of [...baseEntries, ...(overlay?.entries ?? [])]) merged[key] = value;
       const keys = Object.keys(merged);
       if (keys.length === 0) {
         byTarget.set(targetId, { envFilePath: undefined, env: {} });

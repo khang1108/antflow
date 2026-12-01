@@ -1,6 +1,11 @@
 import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
-import { createSandboxLifecycle, type ExplorationInstance, type SandboxLifecycle } from '../../workforce/harness/campaign/sandboxLifecycle';
+import { openSystemInstance, type SystemInstance } from '../../workforce/harness/campaign/systemInstance';
+import { dispatchByService } from '../../workforce/harness/campaign/systemTools';
+import { deriveSystemAliases, type SystemAliasPlan } from '../../engine/sandbox/systemNetwork';
+import type { EntryExposure, SystemDescriptor } from '../../contracts/system';
+import { systemPathsFrom, routeToSingleMember } from './systemScope';
+import { systemIdFor } from '../../platform/systems/systemDerivation';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ValidationError } from '../../core/errors';
@@ -21,7 +26,12 @@ import type { CostTelemetry } from '../../integrations/llm/costRecorder';
 import { CampaignUsageLedger } from './campaignUsage';
 import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import type { FleetGraphService } from '../../platform/fleet/fleetGraph.service';
-import { decryptTargetDotEnv, parseDotEnvText, withMaterializedTargetEnvFile } from '../../platform/targets/targetEnvVault';
+import {
+  decryptTargetDotEnv,
+  parseDotEnvText,
+  withMaterializedSystemEnvFiles,
+  withMaterializedTargetEnvFile,
+} from '../../platform/targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../platform/targets/targets.repository';
 import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
 import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
@@ -90,8 +100,6 @@ export interface TargetCampaignDeps {
   businessInvariants?: Pick<BusinessInvariantsRepository, 'listByTarget'>;
   /** Org-approved skill versions served by `load_skill` (design §10.2). */
   skillVersions?: Pick<SkillVersionsRepository, 'latestApproved'>;
-  /** Exploration vs confirmation instances (design §3.2); scratch under `worktreesRoot` when absent. */
-  sandboxLifecycle?: SandboxLifecycle;
   /** Self-improvement trigger 1 (design §10.2): called once per campaign with its confirmed candidates. */
   onCandidatesConfirmed?: (ctx: RequestContext, targetId: string, accountableHumanId: string, confirmed: FindingCandidate[]) => void;
 }
@@ -126,16 +134,57 @@ export interface CampaignRuntimeScope {
   usage?: CampaignUsageLedger;
   /** Principal recipes registered by the campaign that found the candidate being re-confirmed. */
   principalRecipes?: readonly PrincipalRecipe[];
+  /**
+   * Design §14.6: the system under test. Absent = a system of one (`target`). The first member is
+   * the entry member and must be `target`.
+   */
+  system?: CampaignSystemScope;
+}
+
+/** One member of the system, checked out at the campaign's frozen commit. */
+export interface SystemMemberScope {
+  target: SecurityTargetRecord;
+  targetRoot: string;
+  appRoot: string;
+  commitSha: string | null;
+  exposure: EntryExposure;
+}
+
+export interface CampaignSystemScope {
+  descriptor: SystemDescriptor;
+  members: SystemMemberScope[];
+}
+
+interface MemberRuntime {
+  scope: SystemMemberScope;
+  runtime: ScenarioRuntime;
+  /** The member's own env only (§14.11 invariant 3); never logged, never sent to an agent. */
+  envMap: Readonly<Record<string, string>>;
+  redSandbox: SandboxExecutor;
+  arbiterSandbox: SandboxExecutor;
 }
 
 interface CampaignRuntime {
   principals: PrincipalRegistry;
   redactor: SecretRedactor;
+  /** Entry member's runtime, sandboxes and env. */
   runtime: ScenarioRuntime;
   redSandbox: SandboxExecutor;
   arbiterSandbox: SandboxExecutor;
   envMap: Readonly<Record<string, string>>;
   usage: CampaignUsageLedger;
+  /** Every member by targetId, entry first. */
+  members: ReadonlyMap<string, MemberRuntime>;
+}
+
+function systemMembersOf(scope: CampaignRuntimeScope): SystemMemberScope[] {
+  const members = scope.system?.members ?? [
+    { target: scope.target, targetRoot: scope.targetRoot, appRoot: scope.appRoot, commitSha: null, exposure: 'public' as const },
+  ];
+  if (members.length === 0 || members[0]!.target.targetId !== scope.target.targetId) {
+    throw new ValidationError('The entry member of a system campaign must be its target');
+  }
+  return members;
 }
 
 /**
@@ -149,65 +198,119 @@ async function withCampaignRuntime<T>(
   scope: CampaignRuntimeScope,
   run: (runtime: CampaignRuntime) => Promise<T>,
 ): Promise<T> {
-  const { manifest } = scope.target;
-  const targetSandbox = bindSandboxToTargetBuilder(deps.sandbox, deps.targetImageBuilder, manifest, scope.targetRoot);
+  const members = systemMembersOf(scope);
   const usage = scope.usage ?? new CampaignUsageLedger();
-  const bill = (role: string) => usage.wrapSandbox(targetSandbox, role);
+
+  const build = async (envs: ReadonlyMap<string, { envFilePath: string | undefined; env: Readonly<Record<string, string>> }>) => {
+    const runtimes = new Map<string, MemberRuntime>();
+    for (const member of members) {
+      const { manifest } = member.target;
+      const env = envs.get(member.target.targetId) ?? { envFilePath: undefined, env: {} };
+      const sandbox = bindSandboxToTargetBuilder(deps.sandbox, deps.targetImageBuilder, manifest, member.targetRoot);
+      runtimes.set(member.target.targetId, {
+        scope: member,
+        runtime: { startCommand: manifest.runtime.startCommand, healthUrl: manifest.runtime.healthUrl, envFilePath: env.envFilePath },
+        envMap: env.env,
+        redSandbox: usage.wrapSandbox(sandbox, 'red-team-verifier'),
+        arbiterSandbox: usage.wrapSandbox(sandbox, 'arbiter'),
+      });
+    }
+    const entry = runtimes.get(members[0]!.target.targetId)!;
+    // §14.6: a recipe with `service` reads only that member's env; without it, the entry member's.
+    const serviceEnvs = Object.fromEntries([...runtimes].map(([id, m]) => [id, m.envMap]));
+    const principals = new PrincipalRegistry(
+      resolveTestPrincipals(entry.scope.target.manifest, entry.envMap),
+      entry.envMap,
+      () => deps.clock.now(),
+      serviceEnvs,
+    );
+    // Recipes registered by an earlier campaign (an incident re-confirming its candidate).
+    for (const recipe of scope.principalRecipes ?? []) principals.register(recipe);
+    // §14.11 invariant 3: org secrets already cover every member's `.env` and system overlay.
+    const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : [];
+    return run({
+      principals,
+      redactor: createPrincipalAwareRedactor(orgSecrets, principals),
+      runtime: entry.runtime,
+      redSandbox: entry.redSandbox,
+      arbiterSandbox: entry.arbiterSandbox,
+      envMap: entry.envMap,
+      usage,
+      members: runtimes,
+    });
+  };
+
   try {
-    return await withMaterializedTargetEnvFile(
+    if (members.length === 1) {
+      const { target } = scope;
+      return await withMaterializedTargetEnvFile(
+        {
+          orgId: ctx.orgId,
+          targetId: target.targetId,
+          targetRoot: scope.targetRoot,
+          fallbackEnvFile: target.manifest.runtime.envFile,
+          worktreesRoot: deps.worktreesRoot,
+          targetsRepo: deps.targets,
+          vaultCrypto: deps.vaultCrypto,
+        },
+        async (envFilePath) => {
+          const env = envFilePath ? parseDotEnvText(readFileSync(envFilePath, 'utf-8')).envMap : {};
+          return build(new Map([[target.targetId, { envFilePath, env }]]));
+        },
+      );
+    }
+    // §14.2 D2: inside a system each member runs with its own `.env` + system overlay.
+    return await withMaterializedSystemEnvFiles(
       {
         orgId: ctx.orgId,
-        targetId: scope.target.targetId,
-        targetRoot: scope.targetRoot,
-        fallbackEnvFile: manifest.runtime.envFile,
+        targetIds: members.map((m) => m.target.targetId),
         worktreesRoot: deps.worktreesRoot,
         targetsRepo: deps.targets,
         vaultCrypto: deps.vaultCrypto,
+        fallbacks: Object.fromEntries(
+          members.map((m) => [m.target.targetId, { targetRoot: m.targetRoot, envFile: m.target.manifest.runtime.envFile }]),
+        ),
       },
-      async (envFilePath) => {
-        const envMap = envFilePath ? parseDotEnvText(readFileSync(envFilePath, 'utf-8')).envMap : {};
-        const principals = new PrincipalRegistry(resolveTestPrincipals(manifest, envMap), envMap, () => deps.clock.now());
-        // Recipes registered by an earlier campaign (an incident re-confirming its candidate).
-        for (const recipe of scope.principalRecipes ?? []) principals.register(recipe);
-        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : [];
-        return run({
-          principals,
-          redactor: createPrincipalAwareRedactor(orgSecrets, principals),
-          runtime: {
-            startCommand: manifest.runtime.startCommand,
-            healthUrl: manifest.runtime.healthUrl,
-            envFilePath,
-          },
-          redSandbox: bill('red-team-verifier'),
-          arbiterSandbox: bill('arbiter'),
-          envMap,
-          usage,
-        });
-      },
+      build,
     );
   } finally {
     if (!scope.usage && scope.billingIncidentId) await usage.billTo(deps.costRecorder, ctx, [scope.billingIncidentId]);
   }
 }
 
-function confirmWithArbiter(
+async function confirmWithArbiter(
   deps: TargetCampaignDeps,
   rt: CampaignRuntime,
-  appRoot: string,
   findingKey: string,
   candidate: FindingCandidate,
 ): Promise<DifferentialOracleResult> {
+  // Until the LLM judge (§14.7) boots whole systems, the Arbiter confirms on the candidate's entry
+  // member alone; a scenario that needs another member is refused with that reason, not guessed.
+  const entryId = [...rt.members.keys()][0]!;
+  const member = rt.members.get(candidate.entryService ?? entryId);
+  if (!member) {
+    return { accepted: false, reason: `'${candidate.entryService}' is not a member of this campaign's system`, controlResults: [] };
+  }
+  const memberId = member.scope.target.targetId;
+  const resolveForMember = (scenario: VariantScenario): VariantScenario => {
+    const resolved = rt.principals.resolveScenario(scenario);
+    return {
+      ...resolved,
+      requests: routeToSingleMember(resolved.requests, memberId),
+      ...(resolved.setup ? { setup: routeToSingleMember(resolved.setup, memberId) } : {}),
+    };
+  };
   // Controls are derived on the placeholder form; every run then acquires its own credentials.
   return runDifferentialOracle({
     findingId: findingKey,
     spec: candidate.oracle,
     exploit: candidate.exploit,
     controls: candidate.controls,
-    runtime: rt.runtime,
-    sandbox: rt.arbiterSandbox,
-    worktreePath: appRoot,
+    runtime: member.runtime,
+    sandbox: member.arbiterSandbox,
+    worktreePath: member.scope.appRoot,
     controlContext: candidate.ownerPrincipal ? { ownerAuthHeaders: ownerPlaceholderHeaders(candidate.exploit, candidate.ownerPrincipal) } : {},
-    resolveScenario: (scenario) => rt.principals.resolveScenario(scenario),
+    resolveScenario: resolveForMember,
     redactor: rt.redactor,
     nowIso: deps.clock.now().toISOString(),
   });
@@ -234,7 +337,9 @@ async function registerPrincipalWithProbe(
   rt.principals.register(recipe);
   try {
     const carrier = Object.keys(recipe.headers)[0]!;
+    // The verify request goes to the member the identity belongs to (§14.6).
     const result = await prober({
+      service: recipe.service ?? [...rt.members.keys()][0]!,
       requests: [
         { ...verify, headers: { [carrier]: placeholder } },
         { ...verify },
@@ -291,7 +396,10 @@ export interface ConfirmedTargetFinding {
 
 export interface TargetCampaignResult extends Omit<RedCampaignResult, 'confirmed'> {
   confirmed: ConfirmedTargetFinding[];
+  /** The entry member's graph. */
   codeGraph: SecurityCodeGraph;
+  /** Every member's graph by targetId (a candidate is grounded in its entry member's). */
+  memberGraphs: ReadonlyMap<string, SecurityCodeGraph>;
 }
 
 let cachedDefinitions: Pick<RunRedCampaignDeps, 'agents' | 'playbooks'> | null = null;
@@ -312,7 +420,7 @@ export function loadCampaignDefinitions(): Pick<RunRedCampaignDeps, 'agents' | '
 export async function buildCampaignCodeGraph(
   deps: TargetCampaignDeps,
   ctx: RequestContext,
-  scope: CampaignRuntimeScope,
+  scope: Pick<CampaignRuntimeScope, 'target' | 'appRoot'>,
 ): Promise<SecurityCodeGraph> {
   const { target } = scope;
   const { manifest } = target;
@@ -373,50 +481,104 @@ export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTarg
 async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTargetCampaignInput): Promise<TargetCampaignResult> {
   const { ctx, target } = input;
   const definitions = loadCampaignDefinitions();
-  const codeGraph = await buildCampaignCodeGraph(deps, ctx, input);
+  const members = systemMembersOf(input);
+  const multi = members.length > 1;
+  const memberGraphs = new Map<string, SecurityCodeGraph>();
+  for (const member of members) memberGraphs.set(member.target.targetId, await buildCampaignCodeGraph(deps, ctx, member));
+  const codeGraph = memberGraphs.get(target.targetId)!;
   const fleetGraphProvider = deps.fleetGraphProvider
     ? () => deps.fleetGraphProvider!(ctx.orgId)
     : deps.fleetGraphService
       ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
       : undefined;
+  const memberIds = members.map((m) => m.target.targetId);
+  const systemPaths = multi && fleetGraphProvider ? systemPathsFrom(await fleetGraphProvider(), memberIds) : [];
 
   return withCampaignRuntime(deps, ctx, input, async (rt) => {
-    // Design §3.2: hunters probe one long-lived exploration instance per campaign (opened on the
-    // first probe); the Arbiter still confirms every candidate on fresh instances.
-    const lifecycle = deps.sandboxLifecycle ?? createSandboxLifecycle({ scratchRoot: path.join(deps.worktreesRoot, '.exploration') });
-    let exploration: Promise<ExplorationInstance | null> | undefined;
+    // §14.4: aliases are derived once from member env + fleet links; unresolved hosts are reported
+    // on the blackboard, never guessed.
+    const aliases: SystemAliasPlan = deriveSystemAliases(
+      [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, env: m.envMap })),
+      (input.system?.descriptor.links ?? []).map((l) => ({ producerTargetId: l.producerTargetId, consumerTargetId: l.consumerTargetId })),
+    );
+    // Design §3.2 / §14.4: hunters probe one long-lived system instance per campaign (every member
+    // on one internal network, opened on the first probe); the Arbiter confirms on fresh instances.
+    let exploration: Promise<SystemInstance | Error> | undefined;
     const explorationInstance = () =>
-      (exploration ??= rt.redSandbox.startService
-        ? lifecycle
-            .openExplorationInstance({ sandbox: rt.redSandbox, appRoot: input.appRoot, runtime: rt.runtime, redactor: rt.redactor })
-            .catch((error: unknown) => {
-              // Probing still works, one fresh boot per probe, as without an exploration instance.
-              process.emitWarning(
-                rt.redactor.redact(`Exploration instance unavailable: ${error instanceof Error ? error.message : String(error)}`),
-                { type: 'AntflowCampaign' },
-              );
-              return null;
-            })
-        : Promise.resolve(null));
-    const httpProber: SandboxHttpProber = async ({ requests }) => {
+      (exploration ??= rt.redSandbox.startService && rt.redSandbox.createSystemNetwork
+        ? openSystemInstance({
+            sandbox: rt.redSandbox,
+            members: [...rt.members.values()].map((m) => ({
+              targetId: m.scope.target.targetId,
+              appRoot: m.scope.appRoot,
+              runtime: m.runtime,
+              sandbox: m.redSandbox,
+            })),
+            aliases,
+            redactor: rt.redactor,
+            scratchRoot: path.join(deps.worktreesRoot, '.exploration'),
+          }).catch((error: unknown) => {
+            const reason = rt.redactor.redact(error instanceof Error ? error.message : String(error));
+            process.emitWarning(`System instance unavailable: ${reason}`, { type: 'AntflowCampaign' });
+            return new Error(reason);
+          })
+        : Promise.resolve(new Error('this sandbox cannot run a long-lived system instance')));
+    const httpProber: SandboxHttpProber = async ({ requests, service }) => {
+      if (service !== undefined && !rt.members.has(service)) {
+        throw new ValidationError(`'${service}' is not a member of this system (members: ${memberIds.join(', ')})`);
+      }
+      if (service === undefined && multi) {
+        throw new ValidationError(`This system has several services; pass \`service\` (one of: ${memberIds.join(', ')})`);
+      }
+      const entryService = service ?? target.targetId;
       // Recipe credentials are re-acquired before every probe; on the exploration instance the
       // account may already exist, which recipes are written to tolerate.
       const resolved = rt.principals.resolveRequests(requests);
+      for (const request of [...resolved.setup, ...resolved.requests]) {
+        if (request.service !== undefined && !rt.members.has(request.service)) {
+          throw new ValidationError(`'${request.service}' is not a member of this system (members: ${memberIds.join(', ')})`);
+        }
+      }
       const instance = await explorationInstance();
       const setup = resolved.setup.length > 0 ? resolved.setup : undefined;
-      const result = instance
-        ? await instance.probe(resolved.requests, setup)
-        : await probeSandboxHttp(
-            rt.redSandbox,
-            input.appRoot,
-            { requests: resolved.requests, ...(setup ? { setup } : {}), runtime: rt.runtime },
-            { redactor: rt.redactor },
-          );
+      let result;
+      if (!(instance instanceof Error)) {
+        result = await instance.probe(entryService, resolved.requests, setup);
+      } else if (!multi) {
+        // Single target without a long-lived instance: one fresh boot per probe, as before.
+        const only = routeToSingleMember(resolved.requests, target.targetId);
+        const onlySetup = setup ? routeToSingleMember(setup, target.targetId) : undefined;
+        result = await probeSandboxHttp(
+          rt.redSandbox,
+          input.appRoot,
+          { requests: only, ...(onlySetup ? { setup: onlySetup } : {}), runtime: rt.runtime },
+          { redactor: rt.redactor },
+        );
+      } else {
+        throw new ValidationError(`The system instance is unavailable: ${instance.message}`);
+      }
       return rt.principals.mask(rt.redactor.redactObject(result));
     };
     try {
-
       const resolveOwner = createOwnerResolver(deps, ctx, input.accountableHumanId);
+      const toolsFor = (workerId: string, member: MemberRuntime) =>
+        createSecurityTools({
+          orgId: ctx.orgId,
+          workerId,
+          sessionId: input.sessionId,
+          workspaceRoot: member.scope.appRoot,
+          codeGraph: memberGraphs.get(member.scope.target.targetId)!,
+          capabilityGrantRepository: deps.capabilityGrantRepository,
+          auditRepository: deps.auditRepository,
+          clock: deps.clock,
+          sandboxExecutor: member.redSandbox,
+          secretRedactor: rt.redactor,
+          sandboxEnvFilePath: member.runtime.envFilePath,
+          findingWorktrees: new Map([[input.findingKey, member.scope.appRoot]]),
+          httpProber,
+          ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
+          ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
+        });
 
       const result = await runRedCampaign(
         {
@@ -426,28 +588,11 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           clock: deps.clock,
           resolveOwner,
           securityToolsFor: (workerId) =>
-            createSecurityTools({
-              orgId: ctx.orgId,
-              workerId,
-              sessionId: input.sessionId,
-              workspaceRoot: input.appRoot,
-              codeGraph,
-              capabilityGrantRepository: deps.capabilityGrantRepository,
-              auditRepository: deps.auditRepository,
-              clock: deps.clock,
-              sandboxExecutor: rt.redSandbox,
-              secretRedactor: rt.redactor,
-              sandboxEnvFilePath: rt.runtime.envFilePath,
-              findingWorktrees: new Map([[input.findingKey, input.appRoot]]),
-              httpProber,
-              ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
-              ...(deps.skillVersions
-                ? {
-                    resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId),
-                  }
-                : {}),
-            }),
-          confirmCandidate: (candidate) => confirmWithArbiter(deps, rt, input.appRoot, input.findingKey, candidate),
+            dispatchByService(
+              new Map([...rt.members].map(([id, member]) => [id, toolsFor(workerId, member)])),
+              target.targetId,
+            ),
+          confirmCandidate: (candidate) => confirmWithArbiter(deps, rt, input.findingKey, candidate),
           registerPrincipal: (agentName, campaignId, recipeInput) =>
             registerPrincipalWithProbe(deps, ctx, rt, httpProber, agentName, campaignId, recipeInput),
           ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
@@ -470,6 +615,19 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           principals: rt.principals,
           brief: await briefWithReviewedInvariants(deps, ctx.orgId, target.targetId, input.brief),
           ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}),
+          // §14.3: the system and each member's commit are frozen into the campaign at start.
+          system: {
+            systemId: input.system?.descriptor.systemId ?? systemIdFor([target.targetId]),
+            members: members.map((m) => ({
+              targetId: m.target.targetId,
+              displayName: m.target.displayName.slice(0, 200),
+              exposure: m.exposure,
+              commitSha: m.commitSha,
+              codeGraph: memberGraphs.get(m.target.targetId)!,
+            })),
+            paths: systemPaths,
+            unresolvedHosts: aliases.unresolved,
+          },
         },
       );
 
@@ -485,6 +643,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
       return {
         ...result,
         codeGraph,
+        memberGraphs,
         confirmed: result.confirmed.map(({ candidate, oracle }) => ({
           candidate,
           oracle,
@@ -493,7 +652,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
       };
     } finally {
       const instance = exploration ? await exploration : null;
-      await instance?.close();
+      if (instance && !(instance instanceof Error)) await instance.close();
     }
   });
 }
@@ -514,7 +673,7 @@ export type ReconfirmResult =
 export async function reconfirmCandidate(deps: TargetCampaignDeps, input: ReconfirmCandidateInput): Promise<ReconfirmResult> {
   const principalRecipes = await deps.blackboard.listPrincipalRecipes(input.ctx.orgId, input.candidate.campaignId);
   return withCampaignRuntime(deps, input.ctx, { ...input, principalRecipes }, async (rt) => {
-    const verdict = await confirmWithArbiter(deps, rt, input.appRoot, input.findingKey, input.candidate);
+    const verdict = await confirmWithArbiter(deps, rt, input.findingKey, input.candidate);
     if (!verdict.accepted) return { accepted: false, reason: verdict.reason };
     return {
       accepted: true,

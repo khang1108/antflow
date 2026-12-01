@@ -20,7 +20,15 @@ import type { IncidentPipeline } from '../pipeline/incidentPipeline';
 import type { SecurityAdvisoriesRepository } from '../signals/intel/advisories.repository';
 import type { ExposureAssessment } from '../signals/intel/exposure';
 import type { OsvAdvisoryCore } from '../signals/intel/osv';
-import { prepareAuditWorkspace, type AuditWorkspace, type PrepareAuditWorkspaceInput } from '../signals/audit/audits.service';
+import {
+  prepareAuditWorkspace,
+  prepareSystemWorkspaces,
+  type AuditWorkspace,
+  type PrepareAuditWorkspaceInput,
+} from '../signals/audit/audits.service';
+import type { SystemsService } from '../../platform/systems/systems.service';
+import type { SystemDescriptor } from '../../contracts/system';
+import { systemIdFor } from '../../platform/systems/systemDerivation';
 import { assessAdvisoryReachability, buildAdvisoryDigest, UNGRAPHABLE_ECOSYSTEMS, type BuiltAdvisoryDigest } from './advisoryEvidence';
 import { CampaignUsageLedger } from './campaignUsage';
 import { extractFixCommitRefs, fetchFixCommits, type FetchedFixCommit, type FixCommitRef } from './fixCommit';
@@ -83,6 +91,8 @@ export interface AdvisoryChainDeps extends Omit<TargetCampaignDeps, 'sandbox'> {
   assessTrigger?: (input: TriggerAssessmentInput) => Promise<TriggerAssessment | null>;
   runCampaign?: (deps: TargetCampaignDeps, input: RunTargetCampaignInput) => Promise<TargetCampaignResult>;
   prepareWorkspace?: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
+  /** Design §14.6 / plan 3.6: step 4 attacks the affected target's whole system. */
+  systems?: Pick<SystemsService, 'forTarget'>;
 }
 
 export interface AdvisoryChainService {
@@ -300,7 +310,7 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
       }
       const graph = deps.buildGraph
         ? await deps.buildGraph(ctx, input)
-        : await buildCampaignCodeGraph(deps as TargetCampaignDeps, ctx, { target, targetRoot, appRoot: targetRoot });
+        : await buildCampaignCodeGraph(deps as TargetCampaignDeps, ctx, { target, appRoot: targetRoot });
       const reach = assessAdvisoryReachability({ graph, digest, targetRoot, lockfilePath: exposure.lockfilePath });
       evidence.push({
         step: 2,
@@ -353,7 +363,44 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
         await stop('under_investigation');
         return;
       }
-      const workspace = prepareWorkspace({ auditRunId: chainId, targetRoot, worktreesRoot: deps.worktreesRoot, baseRef: target.manifest.baseBranch });
+      // Plan 3.6: the affected target is the entry member; its peers boot alongside it so a
+      // cross-service path to the vulnerable code can be exercised. An over-sized or unknown
+      // system falls back to the target alone (said so in the evidence).
+      let descriptor: SystemDescriptor = {
+        systemId: systemIdFor([target.targetId]),
+        members: [{ targetId: target.targetId, displayName: target.displayName, exposure: 'public' }],
+        links: [],
+        origin: 'derived',
+        error: null,
+      };
+      if (deps.systems) {
+        try {
+          const found = await deps.systems.forTarget(ctx.orgId, target.targetId);
+          if (found.error) {
+            evidence.push({ step: 4, question: 'exploitable', campaignId: 'none', candidateId: null, incidentId: null, detail: `System not runnable (${found.error}); the campaign runs on ${target.targetId} alone` });
+          } else {
+            descriptor = found;
+          }
+        } catch (error) {
+          deps.onError?.('advisory.system', summarizeError(error, redactor));
+        }
+      }
+      const peers: SecurityTargetRecord[] = [];
+      for (const member of descriptor.members) {
+        if (member.targetId === target.targetId) continue;
+        const record = await deps.targets.getByTargetId(ctx.orgId, member.targetId);
+        if (record) peers.push(record);
+      }
+      const prepared = prepareSystemWorkspaces({
+        runId: chainId,
+        descriptor,
+        targets: [target, ...peers],
+        targetsRoot: deps.targetsRoot,
+        worktreesRoot: deps.worktreesRoot,
+        entryBaseRef: target.manifest.baseBranch,
+        prepare: prepareWorkspace,
+      });
+      const entry = prepared.members[0]!;
       let result: TargetCampaignResult;
       try {
         result = await runCampaign(
@@ -361,8 +408,9 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
           {
             ctx,
             target,
-            targetRoot,
-            appRoot: workspace.appRoot,
+            targetRoot: entry.targetRoot,
+            appRoot: entry.appRoot,
+            system: { descriptor: { ...descriptor, members: descriptor.members.filter((m) => prepared.members.some((p) => p.target.targetId === m.targetId)) }, members: prepared.members },
             usage,
             kind: 'advisory',
             findingKey: 'campaign',
@@ -373,10 +421,12 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
           },
         );
       } finally {
-        workspace.cleanup();
+        prepared.cleanup();
       }
 
-      const winner = result.confirmed[0];
+      // The cve incident is the affected target's; prefer a proof that enters through it.
+      const winner =
+        result.confirmed.find((c) => (c.candidate.entryService ?? target.targetId) === target.targetId) ?? result.confirmed[0];
       if (!winner) {
         evidence.push({
           step: 4,

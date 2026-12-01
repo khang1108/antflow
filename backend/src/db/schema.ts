@@ -682,6 +682,8 @@ export const auditRuns = sqliteTable('audit_runs', {
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
   targetId: text('target_id').notNull(),
+  /** §14.6 — see 0012_audit_run_systems.sql. */
+  systemId: text('system_id'),
   auditScope: text('audit_scope').notNull(),
   trigger: text('trigger').notNull().default('manual'),
   baseRef: text('base_ref'),

@@ -15,6 +15,10 @@ export function cellId(index: number): string {
 /** One request the campaign actually sent to the sandbox, with the statuses that came back. */
 export interface ObservedProbe {
   agent: string;
+  /** System member the request went to (§14.6); absent on a system of one. */
+  service?: string;
+  /** Members whose logs showed activity during this probe (harness observations). */
+  observedServices?: string[];
   method: string;
   path: string;
   /** null = the request never got an HTTP response (connection error, timeout). */
@@ -75,8 +79,11 @@ export function checkCellEvidence(input: CellEvidenceInput): CellEvidenceCheck {
   }
 
   const route = input.cell.route;
-  const onRoute = route ? input.probes.filter((p) => routeMatches(route, p.path)) : [...input.probes];
-  const where = route ? `route ${route}` : 'this cell';
+  // A cell of one member (§14.6) is only evidenced by traffic to that member.
+  const service = input.cell.service;
+  const onService = service ? input.probes.filter((p) => p.service === service) : [...input.probes];
+  const onRoute = route ? onService.filter((p) => routeMatches(route, p.path)) : onService;
+  const where = `${route ? `route ${route}` : 'this cell'}${service ? ` on ${service}` : ''}`;
   if (onRoute.length === 0) {
     return { ok: false, reason: `no sandbox_http_probe request in this campaign hit ${where}; probe it first` };
   }

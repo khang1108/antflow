@@ -10,6 +10,8 @@ function baseCampaign(overrides: Partial<Campaign> = {}): Campaign {
     id: 'camp_1',
     orgId: 'org_1',
     targetId: 'target_1',
+    systemId: null,
+    members: [],
     kind: 'audit',
     status: 'running',
     accountableHumanId: 'worker_recon',

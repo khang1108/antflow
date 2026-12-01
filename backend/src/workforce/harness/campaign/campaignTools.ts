@@ -23,6 +23,11 @@ export interface CampaignToolScope {
   /** Playbooks that apply to this target; candidates for any other playbook are refused. */
   applicablePlaybooks: ReadonlyMap<string, PlaybookDefinition>;
   principals: Pick<PrincipalRegistry, 'has'>;
+  /**
+   * Design §14.6: member targetIds of the system under test (entry member first). With more than
+   * one, a candidate must name its entry `service` and every request `service` must be a member.
+   */
+  members?: readonly string[];
   /** Registers a principal recipe after the harness test-probed it; returns what the probe saw. */
   registerPrincipal?: (input: RegisterPrincipalRecipeInput) => Promise<RegisterPrincipalReport>;
   /** Adds one open-hunt hypothesis as a coverage cell; throws when it does not hold. */
@@ -77,6 +82,12 @@ export const registerHypothesisInputSchema = z.object({
     .max(1000)
     .describe('The source → sink path you read and why it looks exploitable: which input, which missing check, which observable effect'),
   files: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
+  service: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]{1,80}$/)
+    .optional()
+    .describe('Member targetId that exposes the route (required when several members expose the same route)'),
 });
 export type RegisterHypothesisInput = z.infer<typeof registerHypothesisInputSchema>;
 
@@ -110,7 +121,34 @@ const submitCandidateSchema = z.object({
     .unknown()
     .describe('ImpactCheckSpec: {probes: [GET probes], responseProbes?: [{requestIndex, status?, jsonPath?, op?, value?}], combinator}'),
   ownerPrincipal: z.string().trim().min(1).max(40).optional().describe('Test principal that legitimately owns the targeted object'),
+  service: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]{1,80}$/)
+    .optional()
+    .describe('Member targetId the exploit enters through (required on a multi-service system); a request may name another member with its own `service`'),
 });
+
+/** Resolves a candidate's entry member; throws with a reason the agent can act on. */
+export function resolveEntryService(
+  members: readonly string[] | undefined,
+  service: string | undefined,
+  scenario: Pick<VariantScenario, 'requests' | 'setup'>,
+): string | null {
+  const list = members ?? [];
+  const known = (id: string) => list.length === 0 || list.includes(id);
+  for (const request of [...(scenario.setup ?? []), ...scenario.requests]) {
+    if (request.service !== undefined && !known(request.service)) {
+      throw new ValidationError(`'${request.service}' is not a member of this system (members: ${list.join(', ')})`);
+    }
+  }
+  if (service !== undefined) {
+    if (!known(service)) throw new ValidationError(`'${service}' is not a member of this system (members: ${list.join(', ')})`);
+    return service;
+  }
+  if (list.length > 1) throw new ValidationError(`This system has several services; pass \`service\` (one of: ${list.join(', ')})`);
+  return list[0] ?? null;
+}
 
 /** Tools every campaign agent may hold; which ones it actually gets comes from its frontmatter. */
 export function createCampaignTools(scope: CampaignToolScope): ToolSet {
@@ -185,12 +223,13 @@ export function createCampaignTools(scope: CampaignToolScope): ToolSet {
             throw new ValidationError(`Unknown test principal '${input.ownerPrincipal}'`);
           }
         }
+        const entryService = resolveEntryService(scope.members, input.service, scenario.scenario);
         // A hunter re-run on uncovered cells may resubmit the same proof; one proof is one candidate.
-        const fingerprint = canonicalJson({ exploit: scenario.scenario, oracle: spec.spec });
+        const fingerprint = canonicalJson({ exploit: scenario.scenario, oracle: spec.spec, entryService });
         const existing = (await scope.blackboard.listCandidates(scope.ctx.orgId, scope.campaignId)).find(
           (c) =>
             c.playbookId === playbook.frontmatter.id &&
-            canonicalJson({ exploit: c.exploit, oracle: c.oracle }) === fingerprint,
+            canonicalJson({ exploit: c.exploit, oracle: c.oracle, entryService: c.entryService }) === fingerprint,
         );
         if (existing) {
           return { ok: true, candidateId: existing.id, duplicate: true, status: existing.status };
@@ -206,6 +245,7 @@ export function createCampaignTools(scope: CampaignToolScope): ToolSet {
           oracle: spec.spec,
           controls,
           ownerPrincipal: input.ownerPrincipal ?? null,
+          entryService,
         });
         return {
           ok: true,

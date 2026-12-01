@@ -16,6 +16,11 @@ export const RESULT_MARKER = 'ANTFLOW_SCENARIO_RESULT:';
 // thing it can reach besides the other members.
 let targetHost = '127.0.0.1';
 const MEMBER_HOST_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62})$/;
+/**
+ * Design §14.6: on a system instance a request may name another member (`service`); the harness
+ * passes the members' alias → port map. Without it, a request that names a service is refused.
+ */
+let memberPorts = new Map();
 const MAX_BODY_CHARS = 256 * 1024;
 const PREVIEW_CHARS = 500;
 const DIAGNOSTIC_CHARS = 1500;
@@ -247,8 +252,19 @@ function extractVariables(spec, responses, vars) {
   }
 }
 
-export function request(port, spec, timeoutMs) {
+export function request(defaultPort, spec, timeoutMs) {
   return new Promise((resolve) => {
+    let host = targetHost;
+    let port = defaultPort;
+    if (spec.service !== undefined) {
+      const memberPort = memberPorts.get(spec.service);
+      if (memberPort === undefined) {
+        resolve({ status: null, headers: {}, durationMs: 0, body: '', error: 'unknown_service' });
+        return;
+      }
+      host = spec.service;
+      port = memberPort;
+    }
     if (spec._rejectedPath || !isSafeRelativePath(spec.path)) {
       resolve({ status: null, headers: {}, durationMs: 0, body: '', error: 'rejected_path' });
       return;
@@ -275,7 +291,7 @@ export function request(port, spec, timeoutMs) {
     }
     try {
       const req = http.request(
-        { host: targetHost, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
+        { host, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
         (res) => {
           let body = '';
           res.setEncoding('utf8');
@@ -398,6 +414,7 @@ export async function fireRequest(port, index, spec, timeoutMs) {
   }
   return results.map((response, copy) => ({
     index,
+    ...(spec.service !== undefined ? { service: spec.service } : {}),
     ...(copies > 1 ? { copy } : {}),
     status: response.status,
     headers: response.headers ?? {},
@@ -463,6 +480,16 @@ export async function runScenario(config) {
         return { ok: false, error: 'runner_error', detail: 'invalid member host' };
       }
       targetHost = config.host;
+    }
+    if (config.members !== undefined) {
+      if (config.host === undefined || config.members === null || typeof config.members !== 'object') {
+        return { ok: false, error: 'runner_error', detail: 'members need a member host' };
+      }
+      const entries = Object.entries(config.members);
+      if (entries.length > 16 || !entries.every(([h, p]) => MEMBER_HOST_PATTERN.test(h) && Number.isInteger(p) && p > 0 && p < 65536)) {
+        return { ok: false, error: 'runner_error', detail: 'invalid members' };
+      }
+      memberPorts = new Map(entries);
     }
     return runAgainstApp(config, { exited: false, diagnostics: 'app not reachable on the shared loopback' });
   }

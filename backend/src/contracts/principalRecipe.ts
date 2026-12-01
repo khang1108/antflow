@@ -82,6 +82,11 @@ export type RecipeStep = z.infer<typeof recipeStepSchema>;
 export const principalRecipeSchema = z.object({
   name: z.string().trim().regex(PRINCIPAL_NAME_REGEX, 'principal name must be lowercase snake_case'),
   description: z.string().trim().min(1).max(300),
+  /**
+   * Design §14.6: the system member (targetId) this identity belongs to. Its env steps read only
+   * that member's env and its http steps go to that member. Omitted = the entry service.
+   */
+  service: z.string().trim().regex(/^[a-z0-9-]{1,80}$/, 'service must be a member targetId').optional(),
   ownedObjects: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
   steps: z.array(recipeStepSchema).max(MAX_RECIPE_STEPS).default([]),
   /** Headers that authenticate this principal, as templates over the step variables. */

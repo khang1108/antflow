@@ -512,6 +512,7 @@ export function bindSandboxToTargetBuilder(
   }
   const startService = sandbox.startService?.bind(sandbox);
   return {
+    ...(sandbox.createSystemNetwork ? { createSystemNetwork: sandbox.createSystemNetwork.bind(sandbox) } : {}),
     checkHealth: () => sandbox.checkHealth(),
     async run(options: SandboxRunOptions) {
       if (options.image) {

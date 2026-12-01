@@ -55,10 +55,14 @@ export interface SandboxHttpProbeResult {
   error?: string;
   /** Principal-recipe setup steps of this probe: status and variable names set, never values. */
   setup?: Array<{ status: number | null; extracted: string[] }>;
+  /** Design §14.6: what other system members logged during this probe (redacted). */
+  observations?: Array<{ service: string; lines: string[] }>;
 }
 
 export type SandboxHttpProber = (input: {
   findingId?: string;
+  /** Design §14.6: the system member (targetId) to probe; required when the system has several. */
+  service?: string;
   requests: VariantRequest[];
 }) => Promise<SandboxHttpProbeResult> | SandboxHttpProbeResult;
 
@@ -819,6 +823,8 @@ const writeNewFileInputSchema = z.object({
 
 const sandboxHttpProbeInputSchema = z.object({
   findingId: z.string().trim().min(1).max(64).optional(),
+  /** Member targetId to send to (required on a multi-service system; a request may override it). */
+  service: z.string().trim().regex(/^[a-z0-9-]{1,80}$/).optional(),
   requests: z.array(variantRequestSchema).min(1).max(MAX_SCENARIO_REQUESTS),
 });
 
@@ -1463,7 +1469,8 @@ export function createSecurityTools(context: SecurityToolsContext) {
     }),
 
     sandbox_http_probe: tool({
-      description: 'Probe the sandboxed application over HTTP via the configured httpProber port.',
+      description:
+        'Probe the sandboxed application over HTTP. On a multi-service system pass `service` (a member targetId); a single request may name another member with its own `service`.',
       inputSchema: sandboxHttpProbeInputSchema,
       execute: async (
         input,
@@ -1483,6 +1490,7 @@ export function createSecurityTools(context: SecurityToolsContext) {
             httpProbeCount += 1;
             const result = await context.httpProber({
               findingId: input.findingId,
+              ...(input.service ? { service: input.service } : {}),
               requests: input.requests,
             });
             return context.secretRedactor.redactObject(result);

@@ -34,6 +34,8 @@ export interface SystemMemberRuntime {
   runtime: ScenarioRuntime;
   /** Lockfile-cached target image; the executor's default image otherwise. */
   image?: string;
+  /** The member's own executor (bound to its target image builder); `input.sandbox` otherwise. */
+  sandbox?: SandboxExecutor;
 }
 
 export interface OpenSystemInstanceInput {
@@ -49,14 +51,31 @@ export interface OpenSystemInstanceInput {
   probe?: typeof probeRunningService;
 }
 
+/** What another member logged while a probe ran (§14.6 "request to edge → ledger received a debit"). */
+export interface MemberObservation {
+  service: string;
+  /** Redacted, newest lines last, capped. */
+  lines: string[];
+}
+
+const MAX_OBSERVATION_LINES = 20;
+const MAX_OBSERVATION_LINE_CHARS = 300;
+
 export interface SystemInstance {
   network: string;
   memberIds: string[];
   startedAt: string;
   /** Hosts in member env the harness could not map; surfaced on the blackboard / scope report. */
   unresolvedHosts: UnresolvedHost[];
-  /** Sends requests to one member (by targetId; the harness resolves its alias). State persists. */
-  probe(targetId: string, requests: readonly VariantRequest[], setup?: readonly VariantRequest[]): Promise<ProbeSandboxHttpResult>;
+  /**
+   * Sends requests to one member (by targetId; the harness resolves its alias). A request may name
+   * another member via `service`. State persists across probes.
+   */
+  probe(
+    targetId: string,
+    requests: readonly VariantRequest[],
+    setup?: readonly VariantRequest[],
+  ): Promise<ProbeSandboxHttpResult & { observations?: MemberObservation[] }>;
   close(): Promise<void>;
 }
 
@@ -95,7 +114,8 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
       const entry: RunningMember = { member, workdir };
       running.push(entry);
       copyWorktreeInto(member.appRoot, workdir);
-      entry.service = await startService({
+      const start = member.sandbox?.startService?.bind(member.sandbox) ?? startService;
+      entry.service = await start({
         command: target.command,
         hostWorkdir: workdir,
         envFilePath: member.runtime.envFilePath,
@@ -136,6 +156,7 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
 
   const networkName = network.name;
   const byId = new Map(running.map((r) => [r.member.targetId, r.member]));
+  const memberPorts = Object.fromEntries(running.map((r) => [r.member.targetId, resolveRuntimeTarget(r.member.runtime).port]));
   let closed: Promise<void> | undefined;
   return {
     network: networkName,
@@ -145,10 +166,11 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
     probe: async (targetId, requests, setup) => {
       const member = byId.get(targetId);
       if (!member) throw new NotFoundError(`'${targetId}' is not a member of this system`);
-      return probe(
+      const since = new Date().toISOString();
+      const result = await probe(
         input.sandbox,
         {
-          systemMember: { internalNetwork: networkName, host: targetId },
+          systemMember: { internalNetwork: networkName, host: targetId, members: memberPorts },
           requests,
           ...(setup ? { setup } : {}),
           runtime: member.runtime,
@@ -156,6 +178,21 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
         },
         input.redactor ? { redactor: input.redactor } : {},
       );
+      if (running.length < 2) return result;
+      // Observations: what every other member logged during this probe (the harness reads their
+      // container output; agents never get a shell). Redacted with the union of member secrets.
+      const observations: MemberObservation[] = [];
+      for (const r of running) {
+        if (r.member.targetId === targetId || !r.service?.logsSince) continue;
+        const text = redact(await r.service.logsSince(since));
+        const lines = text
+          .split('\n')
+          .map((line) => line.trimEnd().slice(0, MAX_OBSERVATION_LINE_CHARS))
+          .filter((line) => line.length > 0)
+          .slice(-MAX_OBSERVATION_LINES);
+        if (lines.length > 0) observations.push({ service: r.member.targetId, lines });
+      }
+      return observations.length > 0 ? { ...result, observations } : result;
     },
     close: () => (closed ??= teardown()),
   };

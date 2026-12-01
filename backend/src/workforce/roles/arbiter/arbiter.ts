@@ -258,6 +258,7 @@ const setupStepReportSchema = z.object({
 
 const scenarioResponseSchema = z.object({
   index: z.number().int().nonnegative(),
+  service: z.string().max(80).optional(),
   copy: z.number().int().nonnegative().optional(),
   status: z.number().int().nullable(),
   headers: z.record(z.string(), z.string()).optional(),
@@ -528,7 +529,12 @@ export interface ProbeRunningServiceInput {
    * harness-created `--internal` network and calls the member by its alias. Exactly one of
    * `serviceContainerId` / `systemMember` is required.
    */
-  systemMember?: { internalNetwork: string; host: string };
+  systemMember?: {
+    internalNetwork: string;
+    host: string;
+    /** Every member's alias → port; lets a request name another member via `service` (§14.6). */
+    members?: Readonly<Record<string, number>>;
+  };
   requests: readonly VariantRequest[];
   setup?: readonly VariantRequest[];
   runtime: ScenarioRuntime;
@@ -575,6 +581,7 @@ export async function probeRunningService(
         requests,
         ...(setup.length > 0 ? { setup } : {}),
         ...(input.systemMember ? { host: input.systemMember.host } : {}),
+        ...(input.systemMember?.members ? { members: input.systemMember.members } : {}),
       },
       probeRunnerOutputSchema,
       input.systemMember

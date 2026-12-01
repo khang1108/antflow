@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { advisorySeveritySchema, impactCheckSpecSchema, variantScenarioSchema } from './incident';
+import { systemSnapshotMemberSchema } from './system';
 
 const ISO_DATETIME_MESSAGE = 'must be a valid ISO-8601 datetime with timezone offset';
 const isoDatetime = () => z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE });
@@ -65,7 +66,11 @@ export type CampaignPlaybookRun = z.infer<typeof campaignPlaybookRunSchema>;
 export const campaignSchema = z.object({
   id: z.string().trim().min(1),
   orgId: z.string().trim().min(1),
+  /** The entry member (a system of one: the only target). */
   targetId: z.string().trim().min(1),
+  /** Design §14.3/§14.6: the system attacked, frozen at start with each member's commit. */
+  systemId: z.string().trim().min(1).nullable().default(null),
+  members: z.array(systemSnapshotMemberSchema).default([]),
   kind: campaignKindSchema,
   status: campaignStatusSchema,
   /** Which worker is accountable for this run (red-lead's owner worker). */
@@ -117,6 +122,11 @@ export const findingCandidateSchema = z.object({
   controls: z.array(candidateControlSchema).min(1),
   /** Test principal (manifest `testPrincipals`) that legitimately owns the targeted object. */
   ownerPrincipal: z.string().trim().min(1).max(40).nullable().default(null),
+  /**
+   * Design §14.6: the system member (targetId) the exploit enters through; requests without their
+   * own `service` go there. Null = the campaign's entry member (a system of one).
+   */
+  entryService: z.string().trim().min(1).max(80).nullable().default(null),
   /** Red-authored oracle with no playbook/invariant backing it is flagged, never silently trusted. */
   confidence: z.enum(['standard', 'lower']).default('standard'),
   status: findingCandidateStatusSchema,

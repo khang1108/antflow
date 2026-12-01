@@ -183,6 +183,11 @@ export interface SandboxServiceHandle {
   containerId: string;
   /** Last lines of the container's output (unredacted; callers redact before showing anyone). */
   logsTail?(): Promise<string>;
+  /**
+   * Container stdout since an RFC 3339 instant (unredacted; at most 4000 chars, newest kept). Used
+   * for cross-member observations on a system instance (§14.6).
+   */
+  logsSince?(sinceIso: string): Promise<string>;
   /** Removes the container; idempotent and best-effort. */
   stop(): Promise<void>;
 }
@@ -312,6 +317,21 @@ export class DockerSandboxExecutor implements SandboxExecutor {
         } catch (error) {
           const e = error as { stdout?: unknown; stderr?: unknown };
           return `${String(e.stdout ?? '')}${String(e.stderr ?? '')}`.slice(-4000);
+        }
+      },
+      logsSince: async (sinceIso: string) => {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(sinceIso)) return '';
+        try {
+          return String(
+            this.execFileSyncFn('docker', ['logs', '--since', sinceIso, containerId], {
+              env: buildSafeChildEnv(),
+              timeout: 10_000,
+              stdio: ['ignore', 'pipe', 'pipe'],
+              maxBuffer: MAX_OUTPUT_BYTES,
+            }),
+          ).slice(-4000);
+        } catch {
+          return '';
         }
       },
       stop: async () => {

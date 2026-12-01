@@ -67,6 +67,8 @@ export class CampaignUsageLedger {
               let billed = false;
               return {
                 containerId: handle.containerId,
+                ...(handle.logsTail ? { logsTail: handle.logsTail.bind(handle) } : {}),
+                ...(handle.logsSince ? { logsSince: handle.logsSince.bind(handle) } : {}),
                 stop: async () => {
                   await handle.stop();
                   if (billed) return;
@@ -77,6 +79,7 @@ export class CampaignUsageLedger {
             },
           }
         : {}),
+      ...(sandbox.createSystemNetwork ? { createSystemNetwork: sandbox.createSystemNetwork.bind(sandbox) } : {}),
       checkHealth: () => sandbox.checkHealth(),
       run: async (options: SandboxRunOptions): Promise<SandboxRunResult> => {
         const started = Date.now();

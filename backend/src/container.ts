@@ -649,6 +649,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     vex: vexRepo,
     advisories: securityAdvisoriesRepo,
     incidents: incidentService,
+    systems,
     pipeline: incidentPipeline,
     workers: workerService,
     targets: securityTargetsRepo,
@@ -704,6 +705,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
     sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   const findingFeedback = createFindingFeedbackService({ repo: createFindingFeedbackRepository(dbClient), incidents: incidentService, clock });
@@ -716,6 +718,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
   const auditScheduler = createAuditScheduler({
     targets: securityTargetsRepo, runs: auditRunsRepo, audits: auditRunsService, clock,
+    systemOf: async (orgId, targetId) => (await systems.forTarget(orgId, targetId)).systemId,
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'audit-scheduler' }),
   });
   auditScheduler.start();

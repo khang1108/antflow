@@ -253,10 +253,16 @@ export class PrincipalRegistry {
   private readonly secretOwners = new Map<string, string>();
   private secretsVersion = 0;
 
+  /**
+   * `envMap` is the entry member's env. In a system (§14.6) `serviceEnvs` holds every member's env
+   * by targetId: a recipe with `service` reads only that member's env, and its http steps are sent
+   * to that member.
+   */
   constructor(
     private readonly staticPrincipals: TestPrincipalMap,
     private readonly envMap: Readonly<Record<string, string>>,
     private readonly now: () => Date,
+    private readonly serviceEnvs: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
   ) {
     for (const p of staticPrincipals.values()) for (const value of Object.values(p.headers)) this.track(value, p.name);
   }
@@ -296,7 +302,10 @@ export class PrincipalRegistry {
     if (!this.recipesByName.has(recipe.name) && this.recipesByName.size >= MAX_PRINCIPAL_RECIPES) {
       throw new ValidationError(`At most ${MAX_PRINCIPAL_RECIPES} principals can be registered per campaign`);
     }
-    const review = reviewPrincipalRecipe(recipe, this.envMap);
+    if (recipe.service !== undefined && !this.serviceEnvs[recipe.service]) {
+      throw new ValidationError(`'${recipe.service}' is not a member of this system`);
+    }
+    const review = reviewPrincipalRecipe(recipe, this.envOf(recipe));
     if (!review.ok) throw new ValidationError(`Recipe rejected: ${review.reason}`);
     this.recipesByName.set(recipe.name, recipe);
   }
@@ -329,8 +338,9 @@ export class PrincipalRegistry {
     for (const r of this.recipesByName.values()) {
       const carrier = Object.keys(r.headers)[0]!;
       const owned = r.ownedObjects.length > 0 ? ` Owns: ${r.ownedObjects.join(', ')}.` : '';
+      const where = r.service ? ` Acquired on service ${r.service}.` : '';
       lines.push(
-        `- ${r.name}: ${r.description}.${owned} To act as ${r.name}, send {"${carrier}": "{{principal:${r.name}}}"}; the harness acquires its credential on every boot and adds all of its auth headers.`,
+        `- ${r.name}: ${r.description}.${owned}${where} To act as ${r.name}, send {"${carrier}": "{{principal:${r.name}}}"}; the harness acquires its credential on every boot and adds all of its auth headers.`,
       );
     }
     if (lines.length === 0) {
@@ -419,8 +429,13 @@ export class PrincipalRegistry {
     this.secretOwners.set(value, name);
   }
 
-  private env(name: string): string {
-    const value = this.envMap[name];
+  private envOf(recipe: PrincipalRecipe): Readonly<Record<string, string>> {
+    return recipe.service !== undefined ? (this.serviceEnvs[recipe.service] ?? {}) : this.envMap;
+  }
+
+  /** Reads only the env of the recipe's own member (§14.6), never another member's. */
+  private env(recipe: PrincipalRecipe, name: string): string {
+    const value = this.envOf(recipe)[name];
     if (!value) throw new ValidationError(`Env var ${name} is not set in the target env file`);
     return value;
   }
@@ -438,7 +453,7 @@ export class PrincipalRegistry {
       });
     for (const step of recipe.steps) {
       if (step.type === 'env_header') {
-        const value = this.env(step.envVar);
+        const value = this.env(recipe, step.envVar);
         hostVars.set(step.var, value);
         this.track(value, recipe.name);
       } else if (step.type === 'jwt_mint') {
@@ -447,15 +462,16 @@ export class PrincipalRegistry {
         const header = base64url(JSON.stringify({ alg: step.algorithm, typ: 'JWT' }));
         const payload = base64url(JSON.stringify(claims));
         const digest = { HS256: 'sha256', HS384: 'sha384', HS512: 'sha512' }[step.algorithm];
-        const signature = base64url(createHmac(digest, this.env(step.secretEnv)).update(`${header}.${payload}`).digest());
+        const signature = base64url(createHmac(digest, this.env(recipe, step.secretEnv)).update(`${header}.${payload}`).digest());
         const token = `${header}.${payload}.${signature}`;
         hostVars.set(step.var, token);
         this.track(token, recipe.name);
-        this.track(this.env(step.secretEnv), recipe.name);
+        this.track(this.env(recipe, step.secretEnv), recipe.name);
       } else if (step.type === 'hmac_sign') {
-        this.track(this.env(step.keyEnv), recipe.name);
+        this.track(this.env(recipe, step.keyEnv), recipe.name);
       } else {
         steps.push({
+          ...(recipe.service !== undefined ? { service: recipe.service } : {}),
           method: step.request.method,
           path: renderStatic(step.request.path),
           ...(step.request.headers ? { headers: Object.fromEntries(Object.entries(step.request.headers).map(([k, v]) => [k, renderStatic(v)])) } : {}),
@@ -502,7 +518,7 @@ export class PrincipalRegistry {
           }
           return hostVars.get(token) ?? inner;
         });
-        const value = createHmac(sign.algorithm, this.env(sign.keyEnv)).update(message).digest(sign.encoding);
+        const value = createHmac(sign.algorithm, this.env(recipe, sign.keyEnv)).update(message).digest(sign.encoding);
         this.track(value, recipe.name);
         return value;
       }

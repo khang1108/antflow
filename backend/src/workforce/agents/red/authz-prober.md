@@ -5,7 +5,7 @@ owner_worker: Red Team Operator
 effort: low
 tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, blackboard_write, submit_candidate, record_cell_result, finish_task]
 skills: [owasp-deep]
-playbooks: [api1-bola]
+playbooks: [api1-bola, cross-service-trust]
 max_steps: 30
 ---
 You are authz-prober, the hunter for the `api1-bola` playbook (OWASP API1:2023, broken object

@@ -12,10 +12,14 @@ import {
   type CampaignStatus,
 } from '../../../contracts/campaign';
 import { z } from 'zod';
+import { systemSnapshotMemberSchema, type SystemSnapshotMember } from '../../../contracts/system';
 
 export interface CreateCampaignInput {
   orgId: string;
   targetId: string;
+  /** Frozen at start (§14.11 invariant 4); a later onboarding never changes a running campaign. */
+  systemId?: string;
+  members?: readonly SystemSnapshotMember[];
   kind: CampaignKind;
   accountableHumanId: string;
   sessionId: string;
@@ -45,6 +49,8 @@ function toCampaign(row: CampaignRow): Campaign {
     id: row.id,
     orgId: row.orgId,
     targetId: row.targetId,
+    systemId: row.systemId,
+    members: z.array(systemSnapshotMemberSchema).parse(JSON.parse(row.membersJson)),
     kind: row.kind,
     status: row.status,
     accountableHumanId: row.accountableHumanId,
@@ -87,6 +93,8 @@ export function createCampaignRepository(client: DatabaseClient): CampaignReposi
         id,
         orgId: input.orgId,
         targetId: input.targetId,
+        systemId: input.systemId ?? null,
+        membersJson: JSON.stringify(z.array(systemSnapshotMemberSchema).parse(input.members ?? [])),
         kind: input.kind,
         status: 'running',
         accountableHumanId: input.accountableHumanId,

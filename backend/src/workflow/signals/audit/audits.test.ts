@@ -79,9 +79,11 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
       failInterrupted: vi.fn(async () => undefined),
       findRunning: vi.fn(async (_orgId: string, targetId: string) =>
         [...rows.values()].find((r) => r.targetId === targetId && r.status === 'running') ?? null),
+      findRunningBySystem: vi.fn(async (_orgId: string, systemId: string) =>
+        [...rows.values()].find((r) => r.systemId === systemId && r.status === 'running') ?? null),
       create: vi.fn(async (input: Parameters<AuditRunsRepository['create']>[0]) => {
         const run: AuditRunRecord = {
-          id: `audit_${rows.size + 1}`, ...input, trigger: 'manual', headCommit: null, status: 'running', hypotheses: [],
+          id: `audit_${rows.size + 1}`, ...input, systemId: input.systemId ?? null, trigger: 'manual', headCommit: null, status: 'running', hypotheses: [],
           incidentIds: [], error: null, completedAt: null, modelId: null, inputTokens: 0, outputTokens: 0, estimatedUsd: null,
         };
         rows.set(run.id, run);
