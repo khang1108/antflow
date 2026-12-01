@@ -21,6 +21,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     prefix: '/auth',
     authService: services.auth,
     authenticate: guards.authenticate,
+    members: services.members,
   });
 
   await app.register(workersRoutes, {
@@ -66,7 +67,10 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     businessInvariants: services.businessInvariants,
     campaignViews: services.campaignViews,
     campaignSteering: services.campaignSteering,
+    rulesOfEngagement: services.rulesOfEngagement,
     skillImprovement: services.skillImprovement,
+    suppressions: services.suppressions,
+    activationRequests: services.activationRequests,
     missedBugs: services.missedBugs,
     vex: services.vex,
     systems: services.systems,

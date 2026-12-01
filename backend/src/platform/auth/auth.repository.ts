@@ -113,6 +113,8 @@ export interface AuthRepository {
     principal: Omit<StoredPrincipal, 'lastLoginAt'>;
   }): Promise<void>;
   createPrincipal(principal: Omit<StoredPrincipal, 'lastLoginAt'>): Promise<void>;
+  listPrincipalsByOrg(orgId: string): Promise<StoredPrincipal[]>;
+  updatePrincipalRoles(input: { orgId: string; principalId: string; roles: readonly string[]; updatedAt: string }): Promise<void>;
   updatePrincipalLastLogin(principalId: string, timestamp: string): Promise<void>;
   updatePrincipalProfile(input: {
     orgId: string;
@@ -262,6 +264,18 @@ export function createAuthRepository(client: DatabaseClient): AuthRepository {
         createdAt: principal.createdAt,
         updatedAt: principal.updatedAt,
       });
+    },
+
+    async listPrincipalsByOrg(orgId) {
+      const rows = await client.db.select().from(humanPrincipals).where(eq(humanPrincipals.orgId, orgId)).all();
+      return rows.map(mapPrincipal);
+    },
+
+    async updatePrincipalRoles(input) {
+      await client.db
+        .update(humanPrincipals)
+        .set({ rolesJson: JSON.stringify([...input.roles]), updatedAt: input.updatedAt })
+        .where(and(eq(humanPrincipals.orgId, input.orgId), eq(humanPrincipals.id, input.principalId)));
     },
 
     async updatePrincipalLastLogin(principalId, timestamp) {

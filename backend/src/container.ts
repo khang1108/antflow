@@ -36,6 +36,12 @@ import {
 import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
 import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
 import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
+import { createMembersService, type MembersService } from './platform/auth/members.service';
+import { createActivationRequestService, type ActivationRequestService } from './platform/governance/activationRequests';
+import { createFalsePositiveHandler, createSuppressionService, type SuppressionService } from './workflow/campaign/suppression';
+import { createSecretRedactor } from './engine/guardrails/secretRedactor';
+import { createRulesOfEngagementRepository } from './platform/targets/rulesOfEngagement.repository';
+import { createRulesOfEngagementService, type RulesOfEngagementService } from './platform/targets/rulesOfEngagement.service';
 import { createCampaignBlackboardRepository } from './workforce/harness/campaign/campaignBlackboard';
 import { judgePatch, type TargetCampaignDeps } from './workflow/campaign/targetCampaign';
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
@@ -254,6 +260,7 @@ export interface AppContainer {
   };
   services: {
     auth: AuthService;
+    members: MembersService;
     oauthProviders: OAuthProviderRegistry;
     workers: WorkerService;
     githubIntegration: GitHubIntegrationService;
@@ -265,6 +272,9 @@ export interface AppContainer {
     businessInvariants: BusinessInvariantsService;
     campaignViews: CampaignViewService;
     campaignSteering: CampaignSteeringService;
+    rulesOfEngagement: RulesOfEngagementService;
+    suppressions: SuppressionService;
+    activationRequests: ActivationRequestService;
     skillImprovement: SkillImprovementService;
     missedBugs: MissedBugsService;
     vex: VexService;
@@ -556,6 +566,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const jobQueue = createJobQueue({ concurrency: 2 });
   const campaigns = createCampaignRepository(dbClient);
   const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
+  const rulesOfEngagementRepo = createRulesOfEngagementRepository(dbClient);
+  const rulesOfEngagement = createRulesOfEngagementService({ repo: rulesOfEngagementRepo, targets: securityTargetsRepo, audits, clock });
+  const suppressions = createSuppressionService({ dbClient, clock });
   const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
@@ -584,7 +597,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         costRecorder,
         fleetGraphService,
         campaigns,
-        agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+        agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
         judgeEvidence,
         businessInvariants: businessInvariantsRepo,
@@ -675,7 +688,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     costRecorder,
     fleetGraphService,
     campaigns,
-    agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+    agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
     judgeEvidence,
     businessInvariants: businessInvariantsRepo,
@@ -714,12 +727,40 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
-    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
     systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
-  const findingFeedback = createFindingFeedbackService({ repo: createFindingFeedbackRepository(dbClient), incidents: incidentService, clock });
+  // Design §10.1 four-eyes: every learned artifact (suppression rule, skill version, playbook
+  // version) becomes active only through an activation request decided by someone other than a
+  // human proposer. The handler runs first; a failing activator leaves the request pending.
+  const activationRequests = createActivationRequestService({
+    dbClient,
+    audits,
+    clock,
+    handlers: {
+      suppression_rule: {
+        activate: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'active')),
+        reject: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'rejected')),
+      },
+      skill_version: {
+        activate: async (ctx, id) => void (await skillImprovement.approve(ctx, id)),
+        reject: async (ctx, id) => void (await skillImprovement.reject(ctx, id)),
+      },
+    },
+  });
+  const findingFeedback = createFindingFeedbackService({
+    repo: createFindingFeedbackRepository(dbClient),
+    incidents: incidentService,
+    clock,
+    onFalsePositive: createFalsePositiveHandler({
+      suppressions,
+      activation: activationRequests,
+      architectureMemory: defaultArchitectureProfileStore,
+      redact: async (orgId, text) => createSecretRedactor(await collectOrgSecrets(orgId)).redact(text),
+    }),
+  });
   const businessInvariants = createBusinessInvariantsService({ repo: businessInvariantsRepo, targets: securityTargetsRepo, clock });
   const campaignViews = createCampaignViewService({
     campaigns,
@@ -937,6 +978,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();
   const guards = createAuthGuard(authService);
+  const members = createMembersService({ authRepo, auditRepo: audits, passwordHasher, tokenGenerator, clock });
   return {
     dbClient,
     security: {
@@ -963,6 +1005,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
     services: {
       auth: authService,
+      members,
       oauthProviders,
       workers: workerService,
       githubIntegration: githubIntegrationService,
@@ -971,9 +1014,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       intel: intelService,
       auditRuns: auditRunsService,
       findingFeedback,
+      suppressions,
+      activationRequests,
       businessInvariants,
       campaignViews,
       campaignSteering,
+      rulesOfEngagement,
       skillImprovement,
       missedBugs,
       vex,

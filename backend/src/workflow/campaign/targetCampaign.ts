@@ -2,6 +2,14 @@ import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { openSystemInstance, type SystemInstance } from '../../workforce/harness/campaign/systemInstance';
 import { dispatchByService } from '../../workforce/harness/campaign/systemTools';
+import {
+  DEFAULT_RULES_OF_ENGAGEMENT,
+  RoeRateLimiter,
+  roeViolation,
+  type RulesOfEngagement,
+} from '../../contracts/rulesOfEngagement';
+import type { SuppressionService } from './suppression';
+import type { RulesOfEngagementRepository } from '../../platform/targets/rulesOfEngagement.repository';
 import { deriveSystemAliases, type AliasLinkInput, type SystemAliasPlan } from '../../engine/sandbox/systemNetwork';
 import type { EntryExposure, SystemDescriptor } from '../../contracts/system';
 import { systemPathsFrom, routeToSingleMember } from './systemScope';
@@ -70,6 +78,10 @@ import { freezeImpactOracle } from '../../workforce/roles/arbiter/arbiter';
 
 /** Everything a red-team campaign against one registered target needs. Shared by Flow A/B/C. */
 export interface TargetCampaignDeps {
+  /** Design §10 row 2: per-target rules of engagement, enforced on every campaign and judge probe. */
+  rulesOfEngagement?: Pick<RulesOfEngagementRepository, 'get'>;
+  /** Plan 6.8: active (second-person-approved) suppression rules; a match is never judged. */
+  suppressions?: Pick<SuppressionService, 'matchFor'>;
   workers: WorkerService;
   targets: SecurityTargetsRepository;
   capabilityGrantRepository: CapabilityGrantRepository;
@@ -194,6 +206,36 @@ interface CampaignRuntime {
    * wiring Red saw (§14.4, §14.11 invariant 4).
    */
   aliasLinks: readonly AliasLinkInput[];
+  /** Rules of engagement per member, loaded once at start. */
+  roe: ReadonlyMap<string, RulesOfEngagement>;
+  roeLimiter: RoeRateLimiter;
+}
+
+/**
+ * Design §10 row 2: every request of one probe call is checked against the rules of engagement of
+ * the member it goes to (scope, intensity), then counted against that member's rate limit. A
+ * violation refuses the whole call before anything is sent; the reason goes back to the caller.
+ */
+export function enforceRulesOfEngagement(
+  rt: Pick<CampaignRuntime, 'roe' | 'roeLimiter'>,
+  entryService: string,
+  requests: ReadonlyArray<{ method: string; path: string; concurrency?: number; service?: string }>,
+): void {
+  const byMember = new Map<string, Array<{ method: string; path: string; concurrency?: number }>>();
+  for (const request of requests) {
+    const member = request.service ?? entryService;
+    byMember.set(member, [...(byMember.get(member) ?? []), request]);
+  }
+  for (const [member, list] of byMember) {
+    const rules = rt.roe.get(member) ?? DEFAULT_RULES_OF_ENGAGEMENT;
+    const violation = roeViolation(rules, list);
+    if (violation) throw new ValidationError(`Refused by rules of engagement: ${violation}`);
+  }
+  for (const [member, list] of byMember) {
+    const rules = rt.roe.get(member) ?? DEFAULT_RULES_OF_ENGAGEMENT;
+    const limited = rt.roeLimiter.take(member, rules, list.reduce((n, r) => n + (r.concurrency ?? 1), 0));
+    if (limited) throw new ValidationError(`Refused by rules of engagement: ${limited}`);
+  }
 }
 
 function systemMembersOf(scope: CampaignRuntimeScope): SystemMemberScope[] {
@@ -235,10 +277,23 @@ async function withCampaignRuntime<T>(
       });
     }
     const entry = runtimes.get(members[0]!.target.targetId)!;
+    const roe = new Map<string, RulesOfEngagement>();
+    for (const member of members) {
+      roe.set(
+        member.target.targetId,
+        deps.rulesOfEngagement ? (await deps.rulesOfEngagement.get(ctx.orgId, member.target.targetId)).rules : DEFAULT_RULES_OF_ENGAGEMENT,
+      );
+    }
+    // §10 row 2: engineer-declared fallback accounts (env var names in the vaulted env) join the
+    // manifest's declared principals; a manifest principal of the same name wins.
+    const entryManifest = entry.scope.target.manifest;
+    const fallback = roe.get(entry.scope.target.targetId)!.fallbackPrincipals.filter(
+      (f) => !entryManifest.testPrincipals.some((p) => p.name === f.name),
+    );
     // §14.6: a recipe with `service` reads only that member's env; without it, the entry member's.
     const serviceEnvs = Object.fromEntries([...runtimes].map(([id, m]) => [id, m.envMap]));
     const principals = new PrincipalRegistry(
-      resolveTestPrincipals(entry.scope.target.manifest, entry.envMap),
+      resolveTestPrincipals({ testPrincipals: [...entryManifest.testPrincipals, ...fallback] }, entry.envMap),
       entry.envMap,
       () => deps.clock.now(),
       serviceEnvs,
@@ -257,6 +312,8 @@ async function withCampaignRuntime<T>(
       usage,
       members: runtimes,
       aliasLinks: (scope.system?.descriptor.links ?? []).map((l) => ({ producerTargetId: l.producerTargetId, consumerTargetId: l.consumerTargetId })),
+      roe,
+      roeLimiter: new RoeRateLimiter(() => deps.clock.now().getTime()),
     });
   };
 
@@ -371,6 +428,7 @@ async function judgeWithArbiter(
       return {
         probe: async (service, requests) => {
           const resolved = rt.principals.resolveRequests(requests);
+          enforceRulesOfEngagement(rt, service, [...resolved.setup, ...resolved.requests]);
           return instance.probe(service, resolved.requests, resolved.setup.length > 0 ? resolved.setup : undefined);
         },
         close: () => instance.close(),
@@ -380,6 +438,7 @@ async function judgeWithArbiter(
     return {
       probe: async (service, requests) => {
         const resolved = rt.principals.resolveRequests(requests);
+        enforceRulesOfEngagement(rt, service, [...resolved.setup, ...resolved.requests]);
         const setup = resolved.setup.length > 0 ? routeToSingleMember(resolved.setup, service) : undefined;
         return probeSandboxHttp(
           entry.arbiterSandbox,
@@ -721,6 +780,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           throw new ValidationError(`'${request.service}' is not a member of this system (members: ${memberIds.join(', ')})`);
         }
       }
+      enforceRulesOfEngagement(rt, entryService, [...resolved.setup, ...resolved.requests]);
       const instance = await explorationInstance();
       const setup = resolved.setup.length > 0 ? resolved.setup : undefined;
       let result;
@@ -783,6 +843,14 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
             }),
           registerPrincipal: (agentName, campaignId, recipeInput) =>
             registerPrincipalWithProbe(deps, ctx, rt, httpProber, agentName, campaignId, recipeInput),
+          ...(deps.suppressions
+            ? {
+                suppressionFor: async (candidate: FindingCandidate) => {
+                  const rule = await deps.suppressions!.matchFor(ctx.orgId, target.targetId, candidate);
+                  return rule ? { ruleId: rule.id, reason: rule.reason } : null;
+                },
+              }
+            : {}),
           ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
           ...(deps.agentRuns
             ? { recordAgentRun: async (run: Omit<NewCampaignAgentRun, 'orgId'>) => void (await deps.agentRuns!.record({ ...run, orgId: ctx.orgId })) }

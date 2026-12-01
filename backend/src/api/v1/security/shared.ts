@@ -84,7 +84,10 @@ export interface SecurityRoutesOptions {
   businessInvariants?: BusinessInvariantsService;
   campaignViews?: CampaignViewService;
   campaignSteering?: import('../../../workflow/campaign/campaignSteering.service').CampaignSteeringService;
+  rulesOfEngagement?: import('../../../platform/targets/rulesOfEngagement.service').RulesOfEngagementService;
   skillImprovement?: SkillImprovementService;
+  suppressions?: import('../../../workflow/campaign/suppression').SuppressionService;
+  activationRequests?: import('../../../platform/governance/activationRequests').ActivationRequestService;
   missedBugs?: MissedBugsService;
   vex?: VexService;
   systems?: SystemsService;

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { NotFoundError } from '../../../core/errors';
+import { activationStatusSchema, activationSubjectKindSchema, decideActivationBodySchema } from '../../../platform/governance/activationRequests';
+import { suppressionStatusSchema } from '../../../workflow/campaign/suppression';
 import { recordFindingFeedbackBodySchema } from '../../../workflow/incident/findingFeedback.schemas';
 import { skillVersionStatusSchema } from '../../../workforce/skills/skillVersions.repository';
 import { reportMissedBugBodySchema } from '../../../workflow/campaign/missedBugs.service';
@@ -16,6 +19,10 @@ const campaignListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
+const activationListQuerySchema = z.object({
+  subjectKind: activationSubjectKindSchema.optional(),
+  status: activationStatusSchema.optional(),
+});
 const idParamsSchema = z.object({ id: z.string().trim().min(1).max(120) });
 const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1).max(1000) }).strict();
 
@@ -24,14 +31,28 @@ const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1
  * (declare → operationalize → review), and the read-only campaign blackboard.
  */
 export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, skillImprovement, missedBugs, vex } = options;
+  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, rulesOfEngagement, skillImprovement, suppressions, activationRequests, missedBugs, vex } = options;
+  const engineerOnly = { preHandler: options.requireRoles(...ENGINEER_ROLES) };
+
+  // Design §10 row 2: rules of engagement per target, enforced on every campaign and judge probe.
+  if (rulesOfEngagement) {
+    app.get('/targets/:id/rules-of-engagement', async (request) => {
+      const { id } = targetIdParamsSchema.parse(request.params);
+      return rulesOfEngagement.get(toCtx(request), id);
+    });
+    app.put('/targets/:id/rules-of-engagement', { preHandler: options.requireRoles(...ENGINEER_ROLES) }, async (request) => {
+      const { id } = targetIdParamsSchema.parse(request.params);
+      return rulesOfEngagement.put(toCtx(request), id, request.body);
+    });
+  }
 
   // Plan 6.12: what the engine ships. Prompts are not secret; tools are requests, not grants.
   app.get('/agents', async () => ({ agents: agentCatalog() }));
   app.get('/playbooks', async () => ({ playbooks: playbookCatalog() }));
 
   if (findingFeedback) {
-    app.post('/incidents/:id/feedback', async (request, reply) => {
+    // A verdict cancels the incident and (false positive) proposes a suppression rule: engineers only.
+    app.post('/incidents/:id/feedback', engineerOnly, async (request, reply) => {
       const { id } = incidentIdParamsSchema.parse(request.params);
       const body = recordFindingFeedbackBodySchema.parse(request.body);
       return reply.code(201).send(await findingFeedback.record(toCtx(request), id, body));
@@ -49,13 +70,13 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return { invariants: await businessInvariants.list(toCtx(request), id) };
     });
 
-    app.post('/targets/:id/invariants', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    app.post('/targets/:id/invariants', { preHandler: options.requireRoles(...ENGINEER_ROLES) }, async (request, reply) => {
       const { id } = targetIdParamsSchema.parse(request.params);
       const { statement } = declareInvariantBodySchema.parse(request.body);
       return reply.code(201).send(await businessInvariants.declare(toCtx(request), id, statement));
     });
 
-    app.delete('/invariants/:id', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    app.delete('/invariants/:id', { preHandler: options.requireRoles(...ENGINEER_ROLES) }, async (request, reply) => {
       const { id } = idParamsSchema.parse(request.params);
       await businessInvariants.remove(toCtx(request), id);
       return reply.code(204).send();
@@ -106,20 +127,56 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return responseRedactor.redactObject({ skillVersions: await skillImprovement.list(toCtx(request), status) });
     });
 
-    app.post('/skill-versions/:id/approve', { preHandler: options.requireRoles('org_admin') }, async (request) => {
-      const { id } = idParamsSchema.parse(request.params);
-      return skillImprovement.approve(toCtx(request), id);
-    });
-
-    app.post('/skill-versions/:id/reject', { preHandler: options.requireRoles('org_admin') }, async (request) => {
-      const { id } = idParamsSchema.parse(request.params);
-      return skillImprovement.reject(toCtx(request), id);
-    });
+    // Approve / reject go through an activation request (four-eyes, §10.1). The proposer is the
+    // improver agent, so any engineer may decide; the activator still refuses a skill whose
+    // regression has not passed.
+    for (const decision of ['approved', 'rejected'] as const) {
+      app.post(`/skill-versions/:id/${decision === 'approved' ? 'approve' : 'reject'}`, engineerOnly, async (request) => {
+        const { id } = idParamsSchema.parse(request.params);
+        const ctx = toCtx(request);
+        if (!activationRequests) return decision === 'approved' ? skillImprovement.approve(ctx, id) : skillImprovement.reject(ctx, id);
+        const version = (await skillImprovement.list(ctx)).find((v) => v.id === id);
+        if (!version) throw new NotFoundError(`Skill version '${id}' not found`);
+        const pending = await activationRequests.propose(ctx, {
+          subjectKind: 'skill_version',
+          subjectId: id,
+          proposedBy: version.proposedByAgent,
+          proposedByKind: 'agent',
+        });
+        await activationRequests.decide(ctx, pending.id, { decision });
+        return (await skillImprovement.list(ctx)).find((v) => v.id === id) ?? version;
+      });
+    }
 
     // Answer-key regression (design §10.2); approve is refused until it has passed.
     app.post('/skill-versions/:id/regression', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
       const { id } = idParamsSchema.parse(request.params);
       return reply.code(202).send(responseRedactor.redactObject(await skillImprovement.startRegression(toCtx(request), id)));
+    });
+  }
+
+  // Design §10.1: four-eyes activation of learned artifacts (suppression rules, skill and playbook
+  // versions). Deciding is engineer-only; a human proposer can never decide their own request.
+  if (activationRequests) {
+    app.get('/activation-requests', async (request) => {
+      const filter = activationListQuerySchema.parse(request.query);
+      return { activationRequests: await activationRequests.list(toCtx(request), filter) };
+    });
+    app.post('/activation-requests/:id/decide', engineerOnly, async (request) => {
+      const { id } = idParamsSchema.parse(request.params);
+      return activationRequests.decide(toCtx(request), id, decideActivationBodySchema.parse(request.body));
+    });
+  }
+
+  // Plan 6.8: suppression rules. Proposed by a false-positive verdict, activated via the request above.
+  if (suppressions) {
+    app.get('/suppression-rules', async (request) => {
+      const filter = z.object({ targetId: z.string().trim().min(1).max(120).optional(), status: suppressionStatusSchema.optional() }).parse(request.query);
+      return responseRedactor.redactObject({ suppressionRules: await suppressions.list(toCtx(request), filter) });
+    });
+    app.post('/suppression-rules/:id/revoke', engineerOnly, async (request) => {
+      const { id } = idParamsSchema.parse(request.params);
+      return suppressions.setStatus(toCtx(request), id, 'revoked');
     });
   }
 
@@ -130,7 +187,7 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return { missedBugs: await missedBugs.list(toCtx(request), id) };
     });
 
-    app.post('/targets/:id/missed-bugs', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    app.post('/targets/:id/missed-bugs', { preHandler: options.requireRoles(...ENGINEER_ROLES) }, async (request, reply) => {
       const { id } = targetIdParamsSchema.parse(request.params);
       const body = reportMissedBugBodySchema.parse(request.body);
       return reply.code(201).send(await missedBugs.report(toCtx(request), id, body));

@@ -69,7 +69,7 @@ const AGENT_BY_TRIGGER: Record<SkillTriggerKind, string> = {
   missed_bug: 'skill-improver',
 };
 const MAX_NOTES_PER_RUN = 3;
-const MAX_TARGET_NOTES = 40;
+export const MAX_TARGET_NOTES = 40;
 
 const proposeSchema = z.object({
   skillId: z.string().trim().min(1).max(80),
