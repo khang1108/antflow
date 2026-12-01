@@ -26,6 +26,8 @@ import {
   type TargetCampaignDeps,
 } from '../campaign/targetCampaign';
 import { prepareFindingWorktree } from './findingWorktree';
+import { withPatchedSystemScope } from './patchJudgeScope';
+import { prepareAuditWorkspace } from '../signals/audit/audits.service';
 
 export type CampaignStepDeps = TargetCampaignDeps;
 
@@ -171,7 +173,36 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
         let reason: string;
 
         if (candidate && campaignRef) {
-          const verdict = await reconfirmCandidate(deps, { ctx, ...scope, findingKey, candidate });
+          // A system campaign's principals were registered on whichever member issues credentials
+          // (often not the incident's own service), so the runtime must hold the campaign's whole
+          // frozen membership; the incident's member runs from its finding worktree.
+          const campaign = await deps.campaigns.get(ctx.orgId, campaignRef.campaignId);
+          const verdict =
+            campaign.members.length > 1
+              ? await withPatchedSystemScope(
+                  {
+                    ctx,
+                    campaign,
+                    patched: { targetId: incident.targetId, appRoot: prepared.appRoot },
+                    targets: deps.targets,
+                    targetsRoot: deps.targetsRoot,
+                    worktreesRoot: deps.worktreesRoot,
+                    prepare: prepareAuditWorkspace,
+                    links: [],
+                  },
+                  (system) =>
+                    reconfirmCandidate(deps, {
+                      ctx,
+                      target: system.entry.target,
+                      targetRoot: system.entry.targetRoot,
+                      appRoot: system.entry.appRoot,
+                      system: system.system,
+                      billingIncidentId: incident.id,
+                      findingKey,
+                      candidate,
+                    }),
+                )
+              : await reconfirmCandidate(deps, { ctx, ...scope, findingKey, candidate });
           if (verdict.accepted) {
             confirmed = {
               candidate,
