@@ -27,7 +27,7 @@ function loadEnvSandbox(): void {
 loadEnvSandbox();
 
 const port = Number(process.env.PORT ?? 4112);
-const host = '127.0.0.1';
+const host = '0.0.0.0';
 
 const app = buildApp();
 const url = await app.listen({ port, host });

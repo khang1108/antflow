@@ -7,10 +7,12 @@ Core Wallet, Double-Entry Ledger, and Saga State Engine service for the PayMesh 
 Runs on Node.js 22+ native TypeScript execution (`--experimental-strip-types`) over `node:http` with zero external runtime dependencies.
 
 ```bash
-npm run start      # Start HTTP server on 127.0.0.1:4112
+npm run start      # Start HTTP server on 0.0.0.0:4112
 npm test           # Run unit and integration test suite
 npm run typecheck  # Typecheck with tsc --noEmit
 ```
+
+The server binds to all IPv4 interfaces (`0.0.0.0`). Use `localhost` or the machine's IP to connect. These sandbox fixtures are intentionally vulnerable; restrict access to a trusted test network and do not expose them to the public internet.
 
 ## HTTP Routes & Messaging Channels
 

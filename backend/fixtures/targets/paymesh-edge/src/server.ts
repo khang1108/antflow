@@ -31,5 +31,5 @@ loadSandboxEnvFile();
 
 const app = createApp();
 const port = Number(process.env.PORT ?? 4111);
-const { address } = await app.listen({ port, host: '127.0.0.1' });
+const { address } = await app.listen({ port, host: '0.0.0.0' });
 console.log(`paymesh-edge listening on ${address}`);
