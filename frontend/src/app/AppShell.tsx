@@ -379,36 +379,6 @@ export function AppShell({ children }: AppShellProps) {
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleNavigate('settings')}
-                aria-label="Settings"
-                aria-current={route === 'settings' ? 'page' : undefined}
-                title="Settings"
-                className="af-rail-row group flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
-              >
-                <span
-                  className={cn(
-                    'af-rail-icon-hit grid h-10 w-10 shrink-0 place-items-center rounded-full border transition-colors duration-150',
-                    route === 'settings'
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950 shadow-[0_4px_14px_rgba(244,244,245,0.2)]'
-                      : 'border-[#282830] bg-[#18181f] text-zinc-400 group-hover:border-zinc-600 group-hover:bg-[#22222b] group-hover:text-zinc-100',
-                  )}
-                >
-                  <SettingsIcon className="h-4 w-4 shrink-0" />
-                </span>
-                <span
-                  className={cn(
-                    'af-rail-reveal flex-1 truncate rounded-full py-1.5 pr-2.5 pl-1 transition-colors duration-150',
-                    route === 'settings'
-                      ? 'font-semibold text-zinc-50'
-                      : 'text-zinc-400 group-hover:text-zinc-100',
-                  )}
-                >
-                  Settings
-                </span>
-              </button>
-
               <div className="flex h-10 items-center gap-2.5">
                 <span className="h-10 w-10 shrink-0" aria-hidden="true" />
                 <div className="af-rail-reveal min-w-0 flex-1">
@@ -429,7 +399,6 @@ export function AppShell({ children }: AppShellProps) {
           <div className="pointer-events-auto">
             <NotificationBell variant="rail" placement="right-end" />
           </div>
-          <div className="pointer-events-none h-10 w-10" aria-hidden="true" />
           <div className="pointer-events-auto">
             <UserMenu
               displayName={principal.displayName}
@@ -515,19 +484,6 @@ export function AppShell({ children }: AppShellProps) {
                 );
               })}
 
-              <button
-                type="button"
-                onClick={() => handleNavigate('settings')}
-                className={cn(
-                  'flex h-10 w-full items-center gap-3 rounded-full px-3.5 text-left text-xs font-medium transition-colors',
-                  route === 'settings'
-                    ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                    : 'text-zinc-300 hover:bg-[#1d1d25] hover:text-zinc-100',
-                )}
-              >
-                <SettingsIcon className="h-4 w-4 shrink-0" />
-                <span>Settings</span>
-              </button>
             </nav>
 
             <div className="border-t border-dashed border-[#26262f] pt-3">

@@ -1,81 +1,12 @@
-import { Activity, Box, Radar, Shield } from 'lucide-react';
-import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
 import { extractFirstName, getGreetingForHour } from './telemetryFormatters';
 
 interface HeroWelcomeBannerProps {
   displayName: string | null | undefined;
-  subsystems: TelemetryDashboardResponse['subsystems'] | null;
-  loading: boolean;
 }
 
-export function HeroWelcomeBanner({
-  displayName,
-  subsystems,
-  loading,
-}: HeroWelcomeBannerProps) {
+export function HeroWelcomeBanner({ displayName }: HeroWelcomeBannerProps) {
   const firstName = extractFirstName(displayName);
   const greeting = getGreetingForHour(new Date().getHours());
-
-  const gateway = subsystems?.gateway;
-  const watchdog = subsystems?.watchdog;
-  const anomaly = subsystems?.anomalyDetector;
-  const sandbox = subsystems?.sandbox;
-
-  const gatewayUp = Boolean(gateway && gateway.servingTargetsCount > 0);
-  const watchdogUp = Boolean(watchdog?.enabled);
-  const anomalyClusters = anomaly?.openClustersCount ?? 0;
-  const anomalyUp = Boolean(anomaly?.enabled);
-  const sandboxActive = Boolean(sandbox && sandbox.runsInWindow > 0);
-
-  const pills = [
-    {
-      id: 'gateway',
-      label: 'Gateway',
-      value: gateway ? `${gateway.currentRps.toFixed(1)} rps` : loading ? '…' : 'Off',
-      dotClass: gatewayUp ? 'bg-emerald-400' : 'bg-zinc-500',
-      Icon: Shield,
-    },
-    {
-      id: 'watchdog',
-      label: 'Watchdog',
-      value: watchdog
-        ? watchdog.enabled
-          ? `${watchdog.trackedAdvisoriesCount} adv`
-          : 'Paused'
-        : loading
-          ? '…'
-          : 'Off',
-      dotClass: watchdogUp ? 'bg-emerald-400' : 'bg-zinc-500',
-      Icon: Radar,
-    },
-    {
-      id: 'anomaly',
-      label: 'Anomaly',
-      value: anomaly
-        ? anomalyClusters > 0
-          ? `${anomalyClusters} alert${anomalyClusters === 1 ? '' : 's'}`
-          : anomalyUp
-            ? 'Clear'
-            : 'Off'
-        : loading
-          ? '…'
-          : 'Off',
-      dotClass:
-        anomalyClusters > 0
-          ? 'bg-amber-400'
-          : anomalyUp
-            ? 'bg-emerald-400'
-            : 'bg-zinc-500',
-      Icon: Activity,
-    },
-    {
-      id: 'sandbox',
-      label: 'Sandbox',
-      value: sandbox ? `${sandbox.runsInWindow} run${sandbox.runsInWindow === 1 ? '' : 's'}` : loading ? '…' : '—',
-      dotClass: sandboxActive ? 'bg-emerald-400' : 'bg-zinc-500',
-      Icon: Box,
-    },
-  ];
 
   return (
     <section
@@ -258,22 +189,6 @@ export function HeroWelcomeBanner({
             <div className="h-px w-10 bg-zinc-700 lg:ml-auto" />
           </div>
 
-          <div
-            aria-label="Live subsystem posture"
-            className="flex flex-wrap items-center gap-2 lg:justify-end"
-          >
-            {pills.map(({ id, label, value, dotClass, Icon }) => (
-              <div
-                key={id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#2a2a33] bg-[#181820]/90 px-3 py-1 text-[0.75rem] text-zinc-300 shadow-sm"
-              >
-                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                <Icon className="h-3 w-3 text-zinc-300" />
-                <span className="font-medium text-zinc-300">{label}</span>
-                <span className="font-mono text-zinc-100 tabular-nums">{value}</span>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
     </section>

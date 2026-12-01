@@ -1,10 +1,12 @@
 import type { IncidentStatus } from '@contracts/index';
 import type { IncidentStreamEvent } from '@/shared/api/incidentsApi';
-import type { OfficeActivityEntry, WorkerStatus } from '../model/types';
+import type { OfficeActivityEntry, StageRoomId, WorkerStatus } from '../model/types';
 
 export interface WorkerIncidentActivity {
   status: WorkerStatus;
   label: string;
+  stageRoom?: StageRoomId;
+  preferredAnchorId?: string;
   message?: string;
   incidentId?: string;
   incidentTitle?: string;
@@ -97,15 +99,57 @@ function eventIso(event: IncidentStreamEvent): string {
   return event.occurredAt ?? event.createdAt ?? new Date().toISOString();
 }
 
+function defaultStageRoomForRole(roleTitle: string, round = 0): StageRoomId {
+  switch (roleTitle) {
+    case 'Threat Intel Analyst':
+      return 'radar_tower';
+    case 'Triage & Hunt Analyst':
+      return 'briefing_room';
+    case 'Recon & Threat Modeler':
+      return 'knowledge_lab';
+    case 'Containment Officer':
+      return 'shield_post';
+    case 'Red Team Operator':
+      return round > 0 ? 'duel_arena' : 'coding_bay';
+    case 'Blue Team Engineer':
+      return round > 0 ? 'duel_arena' : 'coding_bay';
+    case 'Arbiter':
+      return 'duel_arena';
+    case 'Security Gatekeeper':
+      return 'duel_arena';
+    default:
+      return 'briefing_room';
+  }
+}
+
+function defaultAnchorForRoleInRoom(
+  roleTitle: string,
+  stageRoom: StageRoomId,
+): string | undefined {
+  if (stageRoom === 'duel_arena') {
+    if (roleTitle === 'Red Team Operator') return 'arena-red-duelist';
+    if (roleTitle === 'Blue Team Engineer') return 'arena-blue-duelist';
+    if (roleTitle === 'Arbiter') return 'arena-referee-arbiter';
+    if (roleTitle === 'Security Gatekeeper') return 'arena-referee-gatekeeper';
+  }
+  if (stageRoom === 'briefing_room' && roleTitle === 'Arbiter') {
+    return 'briefing-lead-01';
+  }
+  if (stageRoom === 'approval_hub' && roleTitle === 'Security Gatekeeper') {
+    return 'approval-sign-01';
+  }
+  return undefined;
+}
+
 interface Activity extends WorkerIncidentActivity {
   atMs: number;
 }
 
 /**
- * Derives per-role office status from one incident's event stream (and optional incident metadata).
- * Supports concurrent multi-agent collaboration (e.g. Red <-> Blue engagement rounds in collab_hub,
- * triage in meeting_room, human-approval wait in review_corner) while keeping deterministic ownership.
- * Keys are `role:<Role Title>` (see roleActivityKey).
+ * Derives per-role office status and target stage room from one incident's event stream.
+ * Routes all 8 fixed core roles across the 9 workflow stage rooms:
+ * `radar_tower`, `briefing_room`, `knowledge_lab`, `shield_post`, `coding_bay`,
+ * `docker_station`, `duel_arena`, `approval_hub`, and `lounge` (idle).
  */
 export function deriveIncidentActivity(
   events: readonly IncidentStreamEvent[],
@@ -116,7 +160,14 @@ export function deriveIncidentActivity(
   const outcomes = new Map<string, Activity>();
   let lastActiveRole: string | undefined;
 
-  const setActive = (roleTitle: string, status: WorkerStatus, label: string, atMs: number) => {
+  const setActive = (
+    roleTitle: string,
+    status: WorkerStatus,
+    label: string,
+    atMs: number,
+    stageRoom: StageRoomId,
+    preferredAnchorId?: string,
+  ) => {
     if (status === 'working') {
       for (const [existingRole, existing] of active) {
         if (existingRole !== roleTitle && existing.status === 'working') {
@@ -124,7 +175,15 @@ export function deriveIncidentActivity(
         }
       }
     }
-    active.set(roleTitle, { status, label, atMs });
+    const resolvedAnchor =
+      preferredAnchorId ?? defaultAnchorForRoleInRoom(roleTitle, stageRoom);
+    active.set(roleTitle, {
+      status,
+      label,
+      stageRoom,
+      ...(resolvedAnchor ? { preferredAnchorId: resolvedAnchor } : {}),
+      atMs,
+    });
     lastActiveRole = roleTitle;
   };
 
@@ -141,9 +200,20 @@ export function deriveIncidentActivity(
     status: WorkerStatus,
     label: string,
     atMs: number,
+    stageRoom: StageRoomId,
     message?: string,
+    preferredAnchorId?: string,
   ) => {
-    outcomes.set(roleTitle, { status, label, atMs, ...(message ? { message } : {}) });
+    const resolvedAnchor =
+      preferredAnchorId ?? defaultAnchorForRoleInRoom(roleTitle, stageRoom);
+    outcomes.set(roleTitle, {
+      status,
+      label,
+      stageRoom,
+      ...(resolvedAnchor ? { preferredAnchorId: resolvedAnchor } : {}),
+      atMs,
+      ...(message ? { message } : {}),
+    });
     active.delete(roleTitle);
   };
 
@@ -153,11 +223,27 @@ export function deriveIncidentActivity(
     const roleTitle = ROLE_TITLES[payloadString(payload, 'role') ?? ''];
 
     switch (event.eventType) {
+      case 'INCIDENT_OPENED':
+        setActive(
+          'Arbiter',
+          'meeting',
+          'Opening incident & briefing team',
+          atMs,
+          'briefing_room',
+          'briefing-lead-01',
+        );
+        break;
       case 'ADVISORY_RECEIVED':
-        setOutcome('Threat Intel Analyst', 'completed', 'Advisory ingested', atMs);
+        setOutcome('Threat Intel Analyst', 'completed', 'Advisory ingested', atMs, 'radar_tower');
         break;
       case 'RUNTIME_DETECTION':
-        setActive('Triage & Hunt Analyst', 'working', 'Triaging anomalous gateway traffic', atMs);
+        setActive(
+          'Triage & Hunt Analyst',
+          'working',
+          'Triaging anomalous gateway traffic',
+          atMs,
+          'radar_tower',
+        );
         break;
       case 'HUNT_COMPLETED': {
         const matches = payloadNumber(payload, 'matchCount');
@@ -166,30 +252,82 @@ export function deriveIncidentActivity(
           'completed',
           matches > 0 ? `Hunt found ${matches} prior match(es)` : 'Historical hunt clean',
           atMs,
+          'shield_post',
         );
         break;
       }
       case 'EXPOSURE_ASSESSED': {
-        const affected = payload?.affected === true || payloadString(payload, 'outcome') === 'affected';
+        const affected =
+          payload?.affected === true || payloadString(payload, 'outcome') === 'affected';
         if (affected) {
-          setActive('Triage & Hunt Analyst', 'meeting', 'Triaging affected target', atMs);
+          setActive(
+            'Triage & Hunt Analyst',
+            'meeting',
+            'Triaging affected target',
+            atMs,
+            'briefing_room',
+          );
         } else {
-          setOutcome('Triage & Hunt Analyst', 'completed', 'Exposure assessed', atMs);
+          setOutcome(
+            'Triage & Hunt Analyst',
+            'completed',
+            'Exposure assessed',
+            atMs,
+            'briefing_room',
+          );
         }
         break;
       }
       case 'REACHABILITY_ASSESSED':
       case 'CODE_GRAPH_BUILT':
-        setOutcome('Recon & Threat Modeler', 'completed', 'Reachability paths mapped', atMs);
+      case 'THREAT_MODEL_READY':
+        setOutcome(
+          'Recon & Threat Modeler',
+          'completed',
+          event.eventType === 'THREAT_MODEL_READY'
+            ? 'Threat model hypotheses ready'
+            : 'Reachability paths mapped',
+          atMs,
+          'knowledge_lab',
+        );
         clearActive('Triage & Hunt Analyst');
+        clearActive('Arbiter');
         break;
       case 'NODE_STARTED': {
         const step = payloadString(payload, 'step');
         if (step === 'exploit') {
-          setActive('Red Team Operator', 'working', 'Preparing exploit proof', atMs);
+          setActive(
+            'Red Team Operator',
+            'working',
+            'Preparing exploit proof',
+            atMs,
+            'docker_station',
+          );
         } else if (step === 'engagement') {
-          setActive('Blue Team Engineer', 'collaborating', 'Entering Red ↔ Blue engagement', atMs);
-          setActive('Red Team Operator', 'collaborating', 'Preparing bypass variants', atMs);
+          setActive(
+            'Blue Team Engineer',
+            'collaborating',
+            'Entering Red ↔ Blue engagement',
+            atMs,
+            'duel_arena',
+            'arena-blue-duelist',
+          );
+          setActive(
+            'Red Team Operator',
+            'collaborating',
+            'Preparing bypass variants',
+            atMs,
+            'duel_arena',
+            'arena-red-duelist',
+          );
+          setActive(
+            'Arbiter',
+            'meeting',
+            'Overseeing adversarial duel',
+            atMs,
+            'duel_arena',
+            'arena-referee-arbiter',
+          );
         }
         break;
       }
@@ -198,16 +336,24 @@ export function deriveIncidentActivity(
           const round = payloadNumber(payload, 'round');
           const base = THINKING_LABELS[roleTitle] ?? 'Thinking';
           const label = round > 0 ? `${base} (round ${round})` : base;
+          const room = defaultStageRoomForRole(roleTitle, round);
           if (round > 0 && (roleTitle === 'Red Team Operator' || roleTitle === 'Blue Team Engineer')) {
-            setActive(roleTitle, 'collaborating', label, atMs);
+            setActive(roleTitle, 'collaborating', label, atMs, room);
           } else {
-            setActive(roleTitle, 'working', label, atMs);
+            setActive(roleTitle, 'working', label, atMs, room);
           }
         }
         break;
       case 'AGENT_THINKING_FINISHED':
         if (roleTitle) clearActive(roleTitle);
         break;
+      case 'TOOL_CALL_EXECUTED': {
+        const toolName = payloadString(payload, 'toolName');
+        if (roleTitle && (toolName === 'run_in_sandbox' || toolName === 'sandbox_http_probe')) {
+          setActive(roleTitle, 'working', `Running ${toolName}`, atMs, 'docker_station');
+        }
+        break;
+      }
       case 'COST_RECORDED':
         if (roleTitle && payloadNumber(payload, 'sandboxRuns') > 0) {
           const label =
@@ -216,15 +362,34 @@ export function deriveIncidentActivity(
               : roleTitle === 'Security Gatekeeper'
                 ? 'Running the Trust Gate'
                 : 'Running in the sandbox';
-          setActive(roleTitle, 'working', label, atMs);
+          const room: StageRoomId =
+            roleTitle === 'Security Gatekeeper' ? 'duel_arena' : 'docker_station';
+          setActive(roleTitle, 'working', label, atMs, room);
         }
         break;
       case 'EXPLOIT_CONFIRMED':
-        setOutcome('Red Team Operator', 'completed', 'Exploit confirmed', atMs);
+        setOutcome(
+          'Red Team Operator',
+          'completed',
+          'Exploit confirmed',
+          atMs,
+          'docker_station',
+        );
         clearActive();
         break;
       case 'IMPACT_ORACLE_FROZEN':
-        setOutcome('Arbiter', 'completed', 'Impact oracle frozen', atMs);
+      case 'DUAL_ORACLE_RESULT':
+        setOutcome(
+          'Arbiter',
+          'completed',
+          event.eventType === 'IMPACT_ORACLE_FROZEN'
+            ? 'Impact oracle frozen'
+            : 'Dual oracle verdict recorded',
+          atMs,
+          'duel_arena',
+          undefined,
+          'arena-referee-arbiter',
+        );
         break;
       case 'DEPENDENCY_UPGRADE_ATTEMPTED': {
         const from = payloadString(payload, 'fromVersion');
@@ -235,78 +400,242 @@ export function deriveIncidentActivity(
             'completed',
             from && to ? `Upgraded ${from} → ${to}` : 'Dependency upgraded',
             atMs,
+            'coding_bay',
           );
         } else {
-          setActive('Blue Team Engineer', 'working', 'Upgrade not possible; preparing a patch', atMs);
+          setActive(
+            'Blue Team Engineer',
+            'working',
+            'Upgrade not possible; preparing a patch',
+            atMs,
+            'coding_bay',
+          );
         }
         break;
       }
       case 'ENGAGEMENT_ROUND_STARTED': {
         const round = payloadNumber(payload, 'round');
         const suffix = round > 0 ? ` (round ${round})` : '';
-        setActive('Blue Team Engineer', 'collaborating', `Patching${suffix}`, atMs);
-        setActive('Red Team Operator', 'collaborating', `Testing bypasses${suffix}`, atMs);
+        setActive(
+          'Blue Team Engineer',
+          'collaborating',
+          `Patching${suffix}`,
+          atMs,
+          'duel_arena',
+          'arena-blue-duelist',
+        );
+        setActive(
+          'Red Team Operator',
+          'collaborating',
+          `Testing bypasses${suffix}`,
+          atMs,
+          'duel_arena',
+          'arena-red-duelist',
+        );
+        setActive(
+          'Arbiter',
+          'meeting',
+          `Adjudicating round${suffix}`,
+          atMs,
+          'duel_arena',
+          'arena-referee-arbiter',
+        );
         break;
       }
       case 'REMEDIATION_PLAN_READY':
-        setActive('Blue Team Engineer', 'working', 'Applying remediation plan', atMs);
+      case 'PATCH_GENERATED':
+        setActive(
+          'Blue Team Engineer',
+          'working',
+          'Applying remediation plan',
+          atMs,
+          'coding_bay',
+        );
         break;
       case 'ROUND_BYPASSED': {
         const round = payloadNumber(payload, 'round');
         const suffix = round > 0 ? ` (round ${round})` : '';
-        setActive('Red Team Operator', 'collaborating', `Bypassed candidate patch${suffix}`, atMs);
-        setActive('Blue Team Engineer', 'collaborating', `Hardening patch${suffix}`, atMs);
+        setActive(
+          'Red Team Operator',
+          'collaborating',
+          `Bypassed candidate patch${suffix}`,
+          atMs,
+          'duel_arena',
+          'arena-red-duelist',
+        );
+        setActive(
+          'Blue Team Engineer',
+          'collaborating',
+          `Hardening patch${suffix}`,
+          atMs,
+          'duel_arena',
+          'arena-blue-duelist',
+        );
         break;
       }
       case 'TRUST_GATE_RESULT':
         clearActive('Blue Team Engineer');
         clearActive('Red Team Operator');
+        clearActive('Arbiter');
         if (payloadString(payload, 'verdict') === 'verified') {
-          setOutcome('Security Gatekeeper', 'completed', 'Trust Gate verified', atMs);
+          setOutcome(
+            'Security Gatekeeper',
+            'completed',
+            'Trust Gate verified',
+            atMs,
+            'duel_arena',
+            undefined,
+            'arena-referee-gatekeeper',
+          );
         } else {
-          setOutcome('Security Gatekeeper', 'error', 'Trust Gate rejected the patch', atMs);
+          setOutcome(
+            'Security Gatekeeper',
+            'error',
+            'Trust Gate rejected the patch',
+            atMs,
+            'duel_arena',
+            undefined,
+            'arena-referee-gatekeeper',
+          );
         }
         break;
       case 'ROUND_HELD':
         clearActive('Blue Team Engineer');
         clearActive('Red Team Operator');
-        setActive(PUBLISHER, 'working', 'Opening the draft PR', atMs);
+        clearActive('Arbiter');
+        setActive(
+          PUBLISHER,
+          'working',
+          'Opening the draft PR',
+          atMs,
+          'approval_hub',
+          'approval-launch-01',
+        );
+        break;
+      case 'CHANGE_CLASSIFIED':
+        setActive(
+          PUBLISHER,
+          'working',
+          'Classifying change autonomy',
+          atMs,
+          'approval_hub',
+          'approval-sign-01',
+        );
         break;
       case 'APPROVAL_REQUIRED':
         clearActive(PUBLISHER);
-        setActive(PUBLISHER, 'waiting', 'Awaiting human approval for Draft PR', atMs);
+        setActive(
+          PUBLISHER,
+          'waiting',
+          'Awaiting human approval for Draft PR',
+          atMs,
+          'approval_hub',
+          'approval-sign-01',
+        );
         break;
       case 'DRAFT_PR_AUTO_OPENED':
       case 'DRAFT_PR_CREATED':
-        setOutcome(PUBLISHER, 'completed', 'Draft PR opened', atMs);
+      case 'PR_MERGED':
+      case 'INCIDENT_RESOLVED':
+        setOutcome(
+          PUBLISHER,
+          'completed',
+          event.eventType === 'PR_MERGED' || event.eventType === 'INCIDENT_RESOLVED'
+            ? 'Fix merged & resolved'
+            : 'Draft PR opened',
+          atMs,
+          'approval_hub',
+          undefined,
+          'approval-launch-01',
+        );
         break;
       case 'CONTAINMENT_ACTIVATED':
-        setOutcome('Containment Officer', 'completed', 'Gateway block active (human-approved)', atMs);
+      case 'DETECTION_RULE_CREATED':
+        setOutcome(
+          'Containment Officer',
+          'completed',
+          'Gateway block active (human-approved)',
+          atMs,
+          'shield_post',
+        );
         break;
       case 'CONTAINMENT_LIFTED':
       case 'CONTAINMENT_EXPIRED':
-        setOutcome('Containment Officer', 'completed', event.eventType === 'CONTAINMENT_LIFTED' ? 'Gateway block lifted' : 'Gateway block expired', atMs);
+        setOutcome(
+          'Containment Officer',
+          'completed',
+          event.eventType === 'CONTAINMENT_LIFTED'
+            ? 'Gateway block lifted'
+            : 'Gateway block expired',
+          atMs,
+          'shield_post',
+        );
         break;
       case 'ROLLOUT_STARTED':
-        setActive(CANARY_OWNER, 'working', 'Running staging canary', atMs);
+        setActive(
+          CANARY_OWNER,
+          'working',
+          'Running staging canary',
+          atMs,
+          'docker_station',
+        );
         break;
       case 'ROLLOUT_STEP_PASSED': {
         const weight = payloadNumber(payload, 'weightPct');
-        setActive(CANARY_OWNER, 'working', weight > 0 ? `Canary step ${weight}% passed` : 'Canary step passed', atMs);
+        setActive(
+          CANARY_OWNER,
+          'working',
+          weight > 0 ? `Canary step ${weight}% passed` : 'Canary step passed',
+          atMs,
+          'docker_station',
+        );
         break;
       }
       case 'ROLLOUT_PASSED':
-        setOutcome(CANARY_OWNER, 'completed', 'Staging canary passed', atMs);
+        setOutcome(
+          CANARY_OWNER,
+          'completed',
+          'Staging canary passed',
+          atMs,
+          'docker_station',
+        );
         break;
       case 'ROLLOUT_ROLLED_BACK':
-        setOutcome(CANARY_OWNER, 'error', 'Canary rolled back', atMs, payloadString(payload, 'reason') ?? 'A canary signal was violated');
+        setOutcome(
+          CANARY_OWNER,
+          'error',
+          'Canary rolled back',
+          atMs,
+          'docker_station',
+          payloadString(payload, 'reason') ?? 'A canary signal was violated',
+        );
+        break;
+      case 'INCIDENT_ESCALATED':
+        setOutcome(
+          PUBLISHER,
+          'error',
+          'Escalated for human intervention',
+          atMs,
+          'approval_hub',
+          undefined,
+          'approval-sign-01',
+        );
         break;
       case 'AUDIT_FAILED': {
         const reason = payloadString(payload, 'reason') ?? 'Step failed';
         const stage = payloadString(payload, 'stage');
         const owner = stage === 'publish' ? PUBLISHER : (lastActiveRole ?? 'Arbiter');
+        const room: StageRoomId =
+          stage === 'publish' ? 'approval_hub' : defaultStageRoomForRole(owner);
         clearActive();
-        setOutcome(owner, 'error', stage === 'publish' ? 'Draft PR blocked' : 'Step failed', atMs, reason);
+        setOutcome(
+          owner,
+          'error',
+          stage === 'publish' ? 'Draft PR blocked' : 'Step failed',
+          atMs,
+          room,
+          reason,
+        );
         break;
       }
     }
@@ -314,7 +643,12 @@ export function deriveIncidentActivity(
 
   if (meta?.incidentStatus === 'rolling_out' && !active.has(CANARY_OWNER)) {
     const updatedMs = meta.updatedAt ? Date.parse(meta.updatedAt) : nowMs;
-    active.set(CANARY_OWNER, { status: 'working', label: 'Running staging canary', atMs: Number.isFinite(updatedMs) ? updatedMs : nowMs });
+    active.set(CANARY_OWNER, {
+      status: 'working',
+      label: 'Running staging canary',
+      stageRoom: 'docker_station',
+      atMs: Number.isFinite(updatedMs) ? updatedMs : nowMs,
+    });
   }
 
   if (meta?.incidentStatus === 'awaiting_approval') {
@@ -324,6 +658,8 @@ export function deriveIncidentActivity(
       active.set(PUBLISHER, {
         status: 'waiting',
         label: 'Awaiting human approval for Draft PR',
+        stageRoom: 'approval_hub',
+        preferredAnchorId: 'approval-sign-01',
         atMs: Number.isFinite(updatedMs) ? updatedMs : nowMs,
       });
     }
@@ -343,6 +679,8 @@ export function deriveIncidentActivity(
       result[roleActivityKey(roleTitle)] = attachMeta({
         status: activity.status,
         label: activity.label,
+        ...(activity.stageRoom ? { stageRoom: activity.stageRoom } : {}),
+        ...(activity.preferredAnchorId ? { preferredAnchorId: activity.preferredAnchorId } : {}),
         ...(activity.message ? { message: activity.message } : {}),
       });
     }
@@ -352,6 +690,8 @@ export function deriveIncidentActivity(
       result[roleActivityKey(roleTitle)] = attachMeta({
         status: activity.status,
         label: activity.label,
+        ...(activity.stageRoom ? { stageRoom: activity.stageRoom } : {}),
+        ...(activity.preferredAnchorId ? { preferredAnchorId: activity.preferredAnchorId } : {}),
       });
     }
   }

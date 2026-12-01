@@ -41,7 +41,11 @@ Context windows reset across sessions; follow these 4 steps before designing or 
 - Turn vague work into concrete test loops (`write invalid-input/exploit test -> run fail -> implement -> run pass`).
 - Run the actual typecheck/test/build commands after the final edit.
 
-### 1.5 Deploy Rule
+### 1.5 UI Platform Scope
+- **Desktop web only.** Mobile and tablet UI support is not required. Do not add mobile/tablet-specific layouts or compatibility work unless explicitly requested.
+- Verify UI changes at desktop viewport sizes; mobile/tablet browser checks are not required. Preserve existing responsive behavior unless the requested change requires otherwise.
+
+### 1.6 Deploy Rule
 - Do not push your code or make any change on the main branch, this branch is used for deployment. 
 - You will use develop as the branch for merging features with my teammates. If you develop a new feature always make a new branch with `feat/` as the prefix. 
 
@@ -154,25 +158,28 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
 ## 8. Feature Roadmap & Current Status Checkpoint
 *Completed work (P1–P4, PRs #2–#28, restructures, earlier checkpoints) is recorded in `docs/CHANGELOG.md` and git history.*
 
-- **Last Updated:** `2026-12-01`
+- **Last Updated:** `2026-12-02`
 - **Red Team v2 completion (`feature/red-team-v2`, PR #42, 2026-12-01):** `docs/plans/2026-11-30-red-team-v2-completion-plan.md` phases 0–8 implemented (6.2 skipped per spec §3.3). Commits on top of `152c955`: `3433d08` (6.3/6.4 severity from measured impact facts, agent `output:` contracts), `829bd98` (6.6/6.12 live steering, org-wide catalogs), `2ae1b98` (6.5/6.7/6.8 rules of engagement, `security_engineer` role, suppression rules, four-eyes `activation_requests`), `f6ba8fb` (6.9–6.11 playbook versions, focused campaigns for Flow C + threat watchdog, tier T2 targets), `cc7c30a` (phase 7 UI: Campaigns, Playbooks & agents, learned-artifact approvals, systems, RoE, finding scope, per-agent costs), `7f5f3cd` (review blockers), then phase 8 docs. Design state: every incident exists only because an `arbiter-judge` session confirmed a campaign candidate on a fresh system instance with cited requests; patches pass §9 checks (fix-repo tests → judge `patch` session → integrity).
   - *Interim review (`docs/reviews/2026-12-01-red-team-v2-review.md`, local, not committed):* F1 (frontend verification schema) and F6 (retired invariant endpoints) fixed in `cc7c30a`; F2 (unresolved candidates closed clean), F3 (nested-agent budget overspend), F4 (cell evidence ignored method/principal/ownership), F5 (system instances bypassed sandbox slots), F7 (judge probes skipped the runtime IAM gate) and F8 (judge tokens discarded) fixed in `7f5f3cd` with invariant tests. The review's native OCR pass never ran (provider not authorized) and was not retried.
-  - *Verified:* backend typecheck, `98/98` files (`605/605` tests), build; frontend `npm run check` (`22/22`, `105/105`), build. No live-LLM or Docker campaign has run since phase 5.
+  - *Verified (after merging `develop`, 2026-12-02):* backend typecheck, `98/98` files (`609/609` tests), build; frontend `npm run check` (`28/28`, `130/130`), build. Live LLM + Docker E2E ran on 2026-12-01 (below).
 - **Not yet verified (from P4):** a real `hooks.slack.com` webhook delivery (only URL allowlist/secret-redaction invariants tested) and a wall-clock 02:00 `auditScheduler` trigger (covered by `dueAudit` unit tests + schedule route tests); failed anomaly triage still consumes the 1/h-per-cluster budget; `not_exploitable` is also used when exploit time budget runs out; `failed` incidents cannot be re-run. Not built: per-org Slack webhook config, PHP/Java code graphs.
 - **Open backlog (carried over from the deleted plans; not scheduled yet):**
   - **Containment Officer choosing actions:** P4 added a review-only Containment Officer (false-positive rate + rationale). An LLM choosing `disable_route`/`rate_limit` from a playbook is still not built; containment stays deterministic (`deriveSignatureRule`) and always human-approved.
   - **Superseded, not planned:** U03 custom worker wizard and U04 free-form DAG canvas (removed by ADR 003); U08 TT-77 report export.
 - **Environment Constraints:** Docker daemon running; `rg`, `git`, `node` v26, `python3`, `sqlite3` ready; no outbound Docker pull in sandbox. AWS Bedrock keys & GitHub PAT live in `backend/.env` and confirmed working as of this checkpoint.
+- **Red Team v2 E2E (2026-12-01, user's PayMesh repos `paymesh-edge` / `paymesh-ledger` / `paymesh-partner-hub` onboarded through the UI as one system):** passed end to end. Campaign `camp_9b067e4f…`: 8 candidates; after a re-judge on Opus 5.5 → 5 confirmed, 2 rejected with control evidence, 1 `needs_more_evidence`. Incident `inc_d85fc4b4` ran reconfirm → containment → Blue patch → patch-breaker (8 variants, held) → patch verification 3/3 (tests, judge `fixed`, integrity) → `stateful` / autonomy 3 → Gatekeeper `BLOCK_RECOMMENDED` → `awaiting_approval`. Report, screenshots and diagrams: `docs/evidence/2026-12-01-red-team-v2-e2e/README.md`.
+  - *Fixes from the E2E:* `27fa4eb` (serialize campaign playbook-run writes under parallel tool calls), `9a2db08` (one judge instance per session under parallel probes; no leaked sandbox slot), `4688901` (step 03 reconfirms a system finding with the campaign's whole frozen membership), `e0826db` (`POST /security/audits/:id/rejudge` re-runs only judging on the frozen commits), `4768e98` (frontend `finalVerification` schema matches design §9).
+  - *Model setup that worked:* red-lead Opus 5.5 (effort low), hunters / Blue / Threat Intel Sonnet 5.5, Arbiter Opus 5.5 (effort medium), Gatekeeper / Containment / Triage `gpt-6.2-sol`; GPT refuses judge and exploit work, so exploit-touching roles run on Anthropic. `ANTFLOW_CAMPAIGN_STEP_BUDGET=1000`.
+- **Merged `origin/develop` into PR #42 (2026-12-02, at `9f8962a`):** brought in PRs #31, #39–#41, #43, #44 and #46 (3D workflow campus, issues #33–#37). Conflicts: the `backend/fixtures/targets/paymesh-*` files and `paymesh2026.test.ts` stay deleted (no in-repo targets), so #46's fixture bind change is superseded (the user's real repos bind `0.0.0.0`); develop's completed checkpoint entries moved to `docs/CHANGELOG.md`.
 - **Not yet verified / known limits (Red Team v2):**
-  - E2E with real credentials (plan "Manual checks for the user") not run: PayMesh as one system, `.env` overlay, judge citations, fix-repo patching, hints and pause/resume, FP → suppression awaiting a second approver.
+  - Open E2E issues (GitHub, label `e2e`): resync fails on a checked-out clone branch; interrupted runs leave worktrees and dangling judge sessions; red-lead tool names mangled through the provider gateway (`missing_output`); `MAX_CANDIDATES_JUDGED=5`; hunter probe cap; no `re-judging` run status; effort display (#47).
   - Cell evidence for foreign contexts is a floor (≥ 2 distinct principals used in the campaign), not proof the other user's object was touched.
   - Focused runs reuse audit runs, so they block a manual audit of the same system (409) and a refused start leaves the cluster `needs_human`; the watchdog reports them as `campaignsStarted`, never `incidentsOpened`.
   - Skill versions still cannot be activated (no answer-key regression runner); playbook versions record regression `not_available` and need only four-eyes.
   - The campaign agent tree shows finished runs only; a per-agent stop applies to that agent's next runs. A human stop skips judging.
   - Rules of engagement apply to campaign and judge probes only (not to patch-verification test runs or the staging canary).
   - Event name `TRUST_GATE_RESULT` kept for the §9 report; canary replay when `fixTargetId` ≠ entry service is unproven; the judge runs only after repo tests pass.
-  - Backend restart needed so migrations `0011`–`0015` apply before E2E.
-- **Next Immediate Action:** Freeze spec and code, restart the E2E stack (migrations through `0015`), and run the plan's manual checks 1–8 sequentially (one campaign at a time, to avoid the provider rate limits seen on 2026-11-30). Record outcomes here; open issues for anything the judge or coverage gate gets wrong. Still open from earlier checkpoints: public target repo hosting + Azure deploy, P3 canary happy path against live GitHub, re-run of infra-`failed` incidents, reporting "exploit time budget exhausted" separately from `not_exploitable`.
+- **Next Immediate Action:** Review and merge PR #42; triage the E2E issues; optionally approve `inc_d85fc4b4` to exercise the Draft PR publisher.
 
 ---
 

@@ -98,7 +98,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
   const cards: KpiCardSpec[] = [
     {
       id: 'm1-exposure',
-      label: 'Exposure Window · M1',
+      label: 'Exposure Window',
       value: formatDurationMs(m1?.medianToContainmentMs),
       valueClass: 'text-zinc-100',
       subline: m1
@@ -115,7 +115,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
     },
     {
       id: 'm2m3-gateway',
-      label: 'Gateway Defense · M2/M3',
+      label: 'Gateway Defense',
       value: formatPct(m2m3?.attackBlockRatePct),
       valueClass: blockRateTone,
       subline: m2m3
@@ -135,7 +135,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
     },
     {
       id: 'm4m5-trust',
-      label: 'Trust Gate Rigor · M4/M5',
+      label: 'Trust Gate Rigor',
       value: formatPct(m4m5?.passRatePct),
       valueClass: trustPassTone,
       subline: 'Trust Gate pass rate',
@@ -153,7 +153,7 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
     },
     {
       id: 'm7m8-spend',
-      label: 'Workforce Spend · M7/M8',
+      label: 'Workforce Spend',
       value: formatUsd(m7m8?.estimatedUsd),
       valueClass: 'text-zinc-100',
       subline: m7m8

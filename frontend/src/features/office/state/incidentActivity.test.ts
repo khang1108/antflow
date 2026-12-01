@@ -30,7 +30,11 @@ const at = (second: number) => T0 + second * 1000;
 describe('deriveIncidentActivity', () => {
   it('shows the Arbiter replaying in the sandbox even though no LLM is thinking', () => {
     expect(deriveIncidentActivity(run, at(40))).toEqual({
-      [roleActivityKey('Arbiter')]: { status: 'working', label: 'Replaying the exploit in the sandbox' },
+      [roleActivityKey('Arbiter')]: {
+        status: 'working',
+        label: 'Replaying the exploit in the sandbox',
+        stageRoom: 'docker_station',
+      },
     });
   });
 
@@ -48,6 +52,8 @@ describe('deriveIncidentActivity', () => {
     expect(activity[roleActivityKey('Security Gatekeeper')]).toEqual({
       status: 'error',
       label: 'Draft PR blocked',
+      stageRoom: 'approval_hub',
+      preferredAnchorId: 'approval-sign-01',
       message: 'Registered GitHub target is not connected',
     });
     expect(activity[roleActivityKey('Red Team Operator')]?.status).toBe('completed');
@@ -67,10 +73,20 @@ describe('deriveIncidentActivity', () => {
     expect(activity[roleActivityKey('Blue Team Engineer')]).toEqual({
       status: 'collaborating',
       label: 'Patching (round 1)',
+      stageRoom: 'duel_arena',
+      preferredAnchorId: 'arena-blue-duelist',
     });
     expect(activity[roleActivityKey('Red Team Operator')]).toEqual({
       status: 'collaborating',
       label: 'Testing bypasses (round 1)',
+      stageRoom: 'duel_arena',
+      preferredAnchorId: 'arena-red-duelist',
+    });
+    expect(activity[roleActivityKey('Arbiter')]).toEqual({
+      status: 'meeting',
+      label: 'Adjudicating round (round 1)',
+      stageRoom: 'duel_arena',
+      preferredAnchorId: 'arena-referee-arbiter',
     });
   });
 
@@ -79,7 +95,9 @@ describe('deriveIncidentActivity', () => {
       [event(1, 'ADVISORY_RECEIVED'), event(2, 'EXPOSURE_ASSESSED', { affected: true })],
       at(5),
     );
+    expect(triageActivity[roleActivityKey('Threat Intel Analyst')]?.stageRoom).toBe('radar_tower');
     expect(triageActivity[roleActivityKey('Triage & Hunt Analyst')]?.status).toBe('meeting');
+    expect(triageActivity[roleActivityKey('Triage & Hunt Analyst')]?.stageRoom).toBe('briefing_room');
 
     const reconActivity = deriveIncidentActivity(
       [
@@ -90,6 +108,7 @@ describe('deriveIncidentActivity', () => {
       at(6),
     );
     expect(reconActivity[roleActivityKey('Recon & Threat Modeler')]?.status).toBe('completed');
+    expect(reconActivity[roleActivityKey('Recon & Threat Modeler')]?.stageRoom).toBe('knowledge_lab');
     expect(reconActivity[roleActivityKey('Triage & Hunt Analyst')]).toBeUndefined();
   });
 
@@ -108,6 +127,8 @@ describe('deriveIncidentActivity', () => {
     expect(activity[roleActivityKey('Security Gatekeeper')]).toEqual({
       status: 'waiting',
       label: 'Awaiting human approval for Draft PR',
+      stageRoom: 'approval_hub',
+      preferredAnchorId: 'approval-sign-01',
       incidentId: 'inc-1',
       incidentTitle: 'Prototype Pollution in lodash',
     });
@@ -155,6 +176,7 @@ describe('deriveIncidentActivity', () => {
     expect(derived[roleActivityKey('Red Team Operator')]).toEqual({
       status: 'working',
       label: 'Preparing exploit proof',
+      stageRoom: 'docker_station',
       incidentId: 'inc-fin',
       incidentTitle: 'Finledger Race',
       targetId: 't-finledger',
@@ -226,5 +248,34 @@ describe('deriveIncidentActivity', () => {
       new Date(at(28)).toISOString(),
     );
     expect(byTarget['t-minibank']?.[roleActivityKey('Security Gatekeeper')]).toBeUndefined();
+  });
+
+  it('routes events across all 8 workflow stage rooms cleanly', () => {
+    const radar = deriveIncidentActivity([event(1, 'RUNTIME_DETECTION')], at(5));
+    expect(radar[roleActivityKey('Triage & Hunt Analyst')]?.stageRoom).toBe('radar_tower');
+
+    const briefing = deriveIncidentActivity([event(1, 'INCIDENT_OPENED')], at(5));
+    expect(briefing[roleActivityKey('Arbiter')]?.stageRoom).toBe('briefing_room');
+    expect(briefing[roleActivityKey('Arbiter')]?.preferredAnchorId).toBe('briefing-lead-01');
+
+    const knowledge = deriveIncidentActivity([event(1, 'THREAT_MODEL_READY')], at(5));
+    expect(knowledge[roleActivityKey('Recon & Threat Modeler')]?.stageRoom).toBe('knowledge_lab');
+
+    const shield = deriveIncidentActivity([event(1, 'CONTAINMENT_ACTIVATED')], at(5));
+    expect(shield[roleActivityKey('Containment Officer')]?.stageRoom).toBe('shield_post');
+
+    const coding = deriveIncidentActivity([event(1, 'REMEDIATION_PLAN_READY')], at(5));
+    expect(coding[roleActivityKey('Blue Team Engineer')]?.stageRoom).toBe('coding_bay');
+
+    const docker = deriveIncidentActivity([event(1, 'ROLLOUT_STARTED')], at(5));
+    expect(docker[roleActivityKey('Security Gatekeeper')]?.stageRoom).toBe('docker_station');
+
+    const arenaOracle = deriveIncidentActivity([event(1, 'IMPACT_ORACLE_FROZEN')], at(5));
+    expect(arenaOracle[roleActivityKey('Arbiter')]?.stageRoom).toBe('duel_arena');
+    expect(arenaOracle[roleActivityKey('Arbiter')]?.preferredAnchorId).toBe('arena-referee-arbiter');
+
+    const approval = deriveIncidentActivity([event(1, 'DRAFT_PR_CREATED')], at(5));
+    expect(approval[roleActivityKey('Security Gatekeeper')]?.stageRoom).toBe('approval_hub');
+    expect(approval[roleActivityKey('Security Gatekeeper')]?.preferredAnchorId).toBe('approval-launch-01');
   });
 });

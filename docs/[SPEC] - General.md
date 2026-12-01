@@ -370,7 +370,7 @@ Web only. Màn hình (`frontend/src/features/`): **Overview** (SOC dashboard M1�
 
 ### 6.9 Văn phòng 3D & SOC War Room [Đã build]
 
-8 worker thực của org đóng tại `Security HQ`, triển khai ra pod của từng target khi xử lý; hành vi lấy từ sự kiện thật. War Room là cửa sổ chat chiếu **một chiều** từ `runtime_events` đã redact: ngữ cảnh của Red/Blue không bao giờ đọc lại kênh này (cô lập thông tin).
+Khuôn viên 3D `3×3` theo giai đoạn quy trình: `lounge` trung tâm + 8 phòng chuyên trách (radar, briefing, docker station, duel arena, coding bay, shield post, approval hub, knowledge lab). 8 worker thực của org di chuyển giữa các phòng theo bước đang chạy; hành vi lấy từ sự kiện thật. War Room là cửa sổ chat chiếu **một chiều** từ `runtime_events` đã redact: ngữ cảnh của Red/Blue không bao giờ đọc lại kênh này (cô lập thông tin).
 
 ### 6.10 Security Knowledge Graph trên UI [Đã build]
 

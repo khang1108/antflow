@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { STAGE_ROOM_ORDER } from '../model/tokens';
+import {
+  CAMPUS_ANCHORS,
+  CAMPUS_ANCHORS_BY_ID,
+  CAMPUS_BRIDGES,
+  CAMPUS_ROOMS,
+  CAMPUS_ROOMS_BY_ID,
+} from '../simulation/campusLayout';
+import { createCampusWalkableGrid } from '../simulation/floorPlan';
+import { findGridPath } from '../simulation/pathfinding';
 import {
   computeCampusOverviewCamera,
   computeCampusPlacements,
+  computeStageRoomFocusTarget,
+  computeWorkflowCampusOverviewCamera,
   FIRST_ROW_Z,
   FLEET_COMMAND_POS,
   getDepartmentDisplayLabel,
   OVERVIEW_ZOOM_MAX,
   OVERVIEW_ZOOM_MIN,
+  WORKFLOW_CAMPUS_OVERVIEW_CAMERA,
   X_STEP,
   Z_STEP,
   type CampusDepartment,
@@ -150,5 +163,57 @@ describe('campusGrid', () => {
       getDepartmentDisplayLabel({ name: 'finledger-pay', displayName: '   ' }),
     ).toBe('finledger-pay');
     expect(getDepartmentDisplayLabel({ name: 'finledger-pay' })).toBe('finledger-pay');
+  });
+
+  it('defines 9 fixed workflow stage rooms, 12 walkable bridges, and valid A* paths from Lounge to every stage', () => {
+    expect(CAMPUS_ROOMS).toHaveLength(9);
+    expect(CAMPUS_BRIDGES).toHaveLength(12);
+    for (const roomId of STAGE_ROOM_ORDER) {
+      expect(CAMPUS_ROOMS_BY_ID.get(roomId)).toBeDefined();
+    }
+
+    expect(computeWorkflowCampusOverviewCamera()).toEqual(WORKFLOW_CAMPUS_OVERVIEW_CAMERA);
+    const arenaCam = computeStageRoomFocusTarget('duel_arena');
+    expect(arenaCam.targetZ).toBeGreaterThan(20);
+    expect(arenaCam.zoom).toBeGreaterThan(1.5);
+
+    const grid = createCampusWalkableGrid();
+    // Every walkable campus anchor must be walkable on the grid
+    for (const anchor of CAMPUS_ANCHORS) {
+      if (anchor.interactionType === 'desk') continue;
+      const cell = grid.worldToGrid(anchor.position.x, anchor.position.z);
+      expect(grid.isWalkable(cell.col, cell.row)).toBe(true);
+    }
+
+    // Referee podium anchors sit at elevation y = 0.28
+    expect(CAMPUS_ANCHORS_BY_ID.get('arena-referee-arbiter')?.position.y).toBe(0.28);
+    expect(CAMPUS_ANCHORS_BY_ID.get('arena-referee-gatekeeper')?.position.y).toBe(0.28);
+
+    // Inter-island void between rooms is strictly blocked
+    const voidCell = grid.worldToGrid(-14, -12);
+    expect(grid.isWalkable(voidCell.col, voidCell.row)).toBe(false);
+
+    // Every stage room is reachable by A* pathfinding from Central Lounge
+    const loungeStart = CAMPUS_ANCHORS_BY_ID.get('lounge-sofa-01')!.position;
+    const roomCheckTargets: Record<string, string> = {
+      lounge: 'lounge-pingpong-01',
+      radar_tower: 'radar-console-01',
+      briefing_room: 'briefing-lead-01',
+      knowledge_lab: 'knowledge-holo-01',
+      shield_post: 'shield-gate-01',
+      coding_bay: 'coding-seat-01',
+      docker_station: 'docker-console-01',
+      duel_arena: 'arena-referee-arbiter',
+      approval_hub: 'approval-sign-01',
+    };
+
+    for (const roomId of STAGE_ROOM_ORDER) {
+      const targetAnchor = CAMPUS_ANCHORS_BY_ID.get(roomCheckTargets[roomId]!)!;
+      const path = findGridPath(grid, loungeStart, {
+        x: targetAnchor.position.x,
+        z: targetAnchor.position.z,
+      });
+      expect(path.length).toBeGreaterThan(0);
+    }
   });
 });

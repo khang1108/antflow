@@ -15,8 +15,10 @@ import {
 } from '../simulation/floorPlan';
 import {
   buildCampusDeploymentPlan,
+  buildWorkflowStagePlan,
   resolvePreferredScopedWorkerId,
   resolveSelectedDepartmentWorker,
+  resolveStageRoomForTarget,
   resolveVisibleDepartmentWorkers,
   type ActivitiesByTargetMap,
 } from './departmentRoster';
@@ -546,5 +548,38 @@ describe('departmentRoster (Concept C)', () => {
     for (const hex of forbiddenCobalt) {
       expect(tokenDump).not.toContain(hex);
     }
+  });
+
+  it('builds 9-room WorkflowStagePlan with 8 solid workers and campus behavior directives', () => {
+    const workers: OfficeWorker[] = [
+      { ...CORE_ROSTER[0]!, status: 'idle' },
+      { ...CORE_ROSTER[1]!, status: 'meeting', stageRoom: 'briefing_room', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[2]!, status: 'working', stageRoom: 'knowledge_lab', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[3]!, status: 'meeting', stageRoom: 'duel_arena', preferredAnchorId: 'arena-referee-arbiter', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[4]!, status: 'waiting', stageRoom: 'approval_hub', preferredAnchorId: 'approval-sign-01', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[5]!, status: 'collaborating', stageRoom: 'duel_arena', preferredAnchorId: 'arena-red-duelist', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[6]!, status: 'collaborating', stageRoom: 'duel_arena', preferredAnchorId: 'arena-blue-duelist', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[7]!, status: 'working', stageRoom: 'shield_post', assignedTargetId: 'finledger-pay' },
+    ];
+
+    const plan = buildWorkflowStagePlan(workers);
+    expect(plan.workers).toHaveLength(8);
+    expect(plan.workers.every((w) => !w.isHoloRelay)).toBe(true);
+    expect(plan.summaryByRoomId.get('lounge')?.workerCount).toBe(1);
+    expect(plan.summaryByRoomId.get('briefing_room')?.workerCount).toBe(1);
+    expect(plan.summaryByRoomId.get('knowledge_lab')?.workerCount).toBe(1);
+    expect(plan.summaryByRoomId.get('duel_arena')?.workerCount).toBe(3);
+    expect(plan.summaryByRoomId.get('duel_arena')?.tone).toBe('rose');
+    expect(plan.summaryByRoomId.get('approval_hub')?.tone).toBe('amber');
+    expect(plan.summaryByRoomId.get('shield_post')?.active).toBe(true);
+    expect(resolveStageRoomForTarget('finledger-pay', plan.workers)).toBe('approval_hub');
+
+    const redArenaBehavior = mapStatusToBehavior(plan.workers[5]!, true, 'campus');
+    expect(redArenaBehavior.targetZone).toBe('duel_arena');
+    expect(redArenaBehavior.preferredAnchorId).toBe('arena-red-duelist');
+
+    const idleLoungeBehavior = mapStatusToBehavior(plan.workers[0]!, true, 'campus');
+    expect(idleLoungeBehavior.targetZone).toBe('lounge');
+    expect(idleLoungeBehavior.allowWandering).toBe(true);
   });
 });

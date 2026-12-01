@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Lock, LogOut, Save, Trash2 } from 'lucide-react';
+import { Save, Trash2 } from 'lucide-react';
 import { ZodError } from 'zod';
 import {
   integrationsApi,
@@ -8,7 +8,6 @@ import {
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 
@@ -20,7 +19,6 @@ export function SettingsPage() {
   const principal = useWorkforceStore((s) => s.principal);
   const updateWorkspaceProfile = useWorkforceStore((s) => s.updateWorkspaceProfile);
   const clearWorkspaceData = useWorkforceStore((s) => s.clearWorkspaceData);
-  const signOut = useWorkforceStore((s) => s.signOut);
 
   const [orgNameDraft, setOrgNameDraft] = useState<string | null>(null);
   const [principalNameDraft, setPrincipalNameDraft] = useState<string | null>(null);
@@ -87,16 +85,10 @@ export function SettingsPage() {
         title="Settings"
         subtitle="Workspace profile, assigned roles, and organization-approved AI models."
         actions={
-          <>
-            <Button variant="secondary" onClick={() => void signOut()}>
-              <LogOut className="h-3.5 w-3.5" />
-              Sign out
-            </Button>
-            <Button variant="danger" onClick={clearWorkspaceData}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear local data
-            </Button>
-          </>
+          <Button variant="danger" onClick={clearWorkspaceData}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear local data
+          </Button>
         }
       />
 
@@ -174,7 +166,7 @@ export function SettingsPage() {
           </div>
         </form>
 
-        {/* Right Island: Available AI Models + Security Boundary */}
+        {/* Right Island: Available AI Models */}
         <section className="af-island space-y-4 p-5">
           <div className="border-b border-dashed border-[#26262f] pb-3.5">
             <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
@@ -218,13 +210,6 @@ export function SettingsPage() {
             </div>
           )}
 
-          <InsightCard
-            tone="emerald"
-            icon={<Lock className="h-3.5 w-3.5" />}
-            title="Secret-Blind Execution Boundary"
-          >
-            Provider API keys and GitHub tokens remain encrypted in the backend control plane and are never exposed to the browser or Digital Worker contexts.
-          </InsightCard>
         </section>
       </div>
     </div>

@@ -41,7 +41,6 @@ export function OverviewPage() {
   const [selectedTargetId, setSelectedTargetId] = useState('');
   const [activeTab, setActiveTab] = useState<OverviewTab>('dashboard');
   const [dashboard, setDashboard] = useState<TelemetryDashboardResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +67,6 @@ export function OverviewPage() {
         );
       } finally {
         if (reqId === requestSeqRef.current) {
-          setLoading(false);
           setRefreshing(false);
         }
       }
@@ -106,8 +104,6 @@ export function OverviewPage() {
       {/* Row 1: Floating Island Hero Banner */}
       <HeroWelcomeBanner
         displayName={authSession?.principal.displayName}
-        subsystems={dashboard?.subsystems ?? null}
-        loading={loading}
       />
 
       {/* Floating Capsule Control & View Switcher Strip */}
@@ -159,16 +155,6 @@ export function OverviewPage() {
                 </option>
               ))}
             </select>
-          </div>
-
-          <div className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#282830] bg-[#17171d] px-3.5 text-[0.72rem] text-zinc-300">
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                error ? 'bg-rose-400' : 'animate-pulse bg-emerald-400'
-              }`}
-            />
-            <span className="tabular-nums">Live · 5s</span>
           </div>
 
           <Button

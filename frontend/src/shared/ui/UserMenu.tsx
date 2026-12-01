@@ -14,9 +14,9 @@ export interface UserMenuProps {
 }
 
 const MENU_POSITION_CLASS: Record<NonNullable<UserMenuProps['placement']>, string> = {
-  'bottom-right': 'top-full right-0 mt-2 origin-top-right',
-  'top-left': 'bottom-full left-0 mb-2 origin-bottom-left',
-  'right-end': 'bottom-0 left-full ml-3 origin-bottom-left',
+  'bottom-right': 'sm:top-full sm:right-0 sm:bottom-auto sm:left-auto sm:mt-2 sm:origin-top-right',
+  'top-left': 'sm:bottom-full sm:left-0 sm:mb-2 sm:origin-bottom-left',
+  'right-end': 'sm:bottom-0 sm:left-full sm:ml-3 sm:origin-bottom-left',
 };
 
 export function UserMenu({
@@ -105,7 +105,7 @@ export function UserMenu({
           role="menu"
           className={cn(
             'user-menu-popover fixed z-50 w-58 rounded-[20px] border border-[#282830] bg-[#121217] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)] sm:absolute',
-            'bottom-16 left-3 sm:bottom-auto sm:left-auto',
+            'bottom-16 left-3',
             MENU_POSITION_CLASS[placement],
           )}
         >
