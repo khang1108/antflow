@@ -47,92 +47,65 @@ Toàn bộ dùng chung provider config "GPT & Gemini Pool". Step budget của ca
 
 ## 2. Kiến trúc giải pháp (solution architecture)
 
-```mermaid
-flowchart TB
-  subgraph FE["Frontend — React 19 + Vite (AntFlow)"]
-    UI_SIG["Signal Sources<br/>(start audit)"]
-    UI_CAMP["Campaigns<br/>(agent tree · candidates · judge)"]
-    UI_INC["Incident Command<br/>(remediation · containment · trace)"]
-    UI_APP["Approvals"]
-    UI_OFF["3D Office / War room"]
-  end
+Kiến trúc được vẽ theo **mô hình C4**, đi từ tổng quát đến chi tiết. Có thêm một view về ranh giới tin cậy, vì đó là phần quan trọng nhất về bảo mật. Mã nguồn Mermaid của từng sơ đồ nằm trong [diagrams/](diagrams/) (`*.mmd`). Ảnh PNG được render từ chính các file đó.
 
-  subgraph BE["Backend — Fastify 5 (một process)"]
-    API["api/v1 routes<br/>authGuard · Zod · orgId scoping"]
+### 2.1 Level 1: System Context (hệ thống nói chuyện với ai)
 
-    subgraph WF["workflow/ — KHI NÀO chạy"]
-      SIG_A["signals/intel<br/>Flow A: OSV watchdog → advisory chain"]
-      SIG_B["signals/audit<br/>Flow B: audit cả system"]
-      SIG_C["signals/runtime<br/>Flow C: anomaly → focused campaign"]
-      CAMP["campaign/<br/>targetCampaign · rejudge · VEX · suppression"]
-      INC["incident/<br/>aggregate + state machine"]
-      PIPE["pipeline/<br/>03-campaign → 04-contain → 05-engagement → 06-rollout → publish"]
-    end
+![System context](diagrams/arch-1-context.png)
 
-    subgraph WK["workforce/ — AI và CÁCH suy luận"]
-      HARN["harness/<br/>agentHarness loop · IAM-gated tools"]
-      RUN["harness/campaign<br/>red-lead runner · blackboard · coverage<br/>systemInstance"]
-      ENG["harness/engagement<br/>Red↔Blue loop · patch-breaker"]
-      JUDGE["roles/arbiter<br/>judge · verdictBoundary · patchVerification"]
-      GK["roles/security-gatekeeper<br/>gatekeeperReview (advisory)"]
-    end
+<sub>Nguồn: [diagrams/arch-1-context.mmd](diagrams/arch-1-context.mmd)</sub>
 
-    subgraph SH["shield/ — bảo vệ runtime"]
-      GW["Shield Gateway :4330<br/>/t/:org/:target/*"]
-      CONT["containment<br/>block_signature · luôn chờ người duyệt"]
-      ROLL["rollouts<br/>staging canary"]
-    end
+- **Hai loại người dùng:** *engineer* (onboard system, chạy audit, điều khiển campaign) và *approver* (duyệt mọi thứ đi ra ngoài). Một approver không được duyệt chính đề xuất của mình (four-eyes).
+- **AntFlow chỉ gọi ra ngoài qua `boundedFetch`:** bắt buộc HTTPS, host phải nằm trong allowlist chính xác, có timeout, giới hạn số byte và cấm redirect. GitHub chỉ nhận **Draft PR**, và chỉ sau khi người duyệt. Không có đường nào tới production.
+- **Docker** là nơi duy nhất code của target được *chạy*. Phía AntFlow chỉ *đọc* code (code graph) và *sửa* code trên worktree.
 
-    subgraph PL["platform/ — quản trị"]
-      IAM["workers · iamGate<br/>listEffectiveByWorker (deny precedence)"]
-      GOV["governance · approvals<br/>four-eyes"]
-      TGT["targets · rules of engagement<br/>architectureMemory"]
-    end
+### 2.2 Level 2: Containers (các khối chạy thật)
 
-    subgraph EN["engine/ — kỹ thuật thuần"]
-      CG["code-graph<br/>(0 LLM token)"]
-      SB["sandbox<br/>Docker hardened"]
-      GR["guardrails<br/>redaction · path containment"]
-    end
+![Containers](diagrams/arch-2-container.png)
 
-    subgraph IN["integrations/"]
-      LLM["llm<br/>provider vault · model registry · cost"]
-      GH["github<br/>Draft PR publisher"]
-    end
+<sub>Nguồn: [diagrams/arch-2-container.mmd](diagrams/arch-2-container.mmd)</sub>
 
-    DB[("SQLite (Drizzle)<br/>antflow.db")]
-  end
+| Container | Công nghệ | Ghi chú |
+|---|---|---|
+| Web app | React 19 + Vite | Không giữ secret nào. Token chỉ là Bearer của phiên đăng nhập |
+| Control-plane API | Fastify 5 `:4410` | Mọi route kiểm tra `orgId` và vai trò ở backend, không tin React |
+| Background jobs | job queue + `AsyncSemaphore` | Campaign, judge, incident pipeline, watchdog. Mỗi system instance chiếm một slot `ANTFLOW_MAX_CONCURRENT_SANDBOXES` |
+| Shield Gateway | Fastify `:4330`, **cùng process** | Proxy `/t/:org/:target/*`. Chỉ áp các rule containment *đã được duyệt* |
+| antflow.db | SQLite + Drizzle | Migration viết tay, áp theo thứ tự tên |
+| Target store | `ANTFLOW_TARGETS_ROOT` | Clone và worktree nằm **ngoài** source tree, nên không lọt vào context của agent |
+| System instance | Docker, mạng `--internal` | Cả system (edge + ledger + hub) chạy chung một mạng không có Internet. **Mỗi lần judge dùng một instance mới** để không dính state của campaign |
 
-  subgraph DOCKER["Docker — sandbox"]
-    SYS1["System instance (campaign)<br/>edge + ledger + hub<br/>mạng --internal"]
-    SYS2["System instance MỚI cho mỗi lần judge<br/>(fresh, không dùng chung state)"]
-  end
+### 2.3 Level 3: Components bên trong backend (6 tầng)
 
-  PROV["LLM providers<br/>Anthropic (Opus/Sonnet) · OpenAI (gpt-6.2-sol)"]
-  REPO["Clones & worktrees<br/>ANTFLOW_TARGETS_ROOT (ngoài source tree)"]
-  GITHUB["GitHub (Draft PR — chỉ sau khi người duyệt)"]
+![Backend components](diagrams/arch-3-component.png)
 
-  FE -->|"/api (Bearer)"| API
-  API --> WF
-  WF --> WK
-  WK --> PL
-  WK --> EN
-  WF --> SH
-  HARN --> LLM --> PROV
-  RUN --> SB --> SYS1
-  JUDGE --> SB --> SYS2
-  CG --> REPO
-  ENG --> REPO
-  GH --> GITHUB
-  WF --> DB
-  PL --> DB
-```
+<sub>Nguồn: [diagrams/arch-3-component.mmd](diagrams/arch-3-component.mmd)</sub>
 
-**Đọc sơ đồ thế nào:** chiều import chủ đạo là từ trên xuống, `api → workflow → workforce/shield → platform/integrations → engine → contracts/db`.
+**Đọc từ trên xuống.** Import chủ đạo đi theo chiều này: `api → workflow → workforce/shield → platform/integrations → engine → db`. Đây là quy ước, không bị lint cưỡng chế.
 
-**Hai bất biến quan trọng nhất:**
-- **IAM ở runtime.** Mọi tool call của agent đều qua `iamGate`, dùng `listEffectiveByWorker`, nên quy tắc *deny thắng allow* luôn được giữ. Danh sách `tools:` trong markdown của agent chỉ là *yêu cầu*, không phải quyền.
-- **Không có đường code nào để AI tự merge hay tự deploy production.** Push nhánh, tạo PR và apply patch đều phải qua `ApprovalRequest` do con người duyệt. Containment luôn ở trạng thái `pending_approval` cho tới khi người duyệt.
+| Tầng | Trả lời câu hỏi | Thành phần chính |
+|---|---|---|
+| ① api/ · core/ | Request vào bằng cách nào? | Route `/api/v1`, `authGuard`, `boundedFetch`, `container.ts` (DI root nối mọi service) |
+| ② workflow/ | **Khi nào** chạy cái gì? | 3 nguồn tín hiệu A/B/C, driver campaign, incident aggregate, pipeline 03→06 |
+| ③ workforce/ | **AI nào** làm và suy luận ra sao? | Agent loop, red-lead runner, Red↔Blue, judge và verify patch, các review chỉ mang tính tư vấn |
+| ④ shield/ | Chặn tạm thời trong lúc chờ vá | Gateway, containment, staging canary |
+| ⑤ platform/ · integrations/ | Ai được làm gì, nói chuyện với bên ngoài | **iamGate**, approvals, rules of engagement, LLM vault, GitHub |
+| ⑥ engine/ · db/ | Công cụ thuần kỹ thuật | Code graph (0 token LLM), sandbox Docker, guardrails, schema |
+
+### 2.4 Ranh giới tin cậy khi chạy (trust boundaries)
+
+![Runtime trust boundaries](diagrams/arch-4-runtime-trust.png)
+
+<sub>Nguồn: [diagrams/arch-4-runtime-trust.mmd](diagrams/arch-4-runtime-trust.mmd)</sub>
+
+Một lệnh của agent phải đi qua **bốn lớp kiểm tra** (các ô đỏ):
+
+1. **`iamGate`.** Mọi tool call được đối chiếu với grant *hiệu lực* của worker sở hữu agent, qua `listEffectiveByWorker`. Thứ tự ưu tiên là `hard_deny > deny > require_approval > approval_ceiling > allow > default deny`. Danh sách `tools:` trong markdown của agent chỉ là *yêu cầu*.
+2. **Rules of engagement.** Mọi probe HTTP, của campaign hay của judge, chỉ được bắn vào route, method và tốc độ đã khai báo cho target.
+3. **Guardrails.** Secret bị redact trước khi tới LLM, log hay audit. Mọi đường dẫn file bị giới hạn trong worktree, không thoát ra ngoài được.
+4. **`verdictBoundary`.** Judge nói `confirmed` hoặc `fixed` mà không cite được *PoC replay đã ghi lại* và *request control* thì verdict tự bị hạ xuống. LLM không thể "tuyên bố suông".
+
+Vùng Docker được coi là **không tin cậy**: code target có thể độc hại và chỉ chạy sau mạng `--internal`. Ra khỏi hệ thống chỉ có **một cửa**: `ApprovalRequest` do con người duyệt, dùng **một lần** cho mỗi `actionFingerprint`.
 
 ---
 
