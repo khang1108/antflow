@@ -6,8 +6,12 @@ objects exist, which states they move through, what the API serves today, and wh
 should show.
 
 Source of truth for intent: [`red-team-engine-design.md`](red-team-engine-design.md) (the approved
-spec). This document reflects **what is actually built on `feature/red-team-v2` as of 2026-11-30**,
-and marks spec items that are not built yet so you don't design against data that doesn't exist.
+spec). This document was written against `feature/red-team-v2` on 2026-11-30 and **updated on
+2026-12-01** after the completion plan (phases 0–8, PR #42): the deterministic differential oracle
+was replaced by the `arbiter-judge` (§5), campaigns run on whole multi-service systems, and the
+engineer features in §9 plus the Campaigns / Playbooks screens are built. §5 and §9–§12 were
+rewritten; the other sections were corrected where they named removed pieces (Trust Gate, held-out
+variants, invariant operationalization).
 
 ---
 
@@ -53,13 +57,14 @@ human decides what ships."**
 | **Cell** | One concrete test case of a playbook (e.g. route × principal × object). Must end with an evidenced outcome. | Campaign view |
 | **Test principal** | A test identity an agent acquired *by itself* (signed up, logged in, minted/signed a token). Shown only as a placeholder like `{{principal:partner_acme}}` — never the credential. | Blackboard notes |
 | **Hypothesis** | An attack idea the `threat-modeler` agent formed from the code (any CWE). Becomes a dynamic cell of the `open-hunt` playbook. | Blackboard notes / coverage |
-| **Blackboard entry** | A note on the campaign's shared board: `note`, `hypothesis`, `probe_result`, `hint`, `escalation`. Includes per-agent run digests and the final scope report. | Campaign view |
+| **Blackboard entry** | A note on the campaign's shared board: `note`, `hypothesis`, `probe_result`, `hint`, `escalation`, `human_hint`. Includes per-agent run digests and the final scope report. | Campaign view |
 | **Candidate** | A claimed finding submitted for Arbiter judgment: exploit scenario + oracle + controls. | Campaign view |
-| **Arbiter** | Deterministic judge. Confirms a candidate only via the differential rule (§5). | Shown as verdict, not as a chat agent |
+| **Arbiter / arbiter-judge** | The worker and its judge agent. Confirms a candidate only in a judge session on a fresh system instance, citing requests it recorded itself (§5). | Judge session per candidate (verdict, reasoning, cited requests) |
+| **System** | Repos that run together (microservices); a campaign attacks the whole system. Findings carry entry service, exposure and fix repo. | Repositories (system badge), campaign header, incident Finding scope |
 | **Incident** | A confirmed issue moving through containment → fix → staging canary → approval → Draft PR. | Incidents, Incident Command |
 | **Finding** | The vulnerability record inside an incident, with its own fix lifecycle. | Incident Command |
 | **VEX statement** | For advisories: "this CVE does / does not affect this target, because …", with evidence. Exportable as OpenVEX. | Signal Sources (VEX panel) |
-| **Business invariant** | A rule written in plain language by a human ("a wallet balance never goes negative"); an agent turns it into a frozen automated check. | Target settings |
+| **Business invariant** | A rule written in plain language by a human ("a wallet balance never goes negative"), passed verbatim to hunters and the judge. | Target settings |
 | **Finding feedback** | Human verdict on an incident: true positive / false positive / accepted risk / duplicate. | Incident view |
 | **Missed bug** | A bug a human found that the campaigns missed; feeds agent self-improvement. | Target settings |
 | **Skill version** | A proposed upgrade to an agent's knowledge pack, written by an improver agent; must pass regression and human approval. | Approvals |
@@ -96,8 +101,8 @@ human decides what ships."**
          Containment proposal (always waits for human approval, ≤ 7 days)
                                     │
          Blue engagement: root-cause-analyst → patch-author → regression-writer
-           re-attacked by patch-breaker + held-out variants (variant-adversary)
-           Trust Gate checks · Security Gatekeeper review (can only make it stricter)
+           re-attacked by patch-breaker; checks: repo tests → judge `patch` session → integrity
+           Security Gatekeeper review (can only make it stricter)
                                     │
          Staging canary (never production)
                                     │
@@ -183,27 +188,33 @@ A hunter's word alone never counts; the orchestrator checks evidence against the
 
 ## 5. Arbiter: what "confirmed" means (worth a dedicated visual)
 
-Every confirmation run starts from a fresh sandbox. Three conditions must all hold:
+Only the **arbiter-judge** (an LLM agent owned by the Arbiter worker) confirms. Red's candidate is a
+claim, never evidence. For each candidate (at most 5 per campaign):
 
-1. oracle on clean state = **false**
-2. oracle after the exploit = **true**
-3. oracle after **each** control = **false**
+1. The harness boots a **fresh instance of the whole system** (every member, new internal network);
+   the hunters' exploration instance is never reused.
+2. The judge sees only the claim (title, class, entry service, PoC requests, claimed effect, owner
+   principal), the playbook's criteria and the business invariants. It never sees Red's notes or
+   blackboard.
+3. Every request the judge sends is recorded with a `requestId` and labelled `poc_replay`, `control`
+   or `observe`. Every judge tool call goes through the runtime IAM gate and is audited.
+4. Verdict `confirmed` (or `fixed` for a patch session) is accepted only if it cites at least one
+   recorded `poc_replay` **and** one recorded `control` from this session; otherwise code downgrades
+   it to `needs_more_evidence` (shown as "downgraded" on the session).
+5. With `confirmed`, the judge also writes measured impact facts (auth required, exposed field
+   classes, affected routes/services, what it enables); severity is computed from those facts.
 
 Example, BOLA on `GET /wallets/:id`:
 
-| # | Request | Must return | Proves |
-| :--- | :--- | :--- | :--- |
-| 1 exploit | User A's token, B's wallet id | 200 with B's data | A can read B's wallet |
-| 2 control (owner) | User A's token, A's own wallet | 200 | the route isn't simply broken |
-| 3 control (anonymous) | no token, B's wallet | 401/403 | the route isn't public by design |
+| Request (purpose) | Returned | Shows |
+| :--- | :--- | :--- |
+| A's token, B's wallet (`poc_replay`) | 200 with B's data | A can read B's wallet |
+| A's token, A's own wallet (`control`) | 200 | the route isn't simply broken |
+| no token, B's wallet (`control`) | 401 | the route isn't public by design |
 
-Control derivations the UI may label: `owner_principal`, `anonymous_principal`,
-`sequential_replay` (race vs plain logic bug), `benign_replay` (payload causes it, not the route),
-`custom`. Controls are derived by the Arbiter, not chosen by the attacker — the "the AI didn't grade
-its own exam" story.
-
-Suggested UI: a 3-row "proof table" (exploit / control / control) with pass/fail chips on the
-incident and candidate views.
+Suggested UI (built in phase 7 as a first version): per candidate, the judge session with verdict,
+reasoning, "downgraded" flag and the cited requests, each with its purpose chip and response
+status. Patch sessions (`fixed` / `not_fixed`) appear on the incident's verification report.
 
 ---
 
@@ -249,10 +260,12 @@ What happens in each phase:
 - **Containment** — Containment Officer proposes a temporary block rule from a human-signed
   playbook. Always `pending_approval` until a human approves; expires within 7 days; lifted by an
   org admin or when the incident resolves.
-- **Blue engagement** — `root-cause-analyst` explains, `patch-author` fixes on an isolated worktree,
-  `regression-writer` adds a test encoding **both** the PoC and the control. Red re-attacks with
-  `patch-breaker` and hidden `variant-adversary` variants Blue never sees. Trust Gate checks run;
-  Security Gatekeeper's review can only make autonomy stricter.
+- **Blue engagement** — `root-cause-analyst` explains and picks the repo to fix (a system member),
+  `patch-author` fixes on an isolated worktree, `regression-writer` adds a test encoding **both** the
+  PoC and the control. Red re-attacks with `patch-breaker`. Three checks grade each patch: the fix
+  repo's tests, an arbiter-judge `patch` session on a fresh system with the patched member (replays
+  the PoC plus variants it chooses; Blue never sees them), and diff integrity. Security Gatekeeper's
+  review can only make autonomy stricter.
 - **Staging canary** — the patch runs as a candidate replica beside stable in local Docker; a fail
   escalates, a pass proceeds. Rollback never lifts containment.
 - **Publish** — push/PR require human approval (Approvals page). Output is a Draft PR. A human
@@ -273,12 +286,12 @@ worker's grants. Editing an agent file can never grant new power.
 
 | Worker | Agents it owns | When they run |
 | :--- | :--- | :--- |
-| Recon & Threat Modeler | `red-lead` (orchestrator), `surface-mapper`, `threat-modeler`, `invariant-operationalizer` | campaign; invariant setup |
-| Red Team Operator | `identity-provisioner`, `authz-prober`, `state-race-hunter`, `open-hunter`, `path-verifier`, `exploit-author`, `patch-breaker`, `variant-adversary`, `skill-improver` | campaign; engagement; self-improvement |
+| Recon & Threat Modeler | `red-lead` (orchestrator), `surface-mapper`, `threat-modeler` | campaign |
+| Red Team Operator | `identity-provisioner`, `authz-prober`, `state-race-hunter`, `open-hunter`, `path-verifier`, `exploit-author`, `patch-breaker`, `skill-improver` | campaign; engagement; self-improvement |
 | Blue Team Engineer | `root-cause-analyst`, `patch-author`, `regression-writer`, `patch-strategy-improver` | engagement; self-improvement |
 | Threat Intel Analyst | `advisory-analyst` | advisory chain step 3 |
 | Triage & Hunt Analyst | (no spawned agents; classifies runtime anomalies) | Flow C |
-| Arbiter | (deterministic judge, not an agent) | confirmation, Trust Gate |
+| Arbiter | `arbiter-judge` | every candidate (campaign) and every patch (engagement) |
 | Containment Officer | (proposes containment) | after confirmation |
 | Security Gatekeeper | (advisory patch review) | before publish |
 
@@ -297,19 +310,24 @@ UI implications:
 
 ## 9. Engineer-in-the-loop features (built)
 
+"Engineer" = role `org_admin` or `security_engineer`.
+
 | Feature | User action | API |
 | :--- | :--- | :--- |
-| Business invariants | Declare a sentence → "Operationalize" (async, agent composes a check; Arbiter freezes it only if it truly tells violation from normal use) → engineer **reviews** the frozen check in plain language → used by campaigns. Delete. | `GET/POST /targets/:id/invariants`, `POST /invariants/:id/operationalize` (202), `POST /invariants/:id/review`, `DELETE /invariants/:id` |
-| Finding feedback | On an incident: true positive / false positive / accepted risk / duplicate + reason | `GET/POST /incidents/:id/feedback` |
-| Missed bugs | Report a bug the system missed: title, class, route (optional), how it's exploited (no credentials) | `GET/POST /targets/:id/missed-bugs` |
-| Skill versions | Review an improver's proposal: trigger (`finding_confirmed` / `held_out_bypass` / `missed_bug`), diff, regression status (`running/passed/failed/error`). Approve is refused until regression passed. | `GET /skill-versions?status=`, `POST /skill-versions/:id/{regression,approve,reject}` |
+| Live steering | Pause / resume / stop a campaign, stop one agent kind, send a hint red-lead reads next turn | `POST /campaigns/:id/{pause,resume,stop,hints}`, `POST /campaigns/:id/agents/:agent/stop` |
+| Business invariants | Declare a plain-language sentence; it is passed verbatim to hunters and the judge. Delete. | `GET/POST /targets/:id/invariants`, `DELETE /invariants/:id` |
+| Rules of engagement | Per repo: in/out-of-scope routes, requests/minute, intensity, fallback test accounts (env var names only) | `GET/PUT /targets/:id/rules-of-engagement` |
+| Finding feedback | true positive / false positive / accepted risk / duplicate + reason. A false positive proposes a suppression rule. | `GET/POST /incidents/:id/feedback` |
+| Suppression rules | Activated by a second engineer; revoke | `GET /suppression-rules`, `POST /suppression-rules/:id/revoke` |
+| Missed bugs | Report a bug the system missed (feeds `skill-improver`) | `GET/POST /targets/:id/missed-bugs` |
+| Playbook versions | Propose an edit of a playbook's markdown; a second engineer activates it. Regression: not available. | `GET /playbooks`, `POST /playbooks/:id/versions` |
+| Skill versions | Review an improver's proposal (trigger `finding_confirmed` / `judge_bypass` / `missed_bug`). Activation still needs a passed regression, which has no runner today. | `GET /skill-versions?status=`, `POST /skill-versions/:id/{regression,approve,reject}` |
+| Four-eyes activation | Pending requests for suppression rules, skill and playbook versions; a human cannot decide their own | `GET /activation-requests`, `POST /activation-requests/:id/decide` |
+| Systems | See which repos form one system; `org_admin` overrides grouping; per-repo system `.env` overlay (write-only) | `GET /systems`, `PUT /systems/overrides`, `PUT /targets/:id/config` (`systemEnvText`) |
 | VEX review/export | §6 | `GET /vex`, `GET /vex/export`, `POST /vex/:id/review` |
 
-Invariant states to design: *declared* (no check yet) → *operationalizing* → *frozen, awaiting
-review* → *reviewed/active*; plus *operationalization failed — agent will retry*.
-
-Permissions: all write actions above require `org_admin`. Roles today: `org_admin`, `approver`,
-`member`.
+Roles: `org_admin`, `approver`, `security_engineer`, `member` (`org_admin` assigns roles via
+`/api/v1/auth/members`).
 
 ---
 
@@ -319,13 +337,20 @@ Permissions: all write actions above require `org_admin`. Roles today: `org_admi
 | :--- | :--- |
 | Campaign kind | `audit`, `advisory`, `runtime` |
 | Campaign status | `planning`, `running`, `awaiting_confirmation`, `closed_confirmed`, `closed_clean`, `closed_inconclusive`, `failed`, `cancelled` |
+| Campaign control | `run`, `paused`, `stop_requested` |
+| Judge purpose / verdict | `candidate`: `confirmed`, `rejected`, `needs_more_evidence`; `patch`: `fixed`, `not_fixed`, `needs_more_evidence` |
+| Judge request purpose | `poc_replay`, `control`, `observe` |
+| Verification check | `tests`, `judge_fixed`, `integrity` (old reports: `G1`–`G7`) |
+| Activation request | kind `suppression_rule`, `skill_version`, `playbook_version`; status `pending`, `approved`, `rejected`, `expired`, `consumed` |
+| Suppression rule status | `proposed`, `active`, `rejected`, `revoked` |
+| Playbook version status | `proposed`, `active`, `superseded`, `rejected` |
 | Playbook run status | `pending`, `running`, `done` (+ `cellsRun / cellsGenerated`) |
 | Cell outcome | `probed_negative`, `candidate_submitted`, `blocked`, `not_applicable` |
 | Candidate status | `submitted`, `confirmed`, `rejected`, `needs_more_evidence` |
 | Candidate confidence | `standard`, `lower` |
 | Control derivation | `owner_principal`, `anonymous_principal`, `sequential_replay`, `benign_replay`, `custom` |
-| Blackboard kind | `note`, `hypothesis`, `probe_result`, `hint`, `escalation` |
-| Audit run status | `running`, `completed`, `inconclusive`, `failed`, `unsupported_runtime` |
+| Blackboard kind | `note`, `hypothesis`, `probe_result`, `hint`, `escalation`, `human_hint` |
+| Audit run status | `running`, `completed`, `inconclusive`, `failed`, `unsupported_runtime` (trigger `manual`, `scheduled`, `runtime`, `watchdog`) |
 | Incident source | `cve`, `audit`, `runtime` |
 | Incident status | see §7 |
 | Finding status | `confirmed`, `engaging`, `verified`, `rolling_out`, `reverted`, `published`, `merged`, `escalated`, `rejected` |
@@ -343,11 +368,13 @@ All under `/api/v1/security` unless noted; Bearer auth; responses are secret-red
 | Screen | Endpoints |
 | :--- | :--- |
 | Repositories / target detail | `GET /targets`, `GET /targets/:id`, `POST /targets/onboard`, `GET/PUT /targets/:id/config`, `POST /targets/:id/resync`, `GET /targets/:id/code-graph`, `GET/POST /targets/:id/audit-schedule`, `DELETE /targets/:id` |
-| Campaigns | `GET /targets/:id/campaigns` (latest 20), `GET /campaigns/:id` → `{ campaign, entries, candidates }` |
+| Campaigns | `GET /campaigns?kind=&limit=` (org-wide), `GET /targets/:id/campaigns`, `GET /campaigns/:id` → campaign + entries + candidates + agentRuns + principals + hypotheses + judgeSessions; steering §9; `GET /agent-costs` |
+| Playbooks & agents | `GET /playbooks`, `GET /agents`, `POST /playbooks/:id/versions` |
+| Systems | `GET /systems`, `GET /systems/:id`, `PUT /systems/overrides` |
 | Audits (Signal Sources) | `POST /audits`, `GET /audits`, `GET /audits/:id` |
 | Advisories / VEX | `GET/POST /advisories`, `GET /watchdog/*`, `GET /vex`, `GET /vex/export`, `POST /vex/:id/review` |
 | Incidents | `GET /incidents`, `GET /incidents/:id`, `GET /incidents/:id/events` (stream), `/cost`, `/metrics`, `/containment`, `/rollouts`, `/feedback`, `POST /incidents/:id/{close,rerun,publish,feedback}` |
-| Approvals | `GET /approvals`, `POST /approvals/:id/decision`, `GET /containment/pending`, `POST /containment/:id/decision` |
+| Approvals | `GET /approvals`, `POST /approvals/:id/decision`, `GET /containment/pending`, `POST /containment/:id/decision`, `GET /activation-requests`, `POST /activation-requests/:id/decide`, `GET /suppression-rules` |
 | Skill versions | §9 |
 | Response Team | `/api/v1/workers` (`GET /`, `GET/PATCH /:workerId`, grants, JD versions, lifecycle) |
 | LLM providers (admin) | `/api/v1/integrations/llm/providers*` |
@@ -356,43 +383,39 @@ All under `/api/v1/security` unless noted; Bearer auth; responses are secret-red
 
 ## 12. Gaps the UI must know about
 
-### 12.1 Backend gaps (need small backend work before the UI can show them)
+### 12.1 Resolved since 2026-11-30
 
-| Need | Today | Workaround until built |
-| :--- | :--- | :--- |
-| Org-wide campaign list | Only per target | Fan out over `GET /targets` |
-| Live campaign updates | No stream | Poll `GET /campaigns/:id` every few seconds while `running` |
-| Structured principals / hypotheses / agent runs | Only as blackboard text (`note`, `hypothesis`) + `open-hunt` dynamic cells | Parse by `authorAgent`/`kind`; ask backend for structured fields |
-| Agent/playbook catalog | No endpoint | Hard-code from §3.1/§8 for now |
-| Per-agent cost/attribution | Worker cards misattribute: audit usage all goes to Recon; incident costs recorded under agent names are dropped | Don't show per-worker cost as authoritative until fixed |
-| Campaign ↔ audit run link | Audit run and campaign are separate records | Match by target + time |
+Org-wide campaign list, structured principals / hypotheses / agent runs / judge sessions, the
+agent/playbook catalog, per-agent cost (judge and failed runs included), the campaign ↔ audit run
+link (`audit_runs.campaign_id`), live steering, playbooks `api5-bfla` / `api3-bopla` /
+`api2-broken-auth`, measured severity, playbook version management, `security_engineer` and four-eyes
+activation, the rules-of-engagement editor, and a grey-box tier (T2: `language: other` +
+`sandboxBuild.baseImage`, surface from OpenAPI or crawl).
 
-### 12.2 In the spec but NOT built (design as "coming soon" or skip)
+### 12.2 Still not built
 
-- Live campaign steering: send hints, pause/stop an agent (the `hint` entry kind exists, no API).
-- Playbooks `api5-bfla`, `api3-bopla`, `api2-broken-auth`; agents `impact-analyst`,
-  `input-parser-hunter`, `logic-hunter`; measured severity/impact facts.
-- Playbook management UI (versions, editor, regression, activation).
-- `security_engineer` role and four-eyes activation.
-- Rules of engagement editor (scope routes, rate limits, fallback test accounts).
-- Benchmarks feature (the in-repo benchmark was removed).
-- Grey-box tier for languages without a graph extractor.
+- Live updates are polling only (the campaign view polls every 4 s while active); no stream.
+- The agent tree lists finished agent runs only; a running agent appears once it ends.
+- Agents `impact-analyst`, `input-parser-hunter`, `logic-hunter` from the spec.
+- Regression runners: skill versions cannot be activated; playbook versions show "regression: not
+  available".
+- Benchmarks (the in-repo benchmark was removed).
 
 ### 12.3 Built but not in the original spec (do design for these)
 
 - `identity-provisioner` (self-acquired test identities), `threat-modeler` + `open-hunt`
   (any-CWE hunting), `path-verifier`, `patch-breaker`.
 - Per-agent run digests and the scope report on the blackboard.
-- `closed_inconclusive` campaign status.
+- `closed_inconclusive` campaign status; focused runtime campaigns started by Flow C and the threat
+  watchdog.
 
-### 12.4 Current UI defects found (fix as part of the redesign)
+### 12.4 UI defects from 2026-11-30
 
-- Campaign view is buried inside the repo "Pipeline & .env" modal.
-- Response Team shows Red Team Operator "Standby · 0 runs" while its agents spend most tokens.
-- 3D Office only follows incidents, so it is idle during audit campaigns; it ignores
-  `AGENT_ATTEMPT_TRACE` (keyed by agent name) and still references removed steps
-  (`intake`, `reachability`).
-- Red Team Operator's description describes the removed flow.
+- Fixed in phase 7: campaign view buried in the repo modal (now its own route); per-agent cost on
+  Response Team (`WorkerAgentCostsPanel`); incident verification report and telemetry schema.
+- Not re-checked in phase 7: Response Team "Standby · 0 runs" status for workers whose agents run
+  inside campaigns; 3D Office following only incidents and ignoring `AGENT_ATTEMPT_TRACE`; stale
+  worker descriptions.
 
 ---
 

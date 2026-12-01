@@ -3,6 +3,8 @@
 > Tài liệu này tổng hợp toàn bộ kiến trúc, luồng xử lý (workflows), cấu trúc module, state machines, các rào chắn bảo mật (invariants) và lộ trình đọc/review mã nguồn trong `backend/src/`.
 >
 > Mục tiêu: giúp bạn nắm bắt nhanh bức tranh tổng thể và đi sâu vào từng phân hệ mà không bị "ngợp" trước tốc độ code của AI.
+>
+> **Lưu ý (2026-12-01, Red Team v2 / PR #42):** các phần nói về Arbiter tất định (differential oracle), Trust Gate `G1`–`G7`, biến thể held-out / `variant-adversary` và incident mở trước campaign **đã lỗi thời**. Trạng thái hiện tại nằm ở [`../README.md`](../README.md) §4–§5 và [`workflow/README.md`](workflow/README.md): chỉ `arbiter-judge` xác nhận (instance mới, có trích dẫn request), bản vá qua 3 check §9 (`tests` → judge `patch` → `integrity`).
 
 ---
 

@@ -76,7 +76,7 @@ flowchart TD
   CR --> CT["contain step<br/>deriveSignatureRule → pending_approval"]
   CT -.->|human approves| ARM["rule armed on gateway<br/>(expires ≤ 7 days)"]
   CR --> EN["Red ↔ Blue engagement"]
-  EN --> TG["Trust Gate G1–G7<br/>+ change class + autonomy level"]
+  EN --> TG["§9 checks: tests, judge patch session, integrity<br/>+ change class + autonomy level"]
   TG -->|level 3 or not verified| PUB
   TG -->|level 2: verified, stateless,<br/>policy.level2Enabled| RO["rollout step<br/>staging canary"]
   RO -->|passed| PUB["publish step<br/>Draft PR (+ canary evidence)"]
