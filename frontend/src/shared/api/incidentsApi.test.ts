@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { httpClient } from '../auth/authClient';
-import { trustReportSchema } from '@contracts/index';
+import { finalVerificationSchema, trustReportSchema } from '@contracts/index';
 import { incidentsApi } from './incidentsApi';
 
 describe('U1 — incidentsApi Trust Report & Cost', () => {
@@ -98,5 +98,35 @@ describe('U1 — incidentsApi Trust Report & Cost', () => {
   it('rejects malformed cost responses', async () => {
     vi.spyOn(httpClient, 'get').mockResolvedValue({ incidentId: 'inc_1', totals: {}, byRole: [], records: [] });
     await expect(incidentsApi.getCost('inc_1')).rejects.toThrow();
+  });
+});
+
+describe('finalVerification contract (design §9)', () => {
+  const sha = 'a'.repeat(64);
+
+  it('parses the judge-verified record the backend sends', () => {
+    const parsed = finalVerificationSchema.parse({
+      findingId: 'fnd_1',
+      diffSha256: sha,
+      testCommandPassed: true,
+      existingTestsUnmodified: true,
+      judgeSessionId: 'js_1',
+      judgeVerdict: 'fixed',
+      verifiedOn: [{ targetId: 'hub', commitSha: 'abc1234', patched: true }],
+    });
+    expect(parsed.judgeVerdict).toBe('fixed');
+  });
+
+  it('never accepts a verification without a judge `fixed` ruling', () => {
+    expect(
+      finalVerificationSchema.safeParse({
+        findingId: 'fnd_1',
+        diffSha256: sha,
+        testCommandPassed: true,
+        existingTestsUnmodified: true,
+        hiddenVariantsTried: 3,
+        hiddenVariantsWon: 0,
+      }).success,
+    ).toBe(false);
   });
 });

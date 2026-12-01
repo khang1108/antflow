@@ -362,10 +362,17 @@ export type EngagementRound = z.infer<typeof engagementRoundSchema>;
 export const finalVerificationSchema = z.object({
   findingId: z.string().trim().min(1),
   diffSha256: z.string().regex(SHA256_REGEX, 'diffSha256 must be a 64-char hex SHA-256'),
-  hiddenVariantsTried: z.number().int().positive(),
-  hiddenVariantsWon: z.literal(0),
+  /** §9 (1): the fix repo's own test suite passed, pre-existing tests untouched. */
   testCommandPassed: z.literal(true),
   existingTestsUnmodified: z.literal(true),
+  /** §9 (2): the arbiter-judge `patch` session that ruled `fixed` on a fresh system with this diff. */
+  judgeSessionId: z.string().trim().min(1).max(80),
+  judgeVerdict: z.literal('fixed'),
+  /** §14.8: every member's commit the judge session ran (the fix target at the verified commit). */
+  verifiedOn: z
+    .array(z.object({ targetId: z.string().trim().min(1).max(80), commitSha: z.string().max(80).nullable(), patched: z.boolean() }))
+    .max(8)
+    .default([]),
 });
 export type FinalVerification = z.infer<typeof finalVerificationSchema>;
 
@@ -474,7 +481,8 @@ export const incidentFindingDetailSchema = z.object({
   oracle: frozenImpactOracleSchema.nullable(),
   remediationPlans: z.array(remediationPlanSchema).default([]),
   rounds: z.array(engagementRoundSchema).default([]),
-  finalVerification: finalVerificationSchema.nullable(),
+  // A record from another schema version is shown as unverified instead of failing the whole incident.
+  finalVerification: finalVerificationSchema.nullable().catch(null),
   /** Latest patch-verification report for this finding (null until verification ran). */
   trustReport: trustReportSchema.nullable().default(null),
   /** Design §14.8: the system, the member the exploit entered (and its exposure), and the repo Blue fixes. */

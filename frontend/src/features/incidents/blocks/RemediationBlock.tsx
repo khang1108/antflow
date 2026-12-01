@@ -16,7 +16,7 @@ export function RemediationBlock({ detail }: RemediationBlockProps) {
         <div>
           <h2 className="text-xs font-semibold text-zinc-100">Remediation & Verification</h2>
           <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-            Red ↔ Blue engagement, Trust Gate G1–G7, and Draft PR status
+            Red ↔ Blue engagement, patch verification (tests → arbiter-judge → integrity), and Draft PR status
           </p>
         </div>
         <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] text-zinc-300 tabular-nums">
@@ -85,15 +85,17 @@ export function RemediationBlock({ detail }: RemediationBlockProps) {
                 <div className="flex items-center gap-2 text-[0.75rem] text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Legacy held-out verify (before design §9):{' '}
-                    <strong className="font-medium">
-                      {finding.finalVerification.hiddenVariantsTried}
-                    </strong>{' '}
-                    tested,{' '}
-                    <strong className="font-medium">
-                      {finding.finalVerification.hiddenVariantsWon}
-                    </strong>{' '}
-                    won · tests pass
+                    Verified (design §9): tests pass · arbiter-judge{' '}
+                    <strong className="font-medium">{finding.finalVerification.judgeVerdict}</strong>{' '}
+                    <span className="font-mono text-zinc-400">{finding.finalVerification.judgeSessionId}</span>
+                    {finding.finalVerification.verifiedOn.length > 0 && (
+                      <>
+                        {' '}on{' '}
+                        {finding.finalVerification.verifiedOn
+                          .map((m) => `${m.targetId}${m.patched ? ' (patched)' : ''}@${m.commitSha?.slice(0, 7) ?? 'base'}`)
+                          .join(', ')}
+                      </>
+                    )}
                   </span>
                 </div>
               )}
