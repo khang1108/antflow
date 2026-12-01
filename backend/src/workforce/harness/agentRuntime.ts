@@ -30,7 +30,8 @@ const REDTEAM_TOOL_ACTION_SCOPES: Record<string, string> = {
   register_principal_recipe: 'redteam:blackboard:write',
   // An open-hunt hypothesis is a coverage cell recorded on the campaign, like a blackboard entry.
   register_hypothesis: 'redteam:blackboard:write',
-  operationalize_invariant: 'redteam:invariant:operationalize',
+  // The judge's ruling (design §7); its citations are checked in code before it is stored.
+  submit_verdict: 'redteam:verdict:submit',
   propose_skill_edit: 'redteam:skill:propose',
   record_target_note: 'redteam:skill:propose',
   // The advisory chain's step-3 record (design §6), written like a blackboard entry.

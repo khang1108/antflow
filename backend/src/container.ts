@@ -218,6 +218,7 @@ import { createVexService, type VexService } from './workflow/campaign/vex.servi
 import { createAdvisoryChainService, type AdvisoryChainService } from './workflow/campaign/advisoryChain';
 import { defaultArchitectureProfileStore } from './platform/targets/architectureMemory';
 import { createSkillVersionsRepository } from './workforce/skills/skillVersions.repository';
+import { createJudgeEvidenceRepository } from './workforce/roles/arbiter/evidenceRecorder';
 import { createAuditRunsRepository } from './workflow/signals/audit/audits.repository';
 import { createAuditScheduler } from './workflow/signals/audit/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './workflow/signals/runtime/anomalyClusters.repository';
@@ -553,6 +554,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
   const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
   const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
+  const judgeEvidence = createJudgeEvidenceRepository(dbClient);
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
   const skillVersionsRepo = createSkillVersionsRepository(dbClient);
   const skillImprovement = createSkillImprovementService({
@@ -581,6 +583,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         campaigns,
         agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
+        judgeEvidence,
         businessInvariants: businessInvariantsRepo,
         skillVersions: skillVersionsRepo,
         onCandidatesConfirmed: (ctx, targetId, accountableHumanId, confirmed) => {
@@ -668,6 +671,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     campaigns,
     agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
+    judgeEvidence,
     businessInvariants: businessInvariantsRepo,
     skillVersions: skillVersionsRepo,
     onCandidatesConfirmed: campaignDeps?.onCandidatesConfirmed,
@@ -705,15 +709,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
     sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
     systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   const findingFeedback = createFindingFeedbackService({ repo: createFindingFeedbackRepository(dbClient), incidents: incidentService, clock });
-  const businessInvariants = createBusinessInvariantsService({
-    repo: businessInvariantsRepo, targets: securityTargetsRepo, clock, targetsRoot, campaignDeps,
-    prepareWorkspace: ({ runId, targetRoot, baseRef }) => prepareAuditWorkspace({ auditRunId: runId, targetRoot, worktreesRoot, baseRef }),
-    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
-  });
+  const businessInvariants = createBusinessInvariantsService({ repo: businessInvariantsRepo, targets: securityTargetsRepo, clock });
   const campaignViews = createCampaignViewService({ campaigns, blackboard: campaignBlackboard, collectOrgSecrets });
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
   const auditScheduler = createAuditScheduler({
@@ -983,7 +984,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     close: async () => {
       gatewayListening = false;
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop(), threatWatchdog.stop()]);
-      await Promise.all([businessInvariants.idle(), skillImprovement.idle()]);
+      await skillImprovement.idle();
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

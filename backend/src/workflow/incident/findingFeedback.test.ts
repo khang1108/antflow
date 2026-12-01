@@ -48,7 +48,7 @@ describe('engineer-in-the-loop invariants', () => {
     expect((await c.services.findingFeedback.list(ctx, incident.id)).map((f) => f.verdict)).toEqual(['false_positive']);
   });
 
-  it('a manifest invariant is seeded once and cannot be reviewed before a check is frozen', async () => {
+  it('a manifest invariant is seeded once and can only be removed from the manifest', async () => {
     const { c, ctx } = await seed();
     const first = await c.services.businessInvariants.list(ctx, 'test');
     const second = await c.services.businessInvariants.list(ctx, 'test');
@@ -56,7 +56,6 @@ describe('engineer-in-the-loop invariants', () => {
     expect(second.map((inv) => inv.id)).toEqual(first.map((inv) => inv.id));
     expect(first[0]!.declaredBy).toBe('manifest');
 
-    await expect(c.services.businessInvariants.review(ctx, first[0]!.id)).rejects.toThrow(/no frozen check/i);
-    expect(await c.services.businessInvariants.listReviewed(ctx.orgId, 'test')).toEqual([]);
+    await expect(c.services.businessInvariants.remove(ctx, first[0]!.id)).rejects.toThrow(/antflow\.target\.json/);
   });
 });

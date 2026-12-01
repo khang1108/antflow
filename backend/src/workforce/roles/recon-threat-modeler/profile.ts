@@ -28,7 +28,6 @@ export const reconThreatModelerProfile: CoreWorkerProfile = {
       'redteam:blackboard:read',
       'redteam:blackboard:write',
       'redteam:agent:spawn',
-      'redteam:invariant:operationalize',
     ],
     escalationPolicy:
       'Escalate to the accountable human if the code graph build itself looks incomplete or contradictory — do not guess past a broken graph.',
@@ -43,6 +42,5 @@ export const reconThreatModelerProfile: CoreWorkerProfile = {
     { effect: 'allow', actionScope: 'redteam:blackboard:read' },
     { effect: 'allow', actionScope: 'redteam:blackboard:write' },
     { effect: 'allow', actionScope: 'redteam:agent:spawn' },
-    { effect: 'allow', actionScope: 'redteam:invariant:operationalize' },
   ],
 };

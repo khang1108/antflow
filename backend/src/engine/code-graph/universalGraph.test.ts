@@ -1280,6 +1280,37 @@ async def issue_invoice(
             ]);
           }
 
+          // 2a) arbiter-judge: replays the PoC, runs one control, rules citing both recorded ids.
+          if (toolSet.has('submit_verdict')) {
+            const ids = [...new Set(promptJson.match(/jr_[a-f0-9]{16}/g) ?? [])];
+            const patch = promptJson.includes('A patch was applied');
+            if (ids.length === 0) {
+              return llmToolCalls([
+                {
+                  toolCallId: 'judge-poc',
+                  toolName: 'sandbox_http_probe',
+                  input: { purpose: 'poc_replay', requests: [{ method: 'GET', path: '/orders/order-b-1', headers: { Authorization: '{{principal:user_a}}' } }] },
+                },
+              ]);
+            }
+            if (ids.length === 1) {
+              return llmToolCalls([
+                {
+                  toolCallId: 'judge-ctl',
+                  toolName: 'sandbox_http_probe',
+                  input: { purpose: 'control', requests: [{ method: 'GET', path: '/orders/order-b-1', headers: { Authorization: '{{principal:user_b}}' } }] },
+                },
+              ]);
+            }
+            return llmToolCalls([
+              {
+                toolCallId: 'judge-verdict',
+                toolName: 'submit_verdict',
+                input: { verdict: patch ? 'fixed' : 'confirmed', reasoning: 'PoC and control discriminate', evidence: ids.slice(0, 2) },
+              },
+            ]);
+          }
+
           // 2) authz-prober: fleet context, then one BOLA candidate the Arbiter judges.
           if (toolSet.has('submit_candidate')) {
             if (!promptJson.includes('consumerServiceId')) {
@@ -1430,7 +1461,17 @@ async def issue_invoice(
                 exitCode: 0,
                 stdout:
                   'ANTFLOW_SCENARIO_RESULT:' +
-                  JSON.stringify({ ok: true, mode: 'probe', responses: [], healthAliveAfter: true }),
+                  JSON.stringify({
+                    ok: true,
+                    mode: 'probe',
+                    // Same fake app as below, one response per request (the judge's probes).
+                    responses: (cfg.requests ?? []).map((r, index) => {
+                      const a = r.headers?.Authorization;
+                      const ok = a === 'Bearer org1-b' || (a !== undefined && !isPatched);
+                      return { index, status: a === undefined ? 401 : ok ? 200 : 403, bodyPreview: ok ? '{"owner":"user_b"}' : '{}' };
+                    }),
+                    healthAliveAfter: true,
+                  }),
                 stderr: '',
                 timedOut: false,
                 durationMs: 2,

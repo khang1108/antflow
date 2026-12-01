@@ -62,10 +62,11 @@ import type { RegisterPrincipalRecipeInput, RegisterPrincipalReport } from '../.
 import { assertAgentToolsGranted, runAgent } from '../../workforce/harness/agentRuntime';
 import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAgent';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
-import { operationalizeInvariant } from '../../workforce/roles/arbiter/invariants';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
-import { runDifferentialOracle, type DifferentialOracleResult } from '../../workforce/roles/arbiter/differentialOracle';
+import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome } from '../../workforce/roles/arbiter/judge';
+import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/evidenceRecorder';
+import { freezeImpactOracle } from '../../workforce/roles/arbiter/arbiter';
 
 /** Everything a red-team campaign against one registered target needs. Shared by Flow A/B/C. */
 export interface TargetCampaignDeps {
@@ -96,7 +97,12 @@ export interface TargetCampaignDeps {
    * pipeline). A campaign waits for a slot before it builds its graph or boots a sandbox.
    */
   campaignSlots?: AsyncSemaphore;
-  /** Engineer-reviewed invariants are appended to the campaign brief (design §7.2). */
+  /**
+   * Design §14.7: where judge sessions and every request a judge sends are recorded. Without it no
+   * candidate can be judged and every candidate ends `needs_more_evidence`.
+   */
+  judgeEvidence?: JudgeEvidenceRepository;
+  /** Business invariants, passed verbatim to hunters and the judge (design §7.2). */
   businessInvariants?: Pick<BusinessInvariantsRepository, 'listByTarget'>;
   /** Org-approved skill versions served by `load_skill` (design §10.2). */
   skillVersions?: Pick<SkillVersionsRepository, 'latestApproved'>;
@@ -104,19 +110,24 @@ export interface TargetCampaignDeps {
   onCandidatesConfirmed?: (ctx: RequestContext, targetId: string, accountableHumanId: string, confirmed: FindingCandidate[]) => void;
 }
 
-async function briefWithReviewedInvariants(deps: TargetCampaignDeps, orgId: string, targetId: string, brief: string): Promise<string> {
-  if (!deps.businessInvariants) return brief;
-  const reviewed = (await deps.businessInvariants.listByTarget(orgId, targetId)).filter(
-    (inv) => inv.frozenCheck !== null && inv.reviewedBy !== null,
-  );
-  if (reviewed.length === 0) return brief;
+/** Every member's business invariants, verbatim (design §7.2): no check is derived from them. */
+async function invariantsOf(deps: TargetCampaignDeps, orgId: string, targetIds: readonly string[]): Promise<string[]> {
+  if (!deps.businessInvariants) return [];
+  const out: string[] = [];
+  for (const targetId of targetIds) {
+    for (const inv of await deps.businessInvariants.listByTarget(orgId, targetId)) {
+      out.push(targetIds.length > 1 ? `[${targetId}] ${inv.statement}` : inv.statement);
+    }
+  }
+  return out;
+}
+
+function briefWithInvariants(brief: string, invariants: readonly string[]): string {
+  if (invariants.length === 0) return brief;
   return [
     brief,
-    'Engineer-reviewed business invariants for this target (each already has a frozen, Arbiter-verified check; a request sequence that breaks one is a business-logic finding worth hunting):',
-    encodeUntrustedData(
-      'business_invariants',
-      reviewed.map((inv) => ({ id: inv.id, statement: inv.statement })),
-    ),
+    'Business invariants declared by a security engineer (a request sequence that breaks one is a business-logic finding worth hunting; the judge rules against them too):',
+    encodeUntrustedData('business_invariants', invariants),
   ].join('\n');
 }
 
@@ -278,41 +289,148 @@ async function withCampaignRuntime<T>(
   }
 }
 
-async function confirmWithArbiter(
+export interface JudgeCandidateContext {
+  campaignId: string | null;
+  incidentId?: string | null;
+  systemId: string;
+  invariants: readonly string[];
+  accountableHumanId: string;
+}
+
+/** A judge-confirmed claim, frozen only so the staging canary can replay it (design §9 step 3). */
+export function freezeConfirmedClaim(findingKey: string, candidate: FindingCandidate, nowIso: string): FrozenImpactOracle {
+  return freezeImpactOracle({ findingId: findingKey, spec: candidate.oracle, clean: false, exploited: true, nowIso });
+}
+
+/**
+ * Design §7 / §14.7: one arbiter-judge session on a FRESH instance of the whole system (every
+ * member on a new internal network; the exploration instance is never reused). Without a
+ * long-lived sandbox each judge probe boots the entry member alone.
+ */
+async function judgeWithArbiter(
   deps: TargetCampaignDeps,
+  ctx: RequestContext,
   rt: CampaignRuntime,
-  findingKey: string,
+  memberGraphs: ReadonlyMap<string, SecurityCodeGraph>,
   candidate: FindingCandidate,
-): Promise<DifferentialOracleResult> {
-  // Until the LLM judge (§14.7) boots whole systems, the Arbiter confirms on the candidate's entry
-  // member alone; a scenario that needs another member is refused with that reason, not guessed.
-  const entryId = [...rt.members.keys()][0]!;
-  const member = rt.members.get(candidate.entryService ?? entryId);
-  if (!member) {
-    return { accepted: false, reason: `'${candidate.entryService}' is not a member of this campaign's system`, controlResults: [] };
-  }
-  const memberId = member.scope.target.targetId;
-  const resolveForMember = (scenario: VariantScenario): VariantScenario => {
-    const resolved = rt.principals.resolveScenario(scenario);
+  context: JudgeCandidateContext,
+): Promise<JudgeSessionOutcome> {
+  const entryId = candidate.entryService ?? [...rt.members.keys()][0]!;
+  const entry = rt.members.get(entryId);
+  if (!entry) throw new ValidationError(`'${entryId}' is not a member of this campaign's system`);
+  if (!deps.judgeEvidence) throw new ValidationError('No judge evidence store is configured; the claim cannot be judged');
+  const definitions = loadCampaignDefinitions();
+  const agent = definitions.agents.get(ARBITER_JUDGE_AGENT);
+  if (!agent) throw new ValidationError(`Agent '${ARBITER_JUDGE_AGENT}' is not defined`);
+  const owner = await createOwnerResolver(deps, ctx, context.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
+  assertAgentToolsGranted({
+    agentName: agent.frontmatter.name,
+    requestedTools: agent.frontmatter.tools,
+    grants: owner.grants,
+    resourceScope: `redteam:campaign:${candidate.campaignId}`,
+    nowIso: deps.clock.now().toISOString(),
+  });
+  const playbook = definitions.playbooks.get(candidate.playbookId);
+  const criteria = playbook
+    ? [
+        `Playbook ${playbook.frontmatter.id}: ${playbook.frontmatter.oracle_hint}`,
+        ...playbook.frontmatter.controls.map((c) => `Control to consider — ${c.id}: ${c.description}`),
+      ].join('\n')
+    : `No playbook criteria for '${candidate.playbookId}'; judge the claim on its own terms.`;
+
+  const multi = rt.members.size > 1;
+  const openInstance = async (): Promise<JudgeInstance> => {
+    if (entry.arbiterSandbox.startService && entry.arbiterSandbox.createSystemNetwork) {
+      const aliases = deriveSystemAliases(
+        [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, env: m.envMap })),
+        [],
+      );
+      const instance = await openSystemInstance({
+        sandbox: entry.arbiterSandbox,
+        members: [...rt.members.values()].map((m) => ({
+          targetId: m.scope.target.targetId,
+          appRoot: m.scope.appRoot,
+          runtime: m.runtime,
+          sandbox: m.arbiterSandbox,
+        })),
+        aliases,
+        redactor: rt.redactor,
+        scratchRoot: path.join(deps.worktreesRoot, '.judge'),
+      });
+      return {
+        probe: async (service, requests) => {
+          const resolved = rt.principals.resolveRequests(requests);
+          return instance.probe(service, resolved.requests, resolved.setup.length > 0 ? resolved.setup : undefined);
+        },
+        close: () => instance.close(),
+      };
+    }
+    if (multi) throw new ValidationError('A multi-service system needs a Docker sandbox with internal networks to be judged');
     return {
-      ...resolved,
-      requests: routeToSingleMember(resolved.requests, memberId),
-      ...(resolved.setup ? { setup: routeToSingleMember(resolved.setup, memberId) } : {}),
+      probe: async (service, requests) => {
+        const resolved = rt.principals.resolveRequests(requests);
+        const setup = resolved.setup.length > 0 ? routeToSingleMember(resolved.setup, service) : undefined;
+        return probeSandboxHttp(
+          entry.arbiterSandbox,
+          entry.scope.appRoot,
+          { requests: routeToSingleMember(resolved.requests, service), ...(setup ? { setup } : {}), runtime: entry.runtime },
+          { redactor: rt.redactor },
+        );
+      },
+      close: async () => undefined,
     };
   };
-  // Controls are derived on the placeholder form; every run then acquires its own credentials.
-  return runDifferentialOracle({
-    findingId: findingKey,
-    spec: candidate.oracle,
-    exploit: candidate.exploit,
-    controls: candidate.controls,
-    runtime: member.runtime,
-    sandbox: member.arbiterSandbox,
-    worktreePath: member.scope.appRoot,
-    controlContext: candidate.ownerPrincipal ? { ownerAuthHeaders: ownerPlaceholderHeaders(candidate.exploit, candidate.ownerPrincipal) } : {},
-    resolveScenario: resolveForMember,
-    redactor: rt.redactor,
-    nowIso: deps.clock.now().toISOString(),
+
+  const readTools = dispatchByService(
+    new Map(
+      [...rt.members].map(([id, member]) => [
+        id,
+        createSecurityTools({
+          orgId: ctx.orgId,
+          workerId: owner.workerId,
+          sessionId: `judge-${candidate.id}`,
+          workspaceRoot: member.scope.appRoot,
+          codeGraph: memberGraphs.get(id)!,
+          capabilityGrantRepository: deps.capabilityGrantRepository,
+          auditRepository: deps.auditRepository,
+          clock: deps.clock,
+          sandboxExecutor: member.arbiterSandbox,
+          secretRedactor: rt.redactor,
+          findingWorktrees: new Map(),
+        }),
+      ]),
+    ),
+    entryId,
+  );
+
+  return runJudgeSession({
+    orgId: ctx.orgId,
+    purpose: 'candidate',
+    systemId: context.systemId,
+    members: [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, exposure: m.scope.exposure })),
+    campaignId: context.campaignId,
+    candidateId: candidate.id,
+    incidentId: context.incidentId ?? null,
+    claim: {
+      title: candidate.title,
+      vulnClass: candidate.vulnClass,
+      entryService: entryId,
+      exploit: candidate.exploit,
+      claimedEffect: candidate.oracle,
+      ownerPrincipal: candidate.ownerPrincipal,
+    },
+    criteria: { playbook: criteria, invariants: context.invariants },
+    principalsPrompt: rt.principals.describeForPrompt(),
+    openInstance,
+    readTools,
+    agent,
+    model: owner.model,
+    modelId: owner.modelId,
+    ...(owner.callSettings ? { callSettings: owner.callSettings } : {}),
+    evidence: deps.judgeEvidence,
+    redactObject: (value) => rt.redactor.redactObject(value),
+    mask: (value) => rt.principals.mask(value),
+    clock: deps.clock,
   });
 }
 
@@ -389,6 +507,9 @@ export interface RunTargetCampaignInput extends CampaignRuntimeScope {
 
 export interface ConfirmedTargetFinding {
   candidate: FindingCandidate;
+  /** The arbiter-judge session that confirmed it (cited evidence lives there). */
+  judgeSessionId: string;
+  /** The judge-confirmed claimed effect, frozen for the staging canary replay only. */
   oracle: FrozenImpactOracle;
   /** The exploit with real principal headers, as the Arbiter ran it (kept server-side only). */
   exploit: VariantScenario;
@@ -494,6 +615,9 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
   const memberIds = members.map((m) => m.target.targetId);
   const systemPaths = multi && fleetGraphProvider ? systemPathsFrom(await fleetGraphProvider(), memberIds) : [];
 
+  const systemId = input.system?.descriptor.systemId ?? systemIdFor([target.targetId]);
+  const invariants = await invariantsOf(deps, ctx.orgId, memberIds);
+
   return withCampaignRuntime(deps, ctx, input, async (rt) => {
     // §14.4: aliases are derived once from member env + fleet links; unresolved hosts are reported
     // on the blackboard, never guessed.
@@ -592,7 +716,13 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
               new Map([...rt.members].map(([id, member]) => [id, toolsFor(workerId, member)])),
               target.targetId,
             ),
-          confirmCandidate: (candidate) => confirmWithArbiter(deps, rt, input.findingKey, candidate),
+          judgeCandidate: (candidate) =>
+            judgeWithArbiter(deps, ctx, rt, memberGraphs, candidate, {
+              campaignId: candidate.campaignId,
+              systemId: systemId,
+              invariants,
+              accountableHumanId: input.accountableHumanId,
+            }),
           registerPrincipal: (agentName, campaignId, recipeInput) =>
             registerPrincipalWithProbe(deps, ctx, rt, httpProber, agentName, campaignId, recipeInput),
           ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
@@ -613,11 +743,11 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           sessionId: input.sessionId,
           codeGraph,
           principals: rt.principals,
-          brief: await briefWithReviewedInvariants(deps, ctx.orgId, target.targetId, input.brief),
+          brief: briefWithInvariants(input.brief, invariants),
           ...(input.incidentPaths ? { incidentPaths: input.incidentPaths } : {}),
           // §14.3: the system and each member's commit are frozen into the campaign at start.
           system: {
-            systemId: input.system?.descriptor.systemId ?? systemIdFor([target.targetId]),
+            systemId,
             members: members.map((m) => ({
               targetId: m.target.targetId,
               displayName: m.target.displayName.slice(0, 200),
@@ -644,9 +774,10 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
         ...result,
         codeGraph,
         memberGraphs,
-        confirmed: result.confirmed.map(({ candidate, oracle }) => ({
+        confirmed: result.confirmed.map(({ candidate, judgeSessionId }) => ({
           candidate,
-          oracle,
+          judgeSessionId,
+          oracle: freezeConfirmedClaim(input.findingKey, candidate, deps.clock.now().toISOString()),
           exploit: rt.principals.resolveScenario(candidate.exploit),
         })),
       };
@@ -664,23 +795,28 @@ export interface ReconfirmCandidateInput extends CampaignRuntimeScope {
 }
 
 export type ReconfirmResult =
-  { accepted: true; oracle: FrozenImpactOracle; exploit: VariantScenario } | { accepted: false; reason: string };
+  | { accepted: true; oracle: FrozenImpactOracle; exploit: VariantScenario; judgeSessionId: string }
+  | { accepted: false; reason: string };
 
 /**
- * An incident opened for one campaign candidate does not re-run the campaign: the Arbiter replays
- * that candidate's exploit and controls once more on a fresh instance of this incident's worktree.
+ * An incident opened for one campaign candidate does not judge it again: the campaign's
+ * arbiter-judge session already ruled on a fresh, complete system (§14.11 invariant 4). This
+ * looks that `confirmed` session up and resolves the PoC's principals for this incident.
  */
 export async function reconfirmCandidate(deps: TargetCampaignDeps, input: ReconfirmCandidateInput): Promise<ReconfirmResult> {
+  if (!deps.judgeEvidence) return { accepted: false, reason: 'No judge evidence store is configured' };
+  const sessions = await deps.judgeEvidence.listSessionsByCandidate(input.ctx.orgId, input.candidate.id);
+  const confirmed = sessions.find((s) => s.purpose === 'candidate' && s.verdict === 'confirmed');
+  if (!confirmed) {
+    return { accepted: false, reason: `No arbiter-judge session confirmed candidate ${input.candidate.id}` };
+  }
   const principalRecipes = await deps.blackboard.listPrincipalRecipes(input.ctx.orgId, input.candidate.campaignId);
-  return withCampaignRuntime(deps, input.ctx, { ...input, principalRecipes }, async (rt) => {
-    const verdict = await confirmWithArbiter(deps, rt, input.findingKey, input.candidate);
-    if (!verdict.accepted) return { accepted: false, reason: verdict.reason };
-    return {
-      accepted: true,
-      oracle: verdict.oracle,
-      exploit: rt.principals.resolveScenario(input.candidate.exploit),
-    };
-  });
+  return withCampaignRuntime(deps, input.ctx, { ...input, principalRecipes }, async (rt) => ({
+    accepted: true as const,
+    judgeSessionId: confirmed.id,
+    oracle: freezeConfirmedClaim(input.findingKey, input.candidate, deps.clock.now().toISOString()),
+    exploit: rt.principals.resolveScenario(input.candidate.exploit),
+  }));
 }
 
 const VULN_CLASS_CWE: ReadonlyArray<[RegExp, string]> = [
@@ -745,145 +881,4 @@ function routePathMatches(template: string, actual: string): boolean {
   const a = actual.split('/').filter(Boolean);
   if (t.length !== a.length) return false;
   return t.every((segment, index) => /^[:{]/.test(segment) || segment === a[index]);
-}
-
-export const INVARIANT_OPERATIONALIZER_AGENT = 'invariant-operationalizer';
-const MAX_INVARIANT_ATTEMPTS = 4;
-
-export interface OperationalizeTargetInvariantInput extends CampaignRuntimeScope {
-  ctx: RequestContext;
-  invariant: Pick<BusinessInvariant, 'id' | 'statement'>;
-  accountableHumanId: string;
-  sessionId: string;
-}
-
-export type OperationalizeTargetInvariantResult =
-  | {
-      accepted: true;
-      frozenCheck: NonNullable<BusinessInvariant['frozenCheck']>;
-      attempts: number;
-    }
-  | { accepted: false; reason: string; attempts: number };
-
-const composedInvariantCheckSchema = z.object({
-  spec: z.unknown(),
-  legitimateScenario: variantScenarioSchema,
-  violatingScenario: variantScenarioSchema,
-});
-
-/**
- * Design §7.2 steps 2-3: the `invariant-operationalizer` agent reads the code and composes a check
- * for one plain-language invariant; each composition goes through the Arbiter's acceptance gate
- * (`operationalizeInvariant`: false after a legitimate scenario, true after a violating one, on
- * fresh instances). Rejections come back to the agent as the Arbiter's reason only. The frozen check
- * is stored with principal placeholders, never real credentials, and still needs human review.
- */
-export async function operationalizeTargetInvariant(
-  deps: TargetCampaignDeps,
-  input: OperationalizeTargetInvariantInput,
-): Promise<OperationalizeTargetInvariantResult> {
-  const { ctx } = input;
-  const agent = loadCampaignDefinitions().agents.get(INVARIANT_OPERATIONALIZER_AGENT);
-  if (!agent) throw new ValidationError(`Agent '${INVARIANT_OPERATIONALIZER_AGENT}' is not defined`);
-  const codeGraph = await buildCampaignCodeGraph(deps, ctx, input);
-
-  return withCampaignRuntime(deps, ctx, input, async (rt) => {
-    const owner = await createOwnerResolver(deps, ctx, input.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
-    assertAgentToolsGranted({
-      agentName: agent.frontmatter.name,
-      requestedTools: agent.frontmatter.tools,
-      grants: owner.grants,
-      resourceScope: `redteam:invariant:${input.invariant.id}`,
-      nowIso: deps.clock.now().toISOString(),
-    });
-
-    let attempts = 0;
-    let frozen: NonNullable<BusinessInvariant['frozenCheck']> | null = null;
-    let lastReason = 'The agent never submitted a check';
-    const available: ToolSet = {
-      ...createSecurityTools({
-        orgId: ctx.orgId,
-        workerId: owner.workerId,
-        sessionId: input.sessionId,
-        workspaceRoot: input.appRoot,
-        codeGraph,
-        capabilityGrantRepository: deps.capabilityGrantRepository,
-        auditRepository: deps.auditRepository,
-        clock: deps.clock,
-        sandboxExecutor: rt.redSandbox,
-        secretRedactor: rt.redactor,
-        sandboxEnvFilePath: rt.runtime.envFilePath,
-        findingWorktrees: new Map(),
-      }),
-      operationalize_invariant: tool({
-        description:
-          'Submit a composed check {spec, legitimateScenario, violatingScenario}. The Arbiter runs both scenarios on fresh instances: ' +
-          'the check must read false after the legitimate one and true after the violating one. Returns accepted, or the reason it was rejected.',
-        inputSchema: composedInvariantCheckSchema,
-        execute: async (composed) => {
-          if (frozen) return { accepted: true };
-          if (attempts >= MAX_INVARIANT_ATTEMPTS) return { accepted: false, reason: lastReason };
-          attempts += 1;
-          let result: Awaited<ReturnType<typeof operationalizeInvariant>>;
-          try {
-            result = await operationalizeInvariant({
-              invariantId: input.invariant.id,
-              composedByAgent: agent.frontmatter.name,
-              spec: composed.spec,
-              legitimateScenario: rt.principals.resolveScenario(composed.legitimateScenario),
-              violatingScenario: rt.principals.resolveScenario(composed.violatingScenario),
-              runtime: rt.runtime,
-              sandbox: rt.arbiterSandbox,
-              worktreePath: input.appRoot,
-              redactor: rt.redactor,
-              nowIso: deps.clock.now().toISOString(),
-            });
-          } catch (error) {
-            result = {
-              accepted: false,
-              reason: error instanceof Error ? error.message : 'Arbiter could not run the check',
-            };
-          }
-          if (!result.accepted) {
-            lastReason = rt.redactor.redact(result.reason);
-            // Terminal tool: a normal return ends the loop, so a rejection with attempts left is a
-            // tool error the agent sees and can answer with a new composition.
-            if (attempts < MAX_INVARIANT_ATTEMPTS) {
-              throw new Error(`Rejected by the Arbiter: ${lastReason} (${MAX_INVARIANT_ATTEMPTS - attempts} attempt(s) left)`);
-            }
-            return { accepted: false, reason: lastReason };
-          }
-          frozen = {
-            ...result.frozenCheck,
-            scenario: composed.violatingScenario,
-          };
-          return { accepted: true };
-        },
-      }),
-    };
-    const tools: ToolSet = {};
-    for (const name of agent.frontmatter.tools) {
-      const implementation = available[name];
-      if (!implementation) throw new ValidationError(`Agent '${agent.frontmatter.name}' requests unknown tool '${name}'`);
-      tools[name] = implementation;
-    }
-
-    await runAgent({
-      model: owner.model,
-      callSettings: owner.callSettings,
-      agent,
-      task: [
-        `Target ${input.target.targetId}. Business invariant ${input.invariant.id}, declared by a security engineer:`,
-        UNTRUSTED_DATA_INSTRUCTION,
-        encodeUntrustedData('business_invariant', input.invariant.statement),
-        rt.principals.describeForPrompt(),
-      ].join('\n'),
-      tools,
-      fsm: singlePhaseFsm(Object.keys(tools), ['operationalize_invariant']),
-      extractOutput: () => null,
-    });
-
-    const result: NonNullable<BusinessInvariant['frozenCheck']> | null = frozen;
-    return result ? { accepted: true as const, frozenCheck: result, attempts } : { accepted: false as const, reason: lastReason, attempts };
-  });
 }

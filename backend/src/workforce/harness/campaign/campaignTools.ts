@@ -7,9 +7,7 @@ import { cellOutcomeSchema, type CandidateControl } from '../../../contracts/cam
 import type { PlaybookDefinition } from '../../../contracts/playbook';
 import { reviewImpactCheck, reviewVariantScenario, scenarioFitsImpactCheck } from '../../roles/arbiter/arbiter';
 import type { CampaignBlackboardRepository } from './campaignBlackboard';
-import { ownerPlaceholderHeaders, type PrincipalRegistry } from '../principals';
-import { controlIsNoOp } from '../../roles/arbiter/differentialOracle';
-import { deriveControlScenario } from '../../roles/arbiter/controlDerivation';
+import type { PrincipalRegistry } from '../principals';
 import { principalRecipeSchema } from '../../../contracts/principalRecipe';
 import { variantHttpMethodSchema, type VariantScenario } from '../../../contracts/incident';
 
@@ -210,19 +208,9 @@ export function createCampaignTools(scope: CampaignToolScope): ToolSet {
         if (input.ownerPrincipal && !scope.principals.has(input.ownerPrincipal)) {
           throw new ValidationError(`Unknown test principal '${input.ownerPrincipal}'`);
         }
-        const controls =
-          playbook.frontmatter.control_mode === 'adaptive'
-            ? adaptiveControls(declared, scenario.scenario, input.ownerPrincipal)
-            : declared;
-        const needsOwner = playbook.frontmatter.control_mode !== 'adaptive' && controls.some((control) => control.derivation === 'owner_principal');
-        if (needsOwner) {
-          if (!input.ownerPrincipal) {
-            throw new ValidationError(`Playbook '${playbook.frontmatter.id}' needs ownerPrincipal to derive its owner control`);
-          }
-          if (!scope.principals.has(input.ownerPrincipal)) {
-            throw new ValidationError(`Unknown test principal '${input.ownerPrincipal}'`);
-          }
-        }
+        // Design §14.7: the playbook's controls are criteria text for the judge, who chooses and
+        // runs its own controls; nothing is derived or executed from them here.
+        const controls = declared;
         const entryService = resolveEntryService(scope.members, input.service, scenario.scenario);
         // A hunter re-run on uncovered cells may resubmit the same proof; one proof is one candidate.
         const fingerprint = canonicalJson({ exploit: scenario.scenario, oracle: spec.spec, entryService });
@@ -250,7 +238,7 @@ export function createCampaignTools(scope: CampaignToolScope): ToolSet {
         return {
           ok: true,
           candidateId: candidate.id,
-          controlsTheArbiterWillRun: controls.map((c) => `${c.id} (${c.derivation})`),
+          next: 'The arbiter-judge replays this on a fresh system and runs its own controls; you will see only its verdict.',
         };
       },
     }),
@@ -326,35 +314,4 @@ function canonicalJson(value: unknown): string {
   );
 }
 
-/** Controls that show what causes the impact: the payload, the caller's identity, or the overlap. */
-const CAUSATION_DERIVATIONS = new Set<CandidateControl['derivation']>(['benign_replay', 'owner_principal', 'sequential_replay']);
 
-/**
- * `control_mode: adaptive` (open hunt): the harness — never Red — keeps every declared control that
- * changes what is sent for this exploit, and refuses the candidate unless one of them can show
- * causation. A control that would send the exploit unchanged proves nothing and is dropped.
- */
-export function adaptiveControls(
-  declared: readonly CandidateControl[],
-  exploit: VariantScenario,
-  ownerPrincipal: string | undefined,
-): CandidateControl[] {
-  const kept = declared.filter((control) => {
-    if (control.derivation === 'custom') return false;
-    if (control.derivation === 'owner_principal' && !ownerPrincipal) return false;
-    try {
-      const context = control.derivation === 'owner_principal' ? { ownerAuthHeaders: ownerPlaceholderHeaders(exploit, ownerPrincipal!) } : {};
-      return !controlIsNoOp(control, deriveControlScenario(control, exploit, context), exploit);
-    } catch {
-      return false;
-    }
-  });
-  if (!kept.some((control) => CAUSATION_DERIVATIONS.has(control.derivation))) {
-    throw new ValidationError(
-      'No control can show what causes this impact: the exploit needs a caller-controlled payload (benign replay), ' +
-        'an ownerPrincipal different from the attacker (owner swap), or parallel copies (sequential replay). ' +
-        'A finding the Arbiter cannot tell apart from normal use is not accepted.',
-    );
-  }
-  return kept;
-}

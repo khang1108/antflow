@@ -7,13 +7,12 @@ import type { RequestContext } from '../../../core/context';
 import type { Clock } from '../../../core/security/ports';
 import type { Campaign, CampaignCellResult, CampaignKind, CampaignPlaybookRun, FindingCandidate } from '../../../contracts/campaign';
 import { MAX_DYNAMIC_CELLS } from '../../../contracts/campaign';
-import type { FrozenImpactOracle } from '../../../contracts/incident';
 import type { AgentDefinition, PlaybookDefinition } from '../../../contracts/playbook';
 import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
-import type { DifferentialOracleResult } from '../../roles/arbiter/differentialOracle';
+import type { JudgeVerdict } from '../../../contracts/judge';
 import {
   CROSS_SERVICE_PATH_KIND,
   evaluateAppliesWhen,
@@ -68,8 +67,11 @@ export interface RunRedCampaignDeps {
   resolveOwner: (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner>;
   /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for a worker. */
   securityToolsFor: (workerId: string) => ToolSet;
-  /** The Arbiter: runs the differential oracle for one candidate on fresh confirmation instances. */
-  confirmCandidate: (candidate: FindingCandidate, playbook: PlaybookDefinition) => Promise<DifferentialOracleResult>;
+  /**
+   * The Arbiter (design §7): one arbiter-judge session per candidate on a fresh system instance.
+   * The returned verdict has already passed the citation rule.
+   */
+  judgeCandidate: (candidate: FindingCandidate, playbook: PlaybookDefinition) => Promise<{ sessionId: string; verdict: JudgeVerdict; reasoning: string }>;
   /** Org-approved versions of the skill packs agents preload (design §10.2); shipped files otherwise. */
   resolveSkillOverride?: SkillOverrideResolver;
   onAgentTrace?: (event: { agent: string; workerId: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
@@ -121,7 +123,8 @@ export interface CampaignSystemInput {
 
 export interface ConfirmedCampaignFinding {
   candidate: FindingCandidate;
-  oracle: FrozenImpactOracle;
+  /** The judge session whose recorded requests prove it. */
+  judgeSessionId: string;
 }
 
 export interface RedCampaignResult {
@@ -825,31 +828,35 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       }
     }
 
-    // The Arbiter, never Red, decides. Each candidate is re-run on fresh confirmation instances.
+    // The Arbiter, never Red, decides (design §7): one arbiter-judge session per candidate, on a
+    // fresh system instance, seeing only the claim. Its verdict maps 1:1 to the candidate status.
     const confirmed: ConfirmedCampaignFinding[] = [];
     const submitted = (await deps.blackboard.listCandidates(ctx.orgId, campaignId)).filter((c) => c.status === 'submitted');
     const arbiterCtx = { ...ctx, actorId: 'arbiter' };
     for (const candidate of submitted.slice(0, MAX_CANDIDATES_JUDGED)) {
       const playbook = applicablePlaybooks.get(candidate.playbookId);
       if (!playbook) continue;
-      let verdict: DifferentialOracleResult;
+      let ruling: { sessionId: string | null; verdict: JudgeVerdict; reasoning: string };
       try {
-        verdict = await deps.confirmCandidate(candidate, playbook);
+        ruling = await deps.judgeCandidate(candidate, playbook);
       } catch (error) {
-        verdict = { accepted: false, reason: error instanceof Error ? error.message : String(error), controlResults: [] };
+        ruling = { sessionId: null, verdict: 'needs_more_evidence', reasoning: error instanceof Error ? error.message : String(error) };
       }
-      if (verdict.accepted) {
+      const reasoning = input.principals.mask(ruling.reasoning);
+      if (ruling.verdict === 'confirmed' && ruling.sessionId) {
         const resolved = await deps.blackboard.resolveCandidate(arbiterCtx, { candidateId: candidate.id, campaignId, status: 'confirmed' });
-        confirmed.push({ candidate: resolved, oracle: verdict.oracle });
-        await note('note', `Arbiter CONFIRMED ${candidate.title} (${candidate.playbookId}); controls held: ${verdict.controlResults.map((c) => c.controlId).join(', ')}.`, candidate.playbookId);
+        confirmed.push({ candidate: resolved, judgeSessionId: ruling.sessionId });
+        await note('note', `Arbiter judge CONFIRMED ${candidate.title} (${candidate.playbookId}), session ${ruling.sessionId}.`, candidate.playbookId);
       } else {
+        const status = ruling.verdict === 'rejected' ? 'rejected' : 'needs_more_evidence';
         await deps.blackboard.resolveCandidate(arbiterCtx, {
           candidateId: candidate.id,
           campaignId,
-          status: 'rejected',
-          rejectionReason: verdict.reason.slice(0, 1000),
+          status,
+          rejectionReason: reasoning.slice(0, 1000),
         });
-        await note('note', `Arbiter rejected ${candidate.title}: ${verdict.reason}`, candidate.playbookId);
+        // Red learns the verdict, never the judge's evidence or chosen controls.
+        await note('note', `Arbiter judge ruled ${status} on ${candidate.title}.`, candidate.playbookId);
       }
     }
 
@@ -857,7 +864,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     let summary: string;
     if (confirmed.length > 0) {
       campaign = await deps.campaigns.update(ctx.orgId, campaignId, { status: 'closed_confirmed', closedAt: nowIso }, nowIso);
-      summary = `${confirmed.length} finding(s) confirmed by the differential oracle`;
+      summary = `${confirmed.length} finding(s) confirmed by the arbiter-judge`;
     } else {
       const final = await refresh();
       const coverage = applicable.map((entry) => {
@@ -881,7 +888,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         campaign = await deps.campaigns.update(ctx.orgId, campaignId, { status: 'closed_clean', closedAt: nowIso }, nowIso);
         summary =
           applicable.length > 0
-            ? `Every applicable playbook ran on every cell (${applicable.map((e) => e.playbook.frontmatter.id).join(', ')}); no candidate survived the Arbiter. ${outcomes}`
+            ? `Every applicable playbook ran on every cell (${applicable.map((e) => e.playbook.frontmatter.id).join(', ')}); no candidate was confirmed by the arbiter-judge. ${outcomes}`
             : 'No playbook applies to this target';
       } catch (error) {
         const gaps = coverage

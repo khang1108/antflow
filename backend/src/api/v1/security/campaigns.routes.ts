@@ -40,16 +40,6 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
       return reply.code(201).send(await businessInvariants.declare(toCtx(request), id, statement));
     });
 
-    app.post('/invariants/:id/operationalize', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
-      const { id } = idParamsSchema.parse(request.params);
-      return reply.code(202).send(await businessInvariants.operationalize(toCtx(request), id));
-    });
-
-    app.post('/invariants/:id/review', { preHandler: options.requireRoles('org_admin') }, async (request) => {
-      const { id } = idParamsSchema.parse(request.params);
-      return businessInvariants.review(toCtx(request), id);
-    });
-
     app.delete('/invariants/:id', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
       const { id } = idParamsSchema.parse(request.params);
       await businessInvariants.remove(toCtx(request), id);

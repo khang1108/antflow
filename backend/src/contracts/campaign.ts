@@ -95,6 +95,7 @@ export const findingCandidateStatusSchema = z.enum([
   'submitted',
   'confirmed',
   'rejected',
+  /** The judge could not tell, or its citations did not satisfy the rule (design §7). */
   'needs_more_evidence',
 ]);
 export type FindingCandidateStatus = z.infer<typeof findingCandidateStatusSchema>;

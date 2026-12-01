@@ -6,7 +6,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { principalRecipeSchema, type PrincipalRecipe } from '../../contracts/principalRecipe';
 import { LocalProcessSandboxExecutor } from '../../engine/sandbox/dockerSandbox';
-import { deriveControlScenario } from '../roles/arbiter/controlDerivation';
 import { runScenario } from '../roles/arbiter/arbiter';
 import { createPrincipalAwareRedactor, PrincipalRegistry } from './principals';
 
@@ -77,14 +76,6 @@ describe('LLM-acquired principals (recipes)', () => {
       expect(masked).not.toContain(secret);
       expect(redacted).not.toContain(secret);
     }
-  });
-
-  it('anonymous control strips a principal header whatever its name, before credentials exist', () => {
-    const control = deriveControlScenario(
-      { id: 'anon', description: 'drop credentials', derivation: 'anonymous_principal' },
-      { id: 'x', description: 'x', requests: [{ method: 'GET', path: '/a', headers: { 'X-Merchant-Session': '{{principal:m}}', Accept: 'json' } }] },
-    );
-    expect(control.requests[0]!.headers).toEqual({ Accept: 'json' });
   });
 });
 

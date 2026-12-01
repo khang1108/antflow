@@ -6,8 +6,7 @@ import { z } from 'zod';
 import { createDatabaseClient, type DatabaseClient } from '../../../db/client';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
 import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
-import { freezeImpactOracle } from '../../roles/arbiter/arbiter';
-import type { DifferentialOracleResult } from '../../roles/arbiter/differentialOracle';
+import type { JudgeVerdict } from '../../../contracts/judge';
 import { loadAllAgentDefinitions } from '../definitions/agents';
 import { loadAllPlaybookDefinitions } from '../definitions/playbooks';
 import { createCampaignBlackboardRepository } from './campaignBlackboard';
@@ -111,7 +110,7 @@ afterEach(() => client?.close());
 function setup(options: {
   reconModel: MockLanguageModelV3;
   redModel: MockLanguageModelV3;
-  verdict: (spec: unknown) => DifferentialOracleResult;
+  verdict: () => JudgeVerdict;
   probeStatus?: number;
 }) {
   client = createDatabaseClient(':memory:');
@@ -133,9 +132,9 @@ function setup(options: {
       };
     },
     securityToolsFor: () => stubSecurityTools(options.probeStatus ?? 200),
-    confirmCandidate: async (candidate) => {
+    judgeCandidate: async (candidate) => {
       judged.push(candidate.id);
-      return options.verdict(candidate.oracle);
+      return { sessionId: `js_${candidate.id}`, verdict: options.verdict(), reasoning: 'stub' };
     },
   };
   const input = {
@@ -180,19 +179,14 @@ const recordingHunter = (outcome: string) =>
       ),
       call('finish_task', { summary: 'covered' }, 'h9'),
   ]);
-const rejectAll = () => ({ accepted: false as const, reason: 'unused', controlResults: [] });
+const rejectAll = (): JudgeVerdict => 'rejected';
 
 describe('runRedCampaign — §3.1 mandatory coverage and Arbiter-only confirmation', () => {
   it('runs an applicable playbook red-lead skipped, and confirms only through the Arbiter', async () => {
     const { deps, input, judged } = setup({
       reconModel: skippingLead(),
       redModel: submittingHunter(),
-      verdict: (spec) => ({
-        accepted: true,
-        oracle: freezeImpactOracle({ findingId: 'auth_bypass-1', spec: spec as never, clean: false, exploited: true, nowIso: NOW.toISOString() }),
-        exploitResult: { impactBefore: false, impactAfter: true, responses: [] },
-        controlResults: [],
-      }),
+      verdict: () => 'confirmed',
     });
 
     const result = await runRedCampaign(deps, input);
