@@ -47,65 +47,84 @@ Toàn bộ dùng chung provider config "GPT & Gemini Pool". Step budget của ca
 
 ## 2. Kiến trúc giải pháp (solution architecture)
 
-Kiến trúc được vẽ theo **mô hình C4**, đi từ tổng quát đến chi tiết. Có thêm một view về ranh giới tin cậy, vì đó là phần quan trọng nhất về bảo mật. Mã nguồn Mermaid của từng sơ đồ nằm trong [diagrams/](diagrams/) (`*.mmd`). Ảnh PNG được render từ chính các file đó.
+Các sơ đồ được vẽ bằng skill **diagram-design**, dùng template `template-full.html` (bản editorial đầy đủ: tiêu đề, sơ đồ, 3 thẻ giải thích, footer). Mỗi sơ đồ là một file HTML tự chứa trong [diagrams/](diagrams/): mở bằng trình duyệt để xem bản đầy đủ có thẻ giải thích. Ảnh PNG bên dưới chỉ là phần sơ đồ, xuất từ chính file đó. Chữ trong sơ đồ để tiếng Anh vì font của template (Geist / Instrument Serif) không có dấu tiếng Việt. Phần giải thích tiếng Việt nằm ngay dưới mỗi ảnh.
 
-### 2.1 Level 1: System Context (hệ thống nói chuyện với ai)
+Mỗi sơ đồ giữ tối đa khoảng 9 khối theo giới hạn của skill, nên kiến trúc được tách thành 3 góc nhìn: tổng quan → các tầng code → ranh giới tin cậy.
 
-![System context](diagrams/arch-1-context.png)
+### 2.1 High-level: toàn cảnh từ tín hiệu đến Draft PR
 
-<sub>Nguồn: [diagrams/arch-1-context.mmd](diagrams/arch-1-context.mmd)</sub>
+![High-level architecture](diagrams/01-architecture-high-level-full.png)
 
-- **Hai loại người dùng:** *engineer* (onboard system, chạy audit, điều khiển campaign) và *approver* (duyệt mọi thứ đi ra ngoài). Một approver không được duyệt chính đề xuất của mình (four-eyes).
-- **AntFlow chỉ gọi ra ngoài qua `boundedFetch`:** bắt buộc HTTPS, host phải nằm trong allowlist chính xác, có timeout, giới hạn số byte và cấm redirect. GitHub chỉ nhận **Draft PR**, và chỉ sau khi người duyệt. Không có đường nào tới production.
-- **Docker** là nơi duy nhất code của target được *chạy*. Phía AntFlow chỉ *đọc* code (code graph) và *sửa* code trên worktree.
+<sub>Bản đầy đủ: [diagrams/01-architecture-high-level-full.html](diagrams/01-architecture-high-level-full.html) · loại *High-Level*, phần tử nổi bật duy nhất là Arbiter-judge</sub>
 
-### 2.2 Level 2: Containers (các khối chạy thật)
+**Cách đọc:**
 
-![Containers](diagrams/arch-2-container.png)
+- **Hàng chevron trên cùng** là các pha, đọc trái sang phải: *Signals → Red campaign → Confirm → Remediate → Human gate*. Mỗi khối nằm đúng dưới pha của nó.
+- **Cột trái (viền đứt) là 3 nguồn sinh ra một campaign:**
+  - Flow A: advisory từ OSV.
+  - Flow B: engineer chạy audit. Đây chính là luồng E2E vừa chạy.
+  - Flow C: bất thường trong traffic đi qua gateway.
 
-<sub>Nguồn: [diagrams/arch-2-container.mmd](diagrams/arch-2-container.mmd)</sub>
+  Không nguồn nào mở incident trực tiếp.
+- **Khung giữa là backend.** Thanh *Incident pipeline* ở trên kích hoạt các bước (mũi tên đứt). Đường màu cam là đường của một finding đã được judge xác nhận: Arbiter-judge rẽ nhánh sang Blue (vá) và Containment (chặn tạm). Cả hai nhánh đều dồn về **Approval request**.
+- **Hai thanh ngang bên dưới áp dụng cho mọi bước phía trên:**
+  - *Runtime gates* (đỏ): iamGate, rules of engagement, guardrails, verdictBoundary.
+  - *Audit trail & cost*: audit event, agent trace, chi phí LLM, VEX.
 
-| Container | Công nghệ | Ghi chú |
+  Dải dọc bên phải gắn nhãn cho 3 nhóm việc xuyên suốt này: Orchestration, Security, Observability.
+
+Bảng các khối đang chạy thật (không đổi so với trước):
+
+| Khối | Công nghệ | Ghi chú |
 |---|---|---|
 | Web app | React 19 + Vite | Không giữ secret nào. Token chỉ là Bearer của phiên đăng nhập |
-| Control-plane API | Fastify 5 `:4410` | Mọi route kiểm tra `orgId` và vai trò ở backend, không tin React |
+| Control-plane API | Fastify 5 `:4410` | Mọi route kiểm tra `orgId` và vai trò ở backend |
 | Background jobs | job queue + `AsyncSemaphore` | Campaign, judge, incident pipeline, watchdog. Mỗi system instance chiếm một slot `ANTFLOW_MAX_CONCURRENT_SANDBOXES` |
-| Shield Gateway | Fastify `:4330`, **cùng process** | Proxy `/t/:org/:target/*`. Chỉ áp các rule containment *đã được duyệt* |
-| antflow.db | SQLite + Drizzle | Migration viết tay, áp theo thứ tự tên |
-| Target store | `ANTFLOW_TARGETS_ROOT` | Clone và worktree nằm **ngoài** source tree, nên không lọt vào context của agent |
-| System instance | Docker, mạng `--internal` | Cả system (edge + ledger + hub) chạy chung một mạng không có Internet. **Mỗi lần judge dùng một instance mới** để không dính state của campaign |
+| Shield Gateway | Fastify `:4330`, cùng process | Chỉ áp các rule containment *đã được duyệt* |
+| antflow.db | SQLite + Drizzle | Migration viết tay |
+| Target store | `ANTFLOW_TARGETS_ROOT` | Clone và worktree nằm ngoài source tree |
+| System instance | Docker `--internal` | Mỗi lần judge dùng một instance mới |
 
-### 2.3 Level 3: Components bên trong backend (6 tầng)
+### 2.2 Layer stack: 6 tầng của backend
 
-![Backend components](diagrams/arch-3-component.png)
+![Backend layers](diagrams/02-backend-layers-full.png)
 
-<sub>Nguồn: [diagrams/arch-3-component.mmd](diagrams/arch-3-component.mmd)</sub>
+<sub>Bản đầy đủ: [diagrams/02-backend-layers-full.html](diagrams/02-backend-layers-full.html) · loại *Layer stack*, tầng nổi bật là L4</sub>
 
-**Đọc từ trên xuống.** Import chủ đạo đi theo chiều này: `api → workflow → workforce/shield → platform/integrations → engine → db`. Đây là quy ước, không bị lint cưỡng chế.
+**Đọc từ trên xuống.** Import chủ đạo đi theo chiều mũi tên bên trái. Đây là quy ước, không bị lint cưỡng chế; các ngoại lệ đã biết được liệt kê trong `backend/README.md` §3.2.
 
 | Tầng | Trả lời câu hỏi | Thành phần chính |
 |---|---|---|
-| ① api/ · core/ | Request vào bằng cách nào? | Route `/api/v1`, `authGuard`, `boundedFetch`, `container.ts` (DI root nối mọi service) |
-| ② workflow/ | **Khi nào** chạy cái gì? | 3 nguồn tín hiệu A/B/C, driver campaign, incident aggregate, pipeline 03→06 |
-| ③ workforce/ | **AI nào** làm và suy luận ra sao? | Agent loop, red-lead runner, Red↔Blue, judge và verify patch, các review chỉ mang tính tư vấn |
-| ④ shield/ | Chặn tạm thời trong lúc chờ vá | Gateway, containment, staging canary |
-| ⑤ platform/ · integrations/ | Ai được làm gì, nói chuyện với bên ngoài | **iamGate**, approvals, rules of engagement, LLM vault, GitHub |
-| ⑥ engine/ · db/ | Công cụ thuần kỹ thuật | Code graph (0 token LLM), sandbox Docker, guardrails, schema |
+| L1 api/ · core/ | Request vào bằng cách nào? | Route `/api/v1`, `authGuard`, `boundedFetch`, `container.ts` (DI root) |
+| L2 workflow/ | **Khi nào** chạy cái gì? | 3 nguồn tín hiệu A/B/C, campaign, incident, pipeline 03→06 |
+| L3 workforce/ · shield/ | **AI nào** làm, và bảo vệ runtime | Agent harness, red-lead, Red↔Blue, judge; Shield gateway nằm cạnh |
+| **L4 platform/ · integrations/** | **Ai được làm gì?** | **iamGate**, approvals, rules of engagement, LLM vault, GitHub |
+| L5 engine/ | Công cụ thuần kỹ thuật | Code graph (0 token LLM), sandbox, guardrails |
+| L6 contracts/ · db/ | Kiểu dữ liệu và trạng thái chung | Zod schema, Drizzle SQLite |
 
-### 2.4 Ranh giới tin cậy khi chạy (trust boundaries)
+L4 được tô cam vì đây là tầng **nói "không"**. AI suy luận ở L3, nhưng mọi hành động của nó đều phải đi qua L4.
 
-![Runtime trust boundaries](diagrams/arch-4-runtime-trust.png)
+### 2.3 Trust boundaries: con đường an toàn duy nhất ("secure paved road")
 
-<sub>Nguồn: [diagrams/arch-4-runtime-trust.mmd](diagrams/arch-4-runtime-trust.mmd)</sub>
+![Trust boundaries](diagrams/03-trust-paved-road-full.png)
 
-Một lệnh của agent phải đi qua **bốn lớp kiểm tra** (các ô đỏ):
+<sub>Bản đầy đủ: [diagrams/03-trust-paved-road-full.html](diagrams/03-trust-paved-road-full.html) · loại *Architecture*, theo pattern *Secure paved road*</sub>
 
-1. **`iamGate`.** Mọi tool call được đối chiếu với grant *hiệu lực* của worker sở hữu agent, qua `listEffectiveByWorker`. Thứ tự ưu tiên là `hard_deny > deny > require_approval > approval_ceiling > allow > default deny`. Danh sách `tools:` trong markdown của agent chỉ là *yêu cầu*.
-2. **Rules of engagement.** Mọi probe HTTP, của campaign hay của judge, chỉ được bắn vào route, method và tốc độ đã khai báo cho target.
-3. **Guardrails.** Secret bị redact trước khi tới LLM, log hay audit. Mọi đường dẫn file bị giới hạn trong worktree, không thoát ra ngoài được.
-4. **`verdictBoundary`.** Judge nói `confirmed` hoặc `fixed` mà không cite được *PoC replay đã ghi lại* và *request control* thì verdict tự bị hạ xuống. LLM không thể "tuyên bố suông".
-
-Vùng Docker được coi là **không tin cậy**: code target có thể độc hại và chỉ chạy sau mạng `--internal`. Ra khỏi hệ thống chỉ có **một cửa**: `ApprovalRequest` do con người duyệt, dùng **một lần** cho mỗi `actionFingerprint`.
+- **Ba vùng tin cậy:**
+  - *Control plane* (tin cậy, viền liền): nơi giữ secret.
+  - *Sandbox* (không tin cậy, viền đứt): code của target có thể độc hại.
+  - *External*: chỉ GitHub, và chỉ tới được qua `boundedFetch`.
+- **Đường được phép:**
+  - Agent gọi tool → **Runtime checks**: iamGate với grant hiệu lực của worker, và rules of engagement.
+  - Runtime checks → probe vào **System instance**.
+  - Agent chỉ được **đề xuất** (đường đứt) lên Approval request.
+- **Cửa đặc quyền duy nhất là Approval request** (cam):
+  - Approver bấm duyệt (four-eyes, chỉ dùng được **1 lần** cho mỗi `actionFingerprint`).
+  - Chỉ khi đó mới có **Draft PR** sang GitHub.
+  - Mọi quyết định được ghi vào Audit trail.
+- **Hai đường bị chặn (ký hiệu ⊗, dừng ngay ở biên):**
+  - *NO GIT PUSH*: agent không thể tự push hay merge.
+  - *NO EGRESS*: sandbox không có đường ra Internet.
 
 ---
 
@@ -132,53 +151,47 @@ flowchart TD
   K --> P["Incident pipeline (§3.2)"]
 ```
 
-### 3.2 Incident pipeline (sau khi judge confirm)
+### 3.2 Swimlane: một incident đi qua những ai
 
-```mermaid
-flowchart TD
-  P0["Incident: received"] --> P3["03-campaign · RECONFIRM<br/>judge replay lại trên TOÀN BỘ membership<br/>đã freeze của campaign"]
-  P3 -->|"không tái hiện"| PX["closed (không còn exploit)"]
-  P3 -->|"tái hiện"| P4["04-contain<br/>đề xuất rule block_signature<br/>→ pending_approval (người duyệt)<br/>Containment Officer review FP-rate (advisory)"]
-  P4 --> P5["05-engagement · Red ↔ Blue"]
-  subgraph LOOP["Vòng engagement"]
-    B1["root-cause-analyst chọn fix target<br/>(member nào trong system)"] --> B2["Blue Engineer viết patch<br/>+ regression test trên worktree"]
-    B2 --> B3["patch-breaker thử N biến thể<br/>tấn công vượt patch"]
-    B3 -->|"vượt được"| B2
-    B3 -->|"ROUND_HELD"| B4
-  end
-  P5 --> B1
-  B4["runPatchVerification (design §9)<br/>① test của fix repo<br/>② arbiter-judge phiên 'patch' trên system mới<br/>   có member đã vá → phải ra 'fixed'<br/>③ diff integrity (sha256 khớp diff đã chấm)"]
-  B4 --> C1["changeClassifier (deterministic)<br/>stateless / stateful / protected path"]
-  C1 --> C2["Autonomy level<br/>+ Security Gatekeeper review<br/>(chỉ được HẠ autonomy 2 → 3)"]
-  C2 --> AP["awaiting_approval 👤"]
-  AP -->|"người duyệt"| PR["Publish Draft PR lên GitHub<br/>(không bao giờ tự merge)"]
-  AP -.->|"song song"| RO["06-rollout: staging canary<br/>(evidence cho PR, rollback không gỡ containment)"]
-```
+![Incident workflow swimlane](diagrams/04-incident-workflow-swimlane-full.png)
 
-### 3.3 Trạng thái các thực thể (state machine do backend cưỡng chế)
+<sub>Bản đầy đủ: [diagrams/04-incident-workflow-swimlane-full.html](diagrams/04-incident-workflow-swimlane-full.html) · loại *Swimlane*, 5 làn, 9 bước</sub>
 
-```mermaid
-stateDiagram-v2
-  direction LR
-  state "Campaign" as C {
-    [*] --> planning
-    planning --> running
-    running --> awaiting_confirmation: judge
-    awaiting_confirmation --> closed_confirmed
-    awaiting_confirmation --> closed_inconclusive
-    awaiting_confirmation --> closed_clean
-    running --> failed
-    running --> cancelled
-    closed_inconclusive --> closed_confirmed: re-judge
-  }
-  state "ApprovalRequest" as A {
-    [*] --> pending
-    pending --> approved
-    pending --> rejected
-    pending --> expired
-    approved --> consumed: dùng 1 lần / actionFingerprint
-  }
-```
+Mỗi làn là một nhóm worker hoặc con người. Các ô được đánh số 01–09 theo thứ tự thời gian.
+
+| Bước | Làn | Việc | Bàn giao cho |
+|---|---|---|---|
+| 01 | Human | Engineer chạy audit trên cả system | Red team (`AUDIT RUN`) |
+| 02 | Red team | red-lead và hunters tấn công bản sandbox | Arbiter (`CANDIDATE`) |
+| 03 | Arbiter | Judge trên system mới, đòi PoC + control | Reviewers (`CONFIRMED`) |
+| 04 | Reviewers | Đề xuất rule chặn tạm thời | Blue (`INCIDENT`) và Human (`BLOCK RULE`, chờ duyệt) |
+| 05 | Blue team | Viết patch + regression test | Red team (`PATCH`) |
+| 06 | Red team | patch-breaker thử các biến thể: vượt được thì trả về Blue (`BYPASSED`, đường đứt) | Arbiter (`HELD`) |
+| 07 | Arbiter | Verify patch: test → judge `fixed` → diff integrity | Reviewers (`VERIFIED`) |
+| 08 | Reviewers | Gatekeeper chỉ được **hạ** autonomy. E2E ra `BLOCK_RECOMMENDED` | Human (`PROPOSAL`, cam) |
+| 09 | Human | Duyệt → Draft PR | — |
+
+Đường cam (08 → 09) là bước bàn giao quan trọng nhất: mọi thứ AI làm đều dừng ở đây chờ người duyệt.
+
+### 3.3 Lifecycle: các trạng thái của một incident
+
+![Incident lifecycle](diagrams/05-incident-lifecycle-full.png)
+
+<sub>Bản đầy đủ: [diagrams/05-incident-lifecycle-full.html](diagrams/05-incident-lifecycle-full.html) · loại *State machine*, theo pattern *Lifecycle phase map*. Nguồn: `backend/src/workflow/incident/incidents.stateMachine.ts`</sub>
+
+Sơ đồ có ba dải:
+
+- **PROGRESS** (đường chính): `exploiting` (reconfirm) → `contained_remediating` → **`awaiting_approval`** → `pr_opened` → `resolved`.
+  - Cung *AUTONOMY 2* đi tắt từ P2 sang P4: khi có chính sách đã ký và thay đổi là stateless, Draft PR được mở mà không chờ duyệt. Merge vẫn là việc của người.
+  - Incident E2E `inc_d85fc4b4` đang dừng ở **P3 (ô cam)**, vì thay đổi bị xếp loại `stateful`, tức autonomy 3.
+- **WAIT · RECOVERY** (vòng lặp, không phải ngõ cụt):
+  - *Staging canary* luôn quay về P2: pass thì publish, fail thì escalate.
+  - *Escalated* (patch bị vượt hoặc approval bị từ chối) quay về P2 để Blue làm lại.
+- **TERMINAL:** mọi trạng thái đang chạy đều có thể kết thúc ở `failed` hoặc `cancelled`.
+
+Nếu reconfirm không tái hiện được exploit, incident đóng ở `not_exploitable`. Trường hợp này được ghi chú trên sơ đồ, không vẽ thành ô riêng.
+
+Trạng thái của campaign: `planning → running → awaiting_confirmation → closed_confirmed | closed_inconclusive | closed_clean` (hoặc `failed` / `cancelled`). Một run `closed_inconclusive` có thể **re-judge** để thành `closed_confirmed`. ApprovalRequest đi theo `pending → approved | rejected | expired`, rồi `approved → consumed` (dùng 1 lần).
 
 ### 3.4 Ai làm gì ở đâu (8 core worker)
 
