@@ -8,8 +8,17 @@ import { ValidationError } from '../../core/errors';
  */
 export const SYSTEM_NETWORK_PATTERN = /^antflow-sys-[a-f0-9]{16}$/;
 export const SYSTEM_NETWORK_LABEL = 'antflow.sandbox.network=1';
-/** A DNS label (lowercase); also the only host form the probe runner accepts. */
-export const NETWORK_ALIAS_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62})$/;
+/**
+ * A lowercase DNS name: one or more labels joined by dots (`paymesh-ledger`,
+ * `paymesh-ledger.internal`); also the only host form the probe runner accepts. Docker network
+ * names that could be confused with a host (`host`, `bridge`, `none`) and loopback are refused.
+ */
+export const NETWORK_ALIAS_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9](?:[a-z0-9-]{0,62}))*$/;
+const RESERVED_ALIASES = new Set(['host', 'bridge', 'none', 'localhost']);
+
+export function isValidNetworkAlias(alias: string): boolean {
+  return NETWORK_ALIAS_PATTERN.test(alias) && !RESERVED_ALIASES.has(alias) && !alias.endsWith('-');
+}
 const MAX_ALIASES_PER_MEMBER = 16;
 
 export function newSystemNetworkName(): string {
@@ -26,7 +35,7 @@ export function assertSystemNetworkName(name: string): string {
 export function assertNetworkAliases(aliases: readonly string[]): string[] {
   if (aliases.length > MAX_ALIASES_PER_MEMBER) throw new ValidationError('Too many network aliases');
   for (const alias of aliases) {
-    if (!NETWORK_ALIAS_PATTERN.test(alias)) throw new ValidationError(`Invalid network alias '${alias}'`);
+    if (!isValidNetworkAlias(alias)) throw new ValidationError(`Invalid network alias '${alias}'`);
   }
   return [...new Set(aliases)];
 }
@@ -114,24 +123,29 @@ export function deriveSystemAliases(
       }
       if (LOOPBACK.has(host) || /^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
       const report = (reason: UnresolvedHost['reason']) => unresolved.push({ targetId: m.targetId, envKey, host, reason });
-      if (!NETWORK_ALIAS_PATTERN.test(host)) {
-        // Dotted/external hosts cannot be served inside the internal network.
-        report('no_matching_member');
+      // §14.4: a pin `ANTFLOW_ALIAS_<HOST>` is read before anything else, so a dotted host such as
+      // `paymesh-ledger.internal` can be mapped explicitly.
+      const pin = pins.get(hostPinKey(host));
+      if (!isValidNetworkAlias(host)) {
+        report(pin !== undefined ? 'invalid_pin' : 'no_matching_member');
         continue;
       }
+      // A dotted host is only ever matched on its first label and never by elimination: an
+      // external dependency (`api.payments.example`) must stay unresolved, not borrow a member.
+      const dotted = host.includes('.');
+      const matchHost = dotted ? host.split('.')[0]! : host;
 
       let chosen: string | null = null;
-      const pin = pins.get(hostPinKey(host));
       if (pin !== undefined) {
         if (!memberIds.has(pin)) {
           report('invalid_pin');
           continue;
         }
         chosen = pin;
-      } else if (memberIds.has(host)) {
-        chosen = host;
+      } else if (memberIds.has(matchHost)) {
+        chosen = matchHost;
       } else {
-        const hostTokens = tokens(host);
+        const hostTokens = tokens(matchHost);
         const keyTokens = tokens(envKey);
         const scored = candidates.map((id) => {
           const idTokens = tokens(id);
@@ -142,7 +156,7 @@ export function deriveSystemAliases(
         const best = Math.max(0, ...scored.map((s) => s.score));
         const top = scored.filter((s) => s.score === best);
         if (best > 0 && top.length === 1) chosen = top[0]!.id;
-        else if (best === 0 && candidates.length === 1) chosen = candidates[0]!;
+        else if (best === 0 && candidates.length === 1 && !dotted) chosen = candidates[0]!;
         else {
           report(best > 0 ? 'ambiguous' : 'no_matching_member');
           continue;

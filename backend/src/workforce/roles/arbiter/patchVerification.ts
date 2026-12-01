@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -113,11 +114,16 @@ async function blobHashes(appRoot: string, ref: string): Promise<Map<string, str
   return out;
 }
 
+const packageJsonScriptsSchema = z.object({ scripts: z.record(z.string(), z.string()).optional() });
+
 async function packageScripts(appRoot: string, ref: string): Promise<string> {
   try {
     const raw = await git(appRoot, ['show', `${ref}:./package.json`]);
-    const parsed = JSON.parse(raw) as { scripts?: unknown };
-    return JSON.stringify(parsed.scripts ?? null, Object.keys(parsed.scripts ?? {}).sort());
+    // The target's package.json is untrusted input: only a string -> string `scripts` map is read.
+    const parsed = packageJsonScriptsSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return 'unreadable';
+    const scripts = parsed.data.scripts ?? null;
+    return JSON.stringify(scripts, Object.keys(scripts ?? {}).sort());
   } catch {
     return 'absent';
   }

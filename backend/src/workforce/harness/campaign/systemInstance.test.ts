@@ -53,6 +53,7 @@ describe('openSystemInstance (design §14.4, §14.11 invariant 3)', () => {
     const m = members();
     const inst = await openSystemInstance({
       sandbox: f.sandbox,
+      clock: { now: () => new Date("2026-12-01T00:00:00.000Z") },
       members: m.list,
       aliases: { aliasesByMember: { edge: ['edge'], ledger: ['ledger', 'ledger-svc'] }, unresolved: [] },
       scratchRoot: m.scratch,
@@ -77,6 +78,7 @@ describe('openSystemInstance (design §14.4, §14.11 invariant 3)', () => {
     await expect(
       openSystemInstance({
         sandbox: f.sandbox,
+        clock: { now: () => new Date("2026-12-01T00:00:00.000Z") },
         members: m.list,
         aliases: { aliasesByMember: {}, unresolved: [] },
         scratchRoot: m.scratch,

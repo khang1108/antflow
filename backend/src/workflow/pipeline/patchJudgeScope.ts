@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { NotFoundError, ValidationError } from '../../core/errors';
 import type { RequestContext } from '../../core/context';
 import type { Campaign } from '../../contracts/campaign';
-import type { SystemDescriptor } from '../../contracts/system';
+import type { SystemDescriptor, SystemLink } from '../../contracts/system';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import type { SecurityTargetsRepository } from '../../platform/targets/targets.repository';
 import { systemIdFor } from '../../platform/systems/systemDerivation';
@@ -24,6 +24,11 @@ export async function withPatchedSystemScope<T>(
     targetsRoot: string;
     worktreesRoot: string;
     prepare: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
+    /**
+     * Fleet links of the system. The judge instance derives its aliases from them exactly like the
+     * campaign's exploration instance, so a cross-service PoC reaches the same peer (§14.4).
+     */
+    links: readonly SystemLink[];
   },
   run: (scope: { systemId: string; system: CampaignSystemScope; entry: SystemMemberScope }) => Promise<T>,
 ): Promise<T> {
@@ -59,7 +64,10 @@ export async function withPatchedSystemScope<T>(
     const descriptor: SystemDescriptor = {
       systemId,
       members: snapshot.map((m) => ({ targetId: m.targetId, displayName: m.displayName, exposure: m.exposure })),
-      links: [],
+      // Only links between frozen members; a link to a service outside the snapshot cannot be served.
+      links: input.links.filter(
+        (l) => snapshot.some((m) => m.targetId === l.producerTargetId) && snapshot.some((m) => m.targetId === l.consumerTargetId),
+      ),
       origin: 'derived',
       error: null,
     };

@@ -2,7 +2,7 @@ import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { openSystemInstance, type SystemInstance } from '../../workforce/harness/campaign/systemInstance';
 import { dispatchByService } from '../../workforce/harness/campaign/systemTools';
-import { deriveSystemAliases, type SystemAliasPlan } from '../../engine/sandbox/systemNetwork';
+import { deriveSystemAliases, type AliasLinkInput, type SystemAliasPlan } from '../../engine/sandbox/systemNetwork';
 import type { EntryExposure, SystemDescriptor } from '../../contracts/system';
 import { systemPathsFrom, routeToSingleMember } from './systemScope';
 import { systemIdFor } from '../../platform/systems/systemDerivation';
@@ -65,7 +65,7 @@ import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/gu
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
 import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
-import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/evidenceRecorder';
+import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 import { freezeImpactOracle } from '../../workforce/roles/arbiter/arbiter';
 
 /** Everything a red-team campaign against one registered target needs. Shared by Flow A/B/C. */
@@ -186,6 +186,12 @@ interface CampaignRuntime {
   usage: CampaignUsageLedger;
   /** Every member by targetId, entry first. */
   members: ReadonlyMap<string, MemberRuntime>;
+  /**
+   * Fleet links of the system (producer -> consumer). Every instance (exploration and every judge
+   * instance) derives its aliases from these, so a judge replays a cross-service PoC on the same
+   * wiring Red saw (§14.4, §14.11 invariant 4).
+   */
+  aliasLinks: readonly AliasLinkInput[];
 }
 
 function systemMembersOf(scope: CampaignRuntimeScope): SystemMemberScope[] {
@@ -248,6 +254,7 @@ async function withCampaignRuntime<T>(
       envMap: entry.envMap,
       usage,
       members: runtimes,
+      aliasLinks: (scope.system?.descriptor.links ?? []).map((l) => ({ producerTargetId: l.producerTargetId, consumerTargetId: l.consumerTargetId })),
     });
   };
 
@@ -344,9 +351,10 @@ async function judgeWithArbiter(
     if (entry.arbiterSandbox.startService && entry.arbiterSandbox.createSystemNetwork) {
       const aliases = deriveSystemAliases(
         [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, env: m.envMap })),
-        [],
+        rt.aliasLinks,
       );
       const instance = await openSystemInstance({
+        clock: deps.clock,
         sandbox: entry.arbiterSandbox,
         members: [...rt.members.values()].map((m) => ({
           targetId: m.scope.target.targetId,
@@ -670,7 +678,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
     // on the blackboard, never guessed.
     const aliases: SystemAliasPlan = deriveSystemAliases(
       [...rt.members.values()].map((m) => ({ targetId: m.scope.target.targetId, env: m.envMap })),
-      (input.system?.descriptor.links ?? []).map((l) => ({ producerTargetId: l.producerTargetId, consumerTargetId: l.consumerTargetId })),
+      rt.aliasLinks,
     );
     // Design §3.2 / §14.4: hunters probe one long-lived system instance per campaign (every member
     // on one internal network, opened on the first probe); the Arbiter confirms on fresh instances.
@@ -678,6 +686,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
     const explorationInstance = () =>
       (exploration ??= rt.redSandbox.startService && rt.redSandbox.createSystemNetwork
         ? openSystemInstance({
+            clock: deps.clock,
             sandbox: rt.redSandbox,
             members: [...rt.members.values()].map((m) => ({
               targetId: m.scope.target.targetId,

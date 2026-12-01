@@ -17,7 +17,8 @@ import type { RemediationPolicy, Rollout, TrustReport, VariantMetrics } from '..
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { GitHubPublisherPort, WorktreeResolver } from './githubPublisherPort';
 import type { JudgeSessionRecord } from '../../contracts/judge';
-import { enforceVerdictBoundary, type JudgeEvidenceRepository, type RecordedRequestRef } from '../../workforce/roles/arbiter/evidenceRecorder';
+import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
+import { enforceVerdictBoundary, type RecordedRequestRef } from '../../workforce/roles/arbiter/verdictBoundary';
 
 export function computeActionFingerprint(policyId: string | null | undefined, incidentId: string, findingId: string, diffSha256: string) {
   return createHash('sha256').update(`github_draft_pr:${policyId ?? 'manual'}:${incidentId}:${findingId}:${diffSha256}`).digest('hex');

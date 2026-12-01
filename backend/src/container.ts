@@ -218,7 +218,7 @@ import { createVexService, type VexService } from './workflow/campaign/vex.servi
 import { createAdvisoryChainService, type AdvisoryChainService } from './workflow/campaign/advisoryChain';
 import { defaultArchitectureProfileStore } from './platform/targets/architectureMemory';
 import { createSkillVersionsRepository } from './workforce/skills/skillVersions.repository';
-import { createJudgeEvidenceRepository, type JudgeEvidenceRepository } from './workforce/roles/arbiter/evidenceRecorder';
+import { createJudgeEvidenceRepository, type JudgeEvidenceRepository } from './workforce/roles/arbiter/judgeEvidence.repository';
 import { createAuditRunsRepository } from './workflow/signals/audit/audits.repository';
 import { createAuditScheduler } from './workflow/signals/audit/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './workflow/signals/runtime/anomalyClusters.repository';
@@ -616,6 +616,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
             createEngagementStep({
               workers: workerService,
               targets: securityTargetsRepo,
+              systems,
               capabilityGrantRepository: capabilityGrants,
               auditRepository: audits,
               clock,

@@ -1,3 +1,4 @@
+import type { Clock } from '../../../core/security';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,6 +40,8 @@ export interface SystemMemberRuntime {
 }
 
 export interface OpenSystemInstanceInput {
+  /** Injected port (CLAUDE.md: never call the system clock statically). */
+  clock: Clock;
   /** Must offer `startService` and `createSystemNetwork` (an isolated Docker executor). */
   sandbox: SandboxExecutor;
   members: readonly SystemMemberRuntime[];
@@ -161,12 +164,12 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
   return {
     network: networkName,
     memberIds: [...ids],
-    startedAt: new Date().toISOString(),
+    startedAt: input.clock.now().toISOString(),
     unresolvedHosts: [...input.aliases.unresolved],
     probe: async (targetId, requests, setup) => {
       const member = byId.get(targetId);
       if (!member) throw new NotFoundError(`'${targetId}' is not a member of this system`);
-      const since = new Date().toISOString();
+      const since = input.clock.now().toISOString();
       const result = await probe(
         input.sandbox,
         {

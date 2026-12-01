@@ -20,18 +20,14 @@ import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../../engine
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import { runAgent } from '../../harness/agentRuntime';
 import { singlePhaseFsm } from '../../harness/engagement/engagementAgent';
-import {
-  enforceVerdictBoundary,
-  newJudgeRequestId,
-  type JudgeEvidenceRepository,
-  type RecordedRequestRef,
-} from './evidenceRecorder';
+import { newJudgeRequestId, type JudgeEvidenceRepository } from './judgeEvidence.repository';
+import { enforceVerdictBoundary, type RecordedRequestRef } from './verdictBoundary';
 
 /**
  * Design §7 / §14.7: one `arbiter-judge` session per candidate (and per patch verification), on its
  * own fresh system instance. The judge sees the claim, the criteria and the code — never Red's
  * transcript, notes or probe results — sends whatever controls it judges necessary, and rules with
- * `submit_verdict`. Code enforces the citation rule (evidenceRecorder.enforceVerdictBoundary).
+ * `submit_verdict`. Code enforces the citation rule (verdictBoundary.enforceVerdictBoundary).
  */
 
 export const ARBITER_JUDGE_AGENT = 'arbiter-judge';
@@ -114,6 +110,18 @@ export interface RunJudgeSessionInput {
   runAgentFn?: typeof runAgent;
 }
 
+/** What the judge's `submit_verdict` call carried, before the code boundary rules on it. */
+interface JudgeSubmission {
+  verdict: JudgeVerdict;
+  reasoning: string;
+  evidence: string[];
+  facts: ImpactFacts | null;
+}
+
+function withPreviewCap<T extends { bodyPreview?: string | null }>(response: T): T & { bodyPreview: string } {
+  return { ...response, bodyPreview: (response.bodyPreview ?? '').slice(0, MAX_PREVIEW_CHARS) };
+}
+
 export interface JudgeSessionOutcome {
   sessionId: string;
   verdict: JudgeVerdict;
@@ -181,7 +189,7 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
 
   const recorded: RecordedRequestRef[] = [];
   const transcript: Array<{ tool: string; input: unknown; at: string }> = [];
-  let submitted: { verdict: JudgeVerdict; reasoning: string; evidence: string[]; facts: ImpactFacts | null } | null = null;
+  let submitted: JudgeSubmission | null = null;
   let instance: JudgeInstance | null = null;
   let probes = 0;
   const safe = <T>(value: T): T => input.mask(input.redactObject(value));
@@ -214,15 +222,15 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
           id,
           sessionId,
           serviceId: request.service ?? service,
-          purpose: probeInput.purpose as JudgeRequestPurpose,
+          purpose: probeInput.purpose,
           request: safe(request),
-          response: responses.map((r) => ({ ...r, bodyPreview: (r.bodyPreview ?? '').slice(0, MAX_PREVIEW_CHARS) })),
+          response: responses.map(withPreviewCap),
           recordedAt: input.clock.now().toISOString(),
         });
         recorded.push({ id, purpose: probeInput.purpose });
       }
       return {
-        responses: result.responses.map((r) => ({ ...r, requestId: ids[r.index], bodyPreview: (r.bodyPreview ?? '').slice(0, MAX_PREVIEW_CHARS) })),
+        responses: result.responses.map((r) => ({ ...withPreviewCap(r), requestId: ids[r.index] })),
         ...(result.setup ? { setup: result.setup } : {}),
         ...(result.observations ? { observations: result.observations } : {}),
       };
@@ -269,7 +277,7 @@ export async function runJudgeSession(input: RunJudgeSessionInput): Promise<Judg
     const open = instance as JudgeInstance | null;
     if (open) await open.close().catch(() => undefined);
   }
-  const final = submitted as { verdict: JudgeVerdict; reasoning: string; evidence: string[]; facts: ImpactFacts | null } | null;
+  const final = submitted as JudgeSubmission | null;
   if (final) {
     const boundary = enforceVerdictBoundary(final.verdict, final.evidence, recorded);
     verdict = boundary.verdict;

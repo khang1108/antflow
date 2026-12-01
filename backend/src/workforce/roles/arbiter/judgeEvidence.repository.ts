@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, max } from 'drizzle-orm';
+import { z } from 'zod';
 import type { DatabaseClient } from '../../../db/client';
 import { judgeRequests, judgeSessions } from '../../../db/schema';
 import {
+  candidateVerdictSchema,
   impactFactsSchema,
+  patchVerdictSchema,
   judgePurposeSchema,
   judgeRequestPurposeSchema,
   type JudgePurpose,
@@ -61,10 +64,28 @@ export interface JudgeEvidenceRepository {
 
 type SessionRow = typeof judgeSessions.$inferSelect;
 
+const storedVerdictSchema = z.union([candidateVerdictSchema, patchVerdictSchema]);
+const storedCitationsSchema = z.array(z.string().min(1).max(40)).max(200);
+const storedFactsSchema = impactFactsSchema.extend({ entryExposure: entryExposureSchema.optional() });
+
+/** DB JSON is a boundary too: malformed text reads as `undefined`, never throws. */
+function parseJson(text: string | null): unknown {
+  if (text === null) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Row -> record, every stored value re-validated. A row that fails validation reads fail-closed:
+ * no verdict, no citations, no facts. A positive verdict therefore never survives a corrupt row.
+ */
 function toSession(row: SessionRow): JudgeSessionRecord {
-  const facts = row.factsJson
-    ? impactFactsSchema.extend({ entryExposure: entryExposureSchema.optional() }).safeParse(JSON.parse(row.factsJson))
-    : null;
+  const verdict = row.verdict === null ? null : storedVerdictSchema.safeParse(row.verdict);
+  const citations = storedCitationsSchema.safeParse(parseJson(row.citedRequestIdsJson));
+  const facts = row.factsJson === null ? null : storedFactsSchema.safeParse(parseJson(row.factsJson));
   return {
     id: row.id,
     orgId: row.orgId,
@@ -74,10 +95,10 @@ function toSession(row: SessionRow): JudgeSessionRecord {
     findingId: row.findingId,
     purpose: judgePurposeSchema.parse(row.purpose),
     systemId: row.systemId,
-    verdict: (row.verdict as JudgeVerdict | null) ?? null,
+    verdict: verdict?.success ? verdict.data : null,
     verdictDowngraded: row.verdictDowngraded,
     reasoning: row.reasoning,
-    citedRequestIds: JSON.parse(row.citedRequestIdsJson) as string[],
+    citedRequestIds: citations.success ? citations.data : [],
     facts: facts?.success ? facts.data : null,
     modelId: row.modelId,
     startedAt: row.startedAt,
@@ -104,7 +125,18 @@ export function createJudgeEvidenceRepository(client: DatabaseClient): JudgeEvid
       return id;
     },
     async recordRequest(input) {
-      const seq = (seqBySession.get(input.sessionId) ?? 0) + 1;
+      // Continues from the stored maximum, so a restarted process never reuses a sequence number.
+      const last =
+        seqBySession.get(input.sessionId) ??
+        (
+          await client.db
+            .select({ value: max(judgeRequests.seq) })
+            .from(judgeRequests)
+            .where(and(eq(judgeRequests.orgId, input.orgId), eq(judgeRequests.sessionId, input.sessionId)))
+            .get()
+        )?.value ??
+        0;
+      const seq = last + 1;
       seqBySession.set(input.sessionId, seq);
       await client.db.insert(judgeRequests).values({
         id: input.id,
@@ -155,8 +187,9 @@ export function createJudgeEvidenceRepository(client: DatabaseClient): JudgeEvid
         seq: row.seq,
         serviceId: row.serviceId,
         purpose: judgeRequestPurposeSchema.parse(row.purpose),
-        request: JSON.parse(row.requestJson) as unknown,
-        response: JSON.parse(row.responseJson) as unknown,
+        // Opaque, redacted payloads: validated as JSON only; a corrupt one reads as null.
+        request: parseJson(row.requestJson) ?? null,
+        response: parseJson(row.responseJson) ?? null,
         recordedAt: row.recordedAt,
       }));
     },
@@ -179,38 +212,4 @@ export function createJudgeEvidenceRepository(client: DatabaseClient): JudgeEvid
       return rows.map(toSession);
     },
   };
-}
-
-export interface RecordedRequestRef {
-  id: string;
-  purpose: JudgeRequestPurpose;
-}
-
-export type BoundaryResult = { verdict: JudgeVerdict; downgraded: boolean; reason?: string };
-
-/**
- * The one code boundary (§7): a positive verdict (`confirmed`, or `fixed` for a patch) stands only
- * if it cites at least one recorded PoC replay and at least one recorded control request from THIS
- * session. Any citation this session did not record (another session's id, an invented one) or a
- * missing kind turns it into `needs_more_evidence`. Negative verdicts are never upgraded.
- */
-export function enforceVerdictBoundary(
-  verdict: JudgeVerdict,
-  cited: readonly string[],
-  recorded: readonly RecordedRequestRef[],
-): BoundaryResult {
-  if (verdict !== 'confirmed' && verdict !== 'fixed') return { verdict, downgraded: false };
-  const byId = new Map(recorded.map((r) => [r.id, r.purpose]));
-  const unknown = cited.filter((id) => !byId.has(id));
-  if (unknown.length > 0) {
-    return { verdict: 'needs_more_evidence', downgraded: true, reason: `cites request(s) this session did not record: ${unknown.slice(0, 5).join(', ')}` };
-  }
-  const purposes = new Set(cited.map((id) => byId.get(id)));
-  if (!purposes.has('poc_replay')) {
-    return { verdict: 'needs_more_evidence', downgraded: true, reason: 'cites no recorded PoC replay' };
-  }
-  if (!purposes.has('control')) {
-    return { verdict: 'needs_more_evidence', downgraded: true, reason: 'cites no recorded control request' };
-  }
-  return { verdict, downgraded: false };
 }

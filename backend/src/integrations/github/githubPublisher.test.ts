@@ -12,7 +12,7 @@ import { createFakeGitHubPublisherPort } from './fakeGitHubPublisherPort';
 import { computeActionFingerprint, evaluatePublishEligibility, publishIdempotencyKey } from './githubPublisher';
 import { createGitHubAppClient } from './githubAppClient';
 import { safeGitArgs } from './githubPublisherPort';
-import { newJudgeRequestId } from '../../workforce/roles/arbiter/evidenceRecorder';
+import { newJudgeRequestId } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 
 const close: (() => Promise<void>)[] = [];
 const dirs: string[] = [];

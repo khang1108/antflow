@@ -27,6 +27,12 @@ describe('system network argv (design §14.11 invariants 1-2)', () => {
     const name = newSystemNetworkName();
     expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['Bad_Host'] })).toThrow();
     expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['a --privileged'] })).toThrow();
+    expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['host'] })).toThrow();
+    expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['bridge'] })).toThrow();
+    expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['a..b'] })).toThrow();
+    expect(buildDockerRunArgs({ ...base, internalNetwork: name, aliases: ['paymesh-ledger.internal'] })).toContain(
+      '--network-alias=paymesh-ledger.internal',
+    );
     expect(() => buildDockerRunArgs({ ...base, aliases: ['ledger'] })).toThrow();
     expect(() => buildDockerRunArgs({ ...base, internalNetwork: name, joinNetworkOf: 'a'.repeat(12) })).toThrow();
   });
@@ -93,5 +99,27 @@ describe('deriveSystemAliases (design §14.4)', () => {
       ['OTHER_URL', 'invalid_pin'],
       ['STRIPE_URL', 'no_matching_member'],
     ]);
+  });
+
+  it('maps a dotted host by pin or exact first label, and never hands an external dotted host to a member', () => {
+    const twoMembers = [{ producerTargetId: 'paymesh-edge', consumerTargetId: 'paymesh-ledger' }];
+    const plan = deriveSystemAliases(
+      [
+        {
+          targetId: 'paymesh-edge',
+          env: {
+            LEDGER_URL: 'http://paymesh-ledger.internal:3002',
+            HUB_URL: 'http://hub.mesh.local:3003',
+            ANTFLOW_ALIAS_HUB_MESH_LOCAL: 'paymesh-ledger',
+            PAY_URL: 'https://api.payments.example',
+          },
+        },
+        { targetId: 'paymesh-ledger', env: {} },
+      ],
+      twoMembers,
+    );
+    expect(plan.aliasesByMember['paymesh-ledger']).toEqual(['hub.mesh.local', 'paymesh-ledger', 'paymesh-ledger.internal']);
+    // Single callee: an undotted host would be assigned by elimination, a dotted external one never is.
+    expect(plan.unresolved.map((u) => [u.envKey, u.reason])).toEqual([['PAY_URL', 'no_matching_member']]);
   });
 });

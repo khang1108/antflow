@@ -61,6 +61,7 @@ import type { CampaignBlackboardRepository } from '../../workforce/harness/campa
 import type { JudgePatchInput } from '../campaign/targetCampaign';
 import { prepareAuditWorkspace, type AuditWorkspace, type PrepareAuditWorkspaceInput } from '../signals/audit/audits.service';
 import { withPatchedSystemScope } from './patchJudgeScope';
+import type { SystemsService } from '../../platform/systems/systems.service';
 import type { IncidentService } from '../incident/incidents.service';
 import { gitToplevel, prepareFindingWorktree } from './findingWorktree';
 import type { IncidentBlackboard } from '../../workforce/harness/engagement/incidentBlackboard';
@@ -108,6 +109,8 @@ export interface EngagementStepDeps {
   blackboard: Pick<CampaignBlackboardRepository, 'listCandidates'>;
   /** Design §9 step 2: one arbiter-judge `patch` session on a fresh system (targetCampaign.judgePatch). */
   judgePatch: (input: JudgePatchInput) => Promise<JudgeSessionOutcome>;
+  /** Fleet links of the finding's system, for the judge instance's aliases (§14.4). */
+  systems?: Pick<SystemsService, 'get'>;
   /** Seam for tests; production checks the other members out in throwaway git worktrees. */
   prepareMemberWorkspace?: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
   /** Self-improvement trigger (design §9 / §10.2): the judge ruled a Blue patch `not_fixed`. Fire-and-forget. */
@@ -348,6 +351,9 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
         };
       }
       const confirmed: ConfirmedClaim = claim;
+      // A system that can no longer be derived falls back to no links (token-matched aliases only).
+      const systemLinksOf = async (systemId: string | null) =>
+        systemId && deps.systems ? (await deps.systems.get(ctx.orgId, systemId).catch(() => null))?.links ?? [] : [];
       const repoOf = (finding: SecurityFindingRecord) => finding.fixTargetId ?? incident.targetId;
       // Pass 1 on the entry repo; selection may relocate findings to another member's repo.
       const first = await engageTarget(incident.targetId, pending.filter((f) => repoOf(f) === incident.targetId), true);
@@ -636,6 +642,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                         targetsRoot: deps.targetsRoot,
                         worktreesRoot: deps.worktreesRoot,
                         prepare: deps.prepareMemberWorkspace ?? prepareAuditWorkspace,
+                        links: await systemLinksOf(confirmed.campaign.systemId),
                       },
                       (scope) => {
                         verifiedOn = scope.system.members.map((m) => ({

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ToolSet } from 'ai';
 import type { AgentDefinition } from '../../../contracts/playbook';
 import type { JudgeRequestRecord, JudgeSessionRecord } from '../../../contracts/judge';
-import { enforceVerdictBoundary, type JudgeEvidenceRepository } from './evidenceRecorder';
+import type { JudgeEvidenceRepository } from './judgeEvidence.repository';
+import { enforceVerdictBoundary } from './verdictBoundary';
 import { buildJudgeTask, JUDGE_TOOL_NAMES, runJudgeSession, type RunJudgeSessionInput } from './judge';
 
 function memoryEvidence() {
