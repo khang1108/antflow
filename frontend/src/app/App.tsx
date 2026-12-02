@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { CampaignsPage } from '@/features/campaigns/CampaignsPage';
+import { PlaybooksPage } from '@/features/campaigns/PlaybooksPage';
 import { FleetGraphPage } from '@/features/fleet/FleetGraphPage';
 import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
@@ -17,12 +19,11 @@ import {
 } from '@/features/repositories/repositories.utils';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
-import { WorkerProfilePage } from '@/features/worker-profile/WorkerProfilePage';
-import { WorkforcePage } from '@/features/workforce/WorkforcePage';
 import { ShortcutProvider } from '@/shared/shortcuts';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
+import { RepositoryDetailPage } from '@/features/repositories/RepositoryDetailPage';
 
 function getCurrentPathname(): string {
   if (typeof window === 'undefined') return '/';
@@ -34,10 +35,10 @@ function isAdminPath(pathname: string): boolean {
 }
 
 export function App() {
-  const route = useWorkforceStore((s) => s.route);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const authInitialized = useWorkforceStore((s) => s.authInitialized);
-  const initAuth = useWorkforceStore((s) => s.initAuth);
+  const route = useAppStore((s) => s.route);
+  const authSession = useAppStore((s) => s.authSession);
+  const authInitialized = useAppStore((s) => s.authInitialized);
+  const initAuth = useAppStore((s) => s.initAuth);
 
   const [pathname, setPathname] = useState(getCurrentPathname);
   const [repoOnboardingOpen, setRepoOnboardingOpen] = useState(false);
@@ -92,8 +93,9 @@ export function App() {
 
   if (!authInitialized) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-500">
-        Loading AntFlow…
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-200" aria-hidden="true" />
+        <span>Loading AntFlow…</span>
       </div>
     );
   }
@@ -108,7 +110,7 @@ export function App() {
         />
       ) : !authSession ? (
         isLoginRoute || isAdminRoute ? (
-          <LoginPage onBackToHome={openConsole} />
+          <LoginPage onBackToHome={openConsole} isAdminContext={isAdminRoute} />
         ) : (
           <LandingPage onSignIn={openLogin} />
         )
@@ -121,11 +123,12 @@ export function App() {
             {route === 'overview' && <OverviewPage />}
             {route === 'fleet-graph' && <FleetGraphPage />}
             {route === 'repositories' && <RepositoriesPage />}
+            {route === 'repository-detail' && <RepositoryDetailPage />}
             {route === 'incidents' && <IncidentsListPage />}
             {route === 'watchdog' && <AdvisoryImportPage />}
             {route === 'incident-command' && <IncidentCommandPage />}
-            {route === 'response-team' && <WorkforcePage />}
-            {route === 'profile' && <WorkerProfilePage />}
+            {route === 'campaigns' && <CampaignsPage />}
+            {route === 'playbooks' && <PlaybooksPage />}
             {route === 'approvals' && <ApprovalsPage />}
             {route === 'policies' && <RemediationPoliciesPage />}
             {route === 'settings' && <SettingsPage />}

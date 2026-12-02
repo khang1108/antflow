@@ -15,8 +15,10 @@ import {
 } from '../simulation/floorPlan';
 import {
   buildCampusDeploymentPlan,
+  buildWorkflowStagePlan,
   resolvePreferredScopedWorkerId,
   resolveSelectedDepartmentWorker,
+  resolveStageRoomForTarget,
   resolveVisibleDepartmentWorkers,
   type ActivitiesByTargetMap,
 } from './departmentRoster';
@@ -48,14 +50,14 @@ function makeWorker(
 }
 
 const CORE_ROSTER: readonly OfficeWorker[] = [
-  makeWorker('w-intel', 'Threat Intel Analyst', 0),
-  makeWorker('w-triage', 'Triage & Hunt Analyst', 1),
-  makeWorker('w-recon', 'Recon & Threat Modeler', 2),
+  makeWorker('w-intel', 'threat-intel-digest', 0),
+  makeWorker('w-triage', 'anomaly-triage', 1),
+  makeWorker('w-recon', 'surface-mapper', 2),
   makeWorker('w-arbiter', 'Arbiter', 3),
-  makeWorker('w-gate', 'Security Gatekeeper', 4),
-  makeWorker('w-red', 'Red Team Operator', 5),
-  makeWorker('w-blue', 'Blue Team Engineer', 6),
-  makeWorker('w-contain', 'Containment Officer', 7),
+  makeWorker('w-gate', 'gatekeeper-reviewer', 4),
+  makeWorker('w-red', 'Red Team', 5),
+  makeWorker('w-blue', 'Blue Team', 6),
+  makeWorker('w-contain', 'containment-reviewer', 7),
 ];
 
 function makeDepartments(
@@ -67,7 +69,7 @@ function makeDepartments(
       name: 'AntFlow Security HQ',
       kind: 'fleet_command',
       status: overrides?.hq ?? 'idle',
-      workers: CORE_ROSTER.map((w) => ({ role: w.role, tier: 'strong' as const })),
+      workers: CORE_ROSTER.map((w) => ({ role: w.role, effort: 'medium' as const })),
     },
     {
       id: 'dept:finledger-pay',
@@ -137,12 +139,12 @@ describe('departmentRoster (Concept C)', () => {
     const depts = makeDepartments();
     const activitiesByTarget: ActivitiesByTargetMap = {
       't-finledger': {
-        [roleActivityKey('Threat Intel Analyst')]: {
+        [roleActivityKey('threat-intel-digest')]: {
           status: 'working',
           label: 'Reading advisory',
           targetId: 't-finledger',
         },
-        [roleActivityKey('Triage & Hunt Analyst')]: {
+        [roleActivityKey('anomaly-triage')]: {
           status: 'meeting',
           label: 'Triaging affected target',
           targetId: 't-finledger',
@@ -152,28 +154,28 @@ describe('departmentRoster (Concept C)', () => {
           label: 'Replaying exploit in sandbox',
           targetId: 't-finledger',
         },
-        [roleActivityKey('Recon & Threat Modeler')]: {
+        [roleActivityKey('surface-mapper')]: {
           status: 'working',
           label: 'Mapping attack surface',
           targetId: 't-finledger',
         },
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Proving exploitability',
           targetId: 't-finledger',
         },
-        [roleActivityKey('Blue Team Engineer')]: {
+        [roleActivityKey('Blue Team')]: {
           status: 'collaborating',
           label: 'Hardening patch',
           targetId: 't-finledger',
         },
-        [roleActivityKey('Containment Officer')]: {
+        [roleActivityKey('containment-reviewer')]: {
           status: 'working',
           label: 'Arming gateway shield',
           targetId: 't-finledger',
         },
         // Security Gatekeeper stays in HQ when waiting for human approval
-        [roleActivityKey('Security Gatekeeper')]: {
+        [roleActivityKey('gatekeeper-reviewer')]: {
           status: 'waiting',
           label: 'Awaiting human approval for Draft PR',
           targetId: 't-finledger',
@@ -214,7 +216,7 @@ describe('departmentRoster (Concept C)', () => {
     // Gatekeeper deploys to pod-canary ONLY when working or error
     const canaryActivities: ActivitiesByTargetMap = {
       't-finledger': {
-        [roleActivityKey('Security Gatekeeper')]: {
+        [roleActivityKey('gatekeeper-reviewer')]: {
           status: 'working',
           label: 'Running staging canary',
           targetId: 't-finledger',
@@ -250,7 +252,7 @@ describe('departmentRoster (Concept C)', () => {
     const statusTieDepts = makeDepartments();
     const statusTiePlan = buildCampusDeploymentPlan(statusTieDepts, CORE_ROSTER, {
       't-finledger': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Proving exploit',
           targetId: 't-finledger',
@@ -258,7 +260,7 @@ describe('departmentRoster (Concept C)', () => {
         },
       },
       't-minibank': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'error',
           label: 'Sandbox crashed',
           targetId: 't-minibank',
@@ -285,7 +287,7 @@ describe('departmentRoster (Concept C)', () => {
     const liveVsSyntheticDepts = makeDepartments({ fin: 'active' });
     const liveVsSyntheticPlan = buildCampusDeploymentPlan(liveVsSyntheticDepts, CORE_ROSTER, {
       't-minibank': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Live exploit run',
           targetId: 't-minibank',
@@ -307,7 +309,7 @@ describe('departmentRoster (Concept C)', () => {
     // 3) Latest update wins when status priority and live-ness match
     const recencyPlan = buildCampusDeploymentPlan(makeDepartments(), CORE_ROSTER, {
       't-finledger': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Older run',
           targetId: 't-finledger',
@@ -315,7 +317,7 @@ describe('departmentRoster (Concept C)', () => {
         },
       },
       't-minibank': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Newer run',
           targetId: 't-minibank',
@@ -338,7 +340,7 @@ describe('departmentRoster (Concept C)', () => {
     // 4) Lexical dept.id breaks identical ties (dept:docflow-vault < dept:finledger-pay < dept:minibank-mobile)
     const lexicalPlan = buildCampusDeploymentPlan(makeDepartments(), CORE_ROSTER, {
       't-minibank': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Run M',
           targetId: 't-minibank',
@@ -346,7 +348,7 @@ describe('departmentRoster (Concept C)', () => {
         },
       },
       't-docflow': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Run D',
           targetId: 't-docflow',
@@ -371,13 +373,13 @@ describe('departmentRoster (Concept C)', () => {
     const depts = makeDepartments();
     const activitiesByTarget: ActivitiesByTargetMap = {
       't-finledger': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'collaborating',
           label: 'Testing bypasses (round 1)',
           targetId: 't-finledger',
           updatedAt: '2026-11-28T00:05:00.000Z',
         },
-        [roleActivityKey('Blue Team Engineer')]: {
+        [roleActivityKey('Blue Team')]: {
           status: 'collaborating',
           label: 'Patching (round 1)',
           targetId: 't-finledger',
@@ -385,7 +387,7 @@ describe('departmentRoster (Concept C)', () => {
         },
       },
       't-minibank': {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'working',
           label: 'Proving exploit',
           targetId: 't-minibank',
@@ -516,7 +518,7 @@ describe('departmentRoster (Concept C)', () => {
     expect(podGrid.isWalkable(centerPadCell.col, centerPadCell.row)).toBe(false);
 
     const redCollab = mapStatusToBehavior(
-      { workerId: 'w-red', role: 'Red Team Operator', status: 'collaborating', seatAnchorId: 'pod-sandbox' },
+      { workerId: 'w-red', role: 'Red Team', status: 'collaborating', seatAnchorId: 'pod-sandbox' },
       true,
     );
     expect(redCollab.targetZone).toBe('service_pod');
@@ -524,7 +526,7 @@ describe('departmentRoster (Concept C)', () => {
     expect(redCollab.allowWandering).toBe(false);
 
     const blueCollab = mapStatusToBehavior(
-      { workerId: 'w-blue', role: 'Blue Team Engineer', status: 'collaborating', seatAnchorId: 'pod-worktree' },
+      { workerId: 'w-blue', role: 'Blue Team', status: 'collaborating', seatAnchorId: 'pod-worktree' },
       true,
     );
     expect(blueCollab.targetZone).toBe('service_pod');
@@ -532,7 +534,7 @@ describe('departmentRoster (Concept C)', () => {
     expect(blueCollab.allowWandering).toBe(false);
 
     const reconWork = mapStatusToBehavior(
-      { workerId: 'w-recon', role: 'Recon & Threat Modeler', status: 'working', seatAnchorId: 'pod-graphify' },
+      { workerId: 'w-recon', role: 'surface-mapper', status: 'working', seatAnchorId: 'pod-graphify' },
       true,
     );
     expect(reconWork.targetZone).toBe('service_pod');
@@ -540,11 +542,37 @@ describe('departmentRoster (Concept C)', () => {
     expect(reconWork.allowWandering).toBe(false);
 
     expect(ZONE_LABELS.service_pod).toBe('Service Execution Pod');
-    expect(Object.keys(ROLE_ACCENT_COLOR)).toHaveLength(8);
+    for (const team of ['red', 'blue', 'arbiter', 'intel']) expect(ROLE_ACCENT_COLOR[team]).toMatch(/^#[0-9a-f]{6}$/);
     const forbiddenCobalt = ['#0A101E', '#1D2B44', '#3B82F6', '#6366F1', '#EF4444'];
     const tokenDump = JSON.stringify({ OFFICE_TOKENS, OFFICE_STATUS_META }).toUpperCase();
     for (const hex of forbiddenCobalt) {
       expect(tokenDump).not.toContain(hex);
     }
+  });
+
+  it('builds the 4 team rooms from the agents on the floor and sends each to its own room', () => {
+    const workers: OfficeWorker[] = [
+      { ...CORE_ROSTER[0]!, status: 'working', stageRoom: 'intel', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[1]!, status: 'working', stageRoom: 'red', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[2]!, status: 'collaborating', stageRoom: 'red', preferredAnchorId: 'red-console-01', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[3]!, status: 'waiting', stageRoom: 'arbiter', assignedTargetId: 'finledger-pay' },
+      { ...CORE_ROSTER[4]!, status: 'idle', stageRoom: 'blue' },
+    ];
+
+    const plan = buildWorkflowStagePlan(workers);
+    expect(plan.workers).toHaveLength(5);
+    expect(plan.workers.every((w) => !w.isHoloRelay)).toBe(true);
+    expect([...plan.summaryByRoomId.keys()].sort()).toEqual(['arbiter', 'blue', 'intel', 'red']);
+    expect(plan.summaryByRoomId.get('red')?.workerCount).toBe(2);
+    expect(plan.summaryByRoomId.get('red')?.tone).toBe('rose');
+    expect(plan.summaryByRoomId.get('arbiter')?.tone).toBe('amber');
+    expect(plan.summaryByRoomId.get('intel')?.active).toBe(true);
+    expect(plan.summaryByRoomId.get('blue')?.active).toBe(false);
+    // The waiting arbiter outranks the working red agents on the same target.
+    expect(resolveStageRoomForTarget('finledger-pay', plan.workers)).toBe('arbiter');
+
+    const redBehavior = mapStatusToBehavior(plan.workers[2]!, true, 'campus');
+    expect(redBehavior.targetZone).toBe('red');
+    expect(redBehavior.preferredAnchorId).toBe('red-console-01');
   });
 });

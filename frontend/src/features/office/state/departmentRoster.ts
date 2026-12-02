@@ -1,5 +1,6 @@
 import type { FleetDepartment } from '@/shared/api/fleetCoordinationApi';
-import type { OfficeWorker, WorkerStatus } from '../model/types';
+import { STAGE_ROOM_ORDER } from '../model/tokens';
+import type { OfficeWorker, StageRoomId, WorkerStatus } from '../model/types';
 import { roleActivityKey, type WorkerIncidentActivity } from './incidentActivity';
 
 export type DeploymentMode = 'hq' | 'field' | 'holo_relay';
@@ -38,17 +39,17 @@ export interface CampusDeploymentPlan {
 }
 
 export const FIELD_POD_STATION_BY_ROLE: Readonly<Record<string, string>> = {
-  'Recon & Threat Modeler': 'pod-graphify',
-  'Red Team Operator': 'pod-sandbox',
-  'Blue Team Engineer': 'pod-worktree',
-  'Containment Officer': 'pod-gateway',
-  'Security Gatekeeper': 'pod-canary',
+  'surface-mapper': 'pod-graphify',
+  'Red Team': 'pod-sandbox',
+  'Blue Team': 'pod-worktree',
+  'containment-reviewer': 'pod-gateway',
+  'gatekeeper-reviewer': 'pod-canary',
 };
 
 export const FALLBACK_DISPATCH_ROLES: ReadonlySet<string> = new Set([
-  'Red Team Operator',
-  'Blue Team Engineer',
-  'Recon & Threat Modeler',
+  'Red Team',
+  'Blue Team',
+  'surface-mapper',
 ]);
 
 const ACTIVE_POD_EXECUTION_STATUSES: ReadonlySet<WorkerStatus> = new Set([
@@ -103,7 +104,7 @@ function isRoleLiveActiveForPod(
   activity: WorkerIncidentActivity | undefined,
 ): activity is WorkerIncidentActivity {
   if (!activity) return false;
-  if (role === 'Security Gatekeeper') {
+  if (role === 'gatekeeper-reviewer') {
     return activity.status === 'working' || activity.status === 'error';
   }
   return ACTIVE_POD_EXECUTION_STATUSES.has(activity.status);
@@ -669,4 +670,134 @@ export function resolvePreferredScopedWorkerId(
     (entry) => entry.baseWorkerId === baseWorkerId,
   );
   return fallbackAny ? fallbackAny.scopedId : null;
+}
+
+export interface StageRoomSummary {
+  roomId: StageRoomId;
+  workerCount: number;
+  activeCount: number;
+  active: boolean;
+  tone: ConduitTone;
+  workerIds: string[];
+  activeTargetIds: string[];
+}
+
+export interface WorkflowStagePlan {
+  workers: OfficeWorker[];
+  summaryByRoomId: ReadonlyMap<StageRoomId, StageRoomSummary>;
+  roomByWorkerId: ReadonlyMap<string, StageRoomId>;
+  workersByRoomId: ReadonlyMap<StageRoomId, OfficeWorker[]>;
+}
+
+const ACTIVE_STAGE_STATUSES: ReadonlySet<WorkerStatus> = new Set([
+  'working',
+  'collaborating',
+  'meeting',
+  'waiting',
+  'error',
+]);
+
+export function resolveWorkerStageRoom(worker: OfficeWorker): StageRoomId {
+  if (worker.stageRoom) return worker.stageRoom;
+  const lower = worker.role.toLowerCase();
+  if (lower.includes('blue') || lower.includes('patch') || lower.includes('containment')) return 'blue';
+  if (lower.includes('arbiter') || lower.includes('gatekeeper')) return 'arbiter';
+  if (lower.includes('intel') || lower.includes('triage')) return 'intel';
+  if (lower.includes('red') || lower.includes('recon') || lower.includes('surface')) return 'red';
+  switch (worker.status) {
+    case 'waiting':
+    case 'error':
+    case 'meeting':
+      return 'arbiter';
+    case 'working':
+    case 'collaborating':
+      return 'red';
+    case 'idle':
+    case 'offline':
+    case 'unknown':
+    default:
+      return 'intel';
+  }
+}
+
+function resolveStageTone(roomId: StageRoomId, workers: readonly OfficeWorker[]): ConduitTone {
+  if (workers.some((w) => w.status === 'error')) return 'rose';
+  if (workers.some((w) => w.status === 'waiting')) return 'amber';
+  if (workers.some((w) => w.status === 'collaborating' || w.status === 'meeting')) {
+    return roomId === 'red' ? 'rose' : 'sky';
+  }
+  if (workers.some((w) => w.status === 'working')) return 'emerald';
+  if (workers.some((w) => w.status === 'completed')) return 'emerald';
+  return 'idle';
+}
+
+/**
+ * Builds the 4-room Team Campus summary (`red`, `blue`, `arbiter`, `intel`) from active
+ * open agent runs and incident activities (empty when idle).
+ */
+export function buildWorkflowStagePlan(
+  workers: readonly OfficeWorker[],
+): WorkflowStagePlan {
+  const workersByRoomId = new Map<StageRoomId, OfficeWorker[]>();
+  const roomByWorkerId = new Map<string, StageRoomId>();
+  for (const roomId of STAGE_ROOM_ORDER) {
+    workersByRoomId.set(roomId, []);
+  }
+
+  const normalizedWorkers = workers.map((w) => {
+    const roomId = resolveWorkerStageRoom(w);
+    const enriched: OfficeWorker = {
+      ...w,
+      baseWorkerId: w.baseWorkerId ?? w.workerId,
+      stageRoom: roomId,
+      isHoloRelay: false,
+      deploymentMode: ACTIVE_STAGE_STATUSES.has(w.status) ? 'field' : 'hq',
+    };
+    roomByWorkerId.set(enriched.workerId, roomId);
+    workersByRoomId.get(roomId)?.push(enriched);
+    return enriched;
+  });
+
+  const summaryByRoomId = new Map<StageRoomId, StageRoomSummary>();
+  for (const roomId of STAGE_ROOM_ORDER) {
+    const roomWorkers = workersByRoomId.get(roomId) ?? [];
+    const activeWorkers = roomWorkers.filter((w) => ACTIVE_STAGE_STATUSES.has(w.status));
+    const activeTargetIds = Array.from(
+      new Set(
+        roomWorkers
+          .map((w) => w.assignedTargetId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const active =
+      activeWorkers.length > 0 || roomWorkers.some((w) => w.status === 'completed');
+
+    summaryByRoomId.set(roomId, {
+      roomId,
+      workerCount: roomWorkers.length,
+      activeCount: activeWorkers.length,
+      active,
+      tone: active ? resolveStageTone(roomId, roomWorkers) : 'idle',
+      workerIds: roomWorkers.map((w) => w.workerId),
+      activeTargetIds,
+    });
+  }
+
+  return {
+    workers: normalizedWorkers,
+    summaryByRoomId,
+    roomByWorkerId,
+    workersByRoomId,
+  };
+}
+
+export function resolveStageRoomForTarget(
+  targetId: string,
+  workers: readonly OfficeWorker[],
+): StageRoomId | null {
+  const matching = workers
+    .filter((w) => w.assignedTargetId === targetId)
+    .sort((a, b) => STATUS_PRIORITY[b.status] - STATUS_PRIORITY[a.status]);
+  const top = matching[0];
+  return top ? resolveWorkerStageRoom(top) : null;
 }

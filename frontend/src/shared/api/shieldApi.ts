@@ -128,8 +128,4 @@ export const shieldApi = {
     );
     return retriageAnomalyResponseSchema.parse(raw);
   },
-  async runCanaryScenario(name: string, targetId: string): Promise<{ incidentId: string; findingId: string }> {
-    const raw = await httpClient.post<unknown>(`/security/demo/canary-scenarios/${enc(name)}/run`, { targetId });
-    return z.object({ incidentId: z.string(), findingId: z.string() }).parse(raw);
-  },
 };

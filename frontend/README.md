@@ -24,7 +24,7 @@ frontend/
     ├── main.tsx          # entry point
     ├── app/              # App (routing), AppShell (sidebar), navigation
     ├── features/         # one folder per screen: overview, incidents, watchdog,
-    │                     # policies, approvals, workforce, worker-profile,
+    │                     # policies, approvals, campaigns, repositories,
     │                     # office, settings, admin, auth
     ├── shared/
     │   ├── api/          # httpClient + typed clients per backend area

@@ -170,3 +170,58 @@ export function buildSafeChildEnv(
 
   return safe;
 }
+
+/**
+ * Design §8: exposed field classes, measured from recorded responses with the same patterns the
+ * redactor uses for credentials (a redaction marker counts: the response carried a credential).
+ * Detection only; the classes feed `impactModel`, never a prompt.
+ */
+export const SENSITIVE_FIELD_CLASSES = ['credential', 'payment_card', 'national_id', 'contact_pii', 'personal_pii', 'financial'] as const;
+export type SensitiveFieldClass = (typeof SENSITIVE_FIELD_CLASSES)[number];
+
+const REDACTION_MARKER_REGEX = /\[REDACTED(?:_[A-Z_]+)?\]/;
+const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+const PHONE_REGEX = /(?:\+84|\b0)(?:3|5|7|8|9)\d{8}\b|\+\d{1,3}[ -]?\d{6,12}\b/;
+const CARD_CANDIDATE_REGEX = /\b(?:\d[ -]?){13,19}\b/g;
+const KEY_CLASSES: ReadonlyArray<[RegExp, SensitiveFieldClass]> = [
+  [/"(?:password|passwordhash|password_hash|passwd|secret|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|privatekey|otp|pin)"\s*:/i, 'credential'],
+  [/"(?:cardnumber|card_number|pan|cvv|cvc)"\s*:/i, 'payment_card'],
+  [/"(?:cccd|cmnd|nationalid|national_id|ssn|passport|passportnumber|idnumber|id_number|taxid|tax_id)"\s*:/i, 'national_id'],
+  [/"(?:email|phone|phonenumber|phone_number|mobile|msisdn)"\s*:/i, 'contact_pii'],
+  [/"(?:fullname|full_name|dob|dateofbirth|date_of_birth|birthdate|address|homeaddress|gender)"\s*:/i, 'personal_pii'],
+  [/"(?:balance|accountnumber|account_number|iban|bankaccount|bank_account|creditlimit|credit_limit)"\s*:/i, 'financial'],
+];
+
+function luhnValid(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+export function detectSensitiveFieldClasses(text: string): SensitiveFieldClass[] {
+  if (!text) return [];
+  const found = new Set<SensitiveFieldClass>();
+  if (
+    REDACTION_MARKER_REGEX.test(text) ||
+    [PEM_PRIVATE_KEY_REGEX, GITHUB_TOKEN_REGEX, AWS_KEY_REGEX, API_KEY_REGEX, JWT_REGEX].some((re) => new RegExp(re.source).test(text))
+  ) {
+    found.add('credential');
+  }
+  for (const [re, cls] of KEY_CLASSES) if (re.test(text)) found.add(cls);
+  if (EMAIL_REGEX.test(text) || PHONE_REGEX.test(text)) found.add('contact_pii');
+  for (const match of text.match(CARD_CANDIDATE_REGEX) ?? []) {
+    const digits = match.replace(/[ -]/g, '');
+    if (digits.length >= 13 && digits.length <= 19 && luhnValid(digits)) {
+      found.add('payment_card');
+      break;
+    }
+  }
+  return SENSITIVE_FIELD_CLASSES.filter((cls) => found.has(cls));
+}

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Backend layers · Tổ chức backend/src theo luồng</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-soft:    #5a6580;
+      --color-rule:    rgba(45, 49, 66, 0.12);
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      padding: 2.5rem 2rem;
+    }
+    .frame { max-width: 1280px; margin: 0 auto; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.4vw + 0.75rem, 2.2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 1.5rem;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+    .colophon {
+      margin-top: 1.5rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Layer Stack · AntFlow backend/src</p>
+    <h1>Backend tổ chức theo luồng: workflow quyết định khi nào, các tầng dưới cung cấp năng lực</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 48 1280 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="backend-layers-title backend-layers-desc">
+        <title id="backend-layers-title">AntFlow backend/src · sáu tầng theo luồng</title>
+        <desc id="backend-layers-desc">Sáu tầng của backend AntFlow từ điểm vào HTTP, tầng workflow điều phối ba nguồn tín hiệu và pipeline sự cố, tầng workforce và shield, tầng platform và integrations, tầng engine, tới nền contracts, core và db, kèm các ngoại lệ phụ thuộc đã biết.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+
+        <!-- Direction column (left margin) -->
+        <text x="112" y="80" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.18em">ĐIỀU PHỐI</text>
+        <line x1="112" y1="96" x2="112" y2="520" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <polygon points="108,520 116,520 112,528" fill="#4f5d75"/>
+        <text x="112" y="548" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.18em">IMPORT</text>
+
+        <!-- Stack edges -->
+        <line x1="160" y1="96" x2="1120" y2="96" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <line x1="160" y1="528" x2="1120" y2="528" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+
+        <!-- L6 — Entry -->
+        <rect x="160" y="96" width="960" height="72" fill="#ffffff"/>
+        <line x1="160" y1="168" x2="1120" y2="168" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="180" y="136" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L6</text>
+        <text x="240" y="128" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">Điểm vào · server.ts · app.ts · container.ts · api/v1</text>
+        <text x="240" y="150" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">API :4310 · gốc DI nối mọi repo/service/job · route parse bằng Zod · bench/ cũng gọi từ đây</text>
+
+        <!-- L5 — workflow (FOCAL) -->
+        <rect x="160" y="168" width="960" height="72" fill="rgba(191,69,32,0.08)"/>
+        <rect x="160" y="168" width="960" height="72" fill="none" stroke="#bf4520" stroke-width="1"/>
+        <text x="180" y="208" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L5</text>
+        <text x="240" y="200" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">workflow/ · khi nào 8 worker chạy</text>
+        <text x="240" y="222" fill="#bf4520" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">signals/{intel, audit, runtime} → incident/ → pipeline/ 01-intake … 06-rollout → publish</text>
+
+        <!-- L4 — workforce | shield -->
+        <rect x="160" y="240" width="960" height="72" fill="#f5f5f5"/>
+        <line x1="160" y1="312" x2="1120" y2="312" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <line x1="640" y1="252" x2="640" y2="300" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="180" y="280" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L4</text>
+        <text x="240" y="272" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">workforce/ · ai và suy luận ra sao</text>
+        <text x="240" y="294" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">roles/&lt;slug&gt; × 8 · harness/ · tools qua IAM</text>
+        <text x="664" y="272" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">shield/ · bảo vệ lúc chạy</text>
+        <text x="664" y="294" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">gateway :4330 · containment · rollouts · deployment</text>
+
+        <!-- L3 — platform | integrations -->
+        <rect x="160" y="312" width="960" height="72" fill="#ececec"/>
+        <line x1="160" y1="384" x2="1120" y2="384" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <line x1="640" y1="324" x2="640" y2="372" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="180" y="352" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L3</text>
+        <text x="240" y="344" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">platform/ · quản trị AntFlow</text>
+        <text x="240" y="366" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">auth · workers · policies · targets · notifications · fleet</text>
+        <text x="664" y="344" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">integrations/ · dịch vụ ngoài</text>
+        <text x="664" y="366" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">github (Draft PR, PR poller) · llm (vault, model, chi phí)</text>
+
+        <!-- L2 — engine -->
+        <rect x="160" y="384" width="960" height="72" fill="#ececec"/>
+        <line x1="160" y1="456" x2="1120" y2="456" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="180" y="424" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L2</text>
+        <text x="240" y="416" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">engine/ · năng lực kỹ thuật không mang nghiệp vụ</text>
+        <text x="240" y="438" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">code-graph (không gọi LLM) · sandbox Docker --network=none · guardrails (path, secret, data boundary)</text>
+
+        <!-- L1 — foundation -->
+        <rect x="160" y="456" width="960" height="72" fill="#ececec"/>
+        <text x="180" y="496" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">L1</text>
+        <text x="240" y="488" fill="#2d3142" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif">contracts/ · core/ · db/</text>
+        <text x="240" y="510" fill="#4f5d75" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.04em">kiểu + Zod · env, lỗi, auth guard, jobQueue, boundedFetch · SQLite + Drizzle, migration 0001–0004</text>
+
+        <!-- Known exceptions (annotation) -->
+        <text x="160" y="580" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">NGOẠI LỆ ĐÃ BIẾT</text>
+        <text x="160" y="604" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">workflow/incident/ là aggregate dùng chung nên mọi tầng đều đọc; một số role đọc dữ liệu tín hiệu (signals/intel/osv, signals/runtime).</text>
+        <text x="160" y="626" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">Vài điểm nối ngang: shield/rollouts gọi oracle của Arbiter, platform/workers đọc registry 8 worker, platform/targets dùng GatewayControl.</text>
+
+        <!-- Legend strip -->
+        <line x1="160" y1="664" x2="1120" y2="664" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <rect x="160" y="680" width="12" height="12" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="180" y="690" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">TẦNG TRỌNG TÂM: ĐỌC workflow/README.md TRƯỚC</text>
+        <line x1="560" y1="680" x2="560" y2="692" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="572" y="690" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">Ô CHIA ĐÔI: HAI MODULE CÙNG TẦNG</text>
+        <text x="1120" y="690" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.08em">MŨI TÊN TRÁI: CHIỀU IMPORT CHỦ ĐẠO</text>
+      </svg>
+    </div>
+
+    <div class="colophon">
+      <span>AntFlow backend/src · Layer Stack</span>
+      <span>doc-wide 1280×672 · đối chiếu import thực tế trên develop</span>
+    </div>
+  </div>
+</body>
+</html>

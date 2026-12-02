@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
-import { readLockfileGraph } from '../../../intel/lockfile';
-import type { ThreatWatchdogService } from '../../../intel/threatWatchdog.service';
+import { readLockfileGraph } from '../../../workflow/signals/intel/lockfile';
+import type { ThreatWatchdogService } from '../../../workflow/signals/intel/threatWatchdog.service';
 import {
   submitThreatBulletinSchema,
   updateWatchdogConfigSchema,
-} from '../../../intel/threatPatternEngine';
+} from '../../../workflow/signals/intel/threatPatternEngine';
 import {
   getSharedWatchdogRuntime,
   responseRedactor,
@@ -109,7 +109,7 @@ export const registerWatchdogRoutes: SecurityRouteRegistrar = (app, options) => 
       let targetRoot: string | null = null;
       let rootError: string | undefined;
       try {
-        targetRoot = resolveContainedPath(options.fixturesRoot, target.targetId, {
+        targetRoot = resolveContainedPath(options.targetsRoot, target.targetId, {
           mustExist: true,
           allowRoot: false,
         });

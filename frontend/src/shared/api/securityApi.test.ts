@@ -2,9 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authClient, httpClient } from '@/shared/auth/authClient';
 import { incidentsApi } from '@/shared/api/incidentsApi';
 import { extractAnomalyTriageRationale, shieldApi } from '@/shared/api/shieldApi';
-import { workersApi } from '@/shared/api/workersApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import type { HttpClient } from './httpClient';
 import {
   createSecurityApi,
@@ -27,11 +26,11 @@ function createMockHttpClient() {
   };
 }
 
-describe('Security API Contract & Workforce Store Hygiene', () => {
+describe('Security API Contract & App Store Hygiene', () => {
   it('validates SSE event schema and rejects unknown eventType', () => {
     const parsed = securitySseEventSchema.parse({
       id: 'evt-1',
-      sessionId: 'sess-1',
+      incidentId: 'inc-1',
       sequenceNumber: 1,
       eventType: 'CODE_GRAPH_BUILT',
       payload: { codeGraph: { targetId: 'finledger-pay' } },
@@ -42,7 +41,7 @@ describe('Security API Contract & Workforce Store Hygiene', () => {
     expect(() =>
       securitySseEventSchema.parse({
         id: 'evt-bad',
-        sessionId: 'sess-1',
+        incidentId: 'inc-1',
         sequenceNumber: 2,
         eventType: 'NOT_A_REAL_EVENT',
         payload: {},
@@ -97,51 +96,13 @@ describe('Security API Contract & Workforce Store Hygiene', () => {
     expect(bulRes.bulletin).toBeNull();
   });
 
-  it('re-syncs backend workers on clearWorkspaceData and scrubs org state on signOut', async () => {
-    const listWorkersSpy = vi.spyOn(workersApi, 'listWorkers').mockResolvedValueOnce({
-      workers: [
-        {
-          id: 'w-red',
-          orgId: 'org-local',
-          displayName: 'Rex',
-          roleTitle: 'Red Team Operator',
-          department: 'Offensive Security',
-          accountableHumanId: 'human-owner',
-          lifecycleState: 'active',
-          activeJdVersionId: 'jd-1',
-          runtimeBindingRef: 'strong',
-          accentColor: 'pink',
-          summary: 'Proves exploits in sandbox',
-          version: 1,
-          createdBy: 'system',
-          updatedBy: 'system',
-          createdAt: '2026-11-28T00:00:00.000Z',
-          updatedAt: '2026-11-28T00:00:00.000Z',
-        },
-      ],
-    });
-    const listPrincipalsSpy = vi.spyOn(workersApi, 'listPrincipals').mockResolvedValueOnce({
-      principals: [
-        {
-          id: 'human-owner',
-          displayName: 'Workspace Owner',
-          email: 'owner@local',
-          roles: ['org_admin'],
-        },
-      ],
-    });
+  it('clears nav intents on clearWorkspaceData and scrubs org state on signOut', async () => {
+    useAppStore.getState().openCampaign({ campaignId: 'camp-1' });
+    useAppStore.getState().clearWorkspaceData();
+    expect(useAppStore.getState().campaignNavIntent).toBeNull();
 
-    useWorkforceStore.getState().clearWorkspaceData();
-    await vi.waitFor(() => {
-      expect(useWorkforceStore.getState().workers).toHaveLength(1);
-    });
-    expect(useWorkforceStore.getState().workers[0]?.name).toBe('Rex');
-
-    listWorkersSpy.mockRestore();
-    listPrincipalsSpy.mockRestore();
-
-    // Seed targets & incidents, then signOut -> must reset targets, workers, and incidents store
-    useWorkforceStore.getState().setSecurityTargets(
+    // Seed targets & incidents, then signOut -> must reset targets and incidents store
+    useAppStore.getState().setSecurityTargets(
       [
         {
           targetId: 'finledger-pay',
@@ -159,11 +120,10 @@ describe('Security API Contract & Workforce Store Hygiene', () => {
     });
 
     const signOutSpy = vi.spyOn(authClient, 'signOut').mockResolvedValueOnce(undefined);
-    await useWorkforceStore.getState().signOut();
+    await useAppStore.getState().signOut();
     signOutSpy.mockRestore();
 
-    expect(useWorkforceStore.getState().workers).toEqual([]);
-    expect(useWorkforceStore.getState().security.targets).toEqual([]);
+    expect(useAppStore.getState().security.targets).toEqual([]);
     expect(useIncidentsStore.getState().selectedIncidentId).toBeNull();
     expect(useIncidentsStore.getState().incidents).toEqual([]);
     expect(useIncidentsStore.getState().byId).toEqual({});
@@ -267,10 +227,9 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       gateway: { port: 4330, listening: true, servingTargetsCount: 1 },
       sandbox: { enabled: true },
       notifications: { inApp: true, slackConfigured: false },
-      demoEnabled: false,
     });
     const runtime = await api.getRuntimeStatus();
-    expect(runtime.demoEnabled).toBe(false);
+    expect(runtime.notifications.inApp).toBe(true);
   });
 
   it('parses legacy & enriched advisories and executes 1-click advisory lookup', async () => {
@@ -330,8 +289,7 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       results: [
         {
           targetId: 'finledger-pay',
-          outcome: 'incident_opened',
-          incidentId: 'inc-99',
+          outcome: 'campaign_started',
           resolvedVersion: '4.17.11',
         },
       ],
@@ -341,7 +299,7 @@ describe('Contextual Watchdog v2 REST Contracts', () => {
       advisoryId: 'GHSA-jf85-cpcp-j695',
       targetIds: ['finledger-pay'],
     });
-    expect(lookup.results[0]?.outcome).toBe('incident_opened');
+    expect(lookup.results[0]?.outcome).toBe('campaign_started');
   });
 
   it('calls retriageAnomaly and extracts triage rationale safely', async () => {

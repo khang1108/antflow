@@ -1,6 +1,24 @@
+import { z } from 'zod';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import { httpClient } from '@/shared/auth/authClient';
 import type { HttpClient } from './httpClient';
+
+export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const llmReasoningEffortSchema = z.enum(LLM_REASONING_EFFORTS);
+export type LlmReasoningEffortDto = z.infer<typeof llmReasoningEffortSchema>;
+
+export const EFFORT_LABELS: Record<LlmReasoningEffortDto, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+};
+
+export interface ModelSelectionDto {
+  providerConfigId: string;
+  modelId: string;
+}
 
 export type LlmProviderTypeDto =
   | 'bedrock'

@@ -3,7 +3,6 @@ import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
 import { integrationsRoutes } from './integrations.routes';
 import { securityRoutes } from './security';
-import { workersRoutes } from './workers.routes';
 
 export interface V1RouterOptions {
   services: AppContainer['services'];
@@ -21,13 +20,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     prefix: '/auth',
     authService: services.auth,
     authenticate: guards.authenticate,
-  });
-
-  await app.register(workersRoutes, {
-    prefix: '/workers',
-    workerService: services.workers,
-    authenticate: guards.authenticate,
-    worktreesRoot: container.worktreesRoot,
+    members: services.members,
   });
 
   await app.register(integrationsRoutes, {
@@ -54,8 +47,6 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     runtimeStatus: services.runtimeStatus,
     triggerWatchdogPoll: services.triggerWatchdogPoll,
     threatWatchdog: services.threatWatchdog,
-    canaryScenarios: services.canaryScenarios,
-    bench: services.bench,
     costRecorder: services.costRecorder,
     requireRoles: guards.requireRoles,
     incidentsRepo: container.repositories.incidents,
@@ -64,12 +55,25 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     audits: container.repositories.audits,
     intel: services.intel,
     auditRuns: services.auditRuns,
+    findingFeedback: services.findingFeedback,
+    businessInvariants: services.businessInvariants,
+    campaignViews: services.campaignViews,
+    campaignSteering: services.campaignSteering,
+    rulesOfEngagement: services.rulesOfEngagement,
+    skillImprovement: services.skillImprovement,
+    suppressions: services.suppressions,
+    playbookVersions: services.playbookVersions,
+    activationRequests: services.activationRequests,
+    missedBugs: services.missedBugs,
+    vex: services.vex,
+    systems: services.systems,
+    agentSettings: services.agentSettings,
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     vaultCrypto: container.security.vaultCrypto,
     gateway: container.gateway,
     targetImageBuilder: container.targetImageBuilder,
-    fixturesRoot: container.fixturesRoot,
+    targetsRoot: container.targetsRoot,
     worktreesRoot: container.worktreesRoot,
     authenticate: guards.authenticate,
   });

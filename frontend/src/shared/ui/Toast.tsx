@@ -1,7 +1,7 @@
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 export function Toast() {
-  const toastMessage = useWorkforceStore((s) => s.toastMessage);
+  const toastMessage = useAppStore((s) => s.toastMessage);
   if (!toastMessage) return null;
 
   return (

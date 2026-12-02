@@ -8,9 +8,9 @@ import type {
   RouteInputField,
   SinkCategory,
   TechnicalIoEffect,
-} from '../contracts/types';
+} from '../../contracts/types';
 
-export type { RouteInputField, TechnicalIoEffect } from '../contracts/types';
+export type { RouteInputField, TechnicalIoEffect } from '../../contracts/types';
 
 export type DetectedFileLanguage = 'ts_js' | 'python' | 'other';
 

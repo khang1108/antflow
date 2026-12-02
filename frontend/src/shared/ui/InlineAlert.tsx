@@ -53,7 +53,7 @@ export function InlineAlert({
     <div
       role={role}
       className={cn(
-        'flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#27272f] border-l-2 bg-[#14141a]/95 px-4 py-3 text-xs text-zinc-300 shadow-[0_10px_28px_rgba(0,0,0,0.35)]',
+        'flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#27272f] border-l-2 bg-[var(--bg-input)]/95 px-4 py-3 text-xs text-zinc-300 shadow-[0_10px_28px_rgba(0,0,0,0.35)]',
         styles.border,
         className,
       )}

@@ -2,16 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import logoUrl from '../../assets/Logo.png';
 import mascotGlbUrl from '../../assets/dws-ant-3d/DWS_Ant_Tall_MultiJoint.glb?url';
 
 export function AntMascot3D() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    let disposed = false;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      queueMicrotask(() => {
+        if (disposed) return;
+        setFailed(true);
+        setLoaded(true);
+      });
+      return () => {
+        disposed = true;
+      };
+    }
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
       36,
@@ -21,22 +43,18 @@ export function AntMascot3D() {
     );
     camera.position.set(0, 0, 6.2);
 
-    const renderer = new THREE.WebGLRenderer({
-      alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.9;
     container.appendChild(renderer.domElement);
 
-    // Subtle studio PBR reflections (dimmed so it blends into pure black)
+    // Subtle studio PBR reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTexture;
+    const room = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(room, 0.04);
+    scene.environment = envTarget.texture;
     scene.environmentIntensity = 0.28;
 
     // Clean white key + rim lighting
@@ -79,9 +97,10 @@ export function AntMascot3D() {
       targetPointer.x = nx;
       targetPointer.y = ny;
     };
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    if (!reducedMotion) {
+      window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    }
 
-    let disposed = false;
     const loader = new GLTFLoader();
     loader.load(
       mascotGlbUrl,
@@ -138,30 +157,41 @@ export function AntMascot3D() {
           mixer = new THREE.AnimationMixer(model);
           const firstClip = gltf.animations[0];
           if (firstClip) {
-            mixer.clipAction(firstClip).play();
+            const action = mixer.clipAction(firstClip);
+            action.play();
+            if (reducedMotion) {
+              mixer.update(0);
+            }
           }
         }
         setLoaded(true);
+        renderer.render(scene, camera);
       },
       undefined,
       () => {
+        if (disposed) return;
+        setFailed(true);
         setLoaded(true);
       },
     );
 
     const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
+      if (!container || disposed) return;
       const width = container.clientWidth;
       const height = Math.max(1, container.clientHeight);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
+      if (reducedMotion) {
+        renderer.render(scene, camera);
+      }
     });
     resizeObserver.observe(container);
 
     let rafId = 0;
     let elapsed = 0;
     const animate = () => {
+      if (disposed) return;
       rafId = requestAnimationFrame(animate);
       const delta = clock.getDelta();
       elapsed += delta;
@@ -209,14 +239,22 @@ export function AntMascot3D() {
 
       renderer.render(scene, camera);
     };
-    animate();
+
+    if (!reducedMotion) {
+      animate();
+    } else {
+      renderer.render(scene, camera);
+    }
 
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      window.removeEventListener('pointermove', handlePointerMove);
-      envTexture.dispose();
+      if (!reducedMotion) {
+        window.removeEventListener('pointermove', handlePointerMove);
+      }
+      envTarget.dispose();
+      room.dispose();
       pmrem.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -225,11 +263,21 @@ export function AntMascot3D() {
     };
   }, []);
 
+  if (failed) {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <div className="grid h-28 w-28 place-items-center rounded-full border border-zinc-700/70 bg-[#131318] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_rgba(0,0,0,0.6)]">
+          <img src={logoUrl} alt="AntFlow" className="h-14 w-14 object-contain opacity-90" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div ref={containerRef} className="relative h-full w-full">
       {!loaded && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-white/40">
-          Loading 3D Mascot…
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[11px] text-zinc-400">
+          Initializing 3D unit…
         </div>
       )}
     </div>

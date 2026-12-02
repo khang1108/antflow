@@ -1,4 +1,10 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { HeroKpiStrip } from './HeroKpiStrip';
+import { GatewayTrafficChart } from './GatewayTrafficChart';
+import { PriorityActionQueue } from './PriorityActionQueue';
+import { OverviewPage } from './OverviewPage';
 import { httpClient } from '@/shared/auth/authClient';
 import {
   telemetryApi,
@@ -97,24 +103,7 @@ function makeSampleDashboard(
         round1FindingsCount: 4,
         round1BypassedCount: 1,
         round1BypassRatePct: 25,
-        gateRejectionsByGate: {
-          G1: 0,
-          G2: 0,
-          G3: 1,
-          G4: 0,
-          G5: 0,
-          G6: 0,
-          G7: 0,
-        },
-        latestBench: {
-          targetId: 'minibank-mobile',
-          badCaught: 6,
-          badTotal: 6,
-          falseRejects: 0,
-          goodTotal: 4,
-          baselineBadCaught: 2,
-          completedAt: '2026-11-25T14:00:00.000Z',
-        },
+        checkRejections: { tests: 0, judge_fixed: 1, integrity: 0 },
       },
       m6Rollout: {
         totalRollouts: 2,
@@ -175,6 +164,7 @@ function makeSampleDashboard(
         containedOrCanary: 2,
         awaitingHumanOrPrOpen: 1,
         resolved: 2,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       },
     },
@@ -205,15 +195,11 @@ function makeSampleDashboard(
         },
       ],
     },
-    workforceTelemetry: [
+    teamTelemetry: [
       {
-        workerId: 'w-red',
-        slug: 'red-team-operator',
-        displayName: 'Rex',
-        roleTitle: 'Red Team Operator',
-        department: 'Offensive Security',
-        lifecycleState: 'active',
-        tier: 'strong',
+        team: 'red',
+        label: 'Red Team',
+        openRuns: 1,
         activeIncidentId: 'inc-1',
         activeIncidentTitle: 'Prototype pollution in split service',
         inputTokens: 20_000,
@@ -245,7 +231,7 @@ function makeSampleDashboard(
         severity: 'high',
         status: 'contained_remediating',
         progressPct: 68,
-        workerSlugs: ['recon-threat-modeler', 'red-team-verifier', 'patch-engineer'],
+        teams: ['red', 'blue'],
         openedAt: '2026-11-24T10:00:00.000Z',
         updatedAt: '2026-11-25T14:55:00.000Z',
       },
@@ -295,8 +281,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           round1FindingsCount: 0,
           round1BypassedCount: 0,
           round1BypassRatePct: null,
-          gateRejectionsByGate: { G1: 0, G2: 0, G3: 0, G4: 0, G5: 0, G6: 0, G7: 0 },
-          latestBench: null,
+          checkRejections: { tests: 0, judge_fixed: 0, integrity: 0 },
         },
         m6Rollout: {
           totalRollouts: 0,
@@ -319,7 +304,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
         },
       },
     });
-    expect(telemetryDashboardResponseSchema.parse(nullKpisSample).kpis.m4m5Trust.latestBench).toBeNull();
+    expect(telemetryDashboardResponseSchema.parse(nullKpisSample).kpis.m4m5Trust.passRatePct).toBeNull();
   });
 
   it('rejects non-zero iamUnauthorizedSuccessCount or out-of-range percentages', () => {
@@ -420,6 +405,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
         containedOrCanary: 0,
         awaitingHumanOrPrOpen: 0,
         resolved: 0,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       },
     });
@@ -435,11 +421,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
   it('validates recentOperations contracts including edge constraints', () => {
     const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
     expect(parsed.recentOperations).toHaveLength(1);
-    expect(parsed.recentOperations[0]?.workerSlugs).toEqual([
-      'recon-threat-modeler',
-      'red-team-verifier',
-      'patch-engineer',
-    ]);
+    expect(parsed.recentOperations[0]?.teams).toEqual(['red', 'blue']);
 
     const badProgress = makeSampleDashboard({
       recentOperations: [
@@ -451,7 +433,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           severity: 'critical',
           status: 'escalated',
           progressPct: 120,
-          workerSlugs: [],
+          teams: [],
           openedAt: '2026-11-25T10:00:00.000Z',
           updatedAt: '2026-11-25T10:00:00.000Z',
         },
@@ -549,5 +531,91 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
 
     expect(formatShortDate('2026-11-25T10:00:00.000Z')).toMatch(/25 Nov/);
     expect(formatShortDate('invalid')).toBe('—');
+  });
+});
+
+describe('Overview concise presentation (#34)', () => {
+
+  it('keeps KPI names and measured values without internal metric codes', () => {
+    const sample = makeSampleDashboard();
+    const html = renderToStaticMarkup(createElement(HeroKpiStrip, { kpis: sample.kpis }));
+    for (const label of ['Exposure Window', 'Gateway Defense', 'Patch Verification', 'Agent Spend']) {
+      expect(html).toContain(label);
+    }
+    for (const value of ['12s', '98.3%', '80%', '$0.42']) {
+      expect(html).toContain(value);
+    }
+    expect(html).not.toMatch(/\bM[1-8]\b/);
+  });
+
+  it('shortens chart copy while retaining the legend and time filter', () => {
+    const sample = makeSampleDashboard();
+    const html = renderToStaticMarkup(createElement(GatewayTrafficChart, {
+      ...sample.trafficSeries,
+      window: '24h',
+      onWindowChange: () => undefined,
+      onNavigate: () => undefined,
+      onOpenIncident: () => undefined,
+    }));
+    expect(html).toContain('Security Traffic</h2>');
+    expect(html).toContain('Requests and attacks over time.');
+    expect(html).not.toContain('Legitimate flow, blocked threats, and defense milestones over time');
+    for (const label of ['Legit Traffic', 'Blocked Attacks', 'Passed Attacks', 'Chart time window']) {
+      expect(html).toContain(label);
+    }
+    expect(html).toContain('Containment armed');
+  });
+
+  it.each([0, 1, 2])('uses a concise action summary for %i items needing review', (count) => {
+    const sample = makeSampleDashboard();
+    const dashboard = makeSampleDashboard({
+      alerts: {
+        pendingApprovalsCount: count,
+        pendingContainmentCount: 0,
+        expiringContainmentCount: 0,
+        escalatedIncidentsCount: 0,
+        activeRolloutsCount: 0,
+      },
+      recentOperations: [],
+      activeDefenses: {
+        containmentShields: [],
+        recentRollouts: [],
+        openAnomalyClusters: [],
+        pendingApprovals: Array.from({ length: count }, (_, index) => ({
+          ...sample.activeDefenses.pendingApprovals[0]!,
+          id: `approval-${index}`,
+        })),
+      },
+    });
+    const html = renderToStaticMarkup(createElement(PriorityActionQueue, {
+      dashboard,
+      onNavigate: () => undefined,
+      onOpenIncident: () => undefined,
+    }));
+    expect(html).toContain('Defense Status');
+    expect(html).toContain(count > 0
+      ? `${count} ${count === 1 ? 'item needs' : 'items need'} review.`
+      : 'No pending reviews.');
+    expect(html).not.toContain('Defense Posture Insights');
+    expect(html).not.toContain('policy bounds');
+    if (count > 0) expect(html).toContain('Draft PR approval');
+  });
+
+  it('does not claim reviews are clear before telemetry arrives', () => {
+    const html = renderToStaticMarkup(createElement(PriorityActionQueue, {
+      dashboard: null,
+      onNavigate: () => undefined,
+      onOpenIncident: () => undefined,
+    }));
+    expect(html).toContain('Awaiting telemetry.');
+    expect(html).not.toContain('No pending reviews.');
+  });
+
+  it('removes the live badge but retains refresh and telemetry filters', () => {
+    const html = renderToStaticMarkup(createElement(OverviewPage));
+    expect(html).not.toContain('Live · 5s');
+    expect(html).toContain('aria-label="Refresh telemetry"');
+    expect(html).toContain('aria-label="Filter telemetry by target"');
+    expect(html).toContain('Telemetry command sections');
   });
 });

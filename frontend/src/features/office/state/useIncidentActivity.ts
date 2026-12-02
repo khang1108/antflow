@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { incidentsApi, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
+import { securityApi, type AuditRunDto, type RuntimeStatusDto } from '@/shared/api/securityApi';
 import type { IncidentStatus } from '@contracts/index';
 import type { ConnectionState, OfficeActivityEntry } from '../model/types';
 import {
@@ -8,6 +9,7 @@ import {
   deriveRoleTimeline,
   groupIncidentActivitiesByTarget,
   mergeIncidentActivities,
+  roleActivityKey,
   type IncidentActivityMeta,
   type TargetIncidentSlice,
   type WorkerIncidentActivity,
@@ -18,11 +20,19 @@ const POLL_MS = 4_000;
 const TICK_MS = 15_000;
 const MAX_EVENTS_PER_INCIDENT = 200;
 
+export const SANDBOX_PREPARING_EVENT = 'antflow:sandbox-preparing';
+
+export interface SandboxPreparingDetail {
+  targetId: string;
+  active: boolean;
+}
+
 const TERMINAL: ReadonlySet<IncidentStatus> = new Set([
   'not_affected',
   'not_reachable',
   'unsupported_runtime',
   'not_exploitable',
+  'inconclusive',
   'resolved',
   'failed',
   'cancelled',
@@ -38,16 +48,36 @@ export interface IncidentOfficeSyncResult {
 }
 
 /**
- * Follows the org's live incidents so the 3D office shows who is working, collaborating, or
- * waiting for approval. Streams every non-terminal incident (plus one that closed moments ago)
- * and builds both current per-role status and chronological inspector timelines.
+ * Follows the org's live incidents, running code audits, Dual-Radar Watchdog ticks, and
+ * container sandbox builds so active AI agents move naturally across the 4 team rooms.
  */
 export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult {
   const [eventsByIncident, setEventsByIncident] = useState<Record<string, IncidentStreamEvent[]>>({});
   const [metaByIncident, setMetaByIncident] = useState<Record<string, IncidentActivityMeta>>({});
+  const [runningAudits, setRunningAudits] = useState<AuditRunDto[]>([]);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatusDto | null>(null);
+  const [preparingTargets, setPreparingTargets] = useState<Record<string, boolean>>({});
   const [connectionState, setConnectionState] = useState<ConnectionState>('live');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const streamsRef = useRef(new Map<string, () => void>());
+
+  useEffect(() => {
+    if (!enabled) return;
+    const handlePreparing = (event: Event) => {
+      const detail = (event as CustomEvent<SandboxPreparingDetail>).detail;
+      if (!detail?.targetId) return;
+      setPreparingTargets((prev) => {
+        if (detail.active) {
+          return { ...prev, [detail.targetId]: true };
+        }
+        const next = { ...prev };
+        delete next[detail.targetId];
+        return next;
+      });
+    };
+    window.addEventListener(SANDBOX_PREPARING_EVENT, handlePreparing);
+    return () => window.removeEventListener(SANDBOX_PREPARING_EVENT, handlePreparing);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -79,9 +109,20 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
 
     const poll = async () => {
       try {
-        const incidents = await incidentsApi.list();
+        const [incidents, auditsRes, runtimeRes] = await Promise.all([
+          incidentsApi.list(),
+          securityApi.listAudits(5).catch(() => null),
+          securityApi.getRuntimeStatus().catch(() => null),
+        ]);
         if (cancelled) return;
         setConnectionState('live');
+        if (auditsRes) {
+          setRunningAudits(auditsRes.auditRuns.filter((r) => r.status === 'running'));
+        }
+        if (runtimeRes) {
+          setRuntimeStatus(runtimeRes);
+        }
+
         const now = Date.now();
         const wanted = new Set<string>();
         const nextMeta: Record<string, IncidentActivityMeta> = {};
@@ -100,7 +141,6 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
             };
           }
         }
-        // Keep up to 3 recent incidents visible in the War Room even after they reach a terminal state.
         if (wanted.size < 3) {
           const recentTerminal = incidents
             .filter((inc) => !wanted.has(inc.id))
@@ -170,6 +210,38 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
       }
     }
 
+    // Synthetic background signals for Audit runs, Watchdog ticks, and Docker sandbox image builds
+    const extraActivity: Record<string, WorkerIncidentActivity> = {};
+    for (const audit of runningAudits) {
+      extraActivity[roleActivityKey('surface-mapper')] = {
+        status: 'working',
+        label: `Mapping CPG & threat model (${audit.targetId})`,
+        stageRoom: 'red',
+        targetId: audit.targetId,
+        updatedAt: audit.startedAt,
+      };
+    }
+    if (runtimeStatus?.watchdog.inFlight) {
+      extraActivity[roleActivityKey('threat-intel-digest')] = {
+        status: 'working',
+        label: 'Scanning Dual-Radar Watchdog feeds',
+        stageRoom: 'intel',
+      };
+    }
+    const preparingIds = Object.keys(preparingTargets).filter((id) => preparingTargets[id]);
+    if (preparingIds.length > 0) {
+      const targetId = preparingIds[0]!;
+      extraActivity[roleActivityKey('Blue Team')] = {
+        status: 'working',
+        label: `Building Docker sandbox image (${targetId})`,
+        stageRoom: 'blue',
+        targetId,
+      };
+    }
+    if (Object.keys(extraActivity).length > 0) {
+      perIncidentActivities.push(extraActivity);
+    }
+
     for (const roleKey of Object.keys(combinedTimelines)) {
       combinedTimelines[roleKey] = combinedTimelines[roleKey]!
         .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
@@ -184,5 +256,13 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
       trackedIncidents: Object.values(metaByIncident),
       connectionState,
     };
-  }, [connectionState, eventsByIncident, metaByIncident, nowMs]);
+  }, [
+    connectionState,
+    eventsByIncident,
+    metaByIncident,
+    nowMs,
+    preparingTargets,
+    runningAudits,
+    runtimeStatus,
+  ]);
 }

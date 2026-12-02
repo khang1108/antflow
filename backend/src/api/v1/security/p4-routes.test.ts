@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../../app';
-import { createAuditScheduler } from '../../../audits/auditScheduler.job';
+import { createAuditScheduler } from '../../../workflow/signals/audit/auditScheduler.job';
 import type { RequestContext } from '../../../core/context';
-import { targetManifestSchema } from '../../../engine/contracts/types';
+import { targetManifestSchema } from '../../../contracts/types';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -45,8 +45,8 @@ async function signUpAdmin(app: ReturnType<typeof buildApp>['app'], email: strin
 
 describe('P4 completion routes — audit-schedule, runtime-status, monitoring/anomalies, watchdog/poll', () => {
   it('persists per-target auditSchedule (org_admin only, orgId isolated, audited, read by scheduler)', async () => {
-    const fixturesRoot = createFixtureDir();
-    const { app, container } = buildApp({ fixturesRoot });
+    const targetsRoot = createFixtureDir();
+    const { app, container } = buildApp({ targetsRoot });
     try {
       const admin1 = await signUpAdmin(app, 'a1@org1.test', 'Org One');
       const admin2 = await signUpAdmin(app, 'a2@org2.test', 'Org Two');
@@ -164,10 +164,10 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
   });
 
   it('exposes secret-blind runtime-status, org-scoped monitoring/anomalies, and admin watchdog/poll', async () => {
-    const fixturesRoot = createFixtureDir();
+    const targetsRoot = createFixtureDir();
     const secretWebhook = 'https://hooks.slack.com/services/T00000000/B00000000/supersecrettoken123';
     const { app, container } = buildApp({
-      fixturesRoot,
+      targetsRoot,
       anomalyEnabled: true,
       watchdog: { enabled: false, intervalMs: 900_000 },
       slackWebhookUrl: secretWebhook,
@@ -214,7 +214,6 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
         auditScheduler: { enabled: true, scheduledHour: 2 },
         gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
         notifications: { inApp: true, slackConfigured: true },
-        demoEnabled: false,
       });
 
       container.setGatewayListening(true);
@@ -336,23 +335,6 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
     }
   });
 
-  it('exposes demoEnabled: true on runtime-status only when demo mode is enabled', async () => {
-    const fixturesRoot = createFixtureDir();
-    const { app } = buildApp({ fixturesRoot, demoEnabled: true });
-    try {
-      const admin = await signUpAdmin(app, 'demo-flag@org1.test', 'Demo Flag Org');
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/v1/security/runtime-status',
-        headers: { authorization: `Bearer ${admin.token}` },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json().demoEnabled).toBe(true);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('supports 1-click advisories/lookup, enriched GET /advisories, watchdog/history, watchdog/coverage, and target-scoped poll', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-routes-'));
     tempDirs.push(root);
@@ -395,7 +377,7 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
 
     const lookedUpIds: string[] = [];
     const { app, container } = buildApp({
-      fixturesRoot: root,
+      targetsRoot: root,
       osvClient: {
         queryBatch: async () => [],
         getVuln: async (id: string) => {
@@ -522,7 +504,7 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
       });
       expect(lookupRes.json().results[0]).toMatchObject({
         targetId: 'svc-a',
-        outcome: 'incident_opened',
+        outcome: 'campaign_started',
         resolvedVersion: '4.17.11',
       });
 
@@ -557,7 +539,8 @@ describe('P4 completion routes — audit-schedule, runtime-status, monitoring/an
         resolvedVersion: '4.17.11',
         dependencyScope: 'prod',
         reachabilityTier: 'entrypoint_reachable',
-        disposition: 'incident_opened',
+        // Design §6: the advisory chain now runs; no incident before the Arbiter confirms.
+        disposition: 'campaign_started',
         hasAuthGuard: false,
       });
 

@@ -4,7 +4,7 @@ import { createContainer, type AppContainer } from '../../container';
 import { NotFoundError } from '../../core/errors';
 import { securityRoutes } from '../../api/v1/security';
 import { estimateLlmCostUsd, wrapSandboxWithCostRecorder, type CostRecorder } from './costRecorder';
-import type { SandboxExecutor } from '../../engine/runtime/dockerSandbox';
+import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
 
 let container: AppContainer | null = null;
 const now = new Date('2026-11-23T08:00:00.000Z');
@@ -132,7 +132,7 @@ describe('costRecorder', () => {
     expect(summary.byRole).toHaveLength(2);
     expect(summary.records).toHaveLength(2);
 
-    const events = await container!.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.sessionId, 0);
+    const events = await container!.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.id, 0);
     const eventTypes = events.map((e) => e.eventType);
     expect(eventTypes).toContain('AGENT_THINKING_STARTED');
     expect(eventTypes).toContain('AGENT_THINKING_FINISHED');
@@ -188,8 +188,6 @@ describe('costRecorder', () => {
         rollouts: container!.services.rollouts,
         metrics: container!.services.metrics,
         trafficMonitor: container!.services.trafficMonitor,
-        canaryScenarios: null,
-        bench: container!.services.bench,
         costRecorder: recorder,
         requireRoles: container!.guards.requireRoles,
         notifications: container!.services.notifications,
@@ -202,7 +200,7 @@ describe('costRecorder', () => {
         auditRuns: container!.services.auditRuns,
         pipeline: container!.jobs.incidentPipeline,
         clock: container!.security.clock,
-        fixturesRoot: container!.fixturesRoot,
+        targetsRoot: container!.targetsRoot,
         authenticate: container!.guards.authenticate,
       });
     });

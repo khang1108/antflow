@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { VexStatementsPanel } from './VexStatementsPanel';
 import {
   ArrowRight,
   CheckCircle2,
@@ -31,7 +32,7 @@ import {
 } from '@/shared/api/securityApi';
 import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -67,7 +68,15 @@ const QUICK_ADVISORY_SAMPLES: ReadonlyArray<{ id: string; label: string }> = [
 ];
 
 const TEXTAREA_CLASS =
-  'w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400';
+  'w-full rounded-2xl border border-[var(--border-input)] bg-[var(--bg-input)] p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/45 focus-visible:border-zinc-400';
+
+type SignalSourcesTab = 'watchdog' | 'advisories' | 'runtime';
+
+const SIGNAL_TABS: ReadonlyArray<{ id: SignalSourcesTab; label: string }> = [
+  { id: 'watchdog', label: 'Watchdog & Coverage' },
+  { id: 'advisories', label: 'Advisories & VEX' },
+  { id: 'runtime', label: 'Gateway & Audits' },
+];
 
 export interface AdvisoryImportPageProps {
   initialCoverage?: WatchdogCoverageDto | null;
@@ -92,6 +101,9 @@ export function AdvisoryImportPage({
   initialSelectedTargetIds = [],
   initialLookupAdvisoryId = '',
 }: AdvisoryImportPageProps) {
+  const [activeTab, setActiveTab] = useState<SignalSourcesTab>(() =>
+    initialRawDisclosureOpen || initialLookupAdvisoryId ? 'advisories' : 'watchdog',
+  );
   const [lookupAdvisoryId, setLookupAdvisoryId] = useState(initialLookupAdvisoryId);
   const [rawJson, setRawJson] = useState('');
   const [showRawOsvDisclosure, setShowRawOsvDisclosure] = useState(initialRawDisclosureOpen);
@@ -137,9 +149,9 @@ export function AdvisoryImportPage({
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setIncidentFilter = useIncidentsStore((s) => s.setFilter);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const authSession = useAppStore((s) => s.authSession);
+  const showToast = useAppStore((s) => s.showToast);
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const loadAdvisories = useCallback(async () => {
@@ -342,7 +354,7 @@ export function AdvisoryImportPage({
       setBulletins(bulRes.bulletins);
       await Promise.all([loadAdvisories(), loadCoverageAndHistory()]);
       showToast(
-        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.incidentsOpened} incident(s) opened.`,
+        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.campaignsStarted} focused campaign(s) started. Incidents open only for judge-confirmed exploits.`,
       );
     } catch (err) {
       setPollError(err instanceof Error ? err.message : 'Failed to run watchdog');
@@ -501,40 +513,75 @@ export function AdvisoryImportPage({
       <NewSecurityAuditModal
         open={auditModalOpen}
         onClose={() => setAuditModalOpen(false)}
-        onAuditCreated={setAuditRunId}
+        onAuditCreated={(id) => {
+          setAuditRunId(id);
+          setActiveTab('runtime');
+        }}
       />
 
-      <WatchdogCoverageStrip
-        coverage={coverage}
-        history={pollHistory}
-        runtimeStatus={runtimeStatus}
-        watchdogConfig={watchdogConfig}
-        scheduledTargetsCount={scheduledTargetsCount}
-        isOrgAdmin={isOrgAdmin}
-        scanningTargetId={scanningTargetId}
-        loading={coverageLoading}
-        error={coverageError}
-        onScanTarget={(id) => void handleScanTarget(id)}
-      />
+      <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div role="tablist" aria-label="Signal Sources sections" className="af-pill-tabs">
+          {SIGNAL_TABS.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  selected
+                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
+                    : 'text-zinc-400 hover:bg-[var(--bg-surface)] hover:text-zinc-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-      <AuditRunPanel
-        auditRunId={auditRunId}
-        onOpenIncident={openIncident}
-        onViewAuditIncidents={viewAuditIncidents}
-      />
+      <div role="tabpanel" hidden={activeTab !== 'advisories'} className={activeTab === 'advisories' ? 'space-y-5' : 'hidden'}>
+      </div>
 
+      <div role="tabpanel" hidden={activeTab !== 'watchdog'} className={activeTab === 'watchdog' ? 'space-y-5' : 'hidden'}>
+        <WatchdogCoverageStrip
+          coverage={coverage}
+          history={pollHistory}
+          runtimeStatus={runtimeStatus}
+          watchdogConfig={watchdogConfig}
+          scheduledTargetsCount={scheduledTargetsCount}
+          isOrgAdmin={isOrgAdmin}
+          scanningTargetId={scanningTargetId}
+          loading={coverageLoading}
+          error={coverageError}
+          onScanTarget={(id) => void handleScanTarget(id)}
+        />
+      </div>
+
+      <div role="tabpanel" hidden={activeTab !== 'runtime'} className={activeTab === 'runtime' ? 'space-y-5' : 'hidden'}>
+        <AuditRunPanel
+          auditRunId={auditRunId}
+          onOpenIncident={openIncident}
+          onViewAuditIncidents={viewAuditIncidents}
+        />
+      </div>
+
+      <div role="tabpanel" hidden={activeTab !== 'watchdog'} className={activeTab === 'watchdog' ? 'space-y-5' : 'hidden'}>
       <section
         data-testid="auto-watchdog-control-center"
         className="af-island space-y-4 p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <Radar className="h-4 w-4 text-sky-400" />
             <div>
               <h2 className="text-xs font-semibold text-zinc-100">
                 Dual-Radar Autonomous Watchdog
               </h2>
-              <p className="text-[0.75rem] text-zinc-500">
+              <p className="text-[0.75rem] text-zinc-400">
                 Track 1: OSV Lockfile Matching · Track 2: Threat Pattern &amp; Emerging Research
                 Hunting
               </p>
@@ -553,7 +600,7 @@ export function AdvisoryImportPage({
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant={watchdogConfig?.enabled ? 'secondary' : 'primary'}
+              variant="secondary"
               size="xs"
               disabled={!isOrgAdmin || savingConfig || !watchdogConfig}
               onClick={() =>
@@ -589,7 +636,7 @@ export function AdvisoryImportPage({
               {pollingWatchdog ? 'Polling OSV…' : 'Poll OSV Only'}
             </Button>
             <Button
-              variant="primary"
+              variant="secondary"
               size="xs"
               disabled={!isOrgAdmin || runningWatchdogNow}
               onClick={() => void handleRunWatchdogNow()}
@@ -677,7 +724,7 @@ export function AdvisoryImportPage({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3 text-[0.75rem]">
           <span className="text-zinc-400">
             Last OSV Lockfile Poll (<code className="font-mono text-zinc-300">api.osv.dev</code>):
           </span>
@@ -695,26 +742,26 @@ export function AdvisoryImportPage({
               <span>· {lastTick.skippedKnown} known</span>
             </div>
           ) : (
-            <span className="text-zinc-500">No OSV poll recorded in this process yet.</span>
+            <span className="text-zinc-400">No OSV poll recorded in this process yet.</span>
           )}
         </div>
         {pollError && <InlineAlert tone="danger">{pollError}</InlineAlert>}
       </section>
 
       <section data-testid="signal-automation-panel" className="af-island space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
           <div className="flex items-center gap-2">
             <Clock className="h-3.5 w-3.5 text-zinc-400" />
             <h2 className="text-xs font-semibold text-zinc-100">Scheduled Code Audits (Flow B)</h2>
           </div>
-          <span className="font-mono text-[0.6875rem] text-zinc-500">
+          <span className="font-mono text-[0.6875rem] text-zinc-400">
             Runs at 0{runtimeStatus?.auditScheduler.scheduledHour ?? 2}:00 server time
           </span>
         </div>
         {targets.length === 0 ? (
-          <p className="text-xs text-zinc-500">No registered targets configured yet.</p>
+          <p className="text-xs text-zinc-400">No registered targets configured yet.</p>
         ) : (
-          <div className="divide-y divide-dashed divide-[#26262f]">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {targets.map((target) => {
               const mode = schedules[target.targetId] ?? 'off';
               return (
@@ -746,42 +793,43 @@ export function AdvisoryImportPage({
         )}
         {scheduleError && <InlineAlert tone="danger">{scheduleError}</InlineAlert>}
       </section>
+      </div>
 
-      <GatewayMonitorPanel
-        onOpenIncident={openIncident}
-        demoEnabled={runtimeStatus?.demoEnabled}
-      />
+      <div role="tabpanel" hidden={activeTab !== 'runtime'} className={activeTab === 'runtime' ? 'space-y-5' : 'hidden'}>
+        <GatewayMonitorPanel onOpenIncident={openIncident} />
+      </div>
 
+      <div role="tabpanel" hidden={activeTab !== 'advisories'} className={activeTab === 'advisories' ? 'space-y-5' : 'hidden'}>
       <section
         data-testid="threat-bulletins-panel"
         className="af-island space-y-3 p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
           <div>
             <h2 className="text-xs font-semibold text-zinc-100">
               Threat Pattern Intelligence &amp; Hunt Campaigns ({bulletins.length})
             </h2>
-            <p className="text-[0.75rem] text-zinc-500">
+            <p className="text-[0.75rem] text-zinc-400">
               Zero-token Knowledge Graph pre-filtering across registered targets before opening
               targeted incidents.
             </p>
           </div>
         </div>
         {bulletins.length === 0 ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             No threat pattern bulletins hunted yet. Enable Auto-Watchdog or run a preset below.
           </p>
         ) : (
-          <div className="divide-y divide-dashed divide-[#26262f]">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {bulletins.map((b) => (
               <div key={b.id} className="space-y-2 py-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-semibold text-zinc-100">{b.bulletinKey}</span>
                     <StatusPill status={b.severity} subtle />
-                    <span className="font-mono text-[0.7rem] text-zinc-500">{b.cweId}</span>
+                    <span className="font-mono text-[0.7rem] text-zinc-400">{b.cweId}</span>
                   </div>
-                  <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                  <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                     {b.sourceKind}
                   </span>
                 </div>
@@ -792,7 +840,7 @@ export function AdvisoryImportPage({
                     {b.huntRuns.map((run) => (
                       <div
                         key={run.id}
-                        className="flex items-center gap-2 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.7rem]"
+                        className="flex items-center gap-2 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-[0.7rem]"
                       >
                         <span className="font-mono text-zinc-300">{run.targetId}</span>
                         <StatusPill status={run.outcome} subtle />
@@ -817,10 +865,10 @@ export function AdvisoryImportPage({
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_1.35fr]">
         <div className="af-island space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <div>
               <h2 className="text-xs font-semibold text-zinc-100">Manual Signal Intake</h2>
-              <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+              <p className="mt-0.5 text-[0.75rem] text-zinc-400">
                 Look up a CVE / GHSA advisory by ID or hunt an emerging threat pattern.
               </p>
             </div>
@@ -858,7 +906,7 @@ export function AdvisoryImportPage({
                     1-Click CVE / GHSA ID Lookup
                   </span>
                   <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
                     <input
                       type="text"
                       aria-label="CVE or GHSA advisory ID"
@@ -871,7 +919,7 @@ export function AdvisoryImportPage({
                 </label>
 
                 <div className="space-y-1.5">
-                  <span className="text-[0.72rem] text-zinc-500">Quick sample IDs:</span>
+                  <span className="text-[0.72rem] text-zinc-400">Quick sample IDs:</span>
                   <div className="flex flex-wrap gap-1.5">
                     {QUICK_ADVISORY_SAMPLES.map((sample) => (
                       <button
@@ -881,7 +929,7 @@ export function AdvisoryImportPage({
                           setLookupAdvisoryId(sample.id);
                           setError(null);
                         }}
-                        className="rounded-full border border-[#282830] bg-[#16161c] px-2.5 py-1 font-mono text-[0.6875rem] text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100"
+                        className="rounded-full border border-[var(--border-input)] bg-[#16161c] px-2.5 py-1 font-mono text-[0.6875rem] text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100"
                       >
                         {sample.label}
                       </button>
@@ -892,7 +940,7 @@ export function AdvisoryImportPage({
                 <div className="space-y-1.5" data-testid="target-selector-pills">
                   <div className="flex items-center justify-between text-[0.75rem]">
                     <span className="font-medium text-zinc-400">Target Scope</span>
-                    <span className="font-mono text-[0.6875rem] text-zinc-500">
+                    <span className="font-mono text-[0.6875rem] text-zinc-400">
                       {selectedTargetIds.length === 0
                         ? 'All registered targets'
                         : `${selectedTargetIds.length} target(s) selected`}
@@ -906,7 +954,7 @@ export function AdvisoryImportPage({
                       className={`rounded-full border px-3 py-1 text-[0.72rem] font-medium transition-colors ${
                         selectedTargetIds.length === 0
                           ? 'border-zinc-100 bg-zinc-100 font-semibold text-zinc-950'
-                          : 'border-[#282830] bg-[#16161c] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          : 'border-[var(--border-input)] bg-[#16161c] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
                       }`}
                     >
                       All targets
@@ -922,7 +970,7 @@ export function AdvisoryImportPage({
                           className={`rounded-full border px-3 py-1 font-mono text-[0.72rem] transition-colors ${
                             active
                               ? 'border-emerald-400/50 bg-emerald-400/15 font-medium text-emerald-200'
-                              : 'border-[#282830] bg-[#16161c] text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                              : 'border-[var(--border-input)] bg-[#16161c] text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                           }`}
                         >
                           {target.targetId}
@@ -946,7 +994,7 @@ export function AdvisoryImportPage({
                 </div>
               </form>
 
-              <div className="border-t border-dashed border-[#26262f] pt-3">
+              <div className="border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                 <button
                   type="button"
                   aria-expanded={showRawOsvDisclosure}
@@ -1085,7 +1133,7 @@ export function AdvisoryImportPage({
                     value={bulletinSummary}
                     onChange={(e) => setBulletinSummary(e.target.value)}
                     placeholder="Describe the attack pattern, header/parser differential, or race condition..."
-                    className="w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400"
+                    className="w-full rounded-2xl border border-[var(--border-input)] bg-[var(--bg-input)] p-3.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/45 focus-visible:border-zinc-400"
                   />
                 </label>
 
@@ -1108,7 +1156,7 @@ export function AdvisoryImportPage({
         <div className="space-y-5">
           {result && (
             <section className="af-island space-y-3 p-5" data-testid="advisory-lookup-result">
-              <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
                 <h2 className="truncate text-xs font-semibold text-zinc-100">
                   {result.advisory.advisoryId} · {result.advisory.packageName}
                 </h2>
@@ -1117,7 +1165,7 @@ export function AdvisoryImportPage({
                 </span>
               </div>
 
-              <div className="divide-y divide-dashed divide-[#26262f]">
+              <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
                 {result.results.map((item) => (
                   <div
                     key={item.targetId}
@@ -1126,7 +1174,7 @@ export function AdvisoryImportPage({
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
                         {item.outcome === 'not_affected' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                         ) : (
                           <FileWarning className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                         )}
@@ -1134,11 +1182,16 @@ export function AdvisoryImportPage({
                         <StatusPill status={item.outcome} subtle />
                       </div>
                       {'reason' in item && (
-                        <div className="pl-5 text-[0.75rem] text-zinc-500">{item.reason}</div>
+                        <div className="pl-5 text-[0.75rem] text-zinc-400">{item.reason}</div>
+                      )}
+                      {(item.outcome === 'campaign_started' || item.outcome === 'campaign_running') && (
+                        <div className="pl-5 text-[0.75rem] text-zinc-500">
+                          Advisory chain running (reachable? triggerable? exploitable?). The result lands in the VEX panel; an incident opens only if the Arbiter confirms an exploit.
+                        </div>
                       )}
                     </div>
 
-                    {(item.outcome === 'incident_opened' || item.outcome === 'already_open') && (
+                    {item.outcome === 'already_open' && (
                       <Button
                         variant="secondary"
                         size="xs"
@@ -1158,7 +1211,10 @@ export function AdvisoryImportPage({
             targets={targets}
             onOpenIncident={openIncident}
           />
+
+          <VexStatementsPanel onOpenIncident={openIncident} />
         </div>
+      </div>
       </div>
     </div>
   );

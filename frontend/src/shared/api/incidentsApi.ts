@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import {
   advisorySeveritySchema,
-  benchRunSchema,
   costRecordSchema,
   incidentDetailSchema,
   incidentSourceSchema,
   incidentStatusSchema,
   incidentSummarySchema,
   type AdvisorySeverity,
-  type BenchRun,
   type CostRecord,
   type IncidentDetail,
   type IncidentSource,
@@ -27,12 +25,13 @@ const rawIncidentRecordSchema = z
     source: incidentSourceSchema,
     targetId: z.string().min(1),
     advisoryId: z.string().nullable(),
-    assignmentId: z.string().min(1),
-    sessionId: z.string().min(1),
     accountableHumanId: z.string().min(1),
     status: incidentStatusSchema,
     severity: advisorySeveritySchema.nullable(),
     title: z.string().optional(),
+    detail: z.object({
+      campaignCandidate: z.object({ campaignId: z.string().min(1), candidateId: z.string().min(1) }).nullable().optional(),
+    }).optional(),
     containmentMode: z.enum(['none', 'active', 'lifted', 'expired']).optional(),
     findingsCount: z.number().int().nonnegative().optional(),
     openedAt: z.string().optional(),
@@ -50,8 +49,6 @@ function toIncidentSummary(raw: z.infer<typeof rawIncidentRecordSchema>): Incide
     source: raw.source,
     targetId: raw.targetId,
     advisoryId: raw.advisoryId,
-    assignmentId: raw.assignmentId,
-    sessionId: raw.sessionId,
     accountableHumanId: raw.accountableHumanId,
     status: raw.status,
     severity: raw.severity,
@@ -82,12 +79,10 @@ const rawIncidentDetailResponseSchema = z
 
 const targetImportOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({ targetId: z.string(), outcome: z.literal('not_affected'), reason: z.string() }),
-  z.object({
-    targetId: z.string(),
-    outcome: z.literal('incident_opened'),
-    incidentId: z.string(),
-    resolvedVersion: z.string(),
-  }),
+  // Design §6: an affected import starts the advisory chain; an incident opens only when the
+  // Arbiter confirms an exploit, and every other exit is a VEX statement.
+  z.object({ targetId: z.string(), outcome: z.literal('campaign_started'), resolvedVersion: z.string() }),
+  z.object({ targetId: z.string(), outcome: z.literal('campaign_running') }),
   z.object({
     targetId: z.string(),
     outcome: z.literal('already_open'),
@@ -323,28 +318,6 @@ const incidentCostResponseSchema = z.object({
 });
 export type IncidentCostResponse = z.infer<typeof incidentCostResponseSchema>;
 
-const latestBenchResponseSchema = z.object({
-  run: benchRunSchema.nullable(),
-  unexpectedCatchPatchIds: z.array(z.string()),
-  running: z.array(z.object({ runId: z.string(), targetId: z.string() })),
-  lastFailure: z
-    .object({
-      runId: z.string(),
-      targetId: z.string(),
-      failedAt: z.string(),
-      reason: z.string(),
-    })
-    .nullable(),
-});
-export type LatestBenchResponse = z.infer<typeof latestBenchResponseSchema>;
-
-const runBenchResponseSchema = z.object({
-  runId: z.string(),
-  targetId: z.string(),
-  status: z.string(),
-});
-export type RunBenchResponse = z.infer<typeof runBenchResponseSchema>;
-
 export interface IncidentListFilter {
   status?: IncidentStatus;
   source?: IncidentSource;
@@ -371,6 +344,7 @@ export const incidentsApi = {
     if (parsed.cveBlock && parsed.impactBlock && parsed.evidenceBlock && parsed.remediationBlock) {
       return incidentDetailSchema.parse({
         incident: summary,
+        campaignCandidate: parsed.incident.detail?.campaignCandidate,
         cveBlock: parsed.cveBlock,
         impactBlock: parsed.impactBlock,
         evidenceBlock: parsed.evidenceBlock,
@@ -380,6 +354,7 @@ export const incidentsApi = {
 
     return incidentDetailSchema.parse({
       incident: summary,
+      campaignCandidate: parsed.incident.detail?.campaignCandidate,
       cveBlock: {
         digest: null,
         containment: { mode: summary.containmentMode, note: null, expiresAt: null },
@@ -470,17 +445,6 @@ export const incidentsApi = {
     return incidentCostResponseSchema.parse(raw);
   },
 
-  async latestBench(targetId?: string): Promise<LatestBenchResponse> {
-    const suffix = targetId ? `?targetId=${encodeURIComponent(targetId)}` : '';
-    const raw = await httpClient.get<unknown>(`/security/bench/bad-patches/latest${suffix}`);
-    return latestBenchResponseSchema.parse(raw);
-  },
-
-  async runBench(targetId: string): Promise<RunBenchResponse> {
-    const raw = await httpClient.post<unknown>('/security/bench/bad-patches/run', { targetId });
-    return runBenchResponseSchema.parse(raw);
-  },
-
   streamEvents(
     id: string,
     cursor: number,
@@ -542,7 +506,6 @@ export const incidentsApi = {
 
 export type {
   AdvisorySeverity,
-  BenchRun,
   CostRecord,
   IncidentDetail,
   IncidentSource,

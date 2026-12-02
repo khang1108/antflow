@@ -40,7 +40,7 @@ export function PublishBlockedBanner({
       }
     >
       <p className="text-zinc-200">{block.reason}</p>
-      <p className="mt-1 text-[0.75rem] text-zinc-500">
+      <p className="mt-1 text-[0.75rem] text-zinc-400">
         Connect the GitHub App or configure <code className="font-mono text-zinc-300">githubRepo</code> in
         Pipeline &amp; .env, then retry publish. The verified patch is preserved.
       </p>

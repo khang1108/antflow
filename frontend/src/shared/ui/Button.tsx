@@ -39,7 +39,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full whitespace-nowrap transition-[transform,background-color,border-color,color,box-shadow] duration-[140ms] ease-[var(--ease-out)] active:not-disabled:scale-[0.98] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45',
+        'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full whitespace-nowrap transition-[transform,background-color,border-color,color,box-shadow] duration-[140ms] ease-[var(--ease-out)] active:not-disabled:scale-[0.98] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

@@ -1,6 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Lock, LogOut, Save, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Save, Trash2 } from 'lucide-react';
 import { ZodError } from 'zod';
+import {
+  campaignsApi,
+  type AgentCatalogEntryDto,
+  type AgentSettingDto,
+  type UpdateAgentSettingInputDto,
+} from '@/shared/api/campaignsApi';
 import {
   integrationsApi,
   type AvailableLlmModelProviderDto,
@@ -8,19 +14,18 @@ import {
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
+import { AgentTeamModelsSection } from './AgentTeamModelsSection';
 
 const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function SettingsPage() {
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const organization = useWorkforceStore((s) => s.organization);
-  const principal = useWorkforceStore((s) => s.principal);
-  const updateWorkspaceProfile = useWorkforceStore((s) => s.updateWorkspaceProfile);
-  const clearWorkspaceData = useWorkforceStore((s) => s.clearWorkspaceData);
-  const signOut = useWorkforceStore((s) => s.signOut);
+  const authSession = useAppStore((s) => s.authSession);
+  const organization = useAppStore((s) => s.organization);
+  const principal = useAppStore((s) => s.principal);
+  const updateWorkspaceProfile = useAppStore((s) => s.updateWorkspaceProfile);
+  const clearWorkspaceData = useAppStore((s) => s.clearWorkspaceData);
 
   const [orgNameDraft, setOrgNameDraft] = useState<string | null>(null);
   const [principalNameDraft, setPrincipalNameDraft] = useState<string | null>(null);
@@ -28,6 +33,10 @@ export function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [availableProviders, setAvailableProviders] = useState<AvailableLlmModelProviderDto[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [agents, setAgents] = useState<AgentCatalogEntryDto[]>([]);
+  const [agentSettings, setAgentSettings] = useState<AgentSettingDto[]>([]);
+  const [agentSettingsLoaded, setAgentSettingsLoaded] = useState(false);
+  const showToast = useAppStore((s) => s.showToast);
 
   const roles = authSession?.principal.roles ?? [];
   const isOrgAdmin = roles.includes('org_admin');
@@ -38,25 +47,40 @@ export function SettingsPage() {
   const displayNameChanged = principalName.trim() !== principal.displayName;
   const hasChanges = orgChanged || displayNameChanged;
 
+  const refreshAgentSettings = useCallback(async () => {
+    const [agentRes, settingsRes] = await Promise.all([
+      campaignsApi.listAgents(),
+      campaignsApi.listAgentSettings(),
+    ]);
+    setAgents(agentRes.agents);
+    setAgentSettings(settingsRes.settings);
+    setAgentSettingsLoaded(true);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    void integrationsApi
-      .listAvailableModels()
-      .then((res) => {
-        if (!cancelled) {
-          setAvailableProviders(res.providers);
-          setModelsLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setModelsLoaded(true);
-        }
-      });
+    void Promise.allSettled([
+      integrationsApi.listAvailableModels(),
+      campaignsApi.listAgents(),
+      campaignsApi.listAgentSettings(),
+    ]).then(([modelsRes, agentsRes, settingsRes]) => {
+      if (cancelled) return;
+      if (modelsRes.status === 'fulfilled') setAvailableProviders(modelsRes.value.providers);
+      setModelsLoaded(true);
+      if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value.agents);
+      if (settingsRes.status === 'fulfilled') setAgentSettings(settingsRes.value.settings);
+      setAgentSettingsLoaded(true);
+    });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleSaveAgentSetting = async (input: UpdateAgentSettingInputDto) => {
+    await campaignsApi.updateAgentSetting(input);
+    await refreshAgentSettings();
+    showToast(`Saved settings for ${input.scopeKind} ${input.scopeId}.`);
+  };
 
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -87,16 +111,10 @@ export function SettingsPage() {
         title="Settings"
         subtitle="Workspace profile, assigned roles, and organization-approved AI models."
         actions={
-          <>
-            <Button variant="secondary" onClick={() => void signOut()}>
-              <LogOut className="h-3.5 w-3.5" />
-              Sign out
-            </Button>
-            <Button variant="danger" onClick={clearWorkspaceData}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear local data
-            </Button>
-          </>
+          <Button variant="danger" onClick={clearWorkspaceData}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear local data
+          </Button>
         }
       />
 
@@ -106,12 +124,12 @@ export function SettingsPage() {
           onSubmit={(event) => void handleSaveProfile(event)}
           className="af-island space-y-4 p-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[#26262f] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
             <div className="flex min-w-0 items-center gap-3">
               <Avatar initials={principal.initials} size="md" />
               <div className="min-w-0">
                 <h2 className="text-xs font-semibold text-zinc-100">Account &amp; Workspace</h2>
-                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-500">
+                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-400">
                   Identity and permissions within {organization.name}
                 </p>
               </div>
@@ -120,7 +138,7 @@ export function SettingsPage() {
               {roles.map((role) => (
                 <span
                   key={role}
-                  className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                  className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                 >
                   {role}
                 </span>
@@ -147,7 +165,7 @@ export function SettingsPage() {
                 className={INPUT_CLASS}
               />
               {!isOrgAdmin && (
-                <span className="block text-[0.6875rem] text-zinc-500">
+                <span className="block text-[0.6875rem] text-zinc-400">
                   Only org_admin can rename the organization.
                 </span>
               )}
@@ -166,7 +184,7 @@ export function SettingsPage() {
             </label>
           </div>
 
-          <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3">
+          <div className="flex justify-end border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
             <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving…' : 'Save profile'}
@@ -174,19 +192,19 @@ export function SettingsPage() {
           </div>
         </form>
 
-        {/* Right Island: Available AI Models + Security Boundary */}
+        {/* Right Island: Available AI Models */}
         <section className="af-island space-y-4 p-5">
-          <div className="border-b border-dashed border-[#26262f] pb-3.5">
+          <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
             <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
-            <p className="mt-0.5 text-[0.75rem] text-zinc-500">
-              Models enabled by your organization administrator for Digital Workers.
+            <p className="mt-0.5 text-[0.75rem] text-zinc-400">
+              Models enabled by your organization administrator for AI agents.
             </p>
           </div>
 
           {!modelsLoaded ? (
-            <p className="text-xs text-zinc-500">Loading available models…</p>
+            <p className="text-xs text-zinc-400">Loading available models…</p>
           ) : availableProviders.length === 0 ? (
-            <p className="af-subcard border-dashed px-4 py-4 text-xs text-zinc-500">
+            <p className="af-subcard border-dashed px-4 py-4 text-xs text-zinc-400">
               No AI models are enabled for your organization yet. Contact your administrator to
               configure AI providers.
             </p>
@@ -199,7 +217,7 @@ export function SettingsPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <strong className="font-semibold text-zinc-100">{provider.displayName}</strong>
-                    <span className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                    <span className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                       {provider.provider}
                     </span>
                   </div>
@@ -207,7 +225,7 @@ export function SettingsPage() {
                     {provider.models.map((model) => (
                       <span
                         key={model}
-                        className="rounded-full border border-[#282830] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                        className="rounded-full border border-[var(--border-input)] bg-[#121217] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                       >
                         {model}
                       </span>
@@ -218,15 +236,17 @@ export function SettingsPage() {
             </div>
           )}
 
-          <InsightCard
-            tone="emerald"
-            icon={<Lock className="h-3.5 w-3.5" />}
-            title="Secret-Blind Execution Boundary"
-          >
-            Provider API keys and GitHub tokens remain encrypted in the backend control plane and are never exposed to the browser or Digital Worker contexts.
-          </InsightCard>
         </section>
       </div>
+
+      <AgentTeamModelsSection
+        providers={availableProviders}
+        agents={agents}
+        settings={agentSettings}
+        loaded={agentSettingsLoaded}
+        isOrgAdmin={isOrgAdmin}
+        onSaveSetting={handleSaveAgentSetting}
+      />
     </div>
   );
 }

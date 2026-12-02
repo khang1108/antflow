@@ -5,6 +5,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV3, LanguageModelV4 } from '@ai-sdk/provider';
 import { ValidationError } from '../../core/errors';
+import { REASONING_EFFORTS, type ReasoningEffort } from '../../contracts/reasoningEffort';
 
 export const LLM_PROVIDER_TYPES = [
   'bedrock',
@@ -86,11 +87,11 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
   }
 }
 
-/** Reasoning effort a worker runs its model at; absent means the provider's own default. */
-export const LLM_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-export type LlmReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number];
+/** Reasoning effort an agent runs its model at; absent means the provider's own default. */
+export const LLM_REASONING_EFFORTS = REASONING_EFFORTS;
+export type LlmReasoningEffort = ReasoningEffort;
 
-/** Extra generateText settings carrying a worker's effort to its provider. */
+/** Extra generateText settings carrying an agent's effort to its provider. */
 export interface ModelCallSettings {
   reasoning?: LlmReasoningEffort;
   providerOptions?: { bedrock: { reasoningConfig: { maxReasoningEffort: LlmReasoningEffort } } };
@@ -111,21 +112,36 @@ export function buildModelCallSettings(
   return { reasoning: effort };
 }
 
-/** A worker's model, resolved from the admin-curated DB catalog. */
-export interface ResolvedWorkerModel {
+/**
+ * A pick from the admin-curated model catalog (one provider config and one of its allowed
+ * models). Only the backend writes it, after checking the pick against the config.
+ */
+export interface ModelSelection {
+  providerConfigId: string;
+  modelId: string;
+}
+
+/** A model resolved from the admin-curated DB catalog. */
+export interface ResolvedModel {
   model: LanguageModelV3;
   providerConfigId: string;
   provider: LlmProviderType;
   modelId: string;
   effort?: LlmReasoningEffort;
-  /** Spread into generateText so the worker's effort reaches the provider. */
+  /** Spread into generateText so the agent's effort reaches the provider. */
   callSettings: ModelCallSettings;
 }
 
-export type WorkerModelResolver = (
+/**
+ * Resolves a model: the selection, else the org default provider's default model. `effort` is
+ * what the agent asks for, capped by `effortCeiling` (an admin setting on its team or itself).
+ */
+export type ModelResolver = (
   orgId: string,
-  runtimeBindingRef: string | null | undefined,
-) => Promise<ResolvedWorkerModel>;
+  selection: ModelSelection | null,
+  effort?: LlmReasoningEffort,
+  effortCeiling?: LlmReasoningEffort,
+) => Promise<ResolvedModel>;
 
 /** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
 export interface ModelTokenPrice {
@@ -168,5 +184,3 @@ export function resolveModelTokenPrice(modelId: string): ModelTokenPrice | null 
   return null;
 }
 
-/** Coarse model size label on a core worker profile, shown in telemetry; the model itself comes from the DB catalog. */
-export type ModelTierName = 'fast' | 'strong';

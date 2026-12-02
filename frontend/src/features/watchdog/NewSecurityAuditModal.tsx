@@ -13,7 +13,8 @@ import {
   formatTargetStackSummary,
   openRepoOnboardingModal,
 } from '@/features/repositories/repositories.utils';
-import { useWorkforceStore } from '../../store/useWorkforceStore';
+import { useAppStore } from '../../store/useAppStore';
+import { systemOf, useSystems } from '../repositories/useSystems';
 
 interface NewSecurityAuditModalProps {
   open: boolean;
@@ -28,7 +29,7 @@ export function NewSecurityAuditModal({
   onClose,
   onAuditCreated,
 }: NewSecurityAuditModalProps) {
-  const { authSession, security, setSecurityTargets, showToast } = useWorkforceStore();
+  const { authSession, security, setSecurityTargets, showToast } = useAppStore();
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -81,6 +82,9 @@ export function NewSecurityAuditModal({
   }, [open, applyTargetsResponse]);
 
   const activeTarget = targets.find((t) => t.targetId === selectedTargetId);
+  // Design §14.6: an audit attacks the whole system the chosen repository belongs to; it is the entry.
+  const systems = useSystems();
+  const activeSystem = selectedTargetId ? systemOf(systems.data, selectedTargetId) : null;
 
   function handleSelectTarget(target: RegisteredTargetDto) {
     setSelectedTargetId(target.targetId);
@@ -107,7 +111,7 @@ export function NewSecurityAuditModal({
       showToast(
         response.status === 'unsupported_runtime'
           ? `${activeTarget?.displayName ?? selectedTargetId}: Graphify + Threat Model still run; sandbox PoC reports UNSUPPORTED_RUNTIME`
-          : `Recon started for ${activeTarget?.displayName ?? selectedTargetId}`,
+          : `Audit started for ${activeTarget?.displayName ?? selectedTargetId}`,
       );
       onAuditCreated?.(response.auditRunId);
       onClose();
@@ -129,9 +133,9 @@ export function NewSecurityAuditModal({
       title="Launch Security Audit"
       maxWidthClassName="max-w-[46rem]"
     >
-      <div className="mb-4 flex items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <p className="text-xs text-zinc-400">
-          Select an onboarded repository to launch Recon threat modeling and hypothesis generation.
+          Select an onboarded repository to start an isolated security investigation.
         </p>
         <Button
           type="button"
@@ -182,22 +186,30 @@ export function NewSecurityAuditModal({
                     className={`rounded-2xl border p-3 text-left transition-colors ${
                       selected
                         ? 'border-emerald-400/50 bg-emerald-400/[0.045] text-zinc-100'
-                        : 'border-[#26262f] bg-[#16161c] text-zinc-300 hover:border-zinc-600'
+                        : 'border-[var(--border-subtle-strong)] bg-[#16161c] text-zinc-300 hover:border-zinc-600'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate text-xs font-medium">{target.displayName}</span>
-                      <span className="font-mono text-[0.6875rem] text-zinc-500">
+                      <span className="font-mono text-[0.6875rem] text-zinc-400">
                         {formatTargetStackSummary(target.language, target.ecosystems)}
                       </span>
                     </div>
-                    <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-500">
+                    <p className="mt-1 truncate font-mono text-[0.6875rem] text-zinc-400">
                       {target.repoRef}
                     </p>
                   </button>
                 );
               })}
             </div>
+          )}
+          {activeSystem && (
+            <p className="mt-2 text-[0.6875rem] text-zinc-500" data-testid="audit-system-scope">
+              {activeSystem.members.length > 1
+                ? `Audits system ${activeSystem.systemId}: ${activeSystem.members.map((m) => m.displayName).join(', ')} (entry: ${activeTarget?.displayName ?? selectedTargetId}).`
+                : 'This repository is a system of one.'}
+              {activeSystem.error && <span className="text-amber-300/80"> {activeSystem.error}</span>}
+            </p>
           )}
           {activeTarget?.language === 'other' && (
             <p className="mt-2 flex items-center gap-1.5 text-[0.75rem] text-amber-400">
@@ -220,7 +232,7 @@ export function NewSecurityAuditModal({
                 className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                   auditScope === 'full_service'
                     ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
-                    : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
+                    : 'border-[var(--border-input)] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Full Service (TT-77)
@@ -231,7 +243,7 @@ export function NewSecurityAuditModal({
                 className={`h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
                   auditScope === 'diff_scoped'
                     ? 'border-zinc-200 bg-zinc-100 font-semibold text-zinc-950'
-                    : 'border-[#282830] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
+                    : 'border-[var(--border-input)] bg-[#17171d] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 PR / Diff Scope
@@ -257,7 +269,7 @@ export function NewSecurityAuditModal({
 
         {auditError && <InlineAlert tone="danger">{auditError}</InlineAlert>}
 
-        <div className="flex justify-end gap-2 border-t border-dashed border-[#26262f] pt-3">
+        <div className="flex justify-end gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

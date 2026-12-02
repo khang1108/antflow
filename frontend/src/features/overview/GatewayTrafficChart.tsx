@@ -5,7 +5,7 @@ import type {
   TelemetryTrafficMarker,
   TelemetryWindow,
 } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import {
   buildSmoothAreaPath,
@@ -215,10 +215,10 @@ export function GatewayTrafficChart({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-            Security Traffic &amp; Interception
+            Security Traffic
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Legitimate flow, blocked threats, and defense milestones over time
+            Requests and attacks over time.
           </p>
         </div>
 
@@ -377,7 +377,7 @@ export function GatewayTrafficChart({
                   x={PAD_LEFT - 10}
                   y={tick.y + 3.5}
                   textAnchor="end"
-                  className="fill-zinc-500 font-mono text-[10px] tabular-nums"
+                  className="fill-zinc-400 font-mono text-[11px] tabular-nums"
                 >
                   {formatCompactNumber(tick.value)}
                 </text>
@@ -506,7 +506,7 @@ export function GatewayTrafficChart({
                         ? 'end'
                         : 'middle'
                   }
-                  className="fill-zinc-500 font-mono text-[10px] tabular-nums"
+                  className="fill-zinc-400 font-mono text-[11px] tabular-nums"
                 >
                   {formatBucketTime(bucket.bucketStart, window)}
                 </text>
@@ -530,7 +530,7 @@ export function GatewayTrafficChart({
                   onMouseEnter={() => setHoveredIndex(idx)}
                   onFocus={() => setHoveredIndex(idx)}
                   onKeyDown={(e) => handleBucketKeyDown(idx, e)}
-                  className="cursor-crosshair outline-none"
+                  className="cursor-crosshair focus-visible:outline-2 focus-visible:outline-zinc-300"
                 >
                   <rect
                     x={x}
@@ -546,13 +546,13 @@ export function GatewayTrafficChart({
 
           {/* Interactive milestone chips */}
           {markers.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2 border-t border-dashed border-[#26262f] pt-3">
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
               {markers.slice(0, 6).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onOpenIncident(m.incidentId)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.72rem] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-[0.72rem] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
                 >
                   <span
                     className="h-2 w-2 rounded-full"

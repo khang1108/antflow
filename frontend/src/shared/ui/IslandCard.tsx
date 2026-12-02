@@ -99,7 +99,7 @@ export function IconCircleButton({
     <button
       type={type}
       className={cn(
-        'inline-grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#282830] bg-[#18181e] text-zinc-300 transition-[transform,background-color,border-color,color] duration-[140ms] ease-[var(--ease-out)] hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100 active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45',
+        'inline-grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--border-input)] bg-[#18181e] text-zinc-300 transition-[transform,background-color,border-color,color] duration-[140ms] ease-[var(--ease-out)] hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100 active:not-disabled:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45',
         className,
       )}
       {...props}

@@ -80,10 +80,10 @@ function createPixelFaceTexture(skinColor: string, hairColor: string): THREE.Can
   return tex;
 }
 
-function applyRetroTextureFilter(object: THREE.Object3D): void {
+function applyRetroTextureFilter(object: THREE.Object3D, castShadows = true): void {
   object.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
-    node.castShadow = true;
+    node.castShadow = castShadows;
     node.receiveShadow = true;
     const mats = Array.isArray(node.material) ? node.material : [node.material];
     for (const mat of mats) {
@@ -266,7 +266,9 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
   const spawn = (
     workerId: string,
     preset: CharacterVisualPreset,
+    options?: { castShadows?: boolean },
   ): CharacterVisualInstance => {
+    const castShadows = options?.castShadows ?? true;
     const root = new THREE.Group();
     root.name = `WorkerChar_${workerId}`;
 
@@ -407,7 +409,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       matOutfit,
     );
     torso.position.y = 0.2;
-    torso.castShadow = true;
+    torso.castShadow = castShadows;
     pelvisGroup.add(torso);
 
     const stripe = new THREE.Mesh(
@@ -433,7 +435,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       trackGeo(new THREE.BoxGeometry(0.38, 0.36, 0.36)),
       headMaterials,
     );
-    headMesh.castShadow = true;
+    headMesh.castShadow = castShadows;
     headGroup.add(headMesh);
 
     const hairGroup = buildHairGroup(preset.hairStyle, matHair, matAccent, geometries);
@@ -460,7 +462,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       pivot.position.set(x, y, z);
       const limb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
       limb.position.y = -h / 2;
-      limb.castShadow = true;
+      limb.castShadow = castShadows;
       pivot.add(limb);
       return pivot;
     };
@@ -564,7 +566,7 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
         .then((gltf) => {
           if (disposed) return;
           const cloned = cloneSkinned(gltf.scene);
-          applyRetroTextureFilter(cloned);
+          applyRetroTextureFilter(cloned, castShadows);
           cloned.traverse((node) => {
             if (!(node instanceof THREE.Mesh)) return;
             const mats = Array.isArray(node.material) ? node.material : [node.material];
@@ -626,8 +628,8 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
       setTransform: (x, y, z, rotationY) => {
         root.position.set(x, y, z);
         root.rotation.y = rotationY;
-        shadowDisc.position.y = 0.025 - y;
-        shadowDisc.scale.setScalar(Math.max(0.45, 1 - y * 0.16));
+        shadowDisc.position.y = 0.025;
+        shadowDisc.scale.setScalar(1);
       },
       setBodyScale: (sx, sy, sz) => {
         bodyScaleGroup.scale.set(sx, sy, sz);
@@ -681,16 +683,12 @@ export function createCharacterAdapter(gradientMap: THREE.DataTexture) {
           bodyScaleGroup.position.y = 0;
         }
 
-        if (root.position.y > 0.05) {
-          ringMesh.visible = false;
-        } else {
-          applySelectionRingEffect(ringMesh, ringMat, {
-            isSelected,
-            isHovered,
-            status: currentStatus,
-            elapsedSec: animElapsed,
-          });
-        }
+        applySelectionRingEffect(ringMesh, ringMat, {
+          isSelected,
+          isHovered,
+          status: currentStatus,
+          elapsedSec: animElapsed,
+        });
       },
       getLabelWorldPosition: (target) => {
         root.updateWorldMatrix(true, false);

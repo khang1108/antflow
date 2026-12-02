@@ -1,4 +1,19 @@
+import { STAGE_ROOM_ORDER } from '../model/tokens';
 import type { WorldAnchor, ZoneId } from '../model/types';
+import {
+  BRIDGE_WALK_HALF_WIDTH,
+  CAMPUS_ANCHORS,
+  CAMPUS_BRIDGES,
+  CAMPUS_GRID_CELL_SIZE,
+  CAMPUS_GRID_COLS,
+  CAMPUS_GRID_ROWS,
+  CAMPUS_MAX_X,
+  CAMPUS_MAX_Z,
+  CAMPUS_MIN_X,
+  CAMPUS_MIN_Z,
+  CAMPUS_OBSTACLES,
+  CAMPUS_ROOMS,
+} from './campusLayout';
 
 export const FLOOR_WIDTH = 26;
 export const FLOOR_DEPTH = 18;
@@ -309,6 +324,7 @@ export const OFFICE_ANCHORS: readonly WorldAnchor[] = [
   ...breakSlots,
   ...queueSlots,
   ...SERVICE_POD_STATIONS,
+  ...CAMPUS_ANCHORS,
 ];
 
 export const OFFICE_ANCHORS_BY_ID: ReadonlyMap<string, WorldAnchor> = new Map(
@@ -388,24 +404,146 @@ export const SERVICE_POD_OBSTACLES: readonly ObstacleBox[] = [
   { id: 'pod-pad-se', minX: 8.6, maxX: 10.8, minZ: 5.4, maxZ: 7.4 },
 ];
 
-export type OfficeRoomKind = 'hq' | 'service_pod';
+export type OfficeRoomKind = 'hq' | 'service_pod' | 'campus';
 
 export interface WalkableGrid {
   cols: number;
   rows: number;
   cellSize: number;
   minX: number;
+  maxX: number;
   minZ: number;
+  maxZ: number;
   blocked: Uint8Array;
   worldToGrid: (x: number, z: number) => { col: number; row: number };
   gridToWorld: (col: number, row: number) => { x: number; z: number };
   isWalkable: (col: number, row: number) => boolean;
 }
 
+export function createCampusWalkableGrid(padding = 0.14): WalkableGrid {
+  const blocked = new Uint8Array(CAMPUS_GRID_COLS * CAMPUS_GRID_ROWS);
+  blocked.fill(1);
+
+  const worldToGrid = (x: number, z: number) => {
+    const col = Math.max(
+      0,
+      Math.min(
+        CAMPUS_GRID_COLS - 1,
+        Math.floor((x - CAMPUS_MIN_X) / CAMPUS_GRID_CELL_SIZE),
+      ),
+    );
+    const row = Math.max(
+      0,
+      Math.min(
+        CAMPUS_GRID_ROWS - 1,
+        Math.floor((z - CAMPUS_MIN_Z) / CAMPUS_GRID_CELL_SIZE),
+      ),
+    );
+    return { col, row };
+  };
+
+  const gridToWorld = (col: number, row: number) => ({
+    x: CAMPUS_MIN_X + (col + 0.5) * CAMPUS_GRID_CELL_SIZE,
+    z: CAMPUS_MIN_Z + (row + 0.5) * CAMPUS_GRID_CELL_SIZE,
+  });
+
+  for (let row = 0; row < CAMPUS_GRID_ROWS; row++) {
+    for (let col = 0; col < CAMPUS_GRID_COLS; col++) {
+      const { x, z } = gridToWorld(col, row);
+
+      let insideRoomOrBridge = false;
+      for (const room of CAMPUS_ROOMS) {
+        const hw = room.width / 2 - 0.55;
+        const hd = room.depth / 2 - 0.55;
+        if (
+          x >= room.centerX - hw &&
+          x <= room.centerX + hw &&
+          z >= room.centerZ - hd &&
+          z <= room.centerZ + hd
+        ) {
+          insideRoomOrBridge = true;
+          break;
+        }
+      }
+
+      if (!insideRoomOrBridge) {
+        for (const bridge of CAMPUS_BRIDGES) {
+          const minBx = Math.min(bridge.x1, bridge.x2);
+          const maxBx = Math.max(bridge.x1, bridge.x2);
+          const minBz = Math.min(bridge.z1, bridge.z2);
+          const maxBz = Math.max(bridge.z1, bridge.z2);
+          if (bridge.orientation === 'horizontal') {
+            if (
+              x >= minBx - 1.4 &&
+              x <= maxBx + 1.4 &&
+              z >= minBz - BRIDGE_WALK_HALF_WIDTH &&
+              z <= maxBz + BRIDGE_WALK_HALF_WIDTH
+            ) {
+              insideRoomOrBridge = true;
+              break;
+            }
+          } else if (
+            x >= minBx - BRIDGE_WALK_HALF_WIDTH &&
+            x <= maxBx + BRIDGE_WALK_HALF_WIDTH &&
+            z >= minBz - 1.4 &&
+            z <= maxBz + 1.4
+          ) {
+            insideRoomOrBridge = true;
+            break;
+          }
+        }
+      }
+
+      if (!insideRoomOrBridge) continue;
+
+      const hitsObstacle = CAMPUS_OBSTACLES.some(
+        (obs) =>
+          x >= obs.minX - padding &&
+          x <= obs.maxX + padding &&
+          z >= obs.minZ - padding &&
+          z <= obs.maxZ + padding,
+      );
+      if (!hitsObstacle) {
+        blocked[row * CAMPUS_GRID_COLS + col] = 0;
+      }
+    }
+  }
+
+  for (const anchor of CAMPUS_ANCHORS) {
+    if (anchor.interactionType === 'desk') continue;
+    const { col, row } = worldToGrid(anchor.position.x, anchor.position.z);
+    blocked[row * CAMPUS_GRID_COLS + col] = 0;
+  }
+
+  const isWalkable = (col: number, row: number) => {
+    if (col < 0 || col >= CAMPUS_GRID_COLS || row < 0 || row >= CAMPUS_GRID_ROWS) {
+      return false;
+    }
+    return blocked[row * CAMPUS_GRID_COLS + col] === 0;
+  };
+
+  return {
+    cols: CAMPUS_GRID_COLS,
+    rows: CAMPUS_GRID_ROWS,
+    cellSize: CAMPUS_GRID_CELL_SIZE,
+    minX: CAMPUS_MIN_X,
+    maxX: CAMPUS_MAX_X,
+    minZ: CAMPUS_MIN_Z,
+    maxZ: CAMPUS_MAX_Z,
+    blocked,
+    worldToGrid,
+    gridToWorld,
+    isWalkable,
+  };
+}
+
 export function createWalkableGrid(
   roomKind: OfficeRoomKind = 'hq',
   padding = 0.14,
 ): WalkableGrid {
+  if (roomKind === 'campus') {
+    return createCampusWalkableGrid(padding);
+  }
   const blocked = new Uint8Array(GRID_COLS * GRID_ROWS);
   const obstacles = roomKind === 'service_pod' ? SERVICE_POD_OBSTACLES : OFFICE_OBSTACLES;
 
@@ -439,6 +577,9 @@ export function createWalkableGrid(
   // Ensure every interactive walkable anchor cell for this room kind is explicitly open
   for (const anchor of OFFICE_ANCHORS) {
     if (anchor.interactionType === 'desk') continue;
+    if ((STAGE_ROOM_ORDER as readonly string[]).includes(anchor.zoneId)) {
+      continue;
+    }
     if (roomKind === 'hq' && anchor.zoneId === 'service_pod') continue;
     if (roomKind === 'service_pod' && anchor.zoneId !== 'service_pod') continue;
     const { col, row } = worldToGrid(anchor.position.x, anchor.position.z);
@@ -455,7 +596,9 @@ export function createWalkableGrid(
     rows: GRID_ROWS,
     cellSize: GRID_CELL_SIZE,
     minX: FLOOR_MIN_X,
+    maxX: FLOOR_MAX_X,
     minZ: FLOOR_MIN_Z,
+    maxZ: FLOOR_MAX_Z,
     blocked,
     worldToGrid,
     gridToWorld,

@@ -1,5 +1,5 @@
 import type { IncidentDetail } from '@contracts/index';
-import type { KnowledgeGraphNavIntent } from '@/store/useWorkforceStore';
+import type { KnowledgeGraphNavIntent } from '@/store/useAppStore';
 
 export function deriveIncidentGraphIntent(detail: IncidentDetail): KnowledgeGraphNavIntent {
   const { incident, impactBlock, cveBlock } = detail;

@@ -3,8 +3,8 @@ import type {
   CodeGraphConfidence,
   TargetManifest,
   TopologyChannel,
-} from '../contracts/types';
-import { resolveEnvPlaceholders } from './envResolver';
+} from '../../contracts/types';
+import { resolveEnvPlaceholders } from './detect/envResolver';
 import type { RawCodeGraphNode, SecurityCodeGraph } from './types';
 
 export interface FleetServiceInput {

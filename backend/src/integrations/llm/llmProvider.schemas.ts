@@ -10,19 +10,17 @@ export const llmReasoningEffortSchema = z.enum(LLM_REASONING_EFFORTS);
 
 const modelIdSchema = z.string().trim().min(1).max(200);
 
-/** Models members may pick for their workers; deduplicated, order kept. */
+/** Models an org admin may assign to a team or agent; deduplicated, order kept. */
 export const allowedModelsSchema = z
   .array(modelIdSchema)
   .max(100)
   .transform((models) => [...new Set(models)]);
 
-/** A member's pick from the catalog; validated against the config's allowed models server-side. */
-export const workerModelSelectionSchema = z.object({
+/** An admin's pick from the catalog; validated against the config's allowed models server-side. */
+export const modelSelectionSchema = z.object({
   providerConfigId: z.string().trim().min(1).max(120),
   modelId: modelIdSchema,
-  effort: llmReasoningEffortSchema.optional(),
 });
-export type WorkerModelSelectionInput = z.infer<typeof workerModelSelectionSchema>;
 
 export const CURATED_MODELS_BY_PROVIDER: Record<LlmProviderType, readonly string[]> = {
   // Bedrock model IDs depend on the region; see bedrockInferenceProfiles.ts.

@@ -14,9 +14,9 @@ export interface UserMenuProps {
 }
 
 const MENU_POSITION_CLASS: Record<NonNullable<UserMenuProps['placement']>, string> = {
-  'bottom-right': 'top-full right-0 mt-2 origin-top-right',
-  'top-left': 'bottom-full left-0 mb-2 origin-bottom-left',
-  'right-end': 'bottom-0 left-full ml-3 origin-bottom-left',
+  'bottom-right': 'sm:top-full sm:right-0 sm:bottom-auto sm:left-auto sm:mt-2 sm:origin-top-right',
+  'top-left': 'sm:bottom-full sm:left-0 sm:mb-2 sm:origin-bottom-left',
+  'right-end': 'sm:bottom-0 sm:left-full sm:ml-3 sm:origin-bottom-left',
 };
 
 export function UserMenu({
@@ -92,11 +92,11 @@ export function UserMenu({
           </span>
           <span className="min-w-0 flex-1">
             <b className="block truncate font-medium text-zinc-200">{displayName}</b>
-            <small className="block truncate text-[0.6875rem] text-zinc-500">
+            <small className="block truncate text-[0.6875rem] text-zinc-400">
               {email}
             </small>
           </span>
-          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
         </button>
       )}
 
@@ -104,17 +104,17 @@ export function UserMenu({
         <div
           role="menu"
           className={cn(
-            'user-menu-popover fixed z-50 w-58 rounded-[20px] border border-[#282830] bg-[#121217] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)] sm:absolute',
-            'bottom-16 left-3 sm:bottom-auto sm:left-auto',
+            'user-menu-popover fixed z-50 w-58 rounded-[20px] border border-[var(--border-input)] bg-[#121217] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)] sm:absolute',
+            'bottom-16 left-3',
             MENU_POSITION_CLASS[placement],
           )}
         >
-          <div className="border-b border-dashed border-[#26262f] px-3 py-2.5">
+          <div className="border-b border-dashed border-[var(--border-subtle-strong)] px-3 py-2.5">
             <p className="truncate text-xs font-medium text-zinc-100">
               {displayName}
             </p>
             <p className="truncate text-[0.75rem] text-zinc-400">{email}</p>
-            <p className="mt-0.5 truncate text-[0.6875rem] text-zinc-500">{orgName}</p>
+            <p className="mt-0.5 truncate text-[0.6875rem] text-zinc-400">{orgName}</p>
           </div>
 
           <div className="mt-1.5 space-y-0.5">

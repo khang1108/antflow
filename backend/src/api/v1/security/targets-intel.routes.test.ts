@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../../app';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
+import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -25,17 +25,17 @@ async function signUpAdmin(app: ReturnType<typeof buildApp>['app'], email: strin
 
 describe('Targets & Intel routes — CI/CD config, tenant isolation, and secret-blindness', () => {
   it('onboards via CI/CD YAML + vaulted .env, enforces strict orgId isolation, and never leaks .env secrets over HTTP', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-intel-'));
-    tempDirs.push(fixturesRoot);
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-targets-intel-'));
+    tempDirs.push(targetsRoot);
 
-    const { app, container } = buildApp({ fixturesRoot });
+    const { app, container } = buildApp({ targetsRoot });
     // Override gitExec on a custom onboarding service for deterministic offline clone in tests
     const customOnboarding = new TargetOnboardingService({
       targetsRepo: container.repositories.securityTargets,
       orgRepo: container.repositories.organizations,
       audits: container.repositories.audits,
       clock: container.security.clock,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: container.worktreesRoot,
       vaultCrypto: container.security.vaultCrypto,
       gateway: container.gateway,

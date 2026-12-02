@@ -7,8 +7,6 @@ import { createContainer, type AppContainer, type ContainerOptions } from './con
 export interface AppDependencies {
   dbClient: AppContainer['dbClient'];
   organizations: AppContainer['repositories']['organizations'];
-  workers: AppContainer['repositories']['workers'];
-  assignments: AppContainer['repositories']['assignments'];
   audits: AppContainer['repositories']['audits'];
   authRepo: AppContainer['repositories']['auth'];
   authService: AppContainer['services']['auth'];
@@ -55,8 +53,6 @@ export function buildApp(options: BuildAppOptions = {}): {
   const deps: AppDependencies = {
     dbClient: container.dbClient,
     organizations: container.repositories.organizations,
-    workers: container.repositories.workers,
-    assignments: container.repositories.assignments,
     audits: container.repositories.audits,
     authRepo: container.repositories.auth,
     authService: container.services.auth,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowRight, FlaskConical, RefreshCw } from 'lucide-react';
+import { Activity, ArrowRight, RefreshCw } from 'lucide-react';
 import type { TrafficEvent } from '@contracts/index';
 import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
@@ -12,7 +12,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const POLL_MS = 3000;
 const INPUT_CLASS = 'af-capsule-select h-8';
@@ -40,7 +40,6 @@ function extractEvidencePills(evidence: Record<string, unknown> | undefined): st
 
 export interface GatewayMonitorPanelProps {
   onOpenIncident: (incidentId: string) => void;
-  demoEnabled?: boolean;
   initialTargetId?: string;
   initialTargets?: SecurityTargetSummary[];
   initialTraffic?: TrafficSummary | null;
@@ -54,17 +53,16 @@ export interface GatewayMonitorPanelProps {
  */
 export function GatewayMonitorPanel({
   onOpenIncident,
-  demoEnabled = false,
   initialTargetId = '',
   initialTargets = [],
   initialTraffic = null,
   initialDetections = [],
   initialAnomalies = [],
 }: GatewayMonitorPanelProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [targets, setTargets] = useState<SecurityTargetSummary[]>(initialTargets);
   const [targetId, setTargetId] = useState(
@@ -74,7 +72,6 @@ export function GatewayMonitorPanel({
   const [detections, setDetections] = useState<TrafficEvent[]>(initialDetections);
   const [anomalies, setAnomalies] = useState<AnomalyClusterDto[]>(initialAnomalies);
   const [error, setError] = useState<string | null>(null);
-  const [scenarioBusy, setScenarioBusy] = useState(false);
   const [scenarioNote, setScenarioNote] = useState<string | null>(null);
   const [retriageBusyId, setRetriageBusyId] = useState<string | null>(null);
 
@@ -142,19 +139,6 @@ export function GatewayMonitorPanel({
     };
   }, [targetId]);
 
-  const runScenario = async () => {
-    setScenarioBusy(true);
-    setScenarioNote(null);
-    try {
-      const started = await shieldApi.runCanaryScenario('slow-fix', targetId);
-      onOpenIncident(started.incidentId);
-    } catch (err) {
-      setScenarioNote(err instanceof Error ? err.message : 'Scenario failed to start');
-    } finally {
-      setScenarioBusy(false);
-    }
-  };
-
   const handleRetriage = async (clusterId: string) => {
     setRetriageBusyId(clusterId);
     setScenarioNote(null);
@@ -173,7 +157,7 @@ export function GatewayMonitorPanel({
 
   return (
     <section className="af-island space-y-4 p-5" data-testid="gateway-monitor">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <Activity className="h-3.5 w-3.5 text-emerald-400" /> Shield Gateway monitoring
         </h2>
@@ -190,16 +174,6 @@ export function GatewayMonitorPanel({
               </option>
             ))}
           </select>
-          {demoEnabled === true && (
-            <Button
-              variant="secondary"
-              disabled={!isOrgAdmin || !targetId || scenarioBusy}
-              onClick={() => void runScenario()}
-              title={isOrgAdmin ? 'Demo only (ANTFLOW_DEMO=1)' : 'org_admin required'}
-            >
-              <FlaskConical className="h-3.5 w-3.5" /> Run slow-fix canary (demo)
-            </Button>
-          )}
         </div>
       </div>
 
@@ -209,9 +183,9 @@ export function GatewayMonitorPanel({
       {traffic && (
         <div className="space-y-3">
           <div className="af-subcard overflow-hidden">
-            <dl className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] text-xs md:grid-cols-5 md:divide-x md:divide-y-0">
+            <dl className="grid grid-cols-2 divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs md:grid-cols-5 md:divide-x md:divide-y-0">
               <div className="p-3.5">
-                <dt className="text-zinc-500">Requests / s (60s)</dt>
+                <dt className="text-zinc-400">Requests / s (60s)</dt>
                 <dd
                   className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums"
                   data-testid="monitor-rps"
@@ -220,25 +194,25 @@ export function GatewayMonitorPanel({
                 </dd>
               </div>
               <div className="p-3.5">
-                <dt className="text-zinc-500">Blocked</dt>
+                <dt className="text-zinc-400">Blocked</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
                   {traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}
                 </dd>
               </div>
               <div className="p-3.5">
-                <dt className="text-zinc-500">Attacker passed</dt>
+                <dt className="text-zinc-400">Attacker passed</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-rose-300 tabular-nums">
                   {traffic.attacker.succeeded}/{traffic.attacker.requests}
                 </dd>
               </div>
               <div className="p-3.5">
-                <dt className="text-zinc-500">Legit blocked</dt>
+                <dt className="text-zinc-400">Legit blocked</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
                   {traffic.legit.blocked}/{traffic.legit.requests}
                 </dd>
               </div>
               <div className="p-3.5">
-                <dt className="text-zinc-500">Route</dt>
+                <dt className="text-zinc-400">Route</dt>
                 <dd className="mt-1 font-mono text-xs text-zinc-200">
                   {!traffic.route.serving
                     ? 'not serving'
@@ -294,12 +268,12 @@ export function GatewayMonitorPanel({
           Recent detections ({detections.length})
         </div>
         {detections.length === 0 ? (
-          <p className="text-[0.75rem] text-zinc-500">No blocked requests yet.</p>
+          <p className="text-[0.75rem] text-zinc-400">No blocked requests yet.</p>
         ) : (
-          <div className="af-subcard max-h-56 divide-y divide-dashed divide-[#26262f] overflow-auto px-3.5 py-2 font-mono text-[0.75rem] text-zinc-400">
+          <div className="af-subcard max-h-56 divide-y divide-dashed divide-[var(--border-subtle-strong)] overflow-auto px-3.5 py-2 font-mono text-[0.75rem] text-zinc-400">
             {detections.map((d) => (
               <div key={d.id} className="flex gap-3 py-1.5">
-                <span className="text-zinc-600">
+                <span className="text-zinc-400">
                   {new Date(d.occurredAt).toLocaleTimeString()}
                 </span>
                 <span className="text-zinc-200">
@@ -307,21 +281,21 @@ export function GatewayMonitorPanel({
                 </span>
                 <span>{d.status}</span>
                 <span className="text-amber-300">{d.blockedByRuleId}</span>
-                {d.demoActor && <span className="text-zinc-500">{d.demoActor}</span>}
+                {d.demoActor && <span className="text-zinc-400">{d.demoActor}</span>}
               </div>
             ))}
           </div>
         )}
       </div>
 
-      <div className="border-t border-dashed border-[#26262f] pt-3" data-testid="anomaly-clusters">
+      <div className="border-t border-dashed border-[var(--border-subtle-strong)] pt-3" data-testid="anomaly-clusters">
         <div className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
           Flow C Anomaly Clusters ({anomalies.length})
         </div>
         {anomalies.length === 0 ? (
-          <p className="text-[0.75rem] text-zinc-500">No runtime anomaly clusters detected yet.</p>
+          <p className="text-[0.75rem] text-zinc-400">No runtime anomaly clusters detected yet.</p>
         ) : (
-          <div className="divide-y divide-dashed divide-[#26262f] text-xs">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
             {anomalies.map((cluster) => {
               const evidencePills = extractEvidencePills(cluster.evidence);
               const triageRationale = extractAnomalyTriageRationale(cluster.triage);
@@ -371,7 +345,7 @@ export function GatewayMonitorPanel({
                         {triageRationale}
                       </p>
                     )}
-                    <div className="font-mono text-[0.6875rem] text-zinc-500 tabular-nums">
+                    <div className="font-mono text-[0.6875rem] text-zinc-400 tabular-nums">
                       {cluster.eventCount} events · last seen{' '}
                       {new Date(cluster.lastSeenAt).toLocaleTimeString()}
                     </div>
