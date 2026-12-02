@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
 import type { AppRoute } from '@/store/useAppStore';
-import { InsightCard } from '@/shared/ui/IslandCard';
 import { formatCountdown, formatRelativeTime } from './telemetryFormatters';
 
 interface PriorityActionQueueProps {
@@ -202,14 +201,10 @@ export function PriorityActionQueue({
     return list.slice(0, 6);
   }, [dashboard, nowMs]);
 
-  const criticalOrPendingCount = items.filter(
-    (item) => item.tone === 'critical' || item.tone === 'review' || item.tone === 'pending',
-  ).length;
-
   return (
-    <section className="af-island af-island-hover flex flex-col justify-between gap-4 p-5">
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
+    <section className="af-island af-island-hover flex flex-col gap-4 p-5">
+      <div className="flex flex-1 flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
             Priority Action Queue
           </h2>
@@ -224,10 +219,9 @@ export function PriorityActionQueue({
 
         {items.length === 0 ? (
           <div className="af-subcard flex flex-1 flex-col items-center justify-center border-dashed px-5 py-8 text-center">
-            <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-400/80" />
-            <p className="text-xs font-medium text-zinc-200">All clear</p>
-            <p className="mt-1 text-[0.72rem] text-zinc-400">
-              No pending approvals, expiring shields, or escalated incidents.
+            {dashboard && <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-400/80" />}
+            <p className="text-xs font-medium text-zinc-200">
+              {dashboard ? 'No pending incidents, or approvals' : 'Awaiting telemetry.'}
             </p>
           </div>
         ) : (
@@ -266,18 +260,6 @@ export function PriorityActionQueue({
           </div>
         )}
       </div>
-
-      <InsightCard
-        tone={!dashboard ? 'neutral' : criticalOrPendingCount > 0 ? 'amber' : 'emerald'}
-        icon={<ShieldCheck className="h-3.5 w-3.5" />}
-        title="Defense Status"
-      >
-        {!dashboard
-          ? 'Awaiting telemetry.'
-          : criticalOrPendingCount > 0
-            ? `${criticalOrPendingCount} ${criticalOrPendingCount === 1 ? 'item needs' : 'items need'} review.`
-            : 'No pending reviews.'}
-      </InsightCard>
     </section>
   );
 }
