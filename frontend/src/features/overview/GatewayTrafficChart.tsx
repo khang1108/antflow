@@ -1,20 +1,16 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
-import { Activity, ArrowRight } from 'lucide-react';
-import { Select } from '@/shared/ui/Select';
 import type {
   TelemetryTrafficBucket,
   TelemetryTrafficMarker,
   TelemetryWindow,
 } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
-import {
-  buildSmoothAreaPath,
-  buildSmoothLinePath,
-  formatBucketTime,
-  formatCompactNumber,
-  type SplinePoint,
-} from './telemetryFormatters';
+import type { AppRoute } from '@/store/useAppStore';
+import { Activity, ArrowRight } from 'lucide-react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
+import { TrafficBucketTooltip } from './traffic/TrafficBucketTooltip';
+import { TrafficChartHeader } from './traffic/TrafficChartHeader';
+import { TrafficChartSvg } from './traffic/TrafficChartSvg';
+import { buildTrafficChartGeometry, CHART_WIDTH, markerColor } from './traffic/trafficChartGeometry';
 
 interface GatewayTrafficChartProps {
   buckets: TelemetryTrafficBucket[];
@@ -23,36 +19,6 @@ interface GatewayTrafficChartProps {
   onWindowChange?: (window: TelemetryWindow) => void;
   onNavigate: (route: AppRoute) => void;
   onOpenIncident: (incidentId: string) => void;
-}
-
-const WINDOW_OPTIONS: ReadonlyArray<{ value: TelemetryWindow; label: string }> = [
-  { value: '15m', label: 'Last 15m' },
-  { value: '1h', label: 'Last 1h' },
-  { value: '24h', label: 'Last 24h' },
-  { value: '7d', label: 'Last 7d' },
-  { value: '30d', label: 'Last 30d' },
-];
-
-const CHART_WIDTH = 760;
-const CHART_HEIGHT = 248;
-const PAD_LEFT = 44;
-const PAD_RIGHT = 18;
-const PAD_TOP = 24;
-const PAD_BOTTOM = 32;
-const PLOT_WIDTH = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
-const PLOT_HEIGHT = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
-const BASELINE_Y = PAD_TOP + PLOT_HEIGHT;
-
-function markerColor(kind: TelemetryTrafficMarker['kind']): string {
-  switch (kind) {
-    case 'containment_activated':
-    case 'canary_passed':
-      return '#34d399';
-    case 'canary_rolled_back':
-      return '#fb7185';
-    case 'canary_started':
-      return '#a1a1aa';
-  }
 }
 
 export function GatewayTrafficChart({
@@ -87,88 +53,7 @@ export function GatewayTrafficChart({
   }, [buckets, hasTraffic]);
 
   const geometry = useMemo(() => {
-    if (buckets.length === 0) return null;
-
-    const maxCount = Math.max(
-      1,
-      ...buckets.map((b) =>
-        Math.max(b.legitRequests, b.attackerBlocked, b.attackerPassed, b.totalRequests),
-      ),
-    );
-    const niceMax = maxCount <= 5 ? 5 : Math.ceil(maxCount * 1.18);
-    const stepX = buckets.length > 1 ? PLOT_WIDTH / (buckets.length - 1) : PLOT_WIDTH;
-    const slotWidth = buckets.length > 0 ? PLOT_WIDTH / buckets.length : PLOT_WIDTH;
-
-    const yForCount = (count: number) =>
-      BASELINE_Y - (Math.max(0, count) / niceMax) * PLOT_HEIGHT;
-
-    const xForIndex = (idx: number) =>
-      buckets.length === 1 ? PAD_LEFT + PLOT_WIDTH / 2 : PAD_LEFT + idx * stepX;
-
-    const legitPoints: SplinePoint[] = buckets.map((b, i) => ({
-      x: xForIndex(i),
-      y: yForCount(b.legitRequests),
-    }));
-
-    const blockedPoints: SplinePoint[] = buckets.map((b, i) => ({
-      x: xForIndex(i),
-      y: yForCount(b.attackerBlocked),
-    }));
-
-    const passedPoints: SplinePoint[] = buckets.map((b, i) => ({
-      x: xForIndex(i),
-      y: yForCount(b.attackerPassed),
-    }));
-
-    const startMs = Date.parse(buckets[0]!.bucketStart);
-    const endMs = Date.parse(buckets[buckets.length - 1]!.bucketEnd);
-    const spanMs = Math.max(1, endMs - startMs);
-
-    const positionedMarkers = markers.map((m) => {
-      const t = Date.parse(m.occurredAt);
-      const ratio =
-        Number.isFinite(t) && Number.isFinite(startMs)
-          ? Math.max(0, Math.min(1, (t - startMs) / spanMs))
-          : 0.5;
-      return {
-        ...m,
-        x: PAD_LEFT + ratio * PLOT_WIDTH,
-        color: markerColor(m.kind),
-      };
-    });
-
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-      value: Math.round(niceMax * t),
-      y: BASELINE_Y - t * PLOT_HEIGHT,
-    }));
-
-    const xLabelCount = Math.min(buckets.length, 6);
-    const xLabelIndices: number[] = [];
-    if (buckets.length === 1) {
-      xLabelIndices.push(0);
-    } else if (xLabelCount > 1) {
-      for (let k = 0; k < xLabelCount; k += 1) {
-        const idx = Math.round((k * (buckets.length - 1)) / (xLabelCount - 1));
-        if (!xLabelIndices.includes(idx)) xLabelIndices.push(idx);
-      }
-    }
-
-    return {
-      slotWidth,
-      xForIndex,
-      yForCount,
-      legitPoints,
-      blockedPoints,
-      passedPoints,
-      legitLinePath: buildSmoothLinePath(legitPoints),
-      legitAreaPath: buildSmoothAreaPath(legitPoints, BASELINE_Y),
-      blockedLinePath: buildSmoothLinePath(blockedPoints),
-      blockedAreaPath: buildSmoothAreaPath(blockedPoints, BASELINE_Y),
-      passedLinePath: buildSmoothLinePath(passedPoints),
-      positionedMarkers,
-      yTicks,
-      xLabelIndices,
-    };
+    return buildTrafficChartGeometry(buckets, markers);
   }, [buckets, markers]);
 
   const resolvedActiveIndex =
@@ -213,44 +98,7 @@ export function GatewayTrafficChart({
   return (
     <section className="af-island af-island-hover flex flex-col p-5">
       {/* Header */}
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-            Security Traffic
-          </h2>
-          <p className="mt-0.5 text-xs text-zinc-400">
-            Requests and attacks over time.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.72rem] text-zinc-300">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#34d399]" />
-              Legit Traffic
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#fbbf24]" />
-              Blocked Attacks
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#fb7185]" />
-              Passed Attacks
-            </span>
-          </div>
-
-          {onWindowChange && (
-            <Select
-              ariaLabel="Chart time window"
-              value={window}
-              onChange={(val) => onWindowChange(val as TelemetryWindow)}
-              className="h-8 font-medium"
-              menuAlign="right"
-              options={WINDOW_OPTIONS}
-            />
-          )}
-        </div>
-      </div>
+      <TrafficChartHeader window={window} onWindowChange={onWindowChange} />
 
       {/* Empty / Calm Baseline vs Active Spline Chart */}
       {!hasTraffic && markers.length === 0 ? (
@@ -275,268 +123,24 @@ export function GatewayTrafficChart({
         <div className="af-subcard relative p-3.5" onMouseLeave={() => setHoveredIndex(null)}>
           {/* Floating tooltip card above active point */}
           {activeBucket && activePoint && (
-            <div
-              role="status"
-              style={{ left: `${tooltipLeftPct}%` }}
-              className="pointer-events-none relative z-20 mb-2 rounded-2xl border border-[#2e2e38] bg-[#181820]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md sm:absolute sm:top-4 sm:mb-0 sm:-ml-26 sm:w-52"
-            >
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-1 text-[0.72rem] font-semibold text-zinc-100 tabular-nums">
-                <span>{formatBucketTime(activeBucket.bucketStart, window)}</span>
-                <span className="font-mono text-[0.74rem] font-normal text-zinc-400">
-                  {activeBucket.p95LatencyMs !== null
-                    ? `p95 ${Math.round(activeBucket.p95LatencyMs)}ms`
-                    : `${activeBucket.totalRequests} req`}
-                </span>
-              </div>
-              <div className="mt-1.5 space-y-1 text-[0.72rem] tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
-                    Legit Traffic
-                  </span>
-                  <span className="font-mono font-semibold text-zinc-100">
-                    {activeBucket.legitRequests}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#fbbf24]" />
-                    Blocked Attacks
-                  </span>
-                  <span className="font-mono font-semibold text-amber-400">
-                    {activeBucket.attackerBlocked}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#fb7185]" />
-                    Passed Attacks
-                  </span>
-                  <span
-                    className={`font-mono font-semibold ${
-                      activeBucket.attackerPassed > 0 ? 'text-rose-400' : 'text-zinc-300'
-                    }`}
-                  >
-                    {activeBucket.attackerPassed}
-                  </span>
-                </div>
-              </div>
-              {activeBucketMarkers.length > 0 && (
-                <div className="mt-1.5 space-y-0.5 border-t border-zinc-800 pt-1 text-[0.74rem] text-emerald-400">
-                  {activeBucketMarkers.map((m) => (
-                    <div key={m.id} className="truncate">
-                      • {m.label} ({m.targetId})
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <TrafficBucketTooltip
+              activeBucket={activeBucket}
+              activeBucketMarkers={activeBucketMarkers}
+              tooltipLeftPct={tooltipLeftPct}
+              window={window}
+            />
+
           )}
 
-          <svg
-            viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-            role="img"
-            aria-label="Security Traffic and Interception spline area chart"
-            className="h-auto w-full select-none overflow-visible"
-          >
-            <defs>
-              <linearGradient id="bento-legit-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#34d399" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#34d399" stopOpacity="0.01" />
-              </linearGradient>
-              <linearGradient id="bento-blocked-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.01" />
-              </linearGradient>
-              <linearGradient id="bento-guide-line" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#71717a" stopOpacity="0.1" />
-                <stop offset="50%" stopColor="#e4e4e7" stopOpacity="0.55" />
-                <stop offset="100%" stopColor="#71717a" stopOpacity="0.1" />
-              </linearGradient>
-            </defs>
-
-            {/* Horizontal subtle gridlines & Y-axis labels */}
-            {geometry.yTicks.map((tick) => (
-              <g key={tick.y}>
-                <line
-                  x1={PAD_LEFT}
-                  y1={tick.y}
-                  x2={CHART_WIDTH - PAD_RIGHT}
-                  y2={tick.y}
-                  stroke="#27272a"
-                  strokeDasharray={tick.value === 0 ? undefined : '4 4'}
-                  strokeWidth={1}
-                />
-                <text
-                  x={PAD_LEFT - 10}
-                  y={tick.y + 3.5}
-                  textAnchor="end"
-                  className="fill-zinc-400 font-mono text-[11px] tabular-nums"
-                >
-                  {formatCompactNumber(tick.value)}
-                </text>
-              </g>
-            ))}
-
-            {/* Blocked Attacks smooth area & spline */}
-            {geometry.blockedAreaPath && (
-              <path d={geometry.blockedAreaPath} fill="url(#bento-blocked-area)" />
-            )}
-            {geometry.blockedLinePath && (
-              <path
-                d={geometry.blockedLinePath}
-                fill="none"
-                stroke="#fbbf24"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
-
-            {/* Legitimate Traffic smooth area & spline */}
-            {geometry.legitAreaPath && (
-              <path d={geometry.legitAreaPath} fill="url(#bento-legit-area)" />
-            )}
-            {geometry.legitLinePath && (
-              <path
-                d={geometry.legitLinePath}
-                fill="none"
-                stroke="#34d399"
-                strokeWidth={2.25}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
-
-            {/* Passed Attacks spline */}
-            {buckets.some((b) => b.attackerPassed > 0) && geometry.passedLinePath && (
-              <path
-                d={geometry.passedLinePath}
-                fill="none"
-                stroke="#fb7185"
-                strokeWidth={1.75}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
-
-            {/* Vertical defense milestone markers */}
-            {geometry.positionedMarkers.map((marker) => (
-              <g key={marker.id}>
-                <line
-                  x1={marker.x}
-                  y1={PAD_TOP - 4}
-                  x2={marker.x}
-                  y2={BASELINE_Y}
-                  stroke={marker.color}
-                  strokeWidth={1.2}
-                  strokeDasharray="4 3"
-                  strokeOpacity={0.75}
-                />
-                <circle
-                  cx={marker.x}
-                  cy={PAD_TOP - 4}
-                  r={3.5}
-                  fill={marker.color}
-                  stroke="#111114"
-                  strokeWidth={1.5}
-                />
-              </g>
-            ))}
-
-            {/* Active vertical guide line + double-ring active dot */}
-            {activePoint && resolvedActiveIndex !== null && (
-              <g>
-                <line
-                  x1={activePoint.x}
-                  y1={PAD_TOP}
-                  x2={activePoint.x}
-                  y2={BASELINE_Y}
-                  stroke="url(#bento-guide-line)"
-                  strokeWidth={1.25}
-                />
-                {/* Blocked active dot */}
-                {geometry.blockedPoints[resolvedActiveIndex] && (
-                  <circle
-                    cx={geometry.blockedPoints[resolvedActiveIndex]!.x}
-                    cy={geometry.blockedPoints[resolvedActiveIndex]!.y}
-                    r={4}
-                    fill="#fbbf24"
-                    stroke="#f4f4f5"
-                    strokeWidth={1.5}
-                  />
-                )}
-                {/* Legit glowing double-ring active dot */}
-                <circle
-                  cx={activePoint.x}
-                  cy={activePoint.y}
-                  r={9}
-                  fill="#34d399"
-                  fillOpacity={0.2}
-                />
-                <circle
-                  cx={activePoint.x}
-                  cy={activePoint.y}
-                  r={5}
-                  fill="#34d399"
-                  stroke="#f4f4f5"
-                  strokeWidth={2}
-                />
-              </g>
-            )}
-
-            {/* X-axis labels */}
-            {geometry.xLabelIndices.map((idx) => {
-              const bucket = buckets[idx]!;
-              return (
-                <text
-                  key={bucket.bucketStart}
-                  x={geometry.xForIndex(idx)}
-                  y={CHART_HEIGHT - 8}
-                  textAnchor={
-                    idx === 0
-                      ? 'start'
-                      : idx === buckets.length - 1
-                        ? 'end'
-                        : 'middle'
-                  }
-                  className="fill-zinc-400 font-mono text-[11px] tabular-nums"
-                >
-                  {formatBucketTime(bucket.bucketStart, window)}
-                </text>
-              );
-            })}
-
-            {/* Accessible interactive hover / keyboard focus bucket strips */}
-            {buckets.map((bucket, idx) => {
-              const cx = geometry.xForIndex(idx);
-              const stripWidth = Math.max(12, geometry.slotWidth);
-              const x = Math.max(PAD_LEFT, cx - stripWidth / 2);
-              const w = Math.min(stripWidth, CHART_WIDTH - PAD_RIGHT - x);
-              const label = `${formatBucketTime(bucket.bucketStart, window)}: ${bucket.legitRequests} legit, ${bucket.attackerBlocked} blocked attacks, ${bucket.attackerPassed} passed attacks`;
-
-              return (
-                <g
-                  key={`hit-${bucket.bucketStart}`}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={label}
-                  onMouseEnter={() => setHoveredIndex(idx)}
-                  onFocus={() => setHoveredIndex(idx)}
-                  onKeyDown={(e) => handleBucketKeyDown(idx, e)}
-                  className="cursor-crosshair focus-visible:outline-2 focus-visible:outline-zinc-300"
-                >
-                  <rect
-                    x={x}
-                    y={PAD_TOP}
-                    width={Math.max(1, w)}
-                    height={PLOT_HEIGHT}
-                    fill="transparent"
-                  />
-                </g>
-              );
-            })}
-          </svg>
+          <TrafficChartSvg
+            geometry={geometry}
+            buckets={buckets}
+            window={window}
+            activePoint={activePoint}
+            resolvedActiveIndex={resolvedActiveIndex}
+            setHoveredIndex={setHoveredIndex}
+            handleBucketKeyDown={handleBucketKeyDown}
+          />
 
           {/* Interactive milestone chips */}
           {markers.length > 0 && (

@@ -1,0 +1,186 @@
+.campaign-inspector-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  margin: 8px 10px 6px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid #26262e;
+  background: #15151a;
+}
+.campaign-inspector-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: var(--campaign-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), color 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.campaign-inspector-tabs button:hover:not([aria-selected='true']) {
+  color: var(--campaign-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.campaign-inspector-tabs button[aria-selected='true'] {
+  background: #e4e4e7;
+  color: #18181b;
+  font-weight: 600;
+}
+.campaign-inspector-tabs button span {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  opacity: 0.8;
+}
+.campaign-inspector-tabs button[aria-selected='true'] span {
+  color: #18181b;
+}
+.campaign-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--campaign-line);
+}
+.campaign-panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.campaign-panel-heading > span,
+.campaign-panel-heading button {
+  color: var(--campaign-muted);
+  font-size: 11px;
+}
+.campaign-panel-heading button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.campaign-graph {
+  position: relative;
+  flex: 1;
+  min-height: 310px;
+}
+.campaign-graph .react-flow__node-campaignSession {
+  width: 236px;
+  border: 0;
+  border-radius: 14px;
+}
+.campaign-session-node {
+  padding: 10px 12px;
+  border: 1px solid rgba(63, 63, 70, 0.75);
+  border-left-width: 3px;
+  border-radius: 14px;
+  background: rgba(25, 25, 31, 0.94);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.campaign-session-node[data-role-tone='recon'] {
+  border-left-color: #2dd4bf;
+}
+.campaign-session-node[data-role-tone='red'] {
+  border-left-color: #fb7185;
+}
+.campaign-session-node[data-role-tone='blue'] {
+  border-left-color: #34d399;
+}
+.campaign-session-node.is-related:not(.is-focused) {
+  border-color: #97979f;
+  background: #25252d;
+}
+.campaign-session-node.is-focused {
+  border-color: #e4e4e7;
+  background: #22222b;
+}
+.campaign-session-node strong {
+  display: block;
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaign-node-owner {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--campaign-muted);
+}
+.campaign-node-task {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: #d4d4d8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaign-node-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.campaign-node-status-dot {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.campaign-node-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.campaign-node-badge.is-active {
+  background: rgba(52, 211, 153, 0.14);
+  color: #6ee7b7;
+}
+.campaign-node-badge.is-done {
+  background: rgba(161, 161, 170, 0.12);
+  color: var(--campaign-muted);
+}
+.campaign-node-heading svg {
+  flex-shrink: 0;
+  color: var(--campaign-muted);
+}
+.campaign-node-heading .campaign-node-running {
+  color: var(--campaign-signal);
+}
+.campaign-session-node .react-flow__handle {
+  width: 6px;
+  height: 6px;
+  border: none;
+  background: #71717a;
+}
+.campaign-graph-caption {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--campaign-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+.campaign-graph .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid #3f3f46;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.campaign-graph .react-flow__controls-button {
+  background: var(--campaign-raised);
+  color: var(--campaign-text);
+  border-color: #3f3f46;
+}

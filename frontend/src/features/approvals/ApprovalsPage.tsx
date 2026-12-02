@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Check, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import {
   approvalsApi,
   parseSecurityApprovalResource,
   type SecurityApproval,
 } from '@/shared/api/policiesApi';
 import { shieldApi } from '@/shared/api/shieldApi';
-import type { ContainmentAction } from '@contracts/index';
-import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
-import { StatusPill } from '@/shared/ui/StatusPill';
+import { useAppStore } from '@/store/useAppStore';
+import type { ContainmentAction } from '@contracts/index';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ContainmentRequests } from "./inbox/ContainmentRequests";
+import { SecurityPrRequests } from "./inbox/SecurityPrRequests";
 import { LearnedArtifactApprovals } from './LearnedArtifactApprovals';
 import { SkillVersionProposals } from './SkillVersionProposals';
 
@@ -168,147 +168,21 @@ export function ApprovalsPage() {
 
       {/* Containment (level 1): gateway block rules wait for a human before they block anything */}
       {containmentRequests.length > 0 && (
-        <section className="af-island p-5" data-testid="containment-requests">
-          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
-            <h2 className="text-xs font-semibold text-zinc-100">
-              Containment Requests ({containmentRequests.length})
-            </h2>
-            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
-              Level 1 Gateway Arming
-            </span>
-          </div>
-          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
-            {containmentRequests.map((action) => (
-              <article key={action.id} className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-1 last:pb-1">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-zinc-100">{action.rule.description}</span>
-                    <StatusPill status={action.status} />
-                  </div>
-                  <div className="font-mono text-[0.75rem] text-zinc-400">
-                    {action.targetId} · {action.rule.method ?? 'ANY'} {action.rule.path} · incident {action.incidentId} · expires {new Date(action.expiresAt).toLocaleString()}
-                  </div>
-                  {action.review && (
-                    <div
-                      data-testid="containment-approval-review"
-                      className="af-subcard space-y-2 px-3.5 py-2.5 text-[0.75rem] text-zinc-300"
-                    >
-                      <div>
-                        <span className="font-medium text-zinc-200">Containment reviewer:</span>{' '}
-                        Est. FP{' '}
-                        <span className="font-mono tabular-nums text-emerald-400">
-                          {(action.review.falsePositiveRate * 100).toFixed(1)}%
-                        </span>{' '}
-                        ({action.review.matchedLegitRequests}/{action.review.sampledLegitRequests} legit)
-                        {action.review.rationale ? ` — ${action.review.rationale}` : ''}
-                      </div>
-                      <SegmentedMeter
-                        value={Math.max(0, Math.round((1 - action.review.falsePositiveRate) * 100))}
-                        segments={20}
-                        tone={action.review.falsePositiveRate <= 0.01 ? 'emerald' : 'amber'}
-                        compact
-                      />
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="primary" disabled={Boolean(securityBusyIds[action.id])} onClick={() => void handleContainmentDecision(action, 'approved')}>
-                    <Check className="h-3.5 w-3.5" /> Approve block
-                  </Button>
-                  <Button variant="ghost" disabled={Boolean(securityBusyIds[action.id])} onClick={() => void handleContainmentDecision(action, 'rejected')}>
-                    <X className="h-3.5 w-3.5" /> Reject
-                  </Button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+        <ContainmentRequests
+          containmentRequests={containmentRequests}
+          securityBusyIds={securityBusyIds}
+          handleContainmentDecision={handleContainmentDecision}
+        />
       )}
 
       {/* Security PR Approval Requests */}
       {securityApprovals.length > 0 && (
-        <section className="af-island p-5">
-          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
-            <h2 className="text-xs font-semibold text-zinc-100">
-              Security PR Requests ({securityApprovals.length})
-            </h2>
-            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
-              Single-Use Action Fingerprints
-            </span>
-          </div>
-
-          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
-            {securityApprovals.map((apr) => {
-              const isBusy = Boolean(securityBusyIds[apr.id]);
-              const resource = parseSecurityApprovalResource(apr.resource);
-              const shortDiff = resource ? `${resource.diffSha256.slice(0, 12)}` : 'unknown';
-
-              return (
-                <article
-                  key={apr.id}
-                  className="af-row-capsule flex flex-wrap items-start justify-between gap-4 px-3 py-4"
-                >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono text-xs font-semibold text-zinc-100">
-                        {describeApprovalResource(apr)}
-                      </span>
-                      <StatusPill status={apr.status} />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-400">
-                      <span>
-                        Requested by: <span className="font-mono text-zinc-300">{apr.requestedBy}</span>
-                      </span>
-                      <span
-                        title={
-                          resource?.policyId
-                            ? `Policy ${resource.policyId} matched but required human approval`
-                            : 'No active remediation policy covers this finding'
-                        }
-                      >
-                        Mode: <span className="text-zinc-300">human approval</span>
-                      </span>
-                      <span className="font-mono" title={resource?.diffSha256}>
-                        diff {shortDiff}
-                      </span>
-                      <span className="font-mono" title={apr.actionFingerprint}>
-                        fp {apr.actionFingerprint.slice(0, 12)}
-                      </span>
-                    </div>
-
-                    {apr.decisionReason && (
-                      <p className="text-xs text-zinc-400">{apr.decisionReason}</p>
-                    )}
-                  </div>
-
-                  {apr.status === 'pending' && (
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        disabled={isBusy}
-                        onClick={() => void handleSecurityDecision(apr, 'rejected')}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reject
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={isBusy}
-                        onClick={() => void handleSecurityDecision(apr, 'approved')}
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Approve & Open Draft PR
-                      </Button>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </section>
+        <SecurityPrRequests
+          securityApprovals={securityApprovals}
+          securityBusyIds={securityBusyIds}
+          describeApprovalResource={describeApprovalResource}
+          handleSecurityDecision={handleSecurityDecision}
+        />
       )}
     </div>
   );
