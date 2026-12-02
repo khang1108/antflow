@@ -39,7 +39,7 @@ describe('Overview concise presentation (#34)', () => {
     expect(html).toContain('Containment armed');
   });
 
-  it.each([0, 1, 2])('uses a concise action summary for %i items needing review', (count) => {
+  it.each([0, 1, 2])('renders the queue without an insight card for %i items needing review', (count) => {
     const sample = makeSampleDashboard();
     const dashboard = makeSampleDashboard({
       alerts: {
@@ -65,10 +65,9 @@ describe('Overview concise presentation (#34)', () => {
       onNavigate: () => undefined,
       onOpenIncident: () => undefined,
     }));
-    expect(html).toContain('Defense Status');
-    expect(html).toContain(count > 0
-      ? `${count} ${count === 1 ? 'item needs' : 'items need'} review.`
-      : 'No pending reviews.');
+    expect(html).not.toContain('Defense Status');
+    expect(html).not.toContain('No pending reviews.');
+    if (count === 0) expect(html).toContain('No pending incidents, or approvals');
     expect(html).not.toContain('Defense Posture Insights');
     expect(html).not.toContain('policy bounds');
     if (count > 0) expect(html).toContain('Draft PR approval');

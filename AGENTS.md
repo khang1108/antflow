@@ -10,7 +10,7 @@
 Context windows reset across sessions; follow these 4 steps before designing or editing anything:
 
 1. **Read this file completely** — internalize coding rules (Section 1), anti-drift facts (Section 4), security invariants (Section 6), and the **Current Status Checkpoint (Section 8)**.
-2. **Consult canonical docs on demand** — read `docs/SYSTEM_GUIDE.md` (end-to-end master guide & rationale), `docs/[SPEC] - General.md` (PRD/SRS), `docs/red-team-engine-design.md`, and `backend/README.md` (system walkthrough) for your active task. Phase plans P1–P4 are finished and were removed from `docs/plans/` (recover them from git history if needed: P1–P3 at `62b5f8f`, P4 at `5ea4b54`); open work lives in Section 8 *Open backlog*.
+2. **Consult canonical docs on demand** — read `docs/[SPEC] - General.md` (PRD/SRS, final `v8.0`), `docs/red-team-engine-design.md`, and `backend/README.md` (system walkthrough) for your active task. Phase plans P1–P4 and all finished plans were removed from `docs/plans/` (recover them from git history if needed: P1–P3 at `62b5f8f`, P4 at `5ea4b54`); open work lives in Section 8 *Open backlog*.
 3. **Inspect live repo state** — run `git status --short` before editing. Preserve uncommitted work; never revert user changes or edit unrelated files.
 4. **Resume from the active feature** — pick up from Section 8 without re-debating locked decisions unless the user explicitly pivots.
 

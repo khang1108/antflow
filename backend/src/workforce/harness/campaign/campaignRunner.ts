@@ -78,7 +78,7 @@ export interface RunRedCampaignDeps {
   /**
    * Agent-run ledger: a run is opened before its first model step (so the UI sees it live) and
    * closed when it ends — successful or not — so cost and the agent tree survive a campaign that
-   * fails mid-way (plan phase 0.1; docs/plans/2026-12-02-pr38-followup.md §3.4).
+   * fails mid-way (PR #38 follow-up plan §3.4, in git history).
    */
   agentRunLedger?: {
     open: (run: Omit<OpenCampaignAgentRun, 'orgId'>) => Promise<string>;

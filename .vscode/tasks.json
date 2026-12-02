@@ -1,0 +1,15 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "commit and push",
+			"type": "shell",
+			"command": "set -e; [ \"$(git branch --show-current)\" = feature/red-team-v2 ]; git commit -q -F - <<'EOF'\nrefactor(backend): flatten single-file core folders and split code-graph by pipeline stage\n\n- core: move audit/auditRepository.ts and logging/prettyLogStream.ts up to core/\n- engine/code-graph: group files into detect/, extract/, analyze/, views/;\n  keep fleetGraph.ts at the root\n- split code-graph/index.ts into build.ts, query.ts, report.ts; index.ts is\n  now a pure barrel with the same public exports\n- update import paths, the anti-leakage test source paths and module docs\n\nNo algorithm, migration or HTTP contract changes.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nEOF\ngit rm -q --cached backend/src/integrations/llm/modelRegistry.test.ts; git log --oneline -1 | cat; git push origin feature/red-team-v2 2>&1 | tail -n 5; echo '--- remaining staged'; git diff --cached --name-status | cat; rm -rf .vscode"
+		},
+		{
+			"label": "check commit state",
+			"type": "shell",
+			"command": "git log --oneline -3 | cat; echo '--- ahead/behind'; git status -sb | head -1; echo '--- staged'; git diff --cached --name-status | cat; echo '--- remote'; git ls-remote --heads origin feature/red-team-v2 2>&1 | head -2; rm -rf .vscode"
+		}
+	]
+}

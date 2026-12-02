@@ -10,7 +10,6 @@ Tài liệu liên quan:
 - [`src/workforce/README.md`](src/workforce/README.md): agent markdown theo team, harness dùng chung và quyền của agent.
 - [`src/README.md`](src/README.md): ghi chú kỹ thuật theo module (Hybrid-FSM harness, Recon, code graph…).
 - [`AGENTS.md`](../AGENTS.md): quy tắc kỹ thuật, bảo mật và checkpoint tiến độ (§8).
-- [`docs/architecture.md`](../docs/architecture.md): các quyết định kiến trúc (ADR). ADR 004 quy định canary chỉ chạy trên staging và chặn tạm phải có người duyệt. ADR 005 mô tả 3 nguồn tín hiệu.
 - [`docs/diagrams/README.md`](../docs/diagrams/README.md): danh mục sơ đồ SVG. Chi tiết P3 nằm ở [`p3-shield.md`](../docs/diagrams/p3-shield.md).
 
 ---
@@ -175,21 +174,19 @@ Chiều import **chủ đạo** là từ tầng trên xuống tầng dưới. Đ
 
 ### 4.0 Ba nguồn tín hiệu hội tụ
 
-![Ba nguồn tín hiệu hội tụ vào một pipeline](../docs/diagrams/p4-signal-convergence.svg)
+Sơ đồ mermaid của ba nguồn tín hiệu và pipeline: [`src/workflow/README.md`](src/workflow/README.md).
 
-*Nguồn sơ đồ: [`docs/diagrams/src/p4-signal-convergence.html`](../docs/diagrams/src/p4-signal-convergence.html).*
 
 - Watchdog không mở incident trùng: nó so cả id advisory và **alias** (GHSA ↔ CVE) với mọi incident của target, kể cả incident đã đóng. Mỗi tick có ngân sách giới hạn (≤ 5000 package, ≤ 50 advisory, ≤ 10 incident mới).
 - Không nguồn nào tự mở incident: nguồn A chạy advisory chain (§5.22), nguồn B chạy campaign, nguồn C (và threat watchdog) chạy campaign focused. Incident chỉ được mở khi arbiter-judge xác nhận một candidate. Route trong cell và giả thuyết **luôn lấy từ code graph** (hoặc tài liệu OpenAPI / crawl với target T2), không lấy từ câu trả lời của LLM.
-- *Sơ đồ trên vẽ trạng thái P4 (incident mở trước campaign); xem `docs/diagrams/README.md`.*
 
 ### 4.1 Pipeline chung
 
 Ví dụ: một advisory prototype pollution ảnh hưởng `minibank-mobile`.
 
-![Pipeline 8 bước từ nhận tín hiệu tới gỡ chặn tạm](../docs/diagrams/pipeline.svg)
+Các bước pipeline và agent chạy ở từng bước: [`src/workflow/README.md`](src/workflow/README.md).
 
-*Nguồn sơ đồ: [`docs/diagrams/src/pipeline.html`](../docs/diagrams/src/pipeline.html). Sơ đồ vẽ luồng chung cho cả 3 nguồn tín hiệu; ví dụ advisory cụ thể (các nhánh `not_affected`, `not_reachable`, `unsupported_runtime`, `not_exploitable`) được mô tả trong bảng dưới.*
+*Sơ đồ vẽ luồng chung cho cả 3 nguồn tín hiệu; ví dụ advisory cụ thể (các nhánh `not_affected`, `not_reachable`, `unsupported_runtime`, `not_exploitable`) được mô tả trong bảng dưới.*
 
 ### Cơ chế chạy pipeline
 
@@ -450,7 +447,7 @@ Bad Patch Bench, kịch bản demo "slow-fix" và `ANTFLOW_DEMO` đã bị xoá 
 4. Ngân sách mỗi tick: ≤ 5000 package, ≤ 50 advisory, ≤ 10 advisory chain mới **cho mỗi org** (trường vẫn tên `incidentsOpened`) (`orgState(orgId)`). Vượt ngân sách thì kết quả đánh dấu `truncated`. Actor ghi trong audit là `system:osv-watchdog`.
 5. Lockfile graph (`readLockfileGraph`, `traceDirectImporters` trong `lockfile.ts`) phân biệt dependency `prod` với `dev_only`. Match chỉ nằm trong dependency dev, hoặc trong dependency prod không được gọi tới, được lọc ra. Các match còn lại được xếp theo điểm ảnh hưởng (`contextualRisk.ts`). Lịch sử poll lưu trong `watchdog_poll_runs` và `watchdog_advisory_assessments`.
 
-**Contextual Watchdog** (`threatWatchdog.service.ts`, `threatPatternEngine.ts`, `curatedBulletins.ts`, route `/security/watchdog/*`): người dùng gửi bản tin mối đe doạ (hoặc chọn preset có sẵn). Hệ thống chưng cất bản tin thành thẻ mẫu tấn công, lọc trước các target có khả năng liên quan dựa trên cấu trúc code, rồi tạo giả thuyết và đưa vào cùng pipeline. Chi tiết nằm ở [`docs/diagrams/v70-contextual-watchdog-v2.svg`](../docs/diagrams/v70-contextual-watchdog-v2.svg).
+**Contextual Watchdog** (`threatWatchdog.service.ts`, `threatPatternEngine.ts`, `curatedBulletins.ts`, route `/security/watchdog/*`): người dùng gửi bản tin mối đe doạ (hoặc chọn preset có sẵn). Hệ thống chưng cất bản tin thành thẻ mẫu tấn công, lọc trước các target có khả năng liên quan dựa trên cấu trúc code, rồi tạo giả thuyết và đưa vào cùng pipeline.
 
 ### 5.14 Anomaly → triage (`workflow/signals/runtime/{anomalyHeuristics,anomaly.job,behavioralDetectors}.ts`, `workforce/roles/triage-hunt-analyst/triage.ts`)
 
@@ -575,7 +572,7 @@ Mọi chuyển trạng thái đều được kiểm tra ở backend. Chuyển kh
 | Audit run | `workflow/signals/audit/audits.schemas.ts` | `running → completed \| failed \| unsupported_runtime`; `trigger`: `manual` / `scheduled` |
 | ApprovalRequest | `db/schema.ts` + publisher/containment | `pending → approved \| rejected \| expired`, `approved → consumed` (dùng một lần); gắn `incident_id`, `requested_by` = `system:publisher` / `system:containment` |
 
-Sơ đồ dạng hình: [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) §4, [`incident-states.svg`](../docs/diagrams/incident-states.svg), [`containment-states.svg`](../docs/diagrams/containment-states.svg), [`rollout-states.svg`](../docs/diagrams/rollout-states.svg).
+Sơ đồ dạng hình: [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) §4, [`incident-lifecycle.svg`](../docs/diagrams/incident-lifecycle.svg), [`containment-states.svg`](../docs/diagrams/containment-states.svg), [`rollout-states.svg`](../docs/diagrams/rollout-states.svg).
 
 Hai điều cần nhớ:
 

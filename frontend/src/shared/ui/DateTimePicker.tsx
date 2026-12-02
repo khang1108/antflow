@@ -81,7 +81,8 @@ export function DateTimePicker({
   };
 
   const applyPresetHours = (hours: number) => {
-    const d = new Date(Date.now() + hours * 3600_000);
+    const d = new Date();
+    d.setTime(d.getTime() + hours * 3600_000);
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
     commit(formatLocalValue(d));
