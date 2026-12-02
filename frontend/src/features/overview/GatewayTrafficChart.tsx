@@ -1,5 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Activity, ArrowRight } from 'lucide-react';
+import { Select } from '@/shared/ui/Select';
 import type {
   TelemetryTrafficBucket,
   TelemetryTrafficMarker,
@@ -239,18 +240,14 @@ export function GatewayTrafficChart({
           </div>
 
           {onWindowChange && (
-            <select
-              aria-label="Chart time window"
+            <Select
+              ariaLabel="Chart time window"
               value={window}
-              onChange={(e) => onWindowChange(e.target.value as TelemetryWindow)}
-              className="af-capsule-select h-8 font-medium"
-            >
-              {WINDOW_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onWindowChange(val as TelemetryWindow)}
+              className="h-8 font-medium"
+              menuAlign="right"
+              options={WINDOW_OPTIONS}
+            />
           )}
         </div>
       </div>
@@ -264,10 +261,7 @@ export function GatewayTrafficChart({
           <p className="text-xs font-medium text-zinc-200">
             Calm baseline — no Shield Gateway traffic in this window
           </p>
-          <p className="mt-1 max-w-md text-[0.75rem] text-zinc-400">
-            Route requests through the Shield Gateway proxy or run a canary scenario from Signal
-            Sources to observe live spline interception curves.
-          </p>
+          <p className="mt-1 max-w-md text-[0.75rem] text-zinc-400">Route traffic through Shield Gateway or run a canary scenario from Signal Sources to view live metrics.</p>
           <Button
             variant="secondary"
             size="sm"

@@ -199,9 +199,7 @@ export function CampaignDetail({
                 <Send className="h-3 w-3" /> Send
               </Button>
             </div>
-            <p className="text-[0.6875rem] text-zinc-600">
-              A hint is guidance only: it never widens scope, relaxes rules of engagement or skips a playbook. Stopping a campaign skips judging.
-            </p>
+            <p className="text-[0.6875rem] text-zinc-600">Hints are guidance only (never widen scope or bypass RoE). Stopping a campaign skips judging.</p>
           </div>
         )}
       </Section>

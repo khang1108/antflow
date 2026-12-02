@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ContainmentAction } from '@contracts/index';
 import { shieldApi } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
+import { DateTimePicker } from '@/shared/ui/DateTimePicker';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -55,7 +56,7 @@ export function ShieldLifecycleControls({ action, merged, now, onChanged }: { ac
       </h3>
       {mode === 'renew' ? <>
         <p className="text-[0.75rem] text-zinc-400">Approve an extension of this unchanged rule. Maximum: 7 days from now. Expired rules cannot be renewed.</p>
-        <label className="block space-y-1"><span className="block text-[0.75rem] font-medium text-zinc-400">New expiry (local time)</span><input className={inputClass} type="datetime-local" name="expiresAt" required /></label>
+        <label className="block space-y-1"><span className="block text-[0.75rem] font-medium text-zinc-400">New expiry (local time)</span><DateTimePicker className={inputClass} name="expiresAt" required /></label>
         <label className="block space-y-1"><span className="block text-[0.75rem] font-medium text-zinc-400">Reason</span><textarea className={textareaClass} name="reason" required maxLength={500} /></label>
       </> : mode === 'deployment' ? <>
         <InlineAlert tone="info">This records your confirmation, not an automatic verification. Do not enter credentials or personal data.</InlineAlert>

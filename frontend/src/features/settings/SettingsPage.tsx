@@ -118,7 +118,7 @@ export function SettingsPage() {
         }
       />
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.15fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Left Island: Account & Workspace */}
         <form
           onSubmit={(event) => void handleSaveProfile(event)}

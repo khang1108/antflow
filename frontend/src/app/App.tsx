@@ -9,6 +9,7 @@ import { IncidentCommandPage } from '@/features/incidents/IncidentCommandPage';
 import { IncidentsListPage } from '@/features/incidents/IncidentsListPage';
 import { LandingPage } from '@/features/landing/LandingPage';
 import { RemediationPoliciesPage } from '@/features/policies/RemediationPoliciesPage';
+import { TargetBriefPage } from '@/features/brief/TargetBriefPage';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { VirtualOfficePage } from '@/features/office/VirtualOfficePage';
 import { OnboardRepositoryModal } from '@/features/repositories/OnboardRepositoryModal';
@@ -131,6 +132,7 @@ export function App() {
             {route === 'playbooks' && <PlaybooksPage />}
             {route === 'approvals' && <ApprovalsPage />}
             {route === 'policies' && <RemediationPoliciesPage />}
+            {route === 'target-brief' && <TargetBriefPage />}
             {route === 'settings' && <SettingsPage />}
           </AppShell>
           <OnboardRepositoryModal

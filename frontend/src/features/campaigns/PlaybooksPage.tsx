@@ -176,7 +176,7 @@ export function PlaybooksPage() {
                     onChange={(e) => setDraft({ ...draft, rationale: e.target.value })}
                   />
                   <p className="text-[0.6875rem] text-zinc-500">
-                    Validated like a shipped file (frontmatter schema, same id). Regression: not available — activation needs a second engineer.
+                    Validated against frontmatter schema (same id). Activation requires a second engineer.
                   </p>
                   <div className="flex justify-end gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={busy}>

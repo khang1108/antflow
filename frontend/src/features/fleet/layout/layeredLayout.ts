@@ -140,7 +140,7 @@ export function computeLayeredGraphLayout(
     byRank.set(r, items);
   }
 
-  const colGap = 300;
+  const colGap = ENTITY_NODE_WIDTH + 112;
   const rowGap = 108;
   const originX = 48;
   const originY = 76;

@@ -195,9 +195,7 @@ export function AgentTeamModelsSection({
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
         <div>
           <h2 className="text-xs font-semibold text-zinc-100">Agent Team Models &amp; Kill Switch</h2>
-          <p className="mt-0.5 text-[0.75rem] text-zinc-400">
-            Team defaults and per-agent overrides (agent override &gt; team default &gt; org default). Disabling a team halts all its agents.
-          </p>
+          <p className="mt-0.5 text-[0.75rem] text-zinc-400">Precedence: agent override &gt; team default &gt; org default. Disabling a team halts its agents.</p>
         </div>
         {!isOrgAdmin && (
           <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.6875rem] text-zinc-400">

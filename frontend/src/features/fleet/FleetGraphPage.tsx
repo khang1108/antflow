@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   Controls,
@@ -64,6 +64,48 @@ const NODE_TYPES = {
   rankHeader: GroupRankHeaderNode,
 } as const;
 
+function collectConnectedChain(
+  startId: string,
+  edges: readonly { id: string; source: string; target: string }[],
+): { nodeIds: Set<string>; edgeIds: Set<string> } {
+  const nodeIds = new Set<string>([startId]);
+  const edgeIds = new Set<string>();
+
+  const downQueue = [startId];
+  const downVisited = new Set<string>([startId]);
+  while (downQueue.length > 0) {
+    const cur = downQueue.shift()!;
+    for (const e of edges) {
+      if (e.source === cur) {
+        edgeIds.add(e.id);
+        nodeIds.add(e.target);
+        if (!downVisited.has(e.target)) {
+          downVisited.add(e.target);
+          downQueue.push(e.target);
+        }
+      }
+    }
+  }
+
+  const upQueue = [startId];
+  const upVisited = new Set<string>([startId]);
+  while (upQueue.length > 0) {
+    const cur = upQueue.shift()!;
+    for (const e of edges) {
+      if (e.target === cur) {
+        edgeIds.add(e.id);
+        nodeIds.add(e.source);
+        if (!upVisited.has(e.source)) {
+          upVisited.add(e.source);
+          upQueue.push(e.source);
+        }
+      }
+    }
+  }
+
+  return { nodeIds, edgeIds };
+}
+
 export function FleetGraphPage() {
   const graphNavIntent = useAppStore((s) => s.graphNavIntent);
   const clearGraphNavIntent = useAppStore((s) => s.clearGraphNavIntent);
@@ -85,6 +127,37 @@ export function FleetGraphPage() {
   const [includeGuarded, setIncludeGuarded] = useState(true);
 
   const [fleet, setFleet] = useState<FleetKnowledgeGraph | null>(null);
+  const [showL1EdgeLabels, setShowL1EdgeLabels] = useState(false);
+  const [hoveredL1NodeId, setHoveredL1NodeId] = useState<string | null>(null);
+  const [hoveredL1EdgeId, setHoveredL1EdgeId] = useState<string | null>(null);
+  const [hoveredL2NodeId, setHoveredL2NodeId] = useState<string | null>(null);
+  const [hoveredL2EdgeId, setHoveredL2EdgeId] = useState<string | null>(null);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleHoverFocus = useCallback((apply: () => void) => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => {
+      hoverTimerRef.current = null;
+      apply();
+    }, 500);
+  }, []);
+
+  const clearHoverFocus = useCallback(() => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoveredL1NodeId(null);
+    setHoveredL1EdgeId(null);
+    setHoveredL2NodeId(null);
+    setHoveredL2EdgeId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
   const [fleetLoading, setFleetLoading] = useState(true);
   const [l2Graph, setL2Graph] = useState<TargetCodeGraphResponse | null>(null);
   const [l2Loading, setL2Loading] = useState(
@@ -346,12 +419,37 @@ export function FleetGraphPage() {
     const posMap = new Map(layout.map((p) => [p.id, p]));
     const selectedId = selection?.kind === 'fleet_service' ? selection.service.targetId : null;
 
+    const activeL1Node = hoveredL1NodeId ?? selectedId;
+    const activeL1Edge = hoveredL1EdgeId;
+
+    let focusedL1NodeIds: Set<string> | null = null;
+    if (activeL1Node) {
+      const chainEdges = fleet.crossServiceLinks.map((l) => ({
+        id: `l1-${l.producerServiceId}->${l.consumerServiceId}`,
+        source: l.producerServiceId,
+        target: l.consumerServiceId,
+      }));
+      focusedL1NodeIds = collectConnectedChain(activeL1Node, chainEdges).nodeIds;
+    } else if (activeL1Edge) {
+      focusedL1NodeIds = new Set();
+      for (const link of fleet.crossServiceLinks) {
+        if (`l1-${link.producerServiceId}->${link.consumerServiceId}` === activeL1Edge) {
+          focusedL1NodeIds.add(link.producerServiceId);
+          focusedL1NodeIds.add(link.consumerServiceId);
+        }
+      }
+    }
+
     return fleet.services.map((svc) => {
       const pos = posMap.get(svc.targetId) ?? { x: 48, y: 48 };
       return {
         id: svc.targetId,
         type: 'serviceFleet',
         position: { x: pos.x, y: pos.y },
+        style: {
+          opacity: focusedL1NodeIds && !focusedL1NodeIds.has(svc.targetId) ? 0.28 : 1,
+          transition: 'opacity 150ms ease',
+        },
         data: {
           service: svc,
           isAffectedByCve: affectedSet.has(svc.targetId),
@@ -360,10 +458,14 @@ export function FleetGraphPage() {
         },
       };
     });
-  }, [fleet, affectedSet, selection, drillIntoService]);
+  }, [fleet, affectedSet, selection, drillIntoService, hoveredL1NodeId, hoveredL1EdgeId]);
 
   const l1Edges: Edge[] = useMemo(() => {
     if (!fleet) return [];
+    const posById = new Map(l1Nodes.map((n) => [n.id, n.position]));
+    const activeL1Node =
+      hoveredL1NodeId ?? (selection?.kind === 'fleet_service' ? selection.service.targetId : null);
+
     const grouped = new Map<string, typeof fleet.crossServiceLinks>();
     for (const link of fleet.crossServiceLinks) {
       const key = `${link.producerServiceId}->${link.consumerServiceId}`;
@@ -372,7 +474,19 @@ export function FleetGraphPage() {
       grouped.set(key, list);
     }
 
-    return [...grouped.entries()].map(([key, group]) => {
+    const groupedEntries = [...grouped.entries()];
+    const focusedL1EdgeIds = activeL1Node
+      ? collectConnectedChain(
+          activeL1Node,
+          groupedEntries.map(([key, group]) => ({
+            id: `l1-${key}`,
+            source: group[0]!.producerServiceId,
+            target: group[0]!.consumerServiceId,
+          })),
+        ).edgeIds
+      : null;
+
+    return groupedEntries.map(([key, group]) => {
       const first = group[0]!;
       const isAffected =
         affectedSet.has(first.producerServiceId) || affectedSet.has(first.consumerServiceId);
@@ -382,14 +496,44 @@ export function FleetGraphPage() {
           ? group.map((l) => `${l.protocol.toUpperCase()} ${l.channelName}`).join(' | ')
           : `${group.length} channels (${[...new Set(group.map((l) => l.protocol.toUpperCase()))].join(', ')})`;
       const label = !isAffected && hasTrustGap ? `${baseLabel} · TRUST GAP` : baseLabel;
-      const stroke = isAffected ? '#fb923c' : hasTrustGap ? '#fb7185' : '#52525b';
-      const markerColor = isAffected ? '#fb923c' : hasTrustGap ? '#fb7185' : '#71717a';
+      const isEdgeHovered = hoveredL1EdgeId === `l1-${key}`;
+      const isFocused = isEdgeHovered || (focusedL1EdgeIds?.has(`l1-${key}`) ?? false);
+      const stroke = isAffected
+        ? '#fb923c'
+        : hasTrustGap
+          ? '#fb7185'
+          : isFocused
+            ? '#e4e4e7'
+            : '#a1a1aa';
+      const markerColor = isAffected
+        ? '#fb923c'
+        : hasTrustGap
+          ? '#fb7185'
+          : isFocused
+            ? '#f4f4f5'
+            : '#d4d4d8';
+
+      const srcPos = posById.get(first.producerServiceId);
+      const tgtPos = posById.get(first.consumerServiceId);
+      const sameCol = Boolean(srcPos && tgtPos && srcPos.x === tgtPos.x);
+      const sourceHandle = sameCol
+        ? srcPos!.y < tgtPos!.y
+          ? 'bottom-source'
+          : 'top-source'
+        : undefined;
+      const targetHandle = sameCol
+        ? srcPos!.y < tgtPos!.y
+          ? 'top-target'
+          : 'bottom-target'
+        : undefined;
 
       return {
         id: `l1-${key}`,
         source: first.producerServiceId,
         target: first.consumerServiceId,
-        label,
+        ...(sourceHandle ? { sourceHandle } : {}),
+        ...(targetHandle ? { targetHandle } : {}),
+        label: showL1EdgeLabels || isFocused ? label : undefined,
         animated: isAffected || hasTrustGap,
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -397,11 +541,19 @@ export function FleetGraphPage() {
         },
         style: {
           stroke,
-          strokeWidth: isAffected || hasTrustGap ? 2 : 1.25,
+          strokeWidth: isEdgeHovered ? 2.4 : isAffected || hasTrustGap || isFocused ? 2 : 1.25,
+          opacity:
+            activeL1Node !== null || hoveredL1EdgeId !== null
+              ? isFocused
+                ? 1
+                : 0.22
+              : isAffected || hasTrustGap
+                ? 1
+                : 0.75,
         },
       };
     });
-  }, [fleet, affectedSet]);
+  }, [fleet, affectedSet, showL1EdgeLabels, l1Nodes, hoveredL1NodeId, hoveredL1EdgeId, selection]);
 
   const { l2Nodes, l2Edges } = useMemo(() => {
     if (!l2Graph) return { l2Nodes: [] as Node[], l2Edges: [] as Edge[] };
@@ -409,6 +561,22 @@ export function FleetGraphPage() {
     const posMap = new Map(positions.map((p) => [p.id, p]));
     const selectedNodeId = selection?.kind === 'l2_node' ? selection.node.id : null;
     const selectedEdgeId = selection?.kind === 'l2_edge' ? selection.edge.id : null;
+    const activeL2Node = hoveredL2NodeId ?? selectedNodeId;
+    const activeL2Edge = hoveredL2EdgeId ?? selectedEdgeId;
+
+    let focusedL2NodeIds: Set<string> | null = null;
+    let focusedL2EdgeIds: Set<string> | null = null;
+    if (activeL2Node) {
+      const chain = collectConnectedChain(activeL2Node, l2Graph.edges);
+      focusedL2NodeIds = chain.nodeIds;
+      focusedL2EdgeIds = chain.edgeIds;
+    } else if (activeL2Edge) {
+      const targetEdge = l2Graph.edges.find((e) => e.id === activeL2Edge);
+      if (targetEdge) {
+        focusedL2NodeIds = new Set([targetEdge.source, targetEdge.target]);
+        focusedL2EdgeIds = new Set([targetEdge.id]);
+      }
+    }
 
     const headerNodes: Node[] = headers.map((h) => ({
       id: h.id,
@@ -426,6 +594,10 @@ export function FleetGraphPage() {
           id: n.id,
           type: 'channelBridge',
           position: { x: pos.x, y: pos.y },
+          style: {
+            opacity: focusedL2NodeIds && !focusedL2NodeIds.has(n.id) ? 0.25 : 1,
+            transition: 'opacity 150ms ease',
+          },
           data: {
             entity: n,
             isSelected: selectedNodeId === n.id,
@@ -443,6 +615,10 @@ export function FleetGraphPage() {
         id: n.id,
         type: 'securityEntity',
         position: { x: pos.x, y: pos.y },
+        style: {
+          opacity: focusedL2NodeIds && !focusedL2NodeIds.has(n.id) ? 0.25 : 1,
+          transition: 'opacity 150ms ease',
+        },
         data: {
           entity: n,
           isSelected: selectedNodeId === n.id,
@@ -451,8 +627,13 @@ export function FleetGraphPage() {
       };
     });
 
+    const hasL2Focus = activeL2Node !== null || activeL2Edge !== null;
     const edges: Edge[] = l2Graph.edges.map((e) => {
       const isSelected = selectedEdgeId === e.id;
+      const isEdgeHovered = hoveredL2EdgeId === e.id;
+      const isConnectedToFocus = isEdgeHovered || (focusedL2EdgeIds?.has(e.id) ?? false);
+      const isPriorityEdge =
+        isSelected || e.highlighted || e.relation === 'guarded_by' || e.relation === 'writes_state';
       const stroke = isSelected
         ? '#f4f4f5'
         : e.highlighted
@@ -461,24 +642,34 @@ export function FleetGraphPage() {
             ? '#34d399'
             : e.relation === 'writes_state'
               ? '#fb7185'
-              : '#52525b';
+              : isConnectedToFocus
+                ? '#e4e4e7'
+                : '#a1a1aa';
+      const showLabel = hasL2Focus ? isConnectedToFocus || isSelected : isPriorityEdge;
       return {
         id: e.id,
         source: e.source,
         target: e.target,
-        label: e.relation,
+        label: showLabel ? e.relation : undefined,
         animated: e.highlighted && e.confidence === 'EXTRACTED',
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
         style: {
           stroke,
-          strokeWidth: isSelected || e.highlighted ? 2 : 1.25,
+          strokeWidth: isEdgeHovered ? 2.4 : isSelected || e.highlighted || isConnectedToFocus ? 2 : 1.25,
+          opacity: hasL2Focus
+            ? isConnectedToFocus || isSelected
+              ? 1
+              : 0.14
+            : isPriorityEdge
+              ? 0.9
+              : 0.45,
           ...(e.confidence !== 'EXTRACTED' ? { strokeDasharray: '5 4' } : {}),
         },
       };
     });
 
     return { l2Nodes: [...headerNodes, ...entityNodes], l2Edges: edges };
-  }, [l2Graph, selection, lens, includeGuarded, drillIntoService]);
+  }, [l2Graph, selection, lens, includeGuarded, drillIntoService, hoveredL2NodeId, hoveredL2EdgeId]);
 
   return (
     <div className="space-y-4">
@@ -713,7 +904,18 @@ export function FleetGraphPage() {
           ) : (
             <>
               <div className="af-island flex flex-col overflow-hidden bg-[#0b0b0f]/95 lg:h-[460px] lg:flex-row">
-                <div className="h-[400px] flex-1 lg:h-full">
+                <div className="relative h-[400px] flex-1 lg:h-full">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    aria-pressed={showL1EdgeLabels}
+                    data-testid="toggle-l1-edge-labels"
+                    onClick={() => setShowL1EdgeLabels((v) => !v)}
+                    className="absolute top-3 right-3 z-10"
+                  >
+                    {showL1EdgeLabels ? 'Hide edge labels' : 'Show edge labels'}
+                  </Button>
                   <ReactFlow
                     nodes={l1Nodes}
                     edges={l1Edges}
@@ -726,6 +928,20 @@ export function FleetGraphPage() {
                       );
                       setSelection({ kind: 'fleet_service', service: svc, relatedLinks });
                     }}
+                    onNodeMouseEnter={(_ev, node) =>
+                      scheduleHoverFocus(() => {
+                        setHoveredL1EdgeId(null);
+                        setHoveredL1NodeId(node.id);
+                      })
+                    }
+                    onNodeMouseLeave={clearHoverFocus}
+                    onEdgeMouseEnter={(_ev, edge) =>
+                      scheduleHoverFocus(() => {
+                        setHoveredL1NodeId(null);
+                        setHoveredL1EdgeId(edge.id);
+                      })
+                    }
+                    onEdgeMouseLeave={clearHoverFocus}
                     onNodeDoubleClick={(_ev, node) => drillIntoService(node.id)}
                     fitView
                     minZoom={0.2}
@@ -1045,6 +1261,22 @@ export function FleetGraphPage() {
                       setSelection({ kind: 'l2_node', targetId: l2Graph.targetId, node: found });
                     }
                   }}
+                  onNodeMouseEnter={(_ev, node) => {
+                    if (node.type !== 'rankHeader') {
+                      scheduleHoverFocus(() => {
+                        setHoveredL2EdgeId(null);
+                        setHoveredL2NodeId(node.id);
+                      });
+                    }
+                  }}
+                  onNodeMouseLeave={clearHoverFocus}
+                  onEdgeMouseEnter={(_ev, edge) =>
+                    scheduleHoverFocus(() => {
+                      setHoveredL2NodeId(null);
+                      setHoveredL2EdgeId(edge.id);
+                    })
+                  }
+                  onEdgeMouseLeave={clearHoverFocus}
                   onEdgeClick={(_ev, edge) => {
                     if (!l2Graph) return;
                     const found = l2Graph.edges.find((e) => e.id === edge.id);
