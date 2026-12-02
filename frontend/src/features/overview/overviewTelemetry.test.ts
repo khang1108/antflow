@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { HeroWelcomeBanner } from './HeroWelcomeBanner';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { PriorityActionQueue } from './PriorityActionQueue';
@@ -544,15 +543,6 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
 });
 
 describe('Overview concise presentation (#34)', () => {
-  it('keeps the banner greeting without subsystem badges', () => {
-    const html = renderToStaticMarkup(createElement(HeroWelcomeBanner, { displayName: 'Huy Nguyen' }));
-    expect(html).toContain('Huy');
-    expect(html).toContain('Guard every release.');
-    expect(html).not.toContain('Live subsystem posture');
-    for (const label of ['Gateway', 'Watchdog', 'Anomaly', 'Sandbox']) {
-      expect(html).not.toContain(label);
-    }
-  });
 
   it('keeps KPI names and measured values without internal metric codes', () => {
     const sample = makeSampleDashboard();

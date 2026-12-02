@@ -6,7 +6,13 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { captureReviewWorkflows } from './review-workflows.mjs';
 
-const sdkRoot = process.env.MCP_SDK_ESM ?? '/home/huylhn/.local/share/plantuml-mcp/node_modules/@modelcontextprotocol/sdk/dist/esm';
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+  return value;
+}
+
+const sdkRoot = requireEnv('MCP_SDK_ESM');
 const { Client } = await import(pathToFileURL(path.join(sdkRoot, 'client/index.js')).href);
 const { StdioClientTransport } = await import(pathToFileURL(path.join(sdkRoot, 'client/stdio.js')).href);
 
@@ -20,9 +26,9 @@ const screenshots = [];
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [
-    process.env.PLAYWRIGHT_MCP_CLI ?? '/home/huylhn/.npm/_npx/9833c18b2d85bc59/node_modules/@playwright/mcp/cli.js',
+    requireEnv('PLAYWRIGHT_MCP_CLI'),
     '--headless', '--isolated', '--no-sandbox', '--ignore-roots', '--caps', 'devtools',
-    '--executable-path', process.env.CHROMIUM_PATH ?? '/home/huylhn/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',
+    '--executable-path', requireEnv('CHROMIUM_PATH'),
     '--viewport-size', '1440x900', '--image-responses', 'omit', '--output-dir', evidence,
   ],
   stderr: 'pipe',
