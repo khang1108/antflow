@@ -15,6 +15,7 @@ import {
   type WorkerIncidentActivity,
 } from './incidentActivity';
 import { buildWarRoomMessages, type WarRoomMessage } from './warRoomChat';
+import { useWorkforceStore } from '@/store/useWorkforceStore';
 
 const POLL_MS = 4_000;
 const TICK_MS = 15_000;
@@ -187,6 +188,10 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
     };
   }, [enabled]);
 
+  const workers = useWorkforceStore((state) => state.workers);
+  // Agent events carry the owning worker id; the office shows them on that worker's desk.
+  const workerRoles = useMemo(() => new Map(workers.map((worker) => [worker.id, worker.role])), [workers]);
+
   return useMemo(() => {
     const incidentIds = new Set([...Object.keys(metaByIncident), ...Object.keys(eventsByIncident)]);
     const perIncidentActivities: Record<string, WorkerIncidentActivity>[] = [];
@@ -198,12 +203,12 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
         (a, b) => a.sequenceNumber - b.sequenceNumber,
       );
       const meta = metaByIncident[id];
-      perIncidentActivities.push(deriveIncidentActivity(sorted, nowMs, meta));
+      perIncidentActivities.push(deriveIncidentActivity(sorted, nowMs, meta, workerRoles));
       if (meta?.targetId) {
         targetSlices.push({ meta, events: sorted });
       }
 
-      const roleTimeline = deriveRoleTimeline(sorted, id);
+      const roleTimeline = deriveRoleTimeline(sorted, id, workerRoles);
       for (const [roleKey, entries] of Object.entries(roleTimeline)) {
         const list = (combinedTimelines[roleKey] ??= []);
         list.push(...entries);
@@ -264,5 +269,6 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
     preparingTargets,
     runningAudits,
     runtimeStatus,
+    workerRoles,
   ]);
 }

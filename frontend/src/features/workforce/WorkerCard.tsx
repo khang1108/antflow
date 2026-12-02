@@ -3,7 +3,7 @@ import type { WorkerOperationalMetricsDto } from '@/shared/api/workersApi';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
-import { AGENT_CATALOG } from '@/features/campaigns/model/redTeamView';
+import { agentsOwnedBy, useAgentCatalog, type AgentCatalogState } from '@/features/campaigns/data/useAgentCatalog';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface WorkerCardProps {
@@ -14,7 +14,7 @@ interface WorkerCardProps {
 
 export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) {
   const openCampaign = useWorkforceStore((state) => state.openCampaign);
-  const agents = AGENT_CATALOG.filter((agent) => agent.owner === worker.role);
+  const catalog = useAgentCatalog();
 
   return (
     <article className="af-island af-island-hover flex min-w-0 flex-col justify-between gap-4 p-5">
@@ -38,13 +38,11 @@ export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) 
         </div>
 
         <p className="line-clamp-3 min-h-[48px] text-xs leading-relaxed text-zinc-400">
-          {worker.role === 'Red Team Operator'
-            ? 'Owns specialist agents that acquire test identities, investigate attacks, and re-attack patches. Independent confirmation belongs to the Arbiter.'
-            : worker.summary}
+          {worker.summary}
         </p>
 
         <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-          <span>{agents.length ? `${agents.length} agent definitions` : worker.role === 'Arbiter' ? 'Deterministic verification' : 'Worker-governed execution'}</span>
+          <span>{agentCountLabel(catalog, worker.role)}</span>
           <Button size="xs" variant="ghost" onClick={() => openCampaign({})}>Campaigns ↗</Button>
         </div>
       </div>
@@ -70,4 +68,11 @@ export function WorkerCard({ worker, metrics, onViewProfile }: WorkerCardProps) 
       </div>
     </article>
   );
+}
+
+function agentCountLabel(catalog: AgentCatalogState, role: string): string {
+  if (catalog.status === 'loading') return 'Loading agents…';
+  if (catalog.status === 'error') return 'Agent catalog unavailable';
+  const count = agentsOwnedBy(catalog.agents, role).length;
+  return count === 1 ? '1 agent definition' : `${count} agent definitions`;
 }

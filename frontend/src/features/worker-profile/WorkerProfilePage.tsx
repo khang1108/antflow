@@ -23,8 +23,7 @@ import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { WorkerAgentCostsPanel } from './WorkerAgentCostsPanel';
 import { WorkerGovernancePanel } from './WorkerGovernancePanel';
-import { WorkerAgentCatalog } from '@/features/campaigns/components/RedTeamCampaignDetail';
-import '@/features/campaigns/styles/red-team-workspace.css';
+import { WorkerAgentCatalog } from '@/features/workforce/WorkerAgentCatalog';
 import { WorkerModelPicker } from '@/features/workforce/WorkerModelPicker';
 import { describeModelSelection } from '@/features/workforce/workerModelSelection';
 

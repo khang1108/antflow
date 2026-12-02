@@ -1,7 +1,6 @@
 import type { IncidentStatus } from '@contracts/index';
 import type { IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import type { OfficeActivityEntry, StageRoomId, WorkerStatus } from '../model/types';
-import { AGENT_CATALOG } from '@/features/campaigns/model/redTeamView';
 
 export interface WorkerIncidentActivity {
   status: WorkerStatus;
@@ -30,7 +29,6 @@ export const FAILURE_VISIBLE_MS = 2 * 60 * 1000;
 
 /** Backend role slugs (events) -> the fixed response team's role titles (office workers). */
 const ROLE_TITLES: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(AGENT_CATALOG.map((agent) => [agent.name, agent.owner])),
   'threat-intel-analyst': 'Threat Intel Analyst',
   intel: 'Threat Intel Analyst',
   'triage-hunt-analyst': 'Triage & Hunt Analyst',
@@ -76,6 +74,24 @@ const STATUS_PRIORITY: Readonly<Record<WorkerStatus, number>> = {
   offline: 5,
   unknown: 0,
 };
+
+/** Worker id -> role title of the fixed response team, from the workforce store. */
+export type WorkerRoleIndex = ReadonlyMap<string, string>;
+
+/**
+ * Role title an event belongs to. Core role slugs map directly; a red-team agent event (its `role`
+ * is the agent name, e.g. `authz-prober`) maps through the owning worker id the event carries.
+ */
+function resolveRoleTitle(payload: Record<string, unknown> | undefined, workerRoles?: WorkerRoleIndex): string | undefined {
+  const role = payloadString(payload, 'role') ?? '';
+  return ROLE_TITLES[role] ?? workerRoles?.get(payloadString(payload, 'workerId') ?? '');
+}
+
+/** True when the event's `role` is an agent name rather than a core role slug. */
+function agentNameOf(payload: Record<string, unknown> | undefined): string | undefined {
+  const role = payloadString(payload, 'role');
+  return role && !ROLE_TITLES[role] ? role : undefined;
+}
 
 export function roleActivityKey(roleTitle: string): string {
   return `role:${roleTitle}`;
@@ -157,6 +173,7 @@ export function deriveIncidentActivity(
   events: readonly IncidentStreamEvent[],
   nowMs: number,
   meta?: IncidentActivityMeta,
+  workerRoles?: WorkerRoleIndex,
 ): Record<string, WorkerIncidentActivity> {
   const active = new Map<string, Activity>();
   const outcomes = new Map<string, Activity>();
@@ -222,7 +239,7 @@ export function deriveIncidentActivity(
   for (const event of events) {
     const payload = event.payload;
     const atMs = eventTimeMs(event);
-    const roleTitle = ROLE_TITLES[payloadString(payload, 'role') ?? ''];
+    const roleTitle = resolveRoleTitle(payload, workerRoles);
 
     switch (event.eventType) {
       case 'INCIDENT_OPENED':
@@ -336,8 +353,8 @@ export function deriveIncidentActivity(
       case 'AGENT_THINKING_STARTED':
         if (roleTitle) {
           const round = payloadNumber(payload, 'round');
-          const agent = AGENT_CATALOG.find((definition) => definition.name === payloadString(payload, 'role'));
-          const base = agent ? `${agent.name}: ${agent.task}` : THINKING_LABELS[roleTitle] ?? 'Thinking';
+          const agent = agentNameOf(payload);
+          const base = agent ?? THINKING_LABELS[roleTitle] ?? 'Thinking';
           const label = round > 0 ? `${base} (round ${round})` : base;
           const room = defaultStageRoomForRole(roleTitle, round);
           if (round > 0 && (roleTitle === 'Red Team Operator' || roleTitle === 'Blue Team Engineer')) {
@@ -795,6 +812,7 @@ export function groupIncidentActivitiesByTarget(
 export function deriveRoleTimeline(
   events: readonly IncidentStreamEvent[],
   incidentId: string,
+  workerRoles?: WorkerRoleIndex,
 ): Record<string, OfficeActivityEntry[]> {
   const byRole: Record<string, OfficeActivityEntry[]> = {};
 
@@ -814,7 +832,7 @@ export function deriveRoleTimeline(
 
   for (const event of events) {
     const payload = event.payload;
-    const roleTitle = ROLE_TITLES[payloadString(payload, 'role') ?? ''];
+    const roleTitle = resolveRoleTitle(payload, workerRoles);
 
     switch (event.eventType) {
       case 'ADVISORY_RECEIVED':
@@ -844,8 +862,8 @@ export function deriveRoleTimeline(
       case 'AGENT_THINKING_STARTED':
         if (roleTitle) {
           const round = payloadNumber(payload, 'round');
-          const agent = AGENT_CATALOG.find((definition) => definition.name === payloadString(payload, 'role'));
-          const base = agent ? `${agent.name}: ${agent.task}` : THINKING_LABELS[roleTitle] ?? 'Thinking';
+          const agent = agentNameOf(payload);
+          const base = agent ?? THINKING_LABELS[roleTitle] ?? 'Thinking';
           push(
             roleTitle,
             round > 0 && (roleTitle === 'Red Team Operator' || roleTitle === 'Blue Team Engineer')

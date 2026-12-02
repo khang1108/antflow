@@ -112,6 +112,8 @@ export interface FindingCandidateDto {
 
 export interface CampaignAgentRunDto {
   id: string;
+  /** The red-lead run that spawned this sub-agent; null for red-lead, orchestrator fallback and judge runs. */
+  parentRunId: string | null;
   agent: string;
   workerId: string;
   modelId: string;
@@ -124,7 +126,8 @@ export interface CampaignAgentRunDto {
   stopReason: string | null;
   summary: string | null;
   startedAt: string;
-  finishedAt: string;
+  /** Null while the run is still open. */
+  finishedAt: string | null;
 }
 
 export type JudgeVerdictDto = 'confirmed' | 'not_confirmed' | 'inconclusive' | 'fixed' | 'not_fixed';
