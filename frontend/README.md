@@ -31,15 +31,26 @@ frontend/
     │   ├── auth/         # authClient: sign-in, OAuth, Bearer token storage
     │   ├── config/       # API base URL, endpoint paths
     │   ├── ui/ lib/ shortcuts/ assets/
-    ├── store/            # Zustand stores
+    ├── store/            # stable store entrypoints; app/ owns state and persistence
     ├── domain/           # framework-free entities + state machines
-    ├── contracts/        # Zod schemas for REST payloads
-    ├── styles/           # Tailwind entry
+    ├── contracts/        # schema entrypoints; schemas/incident/ groups domain contracts
+    ├── styles/           # CSS entrypoints; global/ and floating-islands/ own rules
+    ├── structure/        # source, stylesheet and test file-size regression guard
     ├── types/            # ambient module declarations
     └── assets/           # images, avatars, 3D models
 ```
 
 Import aliases: `@/*` → `src/*`, `@domain/*` → `src/domain/*`, `@contracts/*` → `src/contracts/*`. ESLint and Vitest configs live in `../configs/`.
+
+### Module boundaries
+
+- Authored source, stylesheet and test files must stay at **200 physical lines or fewer**. Smaller files are welcome; do not pad to 100 lines or compress code to fit.
+- Keep each screen's public entrypoint stable. Put its extracted components, hooks, helpers and types in responsibility-named subfolders beside it. Existing small modules do not need extra wrappers.
+- `shared/api/{security,campaigns,incidents,fleet,telemetry}/` separates DTOs, schemas, query helpers, streaming and client implementations. Original `*Api.ts` paths remain compatible.
+- Office modules are grouped by responsibility: view components, scene resources/builders, incident projections, roster planning, simulation and navigation. Mutable scene resources remain owned by their original lifecycle.
+- CSS entrypoints import ordered, feature-named stylesheets. Preserve cascade order, layer names, selectors, declarations and existing media queries when moving rules.
+- Split large test suites into discoverable `*.test.ts` files; keep reusable fixtures in ordinary modules so suites are never executed twice.
+- `src/structure/fileSize.test.ts` enforces the limit during `npm test` and `npm run check`. Dependencies, build outputs, lockfiles and binary assets are outside this rule.
 
 ## Getting Started
 

@@ -1,42 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowRight, RefreshCw } from 'lucide-react';
-import type { TrafficEvent } from '@contracts/index';
 import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
+import { AnomalyClusters } from '@/features/watchdog/gateway/AnomalyClusters';
+import { GatewayTraffic } from '@/features/watchdog/gateway/GatewayTraffic';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
 import {
-  extractAnomalyTriageRationale,
   shieldApi,
   type AnomalyClusterDto,
-  type TrafficSummary,
+  type TrafficSummary
 } from '@/shared/api/shieldApi';
-import { Button } from '@/shared/ui/Button';
-import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
-import { StatusPill } from '@/shared/ui/StatusPill';
 import { useAppStore } from '@/store/useAppStore';
+import type { TrafficEvent } from '@contracts/index';
+import { Activity } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 
 const POLL_MS = 3000;
 const INPUT_CLASS = 'af-capsule-select h-8';
-
-function extractEvidencePills(evidence: Record<string, unknown> | undefined): string[] {
-  if (!evidence) return [];
-  const pills: string[] = [];
-  if (typeof evidence.raceBurstCount === 'number' && evidence.raceBurstCount > 0) {
-    pills.push(`burst ×${evidence.raceBurstCount}`);
-  }
-  if (typeof evidence.distinctTargets === 'number' && evidence.distinctTargets > 0) {
-    pills.push(`${evidence.distinctTargets} targets`);
-  }
-  if (Array.isArray(evidence.driftFields) && evidence.driftFields.length > 0) {
-    const fields = evidence.driftFields.filter((f): f is string => typeof f === 'string');
-    if (fields.length > 0) {
-      pills.push(`drift: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? '…' : ''}`);
-    }
-  }
-  if (evidence.unprotectedWriteInGraph === true) {
-    pills.push('unprotected write');
-  }
-  return pills;
-}
 
 export interface GatewayMonitorPanelProps {
   onOpenIncident: (incidentId: string) => void;
@@ -92,7 +69,7 @@ export function GatewayMonitorPanel({
     void policiesApi
       .listTargets()
       .then((list) => {
-        if (cancelled) return;
+        if(cancelled) return;
         setTargets(list);
         setTargetId((prev) => prev || list[0]?.targetId || '');
       })
@@ -113,7 +90,7 @@ export function GatewayMonitorPanel({
   }, [refreshTargets]);
 
   useEffect(() => {
-    if (!targetId) return;
+    if(!targetId) return;
     let cancelled = false;
     const tick = async () => {
       try {
@@ -122,13 +99,13 @@ export function GatewayMonitorPanel({
           shieldApi.getDetections(targetId, 20),
           shieldApi.getAnomalies(targetId, 10),
         ]);
-        if (cancelled) return;
+        if(cancelled) return;
         setTraffic(summary);
         setDetections(recent);
         setAnomalies(clusters);
         setError(null);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Monitoring unavailable');
+      } catch(err) {
+        if(!cancelled) setError(err instanceof Error ? err.message : 'Monitoring unavailable');
       }
     };
     void tick();
@@ -148,7 +125,7 @@ export function GatewayMonitorPanel({
         prev.map((item) => (item.id === clusterId ? res.cluster : item)),
       );
       showToast(`Re-triage completed (${res.outcome}).`);
-    } catch (err) {
+    } catch(err) {
       setScenarioNote(err instanceof Error ? err.message : 'Re-triage failed');
     } finally {
       setRetriageBusyId(null);
@@ -181,86 +158,9 @@ export function GatewayMonitorPanel({
       {scenarioNote && <p className="text-[0.75rem] text-amber-300">{scenarioNote}</p>}
 
       {traffic && (
-        <div className="space-y-3">
-          <div className="af-subcard overflow-hidden">
-            <dl className="grid grid-cols-2 divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs md:grid-cols-5 md:divide-x md:divide-y-0">
-              <div className="p-3.5">
-                <dt className="text-zinc-400">Requests / s (60s)</dt>
-                <dd
-                  className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums"
-                  data-testid="monitor-rps"
-                >
-                  {traffic.rps}
-                </dd>
-              </div>
-              <div className="p-3.5">
-                <dt className="text-zinc-400">Blocked</dt>
-                <dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
-                  {traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}
-                </dd>
-              </div>
-              <div className="p-3.5">
-                <dt className="text-zinc-400">Attacker passed</dt>
-                <dd className="mt-1 font-mono text-base font-semibold text-rose-300 tabular-nums">
-                  {traffic.attacker.succeeded}/{traffic.attacker.requests}
-                </dd>
-              </div>
-              <div className="p-3.5">
-                <dt className="text-zinc-400">Legit blocked</dt>
-                <dd className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
-                  {traffic.legit.blocked}/{traffic.legit.requests}
-                </dd>
-              </div>
-              <div className="p-3.5">
-                <dt className="text-zinc-400">Route</dt>
-                <dd className="mt-1 font-mono text-xs text-zinc-200">
-                  {!traffic.route.serving
-                    ? 'not serving'
-                    : traffic.route.canaryActive
-                      ? `canary ${traffic.route.candidateWeightPct}%`
-                      : 'stable only'}
-                  {traffic.activeRuleIds.length > 0 &&
-                    ` · ${traffic.activeRuleIds.length} block rule(s)`}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="af-subcard p-3.5">
-              <SegmentedMeter
-                value={traffic.blockedPct ?? 0}
-                segments={20}
-                tone={(traffic.blockedPct ?? 0) >= 95 ? 'emerald' : 'amber'}
-                compact
-                label="Attack Interception"
-                valueLabel={traffic.blockedPct === null ? '—' : `${traffic.blockedPct}%`}
-              />
-            </div>
-            <div className="af-subcard p-3.5">
-              <SegmentedMeter
-                value={
-                  traffic.legit.requests > 0
-                    ? Math.round(
-                        ((traffic.legit.requests - traffic.legit.blocked) /
-                          traffic.legit.requests) *
-                          100,
-                      )
-                    : 100
-                }
-                segments={20}
-                tone={traffic.legit.blocked === 0 ? 'emerald' : 'rose'}
-                compact
-                label="Legit Pass-Through"
-                valueLabel={
-                  traffic.legit.requests > 0
-                    ? `${(((traffic.legit.requests - traffic.legit.blocked) / traffic.legit.requests) * 100).toFixed(1)}%`
-                    : '100%'
-                }
-              />
-            </div>
-          </div>
-        </div>
+        <GatewayTraffic
+          traffic={traffic}
+        />
       )}
 
       <div>
@@ -288,100 +188,13 @@ export function GatewayMonitorPanel({
         )}
       </div>
 
-      <div className="border-t border-dashed border-[var(--border-subtle-strong)] pt-3" data-testid="anomaly-clusters">
-        <div className="mb-1.5 text-[0.75rem] font-medium text-zinc-400">
-          Flow C Anomaly Clusters ({anomalies.length})
-        </div>
-        {anomalies.length === 0 ? (
-          <p className="text-[0.75rem] text-zinc-400">No runtime anomaly clusters detected yet.</p>
-        ) : (
-          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
-            {anomalies.map((cluster) => {
-              const evidencePills = extractEvidencePills(cluster.evidence);
-              const triageRationale = extractAnomalyTriageRationale(cluster.triage);
-              const triageCwe =
-                cluster.triage && typeof cluster.triage.cweId === 'string'
-                  ? cluster.triage.cweId
-                  : null;
-              const isRetriaging = retriageBusyId === cluster.id;
-
-              return (
-                <div
-                  key={cluster.id}
-                  data-testid={`anomaly-cluster-${cluster.id}`}
-                  className="flex flex-wrap items-start justify-between gap-3 py-2.5"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusPill status={cluster.kind} subtle />
-                      <span className="font-mono text-[0.75rem] text-zinc-300">
-                        {cluster.path}
-                      </span>
-                      <StatusPill status={cluster.triageLabel ?? cluster.status} subtle />
-                      {triageCwe && (
-                        <span className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2 py-0.5 font-mono text-[0.65rem] text-zinc-400">
-                          {triageCwe}
-                        </span>
-                      )}
-                    </div>
-                    {evidencePills.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 font-mono text-[0.68rem]">
-                        {evidencePills.map((pill) => (
-                          <span
-                            key={pill}
-                            className="rounded-full border border-[#2c2c35] bg-[#18181f] px-2 py-0.5 text-zinc-300"
-                          >
-                            {pill}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {triageRationale && (
-                      <p
-                        data-testid={`anomaly-rationale-${cluster.id}`}
-                        className="text-[0.75rem] leading-relaxed text-zinc-300"
-                      >
-                        <span className="font-medium text-zinc-400">AI Triage:</span>{' '}
-                        {triageRationale}
-                      </p>
-                    )}
-                    <div className="font-mono text-[0.6875rem] text-zinc-400 tabular-nums">
-                      {cluster.eventCount} events · last seen{' '}
-                      {new Date(cluster.lastSeenAt).toLocaleTimeString()}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      disabled={!isOrgAdmin || isRetriaging}
-                      title={
-                        isOrgAdmin
-                          ? 'Re-run AI triage on this anomaly cluster'
-                          : 'org_admin required'
-                      }
-                      onClick={() => void handleRetriage(cluster.id)}
-                    >
-                      <RefreshCw className={`h-3 w-3 ${isRetriaging ? 'animate-spin' : ''}`} />
-                      {isRetriaging ? 'Re-triaging…' : 'Re-triage'}
-                    </Button>
-                    {cluster.incidentId && (
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => onOpenIncident(cluster.incidentId!)}
-                      >
-                        Open <ArrowRight className="h-3 w-3" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <AnomalyClusters
+        anomalies={anomalies}
+        retriageBusyId={retriageBusyId}
+        isOrgAdmin={isOrgAdmin}
+        handleRetriage={handleRetriage}
+        onOpenIncident={onOpenIncident}
+      />
     </section>
   );
 }

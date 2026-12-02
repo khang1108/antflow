@@ -1,6 +1,3 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Save, Trash2 } from 'lucide-react';
-import { ZodError } from 'zod';
 import {
   campaignsApi,
   type AgentCatalogEntryDto,
@@ -11,12 +8,14 @@ import {
   integrationsApi,
   type AvailableLlmModelProviderDto,
 } from '@/shared/api/integrationsApi';
-import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
-import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useAppStore } from '@/store/useAppStore';
+import { Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ZodError } from 'zod';
 import { AgentTeamModelsSection } from './AgentTeamModelsSection';
+import { WorkspaceProfileForm } from "./profile/WorkspaceProfileForm";
 
 const INPUT_CLASS = 'af-capsule-input w-full';
 
@@ -120,77 +119,22 @@ export function SettingsPage() {
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Left Island: Account & Workspace */}
-        <form
-          onSubmit={(event) => void handleSaveProfile(event)}
-          className="af-island space-y-4 p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar initials={principal.initials} size="md" />
-              <div className="min-w-0">
-                <h2 className="text-xs font-semibold text-zinc-100">Account &amp; Workspace</h2>
-                <p className="mt-0.5 truncate text-[0.75rem] text-zinc-400">
-                  Identity and permissions within {organization.name}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {roles.map((role) => (
-                <span
-                  key={role}
-                  className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
-                >
-                  {role}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {saveError && (
-            <InlineAlert tone="danger" title="Could not save profile">
-              {saveError}
-            </InlineAlert>
-          )}
-
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="text-[0.75rem] font-medium text-zinc-400">Organization Name</span>
-              <input
-                value={orgName}
-                onChange={(e) => {
-                  setSaveError(null);
-                  setOrgNameDraft(e.target.value);
-                }}
-                disabled={!isOrgAdmin || saving}
-                className={INPUT_CLASS}
-              />
-              {!isOrgAdmin && (
-                <span className="block text-[0.6875rem] text-zinc-400">
-                  Only org_admin can rename the organization.
-                </span>
-              )}
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-[0.75rem] font-medium text-zinc-400">Display Name</span>
-              <input
-                value={principalName}
-                onChange={(e) => {
-                  setSaveError(null);
-                  setPrincipalNameDraft(e.target.value);
-                }}
-                disabled={saving}
-                className={INPUT_CLASS}
-              />
-            </label>
-          </div>
-
-          <div className="flex justify-end border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
-            <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
-              <Save className="h-3.5 w-3.5" />
-              {saving ? 'Saving…' : 'Save profile'}
-            </Button>
-          </div>
-        </form>
+        <WorkspaceProfileForm
+          handleSaveProfile={handleSaveProfile}
+          principal={principal}
+          organization={organization}
+          roles={roles}
+          saveError={saveError}
+          orgName={orgName}
+          setSaveError={setSaveError}
+          setOrgNameDraft={setOrgNameDraft}
+          isOrgAdmin={isOrgAdmin}
+          saving={saving}
+          INPUT_CLASS={INPUT_CLASS}
+          principalName={principalName}
+          setPrincipalNameDraft={setPrincipalNameDraft}
+          hasChanges={hasChanges}
+        />
 
         {/* Right Island: Available AI Models */}
         <section className="af-island space-y-4 p-5">

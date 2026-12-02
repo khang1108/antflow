@@ -1,63 +1,28 @@
+import { projectAgentLabels } from './agents/projectLabels';
+import { spawnAgentRuntime } from './agents/spawnAgent';
+import { AgentDirectiveRouter } from './agents/directiveRouter';
+import { updateAgents } from './agents/updateAgents';
 import * as THREE from 'three';
-import {
-  advanceAgentMovement,
-  mapStatusToBehavior,
-  MOVEMENT_CONFIG,
-  stepIdleWandering,
-  type BehaviorDirective,
-  type MovableAgentState,
-} from '../behavior';
-import {
-  CHARACTER_VISUAL_PRESETS,
-  ROLE_ACCENT_COLOR,
-} from '../model/tokens';
-import type { LogicalAction, OfficeWorker, ProjectedWorkerLabel } from '../model/types';
-import { CAMPUS_ANCHORS, CAMPUS_ANCHORS_BY_ID } from '../simulation/campusLayout';
+import { mapStatusToBehavior } from '../behavior';
+import { ROLE_ACCENT_COLOR } from '../model/tokens';
+import type { OfficeWorker, ProjectedWorkerLabel } from '../model/types';
+import { CAMPUS_ANCHORS } from '../simulation/campusLayout';
 import {
   createWalkableGrid,
   OFFICE_ANCHORS,
-  OFFICE_ANCHORS_BY_ID,
   type OfficeRoomKind,
   type WalkableGrid,
 } from '../simulation/floorPlan';
-import { findGridPath, OccupancyManager } from '../simulation/pathfinding';
-import {
-  createCharacterAdapter,
-  type CharacterVisualInstance,
-} from './characterAdapter';
-
-interface AgentRuntime extends MovableAgentState {
-  displayName: string;
-  preferredAnchorId?: string;
-  visual: CharacterVisualInstance;
-  badgeIcon?: 'work' | 'talk' | 'wait' | 'error' | 'done';
-  lastDirectivePriority: number;
-}
-
-function resolveAnchorArrivalAction(
-  anchorId: string,
-  interactionType: string,
-  fallbackAction: LogicalAction,
-): LogicalAction {
-  if (fallbackAction !== 'idle') return fallbackAction;
-  if (
-    anchorId.includes('sofa') ||
-    anchorId.includes('armchair') ||
-    anchorId.includes('beanbag')
-  ) {
-    return 'sit';
-  }
-  if (anchorId.includes('arcade')) return 'work';
-  if (interactionType === 'collab') return 'talk';
-  if (interactionType === 'seat') return 'sit';
-  return 'idle';
-}
+import { OccupancyManager } from '../simulation/pathfinding';
+import { createCharacterAdapter } from './characterAdapter';
+import type { AgentRuntime } from './agents/types';
 
 export class OfficeAgentManager {
   private readonly scene: THREE.Object3D;
   private readonly roomKind: OfficeRoomKind;
   private readonly grid: WalkableGrid;
   private readonly occupancy: OccupancyManager;
+  private readonly router: AgentDirectiveRouter;
   private readonly adapter: ReturnType<typeof createCharacterAdapter>;
   private readonly agents = new Map<string, AgentRuntime>();
   private readonly raycaster = new THREE.Raycaster();
@@ -83,6 +48,7 @@ export class OfficeAgentManager {
       roomKind === 'campus' ? CAMPUS_ANCHORS : OFFICE_ANCHORS,
     );
     this.adapter = createCharacterAdapter(gradientMap);
+    this.router = new AgentDirectiveRouter(this.roomKind, this.grid, this.occupancy);
   }
 
   private supportsWandering(): boolean {
@@ -109,75 +75,12 @@ export class OfficeAgentManager {
       const existing = this.agents.get(worker.workerId);
 
       if (!existing) {
-        const preset =
-          CHARACTER_VISUAL_PRESETS.find((p) => p.characterId === worker.characterId) ??
-          CHARACTER_VISUAL_PRESETS[idx % CHARACTER_VISUAL_PRESETS.length]!;
-        const visual = this.adapter.spawn(worker.workerId, preset, {
-          castShadows: this.roomKind !== 'campus',
-        });
-        this.scene.add(visual.root);
-
-        const initialAnchor = directive.preferredAnchorId
-          ? this.occupancy.acquire(worker.workerId, [directive.preferredAnchorId]) ??
-            this.occupancy.acquireByZone(
-              worker.workerId,
-              directive.targetZone,
-              this.roomKind === 'hq',
-            )
-          : this.occupancy.acquireByZone(
-              worker.workerId,
-              directive.targetZone,
-              this.roomKind === 'hq',
-            );
-
-        const fallbackAnchor =
-          (this.roomKind === 'campus'
-            ? (CAMPUS_ANCHORS_BY_ID.get(worker.seatAnchorId) ??
-              CAMPUS_ANCHORS.find((a) => a.zoneId === directive.targetZone && a.interactionType !== 'desk') ??
-              CAMPUS_ANCHORS[0])
-            : undefined) ?? OFFICE_ANCHORS_BY_ID.get(worker.seatAnchorId);
-        const startAnchor = initialAnchor ?? fallbackAnchor;
-        const startX = startAnchor?.position.x ?? 0;
-        const startY = startAnchor?.position.y ?? 0;
-        const startZ = startAnchor?.position.z ?? 0;
-        const startRot = startAnchor?.rotationY ?? 0;
-        const arrivalAction = startAnchor
-          ? resolveAnchorArrivalAction(
-              startAnchor.id,
-              startAnchor.interactionType,
-              directive.arrivalAction,
-            )
-          : directive.arrivalAction;
-
-        visual.setTransform(startX, startY, startZ, startRot);
-        visual.playAction(arrivalAction);
-        visual.setStatusTint(worker.status);
-        visual.setHologramMode(Boolean(worker.isHoloRelay), accentColor);
-        visual.setSelected(worker.workerId === this.selectedWorkerId);
-        visual.setHovered(worker.workerId === this.hoveredWorkerId);
-
-        this.agents.set(worker.workerId, {
-          workerId: worker.workerId,
-          displayName: worker.displayName,
-          status: worker.status,
-          seatAnchorId: worker.seatAnchorId,
-          preferredAnchorId: worker.preferredAnchorId,
-          visual,
-          pos: { x: startX, y: startY, z: startZ },
-          rotationY: startRot,
-          targetAnchorId: startAnchor?.id ?? worker.seatAnchorId,
-          targetZone: directive.targetZone,
-          targetRotationY: startRot,
-          targetElevationY: startY,
-          arrivalAction,
-          badgeIcon: directive.badgeIcon,
-          waypoints: [],
-          lastDirectivePriority: directive.priority,
-          wanderCooldownSec:
-            MOVEMENT_CONFIG.initialWanderBaseSec +
-            (idx % 5) * MOVEMENT_CONFIG.initialWanderStrideSec,
-          isWandering: false,
-        });
+        const runtime = spawnAgentRuntime(
+          worker, idx, directive, accentColor, this.roomKind, this.adapter,
+          this.scene, this.occupancy,
+          () => this.selectedWorkerId, () => this.hoveredWorkerId,
+        );
+        this.agents.set(worker.workerId, runtime);
         continue;
       }
 
@@ -209,7 +112,7 @@ export class OfficeAgentManager {
         (!existing.isWandering && existing.targetZone !== directive.targetZone)
       ) {
         existing.isWandering = false;
-        this.routeAgentToDirective(existing, directive);
+        this.router.routeAgentToDirective(existing, directive);
       }
     }
 
@@ -219,112 +122,15 @@ export class OfficeAgentManager {
     }
   }
 
-  private acquireTargetAnchor(
-    agent: AgentRuntime,
-    directive: BehaviorDirective,
-  ) {
-    const nextAnchor = directive.preferredAnchorId
-      ? this.occupancy.acquire(agent.workerId, [directive.preferredAnchorId]) ??
-        this.occupancy.acquireByZone(
-          agent.workerId,
-          directive.targetZone,
-          this.roomKind === 'hq',
-        )
-      : this.occupancy.acquireByZone(
-          agent.workerId,
-          directive.targetZone,
-          this.roomKind === 'hq',
-        );
-
-    agent.arrivalAction = nextAnchor
-      ? resolveAnchorArrivalAction(
-          nextAnchor.id,
-          nextAnchor.interactionType,
-          directive.arrivalAction,
-        )
-      : directive.arrivalAction;
-    agent.badgeIcon = directive.badgeIcon;
-    agent.targetZone = directive.targetZone;
-    agent.lastDirectivePriority = directive.priority;
-
-    if (nextAnchor) {
-      agent.targetAnchorId = nextAnchor.id;
-      agent.targetRotationY = nextAnchor.rotationY;
-      agent.targetElevationY = nextAnchor.position.y;
-    }
-    return nextAnchor;
-  }
-
-  private routeAgentToDirective(
-    agent: AgentRuntime,
-    directive: BehaviorDirective,
-  ): void {
-    const nextAnchor = this.acquireTargetAnchor(agent, directive);
-    if (!nextAnchor) return;
-
-    const path = findGridPath(this.grid, agent.pos, {
-      x: nextAnchor.position.x,
-      z: nextAnchor.position.z,
-    });
-    agent.waypoints = path;
-    if (path.length > 0) {
-      agent.visual.playAction('walk', { speed: 1.05 });
-    } else {
-      agent.visual.playAction(agent.arrivalAction);
-    }
-  }
-
   update(
     delta: number,
     opts: { steppedRetro: boolean; reducedMotion: boolean; allowWandering: boolean },
   ): void {
-    const clampedDelta = Math.min(0.1, delta);
-
-    this.positionsScratch.length = 0;
-    for (const a of this.agents.values()) {
-      this.positionsScratch.push({ id: a.workerId, x: a.pos.x, z: a.pos.z });
-    }
-
-    for (const agent of this.agents.values()) {
-      const nextPose = advanceAgentMovement(
-        agent,
-        clampedDelta,
-        this.positionsScratch,
-        this.roomKind === 'campus' ? this.grid : undefined,
-      );
-      agent.visual.playAction(nextPose.action, { speed: nextPose.speed });
-
-      if (opts.allowWandering && !opts.reducedMotion && this.supportsWandering()) {
-        stepIdleWandering(agent, clampedDelta, {
-          grid: this.grid,
-          occupancy: this.occupancy,
-          roomKind: this.roomKind,
-          onRouteHome: () => {
-            const homeDirective = mapStatusToBehavior(
-              {
-                workerId: agent.workerId,
-                status: 'idle',
-                seatAnchorId: agent.seatAnchorId,
-              },
-              true,
-              this.roomKind,
-            );
-            this.routeAgentToDirective(agent, homeDirective);
-          },
-        });
-      }
-
-      agent.visual.setTransform(
-        agent.pos.x,
-        agent.pos.y ?? 0,
-        agent.pos.z,
-        agent.rotationY,
-      );
-      agent.visual.update(clampedDelta, {
-        steppedRetro: opts.steppedRetro,
-        reducedMotion: opts.reducedMotion,
-      });
-    }
+    updateAgents(
+      delta, opts, this.positionsScratch, this.agents, this.roomKind,
+      this.grid, this.occupancy, this.supportsWandering(),
+      (agent, directive) => this.router.routeAgentToDirective(agent, directive),
+    );
   }
 
   setSelectedWorker(workerId: string | null): void {
@@ -365,32 +171,10 @@ export class OfficeAgentManager {
     viewportWidth: number,
     viewportHeight: number,
   ): ProjectedWorkerLabel[] {
-    this.labelsScratch.length = 0;
-    for (const agent of this.agents.values()) {
-      agent.visual.getLabelWorldPosition(this.labelWorldVec);
-      this.labelWorldVec.project(camera);
-      const visible =
-        this.labelWorldVec.z >= -1 &&
-        this.labelWorldVec.z <= 1 &&
-        this.labelWorldVec.x >= -1.05 &&
-        this.labelWorldVec.x <= 1.05 &&
-        this.labelWorldVec.y >= -1.05 &&
-        this.labelWorldVec.y <= 1.05;
-
-      const x = ((this.labelWorldVec.x + 1) / 2) * viewportWidth;
-      const y = ((-this.labelWorldVec.y + 1) / 2) * viewportHeight;
-
-      this.labelsScratch.push({
-        workerId: agent.workerId,
-        x,
-        y,
-        visible,
-        status: agent.status,
-        displayName: agent.displayName,
-        badgeIcon: agent.badgeIcon,
-      });
-    }
-    return this.labelsScratch;
+    return projectAgentLabels(
+      camera, viewportWidth, viewportHeight,
+      this.labelsScratch, this.agents, this.labelWorldVec,
+    );
   }
 
   dispose(): void {
