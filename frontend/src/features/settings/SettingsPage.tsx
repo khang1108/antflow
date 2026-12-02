@@ -1,6 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Save, Trash2 } from 'lucide-react';
 import { ZodError } from 'zod';
+import {
+  campaignsApi,
+  type AgentCatalogEntryDto,
+  type AgentSettingDto,
+  type UpdateAgentSettingInputDto,
+} from '@/shared/api/campaignsApi';
 import {
   integrationsApi,
   type AvailableLlmModelProviderDto,
@@ -9,16 +15,17 @@ import { Avatar } from '@/shared/ui/Avatar';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
+import { AgentTeamModelsSection } from './AgentTeamModelsSection';
 
 const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function SettingsPage() {
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const organization = useWorkforceStore((s) => s.organization);
-  const principal = useWorkforceStore((s) => s.principal);
-  const updateWorkspaceProfile = useWorkforceStore((s) => s.updateWorkspaceProfile);
-  const clearWorkspaceData = useWorkforceStore((s) => s.clearWorkspaceData);
+  const authSession = useAppStore((s) => s.authSession);
+  const organization = useAppStore((s) => s.organization);
+  const principal = useAppStore((s) => s.principal);
+  const updateWorkspaceProfile = useAppStore((s) => s.updateWorkspaceProfile);
+  const clearWorkspaceData = useAppStore((s) => s.clearWorkspaceData);
 
   const [orgNameDraft, setOrgNameDraft] = useState<string | null>(null);
   const [principalNameDraft, setPrincipalNameDraft] = useState<string | null>(null);
@@ -26,6 +33,10 @@ export function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [availableProviders, setAvailableProviders] = useState<AvailableLlmModelProviderDto[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [agents, setAgents] = useState<AgentCatalogEntryDto[]>([]);
+  const [agentSettings, setAgentSettings] = useState<AgentSettingDto[]>([]);
+  const [agentSettingsLoaded, setAgentSettingsLoaded] = useState(false);
+  const showToast = useAppStore((s) => s.showToast);
 
   const roles = authSession?.principal.roles ?? [];
   const isOrgAdmin = roles.includes('org_admin');
@@ -36,25 +47,40 @@ export function SettingsPage() {
   const displayNameChanged = principalName.trim() !== principal.displayName;
   const hasChanges = orgChanged || displayNameChanged;
 
+  const refreshAgentSettings = useCallback(async () => {
+    const [agentRes, settingsRes] = await Promise.all([
+      campaignsApi.listAgents(),
+      campaignsApi.listAgentSettings(),
+    ]);
+    setAgents(agentRes.agents);
+    setAgentSettings(settingsRes.settings);
+    setAgentSettingsLoaded(true);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    void integrationsApi
-      .listAvailableModels()
-      .then((res) => {
-        if (!cancelled) {
-          setAvailableProviders(res.providers);
-          setModelsLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setModelsLoaded(true);
-        }
-      });
+    void Promise.allSettled([
+      integrationsApi.listAvailableModels(),
+      campaignsApi.listAgents(),
+      campaignsApi.listAgentSettings(),
+    ]).then(([modelsRes, agentsRes, settingsRes]) => {
+      if (cancelled) return;
+      if (modelsRes.status === 'fulfilled') setAvailableProviders(modelsRes.value.providers);
+      setModelsLoaded(true);
+      if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value.agents);
+      if (settingsRes.status === 'fulfilled') setAgentSettings(settingsRes.value.settings);
+      setAgentSettingsLoaded(true);
+    });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleSaveAgentSetting = async (input: UpdateAgentSettingInputDto) => {
+    await campaignsApi.updateAgentSetting(input);
+    await refreshAgentSettings();
+    showToast(`Saved settings for ${input.scopeKind} ${input.scopeId}.`);
+  };
 
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -171,7 +197,7 @@ export function SettingsPage() {
           <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
             <h2 className="text-xs font-semibold text-zinc-100">Available AI Models</h2>
             <p className="mt-0.5 text-[0.75rem] text-zinc-400">
-              Models enabled by your organization administrator for Digital Workers.
+              Models enabled by your organization administrator for AI agents.
             </p>
           </div>
 
@@ -212,6 +238,15 @@ export function SettingsPage() {
 
         </section>
       </div>
+
+      <AgentTeamModelsSection
+        providers={availableProviders}
+        agents={agents}
+        settings={agentSettings}
+        loaded={agentSettingsLoaded}
+        isOrgAdmin={isOrgAdmin}
+        onSaveSetting={handleSaveAgentSetting}
+      />
     </div>
   );
 }

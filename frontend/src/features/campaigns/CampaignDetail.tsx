@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Send, Square, StopCircle } from 'lucide-react';
 import {
   ACTIVE_CAMPAIGN_STATUSES,
+  AGENT_TEAM_LABELS,
   campaignsApi,
   type CampaignAgentRunDto,
   type CampaignDetailDto,
@@ -10,7 +11,6 @@ import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { errorMessage, formatTokens, formatUsd, useEngineerRole } from './useEngineerRole';
 import { CandidateRow } from './components/CandidateJudgeList';
 import { CampaignWorkspace } from './components/CampaignWorkspace';
@@ -41,7 +41,6 @@ export function CampaignDetail({
   initialView?: CampaignDetailView;
 }) {
   const isEngineer = useEngineerRole();
-  const workers = useWorkforceStore((s) => s.workers);
   const catalog = useAgentCatalog();
   const [view, setView] = useState<CampaignDetailView>(initialView);
   const [detail, setDetail] = useState<CampaignDetailDto | null>(null);
@@ -85,17 +84,15 @@ export function CampaignDetail({
     }
   };
 
-  const workerRoles = useMemo(() => new Map(workers.map((w) => [w.id, w.role])), [workers]);
   const swarmRecord = useMemo(
-    () => (detail ? adaptCampaignDetail(detail, { ...(catalog.status === 'ready' ? { catalog: catalog.agents } : {}), workerRoles }) : null),
-    [detail, catalog, workerRoles],
+    () => (detail ? adaptCampaignDetail(detail, catalog.status === 'ready' ? { catalog: catalog.agents } : {}) : null),
+    [detail, catalog],
   );
 
   if (!detail || !swarmRecord) {
     return <div className="af-island p-6 text-[0.75rem] text-zinc-500">{error ?? 'Loading campaign…'}</div>;
   }
   const { campaign, agentRuns, candidates, entries, principals, judgeSessions } = detail;
-  const workerName = (id: string) => workers.find((w) => w.id === id)?.name ?? id;
   const totalUsd = agentRuns.some((r) => r.estimatedUsd !== null)
     ? agentRuns.reduce((sum, r) => sum + (r.estimatedUsd ?? 0), 0)
     : null;
@@ -210,11 +207,10 @@ export function CampaignDetail({
       </Section>
 
       <Section title="Agents" testId="campaign-agent-tree">
-        <AgentRows runs={leadRuns} workerName={workerName} />
+        <AgentRows runs={leadRuns} />
         <div className="ml-4 border-l border-dashed border-[#2b2b34] pl-3">
           <AgentRows
             runs={subRuns}
-            workerName={workerName}
             stopped={campaign.stoppedAgents}
             onStop={
               isEngineer && active
@@ -294,13 +290,11 @@ export function CampaignDetail({
 
 function AgentRows({
   runs,
-  workerName,
   stopped = [],
   onStop,
   busy = false,
 }: {
   runs: CampaignAgentRunDto[];
-  workerName: (id: string) => string;
   stopped?: string[];
   onStop?: (agent: string) => void;
   busy?: boolean;
@@ -313,7 +307,7 @@ function AgentRows({
             <span>
               <span className="font-mono text-zinc-100">{r.agent}</span>
               {r.playbookId && <span className="text-zinc-500"> · {r.playbookId}</span>}
-              <span className="text-zinc-500"> · {workerName(r.workerId)}</span>
+              <span className="text-zinc-500"> · {AGENT_TEAM_LABELS[r.team] ?? r.team}</span>
             </span>
             <span className="flex items-center gap-2">
               <span className="font-mono">{r.modelId}</span>

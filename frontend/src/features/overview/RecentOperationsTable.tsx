@@ -1,28 +1,23 @@
 import { Activity, ArrowRight, FileSearch, MoreVertical, Radar, ShieldCheck } from 'lucide-react';
-import type { DigitalWorker } from '@domain/index';
-import type {
-  TelemetryRecentOperation,
-  TelemetryWorkforceItem,
-} from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
-import { SLUG_BY_ROLE_TITLE } from '@/features/office/state/placements';
-import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
-import { Avatar } from '@/shared/ui/Avatar';
+import { AGENT_TEAM_LABELS, type AgentTeamDto } from '@/shared/api/campaignsApi';
+import type { TelemetryRecentOperation } from '@/shared/api/telemetryApi';
+import type { AppRoute } from '@/store/useAppStore';
 import { SegmentedMeter, type SegmentedMeterTone } from '@/shared/ui/SegmentedMeter';
 import { formatStatusLabel } from '@/shared/ui/statusLabels';
 import { formatShortDate } from './telemetryFormatters';
 
 interface RecentOperationsTableProps {
   operations: TelemetryRecentOperation[];
-  workers: DigitalWorker[];
-  workforceTelemetry: TelemetryWorkforceItem[];
   onNavigate: (route: AppRoute) => void;
   onOpenIncident: (incidentId: string) => void;
 }
 
-const ROLE_TITLE_BY_SLUG: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(SLUG_BY_ROLE_TITLE).map(([roleTitle, slug]) => [slug, roleTitle]),
-);
+const TEAM_PILL_CLASS: Record<AgentTeamDto, string> = {
+  red: 'border-rose-400/25 bg-rose-400/10 text-rose-300',
+  blue: 'border-sky-400/25 bg-sky-400/10 text-sky-300',
+  arbiter: 'border-violet-400/25 bg-violet-400/10 text-violet-300',
+  intel: 'border-teal-400/25 bg-teal-400/10 text-teal-300',
+};
 
 function sourceBadgeMeta(source: TelemetryRecentOperation['source']) {
   switch (source) {
@@ -105,53 +100,11 @@ function progressMeterTone(status: string, progressPct: number): SegmentedMeterT
   return 'zinc';
 }
 
-function initialsFromSlug(slug: string): string {
-  const parts = slug.split(/[-_]+/).filter(Boolean);
-  if (parts.length === 0) return 'DW';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
-}
-
-function initialsFromName(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'DW';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-}
-
 export function RecentOperationsTable({
   operations,
-  workers,
-  workforceTelemetry,
   onNavigate,
   onOpenIncident,
 }: RecentOperationsTableProps) {
-  const resolveWorkerAvatar = (slug: string) => {
-    const wt = workforceTelemetry.find((item) => item.slug === slug);
-    const roleTitle = wt?.roleTitle ?? ROLE_TITLE_BY_SLUG[slug];
-    const storeWorker = workers.find(
-      (w) =>
-        (wt && w.id === wt.workerId) ||
-        SLUG_BY_ROLE_TITLE[w.role] === slug ||
-        (roleTitle ? w.role === roleTitle : false),
-    );
-
-    const displayName = storeWorker?.name ?? wt?.displayName ?? roleTitle ?? slug;
-    const initials =
-      storeWorker?.initials ??
-      (wt?.displayName ? initialsFromName(wt.displayName) : initialsFromSlug(slug));
-    const src =
-      storeWorker?.avatarUrl ?? (roleTitle ? avatarSrcForRole(roleTitle) : undefined);
-
-    return {
-      key: slug,
-      displayName,
-      initials,
-      src,
-      color: storeWorker?.accentColor,
-    };
-  };
-
   return (
     <section className="af-island af-island-hover flex flex-col p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -191,8 +144,6 @@ export function RecentOperationsTable({
               {operations.map((op) => {
                 const badge = sourceBadgeMeta(op.source);
                 const SourceIcon = badge.Icon;
-                const avatars = op.workerSlugs.slice(0, 4).map(resolveWorkerAvatar);
-                const extraCount = Math.max(0, op.workerSlugs.length - 4);
 
                 return (
                   <tr
@@ -245,26 +196,18 @@ export function RecentOperationsTable({
                     </td>
 
                     <td className="px-3 py-3">
-                      {avatars.length === 0 ? (
+                      {op.teams.length === 0 ? (
                         <span className="text-[0.7rem] text-zinc-400">—</span>
                       ) : (
-                        <div className="flex items-center">
-                          {avatars.map((av) => (
-                            <span key={av.key} title={av.displayName} className="-ml-1.5 first:ml-0">
-                              <Avatar
-                                initials={av.initials}
-                                src={av.src}
-                                color={av.color}
-                                size="xs"
-                                className="rounded-full ring-2 ring-[#111114]"
-                              />
+                        <div className="flex flex-wrap items-center gap-1">
+                          {op.teams.map((team) => (
+                            <span
+                              key={team}
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[0.68rem] font-medium ${TEAM_PILL_CLASS[team]}`}
+                            >
+                              {AGENT_TEAM_LABELS[team]}
                             </span>
                           ))}
-                          {extraCount > 0 && (
-                            <span className="-ml-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-zinc-800 text-[0.625rem] font-semibold text-zinc-200 ring-2 ring-[#111114]">
-                              +{extraCount}
-                            </span>
-                          )}
                         </div>
                       )}
                     </td>

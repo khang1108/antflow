@@ -1,6 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter, type SegmentedMeterTone } from '@/shared/ui/SegmentedMeter';
 import {

@@ -5,7 +5,7 @@ import { projectCampaign } from './campaignWorkspace';
 
 const run = (overrides: Partial<CampaignAgentRunDto> & Pick<CampaignAgentRunDto, 'id' | 'agent' | 'startedAt'>): CampaignAgentRunDto => ({
   parentRunId: null,
-  workerId: 'w_red',
+  team: 'red',
   modelId: 'model-x',
   effort: 'medium',
   playbookId: null,
@@ -42,10 +42,10 @@ function detail(): CampaignDetailDto {
       closedAt: null,
     },
     agentRuns: [
-      run({ id: 'r_lead', agent: 'red-lead', workerId: 'w_recon', startedAt: '2026-12-02T10:00:01.000Z' }),
+      run({ id: 'r_lead', agent: 'red-lead', team: 'red', startedAt: '2026-12-02T10:00:01.000Z' }),
       run({ id: 'r_prober', agent: 'authz-prober', parentRunId: 'r_lead', playbookId: 'api1-bola', startedAt: '2026-12-02T10:00:02.000Z', finishedAt: '2026-12-02T10:00:09.000Z', stopReason: 'finished', summary: 'covered' }),
       run({ id: 'r_fallback', agent: 'state-race-hunter', startedAt: '2026-12-02T10:00:03.000Z', finishedAt: '2026-12-02T10:00:04.000Z', stopReason: 'error' }),
-      run({ id: 'r_judge', agent: 'arbiter-judge', workerId: 'w_arbiter', startedAt: '2026-12-02T10:00:10.000Z' }),
+      run({ id: 'r_judge', agent: 'arbiter-judge', team: 'arbiter', startedAt: '2026-12-02T10:00:10.000Z' }),
     ],
     entries: [
       { id: 'e_hint', authorAgent: 'human:usr_1', kind: 'human_hint', body: 'Check /admin/export', relatedPlaybookId: null, createdAt: '2026-12-02T10:00:05.000Z' },
@@ -68,10 +68,8 @@ function detail(): CampaignDetailDto {
 }
 
 describe('adaptCampaignDetail', () => {
-  const workerRoles = new Map([['w_red', 'Red Team Operator'], ['w_recon', 'Recon & Threat Modeler'], ['w_arbiter', 'Arbiter']]);
-
   it('builds the delegation tree from parentRunId, with root-level runs under the orchestrator', () => {
-    const record = adaptCampaignDetail(detail(), { workerRoles });
+    const record = adaptCampaignDetail(detail());
     const parentOf = (id: string) => record.sessions.find((s) => s.id === id)?.parentId;
 
     expect(parentOf('r_prober')).toBe('r_lead');
@@ -81,7 +79,7 @@ describe('adaptCampaignDetail', () => {
   });
 
   it('keeps open runs open and gives finished runs their recorded stop reason', () => {
-    const snapshot = projectCampaign(adaptCampaignDetail(detail(), { workerRoles }), null);
+    const snapshot = projectCampaign(adaptCampaignDetail(detail()), null);
     const session = (id: string) => snapshot.sessions.find((s) => s.id === id);
 
     expect(snapshot.activeSessions.map((s) => s.id).sort()).toEqual([ORCHESTRATOR_SESSION_ID, 'r_judge', 'r_lead'].sort());
@@ -89,10 +87,23 @@ describe('adaptCampaignDetail', () => {
     expect(session('r_prober')?.finishedAt).toBeDefined();
   });
 
-  it('orders events by recorded time and attributes owners from the catalog, then the worker', () => {
+  it('orders events by recorded time and attributes owners from the catalog and team', () => {
     const record = adaptCampaignDetail(detail(), {
-      workerRoles,
-      catalog: [{ name: 'authz-prober', team: 'red', ownerWorker: 'Red Team Operator', effort: 'medium', stage: 'hunt', requestedTools: [], skills: [], playbooks: [], maxSteps: 10, output: null, systemPrompt: '' }],
+      catalog: [
+        {
+          name: 'authz-prober',
+          team: 'red',
+          effort: 'medium',
+          stage: 'hunt',
+          tools: [],
+          skills: [],
+          playbooks: [],
+          maxSteps: 10,
+          output: null,
+          systemPrompt: '',
+          setting: { modelId: null, providerConfigId: null, effortCeiling: null, enabled: true, disabledBy: null },
+        },
+      ],
     });
 
     expect(record.events.map((e) => e.id)).toEqual([
@@ -107,12 +118,12 @@ describe('adaptCampaignDetail', () => {
       'run-end:r_prober',
       'run-start:r_judge',
     ]);
-    expect(record.sessions.find((s) => s.id === 'r_prober')?.owner).toBe('Red Team Operator');
+    expect(record.sessions.find((s) => s.id === 'r_prober')?.owner).toBe('Red Team');
     expect(record.sessions.find((s) => s.id === 'r_judge')?.owner).toBe('Arbiter');
   });
 
   it('puts engineer hints on the board and confirms a candidate only through its judge verdict', () => {
-    const record = adaptCampaignDetail(detail(), { workerRoles });
+    const record = adaptCampaignDetail(detail());
     const beforeVerdict = projectCampaign(record, record.events.findIndex((e) => e.id === 'candidate:c_1'));
     const latest = projectCampaign(record, null);
 

@@ -57,7 +57,7 @@ describe('U1 — incidentsApi Trust Report & Cost', () => {
   it('preserves an explicit campaign/candidate origin and does not infer it for legacy incidents', async () => {
     const incident = {
       id: 'inc_1', orgId: 'org-1', source: 'audit', targetId: 'target-1', advisoryId: null,
-      assignmentId: 'assignment-1', sessionId: 'session-1', accountableHumanId: 'human-1',
+      accountableHumanId: 'human-1',
       status: 'awaiting_approval', severity: 'HIGH', title: 'Confirmed issue',
       updatedAt: '2026-11-30T10:00:00.000Z', closedAt: null,
       detail: { campaignCandidate: { campaignId: 'campaign-1', candidateId: 'candidate-1' }, secret: 'not-for-renderer' },

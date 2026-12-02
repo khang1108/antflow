@@ -6,7 +6,7 @@ import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 interface RolloutBlockProps {
   rollouts: Rollout[];
@@ -30,7 +30,7 @@ function metricCell(m: VariantMetrics | null) {
  * evidence and a human merge is still the only way the fix ships.
  */
 export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
   const [busy, setBusy] = useState(false);

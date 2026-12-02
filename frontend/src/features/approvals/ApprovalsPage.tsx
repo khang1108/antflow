@@ -7,7 +7,7 @@ import {
 } from '@/shared/api/policiesApi';
 import { shieldApi } from '@/shared/api/shieldApi';
 import type { ContainmentAction } from '@contracts/index';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -23,7 +23,7 @@ function describeApprovalResource(approval: SecurityApproval): string {
 }
 
 export function ApprovalsPage() {
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [securityApprovals, setSecurityApprovals] = useState<SecurityApproval[]>([]);
   const [securityBusyIds, setSecurityBusyIds] = useState<Record<string, boolean>>({});
@@ -194,7 +194,7 @@ export function ApprovalsPage() {
                       className="af-subcard space-y-2 px-3.5 py-2.5 text-[0.75rem] text-zinc-300"
                     >
                       <div>
-                        <span className="font-medium text-zinc-200">Containment Officer:</span>{' '}
+                        <span className="font-medium text-zinc-200">Containment reviewer:</span>{' '}
                         Est. FP{' '}
                         <span className="font-mono tabular-nums text-emerald-400">
                           {(action.review.falsePositiveRate * 100).toFixed(1)}%
@@ -257,6 +257,9 @@ export function ApprovalsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-400">
+                      <span>
+                        Requested by: <span className="font-mono text-zinc-300">{apr.requestedBy}</span>
+                      </span>
                       <span
                         title={
                           resource?.policyId

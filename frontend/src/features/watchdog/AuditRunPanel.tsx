@@ -4,7 +4,7 @@ import { securityApi, type AuditRunDto } from '@/shared/api/securityApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const POLL_MS = 3000;
 
@@ -53,7 +53,7 @@ export function AuditRunPanel({
   initialRuns = [],
   initialSelectedRunId = null,
 }: AuditRunPanelProps) {
-  const openCampaign = useWorkforceStore((state) => state.openCampaign);
+  const openCampaign = useAppStore((state) => state.openCampaign);
   const [recentRuns, setRecentRuns] = useState<AuditRunDto[]>(initialRuns);
   const [selectedOverride, setSelectedOverride] = useState<{
     forPropId: string | null;

@@ -1,127 +1,139 @@
-import type { DigitalWorker, WorkerLifecycle } from '@domain/index';
-import { parseRuntimeBindingModel } from '@/shared/api/workersApi';
-import { WORKSTATION_PAIRS } from '../simulation/floorPlan';
-import { DESK_BY_SLUG, SLUG_BY_ROLE_TITLE } from './placements';
+import {
+  AGENT_TEAM_LABELS,
+  type AgentTeamDto,
+  type CampaignAgentRunDto,
+} from '@/shared/api/campaignsApi';
 import { CHARACTER_VISUAL_PRESETS } from '../model/tokens';
-import type { OfficeWorker, WorkerStatus } from '../model/types';
+import type {
+  OfficeActivityEntry,
+  OfficeWorker,
+  StageRoomId,
+} from '../model/types';
+import { CAMPUS_ANCHORS } from '../simulation/campusLayout';
+import {
+  defaultStageRoomForRole,
+  type WorkerIncidentActivity,
+} from './incidentActivity';
 
-function mapLifecycleToStatus(lifecycle: WorkerLifecycle): WorkerStatus {
-  switch (lifecycle) {
-    case 'active':
-      return 'idle';
-    case 'qualifying':
-      return 'waiting';
-    case 'suspended':
-    case 'retired':
-      return 'offline';
-    case 'draft':
-    default:
-      return 'unknown';
-  }
+export interface LiveCampaignRun {
+  campaignId: string;
+  targetId: string;
+  run: CampaignAgentRunDto;
 }
 
-function deriveWorkerStatus(worker: DigitalWorker): {
-  status: WorkerStatus;
-  activityLabel: string;
-} {
-  switch (worker.lifecycle) {
-    case 'suspended':
-    case 'retired':
-      return { status: 'offline', activityLabel: `Lifecycle: ${worker.lifecycle}` };
-    case 'qualifying':
-      return { status: 'waiting', activityLabel: 'Lifecycle: qualifying' };
-    case 'active':
-      return { status: 'idle', activityLabel: 'Ready at workstation' };
-    case 'draft':
-    default:
-      return { status: 'unknown', activityLabel: 'Lifecycle: draft' };
+const VALID_TEAMS: ReadonlySet<string> = new Set<StageRoomId>(['red', 'blue', 'arbiter', 'intel']);
+const ACTIVE_STATUSES: ReadonlySet<OfficeWorker['status']> = new Set([
+  'working',
+  'collaborating',
+  'meeting',
+  'waiting',
+  'error',
+]);
+
+function anchorsForTeam(team: StageRoomId) {
+  return CAMPUS_ANCHORS.filter((a) => a.zoneId === team && a.interactionType !== 'desk');
+}
+
+function characterIdFor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
+  const preset = CHARACTER_VISUAL_PRESETS[hash % CHARACTER_VISUAL_PRESETS.length];
+  return preset?.characterId ?? 'office-char-01';
+}
+
+function initialsFrom(name: string): string {
+  const parts = name.split(/[\s-]+/).filter(Boolean);
+  if (parts.length === 0) return 'AI';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
 }
 
 /**
- * Builds the office roster from the fixed response team. Each worker is seated at the desk
- * bound to its slug in `DESK_BY_SLUG`; workers outside the core roster are not placed.
+ * Builds the 3D office occupants purely from live open campaign agent runs and active
+ * incident activities. Returns `[]` (empty desks) whenever no work is running.
  */
-export function buildOfficeWorkersFromRoster(
-  workers: readonly DigitalWorker[],
-): OfficeWorker[] {
-  const now = new Date().toISOString();
-  const pairsByDeskId = new Map(WORKSTATION_PAIRS.map((p) => [p.deskAnchorId, p]));
-  const claimedDesks = new Set<string>();
-  const result: OfficeWorker[] = [];
+export function buildOfficeAgentsFromOpenRuns(input: {
+  openCampaignRuns: readonly LiveCampaignRun[];
+  activityByRole: Readonly<Record<string, WorkerIncidentActivity>>;
+  recentEventsByRole: Readonly<Record<string, OfficeActivityEntry[]>>;
+}): OfficeWorker[] {
+  const workers: OfficeWorker[] = [];
+  const teamCounts = new Map<StageRoomId, number>();
 
-  for (const worker of workers) {
-    // A retired core worker is replaced by a re-seeded one; it must not claim the desk.
-    if (worker.lifecycle === 'retired') continue;
-    const slug = SLUG_BY_ROLE_TITLE[worker.role];
-    if (!slug) continue;
-    const deskId = DESK_BY_SLUG[slug];
-    if (!deskId || claimedDesks.has(deskId)) continue;
-    const pair = pairsByDeskId.get(deskId);
-    if (!pair) continue;
-    claimedDesks.add(deskId);
+  const claimAnchor = (team: StageRoomId): string => {
+    const idx = teamCounts.get(team) ?? 0;
+    teamCounts.set(team, idx + 1);
+    const pool = anchorsForTeam(team);
+    return pool[idx % Math.max(1, pool.length)]?.id ?? 'red-console-01';
+  };
 
-    const deskIndex = WORKSTATION_PAIRS.indexOf(pair);
-    const visualPreset =
-      CHARACTER_VISUAL_PRESETS[deskIndex % CHARACTER_VISUAL_PRESETS.length]!;
-    const derived = deriveWorkerStatus(worker);
-
-    result.push({
-      workerId: worker.id,
-      displayName: worker.name,
-      role: worker.role,
-      modelLabel: parseRuntimeBindingModel(worker.runtimeBindingRef)?.modelId ?? 'Org default model',
-      department: worker.department || 'General',
-      characterId: visualPreset.characterId,
-      deskAnchorId: pair.deskAnchorId,
-      seatAnchorId: pair.seatAnchorId,
-      status: derived.status || mapLifecycleToStatus(worker.lifecycle),
-      avatarUrl: worker.avatarUrl,
-      initials: worker.initials,
-      accountableHumanName: worker.accountableHumanName,
-      activityLabel: derived.activityLabel,
-      lastUpdatedAt: worker.updatedAt ?? now,
+  const occupiedTeamsFromRuns = new Set<StageRoomId>();
+  for (const item of input.openCampaignRuns) {
+    if (item.run.finishedAt !== null) continue;
+    const team: StageRoomId = VALID_TEAMS.has(item.run.team) ? (item.run.team as StageRoomId) : 'red';
+    occupiedTeamsFromRuns.add(team);
+    const anchorId = claimAnchor(team);
+    const teamLabel = AGENT_TEAM_LABELS[team as AgentTeamDto] ?? team;
+    workers.push({
+      workerId: item.run.id,
+      displayName: item.run.agent,
+      role: teamLabel,
+      modelLabel: item.run.modelId || 'Org default model',
+      department: teamLabel,
+      characterId: characterIdFor(item.run.agent),
+      deskAnchorId: anchorId,
+      seatAnchorId: anchorId,
+      stageRoom: team,
+      preferredAnchorId: anchorId,
+      assignedTargetId: item.targetId,
+      deploymentMode: 'field',
+      isHoloRelay: false,
+      status: 'working',
+      initials: initialsFrom(item.run.agent),
+      activeTaskId: item.campaignId,
+      activeTaskTitle: item.run.playbookId ? `Playbook ${item.run.playbookId}` : 'Red-team campaign',
+      activityLabel: item.run.summary ?? (item.run.playbookId ? `Running ${item.run.playbookId}` : 'Executing task'),
+      lastUpdatedAt: item.run.startedAt,
       recentEvents: [],
     });
   }
 
-  return result;
-}
+  for (const [roleKey, activity] of Object.entries(input.activityByRole)) {
+    if (!ACTIVE_STATUSES.has(activity.status)) continue;
+    const roleTitle = roleKey.startsWith('role:') ? roleKey.slice(5) : roleKey;
+    const team: StageRoomId = activity.stageRoom ?? defaultStageRoomForRole(roleTitle);
+    // Avoid spawning a duplicate synthetic worker in the same team when live campaign runs are already shown there.
+    if (team === 'red' && occupiedTeamsFromRuns.has('red') && activity.status === 'working') {
+      continue;
+    }
+    const anchorId = activity.preferredAnchorId ?? claimAnchor(team);
+    const teamLabel = AGENT_TEAM_LABELS[team as AgentTeamDto] ?? team;
+    workers.push({
+      workerId: roleKey,
+      displayName: roleTitle,
+      role: teamLabel,
+      modelLabel: 'Configured model',
+      department: teamLabel,
+      characterId: characterIdFor(roleTitle),
+      deskAnchorId: anchorId,
+      seatAnchorId: anchorId,
+      stageRoom: team,
+      preferredAnchorId: anchorId,
+      ...(activity.targetId ? { assignedTargetId: activity.targetId } : {}),
+      deploymentMode: 'field',
+      isHoloRelay: false,
+      status: activity.status,
+      initials: initialsFrom(roleTitle),
+      ...(activity.incidentId ? { activeTaskId: activity.incidentId } : {}),
+      ...(activity.incidentTitle ? { activeTaskTitle: activity.incidentTitle } : {}),
+      activityLabel: activity.label,
+      ...(activity.message ? { errorMessage: activity.message } : {}),
+      lastUpdatedAt: activity.updatedAt ?? new Date().toISOString(),
+      recentEvents: input.recentEventsByRole[roleKey] ?? [],
+    });
+  }
 
-export interface OfficeDataSource {
-  getSnapshot: () => OfficeWorker[];
-  syncStudioState: (studioWorkers: readonly DigitalWorker[]) => OfficeWorker[];
-  setDisconnected: (disconnected: boolean) => void;
-  isDisconnected: () => boolean;
-}
-
-export interface StudioOfficeDataSourceDeps {
-  initialStudioWorkers: readonly DigitalWorker[];
-}
-
-export function createStudioOfficeDataSource(
-  deps: StudioOfficeDataSourceDeps,
-): OfficeDataSource {
-  let workersSnapshot = buildOfficeWorkersFromRoster(deps.initialStudioWorkers);
-  let disconnected = false;
-
-  return {
-    getSnapshot: () => workersSnapshot,
-    syncStudioState: (studioWorkers) => {
-      const prevById = new Map(workersSnapshot.map((w) => [w.workerId, w]));
-      workersSnapshot = buildOfficeWorkersFromRoster(studioWorkers).map((fresh) => {
-        const prev = prevById.get(fresh.workerId);
-        if (!prev) return fresh;
-        return {
-          ...fresh,
-          recentEvents: prev.recentEvents,
-        };
-      });
-      return workersSnapshot;
-    },
-    setDisconnected: (next) => {
-      disconnected = next;
-    },
-    isDisconnected: () => disconnected,
-  };
+  return workers;
 }

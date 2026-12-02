@@ -8,7 +8,7 @@ const clockFormat = new Intl.DateTimeFormat('en-GB', {
 });
 
 /**
- * The hero's bottom strip: the eight core workers on shift, a live
+ * The hero's bottom strip: the four agent teams on shift, a live
  * Ho Chi Minh City clock, and the one number that never moves: actions
  * taken without a human signature.
  */
@@ -24,7 +24,7 @@ export function ShiftTicker() {
     <div className="ticker" aria-label="Response team status">
       <div className="ticker-team">
         <span>
-          <b>8/8</b> workers on shift
+          <b>4/4</b> teams on shift
         </span>
       </div>
       <div className="ticker-clock">

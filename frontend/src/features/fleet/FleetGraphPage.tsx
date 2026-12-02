@@ -42,7 +42,7 @@ import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { GraphInspectorRail, type InspectorSelection } from './components/GraphInspectorRail';
 import { LensToolbar } from './components/LensToolbar';
 import {
@@ -65,10 +65,10 @@ const NODE_TYPES = {
 } as const;
 
 export function FleetGraphPage() {
-  const graphNavIntent = useWorkforceStore((s) => s.graphNavIntent);
-  const clearGraphNavIntent = useWorkforceStore((s) => s.clearGraphNavIntent);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const graphNavIntent = useAppStore((s) => s.graphNavIntent);
+  const clearGraphNavIntent = useAppStore((s) => s.clearGraphNavIntent);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 

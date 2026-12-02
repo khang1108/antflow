@@ -1,3 +1,4 @@
+import { STAGE_ROOM_ORDER } from '../model/tokens';
 import type { WorldAnchor, ZoneId } from '../model/types';
 import {
   BRIDGE_WALK_HALF_WIDTH,
@@ -576,7 +577,7 @@ export function createWalkableGrid(
   // Ensure every interactive walkable anchor cell for this room kind is explicitly open
   for (const anchor of OFFICE_ANCHORS) {
     if (anchor.interactionType === 'desk') continue;
-    if (anchor.zoneId === 'lounge' || anchor.zoneId === 'radar_tower' || anchor.zoneId === 'briefing_room' || anchor.zoneId === 'knowledge_lab' || anchor.zoneId === 'shield_post' || anchor.zoneId === 'coding_bay' || anchor.zoneId === 'docker_station' || anchor.zoneId === 'duel_arena' || anchor.zoneId === 'approval_hub') {
+    if ((STAGE_ROOM_ORDER as readonly string[]).includes(anchor.zoneId)) {
       continue;
     }
     if (roomKind === 'hq' && anchor.zoneId === 'service_pod') continue;

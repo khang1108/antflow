@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { IncidentSource, IncidentStatus, IncidentSummary } from '@contracts/index';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -111,7 +111,7 @@ export function IncidentsListPage() {
   const setFilter = useIncidentsStore((s) => s.setFilter);
   const loadList = useIncidentsStore((s) => s.loadList);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
+  const setRoute = useAppStore((s) => s.setRoute);
 
   const [page, setPage] = useState(1);
   const [previewId, setPreviewId] = useState<string | null>(null);

@@ -1,7 +1,8 @@
-import type { WorkerAccentColor } from '@domain/index';
 import { cn } from '@/shared/lib/cn';
 
-const ACCENT_MAP: Record<WorkerAccentColor, string> = {
+export type AvatarAccentColor = 'purple' | 'teal' | 'blue' | 'pink';
+
+const ACCENT_MAP: Record<AvatarAccentColor, string> = {
   purple: 'bg-[#1b1b22] text-zinc-200 ring-1 ring-[#2c2c35]',
   teal: 'bg-[#1b1b22] text-emerald-300 ring-1 ring-[#2c2c35]',
   blue: 'bg-[#1b1b22] text-sky-300 ring-1 ring-[#2c2c35]',
@@ -11,7 +12,7 @@ const ACCENT_MAP: Record<WorkerAccentColor, string> = {
 interface AvatarProps {
   initials: string;
   src?: string;
-  color?: WorkerAccentColor;
+  color?: AvatarAccentColor;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
 }

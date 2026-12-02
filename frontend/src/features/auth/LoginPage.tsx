@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { IslandCard } from '@/shared/ui/IslandCard';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { AntMascot3D } from './AntMascot3D';
 
 interface LoginPageProps {
@@ -24,10 +24,10 @@ const GRAIN_BACKGROUND_URL =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
 
 export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPageProps) {
-  const hasAccounts = useWorkforceStore((s) => s.hasAccounts);
-  const signIn = useWorkforceStore((s) => s.signIn);
-  const signUp = useWorkforceStore((s) => s.signUp);
-  const signInWithOAuth = useWorkforceStore((s) => s.signInWithOAuth);
+  const hasAccounts = useAppStore((s) => s.hasAccounts);
+  const signIn = useAppStore((s) => s.signIn);
+  const signUp = useAppStore((s) => s.signUp);
+  const signInWithOAuth = useAppStore((s) => s.signInWithOAuth);
 
   const [mode, setMode] = useState<'signin' | 'signup'>(hasAccounts ? 'signin' : 'signup');
   const [orgName, setOrgName] = useState('');
@@ -107,7 +107,7 @@ export function LoginPage({ onBackToHome, isAdminContext = false }: LoginPagePro
   const cardSubtitle = isAdminContext
     ? 'Organization admin credentials required'
     : mode === 'signup'
-      ? 'Auto-provisions 8 core security workers'
+      ? 'Provisions 4 agent teams across Red, Blue, Arbiter & Intel'
       : 'Authenticate to open your workspace';
 
   return (

@@ -3,7 +3,7 @@ import { ArrowLeft, Play, RefreshCw, XCircle } from 'lucide-react';
 import { openRepoConfigModal } from '@/features/repositories/repositories.utils';
 import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -50,9 +50,9 @@ export function IncidentCommandPage() {
   const error = useIncidentsStore((s) => s.error);
   const loadDetail = useIncidentsStore((s) => s.loadDetail);
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const openCampaign = useWorkforceStore((s) => s.openCampaign);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openCampaign = useAppStore((s) => s.openCampaign);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 

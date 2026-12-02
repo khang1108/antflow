@@ -19,10 +19,8 @@ import {
 } from '@/features/repositories/repositories.utils';
 import { AdvisoryImportPage } from '@/features/watchdog/AdvisoryImportPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
-import { WorkerProfilePage } from '@/features/worker-profile/WorkerProfilePage';
-import { WorkforcePage } from '@/features/workforce/WorkforcePage';
 import { ShortcutProvider } from '@/shared/shortcuts';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
 import { RepositoryDetailPage } from '@/features/repositories/RepositoryDetailPage';
@@ -37,10 +35,10 @@ function isAdminPath(pathname: string): boolean {
 }
 
 export function App() {
-  const route = useWorkforceStore((s) => s.route);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const authInitialized = useWorkforceStore((s) => s.authInitialized);
-  const initAuth = useWorkforceStore((s) => s.initAuth);
+  const route = useAppStore((s) => s.route);
+  const authSession = useAppStore((s) => s.authSession);
+  const authInitialized = useAppStore((s) => s.authInitialized);
+  const initAuth = useAppStore((s) => s.initAuth);
 
   const [pathname, setPathname] = useState(getCurrentPathname);
   const [repoOnboardingOpen, setRepoOnboardingOpen] = useState(false);
@@ -131,8 +129,6 @@ export function App() {
             {route === 'incident-command' && <IncidentCommandPage />}
             {route === 'campaigns' && <CampaignsPage />}
             {route === 'playbooks' && <PlaybooksPage />}
-            {route === 'response-team' && <WorkforcePage />}
-            {route === 'profile' && <WorkerProfilePage />}
             {route === 'approvals' && <ApprovalsPage />}
             {route === 'policies' && <RemediationPoliciesPage />}
             {route === 'settings' && <SettingsPage />}

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { httpClient } from '@/shared/auth/authClient';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
-import { LLM_REASONING_EFFORTS } from './workersApi';
+
+export const agentTeamSchema = z.enum(['red', 'blue', 'arbiter', 'intel']);
+export type AgentTeam = z.infer<typeof agentTeamSchema>;
 
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
@@ -213,15 +215,11 @@ export const telemetryDashboardResponseSchema = z.object({
       )
       .default([]),
   }),
-  workforceTelemetry: z.array(
+  teamTelemetry: z.array(
     z.object({
-      workerId: z.string(),
-      slug: z.string(),
-      displayName: z.string(),
-      roleTitle: z.string(),
-      department: z.string(),
-      lifecycleState: z.string(),
-      effort: z.enum([...LLM_REASONING_EFFORTS, 'deterministic']),
+      team: agentTeamSchema,
+      label: z.string(),
+      openRuns: z.number().int().nonnegative(),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),
@@ -253,7 +251,7 @@ export const telemetryDashboardResponseSchema = z.object({
       severity: z.string().nullable(),
       status: z.string(),
       progressPct: z.number().int().min(0).max(100),
-      workerSlugs: z.array(z.string()),
+      teams: z.array(agentTeamSchema),
       openedAt: z.string(),
       updatedAt: z.string(),
     }),
@@ -263,7 +261,7 @@ export const telemetryDashboardResponseSchema = z.object({
 export type TelemetryDashboardResponse = z.infer<typeof telemetryDashboardResponseSchema>;
 export type TelemetryTrafficBucket = TelemetryDashboardResponse['trafficSeries']['buckets'][number];
 export type TelemetryTrafficMarker = TelemetryDashboardResponse['trafficSeries']['markers'][number];
-export type TelemetryWorkforceItem = TelemetryDashboardResponse['workforceTelemetry'][number];
+export type TelemetryTeamItem = TelemetryDashboardResponse['teamTelemetry'][number];
 export type TelemetryLiveFeedItem = TelemetryDashboardResponse['liveFeed'][number];
 export type TelemetryRecentOperation = TelemetryDashboardResponse['recentOperations'][number];
 export type TelemetryContainmentShield = TelemetryDashboardResponse['activeDefenses']['containmentShields'][number];

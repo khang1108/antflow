@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FileCheck2, GitBranch, Lock, XCircle } from 'lucide-react';
 import { canaryConfigSchema, DEFAULT_CANARY_CONFIG, type RemediationPolicy } from '@contracts/index';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InsightCard } from '@/shared/ui/IslandCard';
@@ -25,8 +25,8 @@ function formatDate(iso: string | null | undefined): string {
 const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function RemediationPoliciesPage() {
-  const showToast = useWorkforceStore((s) => s.showToast);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const showToast = useAppStore((s) => s.showToast);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 

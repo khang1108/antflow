@@ -5,7 +5,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { openRepoConfigModal } from './repositories.utils';
 import { BusinessInvariantsPanel } from './BusinessInvariantsPanel';
 import { MissedBugsPanel } from './MissedBugsPanel';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import './repository-detail.css';
 
 const TABS = [
@@ -20,17 +20,17 @@ const TABS = [
 type Tab = (typeof TABS)[number]['id'];
 
 export function RepositoryDetailPage() {
-  const intent = useWorkforceStore((state) => state.repositoryNavIntent);
+  const intent = useAppStore((state) => state.repositoryNavIntent);
   return <RepositoryDetailView key={intent?.targetId ?? 'none'} />;
 }
 
 function RepositoryDetailView() {
-  const intent = useWorkforceStore((state) => state.repositoryNavIntent);
-  const targets = useWorkforceStore((state) => state.security.targets);
-  const setRoute = useWorkforceStore((state) => state.setRoute);
-  const openGraph = useWorkforceStore((state) => state.openKnowledgeGraph);
-  const openCampaign = useWorkforceStore((state) => state.openCampaign);
-  const isOrgAdmin = useWorkforceStore(
+  const intent = useAppStore((state) => state.repositoryNavIntent);
+  const targets = useAppStore((state) => state.security.targets);
+  const setRoute = useAppStore((state) => state.setRoute);
+  const openGraph = useAppStore((state) => state.openKnowledgeGraph);
+  const openCampaign = useAppStore((state) => state.openCampaign);
+  const isOrgAdmin = useAppStore(
     (state) => state.authSession?.principal.roles.includes('org_admin') ?? false,
   );
   const [tab, setTab] = useState<Tab>('overview');

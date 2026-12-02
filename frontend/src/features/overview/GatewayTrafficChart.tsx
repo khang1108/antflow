@@ -5,7 +5,7 @@ import type {
   TelemetryTrafficMarker,
   TelemetryWindow,
 } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import {
   buildSmoothAreaPath,

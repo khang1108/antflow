@@ -10,7 +10,7 @@ export interface CampaignSession {
   id: string;
   role: string;
   owner: string;
-  ownerWorkerId?: string;
+  team?: string;
   taskIds?: readonly string[];
   parentId?: string;
   task: string;

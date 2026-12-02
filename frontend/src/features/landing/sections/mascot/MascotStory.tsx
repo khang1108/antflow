@@ -86,7 +86,7 @@ export function MascotStory() {
       className="meet"
       id="meet"
       ref={sectionRef}
-      aria-label="One incident, told by an AntFlow worker"
+      aria-label="One incident, told by an AntFlow agent"
     >
       <div className="meet-stage">
         <div className="meet-bg" aria-hidden="true" />

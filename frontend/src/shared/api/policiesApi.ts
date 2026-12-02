@@ -11,8 +11,8 @@ import { httpClient } from '@/shared/auth/authClient';
 export const securityApprovalSchema = z.object({
   id: z.string(),
   orgId: z.string(),
-  sessionId: z.string(),
-  workerId: z.string(),
+  incidentId: z.string().nullable(),
+  requestedBy: z.string(),
   actionFingerprint: z.string(),
   subject: z.string(),
   resource: z.string(),

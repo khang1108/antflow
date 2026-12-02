@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { containmentActionSchema } from '@contracts/index';
 import { ContainmentBlock } from './ContainmentBlock';
 
-vi.mock('@/store/useWorkforceStore', () => ({ useWorkforceStore: (select: (state: { authSession: null }) => unknown) => select({ authSession: null }) }));
+vi.mock('@/store/useAppStore', () => ({ useAppStore: (select: (state: { authSession: null }) => unknown) => select({ authSession: null }) }));
 afterEach(() => vi.useRealTimers());
 
 const action = (status: 'active' | 'pending_approval' | 'expired' | 'lifted') => containmentActionSchema.parse({

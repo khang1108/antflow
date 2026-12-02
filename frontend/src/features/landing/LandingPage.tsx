@@ -95,7 +95,7 @@ export function LandingPage({
               height: 900,
             }}
             hotspots={OFFICE_HOTSPOTS}
-            caption="Every worker has a desk, a job description and a status. When an incident starts, you see who picked it up and which service they are working in."
+            caption="Every running agent has a desk in its team’s room and a live status. When an incident starts, you see which agents picked it up and which service they are working in."
           />
           <RoleMarquee />
           <ExposureWindow />

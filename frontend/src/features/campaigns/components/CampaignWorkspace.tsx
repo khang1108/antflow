@@ -52,7 +52,7 @@ type SessionNode = Node<
 
 function sessionRoleTone(owner: string): 'recon' | 'red' | 'blue' {
   const lower = owner.toLowerCase();
-  if (lower.includes('recon') || lower.includes('intel') || lower.includes('triage')) return 'recon';
+  if (lower.includes('recon') || lower.includes('intel') || lower.includes('triage') || lower.includes('arbiter')) return 'recon';
   if (lower.includes('blue')) return 'blue';
   return 'red';
 }

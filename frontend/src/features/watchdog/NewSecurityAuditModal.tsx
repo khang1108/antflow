@@ -13,7 +13,7 @@ import {
   formatTargetStackSummary,
   openRepoOnboardingModal,
 } from '@/features/repositories/repositories.utils';
-import { useWorkforceStore } from '../../store/useWorkforceStore';
+import { useAppStore } from '../../store/useAppStore';
 import { systemOf, useSystems } from '../repositories/useSystems';
 
 interface NewSecurityAuditModalProps {
@@ -29,7 +29,7 @@ export function NewSecurityAuditModal({
   onClose,
   onAuditCreated,
 }: NewSecurityAuditModalProps) {
-  const { authSession, security, setSecurityTargets, showToast } = useWorkforceStore();
+  const { authSession, security, setSecurityTargets, showToast } = useAppStore();
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [loadError, setLoadError] = useState<string | null>(null);

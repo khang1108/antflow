@@ -132,7 +132,9 @@ export class OfficeAgentManager {
 
         const fallbackAnchor =
           (this.roomKind === 'campus'
-            ? CAMPUS_ANCHORS_BY_ID.get('lounge-sofa-01')
+            ? (CAMPUS_ANCHORS_BY_ID.get(worker.seatAnchorId) ??
+              CAMPUS_ANCHORS.find((a) => a.zoneId === directive.targetZone && a.interactionType !== 'desk') ??
+              CAMPUS_ANCHORS[0])
             : undefined) ?? OFFICE_ANCHORS_BY_ID.get(worker.seatAnchorId);
         const startAnchor = initialAnchor ?? fallbackAnchor;
         const startX = startAnchor?.position.x ?? 0;
@@ -197,7 +199,6 @@ export class OfficeAgentManager {
 
       const zoneChangedWhileIdleWandering =
         existing.isWandering &&
-        directive.targetZone !== 'lounge' &&
         existing.targetZone !== directive.targetZone;
 
       if (

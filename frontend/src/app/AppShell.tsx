@@ -7,12 +7,11 @@ import {
   Search,
   Settings as SettingsIcon,
   ShieldAlert,
-  Users,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import logoUrl from '../assets/Logo.png';
-import { useWorkforceStore, type AppRoute } from '@/store/useWorkforceStore';
+import { useAppStore, type AppRoute } from '@/store/useAppStore';
 import { approvalsApi } from '@/shared/api/policiesApi';
 import { shieldApi } from '@/shared/api/shieldApi';
 import { useShortcut } from '@/shared/shortcuts';
@@ -50,7 +49,6 @@ function getRouteIcon(route: AppRoute): LucideIcon {
   if (matched) return matched.icon;
   if (route === 'incident-command') return ShieldAlert;
   if (route === 'repository-detail') return NAV_ITEMS.find((item) => item.id === 'repositories')?.icon ?? SettingsIcon;
-  if (route === 'profile') return Users;
   return SettingsIcon;
 }
 
@@ -70,19 +68,12 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const route = useWorkforceStore((s) => s.route);
-  const organization = useWorkforceStore((s) => s.organization);
-  const principal = useWorkforceStore((s) => s.principal);
-  const workers = useWorkforceStore((s) => s.workers);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const setCommandPaletteOpen = useWorkforceStore((s) => s.setCommandPaletteOpen);
-  const signOut = useWorkforceStore((s) => s.signOut);
-  const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
-
-  useEffect(() => {
-    // Offline/preview mode keeps the local roster; the next mount retries.
-    void syncBackendWorkers().catch(() => undefined);
-  }, [organization.id, syncBackendWorkers]);
+  const route = useAppStore((s) => s.route);
+  const organization = useAppStore((s) => s.organization);
+  const principal = useAppStore((s) => s.principal);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const signOut = useAppStore((s) => s.signOut);
 
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const approvalsReqSeqRef = useRef(0);
@@ -315,15 +306,12 @@ export function AppShell({ children }: AppShellProps) {
                 const showDivider = idx > 0 && item.group !== prevGroup;
                 const active =
                   route === item.id ||
-                  (item.id === 'response-team' && route === 'profile') ||
                   (item.id === 'repositories' && route === 'repository-detail') ||
                   (item.id === 'incidents' && route === 'incident-command');
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount
-                    : item.id === 'response-team'
-                      ? workers.length
-                      : null;
+                    : null;
 
                 return (
                   <div key={item.id} className="w-full">
@@ -461,15 +449,12 @@ export function AppShell({ children }: AppShellProps) {
               {NAV_ITEMS.map((item) => {
                 const active =
                   route === item.id ||
-                  (item.id === 'response-team' && route === 'profile') ||
                   (item.id === 'repositories' && route === 'repository-detail') ||
                   (item.id === 'incidents' && route === 'incident-command');
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount
-                    : item.id === 'response-team'
-                      ? workers.length
-                      : null;
+                    : null;
 
                 return (
                   <button

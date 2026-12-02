@@ -26,7 +26,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { Modal } from '@/shared/ui/Modal';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import {
   buildOnboardPayload,
   buildStarterPipelineYaml,
@@ -65,10 +65,10 @@ function OnboardRepositoryContent({
   onOnboarded,
   onCompletedChange,
 }: OnboardRepositoryContentProps) {
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
-  const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openKnowledgeGraph = useAppStore((s) => s.openKnowledgeGraph);
+  const setSecurityTargets = useAppStore((s) => s.setSecurityTargets);
+  const showToast = useAppStore((s) => s.showToast);
 
   const isEditMode = Boolean(editTargetId);
 

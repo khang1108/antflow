@@ -42,24 +42,24 @@ interface WarRoomChatPanelProps {
 }
 
 const ROLE_NAME_COLOR: Readonly<Record<string, string>> = {
-  'Threat Intel Analyst': '#38bdf8',
-  'Triage & Hunt Analyst': '#fbbf24',
-  'Recon & Threat Modeler': '#2dd4bf',
-  'Red Team Operator': '#fb7185',
-  'Blue Team Engineer': '#34d399',
-  'Containment Officer': '#fbbf24',
-  'Security Gatekeeper': '#38bdf8',
+  'threat-intel-digest': '#38bdf8',
+  'anomaly-triage': '#fbbf24',
+  'surface-mapper': '#2dd4bf',
+  'Red Team': '#fb7185',
+  'Blue Team': '#34d399',
+  'containment-reviewer': '#fbbf24',
+  'gatekeeper-reviewer': '#38bdf8',
   Arbiter: '#e4e4e7',
 };
 
 const ROLE_FALLBACK_INITIALS: Readonly<Record<string, string>> = {
-  'Threat Intel Analyst': 'TI',
-  'Triage & Hunt Analyst': 'TH',
-  'Recon & Threat Modeler': 'RT',
-  'Red Team Operator': 'RO',
-  'Blue Team Engineer': 'BT',
-  'Containment Officer': 'CO',
-  'Security Gatekeeper': 'SG',
+  'threat-intel-digest': 'TI',
+  'anomaly-triage': 'TH',
+  'surface-mapper': 'RT',
+  'Red Team': 'RO',
+  'Blue Team': 'BT',
+  'containment-reviewer': 'CO',
+  'gatekeeper-reviewer': 'SG',
   Arbiter: 'AR',
 };
 
@@ -281,8 +281,9 @@ export function WarRoomChatPanel({
     if (activeWorkingAgents.length > 1) {
       return `${activeWorkingAgents.length} agents collaborating…`;
     }
-    const memberCount = workers.length > 0 ? workers.length : 8;
-    return `${memberCount} members · ${trackedIncidents.length} tracked`;
+    return workers.length > 0
+      ? `${workers.length} active · ${trackedIncidents.length} tracked`
+      : `${trackedIncidents.length} tracked`;
   }, [activeWorkingAgents, isReconnecting, trackedIncidents.length, workers.length]);
 
   const handleToggleRole = (roleTitle: string) => {

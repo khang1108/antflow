@@ -6,7 +6,7 @@ import {
   type TelemetryWindow,
 } from '@/shared/api/telemetryApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { HeroKpiStrip } from './HeroKpiStrip';
@@ -23,16 +23,14 @@ type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 const TABS: ReadonlyArray<{ id: OverviewTab; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'gateway', label: 'Gateway & Canary' },
-  { id: 'workforce', label: 'Workforce & Trust' },
+  { id: 'workforce', label: 'Agent Teams & Trust' },
 ];
 
 const POLL_INTERVAL_MS = 5000;
 
 export function OverviewPage() {
-  const workers = useWorkforceStore((s) => s.workers);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const selectWorker = useWorkforceStore((s) => s.selectWorker);
+  const authSession = useAppStore((s) => s.authSession);
+  const setRoute = useAppStore((s) => s.setRoute);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
 
@@ -245,8 +243,6 @@ export function OverviewPage() {
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
-                workers={workers}
-                workforceTelemetry={dashboard?.workforceTelemetry ?? []}
                 onNavigate={setRoute}
                 onOpenIncident={handleOpenIncident}
               />
@@ -272,12 +268,10 @@ export function OverviewPage() {
         {activeTab === 'workforce' && (
           <div className="space-y-4">
             <WorkforceCostPanel
-              workforceTelemetry={dashboard?.workforceTelemetry ?? []}
-              workers={workers}
+              teamTelemetry={dashboard?.teamTelemetry ?? []}
               m7m8={dashboard?.kpis.m7m8Operations ?? null}
               m4m5={dashboard?.kpis.m4m5Trust ?? null}
               onOpenIncident={handleOpenIncident}
-              onSelectWorker={selectWorker}
             />
             <LiveTelemetryFeed
               items={dashboard?.liveFeed ?? []}

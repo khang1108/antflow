@@ -32,7 +32,7 @@ import {
 } from '@/shared/api/securityApi';
 import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.utils';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -149,9 +149,9 @@ export function AdvisoryImportPage({
 
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
   const setIncidentFilter = useIncidentsStore((s) => s.setFilter);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const authSession = useAppStore((s) => s.authSession);
+  const showToast = useAppStore((s) => s.showToast);
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const loadAdvisories = useCallback(async () => {

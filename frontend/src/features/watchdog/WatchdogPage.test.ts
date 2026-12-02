@@ -33,8 +33,8 @@ const mockWorkforceState = vi.hoisted(() => ({
   showToast: () => undefined,
 }));
 
-vi.mock('@/store/useWorkforceStore', () => ({
-  useWorkforceStore: (selector?: (state: typeof mockWorkforceState) => unknown) =>
+vi.mock('@/store/useAppStore', () => ({
+  useAppStore: (selector?: (state: typeof mockWorkforceState) => unknown) =>
     selector ? selector(mockWorkforceState) : mockWorkforceState,
 }));
 

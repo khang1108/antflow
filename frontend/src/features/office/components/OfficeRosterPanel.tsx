@@ -3,7 +3,7 @@ import { Pin, PinOff, Plus, Search } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { markUiMotionActive } from '@/shared/lib/uiMotionGate';
 import { Avatar } from '@/shared/ui/Avatar';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
 import { OFFICE_STATUS_META, STAGE_ROOM_META, ZONE_LABELS } from '../model/tokens';
 import type { OfficeWorker, WorkerStatus } from '../model/types';
@@ -55,7 +55,7 @@ export function OfficeRosterPanel({
   activeDeptKind = 'all',
   activeDeptName,
 }: OfficeRosterPanelProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
   const [pinnedOpen, setPinnedOpen] = useState(false);
@@ -302,8 +302,8 @@ export function OfficeRosterPanel({
                 <span
                   title={
                     activeDeptKind === 'repo_department'
-                      ? `Service Pod on standby (${activeDeptName ?? 'Pod'})`
-                      : 'No response team members yet'
+                      ? `${activeDeptName ?? 'Team room'} is idle`
+                      : 'No active agent runs'
                   }
                   className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-dashed border-[#2c2c36] bg-[#15151b] font-mono text-[11px] text-zinc-400"
                 >
@@ -312,13 +312,13 @@ export function OfficeRosterPanel({
                 <div className="af-rail-reveal af-subcard min-w-0 flex-1 border-dashed px-3 py-3 text-left">
                   <p className="text-xs font-medium text-zinc-200">
                     {activeDeptKind === 'repo_department'
-                      ? 'Service Pod on standby'
-                      : 'No response team members yet'}
+                      ? `${activeDeptName ?? 'Team room'} is idle`
+                      : 'No active agent runs'}
                   </p>
                   <p className="mt-1 text-[0.72rem] leading-relaxed text-zinc-400">
                     {activeDeptKind === 'repo_department'
-                      ? `No specialists are currently deployed to ${activeDeptName ?? 'this Service Pod'} — all 8 agents are stationed at Security HQ.`
-                      : 'The response team is provisioned automatically for every organization. Reload to sync it.'}
+                      ? `No agents are currently running in ${activeDeptName ?? 'this room'}.`
+                      : 'Desks remain empty until a campaign run or incident pipeline starts an agent.'}
                   </p>
                 </div>
               </div>
@@ -345,7 +345,7 @@ export function OfficeRosterPanel({
                     ? anchorId
                     : `${anchorId} · ${ZONE_LABELS[zoneId].replace('Workstations ', '')}`;
 
-                const deploymentTag = worker.assignedTargetId && worker.stageRoom !== 'lounge'
+                const deploymentTag = worker.assignedTargetId
                   ? {
                       text: `→ ${worker.assignedTargetId}`,
                       className:
@@ -363,9 +363,9 @@ export function OfficeRosterPanel({
                         title: `${stageMeta.label} — ${stageMeta.subtitle}`,
                       }
                     : {
-                        text: 'Lounge',
+                        text: 'Standby',
                         className: 'border-[#2c2c35] bg-[#18181f] text-zinc-400',
-                        title: 'Standing by at Central Lounge',
+                        title: 'Agent run standby',
                       };
 
                 const deploymentBadge = isHolo

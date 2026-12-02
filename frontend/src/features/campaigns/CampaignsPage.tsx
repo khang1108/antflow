@@ -12,7 +12,7 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { CampaignDetail } from './CampaignDetail';
 import { errorMessage } from './useEngineerRole';
 
@@ -40,7 +40,7 @@ function scopeLabel(c: CampaignDto): string {
  */
 export function CampaignsPage() {
   // Read once: the page remounts on every navigation, and openCampaign() always navigates here.
-  const intent = useWorkforceStore((state) => state.campaignNavIntent);
+  const intent = useAppStore((state) => state.campaignNavIntent);
   const [campaigns, setCampaigns] = useState<CampaignDto[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(intent?.campaignId ?? null);
   const [kind, setKind] = useState<CampaignKindDto | 'all'>('all');

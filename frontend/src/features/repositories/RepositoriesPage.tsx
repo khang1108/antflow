@@ -28,7 +28,7 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
 import { SystemBadge, SystemsPanel } from './SystemsPanel';
 import { systemOf, useSystems } from './useSystems';
@@ -44,13 +44,13 @@ import {
 } from './repositories.utils';
 
 export function RepositoriesPage() {
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const openCampaign = useWorkforceStore((s) => s.openCampaign);
-  const openRepository = useWorkforceStore((s) => s.openRepository);
-  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
-  const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const authSession = useAppStore((s) => s.authSession);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openCampaign = useAppStore((s) => s.openCampaign);
+  const openRepository = useAppStore((s) => s.openRepository);
+  const openKnowledgeGraph = useAppStore((s) => s.openKnowledgeGraph);
+  const setSecurityTargets = useAppStore((s) => s.setSecurityTargets);
+  const showToast = useAppStore((s) => s.showToast);
 
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
   const systems = useSystems();
@@ -285,12 +285,12 @@ export function RepositoriesPage() {
           </div>
 
           <div className="p-5 transition-colors hover:bg-[#16161d]/60">
-            <div className="af-kpi-label">Service Pods &amp; Shared Team</div>
+            <div className="af-kpi-label">Service Pods &amp; Agent Teams</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
-              {kpi.repoCount} <span className="text-sm font-normal text-zinc-400">·</span> 8
+              {kpi.repoCount} <span className="text-sm font-normal text-zinc-400">·</span> 4
             </div>
             <div className="mt-1 text-[0.75rem] text-zinc-400 tabular-nums">
-              8 shared HQ workers across service pods
+              4 agent teams across service pods
             </div>
           </div>
 
@@ -437,7 +437,7 @@ export function RepositoriesPage() {
                             <span className="text-zinc-400">GitHub: {target.githubRepo}</span>
                           )}
                           <span className="text-zinc-400">
-                            Pod: {target.targetId} · Shared 8-worker HQ team
+                            Pod: {target.targetId} · 4 agent teams
                           </span>
                         </div>
 

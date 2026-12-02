@@ -18,14 +18,14 @@ function fmt(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : '—';
 }
 
-/** Advisory only: the Containment Officer's replay over recent legitimate traffic. */
+/** Advisory only: `containment-reviewer` agent's replay over recent legitimate traffic. */
 function ContainmentReviewNote({ review }: { review: ContainmentReview }) {
   const pct = (review.falsePositiveRate * 100).toFixed(1);
   const tone = review.falsePositiveRate === 0 ? 'text-emerald-400' : review.falsePositiveRate < 0.01 ? 'text-amber-300' : 'text-rose-400';
   return (
     <div className="af-subcard space-y-1 px-3.5 py-2.5 text-[0.75rem]" data-testid="containment-review">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400">
-        <span className="font-medium text-zinc-200">Containment Officer review</span>
+        <span className="font-medium text-zinc-200">Containment reviewer</span>
         <span>
           Est. false positives <span className={`font-mono tabular-nums ${tone}`}>{pct}%</span>
           {' '}({review.matchedLegitRequests}/{review.sampledLegitRequests} legit requests)

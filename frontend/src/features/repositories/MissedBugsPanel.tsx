@@ -3,7 +3,7 @@ import { Bug } from 'lucide-react';
 import { campaignsApi, type MissedBugReportDto } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const INPUT = 'w-full rounded-xl border border-[#26262f] bg-[#0f0f14] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600';
 
@@ -12,7 +12,7 @@ const INPUT = 'w-full rounded-xl border border-[#26262f] bg-[#0f0f14] px-3 py-2 
  * It is kept as eval data and wakes skill-improver, which can only propose a skill version.
  */
 export function MissedBugsPanel({ targetId }: { targetId: string }) {
-  const isOrgAdmin = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
+  const isOrgAdmin = useAppStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
   const [reports, setReports] = useState<MissedBugReportDto[]>([]);
   const [title, setTitle] = useState('');
   const [vulnClass, setVulnClass] = useState('');

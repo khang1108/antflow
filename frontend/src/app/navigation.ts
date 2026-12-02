@@ -9,12 +9,11 @@ import {
   Radar,
   ShieldAlert,
   ShieldCheck,
-  Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 
-export type NavGroup = 'command' | 'intel' | 'workforce';
+export type NavGroup = 'command' | 'intel' | 'operations';
 
 export interface NavItem {
   id: AppRoute;
@@ -32,9 +31,8 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'repositories', label: 'Repositories', icon: FolderGit2, group: 'intel' },
   { id: 'playbooks', label: 'Playbooks', icon: BookOpen, group: 'intel' },
   { id: 'watchdog', label: 'Signal Sources', icon: Radar, group: 'intel' },
-  { id: 'policies', label: 'Policies', icon: FileCheck2, group: 'workforce' },
-  { id: 'response-team', label: 'Response Team', icon: Users, group: 'workforce' },
-  { id: 'office', label: '3D Office', icon: Building2, group: 'workforce' },
+  { id: 'policies', label: 'Policies', icon: FileCheck2, group: 'operations' },
+  { id: 'office', label: '3D Office', icon: Building2, group: 'operations' },
 ];
 
 export const ROUTE_TITLES: Record<AppRoute, string> = {
@@ -48,8 +46,6 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   campaigns: 'Red-team Campaigns',
   playbooks: 'Playbooks & Agents',
   watchdog: 'Signal Sources',
-  'response-team': 'Response Team',
-  profile: 'Worker Profile',
   approvals: 'Approvals',
   policies: 'Autonomy Policies',
   settings: 'Settings',

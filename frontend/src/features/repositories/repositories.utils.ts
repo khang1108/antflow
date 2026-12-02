@@ -6,7 +6,7 @@ import type {
   TargetSource,
   UpdateTargetConfigInputDto,
 } from '@/shared/api/securityApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 
 export type TargetsUpdatedAction = 'onboarded' | 'updated' | 'deleted' | 'resynced';
 

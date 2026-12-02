@@ -16,16 +16,7 @@ export type LogicalAction =
   | 'work'
   | 'talk';
 
-export type StageRoomId =
-  | 'lounge'
-  | 'radar_tower'
-  | 'briefing_room'
-  | 'knowledge_lab'
-  | 'shield_post'
-  | 'coding_bay'
-  | 'docker_station'
-  | 'duel_arena'
-  | 'approval_hub';
+export type StageRoomId = 'red' | 'blue' | 'arbiter' | 'intel';
 
 export type ZoneId =
   | StageRoomId

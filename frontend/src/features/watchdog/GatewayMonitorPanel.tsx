@@ -12,7 +12,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const POLL_MS = 3000;
 const INPUT_CLASS = 'af-capsule-select h-8';
@@ -59,10 +59,10 @@ export function GatewayMonitorPanel({
   initialDetections = [],
   initialAnomalies = [],
 }: GatewayMonitorPanelProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [targets, setTargets] = useState<SecurityTargetSummary[]>(initialTargets);
   const [targetId, setTargetId] = useState(

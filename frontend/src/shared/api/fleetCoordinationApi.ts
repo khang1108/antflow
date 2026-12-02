@@ -1,6 +1,6 @@
 import { httpClient } from '@/shared/auth/authClient';
 import type { CrossServiceAttackPath, CrossServiceLink } from './fleetGraphApi';
-import type { LlmReasoningEffortDto } from './workersApi';
+import type { LlmReasoningEffortDto } from './integrationsApi';
 
 export type DepartmentStatus = 'idle' | 'active' | 'negotiating';
 

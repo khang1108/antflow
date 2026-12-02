@@ -38,7 +38,12 @@ import {
   findCampusRoomAt,
 } from '../simulation/campusLayout';
 import type { ConduitTone, WorkflowStagePlan } from '../state/departmentRoster';
-import type { OfficeViewportHandle } from './OfficeViewport3D';
+
+export interface OfficeViewportHandle {
+  focusWorker: (workerId: string) => void;
+  resetOverview: () => void;
+  zoomBy?: (factor: number) => void;
+}
 
 export interface CampusViewport3DProps {
   ref?: Ref<OfficeViewportHandle>;
@@ -65,7 +70,7 @@ const MIN_ZOOM = 0.36;
 const MAX_ZOOM = 2.8;
 const LOD_ZOOM_THRESHOLD = 1.15;
 
-const RED_TEAM_ROLES: ReadonlySet<string> = new Set(['Red Team Operator']);
+const RED_TEAM_ROLES: ReadonlySet<string> = new Set(['Red Team']);
 const isRedTeam = (role: string): boolean => RED_TEAM_ROLES.has(role);
 
 function projectWorldToScreen(
@@ -142,7 +147,7 @@ export function CampusViewport3D({
     const map = new Map<StageRoomId, RoomVisualStatus>();
     for (const [roomId, summary] of stagePlan.summaryByRoomId) {
       map.set(roomId, {
-        active: summary.active || (roomId === 'lounge' && summary.workerCount > 0),
+        active: summary.active,
         tone: summary.tone,
       });
     }
@@ -755,7 +760,7 @@ export function CampusViewport3D({
           const dotClass = getToneDotClass(
             summary?.tone ?? 'idle',
             active,
-            room.id === 'lounge',
+            false,
           );
 
           return (
@@ -800,9 +805,7 @@ export function CampusViewport3D({
           const meta = OFFICE_STATUS_META[worker.status];
           const isSelected = worker.workerId === selectedWorkerId;
           const isHovered = worker.workerId === hoveredWorkerId;
-          const showTargetTag = Boolean(
-            worker.assignedTargetId && worker.stageRoom !== 'lounge',
-          );
+          const showTargetTag = Boolean(worker.assignedTargetId);
 
           return (
             <button

@@ -1,5 +1,6 @@
 import {
   ACTIVE_CAMPAIGN_STATUSES,
+  AGENT_TEAM_LABELS,
   type AgentCatalogEntryDto,
   type BlackboardEntryDto,
   type CampaignAgentRunDto,
@@ -33,10 +34,8 @@ const VERDICT_STATE: Record<JudgeVerdictDto, CandidateRecord['updates'][number][
 };
 
 export interface AdapterContext {
-  /** Agent definitions from `GET /security/agents`; `ownerWorker` names the owning core worker. */
+  /** Agent definitions from `GET /security/agents`; `team` names the owning team. */
   catalog?: readonly AgentCatalogEntryDto[];
-  /** Worker id -> display role, used when the catalog has no entry for an agent. */
-  workerRoles?: ReadonlyMap<string, string>;
 }
 
 interface PendingEvent extends CampaignEvent {
@@ -63,8 +62,12 @@ function runAt(runs: readonly CampaignAgentRunDto[], agent: string, at: string):
 export function adaptCampaignDetail(detail: CampaignDetailDto, context: AdapterContext = {}): CampaignRecord {
   const { campaign, agentRuns, entries, candidates, judgeSessions } = detail;
   const active = ACTIVE_CAMPAIGN_STATUSES.includes(campaign.status);
-  const ownerOf = (run: CampaignAgentRunDto) =>
-    context.catalog?.find((agent) => agent.name === run.agent)?.ownerWorker ?? context.workerRoles?.get(run.workerId) ?? run.workerId;
+  const teamOf = (run: CampaignAgentRunDto) =>
+    context.catalog?.find((agent) => agent.name === run.agent)?.team ?? run.team;
+  const ownerOf = (run: CampaignAgentRunDto) => {
+    const team = teamOf(run);
+    return AGENT_TEAM_LABELS[team] ?? team;
+  };
   const runIds = new Set(agentRuns.map((run) => run.id));
 
   const pending: PendingEvent[] = [];
@@ -170,7 +173,7 @@ export function adaptCampaignDetail(detail: CampaignDetailDto, context: AdapterC
       id: run.id,
       role: run.agent,
       owner: ownerOf(run),
-      ownerWorkerId: run.workerId,
+      team: teamOf(run),
       parentId: run.parentRunId && runIds.has(run.parentRunId) ? run.parentRunId : ORCHESTRATOR_SESSION_ID,
       task: run.playbookId ? `Playbook ${run.playbookId}` : run.agent === 'arbiter-judge' ? 'Judge session' : (run.summary ?? 'Agent run'),
       startedAt: at(`run-start:${run.id}`),

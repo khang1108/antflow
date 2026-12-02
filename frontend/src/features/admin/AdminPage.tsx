@@ -28,7 +28,7 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { Toast } from '@/shared/ui/Toast';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { LlmAllowedModelsEditor } from './LlmAllowedModelsEditor';
 
 interface AdminPageProps {
@@ -40,9 +40,9 @@ const INPUT_CLASS = 'af-capsule-input w-full';
 type AdminSection = 'all' | 'runtime' | 'providers' | 'github';
 
 export function AdminPage({ onExitAdmin }: AdminPageProps) {
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const signOut = useWorkforceStore((s) => s.signOut);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const authSession = useAppStore((s) => s.authSession);
+  const signOut = useAppStore((s) => s.signOut);
+  const showToast = useAppStore((s) => s.showToast);
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
   const [adminTab, setAdminTab] = useState<'runtime' | 'llm' | 'github'>('runtime');
 
@@ -512,7 +512,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
             <div>
               <h2 className="text-sm font-semibold text-zinc-100">AI Model Providers</h2>
               <p className="mt-0.5 text-[0.75rem] text-zinc-400">
-                Credentials are encrypted at rest and never exposed to Digital Workers or browser state.
+                Credentials are encrypted at rest and never exposed to AI agents or browser state.
               </p>
             </div>
             <Button
@@ -661,7 +661,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                     onChange={(e) => setLlmIsDefault(e.target.checked)}
                     className="h-3.5 w-3.5 accent-zinc-200"
                   />
-                  Set as default provider for organization Digital Workers
+                  Set as default provider for organization AI agents
                 </label>
                 <Button type="submit" variant="primary" disabled={llmSaving}>
                   <KeyRound className="h-3.5 w-3.5" />
@@ -764,7 +764,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
                       </div>
                     ) : (
                       <p className="text-[0.75rem] text-amber-400">
-                        No models allowed yet — members cannot select this provider for their workers.
+                        No models allowed yet — members cannot select this provider for their agents.
                       </p>
                     )}
 

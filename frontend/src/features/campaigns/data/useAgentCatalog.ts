@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { campaignsApi, type AgentCatalogEntryDto } from '@/shared/api/campaignsApi';
+import { campaignsApi, type AgentCatalogEntryDto, type AgentTeamDto } from '@/shared/api/campaignsApi';
 
 /**
  * The shipped agent definitions (`GET /security/agents`). They change only with a backend release,
@@ -38,7 +38,7 @@ export function useAgentCatalog(): AgentCatalogState {
   return state;
 }
 
-/** Agent definitions owned by one core worker; `ownerWorker` is the worker's role title. */
-export function agentsOwnedBy(agents: readonly AgentCatalogEntryDto[], roleTitle: string): AgentCatalogEntryDto[] {
-  return agents.filter((agent) => agent.ownerWorker === roleTitle);
+/** Agent definitions belonging to one team (`red`, `blue`, `arbiter`, `intel`). */
+export function agentsByTeam(agents: readonly AgentCatalogEntryDto[], team: AgentTeamDto): AgentCatalogEntryDto[] {
+  return agents.filter((agent) => agent.team === team);
 }

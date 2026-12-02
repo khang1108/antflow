@@ -120,7 +120,7 @@ export function LlmAllowedModelsEditor({ config, onSaved, onCancel }: LlmAllowed
 
       <label className="block space-y-1">
         <span className="text-[0.75rem] font-medium text-zinc-400">
-          Default model (used when a worker has no override)
+          Default model (used when a team or agent has no override)
         </span>
         <select
           value={defaultModel}

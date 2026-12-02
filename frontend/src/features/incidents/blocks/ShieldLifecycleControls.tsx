@@ -3,10 +3,10 @@ import type { ContainmentAction } from '@contracts/index';
 import { shieldApi } from '@/shared/api/shieldApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 export function ShieldLifecycleControls({ action, merged, now, onChanged }: { action: ContainmentAction; merged: boolean; now: number; onChanged: () => void }) {
-  const admin = useWorkforceStore(s => s.authSession?.principal.roles.includes('org_admin') ?? false);
+  const admin = useAppStore(s => s.authSession?.principal.roles.includes('org_admin') ?? false);
   const [mode, setMode] = useState<'renew' | 'deployment' | 'lift' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

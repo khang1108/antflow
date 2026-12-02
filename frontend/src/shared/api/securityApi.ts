@@ -68,11 +68,10 @@ export type SecuritySseEventType = z.infer<typeof securitySseEventTypeSchema>;
 
 export const securitySseEventSchema = z.object({
   id: z.string(),
-  sessionId: z.string(),
+  incidentId: z.string(),
   correlationId: z.string().optional(),
   sequenceNumber: z.number().int().nonnegative(),
   eventType: securitySseEventTypeSchema,
-  workerId: z.string().nullable().optional(),
   origin: z.string().optional(),
   payload: z.record(z.string(), z.unknown()).default({}),
   occurredAt: z.string(),

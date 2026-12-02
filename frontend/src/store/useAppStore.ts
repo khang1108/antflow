@@ -1,9 +1,5 @@
 import { create } from 'zustand';
-import type {
-  DigitalWorker,
-  HumanPrincipal,
-  Organization,
-} from '@domain/index';
+import type { HumanPrincipal, Organization } from '@domain/index';
 import type {
   AuthSession,
   OAuthProviderId,
@@ -16,13 +12,9 @@ import type {
   RegisteredTargetDto,
   SkillPackDto,
 } from '@/shared/api/securityApi';
-import { workersApi } from '@/shared/api/workersApi';
-import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
 import {
   DEFAULT_ORGANIZATION,
   DEFAULT_PRINCIPAL,
-  EMPTY_DATASET,
-  type WorkspaceDataset,
 } from './seed';
 import { useIncidentsStore } from './useIncidentsStore';
 
@@ -35,11 +27,8 @@ export type AppRoute =
   | 'campaigns'
   | 'incidents'
   | 'incident-command'
-  | 'campaigns'
   | 'playbooks'
   | 'watchdog'
-  | 'response-team'
-  | 'profile'
   | 'approvals'
   | 'policies'
   | 'settings';
@@ -55,7 +44,7 @@ export interface KnowledgeGraphNavIntent {
 
 const STORAGE_KEY = 'antflow-workspace-v1';
 
-interface StoredWorkspace extends WorkspaceDataset {
+interface StoredWorkspace {
   organization: Organization;
   principal: HumanPrincipal;
 }
@@ -67,7 +56,6 @@ function loadInitialDataset(): StoredWorkspace {
       return {
         organization: structuredClone(DEFAULT_ORGANIZATION),
         principal: structuredClone(DEFAULT_PRINCIPAL),
-        ...structuredClone(EMPTY_DATASET),
       };
     }
     const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
@@ -78,7 +66,6 @@ function loadInitialDataset(): StoredWorkspace {
       principal: parsed.principal?.id
         ? parsed.principal
         : structuredClone(DEFAULT_PRINCIPAL),
-      workers: Array.isArray(parsed.workers) ? parsed.workers : [],
     };
   } catch {
     // Fall back to empty local workspace
@@ -86,7 +73,6 @@ function loadInitialDataset(): StoredWorkspace {
   return {
     organization: structuredClone(DEFAULT_ORGANIZATION),
     principal: structuredClone(DEFAULT_PRINCIPAL),
-    ...structuredClone(EMPTY_DATASET),
   };
 }
 
@@ -115,14 +101,11 @@ export interface CampaignNavIntent {
   view?: 'details' | 'swarm';
 }
 
-interface WorkforceState extends StoredWorkspace {
+interface AppState extends StoredWorkspace {
   route: AppRoute;
   graphNavIntent: KnowledgeGraphNavIntent | null;
   campaignNavIntent: CampaignNavIntent | null;
   repositoryNavIntent: { targetId: string } | null;
-  selectedWorkerId: string;
-  workerFilter: string;
-  workerSearch: string;
   commandPaletteOpen: boolean;
   toastMessage: string | null;
   authSession: AuthSession | null;
@@ -140,9 +123,6 @@ interface WorkforceState extends StoredWorkspace {
   openRepository: (intent: { targetId: string }) => void;
   openKnowledgeGraph: (intent: KnowledgeGraphNavIntent) => void;
   clearGraphNavIntent: () => void;
-  selectWorker: (workerId: string) => void;
-  setWorkerFilter: (filter: string) => void;
-  setWorkerSearch: (search: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   showToast: (message: string) => void;
 
@@ -151,12 +131,6 @@ interface WorkforceState extends StoredWorkspace {
     principalName: string;
   }) => Promise<void>;
 
-  /** Pulls the org's workers from the backend (source of truth) into the local roster. */
-  syncBackendWorkers: () => Promise<void>;
-  updateWorkerRuntimeBinding: (
-    workerId: string,
-    runtimeBindingRef: string | null,
-  ) => void;
   clearWorkspaceData: () => void;
 
   security: SecuritySliceState;
@@ -169,15 +143,12 @@ interface WorkforceState extends StoredWorkspace {
 const initial = loadInitialDataset();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-export const useWorkforceStore = create<WorkforceState>((set, get) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   ...initial,
   route: 'office',
   graphNavIntent: null,
   campaignNavIntent: null,
   repositoryNavIntent: null,
-  selectedWorkerId: initial.workers[1]?.id ?? initial.workers[0]?.id ?? '',
-  workerFilter: 'all',
-  workerSearch: '',
   commandPaletteOpen: false,
   toastMessage: null,
   authSession: null,
@@ -281,8 +252,6 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
       authInitialized: true,
       organization: structuredClone(DEFAULT_ORGANIZATION),
       principal: structuredClone(DEFAULT_PRINCIPAL),
-      workers: [],
-      selectedWorkerId: '',
       campaignNavIntent: null,
       repositoryNavIntent: null,
       security: {
@@ -299,9 +268,6 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
   openRepository: (intent) => set({ repositoryNavIntent: intent, route: 'repository-detail' }),
   openKnowledgeGraph: (intent) => set({ graphNavIntent: intent, route: 'fleet-graph' }),
   clearGraphNavIntent: () => set({ graphNavIntent: null }),
-  selectWorker: (workerId) => set({ selectedWorkerId: workerId, route: 'profile' }),
-  setWorkerFilter: (workerFilter) => set({ workerFilter }),
-  setWorkerSearch: (workerSearch) => set({ workerSearch }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 
   showToast: (message) => {
@@ -325,108 +291,30 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     }
 
     const session = await authClient.updateProfile(payload);
-    set((current) => {
-      persistDataset({
-        organization: session.organization,
-        principal: session.principal,
-        workers: current.workers,
-      });
-      return {
-        authSession: session,
-        organization: session.organization,
-        principal: session.principal,
-      };
+    persistDataset({
+      organization: session.organization,
+      principal: session.principal,
+    });
+    set({
+      authSession: session,
+      organization: session.organization,
+      principal: session.principal,
     });
     get().showToast('Workspace profile saved.');
-  },
-
-  syncBackendWorkers: async () => {
-    const [{ workers: backendWorkers }, { principals }] = await Promise.all([
-      workersApi.listWorkers(),
-      workersApi.listPrincipals(),
-    ]);
-    const humanNames = new Map(principals.map((p) => [p.id, p.displayName]));
-    set((state) => {
-      const localById = new Map(state.workers.map((w) => [w.id, w]));
-      const backendIds = new Set(backendWorkers.map((bw) => bw.id));
-      // The backend is the source of truth for every worker it knows (incl. the core security
-      // workers it provisions); local display-only fields (avatar, metrics) are kept.
-      // Retired workers are history: a re-seeded core role replaces them, so they are not shown.
-      const synced = backendWorkers
-        .filter((bw) => bw.lifecycleState !== 'retired')
-        .map((bw): DigitalWorker => {
-          const local = localById.get(bw.id);
-          return {
-            id: bw.id,
-            orgId: bw.orgId,
-            name: bw.displayName,
-            role: bw.roleTitle,
-            department: bw.department || 'General',
-            accountableHumanId: bw.accountableHumanId,
-            accountableHumanName:
-              humanNames.get(bw.accountableHumanId) ?? local?.accountableHumanName ?? 'Unassigned',
-            lifecycle: bw.lifecycleState,
-            activeJobDescriptionVersion: local?.activeJobDescriptionVersion ?? 1,
-            runtimeBindingRef: bw.runtimeBindingRef ?? 'not_configured',
-            accentColor: bw.accentColor,
-            avatarUrl: local?.avatarUrl ?? avatarSrcForRole(bw.roleTitle),
-            initials: bw.displayName.slice(0, 2).toUpperCase(),
-            summary: bw.summary || local?.summary || bw.roleTitle,
-            demoMetrics: local?.demoMetrics ?? { successRate: 0 },
-            createdAt: bw.createdAt,
-            updatedAt: bw.updatedAt,
-          };
-        });
-      // Keep local-only workers of the current org; drop ones left over from another org.
-      const localOnly = state.workers.filter(
-        (w) => !backendIds.has(w.id) && w.orgId === state.organization.id,
-      );
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers: [...synced, ...localOnly],
-      };
-      persistDataset(next);
-      return next;
-    });
-  },
-
-  updateWorkerRuntimeBinding: (workerId, runtimeBindingRef) => {
-    set((state) => {
-      const now = new Date().toISOString();
-      const workers = state.workers.map((w) =>
-        w.id === workerId
-          ? {
-              ...w,
-              runtimeBindingRef: runtimeBindingRef ?? 'not_configured',
-              updatedAt: now,
-            }
-          : w,
-      );
-      const next: StoredWorkspace = {
-        organization: state.organization,
-        principal: state.principal,
-        workers,
-      };
-      persistDataset(next);
-      return next;
-    });
   },
 
   clearWorkspaceData: () => {
     const empty: StoredWorkspace = {
       organization: get().organization,
       principal: get().principal,
-      ...structuredClone(EMPTY_DATASET),
     };
     persistDataset(empty);
     set({
       ...empty,
-      selectedWorkerId: '',
+      campaignNavIntent: null,
+      repositoryNavIntent: null,
+      graphNavIntent: null,
     });
-    void get()
-      .syncBackendWorkers()
-      .catch(() => undefined);
     get().showToast(`Cleared local workspace data for ${empty.organization.name}.`);
   },
 

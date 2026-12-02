@@ -1,11 +1,11 @@
 import { ScanSearch } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { useActiveCampaigns } from '../data/useActiveCampaigns';
 
 /** Office strip: how many campaigns are running, and a jump into the latest one's Swarm view. */
 export function CampaignOfficeLink() {
-  const openCampaign = useWorkforceStore((state) => state.openCampaign);
+  const openCampaign = useAppStore((state) => state.openCampaign);
   const active = useActiveCampaigns();
   const latest = active.status === 'ready' ? active.campaigns[0] : undefined;
   return (

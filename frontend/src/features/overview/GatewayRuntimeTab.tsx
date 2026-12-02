@@ -3,7 +3,7 @@ import { AlertTriangle, FlaskConical, ShieldAlert } from 'lucide-react';
 import type { TrafficEvent } from '@contracts/index';
 import { shieldApi } from '@/shared/api/shieldApi';
 import type { TelemetryDashboardResponse, TelemetryWindow } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { formatDurationMs, formatRelativeTime } from './telemetryFormatters';

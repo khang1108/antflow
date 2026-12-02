@@ -9,7 +9,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { Modal } from '@/shared/ui/Modal';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import {
   dispatchTargetsUpdated,
   formatDeboardBlockers,
@@ -34,10 +34,10 @@ function RemoveRepositoryContent({
   onClose,
   onDeleted,
 }: RemoveRepositoryContentProps) {
-  const targets = useWorkforceStore((s) => s.security.targets);
-  const skillPacks = useWorkforceStore((s) => s.security.skillPacks);
-  const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const targets = useAppStore((s) => s.security.targets);
+  const skillPacks = useAppStore((s) => s.security.skillPacks);
+  const setSecurityTargets = useAppStore((s) => s.setSecurityTargets);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [check, setCheck] = useState<TargetDeboardCheckDto | null>(null);
   const [loadingCheck, setLoadingCheck] = useState(true);

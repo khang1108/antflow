@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react';
 import { CampaignOfficeLink } from '@/features/campaigns/components/CampaignOfficeLink';
+import { useActiveCampaigns } from '@/features/campaigns/data/useActiveCampaigns';
+import { campaignsApi } from '@/shared/api/campaignsApi';
 import { cn } from '@/shared/lib/cn';
 import {
   OFFICE_FOCUS_DEPT_EVENT,
@@ -13,24 +15,21 @@ import {
   type OfficeFocusDeptDetail,
 } from '@/features/repositories/repositories.utils';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
-import { CampusViewport3D } from './components/CampusViewport3D';
+import { useAppStore } from '@/store/useAppStore';
+import { CampusViewport3D, type OfficeViewportHandle } from './components/CampusViewport3D';
 import { OfficeInspectorPanel } from './components/OfficeInspectorPanel';
 import { OfficeRosterPanel } from './components/OfficeRosterPanel';
-import type { OfficeViewportHandle } from './components/OfficeViewport3D';
 import { WarRoomChatPanel } from './components/WarRoomChatPanel';
 import { STAGE_ROOM_META, STAGE_ROOM_ORDER } from './model/tokens';
-import type {
-  OfficeActivityEntry,
-  OfficeWorker,
-  StageRoomId,
-} from './model/types';
-import { createStudioOfficeDataSource } from './state/dataSource';
+import type { StageRoomId } from './model/types';
+import {
+  buildOfficeAgentsFromOpenRuns,
+  type LiveCampaignRun,
+} from './state/dataSource';
 import {
   buildWorkflowStagePlan,
   resolveStageRoomForTarget,
 } from './state/departmentRoster';
-import { roleActivityKey } from './state/incidentActivity';
 import { useIncidentActivity } from './state/useIncidentActivity';
 
 export function VirtualOfficePage() {
@@ -43,12 +42,8 @@ export function VirtualOfficePage() {
 }
 
 function OfficeCampus() {
-  const organizationId = useWorkforceStore((s) => s.organization.id);
-  const studioWorkers = useWorkforceStore((s) => s.workers);
-  const selectStudioWorker = useWorkforceStore((s) => s.selectWorker);
-
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
+  const setRoute = useAppStore((s) => s.setRoute);
   const {
     activityByRole,
     recentEventsByRole,
@@ -57,19 +52,51 @@ function OfficeCampus() {
     connectionState,
   } = useIncidentActivity(true);
 
+  const activeCampaignsState = useActiveCampaigns();
+  const [openCampaignRuns, setOpenCampaignRuns] = useState<LiveCampaignRun[]>([]);
+
+  const activeCampaignIds = useMemo(
+    () =>
+      activeCampaignsState.status === 'ready'
+        ? activeCampaignsState.campaigns.map((c) => c.id)
+        : [],
+    [activeCampaignsState],
+  );
+  const activeCampaignKey = activeCampaignIds.join(',');
+
+  useEffect(() => {
+    if (!activeCampaignKey) {
+      queueMicrotask(() => setOpenCampaignRuns([]));
+      return;
+    }
+    let cancelled = false;
+    const loadRuns = async () => {
+      const details = await Promise.allSettled(
+        activeCampaignKey.split(',').filter(Boolean).map((id) => campaignsApi.getCampaign(id)),
+      );
+      if (cancelled) return;
+      const open: LiveCampaignRun[] = [];
+      for (const res of details) {
+        if (res.status !== 'fulfilled') continue;
+        const { campaign, agentRuns } = res.value;
+        for (const run of agentRuns) {
+          if (run.finishedAt === null) {
+            open.push({ campaignId: campaign.id, targetId: campaign.targetId, run });
+          }
+        }
+      }
+      setOpenCampaignRuns(open);
+    };
+    void loadRuns();
+    const timer = window.setInterval(() => void loadRuns(), 4_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeCampaignKey]);
+
   const viewportRef = useRef<OfficeViewportHandle | null>(null);
   const [warRoomRoleFilter, setWarRoomRoleFilter] = useState<string | null>(null);
-
-  const [dataSource] = useState(() => {
-    const storeState = useWorkforceStore.getState();
-    return createStudioOfficeDataSource({
-      initialStudioWorkers: storeState.workers,
-    });
-  });
-
-  const [workers, setWorkers] = useState<OfficeWorker[]>(() =>
-    dataSource.getSnapshot(),
-  );
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [hoveredWorkerId, setHoveredWorkerId] = useState<string | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<'all' | StageRoomId>('all');
@@ -80,71 +107,21 @@ function OfficeCampus() {
       : false,
   );
 
-  const prevStudioSignatureRef = useRef<string>(
-    [
-      organizationId,
-      studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
-    ].join('::'),
+  const liveWorkers = useMemo(
+    () =>
+      buildOfficeAgentsFromOpenRuns({
+        openCampaignRuns,
+        activityByRole,
+        recentEventsByRole,
+      }),
+    [openCampaignRuns, activityByRole, recentEventsByRole],
   );
-  useEffect(() => {
-    const sig = [
-      organizationId,
-      studioWorkers.map((w) => `${w.id}:${w.lifecycle}:${w.updatedAt}`).join('|'),
-    ].join('::');
-
-    if (prevStudioSignatureRef.current !== sig) {
-      prevStudioSignatureRef.current = sig;
-      const next = dataSource.syncStudioState(studioWorkers);
-      queueMicrotask(() => {
-        setWorkers([...next]);
-      });
-    }
-  }, [dataSource, organizationId, studioWorkers]);
-
-  const displayWorkers = useMemo(() => {
-    return workers.map((worker) => {
-      const key = roleActivityKey(worker.role);
-      const activity = activityByRole[key];
-      const timeline = recentEventsByRole[key];
-      if (!activity && (!timeline || timeline.length === 0)) return worker;
-
-      const seenIds = new Set<string>();
-      const mergedEvents: OfficeActivityEntry[] = [];
-      for (const item of [...(timeline ?? []), ...worker.recentEvents]) {
-        if (seenIds.has(item.id)) continue;
-        seenIds.add(item.id);
-        mergedEvents.push(item);
-        if (mergedEvents.length >= 12) break;
-      }
-
-      return {
-        ...worker,
-        ...(activity
-          ? {
-              status: activity.status,
-              activityLabel: activity.label,
-              stageRoom: activity.stageRoom,
-              preferredAnchorId: activity.preferredAnchorId,
-              assignedTargetId: activity.targetId ?? worker.assignedTargetId,
-              activeTaskId: activity.incidentId ?? worker.activeTaskId,
-              activeTaskTitle: activity.incidentTitle ?? worker.activeTaskTitle,
-              errorMessage:
-                activity.status === 'error'
-                  ? (activity.message ?? worker.errorMessage)
-                  : worker.errorMessage,
-            }
-          : {}),
-        recentEvents: mergedEvents,
-      };
-    });
-  }, [activityByRole, recentEventsByRole, workers]);
 
   const stagePlan = useMemo(
-    () => buildWorkflowStagePlan(displayWorkers),
-    [displayWorkers],
+    () => buildWorkflowStagePlan(liveWorkers),
+    [liveWorkers],
   );
 
-  // Sync deep-link focus requests from RepositoriesPage (`dept:<targetId>`) to the active stage room
   const focusTargetStageRoom = useCallback(
     (deptId: string) => {
       const targetId = deptId.startsWith('dept:') ? deptId.slice(5) : deptId;
@@ -238,7 +215,7 @@ function OfficeCampus() {
         onHoverWorker={setHoveredWorkerId}
       />
 
-      {/* Top-right 9-Stage Workflow Campus Camera Switcher */}
+      {/* Top-right 4-Team Campus Camera Switcher */}
       <div className="af-island pointer-events-auto absolute top-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-full border border-[rgba(63,63,70,0.55)] bg-[rgba(17,17,21,0.92)] p-1.5 md:max-w-[calc(100%-324px)]">
         <button
           type="button"
@@ -256,7 +233,6 @@ function OfficeCampus() {
         {STAGE_ROOM_ORDER.map((roomId) => {
           const meta = STAGE_ROOM_META[roomId];
           const summary = stagePlan.summaryByRoomId.get(roomId);
-          const count = summary?.workerCount ?? 0;
           const isActive = summary?.active ?? false;
           const isSelected = activeRoomId === roomId;
           const dotClass =
@@ -268,9 +244,7 @@ function OfficeCampus() {
                   ? 'bg-sky-400'
                   : isActive
                     ? 'bg-emerald-400'
-                    : roomId === 'lounge' && count > 0
-                      ? 'bg-amber-300/75'
-                      : 'bg-zinc-600';
+                    : 'bg-zinc-600';
 
           return (
             <button
@@ -318,13 +292,10 @@ function OfficeCampus() {
 
       {selectedWorker && (
         <OfficeInspectorPanel
-          key={`${selectedWorker.workerId}:${selectedWorker.stageRoom ?? 'lounge'}:${selectedWorker.assignedTargetId ?? ''}`}
+          key={`${selectedWorker.workerId}:${selectedWorker.stageRoom ?? 'red'}:${selectedWorker.assignedTargetId ?? ''}`}
           worker={selectedWorker}
           connectionState={connectionState}
           onClose={() => setSelectedWorkerId(null)}
-          onOpenWorkerProfile={() =>
-            selectStudioWorker(selectedWorker.baseWorkerId ?? selectedWorker.workerId)
-          }
           onFilterWarRoom={(roleTitle) => setWarRoomRoleFilter(roleTitle)}
         />
       )}

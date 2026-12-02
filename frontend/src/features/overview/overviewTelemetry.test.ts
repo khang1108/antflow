@@ -195,15 +195,11 @@ function makeSampleDashboard(
         },
       ],
     },
-    workforceTelemetry: [
+    teamTelemetry: [
       {
-        workerId: 'w-red',
-        slug: 'red-team-operator',
-        displayName: 'Rex',
-        roleTitle: 'Red Team Operator',
-        department: 'Offensive Security',
-        lifecycleState: 'active',
-        effort: 'medium',
+        team: 'red',
+        label: 'Red Team',
+        openRuns: 1,
         activeIncidentId: 'inc-1',
         activeIncidentTitle: 'Prototype pollution in split service',
         inputTokens: 20_000,
@@ -235,7 +231,7 @@ function makeSampleDashboard(
         severity: 'high',
         status: 'contained_remediating',
         progressPct: 68,
-        workerSlugs: ['recon-threat-modeler', 'red-team-verifier', 'patch-engineer'],
+        teams: ['red', 'blue'],
         openedAt: '2026-11-24T10:00:00.000Z',
         updatedAt: '2026-11-25T14:55:00.000Z',
       },
@@ -425,11 +421,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
   it('validates recentOperations contracts including edge constraints', () => {
     const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
     expect(parsed.recentOperations).toHaveLength(1);
-    expect(parsed.recentOperations[0]?.workerSlugs).toEqual([
-      'recon-threat-modeler',
-      'red-team-verifier',
-      'patch-engineer',
-    ]);
+    expect(parsed.recentOperations[0]?.teams).toEqual(['red', 'blue']);
 
     const badProgress = makeSampleDashboard({
       recentOperations: [
@@ -441,7 +433,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           severity: 'critical',
           status: 'escalated',
           progressPct: 120,
-          workerSlugs: [],
+          teams: [],
           openedAt: '2026-11-25T10:00:00.000Z',
           updatedAt: '2026-11-25T10:00:00.000Z',
         },

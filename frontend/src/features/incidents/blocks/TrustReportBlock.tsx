@@ -123,7 +123,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-zinc-200">{report.advisoryReview.workerDisplayName}</span>
+              <span className="font-semibold text-zinc-200">{report.advisoryReview.agent}</span>
               <span
                 className={
                   report.advisoryReview.verdict === 'PASS_ADVISORY'

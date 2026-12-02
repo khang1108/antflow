@@ -1,7 +1,7 @@
 import type { IncidentDetail } from '@contracts/index';
 import { Network } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { deriveIncidentGraphIntent } from './impactGraphIntent';
 
 interface ImpactBlockProps {
@@ -11,7 +11,7 @@ interface ImpactBlockProps {
 export function ImpactBlock({ detail }: ImpactBlockProps) {
   const { incident, impactBlock, evidenceBlock } = detail;
   const { exposure, hypothesis, huntSummary, tt77SeverityRef } = impactBlock;
-  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
+  const openKnowledgeGraph = useAppStore((s) => s.openKnowledgeGraph);
 
   const handleInspectGraph = () => {
     openKnowledgeGraph(deriveIncidentGraphIntent(detail));

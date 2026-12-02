@@ -1,8 +1,8 @@
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 /** Design §10: steering, rules of engagement, feedback and activation decisions are engineer-only (enforced by the backend). */
 export function useEngineerRole(): boolean {
-  return useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).some((r) => r === 'org_admin' || r === 'security_engineer'));
+  return useAppStore((s) => (s.authSession?.principal.roles ?? []).some((r) => r === 'org_admin' || r === 'security_engineer'));
 }
 
 export function formatUsd(value: number | null): string {

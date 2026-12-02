@@ -10,7 +10,6 @@ interface OfficeInspectorPanelProps {
   worker: OfficeWorker;
   connectionState: ConnectionState;
   onClose: () => void;
-  onOpenWorkerProfile: (workerId: string) => void;
   onFilterWarRoom?: (roleTitle: string) => void;
 }
 
@@ -18,15 +17,14 @@ export function OfficeInspectorPanel({
   worker,
   connectionState,
   onClose,
-  onOpenWorkerProfile,
   onFilterWarRoom,
 }: OfficeInspectorPanelProps) {
   const statusMeta = OFFICE_STATUS_META[worker.status];
   const deskAnchor = OFFICE_ANCHORS_BY_ID.get(worker.deskAnchorId);
   const isOffline = connectionState === 'disconnected' || connectionState === 'reconnecting';
-  const stageMeta = worker.stageRoom ? STAGE_ROOM_META[worker.stageRoom] : STAGE_ROOM_META.lounge;
+  const stageMeta = worker.stageRoom ? STAGE_ROOM_META[worker.stageRoom] : STAGE_ROOM_META.red;
   const currentLocationLabel = stageMeta.label;
-  const deploymentBadge = worker.assignedTargetId && worker.stageRoom !== 'lounge'
+  const deploymentBadge = worker.assignedTargetId
     ? {
         label: worker.assignedTargetId,
         className:
@@ -195,24 +193,17 @@ export function OfficeInspectorPanel({
         </div>
 
         {/* Action buttons */}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onOpenWorkerProfile(worker.baseWorkerId ?? worker.workerId)}
-          >
-            Open Worker Profile
-          </Button>
-          {onFilterWarRoom && (
+        {onFilterWarRoom && (
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => onFilterWarRoom(worker.role)}
+              onClick={() => onFilterWarRoom(worker.displayName)}
             >
               Filter War Room
             </Button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Recent worker timeline */}
         <div className="af-subcard p-3.5">

@@ -3,7 +3,7 @@ import { Bell, CheckCheck } from 'lucide-react';
 import type { Notification } from '@contracts/index';
 import { notificationsApi } from '@/shared/api/policiesApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/shared/lib/cn';
 
 function severityDotClass(severity: Notification['severity']): string {
@@ -34,7 +34,7 @@ export function NotificationBell({
   variant = 'topbar',
 }: NotificationBellProps) {
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
+  const setRoute = useAppStore((s) => s.setRoute);
 
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
