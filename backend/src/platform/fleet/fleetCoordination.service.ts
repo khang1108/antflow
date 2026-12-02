@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ValidationError } from '../../core/errors';
+import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { TargetLanguage } from '../../contracts/types';
 import type { CrossServiceAttackPath, CrossServiceLink } from '../../engine/code-graph/fleetGraph';
 import type { FleetGraphService } from './fleetGraph.service';
@@ -9,7 +10,7 @@ export type DepartmentStatus = 'idle' | 'active' | 'negotiating';
 
 export interface DepartmentRosterWorker {
   role: string;
-  tier: 'fast' | 'strong';
+  effort: ReasoningEffort;
 }
 
 export interface FleetDepartment {
@@ -47,14 +48,14 @@ export interface FleetIncident {
 }
 
 const CORE_8_ROLES: DepartmentRosterWorker[] = [
-  { role: 'Watchdog Monitor', tier: 'fast' },
-  { role: 'Intake Triage', tier: 'fast' },
-  { role: 'Reachability Analyst', tier: 'fast' },
-  { role: 'Red-Team Exploiter', tier: 'strong' },
-  { role: 'Blue-Team Patcher', tier: 'strong' },
-  { role: 'Trust Gatekeeper', tier: 'fast' },
-  { role: 'Approval Coordinator', tier: 'fast' },
-  { role: 'PR Publisher', tier: 'fast' },
+  { role: 'Watchdog Monitor', effort: 'low' },
+  { role: 'Intake Triage', effort: 'low' },
+  { role: 'Reachability Analyst', effort: 'low' },
+  { role: 'Red-Team Exploiter', effort: 'medium' },
+  { role: 'Blue-Team Patcher', effort: 'medium' },
+  { role: 'Trust Gatekeeper', effort: 'low' },
+  { role: 'Approval Coordinator', effort: 'low' },
+  { role: 'PR Publisher', effort: 'low' },
 ];
 
 /**
@@ -92,7 +93,7 @@ export class FleetCoordinationService {
       name: 'Fleet Command',
       kind: 'fleet_command',
       status: activeIncidents.length > 0 ? 'active' : 'idle',
-      workers: [{ role: 'Fleet Coordinator', tier: 'strong' }],
+      workers: [{ role: 'Fleet Coordinator', effort: 'medium' }],
     };
 
     const buildRepoDepartment = (targetId: string): FleetDepartment => {

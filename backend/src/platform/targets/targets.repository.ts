@@ -61,6 +61,9 @@ export interface SecurityTargetRecord {
   pipelineYaml: string | null;
   envKeys: string[];
   hasEnvVars: boolean;
+  /** §14.2 D2: keys of the system env overlay (values are vaulted, never returned). */
+  systemEnvKeys: string[];
+  hasSystemEnvVars: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -73,6 +76,8 @@ export interface CreateSecurityTargetInput {
   pipelineYaml?: string | null;
   encryptedEnvText?: string | null;
   envKeys?: readonly string[];
+  encryptedSystemEnvText?: string | null;
+  systemEnvKeys?: readonly string[];
 }
 
 export interface UpdateSecurityTargetConfigInput {
@@ -81,6 +86,9 @@ export interface UpdateSecurityTargetConfigInput {
   encryptedEnvText?: string | null;
   envKeys?: readonly string[];
   updateEnv: boolean;
+  encryptedSystemEnvText?: string | null;
+  systemEnvKeys?: readonly string[];
+  updateSystemEnv?: boolean;
   nowIso: string;
 }
 
@@ -102,6 +110,10 @@ export interface SecurityTargetsRepository {
   getEncryptedEnv(orgId: string, targetId: string): Promise<string | null>;
   /** Internal backend-only list of encrypted .env blobs for an org (used by SecretRedactor & FleetGraph). */
   listEncryptedEnvsByOrg(orgId: string): Promise<Array<{ targetId: string; encryptedEnvText: string }>>;
+  /** Internal backend-only read of the vaulted system env overlay (§14.2 D2); never expose over HTTP. */
+  getEncryptedSystemEnv(orgId: string, targetId: string): Promise<string | null>;
+  /** Internal backend-only list of vaulted system env overlays (for SecretRedactor). */
+  listEncryptedSystemEnvsByOrg(orgId: string): Promise<Array<{ targetId: string; encryptedEnvText: string }>>;
   /** Updates the persisted audit schedule column and manifest snapshot for an org-scoped target. */
   updateAuditSchedule(
     orgId: string,
@@ -130,6 +142,7 @@ function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord 
   const manifest = targetManifestSchema.parse(JSON.parse(row.manifestJson));
   const auditSchedule = targetManifestSchema.shape.auditSchedule.catch(manifest.auditSchedule).parse(row.auditSchedule);
   const envKeys = parseEnvKeysJson(row.envKeysJson);
+  const systemEnvKeys = parseEnvKeysJson(row.systemEnvKeysJson);
   return {
     id: row.id,
     orgId: row.orgId,
@@ -144,6 +157,8 @@ function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord 
     pipelineYaml: row.pipelineYaml ?? null,
     envKeys,
     hasEnvVars: Boolean(row.encryptedEnvText) && envKeys.length > 0,
+    systemEnvKeys,
+    hasSystemEnvVars: Boolean(row.encryptedSystemEnvText) && systemEnvKeys.length > 0,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -168,6 +183,8 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         pipelineYaml: input.pipelineYaml ?? null,
         encryptedEnvText: input.encryptedEnvText ?? null,
         envKeysJson: JSON.stringify(envKeys),
+        encryptedSystemEnvText: input.encryptedSystemEnvText ?? null,
+        systemEnvKeysJson: JSON.stringify(input.systemEnvKeys ? [...input.systemEnvKeys] : []),
         auditSchedule: input.manifest.auditSchedule,
         createdBy: ctx.actorId,
         createdAt: input.nowIso,
@@ -213,9 +230,16 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
             envKeysJson: JSON.stringify(input.envKeys ? [...input.envKeys] : []),
           }
         : {};
+      const systemEnvPatch = input.updateSystemEnv
+        ? {
+            encryptedSystemEnvText: input.encryptedSystemEnvText ?? null,
+            systemEnvKeysJson: JSON.stringify(input.systemEnvKeys ? [...input.systemEnvKeys] : []),
+          }
+        : {};
       await client.db
         .update(securityTargets)
         .set({
+          ...systemEnvPatch,
           displayName: input.manifest.displayName,
           repoRef: input.manifest.repoRef,
           githubRepo: input.manifest.githubRepo ?? null,
@@ -237,6 +261,27 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)))
         .get();
       return row?.encryptedEnvText ?? null;
+    },
+
+    async getEncryptedSystemEnv(orgId, targetId) {
+      const row = await client.db
+        .select({ encryptedSystemEnvText: securityTargets.encryptedSystemEnvText })
+        .from(securityTargets)
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)))
+        .get();
+      return row?.encryptedSystemEnvText ?? null;
+    },
+
+    async listEncryptedSystemEnvsByOrg(orgId) {
+      const rows = await client.db
+        .select({ targetId: securityTargets.targetId, encryptedEnvText: securityTargets.encryptedSystemEnvText })
+        .from(securityTargets)
+        .where(eq(securityTargets.orgId, orgId))
+        .orderBy(asc(securityTargets.targetId));
+      return rows.filter(
+        (r): r is { targetId: string; encryptedEnvText: string } =>
+          typeof r.encryptedEnvText === 'string' && r.encryptedEnvText.length > 0,
+      );
     },
 
     async listEncryptedEnvsByOrg(orgId) {

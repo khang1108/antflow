@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { and, desc, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestContext } from '../../../core/context';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import { NotFoundError, ValidationError } from '../../../core/errors';
 import type { VaultCrypto } from '../../../core/security';
 import type { Clock } from '../../../core/security/ports';
@@ -26,13 +26,14 @@ import type { SecurityToolSet } from '../../../workforce/harness/tools';
 import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
 import type { IncidentService } from '../../incident/incidents.service';
 import { isTerminalIncidentStatus } from '../../incident/incidents.stateMachine';
+import type { AuditFocus } from '../audit/audits.service';
 import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
 import type { WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
 import { evaluateOp, readJsonPath } from '../../../shield/rollouts/rolloutProbes';
 import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
 import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
+import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
 import type { WorkerService } from '../../../platform/workers/workers.service';
 import {
   decideClusterAction,
@@ -71,10 +72,17 @@ export interface AnomalyServiceDeps {
   /** Null when the analyst may not or could not answer (no grant, LLM failure). */
   triage(ctx: RequestContext, record: AnomalyClusterRecord, cluster: AnomalyCluster, samples: readonly WindowEvent[]): Promise<TriageVerdict | null>;
   routeFiles(target: SecurityTargetRecord, cluster: AnomalyCluster): Promise<string[]>;
-  openRuntimeIncident(
+  /**
+   * Plan 6.10 (design §13): a likely_attack verdict starts a focused campaign on the target's
+   * system; an incident opens only if the judge confirms an exploit (then `onIncidentOpened`).
+   */
+  startRuntimeCampaign(
     ctx: RequestContext,
-    input: { target: SecurityTargetRecord; cluster: AnomalyCluster; verdict: TriageVerdict; files: string[] },
-  ): Promise<string>;
+    input: { target: SecurityTargetRecord; record: AnomalyClusterRecord; cluster: AnomalyCluster; verdict: TriageVerdict; files: string[] },
+  ): Promise<{ auditRunId: string }>;
+  onError?: (scope: string, summary: string) => void;
+  /** Plan 6.10: whether a focused campaign (audit run) is still running. Absent = assume it is. */
+  campaignRunning?: (orgId: string, auditRunId: string) => Promise<boolean>;
   getById?: (orgId: string, clusterId: string) => Promise<AnomalyClusterView | null>;
   getTarget?: (orgId: string, targetId: string) => Promise<SecurityTargetRecord | null>;
   loadClusterSamples?: (orgId: string, cluster: AnomalyClusterView) => Promise<WindowEvent[]>;
@@ -87,11 +95,13 @@ export type ClusterOutcome =
   | 'triage_unavailable'
   | 'triaged'
   | 'needs_human'
+  | 'campaign_started'
   | 'incident_opened';
 
 export interface ReTriageClusterResult {
   outcome: ClusterOutcome;
   incidentId: string | null;
+  auditRunId?: string | null;
   cluster: AnomalyClusterView;
 }
 
@@ -131,19 +141,41 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
     return list.find((c) => c.id === clusterId) ?? null;
   }
 
+  /** likely_attack + resolvable route: one focused campaign. A refusal (e.g. a run already in progress on that system) leaves it to a human. */
+  async function launchCampaign(
+    ctx: RequestContext,
+    input: { target: SecurityTargetRecord; record: AnomalyClusterRecord; cluster: AnomalyCluster; verdict: TriageVerdict; files: string[] },
+    triageJson: string,
+    nowIso: string,
+  ): Promise<{ outcome: ClusterOutcome; auditRunId: string | null }> {
+    try {
+      const { auditRunId } = await deps.startRuntimeCampaign(ctx, input);
+      await deps.repo.update(input.target.orgId, input.record.id, {
+        status: 'campaign_started', triageLabel: input.verdict.label, triageJson, auditRunId, lastTriagedAt: nowIso, nowIso,
+      });
+      return { outcome: 'campaign_started', auditRunId };
+    } catch (error) {
+      deps.onError?.('anomaly.campaign', summarizeError(error));
+      await deps.repo.update(input.target.orgId, input.record.id, {
+        status: 'needs_human', triageLabel: input.verdict.label, triageJson, lastTriagedAt: nowIso, nowIso,
+      });
+      return { outcome: 'needs_human', auditRunId: null };
+    }
+  }
+
   return {
     /**
      * Flow C decision per cluster: known signature -> attach; open incident for the key -> track;
      * else triage (at most once per key per hour on success, 120s backoff on transient null);
-     * `likely_attack` with a resolvable route -> one runtime incident carrying an AuditHypothesis.
+     * `likely_attack` with a resolvable route -> one focused campaign; an incident only on judge confirmation.
      */
     async processClusters(
       target: SecurityTargetRecord,
       clusters: readonly AnomalyCluster[],
       events: readonly WindowEvent[],
-    ): Promise<{ key: string; outcome: ClusterOutcome; incidentId?: string }[]> {
+    ): Promise<{ key: string; outcome: ClusterOutcome; incidentId?: string; auditRunId?: string }[]> {
       const known = await deps.knownSignatures(target.orgId, target.targetId);
-      const results: { key: string; outcome: ClusterOutcome; incidentId?: string }[] = [];
+      const results: { key: string; outcome: ClusterOutcome; incidentId?: string; auditRunId?: string }[] = [];
       for (const cluster of clusters) {
         const ctx = systemCtx(target.orgId, cluster);
         const now = deps.clock.now();
@@ -151,10 +183,19 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
         const nowMs = now.getTime();
         const previous = await deps.repo.getByKey(target.orgId, cluster.key);
         const status = previous?.incidentId ? await deps.incidentStatus(ctx, previous.incidentId) : null;
+        const campaignRunning =
+          previous?.status === 'campaign_started' && previous.auditRunId
+            ? await (deps.campaignRunning?.(target.orgId, previous.auditRunId) ?? Promise.resolve(true))
+            : false;
         const action = decideClusterAction({
           matchedIncidentId: matchKnownSignature(cluster, events, known),
           state: previous
-            ? { incidentId: previous.incidentId, incidentOpen: status !== null && !isTerminalIncidentStatus(status), lastTriagedAt: previous.lastTriagedAt }
+            ? {
+                incidentId: previous.incidentId,
+                incidentOpen: status !== null && !isTerminalIncidentStatus(status),
+                campaignRunning,
+                lastTriagedAt: previous.lastTriagedAt,
+              }
             : null,
           nowMs,
         });
@@ -213,16 +254,8 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
           results.push({ key: cluster.key, outcome: 'needs_human' });
           continue;
         }
-        const incidentId = await deps.openRuntimeIncident(ctx, { target, cluster, verdict, files });
-        await deps.repo.update(target.orgId, record.id, {
-          status: 'incident_opened',
-          triageLabel: verdict.label,
-          triageJson,
-          incidentId,
-          lastTriagedAt: nowIso,
-          nowIso,
-        });
-        results.push({ key: cluster.key, outcome: 'incident_opened', incidentId });
+        const launched = await launchCampaign(ctx, { target, record, cluster, verdict, files }, triageJson, nowIso);
+        results.push({ key: cluster.key, outcome: launched.outcome, ...(launched.auditRunId ? { auditRunId: launched.auditRunId } : {}) });
       }
       return results;
     },
@@ -245,6 +278,13 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
           incidentId: record.incidentId,
           cluster: record,
         };
+      }
+      if (
+        record.status === 'campaign_started' &&
+        record.auditRunId &&
+        (await (deps.campaignRunning?.(ctx.orgId, record.auditRunId) ?? Promise.resolve(true)))
+      ) {
+        return { outcome: 'tracked_open_incident', incidentId: null, auditRunId: record.auditRunId, cluster: record };
       }
 
       const target = deps.getTarget
@@ -284,6 +324,7 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
       const verdict = await deps.triage(ctx, record, cluster, samples);
       let outcome: ClusterOutcome;
       let incidentId: string | null = null;
+      let auditRunId: string | null = null;
 
       if (!verdict) {
         transientRetryAfterByKey.set(
@@ -319,22 +360,15 @@ export function createAnomalyService(deps: AnomalyServiceDeps) {
             });
             outcome = 'needs_human';
           } else {
-            incidentId = await deps.openRuntimeIncident(ctx, { target, cluster, verdict, files });
-            await deps.repo.update(ctx.orgId, record.id, {
-              status: 'incident_opened',
-              triageLabel: verdict.label,
-              triageJson,
-              incidentId,
-              lastTriagedAt: nowIso,
-              nowIso,
-            });
-            outcome = 'incident_opened';
+            const launched = await launchCampaign(ctx, { target, record, cluster, verdict, files }, triageJson, nowIso);
+            outcome = launched.outcome;
+            auditRunId = launched.auditRunId;
           }
         }
       }
 
       const updatedCluster = (await resolveClusterView(ctx.orgId, record.id)) ?? record;
-      return { outcome, incidentId, cluster: updatedCluster };
+      return { outcome, incidentId, auditRunId, cluster: updatedCluster };
     },
   };
 }
@@ -354,6 +388,17 @@ const INVARIANT_TIMEOUT_MS = 3000;
 const INVARIANT_MAX_CHARS = 256 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
+/** Plan 6.10: which playbook a focused runtime campaign starts with, by anomaly kind. */
+export const RUNTIME_PLAYBOOK_BY_KIND: Record<string, string> = {
+  auth_failures: 'api2-broken-auth',
+  bola_enumeration: 'api1-bola',
+  concurrency_race_burst: 'api6-flow-race',
+  invariant_violation: 'api6-flow-race',
+  schema_payload_drift: 'api3-bopla',
+  trust_sequence_drift: 'cross-service-trust',
+  error_spike: 'open-hunt',
+};
+
 export interface AnomalyJobDeps {
   dbClient: DatabaseClient;
   clock: Clock;
@@ -369,9 +414,12 @@ export interface AnomalyJobDeps {
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   vaultCrypto?: VaultCrypto;
   fleetGraphService?: FleetGraphService;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   fetchImpl?: typeof fetch;
+  /** Plan 6.10: starts a focused campaign (an audit run with trigger 'runtime') on the target's system. */
+  startFocusedRun?: (ctx: RequestContext, input: { targetId: string; focus: AuditFocus }) => Promise<{ auditRunId: string }>;
+  campaignRunning?: (orgId: string, auditRunId: string) => Promise<boolean>;
   /** Reports a swallowed failure (triage, per-target tick). Receives only a short, secret-free summary. */
   onError?: (scope: string, summary: string) => void;
 }
@@ -463,6 +511,7 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         triageLabel: row.triageLabel,
         lastTriagedAt: row.lastTriagedAt,
         incidentId: row.incidentId,
+        auditRunId: row.auditRunId ?? null,
         firstSeenAt: row.firstSeenAt,
         lastSeenAt: row.lastSeenAt,
         evidence: safeJsonObject(row.evidenceJson) ?? {},
@@ -554,7 +603,11 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
           targetId: record.id,
         } as const;
         await enforceWorkerGate(gateBaseCtx, trafficGateReq);
-        const resolved = await deps.resolveWorkerModel(ctx.orgId, analyst.runtimeBindingRef);
+        const resolved = await deps.resolveWorkerModel(
+          ctx.orgId,
+          analyst.runtimeBindingRef,
+          requireCoreProfile('triage-hunt-analyst').defaultEffort,
+        );
         const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
         const redactor = createSecretRedactor(orgSecrets);
         const triageTools: Partial<SecurityToolSet> = {
@@ -839,28 +892,43 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         return [];
       }
     },
-    async openRuntimeIncident(ctx, { target, cluster, verdict, files }) {
+    onError: deps.onError,
+    ...(deps.campaignRunning ? { campaignRunning: deps.campaignRunning } : {}),
+    async startRuntimeCampaign(ctx, { target, record, cluster, verdict, files }) {
+      if (!deps.startFocusedRun) throw new ValidationError('No campaign runner is configured for runtime anomalies');
       const hypothesis = verdictToHypothesis(cluster, verdict, files);
-      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', target.ownerPrincipalId, { workspaceRoot: deps.worktreesRoot });
-      const incident = await deps.incidents.open(ctx, {
-        source: 'runtime',
-        workerId: arbiter.id,
+      const playbook = RUNTIME_PLAYBOOK_BY_KIND[cluster.kind] ?? 'open-hunt';
+      const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(target.orgId).catch(() => []) : []);
+      const brief = redactor.redact(
+        [
+          `Runtime anomaly ${cluster.kind} on ${`${cluster.method ?? ''} ${cluster.path}`.trim()}: ${cluster.eventCount} event(s); triage says ${verdict.label} (${verdict.rationale}).`,
+          `Hypothesis: ${hypothesis.title}. Start with playbook ${playbook} on that route; handler files: ${files.slice(0, 8).join(', ')}.`,
+          'This is a focused run: test the observed route and its siblings first. Only a judge-confirmed exploit becomes an incident.',
+        ].join(' '),
+      );
+      return deps.startFocusedRun(ctx, {
         targetId: target.targetId,
-        accountableHumanId: target.ownerPrincipalId,
-        severity: hypothesis.severity,
-        title: `[RUNTIME] ${hypothesis.title}`.slice(0, 240),
+        focus: {
+          brief: brief.slice(0, 2000),
+          incidentSource: 'runtime',
+          playbookIds: [playbook],
+          routes: [{ method: cluster.method ?? '', path: cluster.path }, ...(cluster.evidence.suspectWrites ?? []).map((w) => ({ method: w.method, path: w.path }))],
+          onIncidentsOpened: async (incidentIds) => {
+            const nowIso = deps.clock.now().toISOString();
+            await deps.repo.update(target.orgId, record.id, { status: 'incident_opened', incidentId: incidentIds[0]!, nowIso });
+            for (const incidentId of incidentIds) {
+              await deps.incidents.emitEvent(ctx, incidentId, 'RUNTIME_DETECTION', {
+                clusterKey: cluster.key,
+                kind: cluster.kind,
+                path: cluster.path,
+                eventCount: cluster.eventCount,
+                triageLabel: verdict.label,
+                rationale: verdict.rationale,
+              });
+            }
+          },
+        },
       });
-      await deps.incidents.patchDetail(ctx, incident.id, { hypothesis });
-      await deps.incidents.emitEvent(ctx, incident.id, 'RUNTIME_DETECTION', {
-        clusterKey: cluster.key,
-        kind: cluster.kind,
-        path: cluster.path,
-        eventCount: cluster.eventCount,
-        triageLabel: verdict.label,
-        rationale: verdict.rationale,
-      });
-      deps.pipeline.enqueue(ctx.orgId, incident.id);
-      return incident.id;
     },
   };
 }
@@ -933,10 +1001,10 @@ async function resolveVaultedEnvOverrides(
 }
 
 async function buildTargetCodeGraph(
-  deps: Pick<AnomalyJobDeps, 'fixturesRoot' | 'targets' | 'vaultCrypto'>,
+  deps: Pick<AnomalyJobDeps, 'targetsRoot' | 'targets' | 'vaultCrypto'>,
   target: SecurityTargetRecord,
 ) {
-  const root = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+  const root = resolveContainedPath(deps.targetsRoot, target.targetId, {
     mustExist: true,
     allowRoot: false,
   });
@@ -958,7 +1026,7 @@ async function loadGraphHints(
   target: SecurityTargetRecord,
   cache: GraphHintsCache,
 ): Promise<RouteBehavioralHints | undefined> {
-  const cacheKey = `${deps.fixturesRoot}\u0000${target.orgId}\u0000${target.targetId}`;
+  const cacheKey = `${deps.targetsRoot}\u0000${target.orgId}\u0000${target.targetId}`;
   const nowMs = deps.clock.now().getTime();
   const cached = cache.get(cacheKey);
   if (cached && nowMs < cached.expiresAtMs) {

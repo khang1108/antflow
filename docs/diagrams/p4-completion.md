@@ -1,6 +1,6 @@
 # P4 Completion & Unified SOC War Room — Architecture & Workflow Diagrams
 
-Companion diagrams to [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/momo_shieldops_spec.md`](../momo_shieldops_spec.md) (`v6.3`), [`docs/architecture.md`](../architecture.md) (ADRs 005–007), and [`backend/README.md`](../../backend/README.md). Standalone SVG counterparts live in `docs/diagrams/p4-signal-convergence.svg`, `docs/diagrams/p4-worker-swimlane.svg`, `docs/diagrams/v63-end-to-end-workflow.svg`, and `docs/diagrams/soc-war-room-chat.svg`.
+Companion diagrams to [`docs/SYSTEM_GUIDE.md`](../SYSTEM_GUIDE.md), [`docs/[SPEC] - General.md`](../%5BSPEC%5D%20-%20General.md) (`v6.3`), [`docs/architecture.md`](../architecture.md) (ADRs 005–007), and [`backend/README.md`](../../backend/README.md). Standalone SVG counterparts live in `docs/diagrams/p4-signal-convergence.svg`, `docs/diagrams/p4-worker-swimlane.svg`, `docs/diagrams/v63-end-to-end-workflow.svg`, and `docs/diagrams/soc-war-room-chat.svg`.
 
 ---
 

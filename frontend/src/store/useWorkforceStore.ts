@@ -36,6 +36,8 @@ export type AppRoute =
   | 'campaigns'
   | 'incidents'
   | 'incident-command'
+  | 'campaigns'
+  | 'playbooks'
   | 'watchdog'
   | 'response-team'
   | 'profile'

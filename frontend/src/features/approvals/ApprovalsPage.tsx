@@ -14,7 +14,8 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { SkillVersionsPanel } from '@/features/security-review/components/SkillVersionsPanel';
+import { LearnedArtifactApprovals } from './LearnedArtifactApprovals';
+import { SkillVersionProposals } from './SkillVersionProposals';
 
 function describeApprovalResource(approval: SecurityApproval): string {
   const resource = parseSecurityApprovalResource(approval.resource);
@@ -63,7 +64,10 @@ export function ApprovalsPage() {
   }, []);
 
   useEffect(() => {
-    void loadApprovals();
+    const timer = window.setTimeout(() => {
+      void loadApprovals();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadApprovals]);
 
   async function handleSecurityDecision(
@@ -151,7 +155,8 @@ export function ApprovalsPage() {
         </div>
       </section>
 
-      <SkillVersionsPanel />
+      <LearnedArtifactApprovals />
+      <SkillVersionProposals />
 
       {totalCount === 0 && (
         <EmptyState
@@ -302,6 +307,8 @@ export function ApprovalsPage() {
           </div>
         </section>
       )}
+      <LearnedArtifactApprovals />
+      <SkillVersionProposals />
     </div>
   );
 }

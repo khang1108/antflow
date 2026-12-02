@@ -19,6 +19,9 @@ function getStatusTone(status: string): StatusTone {
     case 'confirmed':
     case 'passed':
     case 'immune':
+    case 'not_present':
+    case 'present_not_reachable':
+    case 'reachable_not_triggerable':
       return 'emerald';
     case 'inconclusive':
     case 'awaiting_approval':
@@ -32,6 +35,9 @@ function getStatusTone(status: string): StatusTone {
     case 'expiring_soon':
     case 'paused':
     case 'incident_opened':
+    case 'campaign_started':
+    case 'campaign_running':
+    case 'under_investigation':
     case 'suspicious':
     case 'concurrency_race_burst':
     case 'schema_payload_drift':
@@ -46,6 +52,7 @@ function getStatusTone(status: string): StatusTone {
     case 'aborted':
     case 'blocked':
     case 'rejected':
+    case 'exploitable':
     case 'failed':
     case 'suspended':
     case 'escalated':

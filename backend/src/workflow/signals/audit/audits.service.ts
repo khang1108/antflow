@@ -1,105 +1,44 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, realpathSync, statSync } from 'node:fs';
+import { cpSync, existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { RequestContext } from '../../../core/context';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
-import { ConflictError, NotFoundError } from '../../../core/errors';
-import type { VaultCrypto } from '../../../core/security';
-import type { Clock } from '../../../core/security/ports';
-import { runReconPhase, type ReconDiagnostics, type ReconPhaseOptions } from '../../../workforce/roles/recon-threat-modeler/reconRunner';
-import type { FleetKnowledgeGraph } from '../../../engine/code-graph';
-import type { FleetGraphService } from '../../../platform/fleet/fleetGraph.service';
+import { ConflictError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { AdvisorySeverity, AuditHypothesis } from '../../../contracts/incident';
-import type { ThreatModelArtifact } from '../../../contracts/types';
+import type { CampaignStatus, FindingCandidate } from '../../../contracts/campaign';
+import type { SecurityCodeGraph } from '../../../engine/code-graph';
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
+import { CampaignUsageLedger } from '../../campaign/campaignUsage';
 import { buildSafeChildEnv, createSecretRedactor, type SecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor } from '../../../engine/sandbox/dockerSandbox';
 import type { IncidentService } from '../../incident/incidents.service';
 import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
-import { gitToplevel } from '../../pipeline/03-exploit.step';
-import { bestEffortCostTelemetry, estimateLlmCostUsd, type CostTelemetry } from '../../../integrations/llm/costRecorder';
-import type { WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
-import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
+import { gitToplevel } from '../../pipeline/findingWorktree';
 import { createFindingWorktree, GIT_SAFE_ARGS, removeFindingWorktree } from '../../../platform/targets/targetRegistry';
-import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
-import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
-import { compileSystemPrompt, encodeRuntimeBindingRef } from '../../../platform/workers/workerProfiles';
-import type { WorkerService } from '../../../platform/workers/workers.service';
+import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
+import type { SystemsService } from '../../../platform/systems/systems.service';
+import { systemIdFor } from '../../../platform/systems/systemDerivation';
+import type { SystemDescriptor } from '../../../contracts/system';
+import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
+import {
+  hypothesisFromCandidate,
+  rejudgeCampaign,
+  runTargetCampaign,
+  GRAPHLESS_BRIEF,
+  isGraphlessTarget,
+  type RejudgeCampaignInput,
+  type RejudgeCampaignResult,
+  type RunTargetCampaignInput,
+  type SystemMemberScope,
+  type TargetCampaignDeps,
+  type TargetCampaignResult,
+} from '../../campaign/targetCampaign';
 import type { AuditRunsRepository, FinishAuditRunInput } from './audits.repository';
 import type { AuditRunRecord, AuditRunStatus, StartAuditInput } from './audits.schemas';
 
 const SEVERITY_RANK: Record<AdvisorySeverity, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
-const MAX_FILES = 20;
-const MAX_ENTRYPOINTS = 20;
-/** On-demand Recon has no session clock to share; slower catalog models need more than a DAG node. */
-const RECON_TIMEOUT_MS = 10 * 60_000;
-const RECON_STEP_TIMEOUT_MS = 3 * 60_000;
-
-/** `src/a.ts:12` / `src/a.ts:12-20` / `src/a.ts#L12` -> `src/a.ts`. */
-function stripLineSuffix(location: string): string {
-  return location.trim().replace(/(#L\d+(-L?\d+)?|:\d+(:\d+)?(-\d+)?)$/, '');
-}
-
-function clip(text: string, max: number): string {
-  const trimmed = text.trim();
-  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
-}
-
-/** A model-named file is kept only if it is a real file inside the audited tree (no traversal, no secrets). */
-function containedFile(appRoot: string, candidate: string): string | null {
-  const relative = stripLineSuffix(candidate).replace(/^\.\//, '');
-  if (!relative || path.isAbsolute(relative)) return null;
-  try {
-    const resolved = resolveContainedPath(appRoot, relative, { mustExist: true, allowRoot: false });
-    if (!statSync(resolved).isFile()) return null;
-    return path.relative(realpathSync(appRoot), resolved).split(path.sep).join('/');
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Recon's threat model -> exploit-step hypotheses, most severe first. Affected files are filtered to
- * existing files inside `appRoot`; a hypothesis with none left is dropped (it could never be
- * exploited or patched). Entry points are the threat model's, matched by file.
- */
-export function toAuditHypotheses(threatModel: ThreatModelArtifact, appRoot: string): AuditHypothesis[] {
-  const hypotheses: AuditHypothesis[] = [];
-  for (const raw of threatModel.hypotheses) {
-    const files = [...new Set(raw.affectedFiles.map((file) => containedFile(appRoot, file)).filter((f): f is string => f !== null))]
-      .slice(0, MAX_FILES)
-      .map((file) => clip(file, 500));
-    if (files.length === 0) continue;
-    const entrypoints = threatModel.entrypoints
-      .filter((entry) => {
-        const file = containedFile(appRoot, entry.location);
-        return file !== null && files.includes(file);
-      })
-      .slice(0, MAX_ENTRYPOINTS)
-      .map((entry) => ({
-        kind: entry.kind,
-        methodOrAction: clip(entry.methodOrAction, 200),
-        location: clip(entry.location, 500),
-      }));
-    hypotheses.push({
-      id: clip(raw.id, 120),
-      origin: 'recon',
-      title: clip(raw.title, 240),
-      cweId: clip(raw.cweId, 40),
-      severity: raw.severity,
-      attackVector: clip(raw.attackVector, 2000),
-      affectedFiles: files,
-      entrypoints,
-      ...(raw.tt77ControlRef ? { tt77ControlRef: clip(raw.tt77ControlRef, 120) } : {}),
-    });
-  }
-  // Array.prototype.sort is stable: equal severities keep Recon's order.
-  return hypotheses.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-}
 
 export interface AuditWorkspace {
-  /** The target's directory inside a throwaway worktree under worktreesRoot (Recon's IAM scope). */
+  /** The target's directory inside a throwaway worktree under worktreesRoot (the agents' IAM scope). */
   appRoot: string;
   headCommit: string;
   cleanup(): void;
@@ -112,7 +51,7 @@ export interface PrepareAuditWorkspaceInput {
   baseRef: string;
 }
 
-/** Detached-from-main checkout of `baseRef`, so Recon never reads the live fixture tree. */
+/** Detached-from-main checkout of `baseRef`, so the campaign never reads or boots the live fixture tree. */
 export function prepareAuditWorkspace(input: PrepareAuditWorkspaceInput): AuditWorkspace {
   const repoRoot = gitToplevel(input.targetRoot);
   const runShort = input.auditRunId.replace(/[^A-Za-z0-9_-]/g, '').slice(-12) || 'audit';
@@ -120,13 +59,13 @@ export function prepareAuditWorkspace(input: PrepareAuditWorkspaceInput): AuditW
     repoRoot,
     worktreesRoot: input.worktreesRoot,
     sessionShort: `audit-${runShort}`,
-    findingId: 'recon',
+    findingId: 'campaign',
     baseBranch: input.baseRef,
   });
   try {
     const subPath = path.relative(repoRoot, realpathSync(input.targetRoot));
     const appRoot = subPath ? path.join(worktree.worktreePath, subPath) : worktree.worktreePath;
-    // node_modules is gitignored; Recon reads dependency code through the code graph.
+    // node_modules is gitignored and the sandbox has no network, so it is copied in.
     const modules = path.join(input.targetRoot, 'node_modules');
     if (existsSync(modules) && !existsSync(path.join(appRoot, 'node_modules'))) {
       cpSync(modules, path.join(appRoot, 'node_modules'), { recursive: true, verbatimSymlinks: true });
@@ -144,34 +83,70 @@ export function prepareAuditWorkspace(input: PrepareAuditWorkspaceInput): AuditW
   }
 }
 
-/** Recon only reads code; a sandbox call would be denied by its grants anyway. */
-const refusingSandbox: SandboxExecutor = {
-  run: async () => {
-    throw new Error('Recon has no sandbox');
-  },
-  checkHealth: async () => ({ status: 'docker_unavailable', detail: 'Recon has no sandbox' }),
-};
+export interface PrepareSystemWorkspacesInput {
+  runId: string;
+  descriptor: SystemDescriptor;
+  /** Entry member first. */
+  targets: readonly SecurityTargetRecord[];
+  targetsRoot: string;
+  worktreesRoot: string;
+  /** The entry member's ref; every other member is checked out at its base branch. */
+  entryBaseRef: string;
+  /** Pins members to these refs (a re-judge checks out the campaign's frozen commits). */
+  memberBaseRefs?: ReadonlyMap<string, string>;
+  prepare: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
+}
 
-export interface AuditServiceDeps {
+/**
+ * Design §14.3: every member of the system in its own throwaway worktree at its own commit (the
+ * commits are frozen into the campaign). On failure, already prepared worktrees are removed.
+ */
+export function prepareSystemWorkspaces(input: PrepareSystemWorkspacesInput): { members: SystemMemberScope[]; cleanup(): void } {
+  const exposureOf = new Map(input.descriptor.members.map((m) => [m.targetId, m.exposure]));
+  const workspaces: AuditWorkspace[] = [];
+  const cleanup = () => {
+    for (const workspace of workspaces) workspace.cleanup();
+  };
+  try {
+    const members = input.targets.map((memberTarget, index): SystemMemberScope => {
+      const targetRoot = resolveContainedPath(input.targetsRoot, memberTarget.targetId, { mustExist: true, allowRoot: false });
+      const workspace = input.prepare({
+        auditRunId: input.targets.length > 1 ? `${input.runId}-${memberTarget.targetId}` : input.runId,
+        targetRoot,
+        worktreesRoot: input.worktreesRoot,
+        baseRef: input.memberBaseRefs?.get(memberTarget.targetId) ?? (index === 0 ? input.entryBaseRef : memberTarget.manifest.baseBranch),
+      });
+      workspaces.push(workspace);
+      return {
+        target: memberTarget,
+        targetRoot,
+        appRoot: workspace.appRoot,
+        commitSha: workspace.headCommit,
+        exposure: exposureOf.get(memberTarget.targetId) ?? 'public',
+      };
+    });
+    return { members, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+export interface AuditServiceDeps extends Omit<TargetCampaignDeps, 'sandbox'> {
   repo: AuditRunsRepository;
-  targets: SecurityTargetsRepository;
   incidents: IncidentService;
   pipeline: IncidentPipeline;
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
-  auditRepository: AuditRepository;
-  clock: Clock;
-  resolveWorkerModel: WorkerModelResolver;
-  collectOrgSecrets?: (orgId: string) => Promise<string[]>;
-  vaultCrypto?: VaultCrypto;
-  fixturesRoot: string;
-  worktreesRoot: string;
-  costRecorder?: CostTelemetry;
-  fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
-  fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
+  /** Without a sandbox no campaign can boot the target; the run fails honestly instead. */
+  sandbox?: SandboxExecutor;
   onError?: (scope: string, summary: string) => void;
-  /** Seams for tests; production uses the real Recon phase and git worktree. */
-  runRecon?: (options: ReconPhaseOptions) => Promise<{ threatModel: ThreatModelArtifact | null }>;
+  /**
+   * Design §14.6: resolves a target to its system (one audit per system). Absent = every target
+   * is a system of one (tests).
+   */
+  systems?: Pick<SystemsService, 'resolveRunnable'>;
+  /** Seams for tests; production runs the real campaign in a real git worktree. */
+  runCampaign?: (deps: TargetCampaignDeps, input: RunTargetCampaignInput) => Promise<TargetCampaignResult>;
+  rejudgeCampaign?: (deps: TargetCampaignDeps, input: RejudgeCampaignInput) => Promise<RejudgeCampaignResult>;
   prepareWorkspace?: (input: PrepareAuditWorkspaceInput) => AuditWorkspace;
 }
 
@@ -180,21 +155,39 @@ export interface StartAuditResult {
   status: AuditRunStatus;
 }
 
-export interface AuditService {
-  /** `trigger` is never client-supplied: only the scheduler passes `scheduled`. */
-  start(ctx: RequestContext, input: StartAuditInput, options?: { trigger?: 'manual' | 'scheduled' }): Promise<StartAuditResult>;
-  get(ctx: RequestContext, auditRunId: string): Promise<AuditRunRecord>;
-  list(ctx: RequestContext, options: { targetId?: string; limit: number }): Promise<AuditRunRecord[]>;
-  /** Resolves once every background run started so far has finished (tests, shutdown). */
-  idle(): Promise<void>;
+/** Who started the run. Never client-supplied: the scheduler, the anomaly job and the watchdog pass theirs. */
+export type AuditTrigger = 'manual' | 'scheduled' | 'runtime' | 'watchdog';
+
+/**
+ * Plan 6.10 (design §13): a runtime anomaly or a contextual threat bulletin starts a FOCUSED
+ * campaign instead of opening an incident. The brief says what was seen and which playbook to start
+ * with; an incident (source `runtime` for anomalies) opens only for a judge-confirmed candidate.
+ */
+export interface AuditFocus {
+  brief: string;
+  incidentSource: 'audit' | 'runtime';
+  /** Playbooks to run (by anomaly kind or vulnerability class) and the observed routes. */
+  playbookIds: readonly string[];
+  routes?: ReadonlyArray<{ method: string; path: string }>;
+  onIncidentsOpened?: (incidentIds: string[]) => Promise<void>;
 }
 
-function describeMissingThreatModel(diagnostics: ReconDiagnostics | null, redactor: SecretRedactor): string {
-  const base = 'Recon did not emit a valid threat model';
-  if (!diagnostics) return base;
-  const detail = `${base} (${diagnostics.steps} step(s), ${diagnostics.emitAttempts} emit attempt(s)`;
-  const lastError = diagnostics.emitErrors[diagnostics.emitErrors.length - 1];
-  return redactor.redact(lastError ? `${detail}; last rejection: ${lastError})` : `${detail})`).slice(0, 500);
+export interface StartAuditOptions {
+  trigger?: AuditTrigger;
+  focus?: AuditFocus;
+}
+
+export interface AuditService {
+  start(ctx: RequestContext, input: StartAuditInput, options?: StartAuditOptions): Promise<StartAuditResult>;
+  /**
+   * Re-runs only the judging step of an inconclusive run's campaign (fresh arbiter-judge sessions
+   * for its unsettled candidates, on the campaign's frozen commits); confirmed ones open incidents.
+   */
+  rejudge(ctx: RequestContext, auditRunId: string): Promise<StartAuditResult>;
+  get(ctx: RequestContext, auditRunId: string): Promise<AuditRunRecord>;
+  list(ctx: RequestContext, options: { targetId?: string; systemId?: string; limit: number }): Promise<AuditRunRecord[]>;
+  /** Resolves once every background run started so far has finished (tests, shutdown). */
+  idle(): Promise<void>;
 }
 
 function summarizeError(error: unknown, redactor: SecretRedactor): string {
@@ -202,156 +195,211 @@ function summarizeError(error: unknown, redactor: SecretRedactor): string {
   return redactor.redact(`${error.name}: ${error.message}`.replace(/\s+/g, ' ')).slice(0, 500);
 }
 
+/** Tier T2 focus: the API playbooks; anything they cannot match falls back to open-hunt. */
+export const GRAPHLESS_PLAYBOOKS = ['api1-bola', 'api2-broken-auth', 'api3-bopla', 'api5-bfla', 'api6-flow-race'];
+
+const CAMPAIGN_FAILURE_STATUSES: readonly CampaignStatus[] = ['failed', 'cancelled'];
+
 /**
- * Flow B on demand: Recon & Threat Modeler reads one target in a throwaway worktree, and every
- * hypothesis it can ground in real files becomes one `source: 'audit'` incident, enqueued most
- * severe first into the incident pipeline (exploit -> contain -> engagement). One run per target
- * at a time.
+ * Flow B on demand, Red Team Engine v2: one red-team campaign (red-lead, surface-mapper and the
+ * applicable playbook hunters) runs against a throwaway worktree of the target, and every candidate
+ * the Arbiter's differential oracle confirms becomes one `source: 'audit'` incident, enqueued most
+ * severe first. The incident's exploit step re-confirms that candidate on a fresh instance. One run
+ * per target at a time; the run stays `running` until the campaign closes.
  */
 export function createAuditService(deps: AuditServiceDeps): AuditService {
-  const runRecon = deps.runRecon ?? runReconPhase;
+  const runCampaign = deps.runCampaign ?? runTargetCampaign;
+  const rejudgeRun = deps.rejudgeCampaign ?? rejudgeCampaign;
   const prepareWorkspace = deps.prepareWorkspace ?? prepareAuditWorkspace;
   const inFlight = new Set<string>();
+
+  /** Without a systems service every target is a system of one. */
+  async function systemOfOne(orgId: string, targetId: string | null): Promise<SystemDescriptor> {
+    if (!targetId) throw new ValidationError('targetId is required');
+    const target = await deps.targets.getByTargetId(orgId, targetId);
+    if (!target) throw new NotFoundError(`Target '${targetId}' not found`);
+    return {
+      systemId: systemIdFor([targetId]),
+      members: [{ targetId, displayName: target.displayName, exposure: 'public' }],
+      links: [],
+      origin: 'derived',
+      error: null,
+    };
+  }
   const running = new Set<Promise<void>>();
   void deps.repo.failInterrupted(deps.clock.now().toISOString()).catch(() => undefined);
 
-  async function execute(ctx: RequestContext, run: AuditRunRecord, target: SecurityTargetRecord): Promise<void> {
+  type Finding = { hypothesis: AuditHypothesis; candidateId: string; entryTargetId: string };
+  type FinishRun = (status: Exclude<AuditRunStatus, 'running'>, extra: Omit<FinishAuditRunInput, 'status' | 'completedAt'>) => Promise<void>;
+
+  /** Grounds each confirmed candidate in its entry member's graph; an ungroundable one is dropped. */
+  function groundFindings(
+    confirmed: ReadonlyArray<{ candidate: FindingCandidate }>,
+    memberGraphs: ReadonlyMap<string, SecurityCodeGraph>,
+    fallback: SecurityCodeGraph,
+    entryId: string,
+    redactor: SecretRedactor,
+  ): Finding[] {
+    const findings: Finding[] = [];
+    for (const { candidate } of confirmed) {
+      const entryTargetId = candidate.entryService ?? entryId;
+      try {
+        findings.push({ hypothesis: hypothesisFromCandidate(candidate, memberGraphs.get(entryTargetId) ?? fallback), candidateId: candidate.id, entryTargetId });
+      } catch (error) {
+        deps.onError?.('audit.ground', summarizeError(error, redactor));
+      }
+    }
+    return findings.sort((a, b) => SEVERITY_RANK[a.hypothesis.severity] - SEVERITY_RANK[b.hypothesis.severity]);
+  }
+
+  /** One incident per grounded, judge-confirmed finding, enqueued most severe first. */
+  async function openIncidents(
+    ctx: RequestContext,
+    run: AuditRunRecord,
+    findings: readonly Finding[],
+    campaignId: string,
+    owner: string,
+    arbiterId: string,
+    usage: CampaignUsageLedger,
+    finish: FinishRun,
+    focus: AuditFocus | undefined,
+    redactor: SecretRedactor,
+  ): Promise<void> {
+    const hypotheses = findings.map((f) => f.hypothesis);
+    const incidentIds: string[] = [];
+    for (const { hypothesis, candidateId, entryTargetId } of findings) {
+      const source = focus?.incidentSource ?? 'audit';
+      const incident = await deps.incidents.open(ctx, {
+        source,
+        workerId: arbiterId,
+        targetId: entryTargetId,
+        accountableHumanId: owner,
+        severity: hypothesis.severity,
+        title: `[${source === 'runtime' ? 'RUNTIME' : 'AUDIT'}] ${hypothesis.title}`.slice(0, 240),
+      });
+      await deps.incidents.patchDetail(ctx, incident.id, {
+        hypothesis,
+        campaignCandidate: { campaignId: campaignId, candidateId },
+      });
+      await deps.incidents.emitEvent(ctx, incident.id, 'THREAT_MODEL_READY', {
+        auditRunId: run.id,
+        campaignId: campaignId,
+        candidateId,
+        hypothesisId: hypothesis.id,
+        cweId: hypothesis.cweId,
+        severity: hypothesis.severity,
+        affectedFiles: hypothesis.affectedFiles,
+      });
+      incidentIds.push(incident.id);
+    }
+    await finish('completed', { hypotheses, incidentIds });
+    await usage.billTo(deps.costRecorder, ctx, incidentIds);
+    if (incidentIds.length > 0) await focus?.onIncidentsOpened?.(incidentIds).catch((error) => deps.onError?.('audit.focus', summarizeError(error, redactor)));
+    // Enqueued after the run is recorded, most severe first.
+    for (const incidentId of incidentIds) deps.pipeline.enqueue(ctx.orgId, incidentId);
+  }
+
+  async function execute(
+    ctx: RequestContext,
+    run: AuditRunRecord,
+    target: SecurityTargetRecord,
+    system: { descriptor: SystemDescriptor; targets: SecurityTargetRecord[] },
+    focus?: AuditFocus,
+  ): Promise<void> {
     const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
     const redactor = createSecretRedactor(orgSecrets);
-    let modelId: string | null = null;
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let diagnostics: ReconDiagnostics | null = null;
-    const finish = (status: Exclude<AuditRunStatus, 'running'>, extra: Omit<FinishAuditRunInput, 'status' | 'completedAt'>) =>
-      deps.repo.finish(ctx.orgId, run.id, {
+    // No incident exists while the campaign runs: the run records the totals, and the incidents it
+    // opens are billed an even share each (design §11 "cost per confirmed finding").
+    const usage = new CampaignUsageLedger();
+    const finish = (status: Exclude<AuditRunStatus, 'running'>, extra: Omit<FinishAuditRunInput, 'status' | 'completedAt'>) => {
+      const totals = usage.totals();
+      return deps.repo.finish(ctx.orgId, run.id, {
         status,
         completedAt: deps.clock.now().toISOString(),
-        modelId,
-        inputTokens,
-        outputTokens,
-        estimatedUsd: modelId ? estimateLlmCostUsd(modelId, inputTokens, outputTokens) : null,
+        modelId: totals.dominantModelId,
+        inputTokens: totals.inputTokens,
+        outputTokens: totals.outputTokens,
+        estimatedUsd: totals.estimatedUsd,
         ...extra,
       });
+    };
 
     try {
-      const { manifest } = target;
+      if (!deps.sandbox) {
+        await finish('failed', { error: 'No sandbox is configured; a red-team campaign cannot boot the target' });
+        return;
+      }
       const owner = target.ownerPrincipalId;
-      const scopes = { workspaceRoot: deps.worktreesRoot };
-      const recon = await ensureCoreWorker(deps.workers, ctx, 'recon-threat-modeler', owner, scopes);
-      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, scopes);
-      const targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, { mustExist: true, allowRoot: false });
-      const resolved = await deps.resolveWorkerModel(ctx.orgId, recon.runtimeBindingRef);
-      modelId = resolved.modelId;
-      const profile = requireCoreProfile('recon-threat-modeler');
-
-      const workspace = prepareWorkspace({
-        auditRunId: run.id,
-        targetRoot,
+      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, { workspaceRoot: deps.worktreesRoot });
+      // §14.3: every member is checked out at its own commit; the commits are frozen into the campaign.
+      // A diff-scoped run audits the current base branch; its baseRef is only the diff base.
+      const prepared = prepareSystemWorkspaces({
+        runId: run.id,
+        descriptor: system.descriptor,
+        targets: system.targets,
+        targetsRoot: deps.targetsRoot,
         worktreesRoot: deps.worktreesRoot,
-        // A diff-scoped run audits the current base branch; its baseRef is only the diff base.
-        baseRef: run.auditScope === 'diff_scoped' ? manifest.baseBranch : (run.baseRef ?? manifest.baseBranch),
+        entryBaseRef: run.auditScope === 'diff_scoped' ? target.manifest.baseBranch : (run.baseRef ?? target.manifest.baseBranch),
+        prepare: prepareWorkspace,
       });
-      let hypotheses: AuditHypothesis[];
-      let threatModel: ThreatModelArtifact | null;
-      const encryptedEnv = deps.vaultCrypto
-        ? await deps.targets.getEncryptedEnv(ctx.orgId, target.targetId)
-        : null;
-      const vaultedEnv = deps.vaultCrypto ? decryptTargetDotEnv(deps.vaultCrypto, encryptedEnv) : null;
-      const fleetGraphProvider = deps.fleetGraphProvider
-        ? () => deps.fleetGraphProvider!(ctx.orgId)
-        : deps.fleetGraphService
-          ? async () => (await deps.fleetGraphService!.getFleetGraph(ctx.orgId)).fleet
-          : undefined;
+      const { members } = prepared;
+      // Design §11.2 T2: a graph-less member gets the API playbooks as a focus (their graph predicates
+      // can only match OpenAPI routes); open-hunt covers whatever is crawled live.
+      const graphless = system.targets.some((t) => isGraphlessTarget(t.manifest));
+      const effectiveFocus: Pick<AuditFocus, 'playbookIds' | 'routes'> | undefined =
+        focus ?? (graphless ? { playbookIds: GRAPHLESS_PLAYBOOKS } : undefined);
+      let result: TargetCampaignResult;
       try {
-        await deps.repo.setHeadCommit(ctx.orgId, run.id, workspace.headCommit);
-        ({ threatModel } = await runRecon({
-          model: resolved.model,
-          callSettings: resolved.callSettings,
-          systemPrompt: compileSystemPrompt({
-            displayName: profile.displayName,
-            roleTitle: profile.roleTitle,
-            jd: profile.jd,
-            runtimeBindingRef: recon.runtimeBindingRef ?? encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
-          }),
-          toolsContext: {
-            orgId: ctx.orgId,
-            workerId: recon.id,
+        const entry = members[0]!;
+        await deps.repo.setHeadCommit(ctx.orgId, run.id, entry.commitSha!);
+        const scopeLine =
+          system.targets.length > 1
+            ? `system ${system.descriptor.systemId} (${system.targets.map((t) => t.targetId).join(', ')})`
+            : target.targetId;
+        result = await runCampaign(
+          { ...deps, sandbox: deps.sandbox },
+          {
+            ctx,
+            target,
+            targetRoot: entry.targetRoot,
+            appRoot: entry.appRoot,
+            system: { descriptor: system.descriptor, members },
+            usage,
+            kind: run.trigger === 'runtime' || run.trigger === 'watchdog' ? 'runtime' : 'audit',
+            ...(effectiveFocus ? { focus: { playbookIds: effectiveFocus.playbookIds, ...(effectiveFocus.routes ? { routes: effectiveFocus.routes } : {}) } } : {}),
+            findingKey: 'campaign',
+            accountableHumanId: owner,
             sessionId: run.id,
-            workspaceRoot: workspace.appRoot,
-            capabilityGrantRepository: deps.capabilityGrantRepository,
-            auditRepository: deps.auditRepository,
-            clock: deps.clock,
-            sandboxExecutor: refusingSandbox,
-            secretRedactor: redactor,
-            findingWorktrees: new Map(),
-            ...(fleetGraphProvider ? { fleetGraphProvider } : {}),
+            onCampaignCreated: (campaignId) => deps.repo.setCampaign(ctx.orgId, run.id, campaignId),
+            brief: focus
+              ? `Focused run ${run.id} (${run.trigger}) of ${scopeLine}. ${focus.brief}${graphless ? ` ${GRAPHLESS_BRIEF}` : ''}`
+              : graphless
+                ? `Audit run ${run.id} (${run.trigger}) of ${scopeLine}. ${GRAPHLESS_BRIEF}`
+                : run.auditScope === 'diff_scoped' && run.baseRef
+                ? `Audit run ${run.id} (${run.trigger}) of ${scopeLine}: prioritize routes changed since ${run.baseRef}, but every applicable playbook must still run.`
+                : `Audit run ${run.id} (${run.trigger}) of ${scopeLine}: full red-team campaign.`,
           },
-          targetId: target.targetId,
-          auditScope: run.auditScope === 'diff_scoped' ? 'diff_scoped' : 'full_service',
-          baseRef: run.baseRef ?? undefined,
-          ...(manifest.sourceRoots ? { sourceRoots: manifest.sourceRoots } : {}),
-          envFile: manifest.runtime.envFile,
-          ...(vaultedEnv ? { envOverrides: vaultedEnv.envMap } : {}),
-          timeoutMs: RECON_TIMEOUT_MS,
-          stepTimeoutMs: RECON_STEP_TIMEOUT_MS,
-          onDiagnostics: (value) => {
-            diagnostics = value;
-          },
-          onUsage: (usage) => {
-            inputTokens += usage.inputTokens;
-            outputTokens += usage.outputTokens;
-          },
-        }));
-        // Files are checked against the worktree before it is removed.
-        hypotheses = threatModel ? toAuditHypotheses(threatModel, workspace.appRoot) : [];
+        );
       } finally {
-        workspace.cleanup();
+        prepared.cleanup();
       }
 
-      if (!threatModel) {
-        await finish('failed', { error: describeMissingThreatModel(diagnostics, redactor) });
+      // Grounded in the code graph before any incident exists; an ungroundable candidate is dropped.
+      // A finding is grounded in, and its incident opened on, the member its exploit entered.
+      const findings = groundFindings(result.confirmed, result.memberGraphs, result.codeGraph, target.targetId, redactor);
+      const hypotheses = findings.map((f) => f.hypothesis);
+
+      if (findings.length === 0 && CAMPAIGN_FAILURE_STATUSES.includes(result.campaign.status)) {
+        await finish('failed', { hypotheses, error: redactor.redact(`Campaign ${result.campaign.id}: ${result.summary}`).slice(0, 500) });
         return;
       }
-      if (threatModel.detectedStack.runtimeSupport === 'unsupported_runtime') {
-        await finish('unsupported_runtime', { hypotheses });
+      if (findings.length === 0 && result.campaign.status === 'closed_inconclusive') {
+        // Not a clean bill: say which cells were never evidenced instead of reporting "0 incidents".
+        await finish('inconclusive', { hypotheses, error: redactor.redact(`Campaign ${result.campaign.id}: ${result.summary}`).slice(0, 1000) });
         return;
       }
 
-      const incidentIds: string[] = [];
-      for (const hypothesis of hypotheses) {
-        const incident = await deps.incidents.open(ctx, {
-          source: 'audit',
-          workerId: arbiter.id,
-          targetId: target.targetId,
-          accountableHumanId: owner,
-          severity: hypothesis.severity,
-          title: `[AUDIT] ${hypothesis.title}`.slice(0, 240),
-        });
-        await deps.incidents.patchDetail(ctx, incident.id, { hypothesis });
-        await deps.incidents.emitEvent(ctx, incident.id, 'THREAT_MODEL_READY', {
-          auditRunId: run.id,
-          hypothesisId: hypothesis.id,
-          cweId: hypothesis.cweId,
-          severity: hypothesis.severity,
-          affectedFiles: hypothesis.affectedFiles,
-          workerId: recon.id,
-        });
-        incidentIds.push(incident.id);
-      }
-      // Recon ran before any incident existed: its tokens are billed to the most severe one so the
-      // incident cost view includes them; the run row keeps the same totals.
-      if (incidentIds[0] && modelId) {
-        await bestEffortCostTelemetry(deps.costRecorder)?.recordLlmUsage(ctx, {
-          incidentId: incidentIds[0],
-          role: 'recon-threat-modeler',
-          modelId,
-          inputTokens,
-          outputTokens,
-        });
-      }
-      await finish('completed', { hypotheses, incidentIds });
-      // Enqueued after the run is recorded, most severe first.
-      for (const incidentId of incidentIds) deps.pipeline.enqueue(ctx.orgId, incidentId);
+      await openIncidents(ctx, run, findings, result.campaign.id, owner, arbiter.id, usage, finish, focus, redactor);
     } catch (error) {
       const summary = summarizeError(error, redactor);
       deps.onError?.('audit.run', summary);
@@ -361,19 +409,41 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
 
   return {
     async start(ctx, input, options = {}) {
-      const key = `${ctx.orgId}:${input.targetId}`;
-      if (inFlight.has(key)) throw new ConflictError(`An audit of '${input.targetId}' is already running`);
+      // §14.6: one audit per system; a targetId resolves to the system it belongs to.
+      const descriptor: SystemDescriptor = deps.systems
+        ? await deps.systems.resolveRunnable(ctx.orgId, {
+            ...(input.systemId ? { systemId: input.systemId } : {}),
+            ...(input.targetId ? { targetId: input.targetId } : {}),
+          })
+        : await systemOfOne(ctx.orgId, input.targetId ?? null);
+      if (input.targetId && !descriptor.members.some((m) => m.targetId === input.targetId)) {
+        throw new ValidationError(`Target '${input.targetId}' is not a member of system '${descriptor.systemId}'`);
+      }
+      // Entry member: the requested target, else the first public-facing member.
+      const entryId =
+        input.targetId ?? descriptor.members.find((m) => m.exposure === 'public')?.targetId ?? descriptor.members[0]!.targetId;
+      const key = `${ctx.orgId}:${descriptor.systemId}`;
+      const busy = `An audit of ${descriptor.members.length > 1 ? `system '${descriptor.systemId}'` : `'${entryId}'`} is already running`;
+      if (inFlight.has(key)) throw new ConflictError(busy);
       inFlight.add(key);
       let started = false;
       try {
-        const target = await deps.targets.getByTargetId(ctx.orgId, input.targetId);
-        if (!target) throw new NotFoundError(`Target '${input.targetId}' not found`);
-        if (await deps.repo.findRunning(ctx.orgId, input.targetId)) {
-          throw new ConflictError(`An audit of '${input.targetId}' is already running`);
+        const targets: SecurityTargetRecord[] = [];
+        for (const id of [entryId, ...descriptor.members.map((m) => m.targetId).filter((id) => id !== entryId)]) {
+          const record = await deps.targets.getByTargetId(ctx.orgId, id);
+          if (!record) throw new NotFoundError(`Target '${id}' not found`);
+          targets.push(record);
+        }
+        const target = targets[0]!;
+        if (await deps.repo.findRunningBySystem(ctx.orgId, descriptor.systemId)) throw new ConflictError(busy);
+        for (const member of targets) {
+          // Runs recorded before systems existed carry no systemId.
+          if (await deps.repo.findRunning(ctx.orgId, member.targetId)) throw new ConflictError(busy);
         }
         const run = await deps.repo.create({
           orgId: ctx.orgId,
-          targetId: input.targetId,
+          targetId: entryId,
+          systemId: descriptor.systemId,
           auditScope: input.auditScope,
           baseRef: input.baseRef ?? null,
           requestedBy: ctx.actorId,
@@ -381,8 +451,9 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
           trigger: options.trigger ?? 'manual',
         });
 
-        // Honest, zero-token refusal: never pretend to audit a runtime we cannot boot or patch.
-        if (target.manifest.runtime.language === 'other') {
+        // Honest, zero-token refusal: never pretend to audit a runtime we cannot boot. A language the
+        // graph cannot parse is fine (tier T2) as long as the manifest names a container image.
+        if (targets.some((t) => isGraphlessTarget(t.manifest) && !t.manifest.sandboxBuild?.baseImage)) {
           await deps.repo.finish(ctx.orgId, run.id, {
             status: 'unsupported_runtime',
             completedAt: deps.clock.now().toISOString(),
@@ -391,7 +462,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         }
 
         started = true;
-        const job = execute(ctx, run, target).finally(() => {
+        const job = execute(ctx, run, target, { descriptor, targets }, options.focus).finally(() => {
           inFlight.delete(key);
           running.delete(job);
         });
@@ -400,6 +471,111 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       } finally {
         if (!started) inFlight.delete(key);
       }
+    },
+
+    async rejudge(ctx, auditRunId) {
+      const run = await deps.repo.get(ctx.orgId, auditRunId);
+      if (!run) throw new NotFoundError(`Audit run '${auditRunId}' not found`);
+      if (run.status !== 'inconclusive' || !run.campaignId) {
+        throw new ValidationError(`Only an inconclusive audit run with a campaign can be re-judged; run ${run.id} is ${run.status}`);
+      }
+      if (!deps.sandbox) throw new ValidationError('No sandbox is configured; the judge cannot boot the system');
+      const campaign = await deps.campaigns.get(ctx.orgId, run.campaignId);
+      const memberIds = campaign.members.length > 0 ? campaign.members.map((m) => m.targetId) : [run.targetId];
+      const key = `${ctx.orgId}:${run.systemId ?? systemIdFor([run.targetId])}`;
+      if (inFlight.has(key)) throw new ConflictError(`An audit of '${run.systemId ?? run.targetId}' is already running`);
+      const targets: SecurityTargetRecord[] = [];
+      for (const id of [run.targetId, ...memberIds.filter((m) => m !== run.targetId)]) {
+        const record = await deps.targets.getByTargetId(ctx.orgId, id);
+        if (!record) throw new NotFoundError(`Target '${id}' not found`);
+        targets.push(record);
+      }
+      const target = targets[0]!;
+      const descriptor: SystemDescriptor = {
+        systemId: run.systemId ?? systemIdFor([run.targetId]),
+        members: targets.map((t) => ({
+          targetId: t.targetId,
+          displayName: t.displayName,
+          exposure: campaign.members.find((m) => m.targetId === t.targetId)?.exposure ?? 'public',
+        })),
+        links: [],
+        origin: 'derived',
+        error: null,
+      };
+      const frozen = new Map(campaign.members.filter((m) => m.commitSha).map((m) => [m.targetId, m.commitSha!]));
+      inFlight.add(key);
+      const sandbox = deps.sandbox;
+      const job = (async () => {
+        const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
+        const redactor = createSecretRedactor(orgSecrets);
+        const usage = new CampaignUsageLedger();
+        const finish: FinishRun = (status, extra) => {
+          const totals = usage.totals();
+          return deps.repo.finish(ctx.orgId, run.id, {
+            status,
+            completedAt: deps.clock.now().toISOString(),
+            modelId: totals.dominantModelId,
+            inputTokens: (run.inputTokens ?? 0) + totals.inputTokens,
+            outputTokens: (run.outputTokens ?? 0) + totals.outputTokens,
+            estimatedUsd: run.estimatedUsd === null && totals.estimatedUsd === null ? null : (run.estimatedUsd ?? 0) + (totals.estimatedUsd ?? 0),
+            ...extra,
+          });
+        };
+        try {
+          const owner = target.ownerPrincipalId;
+          const prepared = prepareSystemWorkspaces({
+            runId: `${run.id}-rejudge`,
+            descriptor,
+            targets,
+            targetsRoot: deps.targetsRoot,
+            worktreesRoot: deps.worktreesRoot,
+            entryBaseRef: frozen.get(target.targetId) ?? run.headCommit ?? target.manifest.baseBranch,
+            memberBaseRefs: frozen,
+            prepare: prepareWorkspace,
+          });
+          let result: RejudgeCampaignResult;
+          try {
+            const entry = prepared.members[0]!;
+            result = await rejudgeRun(
+              { ...deps, sandbox },
+              {
+                ctx,
+                target,
+                targetRoot: entry.targetRoot,
+                appRoot: entry.appRoot,
+                system: { descriptor, members: prepared.members },
+                usage,
+                accountableHumanId: owner,
+                sessionId: run.id,
+                campaignId: campaign.id,
+                findingKey: 'campaign',
+              },
+            );
+          } finally {
+            prepared.cleanup();
+          }
+          const findings = groundFindings(result.confirmed, result.memberGraphs, result.codeGraph, target.targetId, redactor);
+          const verdicts = result.ruled.map((r) => r.verdict).join(', ');
+          if (findings.length === 0) {
+            await finish('inconclusive', {
+              hypotheses: [],
+              error: redactor.redact(`Campaign ${campaign.id} re-judged (${verdicts}); nothing confirmed. ${run.error ?? ''}`).slice(0, 1000),
+            });
+            return;
+          }
+          const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, { workspaceRoot: deps.worktreesRoot });
+          await openIncidents(ctx, run, findings, campaign.id, owner, arbiter.id, usage, finish, undefined, redactor);
+        } catch (error) {
+          const summary = summarizeError(error, redactor);
+          deps.onError?.('audit.rejudge', summary);
+          await finish('inconclusive', { error: `Re-judge failed: ${summary}` }).catch(() => undefined);
+        }
+      })().finally(() => {
+        inFlight.delete(key);
+        running.delete(job);
+      });
+      running.add(job);
+      return { auditRunId: run.id, status: 'running' };
     },
 
     async get(ctx, auditRunId) {

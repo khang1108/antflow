@@ -19,6 +19,8 @@ import { RemediationBlock } from './blocks/RemediationBlock';
 import { ContainmentBlock } from './blocks/ContainmentBlock';
 import { ExposureClock } from './blocks/ExposureClock';
 import { RolloutBlock } from './blocks/RolloutBlock';
+import { FindingFeedbackBlock } from './blocks/FindingFeedbackBlock';
+import { FindingScopeBlock } from './blocks/FindingScopeBlock';
 import { useIncidentShield } from './blocks/useIncidentShield';
 import { FindingFeedbackEntry } from '@/features/security-review/components/FindingFeedbackPanel';
 
@@ -505,7 +507,13 @@ export function IncidentCommandPage() {
             <CveBlock detail={detail} />
             <ImpactBlock detail={detail} />
           </div>
+          <FindingScopeBlock detail={detail} />
           <RemediationBlock detail={detail} />
+          <FindingFeedbackBlock
+            incidentId={detail.incident.id}
+            terminal={isTerminal}
+            onRecorded={() => void loadDetail(detail.incident.id)}
+          />
         </div>
       ) : activeTab === 'shield' ? (
         <div className="space-y-4">

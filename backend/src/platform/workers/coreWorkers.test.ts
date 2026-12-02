@@ -4,10 +4,11 @@ import { createContainer, type AppContainer } from '../../container';
 import { ConflictError } from '../../core/errors';
 import { ensureCoreWorker, provisionResponseTeam, RESPONSE_TEAM_SLUGS } from './coreWorkers';
 import { CORE_WORKER_PROFILES } from '../../workforce/registry';
+import { evaluateWorkerGrantDecision } from './workers.capabilities';
 
-// The container derives its worktrees root from the fixtures root's parent directory.
+// The container derives its worktrees root as `worktrees/` beside the targets root.
 const TEST_ROOT = '/tmp/antflow-response-team-test';
-const WORKTREES_ROOT = `${TEST_ROOT}/.antflow-worktrees`;
+const WORKTREES_ROOT = `${TEST_ROOT}/worktrees`;
 
 describe('Response team provisioning (spec v6.0 §4.1)', () => {
   const containers: AppContainer[] = [];
@@ -17,7 +18,7 @@ describe('Response team provisioning (spec v6.0 §4.1)', () => {
   });
 
   async function signUpOrg() {
-    const container = createContainer({ dbPath: ':memory:', fixturesRoot: `${TEST_ROOT}/targets` });
+    const container = createContainer({ dbPath: ':memory:', targetsRoot: `${TEST_ROOT}/targets` });
     containers.push(container);
     const signedUp = await container.services.auth.signUp(
       {
@@ -57,6 +58,19 @@ describe('Response team provisioning (spec v6.0 §4.1)', () => {
     expect(workers).toHaveLength(RESPONSE_TEAM_SLUGS.length);
   });
 
+  it('lets the Red Team Operator probe the sandbox of every campaign session kind, and nothing else', async () => {
+    const { container, ctx } = await signUpOrg();
+    const red = (await container.services.workers.listWorkers(ctx)).find((w) => w.roleTitle === 'Red Team Operator')!;
+    const grants = await container.repositories.capabilityGrants.listEffectiveByWorker(ctx.orgId, red.id, new Date().toISOString());
+    const decide = (sessionId: string) =>
+      evaluateWorkerGrantDecision(grants, 'sandbox:exec:run', `sandbox:session:${sessionId}`, new Date().toISOString());
+    // Incident work sessions, audit-run campaigns and advisory-chain campaigns each use their own id prefix.
+    expect(decide('sess_abc')).toBe('allow');
+    expect(decide('audit_2f861c08-df1f-4bdd-bd36-53e78206a0d1')).toBe('allow');
+    expect(decide('advchain_0123456789abcdef')).toBe('allow');
+    expect(decide('other_session')).not.toBe('allow');
+  });
+
   it('never grants scm or deploy actions to any team member', async () => {
     const { container, ctx } = await signUpOrg();
     const workers = await container.services.workers.listWorkers(ctx);
@@ -89,7 +103,7 @@ describe('Response team provisioning (spec v6.0 §4.1)', () => {
 
   describe('self-healing provisioning', () => {
     async function signUpViaApp() {
-      const built = buildApp({ dbPath: ':memory:', fixturesRoot: `${TEST_ROOT}/targets` });
+      const built = buildApp({ dbPath: ':memory:', targetsRoot: `${TEST_ROOT}/targets` });
       containers.push(built.container);
       const signedUp = await built.container.services.auth.signUp(
         {

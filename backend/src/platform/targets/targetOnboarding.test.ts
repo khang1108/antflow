@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createOrganizationRepository } from '../auth/organization.repository';
-import { createAuditRepository } from '../../core/audit/auditRepository';
+import { createAuditRepository } from '../../core/auditRepository';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../core/errors';
 import { CryptoTokenGenerator, createVaultCrypto, SystemClock } from '../../core/security';
 import { createDatabaseClient } from '../../db/client';
@@ -28,7 +28,7 @@ import {
   threatHuntRuns,
 } from '../../db/schema';
 import { FleetGraphService } from '../fleet/fleetGraph.service';
-import { createTargetArchitectureProfileStore } from '../../workforce/harness/architectureMemory';
+import { createTargetArchitectureProfileStore } from './architectureMemory';
 import { FleetCoordinationService } from '../fleet/fleetCoordination.service';
 import { createGatewayControl } from '../../shield/gateway/gatewayControl';
 import { computeCommittedDiffSha256 } from './findingWorktreeResolver';
@@ -66,9 +66,9 @@ describe('TargetOnboardingService — CI/CD YAML, Vaulted .env, Gateway Sync & D
     };
   }) {
     const root = makeRoot();
-    const fixturesRoot = path.join(root, 'targets');
+    const targetsRoot = path.join(root, 'targets');
     const worktreesRoot = path.join(root, '.antflow-worktrees');
-    mkdirSync(fixturesRoot, { recursive: true });
+    mkdirSync(targetsRoot, { recursive: true });
 
     const dbClient = createDatabaseClient(':memory:');
     const orgRepo = createOrganizationRepository(dbClient);
@@ -102,7 +102,7 @@ describe('TargetOnboardingService — CI/CD YAML, Vaulted .env, Gateway Sync & D
     });
 
     const fleetGraphService = new FleetGraphService({
-      fixturesRoot,
+      targetsRoot,
       targetsRepo,
       vaultCrypto,
     });
@@ -112,7 +112,7 @@ describe('TargetOnboardingService — CI/CD YAML, Vaulted .env, Gateway Sync & D
       orgRepo,
       audits,
       clock,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot,
       vaultCrypto,
       gateway,
@@ -124,7 +124,7 @@ describe('TargetOnboardingService — CI/CD YAML, Vaulted .env, Gateway Sync & D
 
     return {
       root,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot,
       dbClient,
       orgRepo,
@@ -182,7 +182,7 @@ app.post('/pay', async (_req, res) => {
 `,
     });
 
-    const { fixturesRoot, service, gateway, targetsRepo } = await setupHarness({
+    const { targetsRoot, service, gateway, targetsRepo } = await setupHarness({
       githubIntegration: {
         resolveRepoAccessToken: async () => ({
           mode: 'github_app',
@@ -237,7 +237,7 @@ INTERNAL_SECRET=top_secret_signing_key_abc123
     expect(existsSync(cloneCall.env.GIT_ASKPASS!)).toBe(false);
 
     // Cloned repository working tree must stay 100% pristine (no antflow.target.json or .env.sandbox!).
-    const checkoutDir = path.join(fixturesRoot, 'mopay-checkout');
+    const checkoutDir = path.join(targetsRoot, 'mopay-checkout');
     expect(existsSync(path.join(checkoutDir, 'antflow.target.json'))).toBe(false);
     expect(existsSync(path.join(checkoutDir, '.env.sandbox'))).toBe(false);
     const gitStatus = execFileSync('git', ['-C', checkoutDir, 'status', '--porcelain'], {
@@ -246,7 +246,7 @@ INTERNAL_SECRET=top_secret_signing_key_abc123
     expect(gitStatus).toBe('');
 
     // Staging dir cleaned up.
-    expect(readdirSync(fixturesRoot).filter((d) => d.startsWith('.staging-'))).toEqual([]);
+    expect(readdirSync(targetsRoot).filter((d) => d.startsWith('.staging-'))).toEqual([]);
 
     // Encrypted .env at rest in SQLite never stores plaintext secret.
     const rawCipher = await targetsRepo.getEncryptedEnv('org-1', 'mopay-checkout');
@@ -276,7 +276,7 @@ def debit():
         orgRepo: createOrganizationRepository(checkoutRes ? (await setupHarness()).dbClient : null as never),
         audits: (await setupHarness()).audits,
         clock: new SystemClock(),
-        fixturesRoot,
+        targetsRoot,
         gitExecImpl: ledgerClone,
       }),
     };
@@ -288,7 +288,7 @@ def debit():
       orgRepo: service['deps'].orgRepo,
       audits: service['deps'].audits,
       clock: service['deps'].clock,
-      fixturesRoot,
+      targetsRoot,
       vaultCrypto: service['deps'].vaultCrypto,
       gateway,
       fleetGraphService: service['deps'].fleetGraphService,
@@ -350,7 +350,7 @@ test:
       'package.json': '{"name":"payments-svc"}\n',
       'src/index.ts': 'export const ok = true;\n',
     });
-    const { dbClient, fixturesRoot, worktreesRoot, service, gateway } = await setupHarness({
+    const { dbClient, targetsRoot, worktreesRoot, service, gateway } = await setupHarness({
       gitExecImpl: cloneImpl,
     });
     const ctx = { orgId: 'org-1', actorId: 'admin-1', correlationId: 'corr-deboard' };
@@ -371,7 +371,7 @@ gateway:
 `,
     });
 
-    const targetDir = path.join(fixturesRoot, 'payments-svc');
+    const targetDir = path.join(targetsRoot, 'payments-svc');
     const wt = createFindingWorktree({
       repoRoot: targetDir,
       worktreesRoot,
@@ -576,7 +576,7 @@ gateway:
       orgRepo: harness.orgRepo,
       audits: harness.audits,
       clock: new SystemClock(),
-      fixturesRoot: harness.fixturesRoot,
+      targetsRoot: harness.targetsRoot,
       worktreesRoot: harness.worktreesRoot,
       vaultCrypto: harness.vaultCrypto,
       gateway: harness.gateway,
@@ -637,7 +637,7 @@ test:
     expect(archStore.getLatestForTarget({ orgId: 'org-1', targetId: 'branch-svc' })).toBeNull();
 
     // Prove refs/heads/release/v2 exists so createFindingWorktree & computeCommittedDiffSha256 work!
-    const targetDir = path.join(harness.fixturesRoot, 'branch-svc');
+    const targetDir = path.join(harness.targetsRoot, 'branch-svc');
     const wt = createFindingWorktree({
       repoRoot: targetDir,
       worktreesRoot: harness.worktreesRoot,

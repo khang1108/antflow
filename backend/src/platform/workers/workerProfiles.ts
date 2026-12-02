@@ -1,7 +1,7 @@
 import { ValidationError } from '../../core/errors';
 import type { JobDescriptionInput } from './workers.schemas';
 import { LLM_REASONING_EFFORTS, type LlmReasoningEffort } from '../../integrations/llm/modelRegistry';
-import { loadSkillPacks, type SkillPackId } from '../../workforce/harness/skills/index';
+import { loadSkillPacks, type SkillPackId } from '../../workforce/harness/definitions/skills';
 
 /**
  * A worker's pick from the admin-curated model catalog. Absent means "org default provider,

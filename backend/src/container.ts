@@ -1,5 +1,8 @@
+import { homedir } from 'node:os';
+import { createSystemsService, type SystemsService } from './platform/systems/systems.service';
+import { createSystemOverridesRepository } from './platform/systems/systemOverrides.repository';
+import { AsyncSemaphore } from './core/queue/asyncSemaphore';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { OAuthBackendConfig, SecurityEngineConfig } from './core/config';
 import type { RequestContext } from './core/context';
 import { createAuthGuard } from './core/http';
@@ -30,8 +33,19 @@ import {
   createGitHubIntegrationService,
   type GitHubIntegrationService,
 } from './integrations/github/githubIntegration.service';
-import { createReachabilityStep } from './workflow/pipeline/02-reachability.step';
-import { createExploitStep } from './workflow/pipeline/03-exploit.step';
+import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
+import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
+import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
+import { createMembersService, type MembersService } from './platform/auth/members.service';
+import { createActivationRequestService, type ActivationRequestService } from './platform/governance/activationRequests';
+import { createPlaybookVersionService, type PlaybookVersionService } from './workflow/campaign/playbookVersions.service';
+import { shippedPlaybooks } from './workflow/campaign/catalog.service';
+import { createFalsePositiveHandler, createSuppressionService, type SuppressionService } from './workflow/campaign/suppression';
+import { createSecretRedactor } from './engine/guardrails/secretRedactor';
+import { createRulesOfEngagementRepository } from './platform/targets/rulesOfEngagement.repository';
+import { createRulesOfEngagementService, type RulesOfEngagementService } from './platform/targets/rulesOfEngagement.service';
+import { createCampaignBlackboardRepository } from './workforce/harness/campaign/campaignBlackboard';
+import { judgePatch, type TargetCampaignDeps } from './workflow/campaign/targetCampaign';
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './workforce/roles/security-gatekeeper/gatekeeperReview';
 import { provisionResponseTeam } from './platform/workers/coreWorkers';
@@ -43,7 +57,6 @@ import { buildSecurityCodeGraph } from './engine/code-graph';
 import type { SecurityCodeGraph } from './engine/code-graph/types';
 import type { ContextualTargetContext } from './workflow/signals/intel/contextualRisk';
 import { registerSharedWatchdogRuntime } from './api/v1/security/shared';
-import { createIntakeStep } from './workflow/pipeline/01-intake.step';
 import {
   createIntelService,
   type IntelService,
@@ -103,7 +116,7 @@ import {
   createAssignmentRepository,
   type AssignmentRepository,
 } from './platform/workers/assignment.repository';
-import { createAuditRepository, type AuditRepository } from './core/audit/auditRepository';
+import { createAuditRepository, type AuditRepository } from './core/auditRepository';
 import {
   createCapabilityGrantRepository,
   type CapabilityGrantRepository,
@@ -129,7 +142,7 @@ export interface ContainerOptions {
   llmFetchImpl?: typeof fetch;
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
-  fixturesRoot?: string;
+  targetsRoot?: string;
   /** Test override; by default workers resolve their model from the admin-curated DB catalog. */
   resolveWorkerModel?: WorkerModelResolver;
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
@@ -142,8 +155,6 @@ export interface ContainerOptions {
   deployment?: DeploymentPort;
   /** Shield Gateway server port (probes go through it); defaults to 4330. */
   gatewayPort?: number;
-  /** ANTFLOW_DEMO: enables demo-only routes (canary scenarios). */
-  demoEnabled?: boolean;
   /** ANTFLOW_ANOMALY: runs the Flow C anomaly job (heuristics + LLM triage -> runtime incidents). */
   anomalyEnabled?: boolean;
   /** ANTFLOW_WATCHDOG: polls OSV for every target's locked versions (Flow A automatic). */
@@ -153,6 +164,10 @@ export interface ContainerOptions {
   /** ANTFLOW_SLACK_WEBHOOK_URL: enables the Slack adapter and org-wide Slack routing. */
   slackWebhookUrl?: string;
   fleetGraphService?: FleetGraphService;
+  /** ANTFLOW_CAMPAIGN_STEP_BUDGET / ANTFLOW_MAX_CONCURRENT_CAMPAIGNS (plan phase 0.2/0.3). */
+  campaign?: SecurityEngineConfig['campaign'];
+  /** ANTFLOW_MAX_CONCURRENT_SANDBOXES (cap 2): also the ceiling on live system instances (§14.9). */
+  sandboxMaxConcurrent?: number;
 }
 
 export interface RuntimeStatusSnapshot {
@@ -166,7 +181,6 @@ export interface RuntimeStatusSnapshot {
   };
   sandbox: { enabled: boolean };
   notifications: { inApp: boolean; slackConfigured: boolean };
-  demoEnabled: boolean;
 }
 
 import { createNotificationOutboxWriter, type NotificationOutbox } from './platform/notifications/notifications.outbox';
@@ -182,8 +196,6 @@ import { createGitHubPublisherPort, type GitHubPublisherPort, type WorktreeResol
 import { createGitHubPublisher, type GitHubPublisher } from './integrations/github/githubPublisher';
 import { createPrStatusPoller } from './integrations/github/prStatusPoller.job';
 import { createFindingWorktreeResolver } from './platform/targets/findingWorktreeResolver';
-import { createBenchRunsRepository } from './bench/benchRuns.repository';
-import { createBadPatchBenchService, type BadPatchBenchService } from './bench/badPatchBench.service';
 import { createGatewayControl, type GatewayControl } from './shield/gateway/gatewayControl';
 import { createContainmentRepository } from './shield/containment/containment.repository';
 import { createContainmentService, type ContainmentService } from './shield/containment/containment.service';
@@ -200,11 +212,27 @@ import { createTrafficMonitor, type TrafficMonitor } from './workflow/signals/ru
 import { createTelemetryService, type TelemetryService } from './workflow/signals/runtime/telemetry.service';
 import { createAnomalyJob, registerSharedAnomalyRetriager } from './workflow/signals/runtime/anomaly.job';
 import { createHuntService } from './workflow/signals/runtime/hunt';
-import { createAuditService, type AuditService } from './workflow/signals/audit/audits.service';
+import { createAuditService, prepareAuditWorkspace, type AuditService } from './workflow/signals/audit/audits.service';
+import { createFindingFeedbackRepository } from './workflow/incident/findingFeedback.repository';
+import { createFindingFeedbackService, type FindingFeedbackService } from './workflow/incident/findingFeedback.service';
+import { createBusinessInvariantsRepository } from './workflow/campaign/businessInvariants.repository';
+import { createBusinessInvariantsService, type BusinessInvariantsService } from './workflow/campaign/businessInvariants.service';
+import { createCampaignViewService, type CampaignViewService } from './workflow/campaign/campaignView.service';
+import { createCampaignSteeringService, type CampaignSteeringService } from './workflow/campaign/campaignSteering.service';
+import {
+  createSkillImprovementService,
+  type SkillImprovementService,
+} from './workflow/campaign/skillImprovement.service';
+import { createMissedBugsService, type MissedBugsService } from './workflow/campaign/missedBugs.service';
+import { createVexRepository } from './workflow/campaign/vex.repository';
+import { createVexService, type VexService } from './workflow/campaign/vex.service';
+import { createAdvisoryChainService, type AdvisoryChainService } from './workflow/campaign/advisoryChain';
+import { defaultArchitectureProfileStore } from './platform/targets/architectureMemory';
+import { createSkillVersionsRepository } from './workforce/skills/skillVersions.repository';
+import { createJudgeEvidenceRepository, type JudgeEvidenceRepository } from './workforce/roles/arbiter/judgeEvidence.repository';
 import { createAuditRunsRepository } from './workflow/signals/audit/audits.repository';
 import { createAuditScheduler } from './workflow/signals/audit/auditScheduler.job';
 import { createAnomalyClustersRepository, type AnomalyClustersRepository } from './workflow/signals/runtime/anomalyClusters.repository';
-import { createCanaryScenarioService, type CanaryScenarioService } from './bench/canaryScenario.service';
 import {
   FleetGraphService,
   registerSharedFleetGraphService,
@@ -232,9 +260,11 @@ export interface AppContainer {
     securityAdvisories: SecurityAdvisoriesRepository;
     policies: PoliciesRepository;
     anomalyClusters: AnomalyClustersRepository;
+    judgeEvidence: JudgeEvidenceRepository;
   };
   services: {
     auth: AuthService;
+    members: MembersService;
     oauthProviders: OAuthProviderRegistry;
     workers: WorkerService;
     githubIntegration: GitHubIntegrationService;
@@ -242,10 +272,22 @@ export interface AppContainer {
     incidents: IncidentService;
     intel: IntelService;
     auditRuns: AuditService;
+    findingFeedback: FindingFeedbackService;
+    businessInvariants: BusinessInvariantsService;
+    campaignViews: CampaignViewService;
+    campaignSteering: CampaignSteeringService;
+    rulesOfEngagement: RulesOfEngagementService;
+    suppressions: SuppressionService;
+    playbookVersions: PlaybookVersionService;
+    activationRequests: ActivationRequestService;
+    skillImprovement: SkillImprovementService;
+    missedBugs: MissedBugsService;
+    vex: VexService;
+    systems: SystemsService;
+    advisoryChain: AdvisoryChainService;
     notifications: NotificationOutbox;
     policies: PoliciesService;
     githubPublisher: GitHubPublisher;
-    bench: BadPatchBenchService;
     costRecorder: CostRecorder;
     containment: ContainmentService;
     rollouts: RolloutController;
@@ -259,8 +301,6 @@ export interface AppContainer {
       opts?: { trigger?: WatchdogPollTrigger; targetIds?: string[] },
     ) => Promise<WatchdogTickResult>;
     threatWatchdog: ThreatWatchdogService;
-    /** Null unless ANTFLOW_DEMO is on. */
-    canaryScenarios: CanaryScenarioService | null;
   };
   guards: ReturnType<typeof createAuthGuard>;
   /** Shield Gateway control surface (P3); the proxy server itself is started by server.ts. */
@@ -268,8 +308,10 @@ export interface AppContainer {
   /** Marks whether the loopback Shield Gateway HTTP server is currently listening. */
   setGatewayListening: (listening: boolean) => void;
   targetImageBuilder: TargetSandboxImageBuilder | undefined;
+  /** What a red-team campaign / Arbiter re-confirmation runs with; null without a sandbox. */
+  campaignDeps: TargetCampaignDeps | null;
   deployment: DeploymentPort | null;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   jobs: { queue: JobQueue; incidentPipeline: IncidentPipeline; outboxDispatcher: ReturnType<typeof createOutboxDispatcherJob>; prStatusPoller: ReturnType<typeof createPrStatusPoller>; containmentJob: ReturnType<typeof createContainmentJob>; rolloutTicker: ReturnType<typeof createRolloutTicker> };
   close: () => Promise<void>;
@@ -398,18 +440,24 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   });
   const costRecorder = createCostRecorder({ dbClient, incidents: incidentService, clock });
 
-  const fixturesRoot =
-    options.fixturesRoot ??
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'targets');
-  const worktreesRoot = join(dirname(fixturesRoot), '.antflow-worktrees');
+  // Onboarded repos live outside the source tree (ANTFLOW_TARGETS_ROOT); worktrees sit beside them.
+  const targetsRoot = options.targetsRoot ?? join(homedir(), '.local', 'share', 'antflow', 'targets');
+  const worktreesRoot = join(dirname(targetsRoot), 'worktrees');
   const fleetGraphService =
     options.fleetGraphService ??
     new FleetGraphService({
-      fixturesRoot,
+      targetsRoot,
       targetsRepo: securityTargetsRepo,
       vaultCrypto,
     });
   registerSharedFleetGraphService(securityTargetsRepo, fleetGraphService);
+  const systems = createSystemsService({
+    targetsRepo: securityTargetsRepo,
+    overrides: createSystemOverridesRepository(dbClient),
+    fleetGraph: async (orgId) => (await fleetGraphService.getFleetGraph(orgId)).fleet,
+    audits,
+    clock,
+  });
   provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
     const { failures } = await provisionResponseTeam(
       workerService,
@@ -427,9 +475,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const appConfig = options.github?.app;
   const publisherClient = createGitHubAppClient({ appId: appConfig?.appId ?? '', slug: appConfig?.slug ?? '', privateKeyPem: appConfig?.privateKey ?? '', fetchImpl: options.githubFetchImpl ?? options.oauthFetchImpl, clock });
   const portForOrg = (orgId: string) => options.githubPublisherPort ?? createGitHubPublisherPort({ orgId, integration: githubIntegrationService, client: publisherClient });
-  const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, fixturesRoot, targets: securityTargetsRepo });
+  const worktreeResolver = options.worktreeResolver ?? createFindingWorktreeResolver({ worktreesRoot, targetsRoot, targets: securityTargetsRepo });
   const rolloutsRepo = createRolloutsRepository(dbClient);
-  const githubPublisher = createGitHubPublisher({ dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
+  const judgeEvidence = createJudgeEvidenceRepository(dbClient);
+  const githubPublisher = createGitHubPublisher({ judgeEvidence, dbClient, incidents: incidentService, repo: incidentsRepo, targets: securityTargetsRepo, policies, organizations, audits, clock, portForOrg,
     worktreeResolver,
     // Staging canary results become Draft PR evidence.
     canaryFor: async (orgId, incidentId, findingId) => (await rolloutsRepo.listByIncident(orgId, incidentId)).find((r) => r.findingId === findingId) ?? null,
@@ -444,7 +493,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     officer: createContainmentOfficerPort({
       workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock, worktreesRoot,
       // Late-bound: the resolver is built further down, the review only runs after startup.
-      resolveWorkerModel: (orgId, ref) => resolveWorkerModel(orgId, ref),
+      resolveWorkerModel: (orgId, ref, effort) => resolveWorkerModel(orgId, ref, effort),
       costRecorder,
       accountableHumanOf: async (ctx, incidentId) => (await incidentService.get(ctx, incidentId)).incident.accountableHumanId,
     }),
@@ -496,7 +545,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   let resumePipeline: (orgId: string, incidentId: string) => void = () => undefined;
   const rollouts = createRolloutController({
     repo: rolloutsRepo, incidents: incidentService, incidentsRepo, targets: securityTargetsRepo,
-    policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, fixturesRoot,
+    policies: policyRepo, audits, clock, gateway, deployment: options.deployment ?? null, worktreeResolver, targetsRoot,
     gatewayBaseUrl: `http://127.0.0.1:${options.gatewayPort ?? 4330}`, outbox: options.outboxWriter ?? notifications,
     hooks: createRolloutHooks({ incidents: incidentService, resumePipeline: (orgId, incidentId) => resumePipeline(orgId, incidentId) }),
   });
@@ -510,7 +559,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
 
   const resolveWorkerModel: WorkerModelResolver =
     options.resolveWorkerModel ??
-    ((orgId, ref) => llmProviderService.resolveWorkerModel(orgId, ref));
+    ((orgId, ref, effort) => llmProviderService.resolveWorkerModel(orgId, ref, effort));
   const targetImageBuilder = options.targetImageBuilder;
   const collectOrgSecrets = async (orgId: string): Promise<string[]> => {
     const [llmSecrets, targetSecrets] = await Promise.all([
@@ -520,58 +569,95 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     return [...new Set([...llmSecrets, ...targetSecrets])];
   };
   const jobQueue = createJobQueue({ concurrency: 2 });
-  const incidentPipeline = createIncidentPipeline({
-    incidents: incidentService,
-    queue: jobQueue,
-    steps: [...(options.pipelineSteps ?? [
-      createIntakeStep({
-        advisories: securityAdvisoriesRepo,
+  const campaigns = createCampaignRepository(dbClient);
+  const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
+  const rulesOfEngagementRepo = createRulesOfEngagementRepository(dbClient);
+  const rulesOfEngagement = createRulesOfEngagementService({ repo: rulesOfEngagementRepo, targets: securityTargetsRepo, audits, clock });
+  const suppressions = createSuppressionService({ dbClient, clock });
+  const playbookVersions = createPlaybookVersionService({ dbClient, audits, clock, shipped: shippedPlaybooks });
+  const campaignSlots = new AsyncSemaphore(options.campaign?.maxConcurrent ?? 1);
+  // Design §14.9: a system instance (exploration or judge) is one sandbox run, whatever its member count.
+  const systemSlots = new AsyncSemaphore(Math.min(2, Math.max(1, options.sandboxMaxConcurrent ?? 2)));
+  const campaignBlackboard = createCampaignBlackboardRepository(dbClient);
+  const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
+  const skillVersionsRepo = createSkillVersionsRepository(dbClient);
+  const skillImprovement = createSkillImprovementService({
+    workers: workerService, capabilityGrantRepository: capabilityGrants, clock, resolveWorkerModel, worktreesRoot,
+    repo: skillVersionsRepo, architectureMemory: defaultArchitectureProfileStore, collectOrgSecrets,
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+    // No answer-keyed regression target ships with the repo, so a skill version's regression fails
+    // honestly and an agent-proposed skill is never activated without one.
+  });
+  const campaignDeps: TargetCampaignDeps | null = options.sandbox
+    ? {
         workers: workerService,
+        targets: securityTargetsRepo,
         capabilityGrantRepository: capabilityGrants,
         auditRepository: audits,
         clock,
-        fixturesRoot,
+        sandbox: options.sandbox,
+        targetImageBuilder,
+        vaultCrypto,
+        targetsRoot,
         worktreesRoot,
+        collectOrgSecrets,
         resolveWorkerModel,
         costRecorder,
-      }),
-      createReachabilityStep({ fixturesRoot, targets: securityTargetsRepo, vaultCrypto }),
-      ...(options.sandbox
+        fleetGraphService,
+        campaigns,
+        agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+        blackboard: campaignBlackboard,
+        judgeEvidence,
+        businessInvariants: businessInvariantsRepo,
+        skillVersions: skillVersionsRepo,
+        onCandidatesConfirmed: (ctx, targetId, accountableHumanId, confirmed) => {
+          for (const candidate of confirmed) {
+            skillImprovement.trigger(ctx, { targetId, accountableHumanId, trigger: { kind: 'finding_confirmed', ref: candidate.id, candidate } });
+          }
+        },
+      }
+    : null;
+  const missedBugs = createMissedBugsService({
+    dbClient,
+    targets: securityTargetsRepo,
+    clock,
+    skillImprovement,
+    collectOrgSecrets,
+  });
+  const incidentPipeline = createIncidentPipeline({
+    incidents: incidentService,
+    queue: jobQueue,
+    // Design §6: advisory intake and reachability run in the advisory chain before any incident
+    // exists, so the pipeline starts at the campaign step.
+    steps: [...(options.pipelineSteps ?? [
+      ...(options.sandbox && campaignDeps
         ? [
-            createExploitStep({
-              workers: workerService,
-              targets: securityTargetsRepo,
-              capabilityGrantRepository: capabilityGrants,
-              auditRepository: audits,
-              clock,
-              sandbox: options.sandbox,
-              targetImageBuilder,
-              vaultCrypto,
-              fixturesRoot,
-              worktreesRoot,
-              collectOrgSecrets,
-              resolveWorkerModel,
-              costRecorder,
-              fleetGraphService,
-            }),
+            createCampaignStep(campaignDeps),
             // P3 level 1: arm gateway containment right after the exploit is confirmed.
             createContainStep({ containment }),
             // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
             createEngagementStep({
               workers: workerService,
               targets: securityTargetsRepo,
+              systems,
               capabilityGrantRepository: capabilityGrants,
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
               targetImageBuilder,
               vaultCrypto,
-              fixturesRoot,
+              targetsRoot,
               worktreesRoot,
               collectOrgSecrets,
               resolveWorkerModel,
               costRecorder,
               fleetGraphService,
+              skillVersions: skillVersionsRepo,
+              campaigns,
+              blackboard: campaignBlackboard,
+              judgePatch: (input) => judgePatch(campaignDeps!, input),
+              onJudgeBypass: (ctx, { targetId, accountableHumanId, ...rest }) =>
+                skillImprovement.trigger(ctx, { targetId, accountableHumanId, trigger: { kind: 'judge_bypass', ...rest } }),
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
@@ -587,30 +673,39 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     createRolloutStep({ rollouts, incidentsRepo }),
     createPublishStep(githubPublisher)],
   });
+  const vexRepo = createVexRepository(dbClient);
+  const vex = createVexService({ repo: vexRepo, clock, collectOrgSecrets });
+  const advisoryChain = createAdvisoryChainService({
+    vex: vexRepo,
+    advisories: securityAdvisoriesRepo,
+    incidents: incidentService,
+    systems,
+    pipeline: incidentPipeline,
+    workers: workerService,
+    targets: securityTargetsRepo,
+    capabilityGrantRepository: capabilityGrants,
+    auditRepository: audits,
+    clock,
+    resolveWorkerModel,
+    collectOrgSecrets,
+    sandbox: options.sandbox,
+    targetImageBuilder,
+    vaultCrypto,
+    targetsRoot,
+    worktreesRoot,
+    costRecorder,
+    fleetGraphService,
+    campaigns,
+    agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+    blackboard: campaignBlackboard,
+    judgeEvidence,
+    businessInvariants: businessInvariantsRepo,
+    skillVersions: skillVersionsRepo,
+    onCandidatesConfirmed: campaignDeps?.onCandidatesConfirmed,
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
   // A passed staging canary resumes the pipeline so its finding is published as a Draft PR.
   resumePipeline = (orgId, incidentId) => { incidentPipeline.enqueue(orgId, incidentId); };
-  // Bad Patch Bench (spec §3.6, M4). .patch files are not emitted by tsc, so the bench is read
-  // from the source tree (resolves to backend/src/... from both src/ and dist/).
-  const benchSourceRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'bench');
-  const benchService = createBadPatchBenchService({
-    queue: jobQueue,
-    repo: createBenchRunsRepository(dbClient),
-    targets: securityTargetsRepo,
-    clock,
-    sandbox: options.sandbox,
-    fixturesRoot,
-    worktreesRoot,
-    benchRoot: join(benchSourceRoot, 'bad-patches'),
-    collectOrgSecrets,
-  });
-  const canaryScenarios = options.demoEnabled
-    ? createCanaryScenarioService({
-        queue: jobQueue, incidents: incidentService, targets: securityTargetsRepo, rollouts, containment,
-        autonomyPolicies: createAutonomyPolicyReader(policyRepo), clock, sandbox: options.sandbox, fixturesRoot, worktreesRoot,
-        benchRoot: join(benchSourceRoot, 'bad-patches'), scenariosRoot: join(benchSourceRoot, 'canary-scenarios'),
-        collectOrgSecrets,
-      })
-    : null;
   const metrics = createIncidentMetrics({ dbClient, incidents: incidentService, containmentRepo, rolloutsRepo, clock });
   const trafficMonitor = createTrafficMonitor({ dbClient, gateway, clock });
   const telemetry = createTelemetryService({
@@ -619,7 +714,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     clock,
     watchdogEnabled: Boolean(options.watchdog?.enabled),
     anomalyEnabled: Boolean(options.anomalyEnabled),
-    maxConcurrentSandboxes: 2,
+    maxConcurrentSandboxes: Math.min(2, Math.max(1, options.sandboxMaxConcurrent ?? 2)),
   });
   const anomalyClusters = createAnomalyClustersRepository(dbClient);
   const anomalyJob = createAnomalyJob({
@@ -627,7 +722,12 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
     capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
     collectOrgSecrets, vaultCrypto, fleetGraphService,
-    fixturesRoot, worktreesRoot,
+    targetsRoot, worktreesRoot,
+    // Plan 6.10: a likely attack starts a focused campaign; the audit service is built below and
+    // only called at run time.
+    startFocusedRun: (ctx, input) =>
+      auditRunsService.start(ctx, { targetId: input.targetId, auditScope: 'full_service' }, { trigger: 'runtime', focus: input.focus }),
+    campaignRunning: async (orgId, auditRunId) => (await auditRunsRepo.get(orgId, auditRunId))?.status === 'running',
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   registerSharedAnomalyRetriager(anomalyClusters, anomalyJob.reTriageCluster);
@@ -639,12 +739,64 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
     pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
     clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
-    fixturesRoot, worktreesRoot, costRecorder, fleetGraphService,
+    targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
+    systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
+  // Design §10.1 four-eyes: every learned artifact (suppression rule, skill version, playbook
+  // version) becomes active only through an activation request decided by someone other than a
+  // human proposer. The handler runs first; a failing activator leaves the request pending.
+  const activationRequests = createActivationRequestService({
+    dbClient,
+    audits,
+    clock,
+    handlers: {
+      suppression_rule: {
+        activate: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'active')),
+        reject: async (ctx, id) => void (await suppressions.setStatus(ctx, id, 'rejected')),
+      },
+      playbook_version: {
+        activate: async (ctx, id) => void (await playbookVersions.activate(ctx, id)),
+        reject: async (ctx, id) => void (await playbookVersions.reject(ctx, id)),
+      },
+      skill_version: {
+        activate: async (ctx, id) => void (await skillImprovement.approve(ctx, id)),
+        reject: async (ctx, id) => void (await skillImprovement.reject(ctx, id)),
+      },
+    },
+  });
+  const findingFeedback = createFindingFeedbackService({
+    repo: createFindingFeedbackRepository(dbClient),
+    incidents: incidentService,
+    clock,
+    onFalsePositive: createFalsePositiveHandler({
+      suppressions,
+      activation: activationRequests,
+      architectureMemory: defaultArchitectureProfileStore,
+      redact: async (orgId, text) => createSecretRedactor(await collectOrgSecrets(orgId)).redact(text),
+    }),
+  });
+  const businessInvariants = createBusinessInvariantsService({ repo: businessInvariantsRepo, targets: securityTargetsRepo, clock });
+  const campaignViews = createCampaignViewService({
+    campaigns,
+    blackboard: campaignBlackboard,
+    agentRuns: campaignAgentRuns,
+    judgeEvidence,
+    collectOrgSecrets,
+  });
+  const campaignSteering = createCampaignSteeringService({
+    campaigns,
+    blackboard: campaignBlackboard,
+    audits,
+    clock,
+    collectOrgSecrets,
   });
   // Only targets whose manifest opts in (auditSchedule != 'off') are ever audited on a schedule.
   const auditScheduler = createAuditScheduler({
     targets: securityTargetsRepo, runs: auditRunsRepo, audits: auditRunsService, clock,
+    systemOf: async (orgId, targetId) => (await systems.forTarget(orgId, targetId)).systemId,
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'audit-scheduler' }),
   });
   auditScheduler.start();
@@ -713,11 +865,9 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     advisories: securityAdvisoriesRepo,
     targets: securityTargetsRepo,
     incidents: incidentService,
-    pipeline: incidentPipeline,
     clock,
-    fixturesRoot,
-    workers: workerService,
-    worktreesRoot,
+    targetsRoot,
+    advisoryChain,
     watchdogRepo,
     resolveTargetContext,
   });
@@ -726,10 +876,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       targets: securityTargetsRepo,
       advisories: securityAdvisoriesRepo,
       incidents: incidentService,
+      vex: vexRepo,
       intel: intelService,
       osv: osvClient,
       clock,
-      fixturesRoot,
+      targetsRoot,
       watchdogRepo,
       resolveTargetContext,
       log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'osv-watchdog' }),
@@ -777,7 +928,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       },
       sandbox: { enabled: Boolean(options.sandbox) },
       notifications: { inApp: true, slackConfigured: slackChannel !== null },
-      demoEnabled: Boolean(options.demoEnabled),
     };
   };
 
@@ -804,7 +954,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     orgRepo: organizations,
     audits,
     clock,
-    fixturesRoot,
+    targetsRoot,
     worktreesRoot,
     vaultCrypto,
     gateway,
@@ -815,7 +965,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const syncOrgTargetsGit = async (ctx: RequestContext): Promise<void> => {
     const orgTargets = await securityTargetsRepo.listByOrg(ctx.orgId);
     for (const target of orgTargets) {
-      if (readManagedSource(fixturesRoot, target.targetId) !== 'git_clone') continue;
+      if (readManagedSource(targetsRoot, target.targetId) !== 'git_clone') continue;
       await targetOnboardingForWatchdog.resync(ctx, target.targetId, { pullRemote: true }).catch(() => undefined);
     }
   };
@@ -828,13 +978,15 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     workers: workerService,
     audits,
     clock,
-    fixturesRoot,
+    targetsRoot,
     worktreesRoot,
     vaultCrypto,
     collectOrgSecrets,
     syncOrgTargetsGit,
     triggerOsvPoll: triggerWatchdogPoll,
     resolveTargetContext,
+    startFocusedRun: (ctx, input) =>
+      auditRunsService.start(ctx, { targetId: input.targetId, auditScope: 'full_service' }, { trigger: 'watchdog', focus: input.focus }),
     log: (line) => process.emitWarning(line, { type: 'AntflowBackgroundJob', code: 'auto-watchdog' }),
   });
   threatWatchdog.start();
@@ -845,6 +997,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const outboxDispatcher = createOutboxDispatcherJob(notificationDispatcher);
   outboxDispatcher.start();
   const guards = createAuthGuard(authService);
+  const members = createMembersService({ authRepo, auditRepo: audits, passwordHasher, tokenGenerator, clock });
   return {
     dbClient,
     security: {
@@ -867,9 +1020,11 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       securityAdvisories: securityAdvisoriesRepo,
       policies: policyRepo,
       anomalyClusters,
+      judgeEvidence,
     },
     services: {
       auth: authService,
+      members,
       oauthProviders,
       workers: workerService,
       githubIntegration: githubIntegrationService,
@@ -877,10 +1032,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       incidents: incidentService,
       intel: intelService,
       auditRuns: auditRunsService,
+      findingFeedback,
+      suppressions,
+      playbookVersions,
+      activationRequests,
+      businessInvariants,
+      campaignViews,
+      campaignSteering,
+      rulesOfEngagement,
+      skillImprovement,
+      missedBugs,
+      vex,
+      systems,
+      advisoryChain,
       notifications,
       policies,
       githubPublisher,
-      bench: benchService,
       costRecorder,
       containment,
       rollouts,
@@ -891,19 +1058,20 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       runtimeStatus,
       triggerWatchdogPoll,
       threatWatchdog,
-      canaryScenarios,
     },
     guards,
     gateway,
     setGatewayListening,
     targetImageBuilder,
+    campaignDeps,
     deployment: options.deployment ?? null,
-    fixturesRoot,
+    targetsRoot,
     worktreesRoot,
     jobs: { queue: jobQueue, incidentPipeline, outboxDispatcher, prStatusPoller, containmentJob, rolloutTicker },
     close: async () => {
       gatewayListening = false;
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop(), threatWatchdog.stop()]);
+      await skillImprovement.idle();
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

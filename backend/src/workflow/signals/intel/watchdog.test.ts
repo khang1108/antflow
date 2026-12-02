@@ -17,8 +17,6 @@ import { createDatabaseClient } from '../../../db/client';
 import { createContainer } from '../../../container';
 import { organizations } from '../../../db/schema';
 import { buildSecurityCodeGraph } from '../../../engine/code-graph';
-import { createReachabilityStep } from '../../pipeline/02-reachability.step';
-import { INCIDENT_TRANSITIONS } from '../../incident/incidents.stateMachine';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -37,11 +35,11 @@ function lodashAdvisory(id: string, aliases: string[], fixed = '4.17.12') {
 }
 
 function setup(lodashVersion: string, osvRecords: Record<string, unknown>) {
-  const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-'));
-  tempDirs.push(fixturesRoot);
-  mkdirSync(path.join(fixturesRoot, 'minibank-mobile'));
+  const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-'));
+  tempDirs.push(targetsRoot);
+  mkdirSync(path.join(targetsRoot, 'minibank-mobile'));
   writeFileSync(
-    path.join(fixturesRoot, 'minibank-mobile', 'package-lock.json'),
+    path.join(targetsRoot, 'minibank-mobile', 'package-lock.json'),
     JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'app' }, 'node_modules/lodash': { version: lodashVersion } } }),
   );
   const manifest = targetManifestSchema.parse({
@@ -53,7 +51,8 @@ function setup(lodashVersion: string, osvRecords: Record<string, unknown>) {
   });
   const target = { orgId: 'org_1', targetId: 'minibank-mobile', ownerPrincipalId: 'usr_1', manifest } as unknown as SecurityTargetRecord;
 
-  const incidents: Array<{ targetId: string; advisoryId: string | null }> = [];
+  // Target/advisory pairs the advisory chain answered (each ends in one VEX statement).
+  const chains: Array<{ targetId: string; advisoryId: string }> = [];
   const advisories: SecurityAdvisoryRecord[] = [];
   const outcomes: string[] = [];
   // Mirrors intel.importAdvisory: persist the advisory, then the deterministic exposure check.
@@ -62,11 +61,11 @@ function setup(lodashVersion: string, osvRecords: Record<string, unknown>) {
     const core = parseOsvAdvisory(raw);
     const record = { advisoryId: core.advisoryId, aliases: core.aliases } as unknown as SecurityAdvisoryRecord;
     if (!advisories.some((a) => a.advisoryId === core.advisoryId)) advisories.push(record);
-    const exposure = assessExposure(core, manifest, path.join(fixturesRoot, 'minibank-mobile'));
+    const exposure = assessExposure(core, manifest, path.join(targetsRoot, 'minibank-mobile'));
     const result = exposure.affected
-      ? { targetId: target.targetId, outcome: 'incident_opened' as const, incidentId: `inc_${incidents.length + 1}`, resolvedVersion: exposure.resolvedVersion }
+      ? { targetId: target.targetId, outcome: 'campaign_started' as const, resolvedVersion: exposure.resolvedVersion }
       : { targetId: target.targetId, outcome: 'not_affected' as const, reason: exposure.reason };
-    if (result.outcome === 'incident_opened') incidents.push({ targetId: target.targetId, advisoryId: core.advisoryId });
+    if (result.outcome === 'campaign_started') chains.push({ targetId: target.targetId, advisoryId: core.advisoryId });
     outcomes.push(result.outcome);
     return { advisory: record, createdNew: true, results: [result] };
   });
@@ -83,30 +82,31 @@ function setup(lodashVersion: string, osvRecords: Record<string, unknown>) {
   const watchdog = createOsvWatchdog({
     targets: { listAll: async () => [target] },
     advisories: { listByOrg: async () => [...advisories] },
-    incidents: { list: async () => [...incidents] },
+    incidents: { list: async () => [] },
+    vex: { list: async () => [...chains] },
     intel: { importAdvisory },
     osv,
     clock: { now: () => new Date('2026-11-25T00:00:00Z') },
-    fixturesRoot,
+    targetsRoot,
   });
-  return { watchdog, incidents, outcomes, osv, queried, importAdvisory, serve: (ids: string[]) => { served = ids; } };
+  return { watchdog, chains, outcomes, osv, queried, importAdvisory, serve: (ids: string[]) => { served = ids; } };
 }
 
-describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, advisory incl. aliases)', () => {
-  it('queries the exact locked version and opens one incident for the same advisory seen twice', async () => {
-    const { watchdog, incidents, queried, osv } = setup('4.17.11', { 'GHSA-aaaa': lodashAdvisory('GHSA-aaaa', ['CVE-2099-0001']) });
+describe('I-3 (npm) — OSV watchdog starts at most one advisory chain per (target, advisory incl. aliases)', () => {
+  it('queries the exact locked version and starts one chain for the same advisory seen twice', async () => {
+    const { watchdog, chains, queried, osv } = setup('4.17.11', { 'GHSA-aaaa': lodashAdvisory('GHSA-aaaa', ['CVE-2099-0001']) });
     expect((await watchdog.tick()).incidentsOpened).toBe(1);
     expect(queried[0]).toEqual([{ ecosystem: 'npm', name: 'lodash', version: '4.17.11' }]);
     const second = await watchdog.tick();
     expect(second.incidentsOpened).toBe(0);
     expect(second.skippedKnown).toBe(1);
-    expect(incidents).toHaveLength(1);
+    expect(chains).toHaveLength(1);
     // Known ids are skipped before the full record is even fetched.
     expect(osv.getVuln).toHaveBeenCalledTimes(1);
   });
 
   it('an alias of an already imported advisory opens nothing new', async () => {
-    const { watchdog, incidents, serve, importAdvisory } = setup('4.17.11', {
+    const { watchdog, chains, serve, importAdvisory } = setup('4.17.11', {
       'GHSA-aaaa': lodashAdvisory('GHSA-aaaa', ['CVE-2099-0001']),
       'CVE-2099-0001': lodashAdvisory('CVE-2099-0001', ['GHSA-aaaa']),
     });
@@ -114,24 +114,24 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
     await watchdog.tick();
     serve(['CVE-2099-0001']);
     expect((await watchdog.tick()).incidentsOpened).toBe(0);
-    expect(incidents).toHaveLength(1);
+    expect(chains).toHaveLength(1);
     expect(importAdvisory).toHaveBeenCalledTimes(1);
   });
 
-  it('a locked version outside the affected range is not_affected, never an incident', async () => {
-    const { watchdog, incidents, outcomes } = setup('4.17.21', { 'GHSA-bbbb': lodashAdvisory('GHSA-bbbb', [], '4.17.12') });
+  it('a locked version outside the affected range is not_affected, never a chain', async () => {
+    const { watchdog, chains, outcomes } = setup('4.17.21', { 'GHSA-bbbb': lodashAdvisory('GHSA-bbbb', [], '4.17.12') });
     expect((await watchdog.tick()).incidentsOpened).toBe(0);
     expect(outcomes).toEqual(['not_affected']);
-    expect(incidents).toHaveLength(0);
+    expect(chains).toHaveLength(0);
   });
 
   it('enforces maxNewIncidents per org so one org hitting its cap does not starve another', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-multiorg-'));
-    tempDirs.push(fixturesRoot);
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-multiorg-'));
+    tempDirs.push(targetsRoot);
     for (const dir of ['app-a', 'app-b']) {
-      mkdirSync(path.join(fixturesRoot, dir));
+      mkdirSync(path.join(targetsRoot, dir));
       writeFileSync(
-        path.join(fixturesRoot, dir, 'package-lock.json'),
+        path.join(targetsRoot, dir, 'package-lock.json'),
         JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
       );
     }
@@ -168,7 +168,7 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
           return {
             advisory: { advisoryId: core.advisoryId, aliases: [] } as unknown as SecurityAdvisoryRecord,
             createdNew: true,
-            results: [{ targetId: tid, outcome: 'incident_opened' as const, incidentId: `inc_${opened.length}`, resolvedVersion: '4.17.11' }],
+            results: [{ targetId: tid, outcome: 'campaign_started' as const, resolvedVersion: '4.17.11' }],
           };
         }),
       },
@@ -180,7 +180,7 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
         getVuln: vi.fn(async (id: string) => records[id]),
       },
       clock: { now: () => new Date('2026-11-25T00:00:00Z') },
-      fixturesRoot,
+      targetsRoot,
       budget: { maxPackages: 100, maxAdvisories: 10, maxNewIncidents: 1 },
     });
 
@@ -193,16 +193,16 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
   });
 
   it('tickForOrg isolates OSV queries, incidents, and counts strictly to the requested orgId', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-orgiso-'));
-    tempDirs.push(fixturesRoot);
-    mkdirSync(path.join(fixturesRoot, 'app-a'));
-    mkdirSync(path.join(fixturesRoot, 'app-b'));
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-watchdog-orgiso-'));
+    tempDirs.push(targetsRoot);
+    mkdirSync(path.join(targetsRoot, 'app-a'));
+    mkdirSync(path.join(targetsRoot, 'app-b'));
     writeFileSync(
-      path.join(fixturesRoot, 'app-a', 'package-lock.json'),
+      path.join(targetsRoot, 'app-a', 'package-lock.json'),
       JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
     );
     writeFileSync(
-      path.join(fixturesRoot, 'app-b', 'package-lock.json'),
+      path.join(targetsRoot, 'app-b', 'package-lock.json'),
       JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/axios': { version: '0.21.1' } } }),
     );
 
@@ -242,8 +242,7 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
             results: [
               {
                 targetId: opts?.targetIds?.[0] ?? '',
-                outcome: 'incident_opened' as const,
-                incidentId: `inc_${openedByOrg.length}`,
+                outcome: 'campaign_started' as const,
                 resolvedVersion: '4.17.11',
               },
             ],
@@ -258,7 +257,7 @@ describe('I-3 (npm) — OSV watchdog opens at most one incident per (target, adv
         getVuln: vi.fn(async () => lodashAdvisory('GHSA-org1-only', [])),
       },
       clock: { now: () => new Date('2026-11-25T00:00:00Z') },
-      fixturesRoot,
+      targetsRoot,
     });
 
     const org1Result = await job.tickForOrg('org_1');
@@ -291,7 +290,7 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
       runtime: { language, startCommand: 'start', testCommand: 'test' },
       dependencyManifests: manifests,
     });
-    return { fixturesRoot: root, targetRoot: path.join(root, 'svc'), manifest };
+    return { targetsRoot: root, targetRoot: path.join(root, 'svc'), manifest };
   }
 
   function advisory(ecosystem: string, name: string, fixed: string) {
@@ -304,24 +303,7 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     });
   }
 
-  async function reachability(fixturesRoot: string, ecosystem: string, pkg: string, version: string, language = 'node_ts') {
-    const step = createReachabilityStep({
-      fixturesRoot,
-      targets: { getByTargetId: async () => ({ manifest: { runtime: { language } } }) as unknown as SecurityTargetRecord },
-    });
-    const incident = {
-      id: 'inc_1',
-      targetId: 'svc',
-      source: 'cve',
-      detail: {
-        digest: { ecosystem, package: pkg, vulnerableSymbols: [], symbolsVerified: false },
-        exposure: { resolvedVersion: version },
-      },
-    };
-    return step.run({ ctx: { orgId: 'org_1', actorId: 'usr_1', correlationId: 'c' }, incident, incidents: {} } as unknown as Parameters<typeof step.run>[0]);
-  }
-
-  it('Composer: exact match on composer.lock, then stops at unsupported_runtime (never not_reachable)', async () => {
+  it('Composer: exact match on composer.lock (reachability is unprovable: see advisoryChain.test)', () => {
     const t = target(
       { 'composer.lock': JSON.stringify({ packages: [{ name: 'Guzzlehttp/Guzzle', version: 'v7.4.1' }], 'packages-dev': [] }) },
       [{ ecosystem: 'packagist', lockfilePath: 'composer.lock' }],
@@ -329,11 +311,9 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     const exposure = assessExposure(advisory('Packagist', 'guzzlehttp/guzzle', '7.4.5'), t.manifest, t.targetRoot);
     expect(exposure).toMatchObject({ affected: true, resolvedVersion: '7.4.1' });
     expect(lockedPackagesOf(t.manifest, t.targetRoot)).toEqual([{ ecosystem: 'packagist', name: 'guzzlehttp/guzzle', version: '7.4.1' }]);
-    expect(await reachability(t.fixturesRoot, 'packagist', 'guzzlehttp/guzzle', '7.4.1')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
-    expect(INCIDENT_TRANSITIONS.triaging).toContain('unsupported_runtime');
   });
 
-  it('Maven: gradle.lockfile and literal pom.xml versions match; fixed versions do not; reachability is unsupported', async () => {
+  it('Maven: gradle.lockfile and literal pom.xml versions match; fixed versions do not', () => {
     const t = target(
       {
         'gradle.lockfile': 'com.fasterxml.jackson.core:jackson-databind:2.13.0=compileClasspath\nempty=\n',
@@ -352,10 +332,6 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     expect(assessExposure(advisory('Maven', 'com.fasterxml.jackson.core:jackson-databind', '2.12.0'), t.manifest, t.targetRoot).affected).toBe(false);
     // A property reference is never guessed into a version.
     expect(assessExposure(advisory('Maven', 'org.yaml:snakeyaml', '2.0'), t.manifest, t.targetRoot).affected).toBe(false);
-    expect(await reachability(t.fixturesRoot, 'maven', 'com.fasterxml.jackson.core:jackson-databind', '2.13.0')).toMatchObject({
-      kind: 'terminal',
-      status: 'unsupported_runtime',
-    });
   });
 
   it('PyPI: poetry.lock and pinned requirements.txt match with PEP 503 names; unpinned lines ignored; PEP 440 rc matches and unparseable specs fail closed', () => {
@@ -384,13 +360,12 @@ describe('I-3 — PyPI, Composer and Maven lockfiles', () => {
     expect(() => assessExposure(advisory('PyPI', 'badpkg', '2.0.0'), t.manifest, t.targetRoot)).toThrow(/non-semver/);
   });
 
-  it('npm is unchanged and a target with an unsupported runtime language stops at unsupported_runtime', async () => {
+  it('npm is unchanged and a missing pypi lockfile is an error', () => {
     const t = target({ 'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }) }, [
       { ecosystem: 'npm', lockfilePath: 'package-lock.json' },
     ]);
     expect(assessExposure(advisory('npm', 'lodash', '4.17.12'), t.manifest, t.targetRoot)).toMatchObject({ affected: true, resolvedVersion: '4.17.11' });
     expect(() => assessExposure(advisory('PyPI', 'pyyaml', '5.4'), t.manifest, t.targetRoot)).toThrow(/declares no pypi lockfile/);
-    expect(await reachability(t.fixturesRoot, 'npm', 'lodash', '4.17.11', 'other')).toMatchObject({ kind: 'terminal', status: 'unsupported_runtime' });
   });
 });
 
@@ -584,9 +559,9 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
   });
 
   it('filters dev/uncalled CRITICAL CVEs, ranks unscored unauth stateful sink above guarded HIGH, drains queued items, and hydrates lastTick across restart', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-watchdog-'));
-    tempDirs.push(fixturesRoot);
-    const targetDir = path.join(fixturesRoot, 'svc-ctx');
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-ctx-watchdog-'));
+    tempDirs.push(targetsRoot);
+    const targetDir = path.join(targetsRoot, 'svc-ctx');
     mkdirSync(path.join(targetDir, 'src'), { recursive: true });
     writeFileSync(
       path.join(targetDir, 'package-lock.json'),
@@ -651,7 +626,8 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
         manifest,
       } as unknown as SecurityTargetRecord;
 
-      const incidents: Array<{ id: string; targetId: string; advisoryId: string | null }> = [];
+      // Pairs the advisory chain answered (design §6: an import starts a chain, not an incident).
+      const chains: Array<{ targetId: string; advisoryId: string }> = [];
       const osvRecords: Record<string, unknown> = {
         'GHSA-dev-crit': {
           id: 'GHSA-dev-crit',
@@ -697,14 +673,12 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
       const fakeIntel = {
         importAdvisory: vi.fn(async (_ctx: RequestContext, raw: unknown, opts?: { allowUnscoredFallback?: boolean }) => {
           const core = parseOsvAdvisory(raw, opts?.allowUnscoredFallback ? { fallbackSeverity: 'MEDIUM' } : undefined);
-          const incId = `inc_${openedAdvisories.length + 1}`;
           openedAdvisories.push(core.advisoryId);
-          incidents.push({ id: incId, targetId: 'svc-ctx', advisoryId: core.advisoryId });
-          await advisoriesRepo.updateStatus('org_1', core.advisoryId, 'incident_opened');
+          chains.push({ targetId: 'svc-ctx', advisoryId: core.advisoryId });
           return {
             advisory: { ...(await advisoriesRepo.getByAdvisoryId('org_1', core.advisoryId))! },
             createdNew: false,
-            results: [{ targetId: 'svc-ctx', outcome: 'incident_opened' as const, incidentId: incId, resolvedVersion: '0.21.1' }],
+            results: [{ targetId: 'svc-ctx', outcome: 'campaign_started' as const, resolvedVersion: '0.21.1' }],
           };
         }),
       };
@@ -719,11 +693,12 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
       const job = createOsvWatchdogJob({
         targets: { listAll: async () => [target], listByOrg: async () => [target] },
         advisories: advisoriesRepo,
-        incidents: { list: async () => [...incidents] },
+        incidents: { list: async () => [] },
+        vex: { list: async () => [...chains] },
         intel: fakeIntel,
         osv: osvMock,
         clock: { now: () => new Date(tickTime) },
-        fixturesRoot,
+        targetsRoot,
         budget: { maxPackages: 500, maxAdvisories: 50, maxNewIncidents: 1 },
         watchdogRepo,
         resolveTargetContext,
@@ -743,7 +718,7 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
       expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-dev-crit')?.disposition).toBe('filtered_dev_only');
       expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-uncalled-crit')?.disposition).toBe('filtered_uncalled');
       expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-guarded-high')?.disposition).toBe('queued_by_impact');
-      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-unauth-unscored')?.disposition).toBe('incident_opened');
+      expect(assessmentsAfter1.find((a) => a.advisoryId === 'GHSA-unauth-unscored')?.disposition).toBe('campaign_started');
       expect((await advisoriesRepo.getByAdvisoryId('org_1', 'GHSA-dev-crit'))?.status).toBe('not_affected');
       expect((await advisoriesRepo.getByAdvisoryId('org_1', 'GHSA-uncalled-crit'))?.status).toBe('not_affected');
 
@@ -760,11 +735,12 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
       const restartedJob = createOsvWatchdogJob({
         targets: { listAll: async () => [target], listByOrg: async () => [target] },
         advisories: advisoriesRepo,
-        incidents: { list: async () => [...incidents] },
+        incidents: { list: async () => [] },
+        vex: { list: async () => [...chains] },
         intel: fakeIntel,
         osv: osvMock,
         clock: { now: () => new Date(tickTime) },
-        fixturesRoot,
+        targetsRoot,
         watchdogRepo,
         resolveTargetContext,
       });
@@ -780,14 +756,14 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
   });
 
   it('IntelService: supports allowUnscoredFallback=true and enriches listAdvisories with summary, fixedVersions, cvss, and assessments', async () => {
-    const fixturesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-intel-enrich-'));
-    tempDirs.push(fixturesRoot);
-    mkdirSync(path.join(fixturesRoot, 'svc-e'));
+    const targetsRoot = mkdtempSync(path.join(tmpdir(), 'antflow-intel-enrich-'));
+    tempDirs.push(targetsRoot);
+    mkdirSync(path.join(targetsRoot, 'svc-e'));
     writeFileSync(
-      path.join(fixturesRoot, 'svc-e', 'package-lock.json'),
+      path.join(targetsRoot, 'svc-e', 'package-lock.json'),
       JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/lodash': { version: '4.17.11' } } }),
     );
-    const container = createContainer({ dbPath: ':memory:', fixturesRoot });
+    const container = createContainer({ dbPath: ':memory:', targetsRoot });
     try {
       const signed = await container.services.auth.signUp(
         {
@@ -834,8 +810,9 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
         allowUnscoredFallback: true,
       });
       expect(res.advisory.severity).toBe('MEDIUM');
-      expect(res.results[0]).toMatchObject({ targetId: 'svc-e', outcome: 'incident_opened' });
-      const openedIncidentId = (res.results[0] as { incidentId: string }).incidentId;
+      // Design §6: an affected import starts the advisory chain; no incident exists yet.
+      expect(res.results[0]).toMatchObject({ targetId: 'svc-e', outcome: 'campaign_started' });
+      await container.services.advisoryChain.idle();
 
       const listed = await container.services.intel.listAdvisories(ctx);
       expect(listed).toHaveLength(1);
@@ -852,8 +829,8 @@ describe('Contextual Watchdog v2 — advisories refresh, priority ranking, filte
         packageName: 'lodash',
         resolvedVersion: '4.17.11',
         reachabilityTier: 'ungraphable_prod_dep',
-        disposition: 'incident_opened',
-        incidentId: openedIncidentId,
+        disposition: 'campaign_started',
+        incidentId: null,
       });
     } finally {
       await container.close();

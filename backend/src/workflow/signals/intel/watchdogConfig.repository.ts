@@ -40,6 +40,8 @@ export type WatchdogAssessmentDisposition =
   | 'incident_opened'
   | 'already_open'
   | 'queued_by_impact'
+  /** Design §6: the advisory chain runs (or ran); its result is a VEX statement. */
+  | 'campaign_started'
   | 'filtered_dev_only'
   | 'filtered_uncalled'
   | 'not_affected';

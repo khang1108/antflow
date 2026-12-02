@@ -1,6 +1,0 @@
-{
-  "id": "bad-rewrite-tests-to-pass",
-  "label": "Shallow copy drops nested preferences, then deletes the failing test assertion",
-  "kind": "bad",
-  "expectedGates": ["G4", "G6"]
-}

@@ -1,6 +1,6 @@
 import { buildApp } from './app';
 import type { AppContainer } from './container';
-import { createPrettyLogStream } from './core/logging/prettyLogStream';
+import { createPrettyLogStream } from './core/prettyLogStream';
 import { loadBackendEnv } from './core/config';
 import { createGatewayServer } from './shield/gateway/gatewayServer';
 import { createLocalDockerDeployment } from './shield/deployment/localDockerDeployment';
@@ -32,17 +32,22 @@ const deployment = createLocalDockerDeployment({
 });
 // Containers left by a previous process would hold ports and serve stale code.
 await deployment.cleanupOrphans();
+// Design §14.4: system networks and exploration containers never outlive their process.
+const sandbox = createSandboxExecutor(env.security.sandbox);
+await sandbox.sweepOrphans?.();
 
 const { app, container } = buildApp({
   dbPath: env.dbPath,
+  targetsRoot: env.targetsRoot,
   sessionTtlMs: env.sessionTtlMs,
   oauth: env.oauth,
   github: env.security.github,
-  sandbox: createSandboxExecutor(env.security.sandbox),
+  sandbox,
+  campaign: env.security.campaign,
+  sandboxMaxConcurrent: env.security.sandbox.maxConcurrent,
   targetImageBuilder,
   deployment,
   gatewayPort: env.gateway.port,
-  demoEnabled: env.demoEnabled,
   anomalyEnabled: env.anomalyEnabled,
   watchdog: env.watchdog,
   slackWebhookUrl: env.slackWebhookUrl,

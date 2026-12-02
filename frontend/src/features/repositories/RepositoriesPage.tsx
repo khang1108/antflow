@@ -30,8 +30,8 @@ import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
-import { useReviewWorkspace } from '@/features/security-review/components/ReviewWorkspaceProvider';
-import { PREVIEW_TARGET_ID } from '@/features/security-review/model/reviewWorkspace';
+import { SystemBadge, SystemsPanel } from './SystemsPanel';
+import { systemOf, useSystems } from './useSystems';
 import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
@@ -48,12 +48,12 @@ export function RepositoriesPage() {
   const setRoute = useWorkforceStore((s) => s.setRoute);
   const openCampaign = useWorkforceStore((s) => s.openCampaign);
   const openRepository = useWorkforceStore((s) => s.openRepository);
-  const review = useReviewWorkspace();
   const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
   const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
   const showToast = useWorkforceStore((s) => s.showToast);
 
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
+  const systems = useSystems();
 
   const [targets, setTargets] = useState<RegisteredTargetDto[]>([]);
   const [fleetCrossLinksCount, setFleetCrossLinksCount] = useState<number | null>(null);
@@ -248,7 +248,6 @@ export function RepositoriesPage() {
         subtitle="Manage onboarded Git repositories, CI/CD build & run YAML, vaulted sandbox .env variables, Shield Gateway routes, and 3D service pods."
         actions={
           <>
-            <Button variant="secondary" onClick={() => { review.enable(); openRepository({ targetId: PREVIEW_TARGET_ID, synthetic: true }); }}>Preview repository detail</Button>
             <Button
               variant="secondary"
               disabled={refreshing || loading}
@@ -394,6 +393,7 @@ export function RepositoriesPage() {
                           <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
+                          <SystemBadge system={systemOf(systems.data, target.targetId)} targetId={target.targetId} />
                           {(target.ecosystems && target.ecosystems.length > 0
                             ? target.ecosystems
                             : null
@@ -584,6 +584,8 @@ export function RepositoriesPage() {
           )}
         </div>
       )}
+
+      <SystemsPanel data={systems.data} reload={systems.reload} isOrgAdmin={isOrgAdmin} />
 
       <RemoveRepositoryModal
         open={removeTarget !== null}

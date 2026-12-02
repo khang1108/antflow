@@ -11,7 +11,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 export const RESULT_MARKER = 'ANTFLOW_SCENARIO_RESULT:';
-const HOST = '127.0.0.1';
+// Loopback unless attach mode names a system member alias (design §14.4): the runner then sits
+// on the system's `--internal` Docker network, which has no route out, so the alias is the only
+// thing it can reach besides the other members.
+let targetHost = '127.0.0.1';
+const MEMBER_HOST_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62})$/;
+/**
+ * Design §14.6: on a system instance a request may name another member (`service`); the harness
+ * passes the members' alias → port map. Without it, a request that names a service is refused.
+ */
+let memberPorts = new Map();
 const MAX_BODY_CHARS = 256 * 1024;
 const PREVIEW_CHARS = 500;
 const DIAGNOSTIC_CHARS = 1500;
@@ -243,8 +252,19 @@ function extractVariables(spec, responses, vars) {
   }
 }
 
-export function request(port, spec, timeoutMs) {
+export function request(defaultPort, spec, timeoutMs) {
   return new Promise((resolve) => {
+    let host = targetHost;
+    let port = defaultPort;
+    if (spec.service !== undefined) {
+      const memberPort = memberPorts.get(spec.service);
+      if (memberPort === undefined) {
+        resolve({ status: null, headers: {}, durationMs: 0, body: '', error: 'unknown_service' });
+        return;
+      }
+      host = spec.service;
+      port = memberPort;
+    }
     if (spec._rejectedPath || !isSafeRelativePath(spec.path)) {
       resolve({ status: null, headers: {}, durationMs: 0, body: '', error: 'rejected_path' });
       return;
@@ -271,7 +291,7 @@ export function request(port, spec, timeoutMs) {
     }
     try {
       const req = http.request(
-        { host: HOST, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
+        { host, port, method: spec.method, path: `${spec.path}${query}`, headers, timeout: timeoutMs },
         (res) => {
           let body = '';
           res.setEncoding('utf8');
@@ -382,12 +402,19 @@ export async function evaluateImpactCheck(port, spec, timeoutMs, responses = nul
 
 const MAX_CONCURRENCY = 8;
 
-/** Fires one scenario request (`concurrency` identical copies in parallel); one record per copy. */
+/** Fires one scenario request (`concurrency` identical copies, in parallel unless `sequential`); one record per copy. */
 export async function fireRequest(port, index, spec, timeoutMs) {
   const copies = Math.min(Math.max(Number.isInteger(spec.concurrency) ? spec.concurrency : 1, 1), MAX_CONCURRENCY);
-  const results = await Promise.all(Array.from({ length: copies }, () => request(port, spec, timeoutMs)));
+  let results;
+  if (spec.sequential === true) {
+    results = [];
+    for (let copy = 0; copy < copies; copy += 1) results.push(await request(port, spec, timeoutMs));
+  } else {
+    results = await Promise.all(Array.from({ length: copies }, () => request(port, spec, timeoutMs)));
+  }
   return results.map((response, copy) => ({
     index,
+    ...(spec.service !== undefined ? { service: spec.service } : {}),
     ...(copies > 1 ? { copy } : {}),
     status: response.status,
     headers: response.headers ?? {},
@@ -444,6 +471,28 @@ async function waitForReady(port, readyPath, timeoutMs, state) {
 }
 
 export async function runScenario(config) {
+  // Attach mode (design §3.2 exploration instance): the app already runs in another sandbox whose
+  // loopback this runner shares; nothing is started or killed here, and it is probe-only.
+  if (config.attach === true) {
+    if (config.mode !== 'probe') return { ok: false, error: 'runner_error', detail: 'attach mode is probe-only' };
+    if (config.host !== undefined) {
+      if (typeof config.host !== 'string' || !MEMBER_HOST_PATTERN.test(config.host)) {
+        return { ok: false, error: 'runner_error', detail: 'invalid member host' };
+      }
+      targetHost = config.host;
+    }
+    if (config.members !== undefined) {
+      if (config.host === undefined || config.members === null || typeof config.members !== 'object') {
+        return { ok: false, error: 'runner_error', detail: 'members need a member host' };
+      }
+      const entries = Object.entries(config.members);
+      if (entries.length > 16 || !entries.every(([h, p]) => MEMBER_HOST_PATTERN.test(h) && Number.isInteger(p) && p > 0 && p < 65536)) {
+        return { ok: false, error: 'runner_error', detail: 'invalid members' };
+      }
+      memberPorts = new Map(entries);
+    }
+    return runAgainstApp(config, { exited: false, diagnostics: 'app not reachable on the shared loopback' });
+  }
   const [command, ...args] = config.startCommand;
   const state = { exited: false, diagnostics: '' };
   const child = spawn(command, args, {
@@ -466,62 +515,101 @@ export async function runScenario(config) {
   });
 
   try {
-    const ready = await waitForReady(config.port, config.readyPath, config.bootTimeoutMs, state);
-    if (!ready) return { ok: false, error: 'boot_failed', detail: state.diagnostics };
-
-    const isProbeMode = config.mode === 'probe';
-    const impactBefore = isProbeMode
-      ? false
-      : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, null);
-
-    const vars = new Map();
-    const received = [];
-    for (let i = 0; i < config.requests.length; ) {
-      const first = config.requests[i];
-      const group =
-        typeof first.parallelGroup === 'string' && first.parallelGroup.length > 0 ? first.parallelGroup : null;
-      const batch = [];
-      let j = i;
-      while (j < config.requests.length) {
-        const current = config.requests[j];
-        if (j > i && (!group || current.parallelGroup !== group)) break;
-        batch.push({ index: j, rawSpec: current, spec: interpolateRequest(current, vars) });
-        j += 1;
-        if (!group) break;
-      }
-
-      const batchResults =
-        batch.length === 1
-          ? [await fireRequest(config.port, batch[0].index, batch[0].spec, config.requestTimeoutMs)]
-          : await runWithConcurrencyLimit(batch, MAX_CONCURRENCY, (item) =>
-              fireRequest(config.port, item.index, item.spec, config.requestTimeoutMs),
-            );
-
-      for (let k = 0; k < batch.length; k += 1) {
-        const itemResponses = batchResults[k] ?? [];
-        received.push(...itemResponses);
-        extractVariables(batch[k].rawSpec, itemResponses, vars);
-      }
-      i = j;
-    }
-
-    const impactAfter = isProbeMode
-      ? false
-      : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, received);
-    const healthAliveAfter = await checkHealthAliveAfter(
-      config.port,
-      config.readyPath,
-      config.requestTimeoutMs,
-      state,
-    );
-    const responses = received.map(({ body, ...rest }) => ({ ...rest, bodyPreview: body.slice(0, PREVIEW_CHARS) }));
-    if (isProbeMode) {
-      return { ok: true, mode: 'probe', responses, healthAliveAfter };
-    }
-    return { ok: true, impactBefore, impactAfter, responses, healthAliveAfter };
+    return await runAgainstApp(config, state);
   } finally {
     killTree(child);
   }
+}
+
+async function runAgainstApp(config, state) {
+  const ready = await waitForReady(config.port, config.readyPath, config.bootTimeoutMs, state);
+  if (!ready) return { ok: false, error: 'boot_failed', detail: state.diagnostics };
+
+  const isProbeMode = config.mode === 'probe';
+  const vars = new Map();
+
+  // Credential acquisition (principal recipes): replayed on this boot before anything is measured,
+  // so a token minted by the app itself is valid on this instance. Setup responses are never
+  // returned; only their status and which variables they set.
+  const setup = [];
+  for (const rawSpec of Array.isArray(config.setup) ? config.setup : []) {
+    const copies = await fireRequest(config.port, -1, { ...interpolateRequest(rawSpec, vars), concurrency: 1 }, config.requestTimeoutMs);
+    const before = new Set(vars.keys());
+    extractVariables(rawSpec, copies, vars);
+    setup.push({
+      status: copies[0]?.status ?? null,
+      extracted: Object.keys(rawSpec.extract ?? {}).filter((name) => vars.has(name) && !before.has(name)),
+    });
+  }
+  const credentialValues = [...vars.values()].filter((value) => value.length >= 6).sort((a, b) => b.length - a.length);
+
+  const impactBefore = isProbeMode
+    ? false
+    : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, null);
+
+  const received = [];
+  for (let i = 0; i < config.requests.length; ) {
+    const first = config.requests[i];
+    const group =
+      typeof first.parallelGroup === 'string' && first.parallelGroup.length > 0 ? first.parallelGroup : null;
+    const batch = [];
+    let j = i;
+    while (j < config.requests.length) {
+      const current = config.requests[j];
+      if (j > i && (!group || current.parallelGroup !== group)) break;
+      batch.push({ index: j, rawSpec: current, spec: interpolateRequest(current, vars) });
+      j += 1;
+      if (!group) break;
+    }
+
+    const batchResults =
+      batch.length === 1
+        ? [await fireRequest(config.port, batch[0].index, batch[0].spec, config.requestTimeoutMs)]
+        : await runWithConcurrencyLimit(batch, MAX_CONCURRENCY, (item) =>
+            fireRequest(config.port, item.index, item.spec, config.requestTimeoutMs),
+          );
+
+    for (let k = 0; k < batch.length; k += 1) {
+      const itemResponses = batchResults[k] ?? [];
+      received.push(...itemResponses);
+      extractVariables(batch[k].rawSpec, itemResponses, vars);
+    }
+    i = j;
+  }
+
+  const impactAfter = isProbeMode
+    ? false
+    : await evaluateImpactCheck(config.port, config.impactCheck, config.requestTimeoutMs, received);
+  const healthAliveAfter = await checkHealthAliveAfter(
+    config.port,
+    config.readyPath,
+    config.requestTimeoutMs,
+    state,
+  );
+  const responses = maskCredentials(
+    received.map(({ body, ...rest }) => ({ ...rest, bodyPreview: body.slice(0, PREVIEW_CHARS) })),
+    credentialValues,
+  );
+  const setupReport = setup.length > 0 ? { setup } : {};
+  if (isProbeMode) {
+    return { ok: true, mode: 'probe', responses, healthAliveAfter, ...setupReport };
+  }
+  return { ok: true, impactBefore, impactAfter, responses, healthAliveAfter, ...setupReport };
+}
+
+/** Values a setup step extracted are credentials: they never leave the sandbox in a response. */
+export function maskCredentials(value, secrets) {
+  if (secrets.length === 0) return value;
+  if (typeof value === 'string') {
+    let out = value;
+    for (const secret of secrets) out = out.split(secret).join('[principal-credential]');
+    return out;
+  }
+  if (Array.isArray(value)) return value.map((item) => maskCredentials(item, secrets));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, maskCredentials(entry, secrets)]));
+  }
+  return value;
 }
 
 async function main() {

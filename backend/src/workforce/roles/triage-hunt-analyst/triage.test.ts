@@ -253,8 +253,8 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
   it('REQ_017_anomaly_job_wires_redacted_query_traffic_and_query_code_graph_tools_to_triage', async () => {
     const tempBase = mkdtempSync(path.join(tmpdir(), 'antflow-anomaly-triage-'));
     tempDirs.push(tempBase);
-    const fixturesRoot = path.join(tempBase, 'targets');
-    const targetDir = path.join(fixturesRoot, 'finledger-pay');
+    const targetsRoot = path.join(tempBase, 'targets');
+    const targetDir = path.join(targetsRoot, 'finledger-pay');
     mkdirSync(path.join(targetDir, 'src', 'routes'), { recursive: true });
     writeFileSync(
       path.join(targetDir, 'src', 'routes', 'accounts.ts'),
@@ -287,7 +287,7 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
 
     const container = createContainer({
       dbPath: ':memory:',
-      fixturesRoot,
+      targetsRoot,
       resolveWorkerModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_1',
@@ -334,6 +334,8 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
         invariantProbes: [],
         notificationRoutes: [],
         auditSchedule: 'off',
+        testPrincipals: [],
+        businessInvariants: [],
       },
     });
 
@@ -374,7 +376,7 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
         modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         callSettings: {},
       }),
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: container.worktreesRoot,
     });
 

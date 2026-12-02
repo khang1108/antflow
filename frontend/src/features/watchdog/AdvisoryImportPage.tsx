@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { VexStatementsPanel } from './VexStatementsPanel';
 import {
   ArrowRight,
   CheckCircle2,
@@ -354,7 +355,7 @@ export function AdvisoryImportPage({
       setBulletins(bulRes.bulletins);
       await Promise.all([loadAdvisories(), loadCoverageAndHistory()]);
       showToast(
-        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.incidentsOpened} incident(s) opened.`,
+        `Dual-Radar Watchdog completed: ${res.bulletinsProcessed} bulletin(s) hunted, ${res.campaignsStarted} focused campaign(s) started. Incidents open only for judge-confirmed exploits.`,
       );
     } catch (err) {
       setPollError(err instanceof Error ? err.message : 'Failed to run watchdog');
@@ -797,10 +798,7 @@ export function AdvisoryImportPage({
       </div>
 
       <div role="tabpanel" hidden={activeTab !== 'runtime'} className={activeTab === 'runtime' ? 'space-y-5' : 'hidden'}>
-        <GatewayMonitorPanel
-          onOpenIncident={openIncident}
-          demoEnabled={runtimeStatus?.demoEnabled}
-        />
+        <GatewayMonitorPanel onOpenIncident={openIncident} />
       </div>
 
       <div role="tabpanel" hidden={activeTab !== 'advisories'} className={activeTab === 'advisories' ? 'space-y-5' : 'hidden'}>
@@ -1188,9 +1186,14 @@ export function AdvisoryImportPage({
                       {'reason' in item && (
                         <div className="pl-5 text-[0.75rem] text-zinc-400">{item.reason}</div>
                       )}
+                      {(item.outcome === 'campaign_started' || item.outcome === 'campaign_running') && (
+                        <div className="pl-5 text-[0.75rem] text-zinc-500">
+                          Advisory chain running (reachable? triggerable? exploitable?). The result lands in the VEX panel; an incident opens only if the Arbiter confirms an exploit.
+                        </div>
+                      )}
                     </div>
 
-                    {(item.outcome === 'incident_opened' || item.outcome === 'already_open') && (
+                    {item.outcome === 'already_open' && (
                       <Button
                         variant="secondary"
                         size="xs"
@@ -1210,6 +1213,8 @@ export function AdvisoryImportPage({
             targets={targets}
             onOpenIncident={openIncident}
           />
+
+          <VexStatementsPanel onOpenIncident={openIncident} />
         </div>
       </div>
       </div>

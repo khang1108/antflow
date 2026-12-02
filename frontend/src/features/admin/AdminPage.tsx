@@ -44,6 +44,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const signOut = useWorkforceStore((s) => s.signOut);
   const showToast = useWorkforceStore((s) => s.showToast);
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
+  const [adminTab, setAdminTab] = useState<'runtime' | 'llm' | 'github'>('runtime');
 
   const [llmProviders, setLlmProviders] = useState<PublicLlmProviderDto[]>([]);
   const [curatedModels, setCuratedModels] = useState<Record<LlmProviderTypeDto, string[]> | null>(null);
@@ -160,7 +161,6 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
     );
   }
 
-  const [adminTab, setAdminTab] = useState<'runtime' | 'llm' | 'github'>('runtime');
   const regionProfiles = bedrockProfiles[llmAwsRegion.trim()] ?? [];
   const curatedModelsForType = curatedModels?.[llmProviderType] ?? [];
 

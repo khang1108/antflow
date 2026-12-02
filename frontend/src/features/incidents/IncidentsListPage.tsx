@@ -49,6 +49,7 @@ const STATUS_OPTIONS: IncidentStatus[] = [
 const SOURCE_OPTIONS: IncidentSource[] = ['cve', 'audit', 'runtime'];
 
 const ACTION_NEEDED_STATUSES = new Set<IncidentStatus>([
+  'inconclusive',
   'awaiting_approval',
   'escalated',
   'contained_remediating',

@@ -18,17 +18,27 @@ workforce/
 │   ├── exploitSubject.ts        # Unified subject adapter (CVE advisory vs Recon/Runtime hypothesis)
 │   ├── limits.ts                # Shared step & node wall-clock bounds
 │   ├── tools.ts                 # IAM-gated security toolset
-│   └── skills/                  # Markdown domain skill packs (owasp-deep, fintech-superapp-tt77, ...)
+│   ├── campaignBlackboard.ts    # append-only per-campaign blackboard (entries + candidates)
+│   ├── agentRuntime.ts          # runs one markdown agent definition on runWorkerLoop
+│   ├── definitions/             # Zod-validated loader for agents/, playbooks/ and skills/ markdown
+│   ├── orchestrator/            # campaignRunner (red-lead, mandatory coverage), campaignTools
+│   ├── engagement/              # stage-engagement agents: blueTeam (root-cause → patch → regression test),
+│   │                            # patchBreaker (Red re-attack), variantAdversary (held-out writer)
+│   └── principals.ts            # {{principal:x}} placeholders: masked in prompts, substituted at send time
+├── agents/{red,blue}/           # agent markdown (frontmatter: owner_worker, tools, stage, max_steps)
+├── playbooks/                   # api1-bola, api6-flow-race, advisory-verify, hypothesis-verify
+├── skills/<id>/SKILL.md         # domain skill packs (YAML frontmatter; owasp-deep, fintech-superapp-tt77, ...)
+│                                #   + skillVersions.repository.ts (org-approved versions served by load_skill)
 │
 └── roles/<slug>/                # one folder per core worker; folder name == CoreWorkerSlug
     │                            # each holds profile.ts (identity, JD, capability templates) + agent code
     ├── threat-intel-analyst/    # OSV advisory digest & symbol extraction
-    ├── recon-threat-modeler/    # single & hierarchical CPG threat modeling
+    ├── recon-threat-modeler/    # profile only: owns red-lead & surface-mapper agents
     ├── triage-hunt-analyst/     # redacted gateway anomaly cluster triage
-    ├── red-team-verifier/       # Red Team Operator: round-0 exploitPhase, PTT tree & re-attack agent
+    ├── red-team-verifier/       # Red Team Operator: owns campaign hunters, patch-breaker and variant-adversary
     ├── containment-officer/     # legit-traffic replay & containment rationale (advisory)
     ├── patch-engineer/          # Blue Team Engineer: root-cause patching, dep upgrade & change classifier
-    ├── arbiter/                 # FrozenImpactOracle, scenarioRunner.mjs, engagementLoop, TrustGate G1-G7 & variants/
+    ├── arbiter/                 # differentialOracle, controlDerivation, invariants, FrozenImpactOracle, scenarioRunner.mjs, engagementLoop, TrustGate G1-G7 & variants/ (incl. adversary/ held-out store, trustGate-only read)
     └── security-gatekeeper/     # post-TrustGate sibling & compliance diff review (advisory)
 ```
 

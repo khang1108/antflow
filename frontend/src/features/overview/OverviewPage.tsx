@@ -17,7 +17,6 @@ import { GatewayRuntimeTab } from './GatewayRuntimeTab';
 import { PipelineFunnelPanel } from './PipelineFunnelPanel';
 import { WorkforceCostPanel } from './WorkforceCostPanel';
 import { LiveTelemetryFeed } from './LiveTelemetryFeed';
-import { ReviewOverviewPanel } from '@/features/security-review/components/ReviewOverviewPanel';
 
 type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 
@@ -36,7 +35,6 @@ export function OverviewPage() {
   const selectWorker = useWorkforceStore((s) => s.selectWorker);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
-  const isAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [windowDuration, setWindowDuration] = useState<TelemetryWindow>('24h');
   const [selectedTargetId, setSelectedTargetId] = useState('');
@@ -107,8 +105,6 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      <ReviewOverviewPanel />
-
       {/* Floating Capsule Control & View Switcher Strip */}
       <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div

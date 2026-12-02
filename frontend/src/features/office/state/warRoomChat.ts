@@ -212,8 +212,8 @@ function projectSingleEvent(
         'Arbiter',
         verdict === 'verified' ? 'success' : 'danger',
         verdict === 'verified'
-          ? 'Trust Gate G1-G7 passed (held-out, target tests, scope & integrity verified).'
-          : 'Trust Gate G1-G7 rejected candidate patch.',
+          ? 'Patch verified: repo tests pass, arbiter-judge ruled fixed, diff integrity holds.'
+          : 'Patch verification rejected the candidate patch.',
         'summary',
       );
     }

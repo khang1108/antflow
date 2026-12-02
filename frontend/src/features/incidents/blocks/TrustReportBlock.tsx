@@ -1,20 +1,20 @@
 import { AlertTriangle, CheckCircle2, Lock, XCircle } from 'lucide-react';
-import type { TrustGateId, TrustReport } from '@contracts/index';
+import type { TrustReport, VerificationCheckId } from '@contracts/index';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
-// Mirrors the backend gate definitions (trustGate.ts). G3 is a count only: held-out content never reaches the UI.
-const GATE_LABELS: Record<TrustGateId, string> = {
-  G1: 'Original exploit',
-  G2: 'Public & Red variants',
-  G3: 'Held-out variants (count only)',
-  G4: 'Target tests',
-  G5: 'App health & invariants',
-  G6: 'Diff scope',
-  G7: 'Diff integrity',
+// Design §9: a patch is verified by three checks in order. Older reports carry the retired Trust
+// Gate ids (G1–G7); they are shown as recorded, under their old id.
+const CHECK_LABELS: Record<VerificationCheckId, string> = {
+  tests: "Fix repo's own tests",
+  judge_fixed: 'Arbiter-judge: exploit no longer works',
+  integrity: 'Diff integrity',
 };
+const CHECK_IDS: readonly VerificationCheckId[] = ['tests', 'judge_fixed', 'integrity'];
 
-const GATE_IDS: readonly TrustGateId[] = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'];
+function checkLabel(id: string): string {
+  return (CHECK_LABELS as Record<string, string>)[id] ?? `${id} (retired Trust Gate check)`;
+}
 
 interface TrustReportBlockProps {
   report: TrustReport;
@@ -22,16 +22,16 @@ interface TrustReportBlockProps {
 
 export function TrustReportBlock({ report }: TrustReportBlockProps) {
   const verified = report.verdict === 'verified';
-  const passedCount = GATE_IDS.filter(
-    (id) => report.gates.find((g) => g.id === id)?.passed,
-  ).length;
-  const passPct = Math.round((passedCount / GATE_IDS.length) * 100);
+  const legacy = report.gates.length > 0 && report.gates.every((g) => !(CHECK_IDS as readonly string[]).includes(g.id));
+  const ids: readonly string[] = legacy ? report.gates.map((g) => g.id) : CHECK_IDS;
+  const passedCount = ids.filter((id) => report.gates.find((g) => g.id === id)?.passed).length;
+  const passPct = Math.round((passedCount / Math.max(1, ids.length)) * 100);
 
   return (
     <div className="space-y-3.5 rounded-2xl border border-[var(--border-subtle-strong)] bg-[#121217] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-[0.75rem] font-semibold text-zinc-200">Trust Gate G1–G7</span>
+          <span className="text-[0.75rem] font-semibold text-zinc-200">{legacy ? 'Trust Gate (retired)' : 'Patch verification'}</span>
           <StatusPill status={verified ? 'verified' : 'failed'} />
           {report.changeClass && (
             <span className="text-[0.75rem] text-zinc-400">
@@ -56,8 +56,8 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
         segments={21}
         tone={verified ? 'emerald' : 'amber'}
         compact
-        label="Gate Pass Coverage"
-        valueLabel={`${passedCount}/${GATE_IDS.length} passed`}
+        label="Checks passed"
+        valueLabel={`${passedCount}/${ids.length} passed`}
       />
 
       {(report.changeClassReasons.length > 0 || report.autonomyReason) && (
@@ -77,8 +77,14 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
         </div>
       )}
 
+      {report.judgeSessionId && (
+        <p className="text-[0.6875rem] text-zinc-500">
+          Judge session <span className="font-mono text-zinc-400">{report.judgeSessionId}</span> (its cited requests are on the campaign page).
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        {GATE_IDS.map((id) => {
+        {ids.map((id) => {
           const gate = report.gates.find((g) => g.id === id) ?? {
             id,
             passed: false,
@@ -97,7 +103,7 @@ export function TrustReportBlock({ report }: TrustReportBlockProps) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="font-mono font-medium text-zinc-200">
-                    {gate.id} · {GATE_LABELS[gate.id]}
+                    {checkLabel(gate.id)}
                   </span>
                   <span className={gate.passed ? 'text-[0.6875rem] text-emerald-400' : 'text-[0.6875rem] text-rose-400'}>
                     {gate.passed ? 'pass' : 'fail'}

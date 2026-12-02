@@ -439,6 +439,8 @@ export interface ClusterState {
   incidentId: string | null;
   /** Whether that incident is still open (non-terminal). */
   incidentOpen: boolean;
+  /** Plan 6.10: a focused campaign started for this key has not finished yet. */
+  campaignRunning?: boolean;
   lastTriagedAt: string | null;
 }
 
@@ -460,6 +462,8 @@ export function decideClusterAction(input: {
 }): ClusterAction {
   if (input.matchedIncidentId) return { kind: 'attach', incidentId: input.matchedIncidentId };
   if (input.state?.incidentId && input.state.incidentOpen) return { kind: 'track', reason: 'open_incident' };
+  // Plan 6.10: a focused campaign this key started is still running; it covers the new events.
+  if (input.state?.campaignRunning) return { kind: 'track', reason: 'open_incident' };
   const last = input.state?.lastTriagedAt ? Date.parse(input.state.lastTriagedAt) : Number.NaN;
   if (Number.isFinite(last) && input.nowMs - last < TRIAGE_MIN_INTERVAL_MS) return { kind: 'track', reason: 'triage_rate_limited' };
   return { kind: 'triage' };

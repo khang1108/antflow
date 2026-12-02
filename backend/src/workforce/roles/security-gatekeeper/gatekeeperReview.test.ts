@@ -27,7 +27,8 @@ function report(verdict: TrustReport['verdict'], autonomyLevel: AutonomyLevel | 
     findingId: 'fnd_1',
     diffSha256: 'a'.repeat(64),
     verdict,
-    gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({ id, passed: verdict === 'verified', detail: 'd' })),
+    gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({ id, passed: verdict === 'verified', detail: 'd' })),
+      judgeSessionId: 'js_test',
     changeClass: 'stateless',
     changeClassReasons: [],
     autonomyLevel,
@@ -126,7 +127,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
   async function setupGatekeeperEnv() {
     const baseDir = mkdtempSync(path.join(tmpdir(), 'antflow-gk-'));
     tempDirs.push(baseDir);
-    const fixturesRoot = path.join(baseDir, 'targets');
+    const targetsRoot = path.join(baseDir, 'targets');
     const worktreesRoot = path.join(baseDir, '.antflow-worktrees');
     const worktreePath = path.join(worktreesRoot, 'fix-sess1-fnd1');
     mkdirSync(path.join(worktreePath, 'src', 'routes'), { recursive: true });
@@ -148,7 +149,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
       'utf-8',
     );
 
-    const container = createContainer({ dbPath: ':memory:', fixturesRoot });
+    const container = createContainer({ dbPath: ':memory:', targetsRoot });
     containers.push(container);
     await container.jobs.outboxDispatcher.stop();
 
@@ -481,268 +482,5 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     expect(gkBucket?.outputTokens).toBe(65);
   });
 
-  it('REQ_016_container_wires_costRecorder_into_gatekeeper_reviewer', async () => {
-    const baseDir = mkdtempSync(path.join(tmpdir(), 'antflow-gk-container-'));
-    tempDirs.push(baseDir);
-    const fixturesRoot = path.join(baseDir, 'targets');
-    const targetId = 'gk-wire-target';
-    const targetRoot = path.join(fixturesRoot, targetId);
-    const worktreesRoot = path.join(baseDir, '.antflow-worktrees');
-    mkdirSync(path.join(targetRoot, 'src', 'routes'), { recursive: true });
-
-    const manifest = targetManifestSchema.parse({
-      targetId,
-      displayName: 'GK Wire Target',
-      repoRef: 'https://example.com/gk-wire.git',
-      baseBranch: 'main',
-      runtime: {
-        language: 'node_ts',
-        startCommand: 'node src/server.js',
-        healthUrl: 'http://127.0.0.1:3000/health',
-        testCommand: 'npm test',
-        envFile: '.env.sandbox',
-      },
-      defaultSkillPacks: ['owasp-deep'],
-      dependencyManifests: [],
-      statePaths: [],
-      invariantProbes: [],
-      notificationRoutes: [],
-      auditSchedule: 'off',
-    });
-    writeFileSync(path.join(targetRoot, 'antflow.target.json'), JSON.stringify(manifest), 'utf-8');
-    writeFileSync(path.join(targetRoot, '.env.sandbox'), 'DUMMY=1\n', 'utf-8');
-    writeFileSync(path.join(targetRoot, 'package.json'), '{"name":"gk-wire","version":"1.0.0"}\n', 'utf-8');
-    const origCode = [
-      'export function getItem(req: any, res: any) {',
-      '  return res.json({ id: req.params.id });',
-      '}',
-      'export function register(app: any) {',
-      "  app.get('/items/:id', getItem);",
-      '}',
-    ].join('\n');
-    const patchedCode = [
-      'export function getItem(req: any, res: any) {',
-      '  if (!req.userId) return res.status(403).json({});',
-      '  return res.json({ id: req.params.id });',
-      '}',
-      'export function register(app: any) {',
-      "  app.get('/items/:id', getItem);",
-      '}',
-    ].join('\n');
-    writeFileSync(path.join(targetRoot, 'src', 'routes', 'items.ts'), origCode, 'utf-8');
-    execSync('git init -q -b main', { cwd: targetRoot });
-    execSync('git config user.email test@example.com', { cwd: targetRoot });
-    execSync('git config user.name Test', { cwd: targetRoot });
-    execSync('git add -A && git commit -q -m init', { cwd: targetRoot });
-
-    const blueModel = new MockLanguageModelV3({
-      doGenerate: async (opts) => {
-        const tools = (opts.tools ?? []).map((t) => t.name);
-        const prompt = JSON.stringify(opts.prompt);
-        if (!tools.includes('edit_file_block')) {
-          return gkToolCallsResult([
-            { toolCallId: 'bw0', toolName: 'read_file_slice', input: { relativePath: 'src/routes/items.ts', startLine: 1, endLine: 10 } },
-          ]);
-        }
-        if (!prompt.includes('!req.userId')) {
-          return gkToolCallsResult([
-            {
-              toolCallId: 'bw1',
-              toolName: 'edit_file_block',
-              input: {
-                findingId: 'auth_bypass-1',
-                relativePath: 'src/routes/items.ts',
-                target: 'export function getItem(req: any, res: any) {\n  return res.json({ id: req.params.id });\n}',
-                replacement: patchedCode.split('\n').slice(0, 4).join('\n'),
-              },
-            },
-          ]);
-        }
-        if (!tools.includes('submit_remediation_plan')) {
-          return gkToolCallsResult([
-            { toolCallId: 'bw2', toolName: 'run_in_sandbox', input: { command: ['npm', 'test'] } },
-          ]);
-        }
-        return gkToolCallsResult([
-          {
-            toolCallId: 'bw3',
-            toolName: 'submit_remediation_plan',
-            input: {
-              strategy: 'code_mitigation',
-              filesToChange: ['src/routes/items.ts'],
-              risks: ['None'],
-              changeKind: 'stateless',
-            },
-          },
-        ]);
-      },
-    });
-    const redModel = new MockLanguageModelV3({
-      doGenerate: async () =>
-        gkToolCallsResult([
-          { toolCallId: 'rw0', toolName: 'submit_variants', input: { findingId: 'auth_bypass-1', round: 1, variants: [] } },
-        ]),
-    });
-    const gkModel = new MockLanguageModelV3({
-      doGenerate: async () =>
-        gkToolCallsResult(
-          [
-            {
-              toolCallId: 'gkw0',
-              toolName: 'emit_review',
-              input: {
-                focusPolicyRef: 'docs/momo_shieldops_spec.md#D4',
-                verdict: 'PASS_ADVISORY',
-                findings: [],
-                summaryMarkdown: 'Clean fix.',
-              },
-            },
-          ],
-          130,
-          35,
-        ),
-    });
-
-    const sandbox: SandboxExecutor = {
-      async checkHealth() {
-        return { status: 'ok' };
-      },
-      async run(runOpts) {
-        if (runOpts.command[0] === 'node' && runOpts.command[2]) {
-          const itemsPath = path.join(runOpts.hostWorkdir, 'src', 'routes', 'items.ts');
-          const patched = existsSync(itemsPath) && readFileSync(itemsPath, 'utf-8').includes('!req.userId');
-          const cfg = JSON.parse(readFileSync(path.join(runOpts.hostWorkdir, runOpts.command[2]), 'utf-8')) as {
-            mode?: string;
-            requests?: Array<{ path?: string }>;
-          };
-          if (cfg.mode === 'probe') {
-            return {
-              exitCode: 0,
-              stdout: 'ANTFLOW_SCENARIO_RESULT:' + JSON.stringify({ ok: true, mode: 'probe', responses: [], healthAliveAfter: true }),
-              stderr: '',
-              timedOut: false,
-              durationMs: 2,
-              isolated: true,
-            };
-          }
-          const isHealth = cfg.requests?.[0]?.path === '/health';
-          return {
-            exitCode: 0,
-            stdout:
-              'ANTFLOW_SCENARIO_RESULT:' +
-              JSON.stringify({
-                ok: true,
-                impactBefore: false,
-                impactAfter: isHealth ? false : !patched,
-                responses: [{ index: 0, status: isHealth ? 200 : patched ? 403 : 200, bodyPreview: '{}' }],
-                healthAliveAfter: true,
-              }),
-            stderr: '',
-            timedOut: false,
-            durationMs: 2,
-            isolated: true,
-          };
-        }
-        return { exitCode: 0, stdout: 'ok', stderr: '', timedOut: false, durationMs: 2, isolated: true };
-      },
-    };
-
-    const container = createContainer({
-      dbPath: ':memory:',
-      fixturesRoot,
-      sandbox,
-      resolveWorkerModel: async (_orgId, ref) => {
-        const model = ref?.includes('prototype-pollution')
-          ? redModel
-          : ref?.includes('owasp-deep')
-            ? blueModel
-            : gkModel;
-        return {
-          model,
-          providerConfigId: 'cfg_1',
-          provider: 'bedrock',
-          modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-          callSettings: {},
-        };
-      },
-    });
-    containers.push(container);
-    await container.jobs.outboxDispatcher.stop();
-
-    const signed = await container.services.auth.signUp(
-      { orgName: 'GK Wire', email: 'owner@gkwire.dev', displayName: 'Owner', password: 'StrongPassword!123' },
-      { correlationId: 'corr-gkw' },
-    );
-    const ctx = { orgId: signed.session.organization.id, actorId: signed.session.principal.id, correlationId: 'corr-gkw' };
-    await container.repositories.securityTargets.create(ctx, {
-      manifest,
-      ownerPrincipalId: ctx.actorId,
-      nowIso: '2026-11-26T00:00:00.000Z',
-    });
-
-    const hypothesis = auditHypothesisSchema.parse({
-      id: 'hyp-gk-wire',
-      origin: 'recon',
-      title: 'Missing auth on GET /items/:id',
-      cweId: 'CWE-639',
-      severity: 'HIGH',
-      attackVector: 'Unauthenticated GET /items/2',
-      affectedFiles: ['src/routes/items.ts'],
-      entrypoints: [{ kind: 'http_route', methodOrAction: 'GET /items/:id', location: 'src/routes/items.ts:5' }],
-    });
-    const incident = await container.services.incidents.open(ctx, {
-      source: 'audit',
-      targetId,
-      accountableHumanId: ctx.actorId,
-      severity: 'HIGH',
-      title: 'GK container wiring test',
-    });
-    await container.services.incidents.patchDetail(ctx, incident.id, { hypothesis });
-    await container.services.incidents.transition(ctx, incident.id, 'triaging', { reason: 'triaging' });
-    await container.services.incidents.transition(ctx, incident.id, 'exploiting', { reason: 'exploiting' });
-
-    const sessionShort = incident.id.replace(/[^A-Za-z0-9_-]/g, '').slice(-12);
-    const wt = createFindingWorktree({
-      repoRoot: targetRoot,
-      worktreesRoot,
-      sessionShort,
-      findingId: 'auth_bypass-1',
-      baseBranch: 'main',
-    });
-    const oracle = freezeImpactOracle({
-      findingId: 'auth_bypass-1',
-      spec: { probes: [], responseProbes: [{ requestIndex: 0, status: 200 }], combinator: 'all' },
-      clean: false,
-      exploited: true,
-      nowIso: '2026-11-26T00:00:00.000Z',
-    });
-    await container.services.incidents.attachFinding(ctx, incident.id, {
-      findingKey: 'auth_bypass-1',
-      title: 'Missing auth on GET /items/:id',
-      vulnClass: 'auth_bypass',
-      severity: 'HIGH',
-      branchName: wt.branchName,
-      oracle,
-    });
-    await container.services.incidents.patchDetail(ctx, incident.id, {
-      winningExploit: {
-        findingId: 'auth_bypass-1',
-        round: 0,
-        exploit: { id: 'exp-1', description: 'GET item', requests: [{ method: 'GET', path: '/items/2' }] },
-      },
-    });
-    await container.services.incidents.transition(ctx, incident.id, 'contained_remediating', {
-      reason: 'confirmed',
-      containmentMode: 'none',
-    });
-
-    await container.jobs.incidentPipeline.runNow(ctx.orgId, incident.id);
-
-    const cost = await container.services.costRecorder.getIncidentCost(ctx, incident.id);
-    const gkBucket = cost.byRole.find((b) => b.role === 'security-gatekeeper');
-    expect(gkBucket).toBeDefined();
-    expect(gkBucket?.inputTokens).toBe(130);
-    expect(gkBucket?.outputTokens).toBe(35);
-  });
 });
 

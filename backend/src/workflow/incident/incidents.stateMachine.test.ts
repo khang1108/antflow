@@ -207,7 +207,7 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
     const specEdges: Record<IncidentStatus, readonly IncidentStatus[]> = {
       received: ['triaging'],
       triaging: ['not_affected', 'not_reachable', 'unsupported_runtime', 'exploiting'],
-      exploiting: ['not_exploitable', 'contained_remediating'],
+      exploiting: ['inconclusive', 'not_exploitable', 'contained_remediating'],
       contained_remediating: ['rolling_out', 'pr_opened', 'awaiting_approval', 'escalated'],
       rolling_out: ['contained_remediating'],
       awaiting_approval: ['pr_opened', 'escalated'],
@@ -216,6 +216,7 @@ describe('I-1 — Incident, Finding, EngagementRound & Policy State Machines', (
       not_affected: [],
       not_reachable: [],
       unsupported_runtime: [],
+      inconclusive: [],
       not_exploitable: [],
       resolved: [],
       failed: [],

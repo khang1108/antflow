@@ -188,8 +188,6 @@ describe('costRecorder', () => {
         rollouts: container!.services.rollouts,
         metrics: container!.services.metrics,
         trafficMonitor: container!.services.trafficMonitor,
-        canaryScenarios: null,
-        bench: container!.services.bench,
         costRecorder: recorder,
         requireRoles: container!.guards.requireRoles,
         notifications: container!.services.notifications,
@@ -202,7 +200,7 @@ describe('costRecorder', () => {
         auditRuns: container!.services.auditRuns,
         pipeline: container!.jobs.incidentPipeline,
         clock: container!.security.clock,
-        fixturesRoot: container!.fixturesRoot,
+        targetsRoot: container!.targetsRoot,
         authenticate: container!.guards.authenticate,
       });
     });

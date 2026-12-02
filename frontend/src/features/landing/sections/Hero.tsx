@@ -5,12 +5,7 @@ import { hideBrokenImage } from '../data/hideBrokenImage';
 import { MagneticLink } from '../components/MagneticLink';
 import { ShiftTicker } from '../components/ShiftTicker';
 
-interface HeroProps {
-  validEdits: string;
-  injectionsBlocked: string;
-}
-
-export function Hero({ validEdits, injectionsBlocked }: HeroProps) {
+export function Hero() {
   const sectionRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -89,12 +84,6 @@ export function Hero({ validEdits, injectionsBlocked }: HeroProps) {
           <div className="stats">
             <p>
               <b>8</b>core workers
-            </p>
-            <p>
-              <b>{validEdits}</b>edits land valid
-            </p>
-            <p>
-              <b>{injectionsBlocked}</b>injections blocked
             </p>
           </div>
         </div>

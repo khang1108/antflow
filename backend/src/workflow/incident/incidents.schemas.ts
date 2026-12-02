@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { entryExposureSchema } from '../../contracts/system';
 import {
   advisoryDigestSchema,
   auditHypothesisSchema,
@@ -55,6 +56,10 @@ export const attachFindingInputSchema = z.object({
   severity: advisorySeveritySchema,
   branchName: z.string().trim().min(1).max(200).optional(),
   oracle: frozenImpactOracleSchema.optional(),
+  /** Design §14.8: where the confirmed exploit entered the system. */
+  systemId: z.string().trim().min(1).max(80).optional(),
+  entryServiceId: z.string().trim().min(1).max(80).optional(),
+  entryExposure: entryExposureSchema.optional(),
 });
 export type AttachFindingInput = z.infer<typeof attachFindingInputSchema>;
 
@@ -97,6 +102,9 @@ export const patchIncidentDetailInputSchema = z.object({
   oracle: frozenImpactOracleSchema.optional(),
   winningExploit: winningExploitSchema.optional(),
   tt77SeverityRef: z.string().trim().min(1).max(120).optional(),
+  campaignCandidate: z
+    .object({ campaignId: z.string().trim().min(1).max(80), candidateId: z.string().trim().min(1).max(80) })
+    .optional(),
   huntSummary: z
     .object({
       status: z.enum(['not_run', 'clean', 'hits_found']),

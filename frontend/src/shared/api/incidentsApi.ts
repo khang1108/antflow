@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import {
   advisorySeveritySchema,
-  benchRunSchema,
   costRecordSchema,
   incidentDetailSchema,
   incidentSourceSchema,
   incidentStatusSchema,
   incidentSummarySchema,
   type AdvisorySeverity,
-  type BenchRun,
   type CostRecord,
   type IncidentDetail,
   type IncidentSource,
@@ -85,12 +83,10 @@ const rawIncidentDetailResponseSchema = z
 
 const targetImportOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({ targetId: z.string(), outcome: z.literal('not_affected'), reason: z.string() }),
-  z.object({
-    targetId: z.string(),
-    outcome: z.literal('incident_opened'),
-    incidentId: z.string(),
-    resolvedVersion: z.string(),
-  }),
+  // Design §6: an affected import starts the advisory chain; an incident opens only when the
+  // Arbiter confirms an exploit, and every other exit is a VEX statement.
+  z.object({ targetId: z.string(), outcome: z.literal('campaign_started'), resolvedVersion: z.string() }),
+  z.object({ targetId: z.string(), outcome: z.literal('campaign_running') }),
   z.object({
     targetId: z.string(),
     outcome: z.literal('already_open'),
@@ -326,28 +322,6 @@ const incidentCostResponseSchema = z.object({
 });
 export type IncidentCostResponse = z.infer<typeof incidentCostResponseSchema>;
 
-const latestBenchResponseSchema = z.object({
-  run: benchRunSchema.nullable(),
-  unexpectedCatchPatchIds: z.array(z.string()),
-  running: z.array(z.object({ runId: z.string(), targetId: z.string() })),
-  lastFailure: z
-    .object({
-      runId: z.string(),
-      targetId: z.string(),
-      failedAt: z.string(),
-      reason: z.string(),
-    })
-    .nullable(),
-});
-export type LatestBenchResponse = z.infer<typeof latestBenchResponseSchema>;
-
-const runBenchResponseSchema = z.object({
-  runId: z.string(),
-  targetId: z.string(),
-  status: z.string(),
-});
-export type RunBenchResponse = z.infer<typeof runBenchResponseSchema>;
-
 export interface IncidentListFilter {
   status?: IncidentStatus;
   source?: IncidentSource;
@@ -536,7 +510,6 @@ export const incidentsApi = {
 
 export type {
   AdvisorySeverity,
-  BenchRun,
   CostRecord,
   IncidentDetail,
   IncidentSource,

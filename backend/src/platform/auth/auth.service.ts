@@ -9,7 +9,7 @@ import {
 } from '../../core/errors';
 import type { Clock, PasswordHasher, TokenGenerator } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type {
   AuthRepository,
   StoredOrganization,

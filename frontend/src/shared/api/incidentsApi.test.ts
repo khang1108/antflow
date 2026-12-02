@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { httpClient } from '../auth/authClient';
-import { trustReportSchema } from '@contracts/index';
+import { finalVerificationSchema, trustReportSchema } from '@contracts/index';
 import { incidentsApi } from './incidentsApi';
 
-describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
+describe('U1 — incidentsApi Trust Report & Cost', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -14,7 +14,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
       findingId: 'fin_1',
       diffSha256: 'a'.repeat(64),
       verdict: 'verified',
-      gates: (['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const).map((id) => ({
+      gates: (['tests', 'judge_fixed', 'integrity'] as const).map((id) => ({
         id,
         passed: true,
         detail: `${id} ok`,
@@ -31,7 +31,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
         autonomyReason: 'Stateless verified patch',
         warnings: [],
       });
-      expect(parsed.gates).toHaveLength(7);
+      expect(parsed.gates).toHaveLength(3);
       expect(parsed.autonomyLevel).toBe(2);
     });
 
@@ -47,7 +47,7 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
     it('rejects malformed reports', () => {
       expect(() => trustReportSchema.parse({ ...baseReport, diffSha256: 'short' })).toThrow();
       expect(() =>
-        trustReportSchema.parse({ ...baseReport, gates: [{ id: 'G9', passed: true, detail: 'x' }] }),
+        trustReportSchema.parse({ ...baseReport, gates: [{ id: '', passed: true, detail: 'x' }] }),
       ).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, verdict: 'maybe' })).toThrow();
       expect(() => trustReportSchema.parse({ ...baseReport, autonomyLevel: 1 })).toThrow();
@@ -114,5 +114,35 @@ describe('U1 — incidentsApi Trust Report, Cost & Bad Patch Bench', () => {
   it('rejects malformed cost responses', async () => {
     vi.spyOn(httpClient, 'get').mockResolvedValue({ incidentId: 'inc_1', totals: {}, byRole: [], records: [] });
     await expect(incidentsApi.getCost('inc_1')).rejects.toThrow();
+  });
+});
+
+describe('finalVerification contract (design §9)', () => {
+  const sha = 'a'.repeat(64);
+
+  it('parses the judge-verified record the backend sends', () => {
+    const parsed = finalVerificationSchema.parse({
+      findingId: 'fnd_1',
+      diffSha256: sha,
+      testCommandPassed: true,
+      existingTestsUnmodified: true,
+      judgeSessionId: 'js_1',
+      judgeVerdict: 'fixed',
+      verifiedOn: [{ targetId: 'hub', commitSha: 'abc1234', patched: true }],
+    });
+    expect(parsed.judgeVerdict).toBe('fixed');
+  });
+
+  it('never accepts a verification without a judge `fixed` ruling', () => {
+    expect(
+      finalVerificationSchema.safeParse({
+        findingId: 'fnd_1',
+        diffSha256: sha,
+        testCommandPassed: true,
+        existingTestsUnmodified: true,
+        hiddenVariantsTried: 3,
+        hiddenVariantsWon: 0,
+      }).success,
+    ).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import {
   type VaultCrypto,
 } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
 import {
   buildModelCallSettings,
@@ -19,6 +19,7 @@ import {
   type LlmReasoningEffort,
   type ResolvedWorkerModel,
 } from './modelRegistry';
+import { effectiveEffort } from '../../contracts/reasoningEffort';
 import {
   decodeRuntimeBindingRef,
   type WorkerModelSelection,
@@ -105,9 +106,10 @@ export interface LlmProviderService {
   assertSelectableModel(orgId: string, selection: WorkerModelSelection): Promise<void>;
   /**
    * Resolves a worker's model: its own selection, else the org default provider's default
-   * model. Fails closed if the config is gone or the model is no longer allowed.
+   * model. Fails closed if the config is gone or the model is no longer allowed. `effort` is the
+   * requested reasoning effort, capped by the effort pinned on the worker's binding.
    */
-  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null): Promise<ResolvedWorkerModel>;
+  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null, effort?: LlmReasoningEffort): Promise<ResolvedWorkerModel>;
   collectOrgSecrets(orgId: string): Promise<string[]>;
 }
 
@@ -513,15 +515,15 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       await requireSelectable(orgId, selection);
     },
 
-    async resolveWorkerModel(orgId, runtimeBindingRef) {
+    async resolveWorkerModel(orgId, runtimeBindingRef, requestedEffort) {
       const binding = decodeRuntimeBindingRef(runtimeBindingRef);
       let cfg: StoredLlmProviderConfig;
       let modelId: string;
-      let effort: LlmReasoningEffort | undefined;
+      let pinnedEffort: LlmReasoningEffort | undefined;
       if (binding?.model) {
         cfg = await requireSelectable(orgId, binding.model);
         modelId = binding.model.modelId;
-        effort = binding.model.effort;
+        pinnedEffort = binding.model.effort;
       } else {
         const fallback = await deps.repo.findDefault(orgId);
         if (!fallback) {
@@ -538,6 +540,9 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         cfg = fallback;
         modelId = fallbackModel;
       }
+
+      // An agent never changes model, only effort; an admin-pinned effort is a ceiling it cannot exceed.
+      const effort = effectiveEffort(requestedEffort, pinnedEffort);
 
       const model = createDynamicLanguageModel({
         provider: cfg.provider,

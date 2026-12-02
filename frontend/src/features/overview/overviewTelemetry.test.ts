@@ -104,24 +104,7 @@ function makeSampleDashboard(
         round1FindingsCount: 4,
         round1BypassedCount: 1,
         round1BypassRatePct: 25,
-        gateRejectionsByGate: {
-          G1: 0,
-          G2: 0,
-          G3: 1,
-          G4: 0,
-          G5: 0,
-          G6: 0,
-          G7: 0,
-        },
-        latestBench: {
-          targetId: 'minibank-mobile',
-          badCaught: 6,
-          badTotal: 6,
-          falseRejects: 0,
-          goodTotal: 4,
-          baselineBadCaught: 2,
-          completedAt: '2026-11-25T14:00:00.000Z',
-        },
+        checkRejections: { tests: 0, judge_fixed: 1, integrity: 0 },
       },
       m6Rollout: {
         totalRollouts: 2,
@@ -182,6 +165,7 @@ function makeSampleDashboard(
         containedOrCanary: 2,
         awaitingHumanOrPrOpen: 1,
         resolved: 2,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       },
     },
@@ -220,7 +204,7 @@ function makeSampleDashboard(
         roleTitle: 'Red Team Operator',
         department: 'Offensive Security',
         lifecycleState: 'active',
-        tier: 'strong',
+        effort: 'medium',
         activeIncidentId: 'inc-1',
         activeIncidentTitle: 'Prototype pollution in split service',
         inputTokens: 20_000,
@@ -302,8 +286,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           round1FindingsCount: 0,
           round1BypassedCount: 0,
           round1BypassRatePct: null,
-          gateRejectionsByGate: { G1: 0, G2: 0, G3: 0, G4: 0, G5: 0, G6: 0, G7: 0 },
-          latestBench: null,
+          checkRejections: { tests: 0, judge_fixed: 0, integrity: 0 },
         },
         m6Rollout: {
           totalRollouts: 0,
@@ -326,7 +309,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
         },
       },
     });
-    expect(telemetryDashboardResponseSchema.parse(nullKpisSample).kpis.m4m5Trust.latestBench).toBeNull();
+    expect(telemetryDashboardResponseSchema.parse(nullKpisSample).kpis.m4m5Trust.passRatePct).toBeNull();
   });
 
   it('rejects non-zero iamUnauthorizedSuccessCount or out-of-range percentages', () => {
@@ -427,6 +410,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
         containedOrCanary: 0,
         awaitingHumanOrPrOpen: 0,
         resolved: 0,
+        inconclusive: 0,
         escalatedOrFailed: 0,
       },
     });

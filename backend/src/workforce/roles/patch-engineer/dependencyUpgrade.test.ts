@@ -75,7 +75,6 @@ const FINDING: EngagementFinding = {
   findingKey: 'prototype_pollution-1',
   vulnClass: 'prototype_pollution',
   subject: { kind: 'advisory', digest: DIGEST, exposure: EXPOSURE },
-  oracle: ORACLE,
   originalExploit: ORIGINAL,
 };
 
@@ -158,18 +157,16 @@ describe('T7: deterministic dependency upgrade', () => {
           return [];
         },
       },
-      evaluate: async () => ({ exploited: false }),
       workspace,
       recorder: {
         async emit(type, payload) {
           events.push({ type, payload });
         },
         async recordRound() {},
-        async recordWinningExploit() {},
       },
-      trustGate: {
+      verifier: {
         async verify() {
-          return { verdict: 'verified', failedGateIds: [] };
+          return { verdict: 'verified', failedChecks: [], judgeVerdict: 'fixed' };
         },
       },
       clock,
@@ -193,7 +190,7 @@ describe('T7: deterministic dependency upgrade', () => {
     expect(events[0]?.payload).toMatchObject({ applied: true, fromVersion: '4.17.11', toVersion: '4.17.21' });
   });
 
-  it('resets the worktree and falls back to Blue Round 1 if deterministic upgrade fails Trust Gate', async () => {
+  it('resets the worktree and falls back to Blue Round 1 if deterministic upgrade fails verification', async () => {
     let resets = 0;
     let blueCalls = 0;
     let verifyCalls = 0;
@@ -221,7 +218,7 @@ describe('T7: deterministic dependency upgrade', () => {
       blue: {
         async patch({ round, context }) {
           blueCalls += 1;
-          expect(context.trustGateFeedback?.map((f) => f.gateId)).toEqual(['G4']);
+          expect(context.verificationFeedback?.map((f) => f.checkId)).toEqual(['tests']);
           return {
             kind: 'patched',
             plan: {
@@ -240,25 +237,22 @@ describe('T7: deterministic dependency upgrade', () => {
           return [];
         },
       },
-      evaluate: async () => ({ exploited: false }),
       workspace,
       recorder: {
         async emit(type) {
           events.push(type);
         },
         async recordRound() {},
-        async recordWinningExploit() {},
       },
-      trustGate: {
+      verifier: {
         async verify() {
           verifyCalls += 1;
           return verifyCalls === 1
-            ? { verdict: 'rejected', failedGateIds: ['G4'] }
-            : { verdict: 'verified', failedGateIds: [] };
+            ? { verdict: 'rejected', failedChecks: ['tests'], judgeVerdict: null }
+            : { verdict: 'verified', failedChecks: [], judgeVerdict: 'fixed' };
         },
       },
       clock,
-      publicVariants: [],
       attemptUpgrade: async () => ({
         applied: true,
         commitSha: 'a'.repeat(40),
@@ -391,7 +385,6 @@ describe('M7/I1: upgrade selection fails closed and a thrown upgrade falls back 
           return [];
         },
       },
-      evaluate: async () => ({ exploited: false }),
       workspace: {
         async commitRound() {
           return { commitSha: 'e'.repeat(40) };
@@ -415,15 +408,13 @@ describe('M7/I1: upgrade selection fails closed and a thrown upgrade falls back 
           events.push({ type, payload });
         },
         async recordRound() {},
-        async recordWinningExploit() {},
       },
-      trustGate: {
+      verifier: {
         async verify() {
-          return { verdict: 'verified', failedGateIds: [] };
+          return { verdict: 'verified', failedChecks: [], judgeVerdict: 'fixed' };
         },
       },
       clock,
-      publicVariants: [],
       attemptUpgrade: async () => {
         throw new Error('git exploded token=sk-ant-secret');
       },

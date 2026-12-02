@@ -7,9 +7,9 @@ import {
   querySecurityCodeGraph,
   renderCodeGraphReport,
 } from './index';
-import { computeGodNodes } from './analyze';
-import { extractTypeScriptFile } from './extractTs';
-import { extractPythonFiles } from './extractPy';
+import { computeGodNodes } from './analyze/analyze';
+import { extractTypeScriptFile } from './extract/extractTs';
+import { extractPythonFiles } from './extract/extractPy';
 import type { RawCodeGraphEdge, RawCodeGraphNode } from './types';
 
 describe('Native Security Graphify Engine (code-graph)', () => {

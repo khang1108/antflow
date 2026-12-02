@@ -1,6 +1,6 @@
 import { ForbiddenError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
-import type { AuditRepository } from '../../core/audit/auditRepository';
+import type { AuditRepository } from '../../core/auditRepository';
 import type { CapabilityGrantRepository } from './capabilityGrant.repository';
 import { evaluateWorkerGrantDecision } from './workers.capabilities';
 

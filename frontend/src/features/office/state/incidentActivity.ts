@@ -889,7 +889,7 @@ export function deriveRoleTimeline(
         push(
           'Security Gatekeeper',
           verified ? 'completed' : 'error',
-          verified ? 'Trust Gate G1–G7 verified patch' : 'Trust Gate G1–G7 rejected patch',
+          verified ? 'Patch verification passed (tests, judge fixed, integrity)' : 'Patch verification rejected the patch',
           event,
         );
         break;

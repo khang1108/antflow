@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import type { AuditRepository } from '../../../core/audit/auditRepository';
+import type { AuditRepository } from '../../../core/auditRepository';
 import type { RequestContext } from '../../../core/context';
 import { ConflictError } from '../../../core/errors';
 import type { VaultCrypto } from '../../../core/security';
@@ -13,7 +13,6 @@ import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
 import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
 import { GIT_SAFE_ARGS } from '../../../platform/targets/targetRegistry';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
 import type { WorkerService } from '../../../platform/workers/workers.service';
 import {
   scoreStructuralTargetSensitivity,
@@ -27,6 +26,9 @@ import {
   type CuratedThreatPreset,
 } from './curatedBulletins';
 import type { WatchdogTickResult } from './osvWatchdog.job';
+import type { ThreatHuntOutcome } from './threatPatternEngine';
+import type { AuditFocus } from '../audit/audits.service';
+import { cweToVulnClass } from '../../../workforce/harness/exploitSubject';
 import {
   buildHypothesisFromBulletin,
   distillPatternCardDeterministic,
@@ -42,6 +44,21 @@ import {
 } from './threatPatternEngine';
 import type { WatchdogPollTrigger, WatchdogRepository } from './watchdogConfig.repository';
 
+/** Plan 6.10: the playbooks a focused bulletin run starts with, by the bulletin's CWE. */
+export function playbooksForCwe(cweId: string | null | undefined): string[] {
+  if (cweId && cweToVulnClass(cweId) === 'auth_bypass') return ['api1-bola', 'api5-bfla', 'api2-broken-auth'];
+  return ['open-hunt'];
+}
+
+function routesFromEntrypoints(entrypoints: ReadonlyArray<{ kind: string; methodOrAction: string }>): Array<{ method: string; path: string }> {
+  const routes: Array<{ method: string; path: string }> = [];
+  for (const entry of entrypoints) {
+    const match = entry.kind === 'http_route' ? /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)/i.exec(entry.methodOrAction.trim()) : null;
+    if (match) routes.push({ method: match[1]!.toUpperCase(), path: match[2]! });
+  }
+  return routes.slice(0, 20);
+}
+
 export interface ThreatWatchdogDeps {
   repo: WatchdogRepository;
   targets: SecurityTargetsRepository;
@@ -50,7 +67,7 @@ export interface ThreatWatchdogDeps {
   workers: WorkerService;
   audits: AuditRepository;
   clock: Clock;
-  fixturesRoot: string;
+  targetsRoot: string;
   worktreesRoot: string;
   triggerOsvPoll: (
     ctx: RequestContext,
@@ -65,6 +82,8 @@ export interface ThreatWatchdogDeps {
     targetRoot: string,
   ) => Promise<ContextualTargetContext>;
   presets?: readonly CuratedThreatPreset[];
+  /** Plan 6.10: starts a focused campaign (audit run, trigger 'watchdog') on the target's system. */
+  startFocusedRun?: (ctx: RequestContext, input: { targetId: string; focus: AuditFocus }) => Promise<{ auditRunId: string }>;
   log?: (line: string) => void;
 }
 
@@ -186,7 +205,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         targetRoot = precomputed.targetRoot;
       } else {
         try {
-          targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+          targetRoot = resolveContainedPath(deps.targetsRoot, target.targetId, {
             mustExist: true,
             allowRoot: false,
           });
@@ -342,35 +361,43 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         prefilter.candidateFiles,
         prefilter.entrypoints,
       );
-      const arbiter = await ensureCoreWorker(
-        deps.workers,
-        ctx,
-        'arbiter',
-        target.ownerPrincipalId,
-        { workspaceRoot: deps.worktreesRoot },
-      );
-      const incident = await deps.incidents.open(ctx, {
-        source: 'audit',
-        workerId: arbiter.id,
-        targetId: target.targetId,
-        accountableHumanId: target.ownerPrincipalId,
-        severity: effectiveSeverity,
-        title: expectedTitle,
-      });
-      await deps.incidents.patchDetail(ctx, incident.id, { hypothesis });
-      await deps.incidents.emitEvent(ctx, incident.id, 'THREAT_MODEL_READY', {
-        bulletinId: bulletin.id,
-        bulletinKey: bulletin.bulletinKey,
-        cweId: bulletin.cweId,
-        severity: effectiveSeverity,
-        affectedFiles: prefilter.candidateFiles,
-        workerId: arbiter.id,
-      });
-      deps.pipeline.enqueue(ctx.orgId, incident.id);
-
-      orgIncidents.push(incident);
-      incidentById.set(incident.id, incident);
-      newlyOpenedCount += 1;
+      // Plan 6.10 (design §13): a contextual match starts a focused campaign on the target's
+      // system instead of opening an incident; an incident opens only for a judge-confirmed exploit.
+      let outcome: ThreatHuntOutcome = 'failed';
+      let reason = reasonWithContext;
+      if (!deps.startFocusedRun) {
+        reason = `${reasonWithContext} — no campaign runner is configured, nothing was started`;
+      } else {
+        const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : []);
+        const brief = redactor.redact(
+          [
+            `Threat bulletin ${bulletin.bulletinKey} (${effectiveSeverity}${bulletin.cweId ? `, ${bulletin.cweId}` : ''}): ${bulletin.title}.`,
+            `Hypothesis: ${hypothesis.title}. Matched files: ${prefilter.candidateFiles.slice(0, 8).join(', ') || 'none'}.`,
+            prefilter.entrypoints.length > 0
+              ? `Entrypoints: ${prefilter.entrypoints.slice(0, 8).map((e) => `${e.methodOrAction} (${e.location})`).join(', ')}.`
+              : '',
+            'This is a focused run: test whether this pattern is exploitable here. Only a judge-confirmed exploit becomes an incident.',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        try {
+          const { auditRunId } = await deps.startFocusedRun(ctx, {
+            targetId: target.targetId,
+            focus: {
+              brief: brief.slice(0, 2000),
+              incidentSource: 'audit',
+              playbookIds: playbooksForCwe(bulletin.cweId),
+              routes: routesFromEntrypoints(prefilter.entrypoints),
+            },
+          });
+          outcome = 'campaign_started';
+          reason = `${reasonWithContext} — focused campaign ${auditRunId} started`;
+          newlyOpenedCount += 1;
+        } catch (error) {
+          reason = `${reasonWithContext} — campaign not started: ${redactor.redact(error instanceof Error ? error.message : 'unknown error')}`;
+        }
+      }
       runs.push(
         await deps.repo.recordHuntRun({
           orgId: ctx.orgId,
@@ -379,9 +406,9 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           headCommit,
           trigger: options.trigger,
           prefilterMatched: true,
-          prefilterReason: reasonWithContext,
-          outcome: 'incident_opened',
-          incidentId: incident.id,
+          prefilterReason: reason.slice(0, 1000),
+          outcome,
+          incidentId: null,
           matchedFiles: prefilter.candidateFiles,
           createdAt: nowIso,
         }),
@@ -398,12 +425,15 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
     osvTick: WatchdogTickResult | null;
     bulletinsProcessed: number;
     incidentsOpened: number;
+    /** Plan 6.10: focused campaigns started by contextual bulletin matches. */
+    campaignsStarted: number;
   }> {
     const nowIso = deps.clock.now().toISOString();
     const config = await deps.repo.getOrDefaultConfig(ctx.orgId, nowIso);
     let osvTick: WatchdogTickResult | null = null;
     let bulletinsProcessed = 0;
-    let incidentsOpened = 0;
+    const incidentsOpened = 0;
+    let campaignsStarted = 0;
 
     if (config.gitSyncEnabled && deps.syncOrgTargetsGit) {
       await deps.syncOrgTargetsGit(ctx).catch(() => undefined);
@@ -486,7 +516,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
             bulletin,
             { trigger: 'auto' },
           );
-          incidentsOpened += newlyOpenedCount;
+          campaignsStarted += newlyOpenedCount;
           if (evaluatedTargetsCount > 0 || runs.length === 0) {
             bulletinsProcessed += 1;
           }
@@ -506,7 +536,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         for (const target of allTargets) {
           let targetRoot: string | null = null;
           try {
-            targetRoot = resolveContainedPath(deps.fixturesRoot, target.targetId, {
+            targetRoot = resolveContainedPath(deps.targetsRoot, target.targetId, {
               mustExist: true,
               allowRoot: false,
             });
@@ -671,7 +701,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
             bulletin,
             { trigger: 'auto', precomputedByTarget: item.precomputedByTarget },
           );
-          incidentsOpened += newlyOpenedCount;
+          campaignsStarted += newlyOpenedCount;
           if (evaluatedTargetsCount > 0 || runs.length === 0) {
             bulletinsProcessed += 1;
           }
@@ -685,7 +715,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
         : null;
     await deps.repo.markTickTimestamps(ctx.orgId, nowIso, nextTickAt, ctx.actorId);
 
-    return { osvTick, bulletinsProcessed, incidentsOpened };
+    return { osvTick, bulletinsProcessed, incidentsOpened, campaignsStarted };
   }
 
   return {
@@ -723,7 +753,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           outcome: 'success',
           evidence: {
             bulletinsProcessed: result.bulletinsProcessed,
-            incidentsOpened: result.incidentsOpened,
+            campaignsStarted: result.campaignsStarted,
             osvPolled: result.osvTick !== null,
           },
         });
@@ -801,7 +831,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           bulletinKey: bulletin.bulletinKey,
           sourceKind: bulletin.sourceKind,
           targetsHunted: huntRuns.length,
-          incidentsOpened: newlyOpenedCount,
+          campaignsStarted: newlyOpenedCount,
         },
       });
 
