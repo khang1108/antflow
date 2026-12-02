@@ -133,7 +133,6 @@ export function App() {
             {route === 'fleet-graph' && <FleetGraphPage />}
             {route === 'repositories' && <RepositoriesPage />}
             {route === 'repository-detail' && <RepositoryDetailPage />}
-            {route === 'campaigns' && <CampaignsPage />}
             {route === 'incidents' && <IncidentsListPage />}
             {route === 'watchdog' && <AdvisoryImportPage />}
             {route === 'incident-command' && <IncidentCommandPage />}
