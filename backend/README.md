@@ -6,8 +6,8 @@ Tài liệu này giúp bạn **đọc hiểu backend theo đúng thứ tự**. T
 
 Tài liệu liên quan:
 
-- [`src/workflow/README.md`](src/workflow/README.md): bản đồ pipeline, cho biết bước nào gọi worker nào.
-- [`src/workforce/README.md`](src/workforce/README.md): harness dùng chung và cấu trúc thư mục `roles/<slug>/` của 8 worker.
+- [`src/workflow/README.md`](src/workflow/README.md): bản đồ pipeline, cho biết bước nào gọi agent nào.
+- [`src/workforce/README.md`](src/workforce/README.md): agent markdown theo team, harness dùng chung và quyền của agent.
 - [`src/README.md`](src/README.md): ghi chú kỹ thuật theo module (Hybrid-FSM harness, Recon, code graph…).
 - [`AGENTS.md`](../AGENTS.md): quy tắc kỹ thuật, bảo mật và checkpoint tiến độ (§8).
 - [`docs/architecture.md`](../docs/architecture.md): các quyết định kiến trúc (ADR). ADR 004 quy định canary chỉ chạy trên staging và chặn tạm phải có người duyệt. ADR 005 mô tả 3 nguồn tín hiệu.
@@ -24,7 +24,7 @@ Tài liệu liên quan:
 5. [Thuật toán chi tiết](#5-thuật-toán-chi-tiết)
 6. [State machines](#6-state-machines)
 7. [Bản đồ thư mục và module](#7-bản-đồ-thư-mục-và-module)
-8. [Đội 8 digital worker](#8-đội-8-digital-worker)
+8. [Đội agent theo team](#8-đội-agent-theo-team)
 9. [Background jobs](#9-background-jobs)
 10. [HTTP API](#10-http-api)
 11. [Cơ sở dữ liệu](#11-cơ-sở-dữ-liệu)
@@ -37,7 +37,7 @@ Tài liệu liên quan:
 
 ## 1. Hệ thống làm gì
 
-AntFlow là một **đội phản ứng sự cố bảo mật chạy nền liên tục**. Mỗi tổ chức (org) có một đội cố định gồm 8 "digital worker". Sự cố đến từ **ba nguồn tín hiệu**, và cả ba nguồn đều đổ vào **cùng một pipeline**:
+AntFlow là một **đội phản ứng sự cố bảo mật chạy nền liên tục**. Đội gồm các **agent markdown chia theo 4 team** (`red`, `blue`, `arbiter`, `intel`); không còn "digital worker" (xem §8). Sự cố đến từ **ba nguồn tín hiệu**, và cả ba nguồn đều đổ vào **cùng một pipeline**:
 
 | Nguồn | `incident.source` | Ai phát hiện | Bật bằng |
 | :-- | :-- | :-- | :-- |
@@ -72,7 +72,7 @@ Nguồn A mang theo advisory (package + version). Nguồn B và C mang theo **gi
 | **Finding** | Một lỗ hổng đã khai thác được trong incident. **1 finding = 1 worktree git riêng = 1 Draft PR.** |
 | **System** | Nhóm repo chạy cùng nhau (microservice), suy ra từ cấu hình và có thể override bởi `org_admin`. Mỗi campaign tấn công cả một system; mỗi finding ghi `entryServiceId`, `entryExposure`, `fixTargetId`. |
 | **Campaign** | Một lượt tấn công của red team: `red-lead` điều phối, hunter chạy playbook trên ma trận cell (route × principal × …), mọi agent chia nhau một blackboard và **một** ngân sách step. |
-| **Arbiter / arbiter-judge** | Arbiter là worker; `arbiter-judge` là agent LLM của nó. Mỗi candidate có một phiên judge trên instance mới, chỉ thấy claim (không thấy ghi chú của Red). Verdict `confirmed` / `fixed` chỉ được nhận khi trích dẫn được request mà phiên đó đã ghi (một `poc_replay` và một `control`); code (`verdictBoundary.ts`) hạ verdict thiếu trích dẫn về `needs_more_evidence`. |
+| **Arbiter / arbiter-judge** | Arbiter là một team; `arbiter-judge` là agent LLM của team đó. Mỗi candidate có một phiên judge trên instance mới, chỉ thấy claim (không thấy ghi chú của Red). Verdict `confirmed` / `fixed` chỉ được nhận khi trích dẫn được request mà phiên đó đã ghi (một `poc_replay` và một `control`); code (`verdictBoundary.ts`) hạ verdict thiếu trích dẫn về `needs_more_evidence`. |
 | **Oracle đóng băng** | Claim đã được judge xác nhận được đóng băng (`freezeConfirmedClaim`) chỉ để canary staging phát lại. |
 | **Trust Report** | Kết quả 3 check (`tests`, `judge_fixed`, `integrity`) cho đúng một `diffSha256`, kèm `changeClass` và `autonomyLevel`. Report cũ có id G1–G7 vẫn đọc được. |
 | **diffSha256** | Hash của diff đã commit. Dùng để bảo đảm bản được chấm điểm và bản được publish là một. |
@@ -150,9 +150,9 @@ Mỗi thư mục cấp một trả lời một câu hỏi:
 | :-- | :-- | :-- |
 | L6 | `server.ts`, `app.ts`, `container.ts`, `api/v1/` | Request vào từ đâu, ai nối các phụ thuộc? |
 | L5 | `workflow/` | **Khi nào** việc gì chạy: 3 nguồn tín hiệu → incident → pipeline 01–06 → publish |
-| L4 | `workforce/` | **Ai** là 8 worker và họ suy luận thế nào (`roles/<slug>/`, `harness/`) |
+| L4 | `workforce/` | **Ai** là các agent và họ suy luận thế nào (`agents/<team>/`, `harness/`, `roles/`) |
 | L4 | `shield/` | Bảo vệ lúc chạy: gateway, chặn tạm, canary, deployment |
-| L3 | `platform/`, `integrations/` | Quản trị AntFlow (auth, worker + IAM, policy, target, thông báo, fleet) và dịch vụ ngoài (GitHub, LLM) |
+| L3 | `platform/`, `integrations/` | Quản trị AntFlow (auth, cài đặt agent, policy, target, thông báo, fleet) và dịch vụ ngoài (GitHub, LLM) |
 | L2 | `engine/` | Năng lực kỹ thuật không mang nghiệp vụ: code graph, sandbox, guardrails |
 | L1 | `contracts/`, `core/`, `db/` | Kiểu dữ liệu + Zod, cấu hình, lỗi, hàng đợi, kết nối DB |
 
@@ -164,7 +164,6 @@ Chiều import **chủ đạo** là từ tầng trên xuống tầng dưới. Đ
   - `shield/rollouts/rolloutController.ts` gọi oracle và biến thể public của Arbiter.
   - `workforce/roles/triage-hunt-analyst/triage.ts` dùng `shield/gateway/requestExcerpt.ts`.
   - `containmentReview.ts` dùng `ContainmentRepository`.
-  - `platform/workers/` đọc `workforce/registry.ts` và skill pack.
   - `platform/targets/targetOnboarding.service.ts` dùng `GatewayControl`.
   - `platform/` và `integrations/` import lẫn nhau.
 
@@ -236,7 +235,7 @@ Chi tiết bước ③ `engagement`:
 
 Thiết kế đầy đủ: `docs/red-team-engine-design.md` (§14 cho hệ thống nhiều service, D5: judge LLM thay cho differential oracle tất định).
 
-1. Agent và playbook là file markdown có YAML frontmatter (`workforce/agents/{red,blue}/*.md`, `workforce/playbooks/*.playbook.md`), được Zod kiểm tra lúc boot. `tools:` chỉ là yêu cầu: tool `redteam:*` phải nằm trong grant hiệu lực của worker sở hữu agent; mỗi agent khai `effort` (`low`…`max`) và có thể khai `output:` (thiếu output → dừng `missing_output`).
+1. Agent và playbook là file markdown có YAML frontmatter (`workforce/agents/{red,blue,arbiter,intel}/*.md`, `workforce/playbooks/*.playbook.md`), được Zod kiểm tra lúc boot. `tools:` là allowlist: agent chỉ nhận đúng các tool này, và tool vượt trần của team hoặc thuộc `HUMAN_GATED_SCOPES` làm boot thất bại (`agentPermissions.ts`); mỗi agent khai `effort` (`low`…`max`) và có thể khai `output:` (thiếu output → dừng `missing_output`).
 2. Playbook: bản ship trong repo là baseline; org có thể đề xuất phiên bản mới (`POST /security/playbooks/:id/versions`), chỉ có hiệu lực sau khi một engineer khác kích hoạt (activation request). `effectivePlaybooks(orgId)` dùng cho cả campaign và judge; lỗi thì fail-closed về bản ship. Regression cho phiên bản playbook: `not_available`.
 3. `playbookRunner.ts` khớp `applies_when` với code graph của từng member và chỉ giữ playbook có `campaign_kinds` gồm loại campaign (`audit` / `advisory` / `runtime`). Ma trận mở rộng thành cell; giá trị route mang cả method (`POST /wallets/:id`). Campaign focused (Flow C, watchdog) bỏ qua `campaign_kinds`, chỉ chạy playbook được chọn và thu hẹp về route quan sát được.
 4. `red-lead` spawn agent (`threat-modeler`, `surface-mapper`, `identity-provisioner`, `advisory-analyst`, rồi hunter `authz-prober`, `state-race-hunter`, `path-verifier`, `open-hunter`, `exploit-author`). Agent chia sẻ blackboard append-only. **Mandatory coverage:** playbook áp dụng được mà red-lead bỏ qua thì orchestrator tự chạy hunter của nó.
@@ -244,7 +243,7 @@ Thiết kế đầy đủ: `docs/red-team-engine-design.md` (§14 cho hệ thố
 6. Hunter ghi kết quả từng cell qua `record_cell_result`. Bằng chứng (`cellCoverage.ts`) chỉ tính request thật đã gửi tới route trong **đúng ngữ cảnh của cell**: đúng method (cell `verb: swapped` cần method khác), `anonymous` cần request không xác thực, principal khác cần request có xác thực, ngữ cảnh foreign (`other_user` / `object: foreign`) cần campaign đã dùng ít nhất 2 principal. `probed_negative`/`not_applicable` cần response vượt qua xác thực; `blocked` không phải bằng chứng an toàn.
 7. Hunter nộp candidate qua `submit_candidate`. Agent dùng placeholder `{{principal:<name>}}`; giá trị thật (khai báo, hoặc do `identity-provisioner` tự lấy và harness kiểm chứng) chỉ được thay lúc gửi và được che lại trong mọi output agent thấy.
 8. Rules of engagement từng repo (in/out-of-scope route, rate, intensity, tài khoản dự phòng) áp cho mọi probe của hunter **và** judge; request bị từ chối không bao giờ được gửi. Suppression rule đang hoạt động loại candidate khớp trước khi judge.
-9. Trước phiên judge đầu tiên, instance exploration được đóng (nhả slot sandbox). Mỗi candidate (tối đa 5) có một phiên `arbiter-judge` trên **instance mới** của cả system. Mọi lời gọi tool của judge đi qua IAM gate runtime (`sandbox:exec:run` trên session đang chạy, `redteam:verdict:submit` trên campaign) và được ghi audit. Token của judge vào ledger campaign và bảng `campaign_agent_runs`.
+9. Trước phiên judge đầu tiên, instance exploration được đóng (nhả slot sandbox). Mỗi candidate (tối đa 5) có một phiên `arbiter-judge` trên **instance mới** của cả system. Mọi lời gọi tool của judge đi qua kiểm scope lúc chạy (`sandbox:exec:run` trên session đang chạy, `redteam:verdict:submit` trên campaign) và được ghi audit. Token của judge vào ledger campaign và bảng `campaign_agent_runs`.
 10. Campaign đóng `closed_confirmed` khi có candidate được xác nhận; `closed_clean` chỉ khi mọi cell có bằng chứng, không cell nào `blocked` và không còn candidate `submitted`/`needs_more_evidence`; còn lại `closed_inconclusive` (hoặc `failed` khi hunter lỗi). Steering: engineer có thể pause/resume/stop campaign, dừng một loại agent, gửi hint cho red-lead. Stop của người bỏ qua judge.
 11. Business invariant (§5.20) được đưa nguyên văn (plain text, trong data boundary) vào brief của hunter và judge.
 
@@ -467,7 +466,7 @@ Bad Patch Bench, kịch bản demo "slow-fix" và `ANTFLOW_DEMO` đã bị xoá 
   - đã triage trong 1 giờ → `track`;
   - còn lại → `triage`.
 - Triage:
-  - Triage & Hunt Analyst chạy qua IAM gate (`monitoring:cluster:anom_*`). Excerpt được bọc trong data boundary, verdict được parse bằng Zod (`likely_attack` / `suspicious` / `noise`).
+  - `anomaly-triage` chạy qua kiểm scope (`monitoring:traffic:read`, audit dưới `agent:anomaly-triage`). Excerpt được bọc trong data boundary, verdict được parse bằng Zod (`likely_attack` / `suspicious` / `noise`).
   - Nhãn `likely_attack` có route trong code graph → khởi động một campaign focused (playbook theo loại anomaly, `RUNTIME_PLAYBOOK_BY_KIND`, + route quan sát được; cluster ở `campaign_started` và lưu `audit_run_id`). Incident chỉ mở khi judge xác nhận; khi đó incident được gắn vào cluster và phát `RUNTIME_DETECTION`.
   - Không tìm được route, hoặc system đang chạy audit nên bị từ chối khởi động → cluster ở `needs_human`, không mở incident.
   - Lỗi triage tạm thời được thử lại sau 120s.
@@ -476,7 +475,7 @@ Bad Patch Bench, kịch bản demo "slow-fix" và `ANTFLOW_DEMO` đã bị xoá 
 
 - `huntStoredEvents(rule, events, publishedAt)` là hàm thuần. Hàm dùng **cùng** `compileRules` / `matchRules` với gateway, chạy trên `request_excerpt` đã lưu. Kết quả gồm `matchCount`, `scannedCount`, `unscannableCount` (event không có excerpt), `firstSeenAt`, `lastSeenAt`, `seenBeforeDisclosure`.
 - `runHunt` chạy khi containment chuyển `active` (hook `onActivated`):
-  - Qua IAM gate `monitoring:traffic:read`.
+  - Có audit `monitoring:traffic:read` dưới actor của người/job gọi.
   - Quét traffic của target trong 30 ngày (≤ 50 000 event), bỏ qua event đã bị chính rule này chặn.
   - Ghi `huntSummary` và phát `HUNT_COMPLETED`.
   - Nếu có hit trước ngày công bố advisory, gửi thông báo `hunt_hit_before_disclosure`.
@@ -485,13 +484,13 @@ Bad Patch Bench, kịch bản demo "slow-fix" và `ANTFLOW_DEMO` đã bị xoá 
 ### 5.16 Containment Officer review (`workforce/roles/containment-officer/containmentReview.ts`)
 
 - Lấy 500 request **hợp lệ** gần nhất của target: `demo_actor='legit'`, hoặc không gắn nhãn nhưng có status 2xx; chưa bị chặn; có excerpt. Chạy rule đề xuất qua `huntStoredEvents` để tính `falsePositiveRate = matched / sampled`. Con số này là ước lượng trên traffic đã lưu, không phải tỉ lệ chặn nhầm trên traffic tương lai.
-- LLM (IAM `containment:action:propose`) chỉ viết `rationale`. Nếu LLM lỗi, `rationale` là `null` nhưng con số vẫn có.
+- LLM (`containment-reviewer`) chỉ viết `rationale`. Nếu LLM lỗi, `rationale` là `null` nhưng con số vẫn có.
 - `setReview` chỉ ghi khoá `$.review` trong `lifecycle_json`. **Rule và trạng thái không đổi** (test I-7). Rule vẫn ở `pending_approval` cho tới khi có người duyệt.
 
 ### 5.17 Security Gatekeeper (`workforce/roles/security-gatekeeper/gatekeeperReview.ts`)
 
 - Chạy trong `05-engagement` khi ba check §9 trả `verified`.
-  - Gatekeeper có IAM `workspace:files:read` trên worktree của finding.
+  - `gatekeeper-reviewer` có scope `workspace:files:read` trên worktree của finding.
   - Diff được lọc secret, cắt ở 24 000 ký tự và bọc trong data boundary.
   - Tool `emit_review` trả về `PASS_ADVISORY` / `WARN_NEEDS_ATTENTION` / `BLOCK_RECOMMENDED`.
 - `applyGatekeeperVerdict`:
@@ -509,7 +508,7 @@ Bad Patch Bench, kịch bản demo "slow-fix" và `ANTFLOW_DEMO` đã bị xoá 
 - Hai chế độ lịch:
   - `nightly_diff`: cách run theo lịch trước ≥ 20 giờ. Chế độ này dùng `diff_scoped`, so với `headCommit` của run `completed` gần nhất; nếu chưa có run nào thì dùng `full_service`.
   - `weekly_full`: chỉ chạy Chủ nhật, cách lần trước ≥ 6 ngày.
-- Scheduler gọi đúng `AuditService.start` (cùng khoá, IAM, ghi chi phí) với `trigger: 'scheduled'`. Run `diff_scoped` checkout `manifest.baseBranch`; `baseRef` chỉ dùng làm gốc để tính diff.
+- Scheduler gọi đúng `AuditService.start` (cùng khoá, kiểm quyền, ghi chi phí) với `trigger: 'scheduled'`. Run `diff_scoped` checkout `manifest.baseBranch`; `baseRef` chỉ dùng làm gốc để tính diff.
 
 ---
 
@@ -559,7 +558,7 @@ Design §6: không bao giờ "đây là một OSV, hãy tìm bug". Mỗi advisor
 - **Rules of engagement** (design §10 row 2): `GET/PUT /security/targets/:id/rules-of-engagement` — in/out-of-scope route (`*`, `**`, `:param`, method tuỳ chọn), rate/phút cho cả repo, intensity (low 10 req/2 song song, standard 40/10, high 120/50 mỗi probe), tài khoản dự phòng (chỉ tên biến env trong `.env` đã vault). Áp cho mọi probe của campaign và judge.
 - **Playbook versions:** §5.1 mục 2. `GET /security/playbooks` trả `activeVersion`, `versions`, markdown bản ship.
 - **Steering:** `POST /security/campaigns/:id/{pause,resume,stop,hints}`, `POST /security/campaigns/:id/agents/:agent/stop`; `GET /security/campaigns` (toàn org), `GET /security/campaigns/:id` (agent runs, principals, hypotheses, judge sessions).
-- **Chi phí theo agent:** `GET /security/campaigns/agent-costs` (worker × agent × model; USD `null` khi model không có giá). Judge và run lỗi cũng được ghi.
+- **Chi phí theo agent:** `GET /security/campaigns/agent-costs` (team × agent × model; USD `null` khi model không có giá). Judge và run lỗi cũng được ghi.
 - **Giới hạn tài nguyên (§14.9):** `ANTFLOW_MAX_CONCURRENT_SANDBOXES` (tối đa 2) cũng là trần system instance đang sống (exploration hoặc judge, mỗi instance một slot bất kể số member); `ANTFLOW_MAX_CONCURRENT_CAMPAIGNS` (mặc định 1); `ANTFLOW_CAMPAIGN_STEP_BUDGET` (mặc định 160).
 
 ## 6. State machines
@@ -573,9 +572,8 @@ Mọi chuyển trạng thái đều được kiểm tra ở backend. Chuyển kh
 | Engagement round, Policy | cùng file | — |
 | Rollout | `shield/rollouts/rollouts.stateMachine.ts` | `pending → starting → canary → passed \| rolled_back \| aborted` (cả ba đều là trạng thái cuối) |
 | Containment action | `shield/containment/containment.service.ts` | `pending_approval → active → lifted \| expired`; `active → active` (gia hạn); `pending_approval → lifted` (bị từ chối) hoặc `expired` (approval quá 24h). Gỡ thường cần xác nhận deploy; gỡ khẩn cấp cần `emergency: true` |
-| Worker | `platform/workers/workers.stateMachine.ts` | `draft → qualifying → active → suspended → retired` |
 | Audit run | `workflow/signals/audit/audits.schemas.ts` | `running → completed \| failed \| unsupported_runtime`; `trigger`: `manual` / `scheduled` |
-| ApprovalRequest | `db/schema.ts` + publisher/containment | `pending → approved \| rejected \| expired`, `approved → consumed` (dùng một lần) |
+| ApprovalRequest | `db/schema.ts` + publisher/containment | `pending → approved \| rejected \| expired`, `approved → consumed` (dùng một lần); gắn `incident_id`, `requested_by` = `system:publisher` / `system:containment` |
 
 Sơ đồ dạng hình: [`docs/diagrams/p3-shield.md`](../docs/diagrams/p3-shield.md) §4, [`incident-states.svg`](../docs/diagrams/incident-states.svg), [`containment-states.svg`](../docs/diagrams/containment-states.svg), [`rollout-states.svg`](../docs/diagrams/rollout-states.svg).
 
@@ -595,7 +593,7 @@ src/
 ├── container.ts           ★ GỐC DI: nối mọi repo/service/job và lắp các step pipeline. Đọc file này đầu tiên.
 ├── api/
 │   ├── router.ts          /api/v1
-│   └── v1/                auth · workers · integrations (.routes.ts) + security/ (incidents, targets-intel,
+│   └── v1/                auth · integrations (.routes.ts) + security/ (incidents, targets-intel,
 │                          defense-rollouts, governance, audits, campaigns, systems, fleet-graph,
 │                          fleet-coordination, telemetry, watchdog)
 │
@@ -613,11 +611,10 @@ src/
 │   ├── incident/          incidents.{service,repository,schemas,stateMachine}, incidentMetrics, incidentDetailView
 │   └── pipeline/          incidentPipeline (runner + publish), 03-campaign … 06-rollout.step.ts
 │
-├── workforce/             ★ AI là 8 worker và họ suy luận ra sao
-│   ├── registry.ts        CORE_WORKER_PROFILES (thứ tự cố định)
-│   ├── profile.ts         Kiểu CoreWorkerProfile / CoreWorkerSlug
-│   ├── harness/           Lõi chung (file phẳng): agentHarness (runWorkerLoop), agentRuntime, tools.ts (tool cho
-│   │                      LLM, kiểm IAM); dùng chung campaign + engagement: principals, exploitSubject
+├── workforce/             ★ Các agent và cách họ suy luận
+│   ├── harness/           Lõi chung (file phẳng): agentHarness (runWorkerLoop), agentRuntime, agentPermissions
+│   │                      (allowlist, HUMAN_GATED_SCOPES, trần theo team), tools.ts (tool cho LLM, kiểm scope +
+│   │                      audit); dùng chung campaign + engagement: principals, exploitSubject
 │   │   ├── definitions/   loader agent/playbook/skill markdown
 │   │   ├── campaign/      campaignRunner (ngân sách chung, coverage, judge loop), cellCoverage, redLead, steering,
 │   │   │                  campaignTools, systemInstance (+ slot §14.9), systemTools, campaign.repository,
@@ -625,23 +622,24 @@ src/
 │   │   └── engagement/    blueTeam, patchBreaker, fixTargetSelection, engagementAgent, engagementRuntime,
 │   │                      contextPack, incidentBlackboard, counterexampleRegistry
 │   ├── skills/<id>/       skill pack markdown (YAML frontmatter), đọc qua harness/definitions/skills.ts
-│   ├── agents/red/        agent markdown: red-lead, threat-modeler, surface-mapper, identity-provisioner,
-│   │                      authz-prober, state-race-hunter, path-verifier, open-hunter, exploit-author,
-│   │                      advisory-analyst, arbiter-judge, patch-breaker (stage: engagement), skill-improver
-│   ├── agents/blue/       root-cause-analyst, patch-author, regression-writer, patch-strategy-improver
+│   ├── agents/red/        red-lead, threat-modeler, surface-mapper, identity-provisioner, authz-prober,
+│   │                      state-race-hunter, path-verifier, open-hunter, exploit-author,
+│   │                      patch-breaker (stage: engagement), skill-improver
+│   ├── agents/blue/       root-cause-analyst, patch-author, regression-writer, patch-strategy-improver,
+│   │                      containment-reviewer
+│   ├── agents/arbiter/    arbiter-judge, gatekeeper-reviewer
+│   ├── agents/intel/      advisory-analyst, threat-intel-digest, anomaly-triage
 │   ├── playbooks/         api1-bola, api2-broken-auth, api3-bopla, api5-bfla, api6-flow-race, open-hunt,
 │   │                      advisory-verify, hypothesis-verify, cross-service-trust
 │   ├── playbookRunner.ts  applies_when trên code graph + mở rộng matrix
-│   └── roles/<slug>/      profile.ts + code của từng worker:
-│       ├── threat-intel-analyst/   threatIntel
-│       ├── recon-threat-modeler/   (profile: sở hữu red-lead, threat-modeler, surface-mapper)
-│       ├── triage-hunt-analyst/    triage
-│       ├── red-team-verifier/      (profile: sở hữu agent red, chạy qua harness/engagement)
+│   └── roles/<area>/      code TypeScript điều khiển một nhóm agent (tên thư mục giữ từ trước):
+│       ├── threat-intel-analyst/   threatIntel (threat-intel-digest)
+│       ├── triage-hunt-analyst/    triage (anomaly-triage)
 │       ├── arbiter/                judge (arbiter-judge session), verdictBoundary, judgeEvidence.repository, impactModel,
 │       │                           patchVerification (§9 checks), engagementLoop, arbiter, scenarioRunner.mjs, variants/ (mutators)
-│       ├── containment-officer/    containmentReview
+│       ├── containment-officer/    containmentReview (containment-reviewer)
 │       ├── patch-engineer/         changeClassifier, dependencyUpgrade
-│       └── security-gatekeeper/    gatekeeperReview
+│       └── security-gatekeeper/    gatekeeperReview (gatekeeper-reviewer)
 │
 ├── shield/                Bảo vệ lúc chạy (P3)
 │   ├── gateway/           gatewayServer (Fastify riêng, :4330), gatewayControl (decide, recordOutcome),
@@ -652,8 +650,8 @@ src/
 │
 ├── platform/              Quản trị AntFlow
 │   ├── auth/              Đăng ký/đăng nhập, phiên, OAuth providers, organization.repository
-│   ├── workers/           workers.service, stateMachine, capabilities, capabilityGrant.repository ★,
-│   │                      coreWorkers (provisionResponseTeam), iamGate, workerProfiles (runtime binding)
+│   ├── agents/            agentSettings.{repository,schemas,service}: model / effort trần / bật-tắt theo team
+│   │                      và theo agent (org_admin), AgentDisabledError
 │   ├── policies/          Autonomy Policy (ký, thu hồi)
 │   ├── targets/           targets.repository, targetRegistry (antflow.target.json, git worktree), targetOnboarding,
 │   │                      targetEnvVault, pipelineConfig, findingWorktreeResolver
@@ -682,52 +680,48 @@ src/
 └── db/
     ├── schema.ts          Toàn bộ bảng Drizzle
     ├── client.ts          Kết nối SQLite, chạy migration, withTransaction
-    └── migrations/        0001_baseline.sql … 0010_vex_statements.sql (migration tiếp theo: 0011)
+    └── migrations/        0001_baseline.sql … 0018_agents_not_workers.sql (migration tiếp theo: 0019); chạy với foreign key tắt + `foreign_key_check` trước COMMIT
 ```
 
 ### Tool cho LLM (`workforce/harness/tools.ts`)
 
-Mỗi tool đều đi qua IAM gate (`platform/workers/iamGate.ts`). Gate dùng `listEffectiveByWorker()` và áp quy tắc deny được ưu tiên. Output được lọc secret.
+Agent chỉ nhận các tool nó khai trong markdown. Mỗi tool có scope (`TOOL_ACTION_SCOPES`) được kiểm khi gọi (`enforceAgentScope`): scope thuộc `HUMAN_GATED_SCOPES` hoặc vượt trần của team bị từ chối; mọi lần cho phép và từ chối đều ghi audit với actor `agent:<tên>`. Output được lọc secret.
 
 | Tool | Làm gì |
 | :-- | :-- |
-| `query_code_graph`, `list_repo_tree`, `search_code`, `read_file_slice` | Đọc code trong phạm vi worktree và tra cứu đồ thị đơn repo / đa repo. Chế độ `fleet_*` có kiểm `orgId` + IAM. `search_code` dùng `rg --json` với tham số truyền qua argv. |
+| `query_code_graph`, `list_repo_tree`, `search_code`, `read_file_slice` | Đọc code trong phạm vi worktree và tra cứu đồ thị đơn repo / đa repo. Chế độ `fleet_*` có kiểm `orgId` + scope. `search_code` dùng `rg --json` với tham số truyền qua argv. |
 | `run_in_sandbox` | Chạy lệnh trong Docker `--network=none` |
 | `apply_worktree_patch` | Sửa file trong worktree của finding (không được sửa test có sẵn) |
 | `submit_variants` | Red nộp exploit hoặc biến thể cho Arbiter |
 | `get_context_pack` | Gói ngữ cảnh rút gọn cho Red/Blue |
-| `submit_approval_gate` | Gửi yêu cầu duyệt (worker không tự duyệt được) |
-| `propose_containment`, `query_traffic` | Đã định nghĩa sẵn cho worker chặn tạm và phân tích traffic, nhưng **chưa được pipeline dùng**. Containment Officer và Triage chạy qua port riêng với một tool `emit_*` duy nhất (§5.14, §5.16). |
+| `submit_approval_gate` | Gửi yêu cầu duyệt (agent không tự duyệt được; hiện không agent nào khai tool này) |
+| `propose_containment`, `query_traffic` | Đã định nghĩa sẵn cho chặn tạm và phân tích traffic, nhưng **chưa được pipeline dùng**. `containment-reviewer` và `anomaly-triage` chạy qua port riêng với một tool `emit_*` duy nhất (§5.14, §5.16). |
 
 ---
 
-## 8. Đội 8 digital worker
+## 8. Đội agent theo team
 
-Mỗi org mới được tạo sẵn 8 worker (`platform/workers/coreWorkers.ts` → `provisionResponseTeam`, gắn qua hook `onOrganizationCreated`). Hồ sơ của mỗi worker (danh tính, JD, mẫu capability, `defaultEffort`) nằm ở `workforce/roles/<slug>/profile.ts`; thứ tự cố định nằm ở `workforce/registry.ts`. Người dùng **không tạo hay xoá** worker. Người dùng chỉ quản trị: đổi model, đổi người chịu trách nhiệm, tạm dừng, thêm grant `deny`/`require_approval`.
+Đội phản ứng 24/7 là các **agent markdown** trong `workforce/agents/<team>/*.md`, chia theo 4 team. Không còn `DigitalWorker`, JD, vòng đời, capability grant, `Assignment` hay `WorkSession` (spec `docs/plans/2026-12-02-agents-not-workers.md`). Mọi org dùng cùng bộ agent ship trong repo; người dùng không tạo hay xoá agent.
 
-| Worker (`slug`) | `defaultEffort` | Vai trò trong code hiện tại |
+| Team | Agent | Vai trò trong code hiện tại |
 | :-- | :-- | :-- |
-| **Threat Intel Analyst** (`threat-intel-analyst`) | low | Bước 2 của advisory chain: chuẩn hoá advisory thành `AdvisoryDigest`; owner của agent `advisory-analyst` (bước 3) |
-| **Recon & Threat Modeler** (`recon-threat-modeler`) | low | Owner của `red-lead`, `threat-modeler`, `surface-mapper` trong mọi campaign |
-| **Triage & Hunt Analyst** (`triage-hunt-analyst`) | low | Flow C: quyết định cluster có đáng một campaign focused không; Hunt (tất định) khi rule được bật |
-| **Red Team Operator** (`red-team-verifier`) | medium | Owner của các hunter, `identity-provisioner`, `skill-improver`; `patch-breaker` trong vòng engagement |
-| **Arbiter** (`arbiter`) | medium | Owner của `arbiter-judge`: phiên judge cho mọi candidate và mọi bản vá (§5.1, §5.3); verdict chỉ được nhận khi có trích dẫn |
-| **Blue Team Engineer** (`patch-engineer`) | medium | `root-cause-analyst` (chọn repo vá), `patch-author`, `regression-writer`, `patch-strategy-improver` |
-| **Security Gatekeeper** (`security-gatekeeper`) | low | Review diff sau ba check §9 trong `engagement` (§5.17), chỉ hạ autonomy 2 → 3, không đổi kết quả chấm. |
-| **Containment Officer** (`containment-officer`) | low | Review rule đề xuất: tỉ lệ chặn nhầm (tất định) + lý giải (LLM) (§5.16). Rule vẫn được sinh **tất định** (`deriveSignatureRule`). |
+| **intel** | `threat-intel-digest`, `advisory-analyst` | Bước 2 và 3 của advisory chain: chuẩn hoá advisory thành `AdvisoryDigest`, rồi đánh giá triggerable |
+| **intel** | `anomaly-triage` | Flow C: quyết định cluster có đáng một campaign focused không |
+| **red** | `red-lead`, `threat-modeler`, `surface-mapper`, các hunter, `identity-provisioner`, `skill-improver` | Mọi campaign; `patch-breaker` trong vòng engagement |
+| **arbiter** | `arbiter-judge` | Phiên judge cho mọi candidate và mọi bản vá (§5.1, §5.3); verdict chỉ được nhận khi có trích dẫn |
+| **arbiter** | `gatekeeper-reviewer` | Review diff sau ba check §9 (§5.17), chỉ hạ autonomy 2 → 3, không đổi kết quả chấm |
+| **blue** | `root-cause-analyst`, `patch-author`, `regression-writer`, `patch-strategy-improver` | Vòng engagement: chọn repo vá, viết bản vá, test hồi quy |
+| **blue** | `containment-reviewer` | Review rule đề xuất: tỉ lệ chặn nhầm (tất định) + lý giải (LLM) (§5.16). Rule vẫn được sinh **tất định** |
 
-Mỗi agent chạy trên model của worker sở hữu nó với `effort` khai trong frontmatter (bị chặn trên bởi effort `org_admin` ghim cho worker). Trang Response Team hiện chi phí theo agent (`WorkerAgentCostsPanel`) và gợi ý dùng họ model khác cho Arbiter so với Red.
+**Model và bật/tắt** (`platform/agents/agentSettings.service.ts`, `GET/PUT /security/agent-settings`, chỉ `org_admin`, có audit): thứ tự là agent override → mặc định của team → provider mặc định của org; `effort` cài đặt là **trần** cho `effort` khai trong frontmatter. Team hoặc agent bị tắt sinh `AgentDisabledError`: campaign ghi chú và bỏ qua agent đó, pipeline chuyển incident sang `escalated`, review trả về kết quả tất định, digest dùng `fallback_disabled`. Trang Playbooks & agents hiện model hiệu lực theo team; Settings cho chỉnh theo team và theo agent.
 
-Bảng "bước nào gọi worker nào" nằm ở [`src/workflow/README.md`](src/workflow/README.md#the-8-workers-where-they-live-and-who-triggers-them).
+**Quyền** (`workforce/harness/agentPermissions.ts`) nằm trong code, không nằm trong dữ liệu:
 
-Quyền (capability grant) được lưu theo worker và có version theo JD:
-
-- Khi kiểm quyền lúc chạy, **luôn** dùng `capabilityGrantRepository.listEffectiveByWorker()`.
-- `listActiveByWorker()` lọc bỏ các dòng `deny`, nên chỉ dùng để hiển thị.
-- Thứ tự ưu tiên: `hard_deny > deny > require_approval > approval_ceiling > allow > mặc định deny`.
-- `deploy:rollout:start/rollback` nằm trong `HARD_DENY_ACTIONS`, nên không worker nào được cấp quyền này.
-
----
+- Agent chỉ nhận tool khai trong `tools:` (`assertToolsAllowlisted`).
+- `HUMAN_GATED_SCOPES` (`scm:branch:push`, `scm:pr:create`, `governance:patch:apply`, `containment:action:apply`) không agent nào gọi được; chỉ chạy sau khi người duyệt `ApprovalRequest`.
+- Trần theo team: red và arbiter không ghi worktree; intel không ghi worktree và không chạy sandbox.
+- Kiểm lúc load definition (boot thất bại) và lúc gọi tool; audit cả cho phép lẫn từ chối với actor `agent:<tên>`.
+- `deploy:*` không nằm trong bất kỳ scope nào của agent.
 
 ## 9. Background jobs
 
@@ -753,7 +747,6 @@ Mọi route nằm dưới `/api/v1` và cần `Authorization: Bearer <token>`, t
 | Nhóm | Route chính |
 | :-- | :-- |
 | `/auth` | `POST /sign-up`, `POST /sign-in`, `POST /sign-out`, `GET /me`, `GET /sessions`, `DELETE /sessions/:id`, `GET /providers`, `GET /oauth/:provider/start` + `/callback`, `POST /oauth/exchange`, `GET /status` |
-| `/workers` | `GET /`, `GET /:id`, `PATCH /:id`, `POST /:id/lifecycle`, `POST /:id/jd-versions`, `POST /:id/grants`, `POST /:id/grants/:grantId/revoke`, `GET /capability-catalog`, `GET /principals` |
 | `/integrations` | GitHub: `GET /github/status`, `POST /github/install/start`, `GET /github/callback`, `GET /github/repos`, `DELETE /github`. LLM: `GET/POST /llm/providers`, `PATCH/DELETE /llm/providers/:id`, `GET /llm/providers/:id/models`, `POST /llm/providers/:id/test`, `GET /llm/available-models` |
 | `/security` — target, advisory | `POST /targets/onboard`, `GET /targets`, `GET /targets/:id`, `GET/PUT /targets/:id/config`, `POST /targets/:id/prepare-sandbox`, `POST /targets/:id/resync`, `GET /targets/:id/deboard-check`, `DELETE /targets/:id`, `GET/POST /advisories`, `POST /advisories/lookup`, `GET /vex`, `GET /vex/export` (OpenVEX), `POST /vex/:id/review` (`org_admin`) |
 | `/security` — đồ thị | `GET /fleet-graph`, `POST /fleet-graph/query`, `POST /fleet-graph/dispatch-plan`, `GET /targets/:id/code-graph` (L2, `<= 150` nút), `GET /targets/:id/code-snippet` (`<= 25` dòng chỉ đọc, đã redact) |
@@ -787,7 +780,7 @@ Repository nào cũng lọc theo `orgId`.
 | Nhóm | Bảng |
 | :-- | :-- |
 | Tổ chức, auth | `organizations`, `human_principals`, `auth_sessions`, `principal_identities`, `oauth_states`, `oauth_tickets` |
-| Worker và IAM | `digital_workers`, `job_description_versions`, `worker_capability_grants`, `assignments`, `work_sessions`, `runtime_events`, `approval_requests`, `work_artifacts`, `audit_events`, `canvas_graphs` |
+| Incident và quản trị | `runtime_events`, `approval_requests`, `work_artifacts` (đều gắn `incident_id`), `audit_events`, `agent_settings`, `canvas_graphs` |
 | Tích hợp | `github_installations`, `github_install_states`, `llm_provider_configs` |
 | Bảo mật (P1–P2) | `security_targets`, `security_advisories`, `security_incidents`, `security_findings`, `engagement_rounds`, `remediation_policies` (= Autonomy Policy), `notification_outbox`, `trust_reports`, `cost_records`, `bench_runs` |
 | Shield (P3) | `rollouts`, `rollout_steps`, `containment_actions`, `detection_rules`, `traffic_events` |
@@ -796,6 +789,7 @@ Repository nào cũng lọc theo `orgId`.
 | Red Team v2 (0005–0010) | `campaigns`, `campaign_events`, `business_invariants` (0005); `adversary_variants` (0006, không còn được dùng); `finding_feedback` (0007); `skill_versions` (0008); `missed_bug_reports` (0009); `vex_statements` (0010) |
 | Red Team v2 hoàn thiện (0011–0015) | `system_overrides`, `campaign_agent_runs`, `judge_sessions`, `judge_requests` + cột system/entry/fix trên campaign và finding (0011); system trên `audit_runs` (0012); `trust_reports.judge_session_id` (0013); `target_rules_of_engagement`, `activation_requests`, `suppression_rules`, `playbook_versions`, `campaigns.control` / `stopped_agents_json`, `audit_runs.campaign_id` (0014); `anomaly_clusters.audit_run_id` (0015) |
 | Agent-run lineage (0016) | `campaign_agent_runs` dựng lại: thêm `parent_run_id` (run `red-lead` đã spawn sub-agent), `finished_at` cho phép NULL (run đang mở) |
+| Agents, not workers (0017–0018) | `agent_settings` (0017, chép model và trạng thái tạm dừng của worker cũ sang team/agent); dựng lại `security_incidents` (+ `event_sequence`), `runtime_events`, `approval_requests` (+ `requested_by`), `work_artifacts` quanh `incident_id`, bỏ `audit_events.worker_id`, `campaign_agent_runs.worker_id → team`, xoá `digital_workers`, `job_description_versions`, `worker_capability_grants`, `assignments`, `work_sessions`, `adversary_variants` (0018) |
 
 ---
 
@@ -805,7 +799,7 @@ Repository nào cũng lọc theo `orgId`.
 | :-- | :-- | :-- |
 | Nền tảng | Auth + OAuth, worker/JD/IAM, audit, SQLite | đã merge |
 | P1 | Nhập advisory OSV, exposure, reachability, exploit trong sandbox, oracle đóng băng, worktree riêng mỗi finding, Draft PR có approval, PR poller, notification outbox | đã merge |
-| P1.5 | Đội 8 worker cố định, tự tạo cho org mới, bỏ CRUD worker | đã merge (#2) |
+| P1.5 | Đội 8 worker cố định, tự tạo cho org mới, bỏ CRUD worker (đã thay bằng agent theo team, 2026-12-02) | đã merge (#2) |
 | P2 | Red ↔ Blue, Trust Gate G1–G7, change class + autonomy level, Bad Patch Bench, nâng dependency tất định, context pack, ghi chi phí LLM | đã merge (#3) |
 | P3 | Shield Gateway, chặn tạm có người duyệt, deployment Docker, canary staging + rollback, Autonomy Policy, M1/M2/M3/M6, giám sát traffic, demo slow-fix, vòng đời chặn tạm (gia hạn, xác nhận deploy, gỡ thường/khẩn cấp, nhắc hết hạn) | đã merge (#5) |
 | Fleet Graph | Đồ thị tri thức đa repo L1 (TS + Python, `HTTP`/`Kafka`/`MQ`/`gRPC`), cô lập theo `orgId`, `sourceRoots` cho code graph và ChangeClassifier | đã merge (#6) |
@@ -882,7 +876,7 @@ Các bất biến dưới đây được đặt trong code (service, repository,
   - **I-8** một cluster → tối đa một incident runtime (`anomalyHeuristics.test.ts`);
   - **I-9** Slack chỉ gửi tới `hooks.slack.com`, không lộ URL (`slackChannel.test.ts`).
 - Red Team v2 có test bất biến cho: chỉ đóng `closed_clean` khi mọi cell có bằng chứng đúng ngữ cảnh và không còn candidate chưa giải quyết (`campaignRunner.test.ts`, `systemCampaign.test.ts`); ngân sách step chung cho cả cây agent; slot sandbox cho mỗi system instance (`systemInstance.test.ts`); judge chỉ có tool judge, verdict thiếu trích dẫn bị hạ, mọi tool đi qua IAM gate (`judge.test.ts`); four-eyes activation và suppression (`suppression.test.ts`); playbook versions (`playbookVersions.test.ts`); campaign focused (`focusedCampaign.test.ts`).
-- Judge không thấy blackboard hay ghi chú của Red (test `judge.test.ts`: chỉ giữ tool judge, task chỉ dựng từ claim); mọi tool của judge đi qua IAM gate runtime.
+- Judge không thấy blackboard hay ghi chú của Red (test `judge.test.ts`: chỉ giữ tool judge, task chỉ dựng từ claim); mọi tool của judge đi qua kiểm scope lúc chạy (`enforceAgentScope`).
 - Test cần Docker hoặc LLM thật được bỏ qua, hoặc được giả lập qua port inject. Vì vậy `npm test` pass không có nghĩa là luồng với Docker và LLM thật đã chạy đúng.
 
 ---
@@ -892,7 +886,7 @@ Các bất biến dưới đây được đặt trong code (service, repository,
 Đọc theo thứ tự sau để không bị ngợp (đường dẫn tính từ `src/`):
 
 1. `server.ts` → `container.ts`: xem thành phần nào được tạo và nối với thành phần nào.
-2. `workflow/README.md`: bản đồ pipeline và 8 worker.
+2. `workflow/README.md`: bản đồ pipeline và các team agent.
 3. `contracts/incident.ts`: các kiểu dữ liệu chính (incident, finding, trust report, rollout, policy).
 4. `workflow/incident/incidents.stateMachine.ts`: các trạng thái hợp lệ.
 5. `workflow/pipeline/incidentPipeline.ts`, rồi `workflow/campaign/advisoryChain.ts` (luồng CVE trước khi có incident), sau đó lần lượt `03-campaign.step.ts` (đọc kèm `workflow/campaign/targetCampaign.ts`) → `04-contain.step.ts` → `05-engagement.step.ts` → `06-rollout.step.ts` → `integrations/github/githubPublisher.ts`. Trước `05-engagement.step.ts`, đọc `workforce/roles/arbiter/engagementLoop.ts`.
@@ -903,8 +897,8 @@ Các bất biến dưới đây được đặt trong code (service, repository,
    - `shield/rollouts/rolloutEvaluator.ts`, `shield/rollouts/rolloutGuard.ts`;
    - `shield/gateway/trafficSplit.ts`, `shield/containment/signature.ts`.
 7. Gateway: `shield/gateway/gatewayServer.ts` → `shield/gateway/gatewayControl.ts` (`decide`, `recordOutcome`).
-8. Bảo mật: `engine/guardrails/*`, `engine/sandbox/dockerSandbox.ts`, `platform/workers/{iamGate,capabilityGrant.repository}.ts`, `core/http/boundedFetch.ts`.
-9. Worker và harness: `workforce/registry.ts` → `workforce/harness/agentHarness.ts` → `workforce/harness/tools.ts` → `workforce/harness/exploitSubject.ts`.
+8. Bảo mật: `engine/guardrails/*`, `engine/sandbox/dockerSandbox.ts`, `workforce/harness/agentPermissions.ts`, `core/http/boundedFetch.ts`.
+9. Agent và harness: `workforce/agents/<team>/*.md` → `workforce/harness/definitions/agents.ts` → `workforce/harness/agentHarness.ts` → `workforce/harness/tools.ts` → `workforce/harness/exploitSubject.ts`.
 10. Ba nguồn tín hiệu:
     - Flow A: `workflow/signals/intel/osvWatchdog.job.ts`.
     - Flow B: `workflow/signals/audit/audits.service.ts`.

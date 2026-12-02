@@ -57,8 +57,8 @@ Context windows reset across sessions; follow these 4 steps before designing or 
 Build **AntFlow** (*Digital Workforce Studio*): an IDE-free, web-only **Internal Product Security & Anti-Scam Digital Workforce Office** for the MoMo Techday Challenge (*Imagine the Future Workspace: Human-Centered · AI-Powered*).
 
 - **Canonical Vertical Flow:**
-  `Target onboarded by repo link (+ pipeline YAML) -> Code / Fleet Graph -> Signal (advisory | audit | runtime) -> Red Team campaign in sandbox -> Arbiter-confirmed finding -> Incident -> human-approved containment -> Blue patch in per-finding worktree -> verification -> staging canary -> Draft PR (human merges)`. Executed by the fixed 8-worker response team; details in `docs/[SPEC] - General.md` §3 and `docs/red-team-engine-design.md`.
-- **Persistent Identity Principle:** A worker outlives any model, provider, session, task, or worktree. Never alias `workerId` to `runtimeSessionId`, model name, OAuth identity, or PID.
+  `Target onboarded by repo link (+ pipeline YAML) -> Code / Fleet Graph -> Signal (advisory | audit | runtime) -> Red Team campaign in sandbox -> Arbiter-confirmed finding -> Incident -> human-approved containment -> Blue patch in per-finding worktree -> verification -> staging canary -> Draft PR (human merges)`. Executed by the 24/7 response team of markdown agents in four teams (red, blue, arbiter, intel); details in `docs/[SPEC] - General.md` §3 and `docs/red-team-engine-design.md`.
+- **Agents, not workers (`docs/plans/2026-12-02-agents-not-workers.md`):** an agent is a markdown definition (`workforce/agents/<team>/*.md`: team, tools allowlist, effort, stage); there is no persistent worker identity, job description, lifecycle or capability grant. The incident is the unit of work; an agent's audit principal is `agent:<name>`, never a human id.
 
 ### Explicit Non-Goals
 - Do **not** build an IDE, Monaco editor, full interactive terminal, or VS Code fork.
@@ -84,20 +84,20 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
 1. **Vercel AI SDK v7 (`ai@^7.0.179`) Exact API:**
    - Tool definitions use `tool({ description, inputSchema, execute })` — property name is **`inputSchema`**, NOT `parameters`.
    - Use `stepCountIs(N)` to cap multi-step loops.
-   - Models are resolved per org and worker (`WorkerModelResolver`, providers in `integrations/llm/modelRegistry.ts`); every agent declares a required `effort` (`contracts/reasoningEffort.ts`). No silent fallback to another model.
-2. **Thin IAM-Gated Tools (ACI, `workforce/harness/tools.ts`):**
-   - `query_code_graph`, `list_repo_tree`, `search_code` (`rg --json` via argv, never shell interpolation), `read_file_slice`, `run_in_sandbox`, `apply_worktree_patch`, `submit_approval_gate`, `load_skill`, `edit_file_block`, `write_new_file` (new tests only), `sandbox_http_probe`. Add a tool only behind the same IAM gate.
-3. **CRITICAL IAM Repository Pitfall (`platform/workers/capabilityGrant.repository.ts`):**
-   - **Always** call `listEffectiveByWorker(orgId, workerId, nowIso)` when evaluating runtime tool access (`evaluateWorkerGrantDecision`).
-   - **Never** use `listActiveByWorker()` for enforcement — it filters out `effect === 'deny'` rows. Precedence: `hard_deny > explicit deny > require_approval > approval_ceiling > allow > default deny`.
+   - Models are resolved per org and agent (`AgentModelResolver` in `platform/agents/agentSettings.service.ts`: agent override → team default → org default provider; the effort setting is a ceiling). Every agent declares a required `effort` (`contracts/reasoningEffort.ts`). No silent fallback to another model; a disabled team or agent raises `AgentDisabledError`.
+2. **Thin Scope-Checked Tools (ACI, `workforce/harness/tools.ts`):**
+   - `query_code_graph`, `list_repo_tree`, `search_code` (`rg --json` via argv, never shell interpolation), `read_file_slice`, `run_in_sandbox`, `apply_worktree_patch`, `submit_approval_gate`, `load_skill`, `edit_file_block`, `write_new_file` (new tests only), `sandbox_http_probe`. Add a tool only with a `TOOL_ACTION_SCOPES` entry so the same scope check and audit apply.
+3. **CRITICAL Agent Permission Rules (`workforce/harness/agentPermissions.ts`):**
+   - An agent receives only the tools its markdown lists (`assertToolsAllowlisted`, run time).
+   - `HUMAN_GATED_SCOPES` (`scm:branch:push`, `scm:pr:create`, `governance:patch:apply`, `containment:action:apply`) are never callable by any agent; team ceilings forbid worktree writes for red/arbiter/intel and sandbox execution for intel. Both are checked when definitions load (boot fails) and on every scoped call (`enforceAgentScope`), and every allow and deny is audited as `agent:<name>`. Never relax these in markdown or prompts.
 4. **Native `Security Graphify` & Multi-Repo `FleetKnowledgeGraph` (`engine/code-graph/`):**
    - Built natively (no external CLI/MCP subprocess), adopting Graphify's `detect -> extract -> build_graph -> analyze -> export` pipeline using **TypeScript Compiler API** (`typescript`) and **Python `ast`** (`python3`), whole-repo by default (or scoped via `antflow.target.json`'s `sourceRoots`), layered with a deterministic **Security Overlay**: `ENTRY_*` routes, `GUARDED_BY` middleware chains, `SINK_*` sensitive operations, `channel` nodes (`HTTP`, `Kafka`, `MQ`, `gRPC`), `sharedStateContention`, `attackPaths`, `diffBlastRadius`, and `godNodes`.
-   - `engine/code-graph/fleetGraph.ts` + `platform/fleet/fleetGraph.service.ts` stitch org-registered targets (`targetsRepo.listByOrg(orgId)` only — strict `orgId` isolation, contained `.env.sandbox` resolution via `realpathSync` + `SecretRedactor`, dynamic HTTP route param canonicalization, and handler-scoped `consumerGuarded`) into a `FleetKnowledgeGraph` (`0` LLM tokens) exposed via `/api/v1/security/fleet-graph*`, `FleetGraphPage.tsx`, and IAM-gated `query_code_graph` (`fleet_*` modes).
+   - `engine/code-graph/fleetGraph.ts` + `platform/fleet/fleetGraph.service.ts` stitch org-registered targets (`targetsRepo.listByOrg(orgId)` only — strict `orgId` isolation, contained `.env.sandbox` resolution via `realpathSync` + `SecretRedactor`, dynamic HTTP route param canonicalization, and handler-scoped `consumerGuarded`) into a `FleetKnowledgeGraph` (`0` LLM tokens) exposed via `/api/v1/security/fleet-graph*`, `FleetGraphPage.tsx`, and scope-checked `query_code_graph` (`fleet_*` modes).
 5. **Registered Product Targets (`antflow.target.json`) & Ephemeral Docker Sandbox:**
    - Every managed repository carries `antflow.target.json` (`language`, `startCommand`, `healthUrl`, `testCommand`, synthetic `.env.sandbox`, `defaultSkillPacks`), supporting `full_service` (TT-77 3-month compliance) and `diff_scoped` (blast radius) audits.
    - Full-app Docker verification (`antflow-sandbox:latest`, `--network=none`) supports **Node.js/TS** & **Python**; `Go`/`Java`/`PHP`/`Rust` targets still execute `Security Graphify` + Recon (`ThreatModelArtifact`) and return `UNSUPPORTED_RUNTIME` truthfully without fabricating PoCs.
    - Hard flags: `--network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=128m --memory=512m --cpus=1 --pids-limit=128 --user=65534:65534`, timeout `<=20s`, `maxConcurrentSandboxes = 2`. Local fallback requires explicit `ANTFLOW_SANDBOX_ALLOW_LOCAL_FALLBACK=true` for offline tests.
-6. **Fixed Response Team:** every org gets the same 8 core workers (`provisionResponseTeam`); users never create or delete workers. A Draft PR always requires the Trust Gate verdict plus the per-finding human approval gate (Section 6).
+6. **Response Team = shipped agents:** every org runs the same shipped agents; an org admin can only pick models/effort per team or agent and switch a team or agent off (`/security/agent-settings`). A Draft PR always requires patch verification plus the per-finding human approval gate (Section 6).
 7. **1 Confirmed Finding = 1 Isolated Worktree = 1 ApprovalRequest = 1 Real Draft PR:**
    - Each `CONFIRMED_EXPLOITABLE` finding `V_i` gets worktree branch `antflow/fix-<sessionShort>-<findingId>`, its own Oracle loop (`maxRetries = 3`), and its own `ApprovalRequest` (`actionFingerprint = SHA256("github_draft_pr:" + sessionId + ":" + findingId + ":" + diffSha256)`, idempotency `pr:${sessionId}:${findingId}:${diffSha256}`).
    - Approving recomputes `diffSha256`, pushes that branch via backend-only `ANTFLOW_GITHUB_SANDBOX_TOKEN`, and opens an independent **real `draft: true` PR** (failures/rejections on `V_2` never block `V_1`). Read-only repos export `.patch` + TT-77 report truthfully; missing token shows `not_connected`.
@@ -111,13 +111,10 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
 
 ## 5. Domain Invariants & Required State Machines
 
-1. **Worker-first:** `DigitalWorker` is the primary aggregate; sessions are subsidiary execution views.
+1. **Incident-centred:** the `SecurityIncident` is the unit of work; runtime events (sequence per incident), work artifacts and approvals point at it. Agents are definitions, not records.
 2. **Backend Authorization:** Enforce `orgId`, principal, and `accountableHumanId` checks in backend services/repos — never in React or LLM prompts.
 3. **Evidence Before KPI & Honest States:** Compute metrics strictly from verified traces, Dual Oracle runs, and persisted artifacts. Accurately show `queued`, `running`, `awaiting_approval`, `completed`, `not_connected`, `read_only_target`, `UNSUPPORTED_RUNTIME`, `DISPROVED_FALSE_POSITIVE`, `failed`, and `cancelled`.
 4. **Enforced State Machines:**
-   - **Worker (`workers.stateMachine.ts`):** `draft -> qualifying -> active -> suspended -> retired`
-   - **Assignment:** `backlog -> running -> blocked | done | cancelled`
-   - **WorkSession:** `queued -> running -> awaiting_approval -> running | completed | failed | cancelled`
    - **ApprovalRequest (per finding):** `pending -> approved | rejected | expired`, then `approved -> consumed` (single-use per `actionFingerprint`)
    - **Incident (`incidents.stateMachine.ts`, P3):** `contained_remediating -> rolling_out -> contained_remediating` (staging canary). `rolling_out` never reaches `resolved` directly; only a human-merged PR resolves.
    - **Finding (P3):** `verified -> rolling_out -> verified` (canary passed, then published) `| reverted` (canary failed, then `engaging | escalated`).
@@ -135,14 +132,14 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
 
 | Action | Backend Behavior |
 | :--- | :--- |
-| Read authorized worktree (`query_code_graph`, `read_file_slice`, `search_code`), run `--network=none` Docker PoC/tests | Allowed within scoped capability grants |
+| Read authorized worktree (`query_code_graph`, `read_file_slice`, `search_code`), run `--network=none` Docker PoC/tests | Allowed for agents that list the tool, within the team ceiling; audited |
 | Edit code inside per-finding worktree (`apply_worktree_patch`; forbidden from editing pre-existing target tests) | Allowed for `CONFIRMED_EXPLOITABLE` fixes; audited |
 | Execute untrusted/networked scripts, modify production infra, access secrets/IAM | **Blocked (`hard_deny`)** |
 | Push branch, open GitHub Draft PR, promote patch outside worktree | **Mandatory Human Approval Gate** (per-finding `actionFingerprint` + `approval_ceiling`) |
 | Arm a Shield Gateway containment rule (`block_signature`) | **Mandatory Human Approval** (`gateway_containment` approval, TTL 24h). A signed policy never arms a rule by itself |
 | Renew or lift containment, attest deployment | Human `org_admin` only; renewal requires an unexpired unchanged rule + expected current expiry + reason. Normal removal requires manual deployment attestation; emergency removal requires explicit override + reason. Neither merge nor rollback lifts containment |
 | Run a staging canary of a verified fix (synthetic traffic only, `127.0.0.1` replica) | Allowed only if `assertRolloutAllowed` holds: Trust Report `verified` + `autonomyLevel 2` + matching `diffSha256` + active policy with `level2Enabled` |
-| Deploy/promote to production, `deploy:rollout:*` worker capabilities | **Forbidden** (`HARD_DENY_ACTIONS`); production changes only through a human merge |
+| Deploy/promote to production, any `deploy:*` agent action | **Forbidden** (`HARD_DENY_ACTIONS`); production changes only through a human merge |
 | Auto-merge to `main` / delete user workspace | **Forbidden / Out of scope** |
 
 ---
@@ -150,7 +147,7 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
 ## 7. Testing, Verification & Engineering Quality
 
 - **Code Quality:** TypeScript `strict` mode; zero `any` or unvalidated boundary JSON; Zod parse at every boundary; reuse existing services cleanly.
-- **Required Tests:** `listEffectiveByWorker` `deny` precedence, denied tool IAM + `audit_events`, symlink/`.env`/`.git` containment, `SecretRedactor` + child env scrub, `Security Graphify` extraction + `GUARDED_BY` decoy elimination + `diffBlastRadius`, `DockerSandboxExecutor` hardening/health, per-finding Git worktree isolation, Phase 1 Dual Oracle `RED -> GREEN`, diff guard blocking edits to existing tests, approval replay/TOCTOU mismatch, SQLite `orgId` isolation, honest UI states.
+- **Required Tests:** agent permission invariants (`platform/agents/agentsNotWorkers.invariants.test.ts`: human-gated scopes, team ceilings, allowlist, disabled agents, model resolution, incident-keyed single-use approvals, migrations 0017/0018), denied scope + `audit_events`, symlink/`.env`/`.git` containment, `SecretRedactor` + child env scrub, `Security Graphify` extraction + `GUARDED_BY` decoy elimination + `diffBlastRadius`, `DockerSandboxExecutor` hardening/health, per-finding Git worktree isolation, Phase 1 Dual Oracle `RED -> GREEN`, diff guard blocking edits to existing tests, approval replay/TOCTOU mismatch, SQLite `orgId` isolation, honest UI states.
 - **Verification Honesty:** Only cite commands run after final edit; state skips transparently when Docker daemon, PAT, or LLM keys are unavailable.
 - **Language:** Clean English code, comments, identifiers, and docs (`README`s unless Vietnamese like `docs/[SPEC] - General.md`); **communicate with the user in Vietnamese**.
 
@@ -259,6 +256,7 @@ The repository layout is maintained in `CLAUDE.md` ("Backend layout" / "Frontend
   - The campaign agent tree shows open runs live (PR #38 follow-up); a per-agent stop applies to that agent's next runs. A human stop skips judging.
   - Rules of engagement apply to campaign and judge probes only (not to patch-verification test runs or the staging canary).
   - Event name `TRUST_GATE_RESULT` kept for the §9 report; canary replay when `fixTargetId` ≠ entry service is unproven; the judge runs only after repo tests pass.
+- **Agents, not workers (`feat/live-campaign-workspace`, 2026-12-02, spec `docs/plans/2026-12-02-agents-not-workers.md`):** the response team stays 24/7 but is made of markdown agents in four teams (`red | blue | arbiter | intel`); `DigitalWorker`, JD, lifecycle, capability grants, `Assignment` and `WorkSession` are gone (`platform/workers/`, `/workers` routes, `workforce/registry.ts`, role `profile.ts` files, org-created provisioning). Permissions = tools allowlist + `HUMAN_GATED_SCOPES` + team ceilings (`agentPermissions.ts`). `agent_settings` (migration `0017`, carries existing worker model picks and suspensions over) holds per-team / per-agent model, effort ceiling and enabled; disabled ⇒ campaign skips, pipeline escalates, reviews skip, digest `fallback_disabled`. Migration `0018` rebuilds incidents / runtime events / approvals / work artifacts around `incident_id` (`approval_requests.requested_by`), drops `audit_events.worker_id`, renames `campaign_agent_runs.worker_id → team`; the migration runner applies files with foreign keys off plus `foreign_key_check`. Former JD rules live in agent "Boundaries" sections; new agents `gatekeeper-reviewer`, `containment-reviewer`, `threat-intel-digest`, `anomaly-triage`. Telemetry is per team (`teamTelemetry`, `recentOperations.teams`). Frontend: no Response Team / worker profile; Playbooks & agents by team; Settings per-team/agent models; Office = four team rooms, one desk per open agent run. Commits `9443da1` (backend), `d0568c7` (frontend). Verified: backend 586/586 tests, typecheck, build; frontend `npm run check` (139/139), build. Not verified: a live PayMesh E2E on the new model (user to run).
 - **Next Immediate Action:** Review and merge PR #42; triage the E2E issues; optionally approve `inc_d85fc4b4` to exercise the Draft PR publisher.
 
 ---
