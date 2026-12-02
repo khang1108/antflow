@@ -1,0 +1,131 @@
+.campaign-worker-badges {
+  position: absolute;
+  z-index: 30;
+  left: 82px;
+  top: 12px;
+  max-width: 400px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 12px;
+  background: var(--campaign-surface);
+  font-size: 11px;
+}
+.campaign-worker-badges summary {
+  cursor: pointer;
+}
+.campaign-worker-badges :is(p, h3) {
+  margin-block: 8px;
+}
+.campaign-worker-badges article {
+  padding-block: 10px;
+  border-top: 1px dashed var(--campaign-line);
+}
+.campaign-replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+  font-size: 10px;
+}
+.campaign-replay-controls label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.campaign-replay-controls select {
+  max-width: 210px;
+  padding: 5px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 7px;
+  background: var(--campaign-ground);
+  color: var(--campaign-text);
+}
+.campaign-branch-timeline {
+  padding: 12px;
+  margin-block: 12px;
+  border: 1px dashed var(--campaign-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.campaign-branch-timeline li {
+  padding-block: 8px;
+}
+.campaign-branch-timeline a {
+  text-decoration: underline;
+}
+.campaign-artifact-inspector {
+  font-size: 12px;
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.campaign-artifact-inspector :is(p, h3, h4) {
+  margin-block: 8px;
+}
+.campaign-artifact-inspector article {
+  padding-block: 8px;
+  border-bottom: 1px dashed var(--campaign-line);
+}
+.campaign-lineage-row {
+  padding: 8px 12px;
+  margin-block: 8px;
+  border-left: 2px solid var(--campaign-line);
+  overflow-wrap: anywhere;
+}
+.campaign-remediation article {
+  padding-block: 12px;
+  margin-top: 12px;
+  border-top: 1px dashed var(--campaign-line);
+}
+.campaign-remediation p {
+  margin-block: 8px;
+}
+.campaign-context-tools {
+  position: relative;
+  font-size: 11px;
+}
+.campaign-context-tools > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  cursor: pointer;
+  padding: 0 11px;
+  border: 1px solid rgba(63, 63, 70, 0.65);
+  border-radius: 999px;
+  background: var(--campaign-raised);
+  color: var(--campaign-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.campaign-context-tools > summary:hover {
+  background: #22222b;
+  border-color: #52525b;
+}
+.campaign-context-tools > summary:active {
+  transform: scale(0.97);
+}
+.campaign-context-tools > div {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 220px;
+  padding: 8px;
+  border: 1px solid var(--campaign-line);
+  border-radius: 12px;
+  background: var(--campaign-surface);
+}
+.campaign-history-filters .campaign-context-tools > div {
+  left: 0;
+  right: auto;
+}
+.campaign-focus-actions {
+  padding: 6px 16px;
+}

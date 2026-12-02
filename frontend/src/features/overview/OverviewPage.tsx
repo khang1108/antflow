@@ -1,31 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import {
   telemetryApi,
   type TelemetryDashboardResponse,
   type TelemetryWindow,
 } from '@/shared/api/telemetryApi';
-import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
-import { Select } from '@/shared/ui/Select';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
+import { useAppStore } from '@/store/useAppStore';
+import { useIncidentsStore } from '@/store/useIncidentsStore';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { OverviewControls, type OverviewTab } from './components/OverviewControls';
+import { OverviewPanels } from './components/OverviewPanels';
 import { HeroKpiStrip } from './HeroKpiStrip';
-import { GatewayTrafficChart } from './GatewayTrafficChart';
-import { PriorityActionQueue } from './PriorityActionQueue';
-import { RecentOperationsTable } from './RecentOperationsTable';
-import { GatewayRuntimeTab } from './GatewayRuntimeTab';
-import { PipelineFunnelPanel } from './PipelineFunnelPanel';
-import { WorkforceCostPanel } from './WorkforceCostPanel';
-import { LiveTelemetryFeed } from './LiveTelemetryFeed';
-
-type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
-
-const TABS: ReadonlyArray<{ id: OverviewTab; label: string }> = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'gateway', label: 'Gateway & Canary' },
-  { id: 'workforce', label: 'Agent Teams & Trust' },
-];
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -33,7 +18,6 @@ export function OverviewPage() {
   const authSession = useAppStore((s) => s.authSession);
   const setRoute = useAppStore((s) => s.setRoute);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
-
 
   const [windowDuration, setWindowDuration] = useState<TelemetryWindow>('24h');
   const [selectedTargetId, setSelectedTargetId] = useState('');
@@ -89,8 +73,8 @@ export function OverviewPage() {
     const timer = pollingPaused
       ? null
       : window.setInterval(() => {
-          void fetchDashboard(controller.signal);
-        }, POLL_INTERVAL_MS);
+        void fetchDashboard(controller.signal);
+      }, POLL_INTERVAL_MS);
     return () => {
       controller.abort();
       if (timer !== null) window.clearInterval(timer);
@@ -105,93 +89,19 @@ export function OverviewPage() {
   return (
     <div className="space-y-4">
       {/* Floating Capsule Control & View Switcher Strip */}
-      <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        <div
-          role="tablist"
-          aria-label="Telemetry command sections"
-          className="af-pill-tabs"
-        >
-          {TABS.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`telemetry-tab-${tab.id}`}
-                role="tab"
-                type="button"
-                aria-selected={selected}
-                aria-controls={`telemetry-panel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                  selected
-                    ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
-                    : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2">
-            <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-zinc-400">
-              Target
-            </label>
-            <Select
-              ariaLabel="Filter telemetry by target"
-              value={selectedTargetId}
-              onChange={setSelectedTargetId}
-              className="max-w-[210px]"
-              options={[
-                { value: '', label: 'All targets' },
-                ...(dashboard?.targets ?? []).map((t) => ({
-                  value: t.targetId,
-                  label: `${t.displayName} (${t.targetId})`,
-                })),
-              ]}
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setPollingPaused((prev) => !prev)}
-            aria-pressed={pollingPaused}
-            aria-label={pollingPaused ? 'Resume live telemetry polling' : 'Pause live telemetry polling'}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              pollingPaused
-                ? 'border-[var(--border-primary)] bg-[var(--bg-elevated)] text-zinc-400 hover:text-zinc-200'
-                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${pollingPaused ? 'bg-zinc-400' : 'bg-emerald-400'}`}
-              aria-hidden="true"
-            />
-            {pollingPaused ? 'Paused' : 'Live'}
-            {lastUpdatedAt ? ` · ${lastUpdatedAt}` : ''}
-          </button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleManualRefresh}
-            disabled={refreshing}
-            aria-label="Refresh telemetry"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          <Button variant="secondary" size="sm" onClick={() => setRoute('incidents')}>
-            Incidents
-          </Button>
-          <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
-            Signal Sources
-          </Button>
-        </div>
-      </div>
+      <OverviewControls
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        selectedTargetId={selectedTargetId}
+        setSelectedTargetId={setSelectedTargetId}
+        dashboard={dashboard}
+        pollingPaused={pollingPaused}
+        setPollingPaused={setPollingPaused}
+        lastUpdatedAt={lastUpdatedAt}
+        handleManualRefresh={handleManualRefresh}
+        refreshing={refreshing}
+        setRoute={setRoute}
+      />
 
       {error && (
         <InlineAlert
@@ -215,71 +125,16 @@ export function OverviewPage() {
       />
 
       {/* View Switcher Panels */}
-      <div
-        id={`telemetry-panel-${activeTab}`}
-        role="tabpanel"
-        aria-labelledby={`telemetry-tab-${activeTab}`}
-      >
-        {activeTab === 'dashboard' && (
-          <div className="space-y-4">
-            {/* Row 3: Spline Area Chart Island + Priority Action Queue Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
-              <GatewayTrafficChart
-                buckets={dashboard?.trafficSeries.buckets ?? []}
-                markers={dashboard?.trafficSeries.markers ?? []}
-                window={windowDuration}
-                onWindowChange={setWindowDuration}
-                onNavigate={setRoute}
-                onOpenIncident={handleOpenIncident}
-              />
-              <PriorityActionQueue
-                dashboard={dashboard}
-                onNavigate={setRoute}
-                onOpenIncident={handleOpenIncident}
-              />
-            </div>
+      <OverviewPanels
+        activeTab={activeTab}
+        dashboard={dashboard}
+        windowDuration={windowDuration}
+        selectedTargetId={selectedTargetId}
+        setWindowDuration={setWindowDuration}
+        setRoute={setRoute}
+        handleOpenIncident={handleOpenIncident}
+      />
 
-            {/* Row 4: Recent Security Operations Island + Security Intake & Triage Funnel Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
-              <RecentOperationsTable
-                operations={dashboard?.recentOperations ?? []}
-                onNavigate={setRoute}
-                onOpenIncident={handleOpenIncident}
-              />
-              <PipelineFunnelPanel
-                funnel={dashboard?.pipelineFunnel ?? null}
-                onNavigate={setRoute}
-              />
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'gateway' && (
-          <GatewayRuntimeTab
-            dashboard={dashboard}
-            windowDuration={windowDuration}
-            selectedTargetId={selectedTargetId}
-            onWindowChange={setWindowDuration}
-            onNavigate={setRoute}
-            onOpenIncident={handleOpenIncident}
-          />
-        )}
-
-        {activeTab === 'workforce' && (
-          <div className="space-y-4">
-            <WorkforceCostPanel
-              teamTelemetry={dashboard?.teamTelemetry ?? []}
-              m7m8={dashboard?.kpis.m7m8Operations ?? null}
-              m4m5={dashboard?.kpis.m4m5Trust ?? null}
-              onOpenIncident={handleOpenIncident}
-            />
-            <LiveTelemetryFeed
-              items={dashboard?.liveFeed ?? []}
-              onOpenIncident={handleOpenIncident}
-            />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

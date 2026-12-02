@@ -1,0 +1,150 @@
+.campaign-coverage-banner {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(63, 63, 70, 0.5);
+  border-radius: 12px;
+  background: var(--campaign-raised);
+  font-size: 12px;
+}
+.campaign-coverage-cards {
+  display: grid;
+  gap: 8px;
+}
+.campaign-coverage-card {
+  padding: 10px 12px;
+  border: 1px solid rgba(63, 63, 70, 0.45);
+  border-radius: 12px;
+  background: var(--campaign-raised);
+}
+.campaign-coverage-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.campaign-mono-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--campaign-muted);
+}
+.campaign-coverage-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
+}
+.campaign-evidence-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--campaign-surface);
+  color: var(--campaign-muted);
+  font-size: 10.5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-ui *,
+  .campaign-ui *::before,
+  .campaign-ui *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+.campaign-detail-view > p,
+.campaign-candidate-evidence > p {
+  max-width: 62ch;
+  color: var(--campaign-muted);
+}
+.campaign-instance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.campaign-instance-grid article {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--campaign-raised);
+}
+.campaign-instance-grid h4 {
+  margin-block: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.campaign-instance-grid p {
+  margin-bottom: 16px;
+  color: var(--campaign-muted);
+  font-size: 12px;
+}
+.campaign-quiet-note {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--campaign-line);
+  color: var(--campaign-muted);
+  font-size: 12px;
+}
+.campaign-oracle-checks {
+  margin-top: 20px;
+}
+.campaign-oracle-checks > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--campaign-line);
+  font-size: 12px;
+}
+.campaign-oracle-checks svg {
+  color: var(--campaign-signal);
+  flex-shrink: 0;
+}
+.campaign-oracle-checks > div > span:last-child {
+  margin-left: auto;
+  color: var(--campaign-muted);
+}
+.campaign-evidence-meta {
+  margin-top: 18px;
+}
+.campaign-evidence-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 6px;
+  font-size: 12px;
+}
+.campaign-evidence-meta dt {
+  color: var(--campaign-muted);
+}
+.campaign-evidence-meta dd {
+  margin: 0;
+  text-align: right;
+}
+.campaign-replay-events {
+  margin-top: 20px;
+}
+.campaign-replay-events button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--campaign-line);
+  text-align: left;
+  border-radius: 6px;
+}
+.campaign-replay-events button > span {
+  color: var(--campaign-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.campaign-replay-events button > strong {
+  font-weight: 500;
+  font-size: 12px;
+}
+.campaign-replay-events button > svg {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.campaign-replay-events button:is(:hover, [aria-pressed='true']) {
+  background: var(--campaign-raised);
+}

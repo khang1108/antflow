@@ -23,7 +23,11 @@ function readWorkspaceCss(relativeUrl: string): string {
   if (!nodeFs) {
     throw new Error('Expected node:fs builtin module inside Node Vitest runtime');
   }
-  return nodeFs.readFileSync(new URL(relativeUrl, import.meta.url), 'utf8');
+  const readCss = (url: URL): string => nodeFs.readFileSync(url, 'utf8').replace(
+    /@import\s+['"](\.[^'"]+)['"];?/g,
+    (_match: string, imported: string) => readCss(new URL(imported, url)),
+  );
+  return readCss(new URL(relativeUrl, import.meta.url));
 }
 
 function makeSampleWorker(

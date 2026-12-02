@@ -1,0 +1,121 @@
+{
+  "baseline": "79accf6",
+  "branch": "feat/frontend-modular-refactor",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "data": "synthetic browser-intercepted auth/API fixtures; read-only navigation",
+  "baselineRun": "b10182d1f",
+  "refactorRun": "b7e7420fa",
+  "pageConsoleErrors": {
+    "baseline": 0,
+    "refactor": 0
+  },
+  "httpErrors": {
+    "baseline": 0,
+    "refactor": 0
+  },
+  "apiMutations": {
+    "baseline": 0,
+    "refactor": 0
+  },
+  "softwareWebGlWarnings": {
+    "baseline": 5,
+    "refactor": 5
+  },
+  "apiPathSetsIdentical": true,
+  "normalization": "React-generated ids normalized in capture; HTML attributes sorted for structural comparison. Only raw markup difference: class/role attribute order in Overview tooltip.",
+  "temporaryArtifacts": "/tmp/antflow-refactor-browser/settled-{baseline,refactor}/",
+  "limitations": [
+    "Vite dev browser review, production build verified separately",
+    "Synthetic empty/read-only fixtures plus sample Overview telemetry, not live backend E2E",
+    "No production deploy, real approval, exploitation or provider verification"
+  ],
+  "screens": [
+    {
+      "screen": "office",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "59bc5593d12b8b6bd8f11b975939b43b7c182f7cb8eba996888b254ff8675ffc"
+    },
+    {
+      "screen": "overview",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "4c1873c6fff924381a66704e5128204bd22cdcf17b2f076c3e61125549e73d35"
+    },
+    {
+      "screen": "repositories",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "0a6858a3eea63847597944e1bf219eeeae33dbd0069a3d4502f28d6e33200864"
+    },
+    {
+      "screen": "fleet-graph",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "18927d7445aea772cbb6e968246684e7e8a306a79ffb563b2a7c16b5f6aae1f2"
+    },
+    {
+      "screen": "campaigns",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "8005a2856aac8b6ecf7e8b8ae600527761518bcf4249551d0fa0f0a8f0eb376b"
+    },
+    {
+      "screen": "playbooks",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "d3882e3bc6f9df90f429bb5db5436387a6fa76978025e9a4e142eb08142549ff"
+    },
+    {
+      "screen": "incidents",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "4a0243704e2d92fe5ac9777b4cc9ea9406ec60be423f9e4ebf413c659ae655d2"
+    },
+    {
+      "screen": "incident-command",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "f3bbcd6a59e2d636f6bcde538caf893456551de07f5186229200114bb9039372"
+    },
+    {
+      "screen": "watchdog",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "3ec79072a4b7f38ef43c77ab6b91876453b35a217cd70af317ae4955dd545c5e"
+    },
+    {
+      "screen": "approvals",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "c70492f2e206297478570e23eb8be515355dc591687b6b8b04519e82766c5944"
+    },
+    {
+      "screen": "policies",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "0ac0c6506ae85ddef3191560d6276ee3538cc7d4c54b45498f02c556490639a1"
+    },
+    {
+      "screen": "settings",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "737622319838e84557dd0f61f125d0ba70f87203dfcbb31cb2643d8e1a7876d6"
+    },
+    {
+      "screen": "target-brief",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "9d1ee55d9609893c47733e6f3c80593162119934ab1fff536dff7c19c803d1c8"
+    },
+    {
+      "screen": "onboard-modal",
+      "normalizedDomIdentical": true,
+      "computedStylesIdentical": true,
+      "screenshotSha256": "10d0ad3e2659c49d427b9e8a321d682872fc53af6ab4fb6af3d01a7f2fee60c1"
+    }
+  ]
+}
