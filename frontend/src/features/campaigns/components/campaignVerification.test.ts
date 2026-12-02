@@ -16,7 +16,7 @@ const inspect = (scenario: VerificationScenario) => {
   return renderToStaticMarkup(createElement(ArbiterEvidenceInspector, { runs: snapshot.verifiers.filter((run) => run.candidateId === record.candidates?.[0]?.id), snapshot, tier: record.tier }));
 };
 
-describe('S3-06 deterministic recorded Arbiter display', () => {
+describe('S3-06 judge-recorded Arbiter display', () => {
   it.each(VERIFICATION_SCENARIOS.filter((scenario) => !['complete', 'red-authored', 'invariant-usable'].includes(scenario)))('%s is explicitly unverified despite a recorded confirmation claim', (scenario) => {
     const snapshot = projectCampaign(sample(scenario), null);
     expect(snapshot.confirmedCandidates).toEqual([]);

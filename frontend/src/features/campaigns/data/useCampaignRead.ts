@@ -25,13 +25,15 @@ export function useCampaignIndex(orgId: string, refreshKey = 0) {
       }, 15_000);
     }
     async function read() {
+      let hasActive = false;
       try {
         const data = await campaignReadApi.list(orgId, controller.signal);
+        hasActive = data.campaigns.some(isActiveCampaign);
         if (!controller.signal.aborted) setState({ data, scope: orgId, loading: false, error: null, fetchedAt: new Date().toISOString() });
       } catch {
         if (!controller.signal.aborted) setState((previous) => ({ ...(previous.scope === orgId ? previous : initial), scope: orgId, loading: false, error: 'Campaign data is unavailable. The connected backend may not support Red Team v2, or the request failed.' }));
       }
-      if (!controller.signal.aborted) schedule();
+      if (hasActive && !controller.signal.aborted) schedule();
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };

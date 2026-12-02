@@ -11,6 +11,10 @@ export const campaignStatusSchema = z.enum([
 export const cellOutcomeSchema = z.enum(['probed_negative', 'candidate_submitted', 'blocked', 'not_applicable']);
 export const campaignReadSchema = z.object({
   id, orgId: id, targetId: id, sessionId: id,
+  systemId: id.nullable().optional(),
+  members: z.array(z.unknown()).optional(),
+  control: z.enum(['run', 'paused', 'stop_requested']).optional(),
+  stoppedAgents: z.array(id).optional(),
   kind: z.enum(['audit', 'advisory', 'runtime']),
   status: campaignStatusSchema,
   budgetStepsUsed: z.number().int().nonnegative(),
@@ -38,7 +42,7 @@ export const campaignReadSchema = z.object({
 });
 export const campaignEntrySchema = z.object({
   id, campaignId: id, authorAgent: id,
-  kind: z.enum(['note', 'hypothesis', 'probe_result', 'hint', 'escalation']),
+  kind: z.enum(['note', 'hypothesis', 'probe_result', 'hint', 'escalation', 'human_hint']),
   body: z.string().max(4000), relatedPlaybookId: id.nullable(), createdAt: timestamp,
 });
 export const campaignCandidateSchema = z.object({
@@ -56,7 +60,12 @@ export const campaignCandidateSchema = z.object({
 });
 export const campaignDetailReadSchema = z.object({
   campaign: campaignReadSchema,
-  entries: z.array(campaignEntrySchema), candidates: z.array(campaignCandidateSchema),
+  entries: z.array(campaignEntrySchema),
+  candidates: z.array(campaignCandidateSchema),
+  agentRuns: z.array(z.unknown()).optional(),
+  judgeSessions: z.record(z.string(), z.array(z.unknown())).optional(),
+  principals: z.array(z.unknown()).optional(),
+  hypotheses: z.array(z.unknown()).optional(),
 }).superRefine((detail, ctx) => {
   if ([...detail.entries, ...detail.candidates].some((item) => item.campaignId !== detail.campaign.id)) {
     ctx.addIssue({ code: 'custom', message: 'Campaign records have mismatched scope.' });

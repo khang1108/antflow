@@ -129,19 +129,18 @@ describe('Red Team v2 read contract', () => {
     expect(agent).not.toHaveProperty('running');
     expect(campaignPrincipals(detail.entries)).toEqual(['{{principal:test_user}}']);
   });
-  it('keeps partial target errors separate from empty campaign lists and checks tenant scope', async () => {
+  it('fetches campaigns in a single list request and checks tenant scope', async () => {
     const get = vi.fn().mockImplementation(async (path: string) => {
       if (path === '/security/targets') return { targets: [{ targetId: 'target-1', displayName: 'One' }, { targetId: 'target-2', displayName: 'Two' }] };
-      if (path.includes('target-2')) throw new Error('404');
-      return { campaigns: [readCampaignFixture] };
+      if (path === '/security/campaigns') return { campaigns: [readCampaignFixture] };
+      throw new Error(`Unexpected path: ${path}`);
     });
     const api = createCampaignReadApi(httpWith(get));
     const index = await api.list('org-1');
     expect(index.campaigns).toHaveLength(1);
-    expect(index.unavailableTargets.map((item) => item.targetId)).toEqual(['target-2']);
+    expect(get).toHaveBeenCalledWith('/security/campaigns', { signal: undefined });
     const foreign = await api.list('another-org');
     expect(foreign.campaigns).toEqual([]);
-    expect(foreign.unavailableTargets).toHaveLength(2);
     expect(get).not.toHaveBeenCalledWith(expect.stringContaining('/api/v1/api/v1'), expect.anything());
   });
   it('encodes IDs and rejects a detail returned for a different tenant or ID', async () => {
@@ -152,11 +151,29 @@ describe('Red Team v2 read contract', () => {
     await expect(api.detail('org-1', '../other')).rejects.toThrow('scope mismatch');
     expect(get).toHaveBeenCalledWith('/security/campaigns/..%2Fother', { signal: undefined });
   });
-  it('cancels target fan-out before starting campaign requests', async () => {
+  it('cancels before starting list requests when signal is aborted', async () => {
     const controller = new AbortController();
     controller.abort();
-    const get = vi.fn().mockResolvedValue({ targets: [{ targetId: 'target-1', displayName: 'One' }] });
+    const get = vi.fn().mockResolvedValue({ targets: [], campaigns: [] });
     await expect(createCampaignReadApi(httpWith(get)).list('org-1', controller.signal)).rejects.toThrow('cancelled');
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+  });
+  it('parses develop detail payloads containing human_hint, agentRuns, judgeSessions and stoppedAgents', () => {
+    const parsed = campaignDetailReadSchema.parse({
+      ...readDetailFixture,
+      campaign: { ...readCampaignFixture, systemId: 'sys-1', control: 'paused', stoppedAgents: ['authz-prober'] },
+      entries: [
+        ...readDetailFixture.entries,
+        { id: 'entry-hint', campaignId: 'campaign-1', authorAgent: 'human', kind: 'human_hint', body: 'Check /admin/export', relatedPlaybookId: null, createdAt: '2026-11-30T10:03:00.000Z' },
+      ],
+      agentRuns: [{ id: 'run-1', agent: 'red-lead', status: 'completed' }],
+      judgeSessions: { 'cand-1': [{ session: { id: 'js-1', verdict: 'confirmed' }, citedRequests: [] }] },
+      principals: [{ name: 'test_user' }],
+      hypotheses: [{ id: 'hyp-1' }],
+    });
+    expect(parsed.campaign.stoppedAgents).toEqual(['authz-prober']);
+    expect(parsed.entries.some((e) => e.kind === 'human_hint')).toBe(true);
+    expect(parsed.agentRuns).toHaveLength(1);
+    expect(parsed.judgeSessions?.['cand-1']).toHaveLength(1);
   });
 });
