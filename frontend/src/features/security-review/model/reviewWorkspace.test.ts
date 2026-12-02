@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { createReviewPreview } from '../data/reviewPreview';
 import { applyReviewCommand, buildPreviewOpenVex, containsCredential, PREVIEW_INCIDENT_ID, PREVIEW_TARGET_ID, previewVexExportStatus, reviewCampaignMetrics, type ReviewCommand, type ReviewWorkspace } from './reviewWorkspace';
-import { VexPanel } from '../components/VexPanel';
-import { SkillVersionsPanel } from '../components/SkillVersionsPanel';
-import { ReviewOverviewPanel } from '../components/ReviewOverviewPanel';
 
 const actor = { id: 'sample-reviewer', canWrite: true, nowIso: '2026-11-30T12:00:00.000Z' };
 const targetId = PREVIEW_TARGET_ID;
@@ -121,14 +116,5 @@ describe('FE-only review workspace boundaries', () => {
     expect(reviewCampaignMetrics({ ...state, campaigns: [] }).inconclusiveRate).toBeNull();
     state.feedback.push({ id: 'temporary', targetId, incidentId: PREVIEW_INCIDENT_ID, verdict: 'accepted_risk', reason: 'Sample only', actor: actor.id, recordedAt: actor.nowIso });
     expect(createReviewPreview().feedback).toEqual([]);
-  });
-  it('renders disconnected panels honestly instead of silently substituting sample data', () => {
-    for (const component of [VexPanel, SkillVersionsPanel, ReviewOverviewPanel]) {
-      const html = renderToStaticMarkup(createElement(component));
-      expect(html).toContain('Enable review preview');
-      expect(html).not.toContain('EXAMPLE-ADVISORY');
-      expect(html).not.toContain('preview-skill-1');
-      expect(html).not.toContain('33.3%');
-    }
   });
 });

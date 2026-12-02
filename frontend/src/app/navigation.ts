@@ -43,7 +43,6 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   'fleet-graph': 'Fleet Knowledge Graph',
   repositories: 'Repositories & Service Pods',
   'repository-detail': 'Repository Detail',
-  'incident-preview': 'Incident Feedback Preview',
   incidents: 'Incidents',
   'incident-command': 'Incident Command',
   campaigns: 'Red-team Campaigns',

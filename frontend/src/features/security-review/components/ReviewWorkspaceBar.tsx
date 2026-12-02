@@ -18,7 +18,6 @@ export function ReviewWorkspaceBar() {
       <Button size="xs" variant="secondary" onClick={() => openRepository({ targetId: PREVIEW_TARGET_ID, synthetic: true })}>Sample repository</Button>
       <Button size="xs" variant="ghost" onClick={() => openCampaign({ preview: true })}>Campaigns</Button>
       <Button size="xs" variant="ghost" onClick={() => setRoute('watchdog')}>VEX</Button>
-      <Button size="xs" variant="ghost" onClick={() => setRoute('incident-preview')}>Finding feedback</Button>
       <Button size="xs" variant="ghost" onClick={() => setRoute('approvals')}>Skill approvals</Button>
       <Button size="xs" variant="ghost" onClick={() => setRoute('overview')}>Overview</Button>
       <Button size="xs" variant="secondary" onClick={() => { review.disable(); if (route === 'campaigns') openCampaign({}); }}>Exit review preview</Button>

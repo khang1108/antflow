@@ -34,7 +34,6 @@ import { TARGETS_UPDATED_EVENT } from '@/features/repositories/repositories.util
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { VexPanel } from '@/features/security-review/components/VexPanel';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -545,7 +544,6 @@ export function AdvisoryImportPage({
       </div>
 
       <div role="tabpanel" hidden={activeTab !== 'advisories'} className={activeTab === 'advisories' ? 'space-y-5' : 'hidden'}>
-        <VexPanel />
       </div>
 
       <div role="tabpanel" hidden={activeTab !== 'watchdog'} className={activeTab === 'watchdog' ? 'space-y-5' : 'hidden'}>

@@ -28,7 +28,6 @@ import { ROUTE_TITLES } from './navigation';
 import { ReviewWorkspaceProvider } from '@/features/security-review/components/ReviewWorkspaceProvider';
 import { ReviewWorkspaceBar } from '@/features/security-review/components/ReviewWorkspaceBar';
 import { RepositoryDetailPage } from '@/features/security-review/components/RepositoryDetailPage';
-import { IncidentFeedbackPreviewPage } from '@/features/security-review/components/FindingFeedbackPanel';
 
 function getCurrentPathname(): string {
   if (typeof window === 'undefined') return '/';
@@ -134,7 +133,6 @@ export function App() {
             {route === 'fleet-graph' && <FleetGraphPage />}
             {route === 'repositories' && <RepositoriesPage />}
             {route === 'repository-detail' && <RepositoryDetailPage />}
-            {route === 'incident-preview' && <IncidentFeedbackPreviewPage />}
             {route === 'campaigns' && <CampaignsPage />}
             {route === 'incidents' && <IncidentsListPage />}
             {route === 'watchdog' && <AdvisoryImportPage />}

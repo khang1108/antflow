@@ -32,7 +32,6 @@ export type AppRoute =
   | 'fleet-graph'
   | 'repositories'
   | 'repository-detail'
-  | 'incident-preview'
   | 'campaigns'
   | 'incidents'
   | 'incident-command'

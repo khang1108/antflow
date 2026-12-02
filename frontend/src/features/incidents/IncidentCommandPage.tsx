@@ -22,7 +22,6 @@ import { RolloutBlock } from './blocks/RolloutBlock';
 import { FindingFeedbackBlock } from './blocks/FindingFeedbackBlock';
 import { FindingScopeBlock } from './blocks/FindingScopeBlock';
 import { useIncidentShield } from './blocks/useIncidentShield';
-import { FindingFeedbackEntry } from '@/features/security-review/components/FindingFeedbackPanel';
 
 /** Statuses with no outgoing transitions in the incident state machine. */
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
@@ -525,7 +524,6 @@ export function IncidentCommandPage() {
       ) : activeTab === 'evidence' ? (
         <div className="space-y-4">
           <EvidenceBlock detail={detail} />
-          <FindingFeedbackEntry incidentId={detail.incident.id} />
         </div>
       ) : (
         <div className="space-y-4">
