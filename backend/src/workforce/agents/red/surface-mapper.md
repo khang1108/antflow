@@ -1,7 +1,6 @@
 ---
 name: surface-mapper
 team: red
-owner_worker: Recon & Threat Modeler
 effort: low
 tools: [query_code_graph, read_file_slice, blackboard_read, blackboard_write, finish_task]
 skills: []

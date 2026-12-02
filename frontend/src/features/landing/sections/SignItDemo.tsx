@@ -107,7 +107,7 @@ export function SignItDemo() {
             Nothing arms <span className="silver">until you sign.</span>
           </h2>
           <p className="lede">
-            Workers can draft a block, a rollout or a pull request. Only a person can approve one.
+            Agents can draft a block, a rollout or a pull request. Only a person can approve one.
             Try it: this is the only way an AntFlow containment rule ever goes live.
           </p>
           <ul className="sign-facts">

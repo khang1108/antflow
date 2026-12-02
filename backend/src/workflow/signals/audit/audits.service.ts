@@ -18,7 +18,6 @@ import type { SecurityTargetRecord } from '../../../platform/targets/targets.rep
 import type { SystemsService } from '../../../platform/systems/systems.service';
 import { systemIdFor } from '../../../platform/systems/systemDerivation';
 import type { SystemDescriptor } from '../../../contracts/system';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
 import {
   hypothesisFromCandidate,
   rejudgeCampaign,
@@ -259,7 +258,6 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
     findings: readonly Finding[],
     campaignId: string,
     owner: string,
-    arbiterId: string,
     usage: CampaignUsageLedger,
     finish: FinishRun,
     focus: AuditFocus | undefined,
@@ -271,7 +269,6 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
       const source = focus?.incidentSource ?? 'audit';
       const incident = await deps.incidents.open(ctx, {
         source,
-        workerId: arbiterId,
         targetId: entryTargetId,
         accountableHumanId: owner,
         severity: hypothesis.severity,
@@ -330,7 +327,6 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         return;
       }
       const owner = target.ownerPrincipalId;
-      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, { workspaceRoot: deps.worktreesRoot });
       // §14.3: every member is checked out at its own commit; the commits are frozen into the campaign.
       // A diff-scoped run audits the current base branch; its baseRef is only the diff base.
       const prepared = prepareSystemWorkspaces({
@@ -399,7 +395,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         return;
       }
 
-      await openIncidents(ctx, run, findings, result.campaign.id, owner, arbiter.id, usage, finish, focus, redactor);
+      await openIncidents(ctx, run, findings, result.campaign.id, owner, usage, finish, focus, redactor);
     } catch (error) {
       const summary = summarizeError(error, redactor);
       deps.onError?.('audit.run', summary);
@@ -563,8 +559,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             });
             return;
           }
-          const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', owner, { workspaceRoot: deps.worktreesRoot });
-          await openIncidents(ctx, run, findings, campaign.id, owner, arbiter.id, usage, finish, undefined, redactor);
+          await openIncidents(ctx, run, findings, campaign.id, owner, usage, finish, undefined, redactor);
         } catch (error) {
           const summary = summarizeError(error, redactor);
           deps.onError?.('audit.rejudge', summary);

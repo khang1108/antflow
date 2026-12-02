@@ -20,23 +20,23 @@ export interface WarRoomMessage {
 }
 
 const ROLE_TITLES: Readonly<Record<string, string>> = {
-  'threat-intel-analyst': 'Threat Intel Analyst',
-  intel: 'Threat Intel Analyst',
-  'triage-hunt-analyst': 'Triage & Hunt Analyst',
-  triage: 'Triage & Hunt Analyst',
-  'recon-threat-modeler': 'Recon & Threat Modeler',
-  recon: 'Recon & Threat Modeler',
+  'threat-intel-analyst': 'threat-intel-digest',
+  intel: 'threat-intel-digest',
+  'triage-hunt-analyst': 'anomaly-triage',
+  triage: 'anomaly-triage',
+  'recon-threat-modeler': 'surface-mapper',
+  recon: 'surface-mapper',
   arbiter: 'Arbiter',
-  'trust-gate': 'Security Gatekeeper',
-  'security-gatekeeper': 'Security Gatekeeper',
-  gatekeeper: 'Security Gatekeeper',
-  'red-team-verifier': 'Red Team Operator',
-  red: 'Red Team Operator',
-  'patch-engineer': 'Blue Team Engineer',
-  'blue-team-engineer': 'Blue Team Engineer',
-  blue: 'Blue Team Engineer',
-  'containment-officer': 'Containment Officer',
-  containment: 'Containment Officer',
+  'trust-gate': 'gatekeeper-reviewer',
+  'security-gatekeeper': 'gatekeeper-reviewer',
+  gatekeeper: 'gatekeeper-reviewer',
+  'red-team-verifier': 'Red Team',
+  red: 'Red Team',
+  'patch-engineer': 'Blue Team',
+  'blue-team-engineer': 'Blue Team',
+  blue: 'Blue Team',
+  'containment-officer': 'containment-reviewer',
+  containment: 'containment-reviewer',
 };
 
 function str(payload: Record<string, unknown> | undefined, key: string): string | undefined {
@@ -90,19 +90,19 @@ function projectSingleEvent(
     case 'INCIDENT_OPENED': {
       const source = str(payload, 'source')?.toUpperCase() ?? 'SIGNAL';
       const targetId = str(payload, 'targetId') ?? 'target';
-      const role = source === 'CVE' ? 'Threat Intel Analyst' : 'Triage & Hunt Analyst';
+      const role = source === 'CVE' ? 'threat-intel-digest' : 'anomaly-triage';
       return msg(role, 'info', `Opened ${source} incident on ${targetId}.`, 'summary');
     }
     case 'ADVISORY_RECEIVED': {
       const advisoryId = str(payload, 'advisoryId') ?? 'advisory';
-      return msg('Threat Intel Analyst', 'info', `Ingested advisory ${advisoryId} for exposure assessment.`, 'summary');
+      return msg('threat-intel-digest', 'info', `Ingested advisory ${advisoryId} for exposure assessment.`, 'summary');
     }
     case 'RUNTIME_DETECTION': {
       const kind = str(payload, 'kind') ?? 'anomaly';
       const path = str(payload, 'path') ?? '/';
       const count = num(payload, 'eventCount');
       return msg(
-        'Triage & Hunt Analyst',
+        'anomaly-triage',
         'warn',
         `Detected runtime ${kind} on ${path}${count ? ` (${count} events)` : ''}; attached to open incident.`,
         'summary',
@@ -111,7 +111,7 @@ function projectSingleEvent(
     case 'EXPOSURE_ASSESSED': {
       const affected = payload?.affected === true || str(payload, 'outcome') === 'affected';
       return msg(
-        'Triage & Hunt Analyst',
+        'anomaly-triage',
         affected ? 'warn' : 'info',
         affected ? 'Confirmed lockfile exposure; handing off to reachability mapping.' : 'Target version is not affected.',
         'summary',
@@ -121,7 +121,7 @@ function projectSingleEvent(
     case 'CODE_GRAPH_BUILT': {
       const paths = num(payload, 'reachableCount');
       return msg(
-        'Recon & Threat Modeler',
+        'surface-mapper',
         'action',
         paths !== undefined
           ? `Mapped ${paths} reachable path(s) in the code graph.`
@@ -143,7 +143,7 @@ function projectSingleEvent(
     case 'EXPLOIT_CONFIRMED': {
       const attempts = num(payload, 'attempts');
       return msg(
-        'Red Team Operator',
+        'Red Team',
         'danger',
         `Confirmed exploit in isolated --network=none sandbox${attempts ? ` after ${attempts} attempt(s)` : ''}.`,
         'evidence',
@@ -152,16 +152,16 @@ function projectSingleEvent(
     case 'IMPACT_ORACLE_FROZEN':
       return msg('Arbiter', 'info', 'Froze deterministic impact oracle (clean=false -> exploited=true).', 'evidence');
     case 'CONTAINMENT_ACTIVATED':
-      return msg('Containment Officer', 'success', 'Gateway block rule activated after human approval.', 'shield');
+      return msg('containment-reviewer', 'success', 'Gateway block rule activated after human approval.', 'shield');
     case 'CONTAINMENT_LIFTED':
-      return msg('Containment Officer', 'info', 'Gateway block rule lifted by org_admin.', 'shield');
+      return msg('containment-reviewer', 'info', 'Gateway block rule lifted by org_admin.', 'shield');
     case 'CONTAINMENT_EXPIRED':
-      return msg('Containment Officer', 'warn', 'Gateway block rule expired and detached from proxy.', 'shield');
+      return msg('containment-reviewer', 'warn', 'Gateway block rule expired and detached from proxy.', 'shield');
     case 'HUNT_COMPLETED': {
       const matches = num(payload, 'matchCount') ?? 0;
       const before = payload?.seenBeforeDisclosure === true;
       return msg(
-        'Triage & Hunt Analyst',
+        'anomaly-triage',
         matches > 0 ? 'warn' : 'success',
         `Historical traffic hunt finished: ${matches} match(es)${before ? ' (observed prior to disclosure)' : ''}.`,
         'summary',
@@ -172,7 +172,7 @@ function projectSingleEvent(
       const from = str(payload, 'fromVersion');
       const to = str(payload, 'toVersion');
       return msg(
-        'Blue Team Engineer',
+        'Blue Team',
         applied ? 'success' : 'info',
         applied && from && to
           ? `Applied deterministic dependency upgrade ${from} -> ${to} (0 LLM tokens).`
@@ -182,16 +182,16 @@ function projectSingleEvent(
     }
     case 'ENGAGEMENT_ROUND_STARTED': {
       const round = num(payload, 'round') ?? 1;
-      return msg('Blue Team Engineer', 'action', `Started remediation round ${round}.`, 'summary');
+      return msg('Blue Team', 'action', `Started remediation round ${round}.`, 'summary');
     }
     case 'REMEDIATION_PLAN_READY': {
       const strategy = str(payload, 'strategy') ?? 'code_mitigation';
-      return msg('Blue Team Engineer', 'action', `Submitted remediation plan (${strategy}).`, 'summary');
+      return msg('Blue Team', 'action', `Submitted remediation plan (${strategy}).`, 'summary');
     }
     case 'ROUND_BYPASSED': {
       const round = num(payload, 'round');
       return msg(
-        'Red Team Operator',
+        'Red Team',
         'warn',
         `Bypassed candidate patch${round ? ` in round ${round}` : ''}; requesting stronger mitigation.`,
         'summary',
@@ -200,7 +200,7 @@ function projectSingleEvent(
     case 'ROUND_HELD': {
       const round = num(payload, 'round');
       return msg(
-        'Red Team Operator',
+        'Red Team',
         'success',
         `Candidate patch held against all public & adversarial variants${round ? ` (round ${round})` : ''}.`,
         'summary',
@@ -221,33 +221,33 @@ function projectSingleEvent(
       const cls = str(payload, 'changeClass') ?? 'stateful';
       const level = num(payload, 'autonomyLevel');
       return msg(
-        'Security Gatekeeper',
+        'gatekeeper-reviewer',
         'info',
         `Classified patch as ${cls}${level ? ` -> Autonomy Level ${level}` : ''}.`,
         'summary',
       );
     }
     case 'APPROVAL_REQUIRED':
-      return msg('Security Gatekeeper', 'warn', 'Draft PR queued for human approval.', 'summary');
+      return msg('gatekeeper-reviewer', 'warn', 'Draft PR queued for human approval.', 'summary');
     case 'ROLLOUT_STARTED':
-      return msg('Security Gatekeeper', 'action', 'Started staging canary rollout behind Shield Gateway.', 'shield');
+      return msg('gatekeeper-reviewer', 'action', 'Started staging canary rollout behind Shield Gateway.', 'shield');
     case 'ROLLOUT_STEP_PASSED': {
       const pct = num(payload, 'weightPct');
-      return msg('Security Gatekeeper', 'info', `Staging canary step${pct ? ` ${pct}%` : ''} passed health thresholds.`, 'shield');
+      return msg('gatekeeper-reviewer', 'info', `Staging canary step${pct ? ` ${pct}%` : ''} passed health thresholds.`, 'shield');
     }
     case 'ROLLOUT_PASSED':
-      return msg('Security Gatekeeper', 'success', 'Staging canary passed 100%; attaching evidence to Draft PR.', 'shield');
+      return msg('gatekeeper-reviewer', 'success', 'Staging canary passed 100%; attaching evidence to Draft PR.', 'shield');
     case 'ROLLOUT_ROLLED_BACK': {
       const reason = str(payload, 'reason') ?? 'canary threshold violated';
-      return msg('Security Gatekeeper', 'danger', `Canary rolled back to stable (${reason}). Containment remains active.`, 'shield');
+      return msg('gatekeeper-reviewer', 'danger', `Canary rolled back to stable (${reason}). Containment remains active.`, 'shield');
     }
     case 'DRAFT_PR_AUTO_OPENED':
     case 'DRAFT_PR_CREATED':
-      return msg('Security Gatekeeper', 'success', 'Opened GitHub Draft PR for human review & merge.', 'summary');
+      return msg('gatekeeper-reviewer', 'success', 'Opened GitHub Draft PR for human review & merge.', 'summary');
     case 'INCIDENT_ESCALATED':
-      return msg('Security Gatekeeper', 'warn', 'Escalated incident to accountable human.', 'summary');
+      return msg('gatekeeper-reviewer', 'warn', 'Escalated incident to accountable human.', 'summary');
     case 'INCIDENT_RESOLVED':
-      return msg('Security Gatekeeper', 'success', 'Incident marked resolved after human action.', 'summary');
+      return msg('gatekeeper-reviewer', 'success', 'Incident marked resolved after human action.', 'summary');
     case 'AUDIT_FAILED': {
       const reason = str(payload, 'reason') ?? 'Pipeline step failed';
       return msg(explicitRole ?? 'Arbiter', 'danger', reason, 'summary');

@@ -1,5 +1,17 @@
 import { httpClient } from '@/shared/auth/authClient';
+import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import type { HttpClient } from './httpClient';
+import type { LlmReasoningEffortDto, ModelSelectionDto } from './integrationsApi';
+
+export const AGENT_TEAMS = ['red', 'blue', 'arbiter', 'intel'] as const;
+export type AgentTeamDto = (typeof AGENT_TEAMS)[number];
+
+export const AGENT_TEAM_LABELS: Record<AgentTeamDto, string> = {
+  red: 'Red Team',
+  blue: 'Blue Team',
+  arbiter: 'Arbiter',
+  intel: 'Threat Intel',
+};
 
 // Engineer-in-the-loop surface (Red Team Engine v2, Phase 8): finding feedback, business
 // invariants, and the read-only campaign blackboard. Mirrors backend api/v1/security/campaigns.routes.ts.
@@ -112,8 +124,10 @@ export interface FindingCandidateDto {
 
 export interface CampaignAgentRunDto {
   id: string;
+  /** The red-lead run that spawned this sub-agent; null for red-lead, orchestrator fallback and judge runs. */
+  parentRunId: string | null;
   agent: string;
-  workerId: string;
+  team: AgentTeamDto;
   modelId: string;
   effort: string | null;
   playbookId: string | null;
@@ -124,7 +138,8 @@ export interface CampaignAgentRunDto {
   stopReason: string | null;
   summary: string | null;
   startedAt: string;
-  finishedAt: string;
+  /** Null while the run is still open. */
+  finishedAt: string | null;
 }
 
 export type JudgeVerdictDto = 'confirmed' | 'not_confirmed' | 'inconclusive' | 'fixed' | 'not_fixed';
@@ -179,18 +194,52 @@ export interface CampaignListFilterDto {
   limit?: number;
 }
 
+export interface AgentEffectiveSettingDto {
+  modelId: string | null;
+  providerConfigId: string | null;
+  effortCeiling: LlmReasoningEffortDto | null;
+  enabled: boolean;
+  disabledBy: 'team' | 'agent' | null;
+}
+
+export interface AgentSettingDto {
+  scopeKind: 'team' | 'agent';
+  scopeId: string;
+  model: ModelSelectionDto | null;
+  effort: LlmReasoningEffortDto | null;
+  enabled: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export type UpdateAgentSettingInputDto =
+  | {
+      scopeKind: 'team';
+      scopeId: AgentTeamDto;
+      model: ModelSelectionDto | null;
+      effort: LlmReasoningEffortDto | null;
+      enabled: boolean;
+    }
+  | {
+      scopeKind: 'agent';
+      scopeId: string;
+      model: ModelSelectionDto | null;
+      effort: LlmReasoningEffortDto | null;
+      enabled: boolean;
+    };
+
 export interface AgentCatalogEntryDto {
   name: string;
-  team: string;
-  ownerWorker: string;
-  effort: string;
+  team: AgentTeamDto;
+  effort: LlmReasoningEffortDto;
   stage: string;
-  requestedTools: string[];
+  tools: string[];
   skills: string[];
   playbooks: string[];
   maxSteps: number;
   output: string | null;
   systemPrompt: string;
+  setting: AgentEffectiveSettingDto;
 }
 
 export type PlaybookVersionStatusDto = 'proposed' | 'active' | 'superseded' | 'rejected';
@@ -271,7 +320,7 @@ export interface RulesOfEngagementDto {
 }
 
 export interface AgentCostDto {
-  workerId: string;
+  team: AgentTeamDto;
   agent: string;
   modelId: string;
   runs: number;
@@ -418,7 +467,10 @@ export function createCampaignsApi(client: HttpClient) {
       client.post<CampaignDto>(`/security/campaigns/${enc(campaignId)}/agents/${enc(agent)}/stop`, {}),
     agentCosts: () => client.get<{ agentCosts: AgentCostDto[] }>('/security/agent-costs'),
 
-    listAgents: () => client.get<{ agents: AgentCatalogEntryDto[] }>('/security/agents'),
+    listAgents: () => client.get<{ agents: AgentCatalogEntryDto[] }>(API_ENDPOINTS.security.agents),
+    listAgentSettings: () => client.get<{ settings: AgentSettingDto[] }>(API_ENDPOINTS.security.agentSettings),
+    updateAgentSetting: (input: UpdateAgentSettingInputDto) =>
+      client.put<AgentSettingDto>(API_ENDPOINTS.security.agentSettings, input),
     listPlaybooks: () => client.get<{ playbooks: PlaybookCatalogEntryDto[] }>('/security/playbooks'),
     proposePlaybookVersion: (playbookId: string, input: { markdown: string; rationale: string }) =>
       client.post<{ version: PlaybookVersionDto; activationRequest: ActivationRequestDto }>(`/security/playbooks/${enc(playbookId)}/versions`, input),

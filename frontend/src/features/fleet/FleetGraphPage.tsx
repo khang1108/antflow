@@ -42,7 +42,7 @@ import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { GraphInspectorRail, type InspectorSelection } from './components/GraphInspectorRail';
 import { LensToolbar } from './components/LensToolbar';
 import {
@@ -65,10 +65,10 @@ const NODE_TYPES = {
 } as const;
 
 export function FleetGraphPage() {
-  const graphNavIntent = useWorkforceStore((s) => s.graphNavIntent);
-  const clearGraphNavIntent = useWorkforceStore((s) => s.clearGraphNavIntent);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const graphNavIntent = useAppStore((s) => s.graphNavIntent);
+  const clearGraphNavIntent = useAppStore((s) => s.clearGraphNavIntent);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 
@@ -107,6 +107,9 @@ export function FleetGraphPage() {
   const [incidents, setIncidents] = useState<FleetIncident[]>([]);
   const [dispatchBusy, setDispatchBusy] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, IncidentReplyDraft>>({});
+  const [cveDrawerOpen, setCveDrawerOpen] = useState(() =>
+    Boolean(graphNavIntent?.cvePackage || graphNavIntent?.cveSymbol),
+  );
 
   useEffect(() => {
     if (graphNavIntent) {
@@ -553,7 +556,7 @@ export function FleetGraphPage() {
           </button>
           {level === 'service' && selectedTargetId && (
             <>
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
               <span className="rounded-full bg-[#22222c] px-3 py-1 font-semibold text-zinc-100">
                 L2 · {selectedTargetId}
               </span>
@@ -589,9 +592,29 @@ export function FleetGraphPage() {
 
       {level === 'fleet' ? (
         <>
+          <div className="af-island flex items-center justify-between px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs text-zinc-300">
+              <Search className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="font-medium">CVE Blast-Radius &amp; Dispatch Lookup</span>
+              {appliedCve.pkg && (
+                <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-amber-300">
+                  {appliedCve.pkg}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCveDrawerOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-input)] bg-[var(--bg-input)] px-3 py-1 text-xs font-medium text-zinc-300 hover:text-zinc-100 cursor-pointer"
+            >
+              {cveDrawerOpen ? 'Hide lookup' : 'Open lookup'}
+              <ChevronRight className={`h-3.5 w-3.5 transition-transform ${cveDrawerOpen ? 'rotate-90' : ''}`} />
+            </button>
+          </div>
           <form
+            hidden={!cveDrawerOpen}
             onSubmit={(e) => void handleDispatchLookup(e)}
-            className="af-island flex flex-wrap items-end gap-3 p-4 sm:p-5"
+            className={cveDrawerOpen ? 'af-island flex flex-wrap items-end gap-3 p-4 sm:p-5' : 'hidden'}
           >
             <label className="min-w-[180px] flex-1 space-y-1.5">
               <span className="block text-[0.76rem] font-medium text-zinc-400">
@@ -667,7 +690,7 @@ export function FleetGraphPage() {
           )}
 
           {fleetLoading ? (
-            <div className="af-island flex h-[420px] items-center justify-center text-xs text-zinc-500">
+            <div className="af-island flex h-[420px] items-center justify-center text-xs text-zinc-400">
               Scanning org-registered repositories deterministically (0 LLM tokens)…
             </div>
           ) : !fleet || fleet.services.length === 0 ? (
@@ -780,7 +803,7 @@ export function FleetGraphPage() {
                     Cross-Service Links ({fleet.crossServiceLinks.length})
                   </h2>
                   {fleet.crossServiceLinks.length === 0 ? (
-                    <p className="text-xs text-zinc-500">No cross-service links detected yet.</p>
+                    <p className="text-xs text-zinc-400">No cross-service links detected yet.</p>
                   ) : (
                     <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
                       {fleet.crossServiceLinks.map((link, idx) => (
@@ -806,7 +829,7 @@ export function FleetGraphPage() {
                     Cross-Service Attack Paths ({fleet.crossServiceAttackPaths.length})
                   </h2>
                   {fleet.crossServiceAttackPaths.length === 0 ? (
-                    <p className="text-xs text-zinc-500">No cross-service attack paths detected.</p>
+                    <p className="text-xs text-zinc-400">No cross-service attack paths detected.</p>
                   ) : (
                     <ul className="max-h-72 space-y-2 overflow-y-auto pr-1 font-mono text-xs">
                       {fleet.crossServiceAttackPaths.map((p, idx) => (
@@ -818,7 +841,7 @@ export function FleetGraphPage() {
                             [{p.producerServiceId}] {p.producerEntry} → [{p.consumerServiceId}]{' '}
                             {p.consumerSink}
                           </div>
-                          <div className="mt-1 text-[0.76rem] text-zinc-500">
+                          <div className="mt-1 text-[0.76rem] text-zinc-400">
                             {p.protocol}:{p.channelName} ·{' '}
                             <span className={p.consumerGuarded ? 'text-emerald-400' : 'text-rose-400'}>
                               {p.consumerGuarded ? 'consumer guarded' : 'consumer unguarded'}
@@ -853,7 +876,7 @@ export function FleetGraphPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <span className="font-semibold text-zinc-100">{inc.title}</span>
-                              <span className="ml-2 font-mono text-[0.76rem] text-zinc-500">{inc.id}</span>
+                              <span className="ml-2 font-mono text-[0.76rem] text-zinc-400">{inc.id}</span>
                             </div>
                             <span className="rounded-full border border-[#fb923c]/30 bg-[#fb923c]/10 px-2.5 py-0.5 font-mono text-[0.76rem] text-[#fb923c]">
                               {inc.status}
@@ -995,7 +1018,7 @@ export function FleetGraphPage() {
           )}
 
           {l2Loading && !l2Graph ? (
-            <div className="af-island flex h-[500px] items-center justify-center text-xs text-zinc-500">
+            <div className="af-island flex h-[500px] items-center justify-center text-xs text-zinc-400">
               Projecting {selectedTargetId} security graph ({lens})…
             </div>
           ) : l2Graph && l2Graph.nodes.length === 0 ? (

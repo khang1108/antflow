@@ -8,7 +8,7 @@ import { VirtualOfficePage } from './VirtualOfficePage';
 const fixture = vi.hoisted(() => ({ workers: [] as OfficeWorker[] }));
 
 vi.mock('./state/dataSource', () => ({
-  createStudioOfficeDataSource: () => ({ getSnapshot: () => fixture.workers }),
+  buildOfficeAgentsFromOpenRuns: () => fixture.workers,
 }));
 vi.mock('./state/useIncidentActivity', () => ({
   useIncidentActivity: () => ({
@@ -26,9 +26,9 @@ vi.mock('./components/WarRoomChatPanel', () => ({ WarRoomChatPanel: () => null }
 
 function makeWorker(index: number): OfficeWorker {
   return {
-    workerId: `worker-${index}`,
-    displayName: `Worker ${index}`,
-    role: 'Blue Team Engineer',
+    workerId: `run-${index}`,
+    displayName: `agent-${index}`,
+    role: 'Blue Team',
     modelLabel: 'Test model',
     department: 'Security Operations',
     characterId: 'office-char-01',
@@ -43,13 +43,15 @@ function makeWorker(index: number): OfficeWorker {
 }
 
 describe('VirtualOfficePage camera switcher', () => {
-  it.each([0, 3, 8, 12])('keeps all camera views without agent counts for %i workers', (count) => {
+  it.each([0, 3, 8, 12])('keeps the campaign entry and all camera views without agent counts for %i agents', (count) => {
     fixture.workers = Array.from({ length: count }, (_, index) => makeWorker(index));
     const html = renderToStaticMarkup(createElement(VirtualOfficePage));
     const buttonLabels = Array.from(html.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs),
       (match) => (match[1] ?? '').replace(/<[^>]+>/g, '').trim());
 
+    expect(html).toContain('aria-label="Office campaign activity"');
     expect(buttonLabels).toEqual([
+      'Campaigns',
       'Campus',
       ...STAGE_ROOM_ORDER.map((roomId) => STAGE_ROOM_META[roomId].shortLabel),
     ]);

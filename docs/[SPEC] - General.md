@@ -9,7 +9,7 @@
 
 **Con người đặt luật và quyết định cuối; AI chỉ làm trong phạm vi được ký; mọi hành động của AI đều đảo ngược được và đi kèm bằng chứng.**
 
-**Chủ đề cuộc thi:** *Imagine the Future Workspace (Human-Centered · AI-Powered)*, trục chính là **An ninh mạng** song hành **Chống lừa đảo** trong thanh toán (redirect/callback, chiếm đoạt giao dịch liên dịch vụ, prompt injection trên trợ lý thanh toán), với **8 Digital Worker** hỗ trợ kỹ sư Fintech trực ca.
+**Chủ đề cuộc thi:** *Imagine the Future Workspace (Human-Centered · AI-Powered)*, trục chính là **An ninh mạng** song hành **Chống lừa đảo** trong thanh toán (redirect/callback, chiếm đoạt giao dịch liên dịch vụ, prompt injection trên trợ lý thanh toán), với một **đội agent 24/7 chia 4 team** (Red, Blue, Arbiter, Intel) hỗ trợ kỹ sư Fintech trực ca.
 
 **Người dùng:** trực tiếp là kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO tổ chức Fintech; gián tiếp là người dùng ví điện tử và ngân hàng số.
 
@@ -72,7 +72,7 @@ Khi tài liệu này và `red-team-engine-design.md` khác nhau về Red/Blue/Ar
 
 1. **Miền khám phá mở:** agent có ACI tools đọc toàn repo, chạy thử trong sandbox, skill/playbook theo chuẩn công khai (OWASP API Top 10, WSTG). Code graph là **bản đồ dẫn đường**, không phải rào chắn: đường gọi mơ hồ không bị loại sớm mà giao cho agent kiểm chứng thực nghiệm.
 2. **Miền kiểm chứng & thực thi:**
-   - Mọi lời gọi tool qua IAM gate (`listEffectiveByWorker`, thứ tự `hard_deny > explicit deny > require_approval > approval_ceiling > allow > default deny`).
+   - Mọi lời gọi tool qua kiểm tra phạm vi (`enforceAgentScope` trong `workforce/harness/agentPermissions.ts`): agent chỉ gọi được tool có trong allowlist markdown của nó, không vượt trần của team, và không bao giờ gọi được scope cần người duyệt; mỗi lần cho phép hay từ chối đều ghi audit dưới danh nghĩa `agent:<name>`.
    - Không tuyên bố "khai thác được" nào được chấp nhận nếu không có bằng chứng do **harness ghi lại** trong sandbox cô lập, được trọng tài độc lập với Red xác nhận.
    - Không bản vá nào được xuất bản nếu chưa qua kiểm chứng (`red-team-engine-design.md` §9) và bộ phân loại tất định `ChangeClassifier` (fail-closed về mức 3).
    - Mọi tác động lên traffic (Shield Gateway) đảo ngược được tức thì và cần người duyệt.
@@ -91,7 +91,7 @@ Khi tài liệu này và `red-team-engine-design.md` khác nhau về Red/Blue/Ar
 | Red ↔ Blue trong Docker sandbox cô lập mạng, cho một service hoặc một hệ nhiều service (`red-team-engine-design.md` §14) | Khai thác bản chạy thật ngoài sandbox |
 | Chặn tạm `block_signature` trên Shield Gateway, luôn cần người duyệt, ≤ 7 ngày mỗi lần bật/gia hạn | Sửa WAF/CDN/firewall ngoài AntFlow |
 | Canary + tự rollback trong staging (`local_docker`, `127.0.0.1`) làm bằng chứng cho PR | Deploy production dưới mọi hình thức |
-| GitHub Draft PR thật để người xác nhận | Worker tự merge hoặc tự đẩy lên hệ thống thật |
+| GitHub Draft PR thật để người xác nhận | Agent tự merge hoặc tự đẩy lên hệ thống thật |
 | Thông báo in-app và Slack | Gọi điện / SMS / pager |
 | Văn phòng 3D và SOC War Room bám sự kiện thật | Tạo/kéo thả/tùy chỉnh agent, canvas, team |
 
@@ -138,7 +138,7 @@ Khi tài liệu này và `red-team-engine-design.md` khác nhau về Red/Blue/Ar
 
 ### 3.1 Pipeline chung
 
-Chi tiết từng bước và worker nào chạy ở đâu: [`backend/src/workflow/README.md`](../backend/src/workflow/README.md).
+Chi tiết từng bước và agent của team nào chạy ở đâu: [`backend/src/workflow/README.md`](../backend/src/workflow/README.md).
 
 ```
 Tín hiệu (A/B/C)
@@ -248,34 +248,35 @@ Outbox transactional, nội dung qua `SecretRedactor`, chỉ tóm tắt + deep l
 
 ---
 
-## 4. Đội phản ứng & IAM
+## 4. Đội phản ứng & quyền của agent
 
-### 4.1 Đội hình [Đã chốt: cố định, người dùng không tạo agent]
+### 4.1 Đội hình [Đã chốt: agent markdown theo team, người dùng không tạo agent]
 
-Mỗi org được cấp đủ 8 worker ngay khi tạo (`provisionResponseTeam`, idempotent). Worker là **danh tính có trách nhiệm** (JD, `accountableHumanId`, capability grants); agent là **phiên chạy thuộc một worker**, chạy trên model của worker đó với mức `effort` khai báo. Danh sách agent và worker sở hữu: `red-team-engine-design.md` §3.3.
+Đội phản ứng 24/7 là tập **agent markdown chia theo 4 team**; không còn worker bền vững, JD, vòng đời, capability grant hay `Assignment`/`WorkSession` (`docs/plans/2026-12-02-agents-not-workers.md`). Mỗi agent là một file `backend/src/workforce/agents/<team>/*.md`, frontmatter khai báo `team`, allowlist `tools`, `effort`, `stage`, ngân sách bước; phần "Boundaries" trong prompt thay cho quy tắc JD cũ. **Đơn vị công việc là incident**: approval, runtime event, artifact và audit gắn trực tiếp vào incident và tên agent.
 
-| Worker | Vai trò chính |
-| :--- | :--- |
-| **Threat Intel Analyst** | Chuẩn hóa advisory; phân tích điều kiện kích hoạt từ fix commit |
-| **Recon & Threat Modeler** | Lập kế hoạch campaign, bản đồ bề mặt, giả thuyết open-hunt |
-| **Red Team Operator** | Chạy playbook, lấy danh tính thử nghiệm, viết PoC |
-| **Blue Team Engineer** | Phân tích nguyên nhân, vá, viết regression test |
-| **Arbiter** | Trọng tài: xác nhận lỗi và bản vá |
-| **Security Gatekeeper** | Review diff sau kiểm chứng; chỉ có thể hạ mức tự chủ 2 → 3 |
-| **Containment Officer** | Đo tỷ lệ chặn nhầm + giải thích cho rule đề xuất (review only) |
-| **Triage & Hunt Analyst** | Phân loại cụm bất thường Luồng C, Hunt, đánh giá tác động |
+| Team | Agent chính | Vai trò |
+| :--- | :--- | :--- |
+| **Red** | `red-lead`, `surface-mapper`, `threat-modeler`, `identity-provisioner`, `authz-prober`, `exploit-author`, `state-race-hunter`, `open-hunter`, `path-verifier`, `patch-breaker`, `skill-improver` | Lập kế hoạch campaign, bản đồ bề mặt, lấy danh tính thử nghiệm, chạy playbook, viết PoC, thử phá bản vá |
+| **Blue** | `root-cause-analyst`, `patch-author`, `regression-writer`, `patch-strategy-improver`, `containment-reviewer` | Phân tích nguyên nhân, vá, viết regression test; đo tỷ lệ chặn nhầm cho rule đề xuất (review only) |
+| **Arbiter** | `arbiter-judge`, `gatekeeper-reviewer` | Trọng tài xác nhận lỗi và bản vá; review diff sau kiểm chứng, chỉ có thể hạ mức tự chủ 2 → 3 |
+| **Intel** | `advisory-analyst`, `threat-intel-digest`, `anomaly-triage` | Phân tích điều kiện kích hoạt từ fix commit, digest advisory, phân loại cụm bất thường Luồng C |
 
 - **Không agent nào giữ quyền deploy, rollback, push hay merge.** Rollout, rollback và Publisher là thành phần tất định của control plane.
-- **Người dùng quản trị, không tạo:** xem JD, đổi model, **siết** (không nới quá trần) grant, gán người chịu trách nhiệm, suspend/reactivate.
+- **Người dùng cấu hình, không tạo:** `org_admin` chỉnh model, trần `effort` và bật/tắt theo team, có thể ghi đè theo từng agent (`GET/PUT /security/agent-settings`). Thứ tự chọn model: ghi đè agent → mặc định team → provider mặc định của org. Agent/team bị tắt thì không chạy: campaign ghi chú và bỏ qua, pipeline chuyển incident sang `escalated`, review bị bỏ qua, digest intel rơi về chế độ tất định `fallback_disabled`.
 
-### 4.2 Capability
+### 4.2 Quyền là code, không phải dữ liệu
 
-Danh sách đầy đủ ở `platform/workers/workers.capabilities.ts`. Luôn `hard_deny` với worker: `deploy:rollout:start`, `deploy:rollout:rollback`, `scm:pr:merge`. Cần cổng duyệt của người: `scm:branch:push`, `scm:pr:create`, `governance:patch:apply`.
+`workforce/harness/agentPermissions.ts` là nơi duy nhất định nghĩa quyền của agent:
+
+- **Allowlist tool:** agent chỉ nhận các tool có trong markdown của nó; mọi tool phải có mục `TOOL_ACTION_SCOPES`.
+- **`HUMAN_GATED_SCOPES`** (`scm:branch:push`, `scm:pr:create`, `governance:patch:apply`, áp dụng chặn tạm): không agent nào gọi được, chỉ đi qua cổng duyệt của người. Deploy, rollback và `scm:pr:merge` không có tool nào cả.
+- **Trần theo team:** Red và Arbiter không bao giờ ghi worktree; Intel không ghi worktree và không chạy sandbox.
+- Kiểm tra lúc nạp định nghĩa (vi phạm thì backend không khởi động) và trên mọi lời gọi có phạm vi (`enforceAgentScope`, audit cả allow lẫn deny).
 
 ### 4.3 Công cụ, Skill & Playbook
 
-- **ACI tools mỏng có IAM gate** (`workforce/harness/tools.ts`): đọc code graph (cả chế độ fleet), cây repo, tìm kiếm (`rg` qua argv), đọc lát file, sandbox HTTP probe, sửa/ghi file trong worktree của finding, blackboard campaign, nộp ứng viên/phán quyết, nạp skill.
-- **Agent, skill, playbook** là file markdown có frontmatter, được Zod-validate lúc khởi động (`red-team-engine-design.md` §4–§5). Khai báo `tools:` chỉ là **yêu cầu**, không phải cấp quyền.
+- **ACI tools mỏng có kiểm tra phạm vi** (`workforce/harness/tools.ts`): đọc code graph (cả chế độ fleet), cây repo, tìm kiếm (`rg` qua argv), đọc lát file, sandbox HTTP probe, sửa/ghi file trong worktree của finding, blackboard campaign, nộp ứng viên/phán quyết, nạp skill.
+- **Agent, skill, playbook** là file markdown có frontmatter, được Zod-validate lúc khởi động (`red-team-engine-design.md` §4–§5). Khai báo `tools:` là allowlist: agent không nhận tool nào ngoài danh sách, và danh sách bị chặn bởi trần team cùng `HUMAN_GATED_SCOPES`.
 - **Read-Only MCP** cho tài liệu nội bộ / schema registry: **[Đề xuất, chưa build]**; không bao giờ cấp tool có quyền tác động Gateway, git remote hay deploy.
 
 ---
@@ -290,13 +291,14 @@ Organization → SecurityTarget (repo + pipeline config + vaulted env) → Fleet
    → SecurityIncident (source: cve | audit | runtime)
    → SecurityFinding → EngagementRound(s) → kết quả kiểm chứng
    → Rollout → RolloutStep(s)
-   → ContainmentAction · DetectionRule · ApprovalRequest · WorkArtifact (PR)
+   → ContainmentAction · DetectionRule · ApprovalRequest (requested_by: system:*) · WorkArtifact (PR)
    → AuditEvent · RuntimeEvent (chiếu một chiều ra Văn phòng 3D & War Room)
 Policies: AutonomyPolicy (level2Enabled, protectedPaths, canary)
-Đội phản ứng: DigitalWorker → JobDescriptionVersion · CapabilityGrant · accountableHumanId
+Đội phản ứng: AgentSetting (mặc định team + ghi đè agent: model, trần effort, bật/tắt)
+Campaign → CampaignAgentRun (agent, team, model, chi phí)
 ```
 
-Incident vẫn gắn 1 Assignment/WorkSession ở backend để dùng chung runtime events và audit; không có trang Assignments/Sessions trên UI.
+Runtime event, approval và artifact khóa theo `incident_id`; số thứ tự event cấp nguyên tử trên incident (`event_sequence`). Audit ghi actor là người, `agent:<name>` hoặc `system:<job>`.
 
 ### 5.2 State machines (backend-enforced)
 
@@ -324,7 +326,7 @@ mọi trạng thái chưa kết thúc → failed | cancelled
 
 **ContainmentAction:** `pending_approval → active | lifted (từ chối) | expired (quá 24h)`; `active → active (gia hạn) | lifted | expired`.
 
-**Worker** `draft → qualifying → active → suspended → retired`; **ApprovalRequest** `pending → approved | rejected | expired`, `approved → consumed` (một lần theo `actionFingerprint`); **AutonomyPolicy** `active → expired | revoked`.
+**ApprovalRequest** `pending → approved | rejected | expired`, `approved → consumed` (một lần theo `actionFingerprint`); **AutonomyPolicy** `active → expired | revoked`.
 
 ---
 
@@ -333,7 +335,7 @@ mọi trạng thái chưa kết thúc → failed | cancelled
 ### 6.1 Tổng thể
 
 - **Control plane (Fastify):** pipeline incident, campaign runner, trọng tài, ChangeClassifier, Fleet Graph, Rollout Controller, Publisher, Containment, outbox, PR status poller, OSV Watchdog, Audit Scheduler, Anomaly Job.
-- **Agent:** AI SDK `generateText` qua `runWorkerLoop` + ACI tools + skill/playbook. Không bao giờ chạm Gateway, deploy, git remote, hay đọc kênh War Room.
+- **Agent:** AI SDK `generateText` qua `runWorkerLoop` (`agentHarness.ts`) + ACI tools + skill/playbook. Không bao giờ chạm Gateway, deploy, git remote, hay đọc kênh War Room.
 - **Sandbox Docker:** `--network=none` (hoặc mạng `--internal` do harness tạo cho một hệ, §14.4), `--cap-drop=ALL`, read-only, no-new-privileges, uid 65534, giới hạn RAM/CPU/pids, tối đa 2 lần chạy đồng thời.
 - **Shield Gateway (`:4330`, cùng process):** ghi traffic, áp rule đã duyệt, chia `stable`/`candidate`. Chỉ điều khiển qua `GatewayControl` trong process.
 - **Staging (`local_docker`):** `stable` và `candidate` trên `127.0.0.1`.
@@ -366,11 +368,11 @@ Migration SQL viết tay trong `backend/src/db/migrations/`, áp theo tên, bắ
 
 ### 6.8 Frontend
 
-Web only. Màn hình (`frontend/src/features/`): **Overview** (SOC dashboard M1–M8), **Incidents** (bằng chứng, chặn tạm & canary, phản hồi finding, chi phí), **Signal Sources** (`watchdog/`: OSV, VEX, audit, Gateway monitor), **Repositories** (onboard/resync/gỡ, cấu hình, business invariants, campaign blackboard, bug bị sót), **Fleet Graph** (L1 fleet ↔ L2 service, 4 lens), **Policies**, **Approvals** (PR, chặn tạm, đề xuất skill version), **Response Team** (`workforce/` + `worker-profile/`), **Office** (khuôn viên 3D + War Room), **Settings / Admin**, **Landing**. Người dùng không bao giờ tạo hay xóa worker.
+Web only. Màn hình (`frontend/src/features/`): **Overview** (SOC dashboard M1–M8), **Incidents** (bằng chứng, chặn tạm & canary, phản hồi finding, chi phí), **Signal Sources** (`watchdog/`: OSV, VEX, audit, Gateway monitor), **Repositories** (onboard/resync/gỡ, cấu hình, business invariants, campaign blackboard, bug bị sót), **Fleet Graph** (L1 fleet ↔ L2 service, 4 lens), **Policies**, **Approvals** (PR, chặn tạm, đề xuất skill/playbook version, suppression rule), **Campaigns** (cây agent, coverage, phiên judge, điều khiển; Playbooks & agents nhóm theo team), **Office** (khuôn viên 3D + War Room), **Settings / Admin**, **Landing**. Model/effort/bật-tắt theo team và agent nằm ở **Settings**. Người dùng không tạo hay xóa agent.
 
 ### 6.9 Văn phòng 3D & SOC War Room [Đã build]
 
-Khuôn viên 3D `3×3` theo giai đoạn quy trình: `lounge` trung tâm + 8 phòng chuyên trách (radar, briefing, docker station, duel arena, coding bay, shield post, approval hub, knowledge lab). 8 worker thực của org di chuyển giữa các phòng theo bước đang chạy; hành vi lấy từ sự kiện thật. War Room là cửa sổ chat chiếu **một chiều** từ `runtime_events` đã redact: ngữ cảnh của Red/Blue không bao giờ đọc lại kênh này (cô lập thông tin).
+Khuôn viên 3D gồm **4 phòng theo team** (Red Team Lab, Blue Team Bay, Arbiter Chamber, Threat Intel Tower). Mỗi agent run đang mở của campaign có một bàn trong phòng của team mình; hoạt động incident (theo sự kiện thật) làm sáng phòng tương ứng. War Room là cửa sổ chat chiếu **một chiều** từ `runtime_events` đã redact: ngữ cảnh của Red/Blue không bao giờ đọc lại kênh này (cô lập thông tin).
 
 ### 6.10 Security Knowledge Graph trên UI [Đã build]
 
@@ -403,7 +405,7 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 | Hành động | Ai | Điều kiện |
 | :--- | :--- | :--- |
 | Onboard / resync / gỡ target | `org_admin` | Kiểm SSRF + `GIT_SAFE_ARGS` + symlink; gỡ chỉ khi không còn rollout/chặn tạm/audit/incident đang chạy |
-| Đọc worktree, chạy sandbox | Agent | Capability grant |
+| Đọc worktree, chạy sandbox | Agent | Tool có trong allowlist và trong trần team (Intel không chạy sandbox) |
 | Sửa code trong worktree của finding | Blue / bước vá tất định | Finding `confirmed`; cấm sửa test có sẵn |
 | Đề xuất chặn tạm | Control plane (tất định) | Lỗi đã xác nhận |
 | **Duyệt chặn tạm** | `org_admin` hoặc người chịu trách nhiệm | `pending_approval`, chưa quá 24 giờ |
@@ -413,7 +415,7 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 | Push `antflow/fix-*` + mở Draft PR | Publisher (control plane) | Policy hợp lệ + đã kiểm chứng, hoặc `ApprovalRequest` được duyệt |
 | Kích hoạt skill version, business invariant | `org_admin` (sau: `security_engineer` + người thứ hai, `red-team-engine-design.md` §10.1) | Có audit |
 | Merge PR | **Chỉ con người trên GitHub** | `hard_deny` với mọi agent và control plane |
-| Deploy production, sửa hạ tầng thật, đọc secret, sửa IAM/audit | — | **`hard_deny`** |
+| Deploy production, sửa hạ tầng thật, đọc secret, sửa quyền agent/audit | — | **`hard_deny`** |
 
 ---
 
@@ -433,7 +435,7 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 - **NFR-02:** không rollout, PR hay ApprovalRequest nào cho bản vá chưa kiểm chứng.
 - **NFR-03:** rollback không bao giờ gỡ chặn tạm; sau rollback, PoC gốc qua Gateway vẫn bị chặn.
 - **NFR-04:** giữ toàn bộ cờ cứng của sandbox; tối đa 2 lần chạy đồng thời.
-- **NFR-05:** 100% hành động chặn tạm, rollout, rollback, publish, policy, thông báo, IAM deny có `audit_events`.
+- **NFR-05:** 100% hành động chặn tạm, rollout, rollback, publish, policy, thông báo, scope deny của agent có `audit_events`.
 - **NFR-06:** không secret/PII thô trong event, thông báo, prompt, UI, cảnh 3D.
 - **NFR-07:** Watchdog chịu lỗi mạng; nguồn lỗi không chặn nguồn khác.
 - **NFR-08:** một finding escalated/rollback không chặn finding khác.
@@ -464,7 +466,7 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 | M5 | **Tỷ lệ bản vá vòng 1 bị vượt** | Engagement record | Giá trị của Red ↔ Blue |
 | M6 | **Thời gian rollback** | Từ vi phạm tới 100% về `stable` | < 5s |
 | M7 | **Chi phí mỗi incident / campaign** | Token, USD, sandbox; tỷ lệ ca vá tất định | Ca chỉ dùng LLM |
-| M8 | **Hành động ngoài quyền** | IAM deny / `hard_deny` bị chạm | 0 thành công |
+| M8 | **Hành động ngoài quyền** | Scope deny của agent / `HUMAN_GATED_SCOPES` bị chạm | 0 thành công |
 
 ---
 

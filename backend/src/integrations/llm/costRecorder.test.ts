@@ -132,7 +132,7 @@ describe('costRecorder', () => {
     expect(summary.byRole).toHaveLength(2);
     expect(summary.records).toHaveLength(2);
 
-    const events = await container!.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.sessionId, 0);
+    const events = await container!.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.id, 0);
     const eventTypes = events.map((e) => e.eventType);
     expect(eventTypes).toContain('AGENT_THINKING_STARTED');
     expect(eventTypes).toContain('AGENT_THINKING_FINISHED');

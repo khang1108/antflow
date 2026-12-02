@@ -2,7 +2,6 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ForbiddenError } from '../../core/errors';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
 import { createSecurityTools } from '../../workforce/harness/tools';
 import {
@@ -242,7 +241,7 @@ async def consume_events(consumer, mq_channel):
     expect(scoped.nodes.some((n) => n.label === 'POST /legacy')).toBe(false);
   });
 
-  it('exposes IAM-gated fleet_* queries on query_code_graph tool and honors explicit deny precedence', async () => {
+  it('exposes audited fleet_* queries on the query_code_graph tool', async () => {
     const repoDir = makeRepo({
       'app.py': `
 import yaml
@@ -257,31 +256,14 @@ def parse_doc(raw: str):
     });
     const fleet = buildFleetKnowledgeGraph([{ targetId: 'vault-py', graph: codeGraph }]);
 
-    let allowEffect: 'allow' | 'deny' = 'allow';
     const audits: unknown[] = [];
     const tools = createSecurityTools({
       orgId: 'org-1',
-      workerId: 'wrk-recon',
+      agent: { name: 'surface-mapper', team: 'red' },
       sessionId: 'sess-1',
       workspaceRoot: repoDir,
       codeGraph,
       fleetGraphProvider: () => fleet,
-      capabilityGrantRepository: {
-        listEffectiveByWorker: async () => [
-          {
-            id: 'g1',
-            orgId: 'org-1',
-            workerId: 'wrk-recon',
-            actionScope: 'workspace:files:read',
-            resourceScope: `workspace:${repoDir}`,
-            effect: allowEffect,
-            createdBy: 'u1',
-            createdAt: '2026-11-25T00:00:00.000Z',
-            expiresAt: null,
-            revokedAt: null,
-          },
-        ],
-      } as never,
       auditRepository: {
         append: async (_ctx: unknown, entry: unknown) => {
           audits.push(entry);
@@ -305,15 +287,7 @@ def parse_doc(raw: str):
       affectedServices: ['vault-py'],
     });
 
-    // Explicit deny via listEffectiveByWorker blocks fleet_overview and records denied audit
-    allowEffect = 'deny';
-    await expect(
-      tools.query_code_graph.execute!(
-        { query: 'fleet_overview' },
-        { toolCallId: 'tc2', messages: [], context: {} },
-      ),
-    ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(audits.length).toBe(2);
+    expect(audits).toEqual([expect.objectContaining({ action: 'workspace:files:read', outcome: 'success' })]);
   });
 
   it('deduplicates declared producers when static_ast exists, honors targetServiceId, and resolves Python os.getenv fallbacks without .env.sandbox', () => {

@@ -5,8 +5,8 @@ import { incidentDetailSchema, type IncidentDetail } from '@contracts/index';
 import { ImpactBlock } from './ImpactBlock';
 import { deriveIncidentGraphIntent } from './impactGraphIntent';
 
-vi.mock('@/store/useWorkforceStore', () => ({
-  useWorkforceStore: (select: (state: { openKnowledgeGraph: () => void }) => unknown) =>
+vi.mock('@/store/useAppStore', () => ({
+  useAppStore: (select: (state: { openKnowledgeGraph: () => void }) => unknown) =>
     select({ openKnowledgeGraph: () => undefined }),
 }));
 
@@ -24,8 +24,6 @@ function makeIncidentDetail(overrides: {
       source,
       targetId: 'finledger-pay',
       advisoryId: overrides.hasDigest ? 'GHSA-1234' : null,
-      assignmentId: 'asgn-1',
-      sessionId: 'sess-1',
       accountableHumanId: 'usr-1',
       status: 'contained_remediating',
       severity: 'HIGH',

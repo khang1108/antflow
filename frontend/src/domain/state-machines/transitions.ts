@@ -1,4 +1,3 @@
-import type { WorkerLifecycle } from '../entities/worker';
 import type { IncidentStatus } from '../../contracts/schemas/incident.schema';
 
 export class InvalidStateTransitionError extends Error {
@@ -12,14 +11,6 @@ export class InvalidStateTransitionError extends Error {
   }
 }
 
-const WORKER_TRANSITIONS: Record<WorkerLifecycle, readonly WorkerLifecycle[]> = {
-  draft: ['qualifying', 'retired'],
-  qualifying: ['active', 'suspended', 'retired'],
-  active: ['suspended', 'retired'],
-  suspended: ['active', 'retired'],
-  retired: [],
-};
-
 function assertTransition<T extends string>(
   entity: string,
   table: Record<T, readonly T[]>,
@@ -31,13 +22,6 @@ function assertTransition<T extends string>(
     throw new InvalidStateTransitionError(entity, from, to);
   }
   return to;
-}
-
-export function transitionWorkerLifecycle(
-  from: WorkerLifecycle,
-  to: WorkerLifecycle,
-): WorkerLifecycle {
-  return assertTransition('DigitalWorker', WORKER_TRANSITIONS, from, to);
 }
 
 const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatus[]> = {
@@ -54,8 +38,8 @@ const INCIDENT_TRANSITIONS: Record<IncidentStatus, readonly IncidentStatus[]> = 
   not_reachable: [],
   unsupported_runtime: [],
   exploiting: ['inconclusive', 'not_exploitable', 'contained_remediating', 'failed', 'cancelled'],
-  inconclusive: [],
   not_exploitable: [],
+  inconclusive: [],
   contained_remediating: [
     'rolling_out',
     'awaiting_approval',

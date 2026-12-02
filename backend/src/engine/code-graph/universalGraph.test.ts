@@ -8,12 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../app';
 import { resolveBackendSrcPath } from '../../core/config/paths';
 import type { RequestContext } from '../../core/context';
-import { ForbiddenError } from '../../core/errors';
 import type { AuditEventRecord, AuditRepository } from '../../core/auditRepository';
-import type {
-  CapabilityGrantRecord,
-  CapabilityGrantRepository,
-} from '../../platform/workers/capabilityGrant.repository';
 import { targetManifestSchema, type TargetManifest } from '../../contracts/types';
 import { createSecretRedactor } from '../guardrails/secretRedactor';
 import type { SandboxExecutor } from '../sandbox/dockerSandbox';
@@ -900,7 +895,7 @@ async def issue_invoice(
   // Test Group D — IAM Enforcement, SecretRedactor, orgId Isolation & Container Wiring
   // ---------------------------------------------------------------------------
   describe('Test Group D — IAM deny precedence, SecretRedactor, orgId isolation & Container fleetGraphProvider wiring', () => {
-    it('D1: enforces listEffectiveByWorker deny precedence (never listActiveByWorker) and SecretRedactor across trace_call_chain, inspect_route_contract, find_shared_io, and fleet_trust_gaps', async () => {
+    it('D1: audits every scoped call and applies SecretRedactor across trace_call_chain, inspect_route_contract, find_shared_io, and fleet_trust_gaps', async () => {
       const leakedPat = 'ghp_1234567890abcdefghijklmnopqrstuvwx99';
       const leakedOrgSecret = 'org-vault-signing-key-secret-2026';
 
@@ -972,78 +967,6 @@ async def issue_invoice(
         ],
       };
 
-      let includeDenyGrant = false;
-      let listEffectiveCalls = 0;
-      const grantRepo: CapabilityGrantRepository = {
-        async listByWorker() {
-          return [];
-        },
-        async listActiveByWorker() {
-          // Deliberately returns ONLY allow — if any code wrongly called listActiveByWorker, deny would fail!
-          return [
-            {
-              id: 'g-allow',
-              orgId: 'org_1',
-              workerId: 'wrk_1',
-              effect: 'allow',
-              actionScope: 'workspace:files:read',
-              resourceScope: `workspace:${repoDir}`,
-              conditions: {},
-              issuerPrincipalId: 'usr_1',
-              policyVersion: 'iam-policy.v1',
-              expiresAt: null,
-              revokedAt: null,
-              createdAt: '2026-11-28T00:00:00.000Z',
-            },
-          ];
-        },
-        async listEffectiveByWorker() {
-          listEffectiveCalls += 1;
-          const grants: CapabilityGrantRecord[] = [
-            {
-              id: 'g-allow',
-              orgId: 'org_1',
-              workerId: 'wrk_1',
-              effect: 'allow',
-              actionScope: 'workspace:files:read',
-              resourceScope: `workspace:${repoDir}`,
-              conditions: {},
-              issuerPrincipalId: 'usr_1',
-              policyVersion: 'iam-policy.v1',
-              expiresAt: null,
-              revokedAt: null,
-              createdAt: '2026-11-28T00:00:00.000Z',
-            },
-          ];
-          if (includeDenyGrant) {
-            grants.push({
-              id: 'g-deny',
-              orgId: 'org_1',
-              workerId: 'wrk_1',
-              effect: 'deny',
-              actionScope: 'workspace:files:read',
-              resourceScope: `workspace:${repoDir}`,
-              conditions: {},
-              issuerPrincipalId: 'usr_1',
-              policyVersion: 'iam-policy.v1',
-              expiresAt: null,
-              revokedAt: null,
-              createdAt: '2026-11-28T00:00:00.000Z',
-            });
-          }
-          return grants;
-        },
-        async getById() {
-          return null;
-        },
-        async createMany() {
-          return [];
-        },
-        async revoke() {
-          throw new Error('unused');
-        },
-      };
-
       const auditEvents: AuditEventRecord[] = [];
       const auditRepo: AuditRepository = {
         async append(ctx, input) {
@@ -1051,7 +974,6 @@ async def issue_invoice(
             id: `aud_${auditEvents.length + 1}`,
             orgId: ctx.orgId,
             actorPrincipalId: ctx.actorId,
-            workerId: input.workerId ?? null,
             action: input.action,
             targetType: input.targetType,
             targetId: input.targetId,
@@ -1070,12 +992,11 @@ async def issue_invoice(
 
       const tools = createSecurityTools({
         orgId: 'org_1',
-        workerId: 'wrk_1',
+        agent: { name: 'surface-mapper', team: 'red' },
         sessionId: 'sess_1',
         workspaceRoot: repoDir,
         codeGraph,
         fleetGraphProvider: () => fleet,
-        capabilityGrantRepository: grantRepo,
         auditRepository: auditRepo,
         clock: { now: () => new Date('2026-11-28T00:00:00.000Z') },
         sandboxExecutor: {
@@ -1104,28 +1025,10 @@ async def issue_invoice(
         expect(text).not.toContain(leakedPat);
         expect(text).not.toContain(leakedOrgSecret);
       }
-      expect(listEffectiveCalls).toBe(4);
-
-      // Flip explicit deny on: must throw ForbiddenError and append 4 `denied` audit_events rows
-      includeDenyGrant = true;
-      for (const callInput of modeCalls) {
-        await expect(
-          tools.query_code_graph.execute!(callInput, {
-            toolCallId: `deny-${callInput.query}`,
-            messages: [],
-            context: {},
-          }),
-        ).rejects.toThrow(ForbiddenError);
-      }
-      expect(listEffectiveCalls).toBe(8);
-      const deniedRows = auditEvents.filter((e) => e.outcome === 'denied');
-      expect(deniedRows).toHaveLength(4);
-      expect(deniedRows.map((e) => e.targetId)).toEqual([
-        'trace_call_chain',
-        'inspect_route_contract',
-        'find_shared_io',
-        'fleet_trust_gaps',
-      ]);
+      const allowedRows = auditEvents.filter((e) => e.outcome === 'success');
+      expect(allowedRows.map((e) => [e.actorPrincipalId, e.action])).toEqual(
+        modeCalls.map(() => ['agent:surface-mapper', 'workspace:files:read']),
+      );
     });
 
     it(
@@ -1512,7 +1415,7 @@ async def issue_invoice(
         dbPath: ':memory:',
         targetsRoot,
         sandbox,
-        resolveWorkerModel: async () => ({
+        resolveAgentModel: async () => ({
           model: mockModel,
           providerConfigId: 'cfg_ug',
           provider: 'bedrock',

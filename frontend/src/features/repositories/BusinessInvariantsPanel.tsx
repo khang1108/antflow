@@ -3,7 +3,7 @@ import { Scale, Trash2 } from 'lucide-react';
 import { campaignsApi, type BusinessInvariantDto } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 /**
  * Design §7.2 (v2): an engineer (or the manifest) states a business rule in plain language. There is
@@ -11,7 +11,7 @@ import { useWorkforceStore } from '@/store/useWorkforceStore';
  * cites the recorded requests that show a violation. Declare and delete only.
  */
 export function BusinessInvariantsPanel({ targetId }: { targetId: string }) {
-  const isEngineer = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).some((r) => r === 'org_admin' || r === 'security_engineer'));
+  const isEngineer = useAppStore((s) => (s.authSession?.principal.roles ?? []).some((r) => r === 'org_admin' || r === 'security_engineer'));
   const [invariants, setInvariants] = useState<BusinessInvariantDto[]>([]);
   const [statement, setStatement] = useState('');
   const [busy, setBusy] = useState(false);

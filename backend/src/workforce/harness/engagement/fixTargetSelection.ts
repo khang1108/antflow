@@ -58,7 +58,6 @@ export async function proposeFixTarget(input: {
   const steps = await runEngagementAgent({
     deps: input.deps,
     runtime: input.runtime,
-    slug: 'patch-engineer',
     accountableHumanId: input.accountableHumanId,
     agentName: 'root-cause-analyst',
     prompt: [

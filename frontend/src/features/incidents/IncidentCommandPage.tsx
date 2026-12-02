@@ -3,7 +3,7 @@ import { ArrowLeft, Play, RefreshCw, XCircle } from 'lucide-react';
 import { openRepoConfigModal } from '@/features/repositories/repositories.utils';
 import { incidentsApi, type IncidentCostResponse, type IncidentStreamEvent } from '@/shared/api/incidentsApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -50,8 +50,9 @@ export function IncidentCommandPage() {
   const error = useIncidentsStore((s) => s.error);
   const loadDetail = useIncidentsStore((s) => s.loadDetail);
   const applyEvent = useIncidentsStore((s) => s.applyEvent);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openCampaign = useAppStore((s) => s.openCampaign);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 
@@ -337,7 +338,7 @@ export function IncidentCommandPage() {
             <button
               type="button"
               onClick={() => setRoute('incidents')}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-[0.72rem] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-[0.72rem] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
             >
               <ArrowLeft className="h-3 w-3" />
               Incidents
@@ -356,6 +357,11 @@ export function IncidentCommandPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {detail?.campaignCandidate && (
+              <Button variant="secondary" onClick={() => openCampaign({ campaignId: detail.campaignCandidate!.campaignId })}>
+                Source Campaign ↗
+              </Button>
+            )}
             <Button
               variant="secondary"
               onClick={() => void loadDetail(selectedIncidentId)}
@@ -380,7 +386,7 @@ export function IncidentCommandPage() {
         </div>
 
         {/* Single quiet metadata rail */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-dashed border-[#26262f] pt-3 text-[0.75rem] text-zinc-500 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-dashed border-[var(--border-subtle-strong)] pt-3 text-[0.75rem] text-zinc-400 tabular-nums">
           <span className="font-mono text-zinc-400">{selectedIncidentId}</span>
           {detail && (
             <>
@@ -450,6 +456,7 @@ export function IncidentCommandPage() {
         </form>
       )}
 
+
       {/* Capsule segmented tabs to separate summary from deep evidence & live telemetry */}
       <div className="af-pill-tabs">
         {(
@@ -490,7 +497,7 @@ export function IncidentCommandPage() {
       </div>
 
       {!detail ? (
-        <div className="af-island p-8 text-center text-xs text-zinc-500">
+        <div className="af-island p-8 text-center text-xs text-zinc-400">
           {loadingDetail ? 'Loading incident command…' : 'Incident detail unavailable.'}
         </div>
       ) : activeTab === 'summary' ? (
@@ -515,7 +522,9 @@ export function IncidentCommandPage() {
           <RolloutBlock rollouts={shield?.rollouts ?? []} onChanged={() => void reloadShield()} />
         </div>
       ) : activeTab === 'evidence' ? (
-        <EvidenceBlock detail={detail} />
+        <div className="space-y-4">
+          <EvidenceBlock detail={detail} />
+        </div>
       ) : (
         <div className="space-y-4">
           {visibleCost && visibleCost.byRole.length > 0 && (
@@ -525,9 +534,9 @@ export function IncidentCommandPage() {
                 {visibleCost.byRole.map((bucket) => (
                   <span
                     key={bucket.role}
-                    className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1"
+                    className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1"
                   >
-                    <span className="text-zinc-500">{bucket.role}:</span>{' '}
+                    <span className="text-zinc-400">{bucket.role}:</span>{' '}
                     <span className="text-zinc-200">${bucket.estimatedUsd.toFixed(4)}</span>
                   </span>
                 ))}
@@ -545,14 +554,14 @@ export function IncidentCommandPage() {
               <div className="af-subcard flex max-h-56 flex-col gap-1 overflow-auto p-3.5 font-mono text-[0.75rem] text-zinc-400 tabular-nums">
                 {liveEvents.map((ev) => (
                   <div key={ev.sequenceNumber}>
-                    <span className="text-zinc-600">#{ev.sequenceNumber}</span> · {ev.eventType}
+                    <span className="text-zinc-400">#{ev.sequenceNumber}</span> · {ev.eventType}
                   </div>
                 ))}
               </div>
             </section>
           ) : (
             agentTraces.length === 0 && (
-              <div className="af-island p-8 text-center text-xs text-zinc-500">
+              <div className="af-island p-8 text-center text-xs text-zinc-400">
                 No agent traces or live stream events recorded yet.
               </div>
             )

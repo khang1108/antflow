@@ -12,8 +12,8 @@ import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { createSecretRedactor, type SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
 import type { SecurityTargetRecord } from '../../platform/targets/targets.repository';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
-import { assertAgentToolsGranted, runAgent } from '../../workforce/harness/agentRuntime';
+import { runAgent } from '../../workforce/harness/agentRuntime';
+import { agentRefOf } from '../../platform/agents/agentSettings.service';
 import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAgent';
 import type { IncidentService } from '../incident/incidents.service';
 import type { IncidentPipeline } from '../pipeline/incidentPipeline';
@@ -34,7 +34,6 @@ import { CampaignUsageLedger } from './campaignUsage';
 import { extractFixCommitRefs, fetchFixCommits, type FetchedFixCommit, type FixCommitRef } from './fixCommit';
 import {
   buildCampaignCodeGraph,
-  createOwnerResolver,
   loadCampaignDefinitions,
   runTargetCampaign,
   type RunTargetCampaignInput,
@@ -142,21 +141,14 @@ export function readCallSiteExcerpts(
 }
 
 /**
- * Step 3's judgement: advisory-analyst (owned by the Threat Intel Analyst, IAM-checked) reads the
+ * Step 3's judgement: advisory-analyst (Intel team) reads the
  * digest, fix diffs and call-site excerpts as untrusted data and submits one trigger assessment.
  * Returns null when the agent never submitted one.
  */
 export async function runAdvisoryTriggerAssessment(deps: TargetCampaignDeps, input: TriggerAssessmentInput): Promise<TriggerAssessment | null> {
   const agent = loadCampaignDefinitions().agents.get(ADVISORY_ANALYST_AGENT);
   if (!agent) throw new ValidationError(`Agent '${ADVISORY_ANALYST_AGENT}' is not defined`);
-  const owner = await createOwnerResolver(deps, input.ctx, input.target.ownerPrincipalId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
-  assertAgentToolsGranted({
-    agentName: agent.frontmatter.name,
-    requestedTools: agent.frontmatter.tools,
-    grants: owner.grants,
-    resourceScope: `redteam:advisory:${input.digest.advisoryId}`,
-    nowIso: deps.clock.now().toISOString(),
-  });
+  const owner = await deps.resolveAgentModel(input.ctx.orgId, agentRefOf(agent));
 
   let submitted: TriggerAssessment | null = null;
   const available: ToolSet = {
@@ -440,10 +432,8 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
         return;
       }
 
-      const arbiter = await ensureCoreWorker(deps.workers, ctx, 'arbiter', target.ownerPrincipalId, { workspaceRoot: deps.worktreesRoot });
       const incident = await deps.incidents.open(ctx, {
         source: 'cve',
-        workerId: arbiter.id,
         targetId: target.targetId,
         advisoryId: core.advisoryId,
         accountableHumanId: target.ownerPrincipalId,

@@ -16,8 +16,8 @@ export interface CampusOverviewCamera {
 
 export const WORKFLOW_CAMPUS_OVERVIEW_CAMERA: CampusOverviewCamera = {
   targetX: 0,
-  targetZ: 0.5,
-  zoom: 0.56,
+  targetZ: 0,
+  zoom: 0.72,
 };
 
 export const WORKFLOW_STAGE_FOCUS_ZOOM = 1.92;

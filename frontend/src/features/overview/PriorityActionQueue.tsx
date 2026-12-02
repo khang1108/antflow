@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 import { InsightCard } from '@/shared/ui/IslandCard';
 import { formatCountdown, formatRelativeTime } from './telemetryFormatters';
 
@@ -216,7 +216,7 @@ export function PriorityActionQueue({
           <button
             type="button"
             onClick={() => onNavigate('approvals')}
-            className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
           >
             View all <ArrowRight className="h-3 w-3" />
           </button>
@@ -231,7 +231,7 @@ export function PriorityActionQueue({
             </p>
           </div>
         ) : (
-          <div className="flex-1 divide-y divide-dashed divide-[#26262f]">
+          <div className="flex-1 divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {items.map((item) => (
               <button
                 key={item.id}

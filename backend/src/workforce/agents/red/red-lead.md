@@ -1,7 +1,6 @@
 ---
 name: red-lead
 team: red
-owner_worker: Recon & Threat Modeler
 effort: medium
 tools: [query_code_graph, blackboard_read, blackboard_write, spawn_agent, finish_task]
 skills: []

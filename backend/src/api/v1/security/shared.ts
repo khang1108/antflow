@@ -85,6 +85,8 @@ export interface SecurityRoutesOptions {
   campaignViews?: CampaignViewService;
   campaignSteering?: import('../../../workflow/campaign/campaignSteering.service').CampaignSteeringService;
   rulesOfEngagement?: import('../../../platform/targets/rulesOfEngagement.service').RulesOfEngagementService;
+  /** Model, effort ceiling and kill switch per team / agent (agents-not-workers §3.4). */
+  agentSettings?: import('../../../platform/agents/agentSettings.service').AgentSettingsService;
   skillImprovement?: SkillImprovementService;
   playbookVersions?: import('../../../workflow/campaign/playbookVersions.service').PlaybookVersionService;
   suppressions?: import('../../../workflow/campaign/suppression').SuppressionService;

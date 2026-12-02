@@ -212,7 +212,7 @@ export function createBlueTeam(
   runtime: EngagementAgentRuntime,
   accountableHumanId: string,
 ): BlueAgent {
-  const common = { deps, runtime, slug: 'patch-engineer' as const, accountableHumanId };
+  const common = { deps, runtime, accountableHumanId };
 
   async function analyzeRootCause(findingKey: string, round: number, context: BlueContext, timeoutMs: number): Promise<RootCause | null> {
     const contextPack = buildContextPack({
@@ -386,7 +386,7 @@ export function createBlueTeam(
       return null;
     }
     const check = await runtime
-      .sandboxFor('patch-engineer')
+      .sandboxFor('patch-author')
       .run({
         command: ['sh', '-c', runtime.testCommand],
         hostWorkdir: runtime.appRoot,
@@ -405,7 +405,7 @@ export function createBlueTeam(
       keep: new Set([...before, ...testFiles]),
       runTests: async () => {
         const result = await runtime
-          .sandboxFor('patch-engineer')
+          .sandboxFor('patch-author')
           .run({
             command: ['sh', '-c', testCommand],
             hostWorkdir: runtime.appRoot,

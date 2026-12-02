@@ -295,7 +295,6 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
       targets: container.repositories.securityTargets,
       incidents: container.services.incidents,
       pipeline: { enqueue: () => true, runNow: async () => {}, isQueued: () => false },
-      workers: container.services.workers,
       audits: container.repositories.audits,
       clock: container.security.clock,
       targetsRoot: root,

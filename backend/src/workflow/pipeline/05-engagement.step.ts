@@ -47,13 +47,11 @@ import {
   type TargetSandboxImageBuilder,
 } from '../../engine/sandbox/targetImageBuilder';
 import { bestEffortCostTelemetry, wrapSandboxWithCostRecorder, type CostTelemetry } from '../../integrations/llm/costRecorder';
-import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import { computeCommittedDiffSha256 } from '../../platform/targets/findingWorktreeResolver';
 import { decryptTargetDotEnv, withMaterializedTargetEnvFile } from '../../platform/targets/targetEnvVault';
 import type { SecurityTargetsRepository } from '../../platform/targets/targets.repository';
-import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
-import type { WorkerService } from '../../platform/workers/workers.service';
+import { agentRefOf, type AgentModelResolver } from '../../platform/agents/agentSettings.service';
+import { requireAgent } from '../../workforce/harness/definitions/agents';
 import type { IncidentRecord, SecurityFindingRecord } from '../incident/incidents.repository';
 import { removeFindingWorktree } from '../../platform/targets/targetRegistry';
 import type { CampaignRepository } from '../../workforce/harness/campaign/campaign.repository';
@@ -78,14 +76,14 @@ const COMMIT_IDENTITY = [
   'commit.gpgsign=false',
 ];
 const MAX_PARALLEL_FINDINGS = 2;
+/** Agents every Red <-> Blue round needs. */
+const ENGAGEMENT_AGENTS = ['root-cause-analyst', 'patch-author', 'regression-writer', 'patch-breaker'] as const;
 
 export interface EngagementStepDeps {
-  workers: WorkerService;
   targets: SecurityTargetsRepository;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
-  resolveWorkerModel: WorkerModelResolver;
+  resolveAgentModel: AgentModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   sandbox: SandboxExecutor;
   targetImageBuilder?: TargetSandboxImageBuilder;
@@ -433,13 +431,9 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             envFilePath,
           };
 
-          // Pre-ensure core engagement workers before launching concurrent finding loops.
-          await ensureCoreWorker(deps.workers, ctx, 'patch-engineer', incident.accountableHumanId, {
-            workspaceRoot: deps.worktreesRoot,
-          });
-          await ensureCoreWorker(deps.workers, ctx, 'red-team-verifier', incident.accountableHumanId, {
-            workspaceRoot: deps.worktreesRoot,
-          });
+          // Fail fast (-> escalated, needs a human) when an agent the loop needs is switched off,
+          // before any finding loop starts.
+          for (const name of ENGAGEMENT_AGENTS) await deps.resolveAgentModel(ctx.orgId, agentRefOf(requireAgent(name)));
 
           // Serialize shared incident DB mutations across concurrent findings while keeping LLM/git/sandbox work parallel.
           let incidentWriteQueue: Promise<void> = Promise.resolve();
@@ -528,7 +522,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
             const agentRuntime: EngagementAgentRuntime = {
               ctx,
               incidentId: incident.id,
-              sessionId: incident.sessionId,
+              sessionId: incident.id,
               targetId,
               appRoot,
               baseBranch: manifest.baseBranch,
@@ -659,7 +653,7 @@ export function createEngagementStep(deps: EngagementStepDeps): IncidentPipeline
                           billingIncidentId: incident.id,
                           accountableHumanId: incident.accountableHumanId,
                           incidentId: incident.id,
-                          sessionId: incident.sessionId,
+                          sessionId: incident.id,
                           findingId: finding.id,
                           systemId: scope.systemId,
                           candidate: confirmed.candidate,

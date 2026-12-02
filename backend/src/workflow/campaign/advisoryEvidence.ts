@@ -1,40 +1,33 @@
-import { ConflictError, ForbiddenError, NotFoundError } from '../../core/errors';
+import { NotFoundError } from '../../core/errors';
 import type { AuditRepository } from '../../core/auditRepository';
 import type { RequestContext } from '../../core/context';
-import type { Clock } from '../../core/security/ports';
 import { advisoryDigestSchema, type AdvisoryDigest, type ReachablePath } from '../../contracts/incident';
 import { deriveBusinessFunctions, findDependencyReachability } from '../../engine/code-graph/analyze/dependencyReachability';
 import type { SecurityCodeGraph } from '../../engine/code-graph/types';
-import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
-import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker, requireCoreProfile } from '../../platform/workers/coreWorkers';
-import { enforceWorkerGate } from '../../platform/workers/iamGate';
-import type { WorkerService } from '../../platform/workers/workers.service';
-import { deterministicThreatIntelFallback, runThreatIntel, type ThreatIntelFields } from '../../workforce/roles/threat-intel-analyst/threatIntel';
+import { AgentDisabledError, agentRefOf, type AgentModelResolver } from '../../platform/agents/agentSettings.service';
+import { requireAgent } from '../../workforce/harness/definitions/agents';
+import { agentPrincipalId } from '../../workforce/harness/agentPermissions';
+import { deterministicThreatIntelFallback, runThreatIntel, THREAT_INTEL_AGENT, type ThreatIntelFields } from '../../workforce/roles/threat-intel-analyst/threatIntel';
 import { normalizePypiName, readLockfileGraph, traceDirectImporters } from '../signals/intel/lockfile';
 import type { OsvAdvisoryCore } from '../signals/intel/osv';
 import { verifyPackageSymbols } from '../signals/intel/symbolVerifier';
 import type { CampaignUsageLedger } from './campaignUsage';
 
 /**
- * Design §6 steps 1-2 evidence, deterministic first: the AdvisoryDigest (OSV fields; the Threat
- * Intel Analyst only proposes symbols/class/summary, and symbols are statically verified against
+ * Design §6 steps 1-2 evidence, deterministic first: the AdvisoryDigest (OSV fields;
+ * threat-intel-digest only proposes symbols/class/summary, and symbols are statically verified against
  * the installed package) and dependency reachability over the code graph.
  */
 
 export interface AdvisoryDigestDeps {
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
-  clock: Clock;
-  worktreesRoot: string;
-  resolveWorkerModel: WorkerModelResolver;
+  resolveAgentModel: AgentModelResolver;
 }
 
 export interface BuiltAdvisoryDigest {
   digest: AdvisoryDigest;
-  intelMode: 'llm' | 'fallback_no_grant';
-  analystId: string;
+  /** `fallback_disabled`: the Intel team or threat-intel-digest is switched off; deterministic fields only. */
+  intelMode: 'llm' | 'fallback_disabled';
   unverifiedSymbols: number;
 }
 
@@ -50,39 +43,28 @@ export async function buildAdvisoryDigest(
   },
 ): Promise<BuiltAdvisoryDigest> {
   const { ctx, core } = input;
-  // The advisory is read by the Threat Intel Analyst, so the IAM gate checks that worker's grants.
   let fields: ThreatIntelFields = deterministicThreatIntelFallback(core);
   let intelMode: BuiltAdvisoryDigest['intelMode'] = 'llm';
-  const analyst = await ensureCoreWorker(deps.workers, ctx, 'threat-intel-analyst', input.accountableHumanId, {
-    workspaceRoot: deps.worktreesRoot,
-  });
+  const agent = requireAgent(THREAT_INTEL_AGENT, 'signal');
+  let resolved: Awaited<ReturnType<AgentModelResolver>> | null = null;
   try {
-    await enforceWorkerGate(
-      {
-        orgId: ctx.orgId,
-        workerId: analyst.id,
-        correlationId: ctx.correlationId,
-        capabilityGrantRepository: deps.capabilityGrantRepository,
-        auditRepository: deps.auditRepository,
-        clock: deps.clock,
-      },
-      { actionScope: 'intel:advisory:read', resourceScope: 'intel:advisory:osv', targetType: 'security_advisory', targetId: core.advisoryId },
-    );
+    resolved = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
   } catch (error) {
-    // A suspended analyst or a missing/denied grant means "no LLM", never "skip triage".
-    if (!(error instanceof ForbiddenError || error instanceof ConflictError)) throw error;
-    intelMode = 'fallback_no_grant';
+    // A switched-off agent means "no LLM", never "skip triage".
+    if (!(error instanceof AgentDisabledError)) throw error;
+    intelMode = 'fallback_disabled';
   }
-  if (intelMode === 'llm') {
-    const resolved = await deps.resolveWorkerModel(
-      ctx.orgId,
-      analyst.runtimeBindingRef,
-      requireCoreProfile('threat-intel-analyst').defaultEffort,
+  if (resolved) {
+    const model = resolved;
+    await deps.auditRepository.append(
+      { orgId: ctx.orgId, actorId: agentPrincipalId(agent.frontmatter.name), correlationId: ctx.correlationId },
+      { action: 'intel:advisory:read', targetType: 'security_advisory', targetId: core.advisoryId, outcome: 'success' },
     );
-    fields = await runThreatIntel(resolved.model, core, {
-      callSettings: resolved.callSettings,
+    fields = await runThreatIntel(model.model, core, {
+      agent,
+      callSettings: model.callSettings,
       onUsage: async (u) => {
-        input.usage?.addLlm('threat-intel-analyst', resolved.modelId, u.inputTokens, u.outputTokens);
+        input.usage?.addLlm(THREAT_INTEL_AGENT, model.modelId, u.inputTokens, u.outputTokens);
       },
     });
   }
@@ -108,7 +90,7 @@ export async function buildAdvisoryDigest(
     publishedAt: core.publishedAt,
     summary: fields.summary,
   });
-  return { digest, intelMode, analystId: analyst.id, unverifiedSymbols: symbols.unverified.length };
+  return { digest, intelMode, unverifiedSymbols: symbols.unverified.length };
 }
 
 /** Ecosystems whose code we cannot graph: matching is real, reachability is not provable. */

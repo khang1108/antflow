@@ -3,7 +3,7 @@ import { Pin, PinOff, Plus, Search } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { markUiMotionActive } from '@/shared/lib/uiMotionGate';
 import { Avatar } from '@/shared/ui/Avatar';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { OFFICE_ANCHORS_BY_ID } from '../simulation/floorPlan';
 import { OFFICE_STATUS_META, STAGE_ROOM_META, ZONE_LABELS } from '../model/tokens';
 import type { OfficeWorker, WorkerStatus } from '../model/types';
@@ -55,7 +55,7 @@ export function OfficeRosterPanel({
   activeDeptKind = 'all',
   activeDeptName,
 }: OfficeRosterPanelProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
   const [pinnedOpen, setPinnedOpen] = useState(false);
@@ -181,7 +181,7 @@ export function OfficeRosterPanel({
 
         <div className="relative z-10 flex h-full w-full flex-col overflow-hidden">
           {/* Unified Header: 38px count pill anchored at x=13..51px + expandable title & pin controls */}
-          <div className="flex shrink-0 items-center gap-2.5 border-b border-dashed border-[#26262f] px-[12px] py-2.5">
+          <div className="flex shrink-0 items-center gap-2.5 border-b border-dashed border-[var(--border-subtle-strong)] px-[12px] py-2.5">
             <span
               title={headerTitle}
               aria-label={headerTitle}
@@ -195,7 +195,7 @@ export function OfficeRosterPanel({
                 <h2 className="truncate text-xs font-semibold text-zinc-100">
                   {headerTitle}
                 </h2>
-                <p className="truncate text-[0.6875rem] text-zinc-500">
+                <p className="truncate text-[0.6875rem] text-zinc-400">
                   Click an agent to inspect
                 </p>
               </div>
@@ -233,7 +233,7 @@ export function OfficeRosterPanel({
           </div>
 
           {/* Unified Search + Inline Status Filters (zero layout shift between collapsed & expanded) */}
-          <div className="shrink-0 space-y-2 border-b border-dashed border-[#26262f] px-[12px] py-2">
+          <div className="shrink-0 space-y-2 border-b border-dashed border-[var(--border-subtle-strong)] px-[12px] py-2">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
@@ -243,7 +243,7 @@ export function OfficeRosterPanel({
                 }}
                 aria-label="Focus roster search"
                 title="Search agents"
-                className="af-rail-icon-hit relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-[#282830] bg-[#16161d] text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-100"
+                className="af-rail-icon-hit relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-[var(--border-input)] bg-[#16161d] text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-100"
               >
                 <Search className="h-3.5 w-3.5" />
                 {hasActiveFilter && (
@@ -302,32 +302,32 @@ export function OfficeRosterPanel({
                 <span
                   title={
                     activeDeptKind === 'repo_department'
-                      ? `Service Pod on standby (${activeDeptName ?? 'Pod'})`
-                      : 'No response team members yet'
+                      ? `${activeDeptName ?? 'Team room'} is idle`
+                      : 'No active agent runs'
                   }
-                  className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-dashed border-[#2c2c36] bg-[#15151b] font-mono text-[11px] text-zinc-500"
+                  className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-dashed border-[#2c2c36] bg-[#15151b] font-mono text-[11px] text-zinc-400"
                 >
                   0
                 </span>
                 <div className="af-rail-reveal af-subcard min-w-0 flex-1 border-dashed px-3 py-3 text-left">
                   <p className="text-xs font-medium text-zinc-200">
                     {activeDeptKind === 'repo_department'
-                      ? 'Service Pod on standby'
-                      : 'No response team members yet'}
+                      ? `${activeDeptName ?? 'Team room'} is idle`
+                      : 'No active agent runs'}
                   </p>
                   <p className="mt-1 text-[0.72rem] leading-relaxed text-zinc-400">
                     {activeDeptKind === 'repo_department'
-                      ? `No specialists are currently deployed to ${activeDeptName ?? 'this Service Pod'} — all 8 agents are stationed at Security HQ.`
-                      : 'The response team is provisioned automatically for every organization. Reload to sync it.'}
+                      ? `No agents are currently running in ${activeDeptName ?? 'this room'}.`
+                      : 'Desks remain empty until a campaign run or incident pipeline starts an agent.'}
                   </p>
                 </div>
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex items-center gap-2.5 px-[6px] py-3">
-                <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-dashed border-[#2c2c36] bg-[#15151b] font-mono text-[11px] text-zinc-500">
+                <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border border-dashed border-[#2c2c36] bg-[#15151b] font-mono text-[11px] text-zinc-400">
                   0
                 </span>
-                <p className="af-rail-reveal text-[0.75rem] text-zinc-500">
+                <p className="af-rail-reveal text-[0.75rem] text-zinc-400">
                   No agents match filter.
                 </p>
               </div>
@@ -345,7 +345,7 @@ export function OfficeRosterPanel({
                     ? anchorId
                     : `${anchorId} · ${ZONE_LABELS[zoneId].replace('Workstations ', '')}`;
 
-                const deploymentTag = worker.assignedTargetId && worker.stageRoom !== 'lounge'
+                const deploymentTag = worker.assignedTargetId
                   ? {
                       text: `→ ${worker.assignedTargetId}`,
                       className:
@@ -363,9 +363,9 @@ export function OfficeRosterPanel({
                         title: `${stageMeta.label} — ${stageMeta.subtitle}`,
                       }
                     : {
-                        text: 'Lounge',
+                        text: 'Standby',
                         className: 'border-[#2c2c35] bg-[#18181f] text-zinc-400',
-                        title: 'Standing by at Central Lounge',
+                        title: 'Agent run standby',
                       };
 
                 const deploymentBadge = isHolo
@@ -452,7 +452,7 @@ export function OfficeRosterPanel({
                         >
                           {meta.label}
                         </span>
-                        <span className="truncate font-mono text-[0.625rem] text-zinc-500">
+                        <span className="truncate font-mono text-[0.625rem] text-zinc-400">
                           {locationLabel}
                         </span>
                       </div>
@@ -464,7 +464,7 @@ export function OfficeRosterPanel({
           </div>
 
           {/* Unified Footer Onboard Control */}
-          <div className="flex shrink-0 items-center border-t border-dashed border-[#26262f] px-[12px] py-2.5">
+          <div className="flex shrink-0 items-center border-t border-dashed border-[var(--border-subtle-strong)] px-[12px] py-2.5">
             <button
               type="button"
               disabled={!isOrgAdmin}

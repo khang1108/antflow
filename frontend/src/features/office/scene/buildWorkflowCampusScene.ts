@@ -6,15 +6,10 @@ import {
   CAMPUS_ROOMS_BY_ID,
 } from '../simulation/campusLayout';
 import type { ConduitTone } from '../state/departmentRoster';
-import { buildApprovalHubRoom } from './rooms/buildApprovalHubRoom';
-import { buildBriefingRoom } from './rooms/buildBriefingRoom';
 import { buildCodingBayRoom } from './rooms/buildCodingBayRoom';
 import { buildDockerStationRoom } from './rooms/buildDockerStationRoom';
-import { buildDuelArenaRoom } from './rooms/buildDuelArenaRoom';
 import { buildKnowledgeLabRoom } from './rooms/buildKnowledgeLabRoom';
-import { buildLoungeRoom } from './rooms/buildLoungeRoom';
 import { buildRadarTowerRoom } from './rooms/buildRadarTowerRoom';
-import { buildShieldPostRoom } from './rooms/buildShieldPostRoom';
 import {
   CAMPUS_BACKGROUND,
   createGroundGridTexture,
@@ -121,16 +116,16 @@ export function buildWorkflowCampusScene(
 
   const palette = createOfficeSharedPalette(gradientMap, tracker);
 
-  // Studio Lighting calibrated for 9-room 3x3 campus (4 directional/hemi lights, zero PointLights)
+  // Studio Lighting calibrated for the 2x2 quad of 4 team rooms (zero PointLights)
   const hemiLight = new THREE.HemisphereLight(0xebe8e4, 0x43424e, 1.18);
   const keyLight = new THREE.DirectionalLight(0xf4f4f5, 1.18);
   keyLight.position.set(42, 62, 34);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.left = -52;
-  keyLight.shadow.camera.right = 52;
-  keyLight.shadow.camera.top = 42;
-  keyLight.shadow.camera.bottom = -42;
+  keyLight.shadow.camera.left = -40;
+  keyLight.shadow.camera.right = 40;
+  keyLight.shadow.camera.top = 34;
+  keyLight.shadow.camera.bottom = -34;
   keyLight.shadow.camera.near = 5;
   keyLight.shadow.camera.far = 160;
   keyLight.shadow.bias = -0.001;
@@ -144,9 +139,9 @@ export function buildWorkflowCampusScene(
   frontFillLight.position.set(-24, 34, 38);
   root.add(hemiLight, keyLight, rimLight, frontFillLight);
 
-  // Ground tech-grid plane underneath the 3x3 campus
-  const groundW = 150;
-  const groundD = 124;
+  // Ground tech-grid plane underneath the 2x2 campus
+  const groundW = 116;
+  const groundD = 96;
   const groundTex = tracker.trackTex(createGroundGridTexture(groundW, groundD));
   const groundMat = tracker.trackMat(
     new THREE.MeshToonMaterial({ map: groundTex, color: 0xffffff, gradientMap }),
@@ -160,29 +155,19 @@ export function buildWorkflowCampusScene(
   groundMesh.receiveShadow = true;
   root.add(groundMesh);
 
-  // Build all 9 specialized buildings
+  // Build the 4 team rooms in the 2x2 quad reusing our specialized interior builders
   const shells = new Map<StageRoomId, StageRoomShellHandle>();
 
-  const lounge = buildLoungeRoom(CAMPUS_ROOMS_BY_ID.get('lounge')!, palette, tracker, gradientMap);
-  const radar = buildRadarTowerRoom(CAMPUS_ROOMS_BY_ID.get('radar_tower')!, palette, tracker, gradientMap);
-  const briefing = buildBriefingRoom(CAMPUS_ROOMS_BY_ID.get('briefing_room')!, palette, tracker, gradientMap);
-  const knowledge = buildKnowledgeLabRoom(CAMPUS_ROOMS_BY_ID.get('knowledge_lab')!, palette, tracker, gradientMap);
-  const shield = buildShieldPostRoom(CAMPUS_ROOMS_BY_ID.get('shield_post')!, palette, tracker, gradientMap);
-  const coding = buildCodingBayRoom(CAMPUS_ROOMS_BY_ID.get('coding_bay')!, palette, tracker, gradientMap);
-  const docker = buildDockerStationRoom(CAMPUS_ROOMS_BY_ID.get('docker_station')!, palette, tracker, gradientMap);
-  const arena = buildDuelArenaRoom(CAMPUS_ROOMS_BY_ID.get('duel_arena')!, palette, tracker, gradientMap);
-  const approval = buildApprovalHubRoom(CAMPUS_ROOMS_BY_ID.get('approval_hub')!, palette, tracker, gradientMap);
+  const redRoom = buildDockerStationRoom(CAMPUS_ROOMS_BY_ID.get('red')!, palette, tracker, gradientMap);
+  const blueRoom = buildCodingBayRoom(CAMPUS_ROOMS_BY_ID.get('blue')!, palette, tracker, gradientMap);
+  const arbiterRoom = buildKnowledgeLabRoom(CAMPUS_ROOMS_BY_ID.get('arbiter')!, palette, tracker, gradientMap);
+  const intelRoom = buildRadarTowerRoom(CAMPUS_ROOMS_BY_ID.get('intel')!, palette, tracker, gradientMap);
 
   const allHandles: Array<[StageRoomId, StageRoomShellHandle]> = [
-    ['lounge', lounge],
-    ['radar_tower', radar],
-    ['briefing_room', briefing],
-    ['knowledge_lab', knowledge],
-    ['shield_post', shield],
-    ['coding_bay', coding],
-    ['docker_station', docker],
-    ['duel_arena', arena],
-    ['approval_hub', approval],
+    ['red', redRoom],
+    ['blue', blueRoom],
+    ['arbiter', arbiterRoom],
+    ['intel', intelRoom],
   ];
 
   for (const [roomId, handle] of allHandles) {
@@ -196,15 +181,13 @@ export function buildWorkflowCampusScene(
 
   // Merge all static room/bridge meshes by material & shadow flags, keeping dynamic props intact
   const dynamicRoots = new Set<THREE.Object3D>([
-    radar.radarDishGroup,
-    radar.threatRingMesh,
-    knowledge.holoCluster,
-    arena.oraclePrism,
-    approval.launchBeaconRing,
+    intelRoom.radarDishGroup,
+    intelRoom.threatRingMesh,
+    arbiterRoom.holoCluster,
   ]);
   const stats = bakeStaticSceneMeshes(root, dynamicRoots, tracker);
 
-  // Add 12 sub-bridge glowing GLSL conduits after static bake
+  // Add 4 sub-bridge glowing GLSL conduits after static bake
   const bridgeConduits: Array<{
     fromRoom: StageRoomId;
     toRoom: StageRoomId;
@@ -260,13 +243,10 @@ export function buildWorkflowCampusScene(
     reducedMotion = false,
   ) => {
     if (!reducedMotion) {
-      radar.radarDishGroup.rotation.y = elapsedSec * 0.65;
-      radar.threatRingMesh.rotation.z = elapsedSec * 0.45;
-      knowledge.holoCluster.rotation.y = elapsedSec * 0.45;
-      knowledge.holoCluster.position.y = 1.58 + Math.sin(elapsedSec * 2.0) * 0.05;
-      arena.oraclePrism.rotation.y = elapsedSec * 0.85;
-      arena.oraclePrism.position.y = 1.76 + Math.sin(elapsedSec * 2.4) * 0.06;
-      approval.launchBeaconRing.position.y = 1.84 + Math.sin(elapsedSec * 2.2) * 0.04;
+      intelRoom.radarDishGroup.rotation.y = elapsedSec * 0.65;
+      intelRoom.threatRingMesh.rotation.z = elapsedSec * 0.45;
+      arbiterRoom.holoCluster.rotation.y = elapsedSec * 0.45;
+      arbiterRoom.holoCluster.position.y = 1.58 + Math.sin(elapsedSec * 2.0) * 0.05;
     }
 
     for (const room of CAMPUS_ROOMS) {

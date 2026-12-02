@@ -156,12 +156,12 @@ export function WatchdogCoverageStrip({
       {error && <InlineAlert tone="warning">{error}</InlineAlert>}
 
       {loading && !coverage ? (
-        <div className="af-subcard px-4 py-3 text-xs text-zinc-500">
+        <div className="af-subcard px-4 py-3 text-xs text-zinc-400">
           Loading lockfile coverage and recent poll telemetry…
         </div>
       ) : coverage ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#26262f] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2b2b34] bg-[#18181f] px-3 py-1 font-mono text-[0.72rem] text-zinc-200 tabular-nums">
                 <Package className="h-3 w-3 text-zinc-400" />
@@ -250,7 +250,7 @@ export function WatchdogCoverageStrip({
                             {target.displayName}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[0.6875rem] text-zinc-500">
+                        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[0.6875rem] text-zinc-400">
                           <span className="truncate">{target.targetId}</span>
                           <span>·</span>
                           <span>{target.language}</span>
@@ -286,7 +286,7 @@ export function WatchdogCoverageStrip({
                           >
                             <span className="truncate text-zinc-300">
                               {lf.path}{' '}
-                              <span className="text-zinc-500">({lf.ecosystem})</span>
+                              <span className="text-zinc-400">({lf.ecosystem})</span>
                             </span>
                             {lf.readable && !lf.error ? (
                               <span className="text-zinc-400 tabular-nums">
@@ -312,17 +312,17 @@ export function WatchdogCoverageStrip({
           data-testid="watchdog-history-drawer"
           className="af-subcard space-y-2.5 p-4 text-xs"
         >
-          <div className="flex items-center justify-between border-b border-dashed border-[#26262f] pb-2">
+          <div className="flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-2">
             <span className="font-semibold text-zinc-200">Recent OSV Poll Runs</span>
-            <span className="font-mono text-[0.6875rem] text-zinc-500">
+            <span className="font-mono text-[0.6875rem] text-zinc-400">
               Latest {history.length} run(s)
             </span>
           </div>
 
           {history.length === 0 ? (
-            <p className="text-zinc-500">No OSV poll runs recorded yet.</p>
+            <p className="text-zinc-400">No OSV poll runs recorded yet.</p>
           ) : (
-            <div className="divide-y divide-dashed divide-[#26262f]">
+            <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
               {history.map((run) => (
                 <div
                   key={run.id}
@@ -352,7 +352,7 @@ export function WatchdogCoverageStrip({
                     )}
                     <span>· {run.filteredDevOrUncalled} filtered</span>
                     <span>· {run.skippedKnown} known</span>
-                    <span className="text-zinc-500">· {formatCompletedAt(run.completedAt)}</span>
+                    <span className="text-zinc-400">· {formatCompletedAt(run.completedAt)}</span>
                   </div>
                 </div>
               ))}

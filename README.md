@@ -16,7 +16,7 @@
 
 ## Core Architecture (`v6.3`): Maximum Capability in Exploration · Zero Trust in Verification
 
-AntFlow pairs **Maximum Capability in Exploration** (frontier LLM Digital Workers equipped with IAM-gated ACI tools, domain Skill Packs, and 2-tier multi-repo knowledge graphs) with **Zero Trust in Verification** (100% deterministic oracles, gates, and human-approved runtime controls):
+AntFlow pairs **Maximum Capability in Exploration** (frontier LLM agents in four teams — red, blue, arbiter, intel — each limited to the scope-checked ACI tools its markdown lists, domain Skill Packs, and 2-tier multi-repo knowledge graphs) with **Zero Trust in Verification** (100% deterministic oracles, gates, and human-approved runtime controls):
 
 ![AntFlow v6.3 System Architecture](docs/diagrams/architecture.svg)
 
@@ -115,9 +115,9 @@ cd frontend && npm run typecheck && npm test && npm run build
 
 ## Security & Governance Invariants
 
-* **Thin Web Client:** Every authorization check (`orgId` tenant isolation, principal role, `accountableHumanId`, and `listEffectiveByWorker()` IAM grants with `hard_deny > explicit deny` precedence) runs on the backend; the browser holds only an opaque Bearer token.
+* **Thin Web Client:** Every authorization check (`orgId` tenant isolation, principal role, `accountableHumanId`, and agent permissions: tools allowlist, team ceilings and never-callable human-gated scopes in `agentPermissions.ts`) runs on the backend; the browser holds only an opaque Bearer token.
 * **Secret-Blind Execution:** Child environments are scrubbed via `buildSafeChildEnv()`, filesystem access is locked inside `realpathSync` (`pathContainment.ts`), outbound HTTP goes strictly through `boundedFetch`, and tool/SSE/War Room/snippet payloads pass through `SecretRedactor` + `piiMasker`.
-* **Human Final Authority:** No worker or control-plane path can arm containment without human approval, merge a PR (`scm:pr:merge` is `hard_deny`), or deploy to production.
+* **Human Final Authority:** No agent or control-plane path can arm containment without human approval, merge a PR (`scm:pr:merge` is `hard_deny`), or deploy to production.
 
 ---
 

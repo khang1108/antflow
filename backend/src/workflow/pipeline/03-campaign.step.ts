@@ -4,7 +4,6 @@ import type { IncidentPipelineStep, StepOutcome } from './incidentPipeline';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { removeFindingWorktree } from '../../platform/targets/targetRegistry';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
 import { recordFrozenOracle } from '../../workforce/roles/arbiter/arbiter';
 import { assessImpact, type ImpactAssessment } from '../../workforce/roles/arbiter/impactModel';
 import {
@@ -143,9 +142,6 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
       const target = await deps.targets.getByTargetId(ctx.orgId, incident.targetId);
       if (!target) throw new NotFoundError(`Target '${incident.targetId}' is not registered`);
       const targetRoot = resolveContainedPath(deps.targetsRoot, incident.targetId, { mustExist: true, allowRoot: false });
-      const red = await ensureCoreWorker(deps.workers, ctx, 'red-team-verifier', incident.accountableHumanId, {
-        workspaceRoot: deps.worktreesRoot,
-      });
       const campaignRef = incident.detail.campaignCandidate;
       const candidate = campaignRef ? await loadConfirmedCandidate(deps, ctx.orgId, campaignRef) : null;
       const subject = candidate ? null : resolveExploitSubject(incident);
@@ -156,10 +152,10 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
       if (incident.status === 'triaging') {
         await incidents.transition(ctx, incident.id, 'exploiting', {
           reason: startReason,
-          evidence: { step: 'exploit', engine: 'red-team-v2', workerId: red.id },
+          evidence: { step: 'exploit', engine: 'red-team-v2' },
         });
       } else {
-        await incidents.emitEvent(ctx, incident.id, 'NODE_STARTED', { step: 'exploit', engine: 'red-team-v2', workerId: red.id });
+        await incidents.emitEvent(ctx, incident.id, 'NODE_STARTED', { step: 'exploit', engine: 'red-team-v2' });
       }
 
       const vulnClass = candidate ? findingVulnClass(candidate.vulnClass) : subjectVulnClass(subject!);
@@ -220,13 +216,13 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
             kind: campaignKindFor(incident.source),
             findingKey,
             accountableHumanId: incident.accountableHumanId,
-            sessionId: incident.sessionId,
+            sessionId: incident.id,
             brief: campaignBrief(incident, subject!),
             incidentPaths: { kind: subject!.kind, paths: subjectReachablePaths(subject!) },
-            onAgentTrace: async ({ agent, workerId, modelId, playbookId, trace }) => {
+            onAgentTrace: async ({ agent, team, modelId, playbookId, trace }) => {
               await incidents.emitEvent(ctx, incident.id, 'AGENT_ATTEMPT_TRACE', {
                 role: agent,
-                workerId,
+                team,
                 modelId,
                 findingKey,
                 ...(playbookId ? { playbookId } : {}),
@@ -278,7 +274,6 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
           confirmed,
           findingKey,
           branchName: prepared.worktree.branchName,
-          redWorkerId: red.id,
           impact,
           fallbackSeverity: subject ? subjectSeverity(subject) : confirmed.candidate.severity,
         });
@@ -313,7 +308,6 @@ async function recordConfirmedFinding(
     confirmed: ConfirmedForIncident;
     findingKey: string;
     branchName: string;
-    redWorkerId: string;
     fallbackSeverity: FindingCandidate['severity'];
     impact: ImpactAssessment | null;
     system: { systemId?: string; entryServiceId: string; entryExposure?: 'public' | 'internal' };
@@ -357,7 +351,6 @@ async function recordConfirmedFinding(
         ? { impact: { severity: input.impact.severity, score: input.impact.score, reasons: input.impact.reasons, exposedFieldClasses: input.impact.exposedFieldClasses, successRate: input.impact.successRate } }
         : {}),
       branchName: input.branchName,
-      workerId: input.redWorkerId,
     },
   });
   return { kind: 'continue' };

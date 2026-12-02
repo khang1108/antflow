@@ -3,7 +3,7 @@ import { BookOpenCheck, Check, ChevronDown, ChevronRight, FlaskConical, X } from
 import { campaignsApi, type SkillRegressionDto, type SkillRegressionMetricsDto, type SkillVersionDto } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const TRIGGER_LABEL: Record<SkillVersionDto['triggerKind'], string> = {
   finding_confirmed: 'after a confirmed finding',
@@ -61,7 +61,7 @@ function RegressionSummary({ regression }: { regression: SkillRegressionDto | nu
  * org admin approves it; nothing reaches an agent before that.
  */
 export function SkillVersionProposals() {
-  const isOrgAdmin = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
+  const isOrgAdmin = useAppStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
   const [proposals, setProposals] = useState<SkillVersionDto[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);

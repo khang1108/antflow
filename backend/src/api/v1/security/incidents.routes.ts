@@ -91,7 +91,7 @@ export const registerIncidentsRoutes: SecurityRouteRegistrar = (app, options) =>
       if (closed || busy) return;
       busy = true;
       try {
-        const events = await incidentsRepo.listRuntimeEvents(ctx.orgId, incident.sessionId, cursor);
+        const events = await incidentsRepo.listRuntimeEvents(ctx.orgId, incident.id, cursor);
         for (const event of events) {
           raw.write(
             `id: ${event.sequenceNumber}\nevent: ${event.eventType}\ndata: ${JSON.stringify(responseRedactor.redactObject(event))}\n\n`,

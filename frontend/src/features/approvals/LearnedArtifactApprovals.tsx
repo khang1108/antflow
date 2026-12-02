@@ -8,7 +8,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { errorMessage, useEngineerRole } from '../campaigns/useEngineerRole';
 
 const SUBJECT_LABEL: Record<ActivationRequestDto['subjectKind'], string> = {
@@ -24,7 +24,7 @@ const SUBJECT_LABEL: Record<ActivationRequestDto['subjectKind'], string> = {
  */
 export function LearnedArtifactApprovals() {
   const isEngineer = useEngineerRole();
-  const myId = useWorkforceStore((s) => s.authSession?.principal.id ?? null);
+  const myId = useAppStore((s) => s.authSession?.principal.id ?? null);
   const [requests, setRequests] = useState<ActivationRequestDto[]>([]);
   const [rules, setRules] = useState<SuppressionRuleDto[]>([]);
   const [busy, setBusy] = useState(false);

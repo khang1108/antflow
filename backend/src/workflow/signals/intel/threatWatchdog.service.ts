@@ -13,7 +13,6 @@ import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
 import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
 import { GIT_SAFE_ARGS } from '../../../platform/targets/targetRegistry';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
-import type { WorkerService } from '../../../platform/workers/workers.service';
 import {
   scoreStructuralTargetSensitivity,
   type ContextualTargetContext,
@@ -64,7 +63,6 @@ export interface ThreatWatchdogDeps {
   targets: SecurityTargetsRepository;
   incidents: IncidentService;
   pipeline: IncidentPipeline;
-  workers: WorkerService;
   audits: AuditRepository;
   clock: Clock;
   targetsRoot: string;

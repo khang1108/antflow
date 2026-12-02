@@ -1,7 +1,6 @@
 ---
 name: skill-improver
 team: red
-owner_worker: Red Team Operator
 effort: medium
 stage: standalone
 tools: [load_skill, record_target_note, propose_skill_edit]

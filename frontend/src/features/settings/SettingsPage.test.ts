@@ -12,6 +12,11 @@ describe('Settings copy (#37)', () => {
     expect(html).not.toContain('backend control plane');
     expect(html).toContain('Available AI Models');
     expect(html).toContain('Loading available models…');
+    expect(html).toContain('Agent Team Models &amp; Kill Switch');
+    expect(html).toContain('Red Team');
+    expect(html).toContain('Blue Team');
+    expect(html).toContain('Arbiter');
+    expect(html).toContain('Threat Intel');
     expect(html).toContain('Account &amp; Workspace');
     expect(html).toContain('Organization Name');
     expect(html).toContain('Display Name');

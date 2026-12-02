@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REASONING_EFFORTS } from '../../../contracts/reasoningEffort';
+import { agentTeamSchema } from '../../../contracts/playbook';
 
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
@@ -213,15 +213,13 @@ export const telemetryDashboardResponseSchema = z.object({
       )
       .default([]),
   }),
-  workforceTelemetry: z.array(
+  /** One row per agent team (red, blue, arbiter, intel), in that order. */
+  teamTelemetry: z.array(
     z.object({
-      workerId: z.string(),
-      slug: z.string(),
-      displayName: z.string(),
-      roleTitle: z.string(),
-      department: z.string(),
-      lifecycleState: z.string(),
-      effort: z.enum([...REASONING_EFFORTS, 'deterministic']),
+      team: agentTeamSchema,
+      label: z.string(),
+      /** Agent runs of this team that are still open (campaign agents, judges). */
+      openRuns: z.number().int().nonnegative(),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),
@@ -253,7 +251,7 @@ export const telemetryDashboardResponseSchema = z.object({
       severity: z.string().nullable(),
       status: z.string(),
       progressPct: z.number().int().min(0).max(100),
-      workerSlugs: z.array(z.string()),
+      teams: z.array(agentTeamSchema),
       openedAt: z.string(),
       updatedAt: z.string(),
     }),

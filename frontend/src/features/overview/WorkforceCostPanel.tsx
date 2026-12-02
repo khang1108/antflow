@@ -1,13 +1,10 @@
 import { Cpu, ShieldCheck } from 'lucide-react';
-import type { DigitalWorker } from '@domain/index';
 import type {
   TelemetryDashboardResponse,
-  TelemetryWorkforceItem,
+  TelemetryTeamItem,
 } from '@/shared/api/telemetryApi';
-import { avatarSrcForRole } from '@/shared/assets/workerAvatars';
-import { Avatar } from '@/shared/ui/Avatar';
+import { Avatar, type AvatarAccentColor } from '@/shared/ui/Avatar';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
-import { StatusPill } from '@/shared/ui/StatusPill';
 import {
   formatCompactNumber,
   formatDurationMs,
@@ -17,12 +14,10 @@ import {
 } from './telemetryFormatters';
 
 interface WorkforceCostPanelProps {
-  workforceTelemetry: TelemetryWorkforceItem[];
-  workers: DigitalWorker[];
+  teamTelemetry: TelemetryTeamItem[];
   m7m8: TelemetryDashboardResponse['kpis']['m7m8Operations'] | null;
   m4m5: TelemetryDashboardResponse['kpis']['m4m5Trust'] | null;
   onOpenIncident: (incidentId: string) => void;
-  onSelectWorker: (workerId: string) => void;
 }
 
 const TRUST_GATE_META: ReadonlyArray<{
@@ -34,33 +29,28 @@ const TRUST_GATE_META: ReadonlyArray<{
   { id: 'integrity', label: 'Diff integrity' },
 ];
 
-function initialsForName(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'DW';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-}
-
-function effortBadgeClass(effort: TelemetryWorkforceItem['effort']): string {
-  if (effort === 'deterministic') return 'border-zinc-700 bg-[#17171b] text-emerald-400';
-  if (effort !== 'low') return 'border-zinc-700 bg-[#17171b] text-amber-400';
-  return 'border-zinc-800 bg-[#17171b] text-zinc-300';
-}
+const TEAM_AVATAR: Record<
+  TelemetryTeamItem['team'],
+  { initials: string; color: AvatarAccentColor; subtitle: string }
+> = {
+  red: { initials: 'RD', color: 'pink', subtitle: 'Offensive exploit & recon agents' },
+  blue: { initials: 'BL', color: 'blue', subtitle: 'Root-cause, patching & regression agents' },
+  arbiter: { initials: 'AR', color: 'purple', subtitle: 'Independent judge & gatekeeper verification' },
+  intel: { initials: 'IN', color: 'teal', subtitle: 'Advisory triage, threat intel & anomaly hunts' },
+};
 
 export function WorkforceCostPanel({
-  workforceTelemetry,
-  workers,
+  teamTelemetry,
   m7m8,
   m4m5,
   onOpenIncident,
-  onSelectWorker,
 }: WorkforceCostPanelProps) {
-  const maxUsd = Math.max(0.0001, ...workforceTelemetry.map((w) => w.estimatedUsd));
+  const maxUsd = Math.max(0.0001, ...teamTelemetry.map((t) => t.estimatedUsd));
   const maxTokens = Math.max(
     1,
-    ...workforceTelemetry.map((w) => w.inputTokens + w.outputTokens),
+    ...teamTelemetry.map((t) => t.inputTokens + t.outputTokens),
   );
-  const maxSandboxMs = Math.max(1, ...workforceTelemetry.map((w) => w.sandboxMs));
+  const maxSandboxMs = Math.max(1, ...teamTelemetry.map((t) => t.sandboxMs));
 
   const gateCounts = m4m5?.checkRejections;
   const maxGateRejection = gateCounts
@@ -69,9 +59,9 @@ export function WorkforceCostPanel({
 
   return (
     <div className="space-y-4">
-      {/* Deterministic 0-Token vs LLM summary + IAM Guard */}
+      {/* Deterministic 0-Token vs LLM summary + agent scope guard */}
       <div className="af-island overflow-hidden">
-        <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
             <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
             <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
@@ -107,7 +97,7 @@ export function WorkforceCostPanel({
           </div>
 
           <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
-            <div className="text-xs font-medium text-zinc-400">IAM Capability Guard · M8</div>
+            <div className="text-xs font-medium text-zinc-400">Agent Scope Guard · M8</div>
             <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
               <span className="text-2xl font-bold text-emerald-400">
                 {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
@@ -115,88 +105,78 @@ export function WorkforceCostPanel({
               <span className="text-xs text-zinc-400">unauthorized tool executions</span>
             </div>
             <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
-              {m7m8 ? `${m7m8.iamDeniedCount} policy denial(s) enforced` : '—'}
+              {m7m8 ? `${m7m8.iamDeniedCount} scope denial(s) enforced` : '—'}
             </p>
           </div>
         </div>
       </div>
 
-      {/* 8 Core Digital Workers Cost & Activity Breakdown */}
+      {/* 4 Agent Teams Cost & Activity Breakdown */}
       <section className="af-island af-island-hover">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] px-5 py-4">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <Cpu className="h-4 w-4 text-zinc-300" />
-              Core Digital Workforce Cost &amp; Compute
+              Agent Teams Cost &amp; Compute
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Per-worker token spend, sandbox runtime, and active incident assignment
+              Per-team token spend, sandbox runtime, open agent runs, and active incident
             </p>
           </div>
-          <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
-            {workforceTelemetry.length} workers
+          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
+            {teamTelemetry.length} teams
           </span>
         </div>
 
-        {workforceTelemetry.length === 0 ? (
+        {teamTelemetry.length === 0 ? (
           <div className="px-5 py-8 text-center text-xs text-zinc-400">
-            No worker telemetry recorded for this window.
+            No team telemetry recorded for this window.
           </div>
         ) : (
-          <div className="divide-y divide-dashed divide-[#26262f]">
-            {workforceTelemetry.map((wt) => {
-              const matchedWorker = workers.find(
-                (w) =>
-                  w.id === wt.workerId ||
-                  w.role === wt.roleTitle ||
-                  w.name === wt.displayName,
-              );
-              const avatarSrc = matchedWorker?.avatarUrl ?? avatarSrcForRole(wt.roleTitle);
-              const totalTokens = wt.inputTokens + wt.outputTokens;
-              const costWidth = toPercentWidth(wt.estimatedUsd, maxUsd);
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
+            {teamTelemetry.map((teamRow) => {
+              const avatar = TEAM_AVATAR[teamRow.team];
+              const totalTokens = teamRow.inputTokens + teamRow.outputTokens;
+              const costWidth = toPercentWidth(teamRow.estimatedUsd, maxUsd);
               const tokenWidth = toPercentWidth(totalTokens, maxTokens);
-              const sandboxWidth = toPercentWidth(wt.sandboxMs, maxSandboxMs);
+              const sandboxWidth = toPercentWidth(teamRow.sandboxMs, maxSandboxMs);
 
               return (
                 <div
-                  key={wt.workerId}
+                  key={teamRow.team}
                   className="grid grid-cols-1 items-center gap-3 px-5 py-3.5 md:grid-cols-[1.4fr_1fr_1fr]"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar
-                      initials={matchedWorker?.initials ?? initialsForName(wt.displayName)}
-                      src={avatarSrc}
-                      color={matchedWorker?.accentColor}
+                      initials={avatar.initials}
+                      color={avatar.color}
                       size="sm"
                       className="rounded-full ring-1 ring-zinc-800"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSelectWorker(wt.workerId)}
-                          className="truncate text-xs font-semibold text-zinc-100 hover:text-white hover:underline"
-                        >
-                          {wt.displayName}
-                        </button>
-                        <span
-                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${effortBadgeClass(
-                            wt.effort,
-                          )}`}
-                        >
-                          {wt.effort}
+                        <span className="truncate text-xs font-semibold text-zinc-100">
+                          {teamRow.label}
                         </span>
-                        <StatusPill status={wt.lifecycleState} subtle />
+                        <span
+                          className={`rounded-full border px-2 py-0.25 font-mono text-[0.625rem] uppercase ${
+                            teamRow.openRuns > 0
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              : 'border-zinc-800 bg-[#17171b] text-zinc-400'
+                          }`}
+                        >
+                          {teamRow.openRuns} open run{teamRow.openRuns === 1 ? '' : 's'}
+                        </span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[0.72rem] text-zinc-400">
-                        <span className="truncate">{wt.roleTitle}</span>
-                        {wt.activeIncidentId && (
+                        <span className="truncate">{avatar.subtitle}</span>
+                        {teamRow.activeIncidentId && (
                           <button
                             type="button"
-                            onClick={() => onOpenIncident(wt.activeIncidentId!)}
+                            onClick={() => onOpenIncident(teamRow.activeIncidentId!)}
                             className="truncate font-mono text-amber-400 hover:underline"
                           >
-                            → {wt.activeIncidentTitle ?? wt.activeIncidentId}
+                            → {teamRow.activeIncidentTitle ?? teamRow.activeIncidentId}
                           </button>
                         )}
                       </div>
@@ -205,26 +185,26 @@ export function WorkforceCostPanel({
 
                   {/* Cost + Token meter */}
                   <SegmentedMeter
-                    value={wt.estimatedUsd > 0 ? Math.max(6, costWidth) : tokenWidth > 0 ? Math.max(6, tokenWidth) : 0}
+                    value={teamRow.estimatedUsd > 0 ? Math.max(6, costWidth) : tokenWidth > 0 ? Math.max(6, tokenWidth) : 0}
                     segments={18}
                     tone="emerald"
                     compact
                     label={<span className="text-[0.72rem] text-zinc-400">{formatCompactNumber(totalTokens)} tok</span>}
-                    valueLabel={formatUsd(wt.estimatedUsd)}
+                    valueLabel={formatUsd(teamRow.estimatedUsd)}
                   />
 
                   {/* Sandbox runs + duration meter */}
                   <SegmentedMeter
-                    value={wt.sandboxMs > 0 ? Math.max(6, sandboxWidth) : 0}
+                    value={teamRow.sandboxMs > 0 ? Math.max(6, sandboxWidth) : 0}
                     segments={18}
                     tone="zinc"
                     compact
                     label={
                       <span className="text-[0.72rem] text-zinc-400">
-                        {wt.sandboxRuns} sandbox run{wt.sandboxRuns === 1 ? '' : 's'}
+                        {teamRow.sandboxRuns} sandbox run{teamRow.sandboxRuns === 1 ? '' : 's'}
                       </span>
                     }
-                    valueLabel={formatDurationMs(wt.sandboxMs)}
+                    valueLabel={formatDurationMs(teamRow.sandboxMs)}
                   />
                 </div>
               );
@@ -235,7 +215,7 @@ export function WorkforceCostPanel({
 
       {/* Patch verification (design §9) rejection matrix */}
       <section className="af-island af-island-hover p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <ShieldCheck className="h-4 w-4 text-emerald-400" />

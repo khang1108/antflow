@@ -5,16 +5,28 @@ import {
   campaignsApi,
   type CampaignDto,
   type CampaignKindDto,
+  type CampaignStatusDto,
 } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
+import { useAppStore } from '@/store/useAppStore';
 import { CampaignDetail } from './CampaignDetail';
 import { errorMessage } from './useEngineerRole';
 
 const POLL_MS = 4000;
+const CAMPAIGN_STATUSES: readonly CampaignStatusDto[] = [
+  'planning',
+  'running',
+  'awaiting_confirmation',
+  'closed_confirmed',
+  'closed_clean',
+  'closed_inconclusive',
+  'failed',
+  'cancelled',
+];
 
 function scopeLabel(c: CampaignDto): string {
   if (c.members.length > 1) return `${c.members.map((m) => m.targetId).join(' + ')}`;
@@ -27,17 +39,27 @@ function scopeLabel(c: CampaignDto): string {
  * with the arbiter-judge's verdict and cited requests, and live steering for engineers.
  */
 export function CampaignsPage() {
+  // Read once: the page remounts on every navigation, and openCampaign() always navigates here.
+  const intent = useAppStore((state) => state.campaignNavIntent);
   const [campaigns, setCampaigns] = useState<CampaignDto[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(intent?.campaignId ?? null);
   const [kind, setKind] = useState<CampaignKindDto | 'all'>('all');
   const [activeOnly, setActiveOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const [outcome, setOutcome] = useState<CampaignStatusDto | 'all'>('all');
+  const targetFilter = intent?.campaignId ? undefined : intent?.targetId;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await campaignsApi.listAllCampaigns({ ...(kind !== 'all' ? { kind } : {}), limit: 100 });
+      const res = await campaignsApi.listAllCampaigns({
+        ...(kind !== 'all' ? { kind } : {}),
+        ...(outcome !== 'all' ? { status: outcome } : {}),
+        ...(targetFilter ? { targetId: targetFilter } : {}),
+        limit: 100,
+      });
       setCampaigns(res.campaigns);
       setSelectedId((prev) => prev ?? res.campaigns[0]?.id ?? null);
       setError(null);
@@ -46,7 +68,7 @@ export function CampaignsPage() {
     } finally {
       setLoading(false);
     }
-  }, [kind]);
+  }, [kind, outcome, targetFilter]);
 
   useEffect(() => {
     // Deferred so no state is set synchronously inside the effect.
@@ -54,10 +76,14 @@ export function CampaignsPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const visible = useMemo(
-    () => (activeOnly ? campaigns.filter((c) => ACTIVE_CAMPAIGN_STATUSES.includes(c.status)) : campaigns),
-    [activeOnly, campaigns],
-  );
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return campaigns.filter(
+      (c) =>
+        (!activeOnly || ACTIVE_CAMPAIGN_STATUSES.includes(c.status)) &&
+        (!needle || `${c.id} ${c.targetId} ${c.systemId ?? ''} ${c.members.map((m) => m.displayName).join(' ')}`.toLowerCase().includes(needle)),
+    );
+  }, [activeOnly, campaigns, query]);
   const anyActive = campaigns.some((c) => ACTIVE_CAMPAIGN_STATUSES.includes(c.status));
   useEffect(() => {
     if (!anyActive) return;
@@ -92,6 +118,27 @@ export function CampaignsPage() {
         <label className="ml-2 inline-flex items-center gap-1.5 text-zinc-400">
           <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Running only
         </label>
+        <select
+          aria-label="Outcome"
+          className="af-capsule-select"
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value as CampaignStatusDto | 'all')}
+        >
+          <option value="all">All outcomes</option>
+          {CAMPAIGN_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {status.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Search campaigns"
+          className="af-capsule-input"
+          placeholder="Campaign, target or system"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {targetFilter && <span className="text-zinc-500">target {targetFilter}</span>}
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -129,7 +176,12 @@ export function CampaignsPage() {
         </ul>
 
         {selectedId ? (
-          <CampaignDetail key={selectedId} campaignId={selectedId} onChanged={() => void load()} />
+          <CampaignDetail
+            key={selectedId}
+            campaignId={selectedId}
+            onChanged={() => void load()}
+            {...(intent?.campaignId === selectedId && intent.view ? { initialView: intent.view } : {})}
+          />
         ) : (
           <div className="af-island p-6 text-[0.75rem] text-zinc-500">Select a campaign.</div>
         )}

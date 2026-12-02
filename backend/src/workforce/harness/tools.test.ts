@@ -7,10 +7,7 @@ import { asSchema } from 'ai';
 import { ForbiddenError, NotFoundError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
 import type { AuditEventRecord, AuditRepository } from '../../core/auditRepository';
-import type {
-  CapabilityGrantRecord,
-  CapabilityGrantRepository,
-} from '../../platform/workers/capabilityGrant.repository';
+import { type AgentActor } from './agentPermissions';
 import { LocalProcessSandboxExecutor, type SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
 import { createSecurityTools, type SecurityToolsContext } from './tools';
@@ -22,47 +19,6 @@ function fakeClock(): Clock {
   return { now: () => new Date(FIXED_NOW) };
 }
 
-function fakeGrantRepository(grants: CapabilityGrantRecord[]): CapabilityGrantRepository {
-  return {
-    async listByWorker() {
-      return grants;
-    },
-    async listActiveByWorker() {
-      return grants.filter((g) => g.effect !== 'deny');
-    },
-    async listEffectiveByWorker() {
-      return grants;
-    },
-    async getById() {
-      return null;
-    },
-    async createMany() {
-      return [];
-    },
-    async revoke() {
-      throw new Error('not implemented in fake');
-    },
-  };
-}
-
-function makeGrant(overrides: Partial<CapabilityGrantRecord>): CapabilityGrantRecord {
-  return {
-    id: 'grn_test',
-    orgId: 'org_1',
-    workerId: 'wrk_1',
-    effect: 'allow',
-    resourceScope: 'workspace:/tmp',
-    actionScope: 'workspace:files:read',
-    conditions: {},
-    issuerPrincipalId: 'human_1',
-    policyVersion: 'iam-policy.v1',
-    expiresAt: null,
-    revokedAt: null,
-    createdAt: FIXED_NOW,
-    ...overrides,
-  };
-}
-
 function fakeAuditRepository(): AuditRepository & { records: AuditEventRecord[] } {
   const records: AuditEventRecord[] = [];
   return {
@@ -72,7 +28,6 @@ function fakeAuditRepository(): AuditRepository & { records: AuditEventRecord[] 
         id: `aud_${records.length}`,
         orgId: ctx.orgId,
         actorPrincipalId: ctx.actorId,
-        workerId: input.workerId ?? null,
         action: input.action,
         targetType: input.targetType,
         targetId: input.targetId,
@@ -132,17 +87,26 @@ describe('security-engine tools', () => {
   });
 
   function buildContext(
-    overrides: Partial<SecurityToolsContext> & { grants?: CapabilityGrantRecord[] } = {},
+    overrides: Partial<SecurityToolsContext> & { team?: AgentActor['team']; agentName?: string } = {},
   ): { context: SecurityToolsContext; audit: ReturnType<typeof fakeAuditRepository> } {
     const audit = fakeAuditRepository();
-    const { grants, ...rest } = overrides;
+    const { team, agentName, ...rest } = overrides;
+    const resolvedTeam = team ?? 'blue';
+    const resolvedName =
+      agentName ??
+      (resolvedTeam === 'blue'
+        ? 'patch-author'
+        : resolvedTeam === 'red'
+          ? 'exploit-author'
+          : resolvedTeam === 'arbiter'
+            ? 'arbiter-judge'
+            : 'anomaly-triage');
     const context: SecurityToolsContext = {
       orgId: 'org_1',
-      workerId: 'wrk_1',
-      sessionId: 'sess_1',
+      agent: { name: resolvedName, team: resolvedTeam },
+      sessionId: 'inc_1',
       workspaceRoot,
       codeGraph: fixtureGraph,
-      capabilityGrantRepository: fakeGrantRepository(grants ?? []),
       auditRepository: audit,
       clock: fakeClock(),
       sandboxExecutor: new LocalProcessSandboxExecutor({ maxConcurrent: 1 }) as SandboxExecutor,
@@ -154,35 +118,28 @@ describe('security-engine tools', () => {
   }
 
   describe('query_code_graph', () => {
-    it('returns graph data when granted', async () => {
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
-      });
+    it('returns graph data and audits under agent:<name>', async () => {
+      const { context, audit } = buildContext({ team: 'red', agentName: 'surface-mapper' });
       const tools = createSecurityTools(context);
       const result = (await tools.query_code_graph.execute!(
         { query: 'overview' },
         { toolCallId: 't1', messages: [], context: {} },
       )) as Record<string, unknown>;
       expect(result.targetId).toBe('demo-target');
-    });
-
-    it('denies and logs audit when no grant exists', async () => {
-      const { context, audit } = buildContext({ grants: [] });
-      const tools = createSecurityTools(context);
-      await expect(
-        tools.query_code_graph.execute!({ query: 'overview' }, { toolCallId: 't1', messages: [], context: {} }),
-      ).rejects.toThrow(ForbiddenError);
-      expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read')).toBe(
-        true,
-      );
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:surface-mapper' &&
+            r.outcome === 'success' &&
+            r.action === 'workspace:files:read',
+        ),
+      ).toBe(true);
     });
   });
 
   describe('read_file_slice', () => {
     it('reads a slice of an allowed file', async () => {
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
-      });
+      const { context } = buildContext();
       const tools = createSecurityTools(context);
       const result = (await tools.read_file_slice.execute!(
         { relativePath: 'app.ts' },
@@ -191,17 +148,20 @@ describe('security-engine tools', () => {
       expect(result.content).toContain('export const a = 1;');
     });
 
-    it('blocks reading .env even when the worker is granted workspace:files:read, and logs the denial', async () => {
-      const { context, audit } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
-      });
+    it('blocks reading .env even for an allowed agent, and logs the denial', async () => {
+      const { context, audit } = buildContext({ team: 'red', agentName: 'open-hunter' });
       const tools = createSecurityTools(context);
       await expect(
         tools.read_file_slice.execute!({ relativePath: '.env' }, { toolCallId: 't1', messages: [], context: {} }),
       ).rejects.toThrow(ForbiddenError);
       expect(
         audit.records.some(
-          (r) => r.outcome === 'denied' && r.targetId === '.env' && r.action === 'workspace:files:read',
+          (r) =>
+            r.actorPrincipalId === 'agent:open-hunter' &&
+            r.outcome === 'denied' &&
+            r.targetId === '.env' &&
+            r.action === 'workspace:files:read' &&
+            r.evidence?.reason === 'blocked_after_scope_check',
         ),
       ).toBe(true);
     });
@@ -209,9 +169,7 @@ describe('security-engine tools', () => {
 
   describe('list_repo_tree', () => {
     it('lists files and skips sensitive paths', async () => {
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
-      });
+      const { context } = buildContext();
       const tools = createSecurityTools(context);
       const result = (await tools.list_repo_tree.execute!({}, { toolCallId: 't1', messages: [], context: {} })) as {
         entries: string[];
@@ -233,7 +191,6 @@ describe('security-engine tools', () => {
         JSON.stringify({ type: 'end', data: { path: { text: 'app.ts' } } }),
       ].join('\n');
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
         execFileSyncFn: (() => rgOutput) as never,
       });
       const tools = createSecurityTools(context);
@@ -246,7 +203,6 @@ describe('security-engine tools', () => {
 
     it('returns an empty match list when the injected execFileSyncFn signals rg exit code 1 (no matches)', async () => {
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
         execFileSyncFn: (() => {
           const error = new Error('rg exited 1') as Error & { status: number };
           error.status = 1;
@@ -263,19 +219,24 @@ describe('security-engine tools', () => {
   });
 
   describe('run_in_sandbox', () => {
-    it('denies and logs audit when the worker has no sandbox:exec:run grant', async () => {
-      const { context, audit } = buildContext({ grants: [] });
+    it('denies and logs audit when team intel calls sandbox:exec:run', async () => {
+      const { context, audit } = buildContext({ team: 'intel', agentName: 'anomaly-triage' });
       const tools = createSecurityTools(context);
       await expect(
         tools.run_in_sandbox.execute!({ command: ['node', '-e', '1'] }, { toolCallId: 't1', messages: [], context: {} }),
       ).rejects.toThrow(ForbiddenError);
-      expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'sandbox:exec:run')).toBe(true);
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:anomaly-triage' &&
+            r.outcome === 'denied' &&
+            r.action === 'sandbox:exec:run',
+        ),
+      ).toBe(true);
     });
 
-    it('runs the command when granted', async () => {
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' })],
-      });
+    it('runs the command for an allowed team (red/blue/arbiter)', async () => {
+      const { context } = buildContext({ team: 'red', agentName: 'exploit-author' });
       const tools = createSecurityTools(context);
       const result = (await tools.run_in_sandbox.execute!(
         { command: ['node', '-e', 'console.log(1)'] },
@@ -297,32 +258,37 @@ describe('security-engine tools', () => {
       },
       variants: [{ id: 'v1', description: 'pollute', requests: [{ method: 'POST' as const, path: '/prefs', body: '{}' }] }],
     };
-    const sandboxGrant = () => makeGrant({ actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' });
 
-    it('denies and audits a worker without sandbox:exec:run, and a worker with an explicit deny', async () => {
-      for (const grants of [
-        [],
-        [sandboxGrant(), makeGrant({ effect: 'deny', actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' })],
-      ]) {
-        const { context, audit } = buildContext({ grants, findingWorktrees: new Map([['f1', workspaceRoot]]) });
-        const tools = createSecurityTools(context);
-        await expect(
-          tools.submit_variants.execute!(exploit, { toolCallId: 't1', messages: [], context: {} }),
-        ).rejects.toThrow(ForbiddenError);
-        expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'sandbox:exec:run')).toBe(true);
-      }
+    it('denies and audits team intel when attempting sandbox:exec:run via submit_variants', async () => {
+      const { context, audit } = buildContext({
+        team: 'intel',
+        agentName: 'advisory-analyst',
+        findingWorktrees: new Map([['f1', workspaceRoot]]),
+      });
+      const tools = createSecurityTools(context);
+      await expect(
+        tools.submit_variants.execute!(exploit, { toolCallId: 't1', messages: [], context: {} }),
+      ).rejects.toThrow(ForbiddenError);
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:advisory-analyst' &&
+            r.outcome === 'denied' &&
+            r.action === 'sandbox:exec:run',
+        ),
+      ).toBe(true);
     });
 
-    it('refuses a finding with no registered worktree even when granted', async () => {
-      const { context } = buildContext({ grants: [sandboxGrant()] });
+    it('refuses a finding with no registered worktree even for an allowed team', async () => {
+      const { context } = buildContext({ team: 'red' });
       const tools = createSecurityTools(context);
       await expect(
         tools.submit_variants.execute!(exploit, { toolCallId: 't1', messages: [], context: {} }),
       ).rejects.toThrow(NotFoundError);
     });
 
-    it('accepts a well-formed round-0 exploit when granted', async () => {
-      const { context } = buildContext({ grants: [sandboxGrant()], findingWorktrees: new Map([['f1', workspaceRoot]]) });
+    it('accepts a well-formed round-0 exploit for team red', async () => {
+      const { context } = buildContext({ team: 'red', findingWorktrees: new Map([['f1', workspaceRoot]]) });
       const tools = createSecurityTools(context);
       const result = (await tools.submit_variants.execute!(exploit, {
         toolCallId: 't1',
@@ -344,11 +310,30 @@ describe('security-engine tools', () => {
       '',
     ].join('\n');
 
-    it('applies a valid unified diff inside a registered worktree', async () => {
+    it('refuses worktree writes from red, arbiter, and intel teams and audits under agent:<name>', async () => {
+      for (const team of ['red', 'arbiter', 'intel'] as const) {
+        const { context, audit } = buildContext({ team, findingWorktrees: new Map([['finding-1', workspaceRoot]]) });
+        const tools = createSecurityTools(context);
+        await expect(
+          tools.apply_worktree_patch.execute!(
+            { findingId: 'finding-1', unifiedDiff: diff },
+            { toolCallId: 't1', messages: [], context: {} },
+          ),
+        ).rejects.toThrow(ForbiddenError);
+        expect(
+          audit.records.some(
+            (r) =>
+              r.actorPrincipalId === `agent:${context.agent.name}` &&
+              r.outcome === 'denied' &&
+              r.action === 'workspace:worktree:write',
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it('applies a valid unified diff inside a registered worktree for team blue', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -362,9 +347,7 @@ describe('security-engine tools', () => {
 
     it('applies a model diff with a miscounted hunk header and no final newline', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -381,9 +364,7 @@ describe('security-engine tools', () => {
 
     it('a malformed hunk gets an actionable error that never reveals server paths', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -404,9 +385,7 @@ describe('security-engine tools', () => {
 
     it('rejects a diff whose paths escape the worktree', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -423,9 +402,7 @@ describe('security-engine tools', () => {
 
     it('throws NotFoundError for an unregistered findingId', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map(),
       });
       const tools = createSecurityTools(context);
@@ -443,9 +420,7 @@ describe('security-engine tools', () => {
       execSync('git add -A && git commit -q -m "add existing test"', { cwd: workspaceRoot });
 
       const { context, audit } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -469,16 +444,14 @@ describe('security-engine tools', () => {
           (r) =>
             r.outcome === 'denied' &&
             r.action === 'workspace:worktree:write' &&
-            r.evidence?.reason === 'blocked_after_grant',
+            r.evidence?.reason === 'blocked_after_scope_check',
         ),
       ).toBe(true);
     });
 
     it('allows a patch adding a brand-new regression test file', async () => {
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` }),
-        ],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -506,7 +479,7 @@ describe('security-engine tools', () => {
   describe('submit_approval_gate', () => {
     const artifact = {
       approvalRequestId: 'apr_1',
-      sessionId: 'sess_1',
+      incidentId: 'inc_1',
       findingId: 'finding-1',
       actionFingerprint: 'a'.repeat(64),
       prMode: 'github_not_connected' as const,
@@ -529,11 +502,7 @@ describe('security-engine tools', () => {
     };
 
     it('reports pending_persistence honestly when no persistence hook is wired', async () => {
-      const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'governance:approval:request', resourceScope: 'governance:session:sess_1' }),
-        ],
-      });
+      const { context } = buildContext();
       const tools = createSecurityTools(context);
       const result = (await tools.submit_approval_gate.execute!(artifact, {
         toolCallId: 't1',
@@ -546,9 +515,6 @@ describe('security-engine tools', () => {
     it('reports accepted when a persistence hook is wired and succeeds', async () => {
       let received: unknown;
       const { context } = buildContext({
-        grants: [
-          makeGrant({ actionScope: 'governance:approval:request', resourceScope: 'governance:session:sess_1' }),
-        ],
         onSubmitApprovalGate: async (a) => {
           received = a;
         },
@@ -565,27 +531,21 @@ describe('security-engine tools', () => {
   });
 
   describe('get_context_pack', () => {
-    it('returns the injected role-scoped ContextPack when workspace:files:read is granted', async () => {
+    it('returns the injected role-scoped ContextPack and audits under agent:<name>', async () => {
       const samplePack = { role: 'blue', advisory: { advisoryId: 'GHSA-1' }, roundsSummary: [] };
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
+      const { context, audit } = buildContext({
+        team: 'blue',
+        agentName: 'patch-author',
         contextPack: samplePack,
       });
       const tools = createSecurityTools(context);
       const result = await tools.get_context_pack.execute!({}, { toolCallId: 't1', messages: [], context: {} });
       expect(result).toEqual(samplePack);
-    });
-
-    it('denies get_context_pack and records an audit event when workspace:files:read is missing', async () => {
-      const { context, audit } = buildContext({
-        grants: [],
-        contextPack: { role: 'red' },
-      });
-      const tools = createSecurityTools(context);
-      await expect(
-        tools.get_context_pack.execute!({}, { toolCallId: 't1', messages: [], context: {} }),
-      ).rejects.toThrow(ForbiddenError);
-      expect(audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read')).toBe(true);
+      expect(
+        audit.records.some(
+          (r) => r.actorPrincipalId === 'agent:patch-author' && r.outcome === 'success' && r.action === 'workspace:files:read',
+        ),
+      ).toBe(true);
     });
   });
 
@@ -602,7 +562,6 @@ describe('security-engine tools', () => {
         );
       }
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
         execFileSyncFn: (() => rgLines.join('\n')) as never,
       });
       const tools = createSecurityTools(context);
@@ -668,7 +627,6 @@ describe('security-engine tools', () => {
 
       const { context } = buildContext({
         codeGraph: graphWithCallee,
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
       });
       const tools = createSecurityTools(context);
 
@@ -693,22 +651,8 @@ describe('security-engine tools', () => {
       expect(result.calleeHints!.length).toBeLessThanOrEqual(5);
     });
 
-    it('REQ_005_load_skill_gates_by_iam_validates_ids_and_returns_redacted_playbooks', async () => {
-      const deniedCtx = buildContext({ grants: [] });
-      const deniedTools = createSecurityTools(deniedCtx.context);
-      await expect(
-        deniedTools.load_skill.execute!(
-          { skillIds: ['owasp-deep'] },
-          { toolCallId: 't1', messages: [], context: {} },
-        ),
-      ).rejects.toThrow(ForbiddenError);
-      expect(
-        deniedCtx.audit.records.some((r) => r.outcome === 'denied' && r.action === 'workspace:files:read'),
-      ).toBe(true);
-
-      const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:files:read', resourceScope: `workspace:${workspaceRoot}` })],
-      });
+    it('REQ_005_load_skill_audits_scope_validates_ids_and_returns_redacted_playbooks', async () => {
+      const { context, audit } = buildContext({ team: 'red', agentName: 'authz-prober' });
       const tools = createSecurityTools(context);
 
       await expect(
@@ -725,16 +669,19 @@ describe('security-engine tools', () => {
       expect(res.skills).toHaveLength(2);
       expect(res.skills[0]?.id).toBe('owasp-deep');
       expect(res.skills[0]?.content.length).toBeGreaterThan(50);
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:authz-prober' &&
+            r.outcome === 'success' &&
+            r.action === 'workspace:files:read',
+        ),
+      ).toBe(true);
     });
 
     it('REQ_005_query_traffic_and_propose_containment_preserve_stub_when_omitted_and_delegate_redacted_when_provided', async () => {
-      const grants = [
-        makeGrant({ actionScope: 'monitoring:traffic:read', resourceScope: 'monitoring:target:inc_1' }),
-        makeGrant({ actionScope: 'containment:action:propose', resourceScope: 'containment:target:inc_1' }),
-      ];
-
       // Omitted providers preserve honest not_available_in_phase
-      const omitted = buildContext({ grants });
+      const omitted = buildContext();
       const omittedTools = createSecurityTools(omitted.context);
       expect(
         await omittedTools.query_traffic.execute!(
@@ -754,7 +701,6 @@ describe('security-engine tools', () => {
 
       // Provided ports delegate and redact secrets
       const wired = buildContext({
-        grants,
         trafficReader: async () => ({
           events: [{ path: '/pay', tokenLeak: 'sk-ant-secretvalue123456' }],
         }),
@@ -784,9 +730,10 @@ describe('security-engine tools', () => {
       expect(JSON.stringify(proposal)).not.toContain('AKIA1234567890ABCDEF');
     });
 
-    it('REQ_005_sandbox_http_probe_checks_iam_delegates_redacted_and_enforces_quota_of_6', async () => {
+    it('REQ_005_sandbox_http_probe_checks_team_ceiling_delegates_redacted_and_enforces_quota_of_6', async () => {
       const denied = buildContext({
-        grants: [],
+        team: 'intel',
+        agentName: 'advisory-analyst',
         httpProber: async () => ({ ok: true, responses: [], healthAliveAfter: true }),
       });
       await expect(
@@ -795,9 +742,16 @@ describe('security-engine tools', () => {
           { toolCallId: 't0', messages: [], context: {} },
         ),
       ).rejects.toThrow(ForbiddenError);
+      expect(
+        denied.audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:advisory-analyst' &&
+            r.outcome === 'denied' &&
+            r.action === 'sandbox:exec:run',
+        ),
+      ).toBe(true);
 
-      const grants = [makeGrant({ actionScope: 'sandbox:exec:run', resourceScope: 'sandbox:session:sess_1' })];
-      const omittedTools = createSecurityTools(buildContext({ grants }).context);
+      const omittedTools = createSecurityTools(buildContext({ team: 'red' }).context);
       expect(
         await omittedTools.sandbox_http_probe.execute!(
           { requests: [{ method: 'GET', path: '/health' }] },
@@ -807,7 +761,7 @@ describe('security-engine tools', () => {
 
       let probeCalls = 0;
       const { context } = buildContext({
-        grants,
+        team: 'red',
         httpProber: async () => {
           probeCalls += 1;
           return {
@@ -839,26 +793,30 @@ describe('security-engine tools', () => {
   });
 
   describe('REQ-006: edit_file_block & write_new_file with fuzzy matching, syntax linter & auto-revert', () => {
-    it('REQ_006_edit_file_block_enforces_iam_worktree_lookup_and_blocks_existing_tests_and_sensitive_paths', async () => {
+    it('REQ_006_edit_file_block_enforces_team_ceiling_worktree_lookup_and_blocks_existing_tests_and_sensitive_paths', async () => {
       mkdirSync(path.join(workspaceRoot, 'tests'), { recursive: true });
       writeFileSync(path.join(workspaceRoot, 'tests', 'existing.test.ts'), 'export const t = 1;\n', 'utf-8');
       execSync('git add -A && git commit -q -m "add test"', { cwd: workspaceRoot });
 
-      // Missing IAM grant
-      const noGrant = buildContext({ grants: [], findingWorktrees: new Map([['f1', workspaceRoot]]) });
+      // Red team agent cannot write to worktrees
+      const redTeam = buildContext({ team: 'red', findingWorktrees: new Map([['f1', workspaceRoot]]) });
       await expect(
-        createSecurityTools(noGrant.context).edit_file_block.execute!(
+        createSecurityTools(redTeam.context).edit_file_block.execute!(
           { findingId: 'f1', relativePath: 'app.ts', target: 'export const a = 1;', replacement: 'export const a = 2;' },
           { toolCallId: 't1', messages: [], context: {} },
         ),
       ).rejects.toThrow(ForbiddenError);
+      expect(
+        redTeam.audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:exploit-author' &&
+            r.outcome === 'denied' &&
+            r.action === 'workspace:worktree:write',
+        ),
+      ).toBe(true);
 
       // Unregistered findingId
-      const writeGrant = makeGrant({
-        actionScope: 'workspace:worktree:write',
-        resourceScope: `workspace:${workspaceRoot}`,
-      });
-      const missingWt = buildContext({ grants: [writeGrant], findingWorktrees: new Map() });
+      const missingWt = buildContext({ team: 'blue', findingWorktrees: new Map() });
       await expect(
         createSecurityTools(missingWt.context).edit_file_block.execute!(
           { findingId: 'missing', relativePath: 'app.ts', target: 'export const a = 1;', replacement: 'export const a = 2;' },
@@ -868,7 +826,7 @@ describe('security-engine tools', () => {
 
       // Pre-existing test file blocked + audited
       const existingTestCtx = buildContext({
-        grants: [writeGrant],
+        team: 'blue',
         findingWorktrees: new Map([['f1', workspaceRoot]]),
       });
       await expect(
@@ -884,7 +842,7 @@ describe('security-engine tools', () => {
       ).rejects.toThrow(ForbiddenError);
       expect(
         existingTestCtx.audit.records.some(
-          (r) => r.outcome === 'denied' && r.evidence?.reason === 'blocked_after_grant',
+          (r) => r.outcome === 'denied' && r.evidence?.reason === 'blocked_after_scope_check',
         ),
       ).toBe(true);
 
@@ -918,7 +876,7 @@ describe('security-engine tools', () => {
       writeFileSync(path.join(workspaceRoot, 'greet.ts'), targetCode, 'utf-8');
 
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        team: 'blue',
         findingWorktrees: new Map([['f1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -980,7 +938,7 @@ describe('security-engine tools', () => {
       writeFileSync(path.join(workspaceRoot, 'tests', 'existing.test.ts'), 'export const keep = 1;\n', 'utf-8');
 
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        team: 'blue',
         findingWorktrees: new Map([['finding-1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -1023,7 +981,7 @@ describe('security-engine tools', () => {
       writeFileSync(path.join(workspaceRoot, 'calc.py'), origPy, 'utf-8');
 
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        team: 'blue',
         findingWorktrees: new Map([['f1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -1089,7 +1047,8 @@ describe('security-engine tools', () => {
 
     it('REQ_006_write_new_file_creates_new_regression_test_rejects_existing_and_unlinks_on_syntax_error', async () => {
       const { context } = buildContext({
-        grants: [makeGrant({ actionScope: 'workspace:worktree:write', resourceScope: `workspace:${workspaceRoot}` })],
+        team: 'blue',
+        agentName: 'regression-writer',
         findingWorktrees: new Map([['f1', workspaceRoot]]),
       });
       const tools = createSecurityTools(context);
@@ -1150,7 +1109,7 @@ describe('security-engine tools', () => {
   });
 
   describe('Phase 1 — Universal Graph ACI modes (trace_call_chain, inspect_route_contract, find_shared_io, fleet_trust_gaps)', () => {
-    it('enforces listEffectiveByWorker deny precedence and scrubs secrets via SecretRedactor across all 4 new modes', async () => {
+    it('audits reads under agent:<name> and scrubs secrets via SecretRedactor across all 4 new modes', async () => {
       const embeddedPat = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
       const customSecret = 'org-internal-signing-secret-xyz987';
 
@@ -1295,18 +1254,12 @@ describe('security-engine tools', () => {
       });
 
       // Verify top-level inputSchema remains a plain JSON Schema object for Bedrock tool-calling
-      const { context: allowedCtx } = buildContext({
+      const { context: allowedCtx, audit: allowedAudit } = buildContext({
+        team: 'red',
+        agentName: 'surface-mapper',
         codeGraph: richGraph,
         fleetGraphProvider: fleetProvider,
         secretRedactor: createSecretRedactor([customSecret]),
-        grants: [
-          makeGrant({
-            id: 'g-allow',
-            effect: 'allow',
-            actionScope: 'workspace:files:read',
-            resourceScope: `workspace:${workspaceRoot}`,
-          }),
-        ],
       });
       const allowedTools = createSecurityTools(allowedCtx);
       const jsonSchema = await asSchema(allowedTools.query_code_graph.inputSchema).jsonSchema;
@@ -1337,43 +1290,13 @@ describe('security-engine tools', () => {
         expect(serialized).not.toContain(embeddedPat);
         expect(serialized).not.toContain(customSecret);
       }
-
-      // Explicit deny via listEffectiveByWorker overrides allow across all 4 modes
-      const { context: deniedCtx, audit: deniedAudit } = buildContext({
-        codeGraph: richGraph,
-        fleetGraphProvider: fleetProvider,
-        grants: [
-          makeGrant({
-            id: 'g-allow',
-            effect: 'allow',
-            actionScope: 'workspace:files:read',
-            resourceScope: `workspace:${workspaceRoot}`,
-          }),
-          makeGrant({
-            id: 'g-deny',
-            effect: 'deny',
-            actionScope: 'workspace:files:read',
-            resourceScope: `workspace:${workspaceRoot}`,
-          }),
-        ],
-      });
-      const deniedTools = createSecurityTools(deniedCtx);
-
-      const deniedInputs = [
-        { query: 'trace_call_chain' as const, filter: 'POST /orders/checkout' },
-        { query: 'inspect_route_contract' as const, filter: '/orders/checkout' },
-        { query: 'find_shared_io' as const, filter: 'stock' },
-        { query: 'fleet_trust_gaps' as const },
-      ];
-      for (const inp of deniedInputs) {
-        await expect(
-          deniedTools.query_code_graph.execute!(inp, { toolCallId: `d-${inp.query}`, messages: [], context: {} }),
-        ).rejects.toThrow(ForbiddenError);
-      }
-      const deniedRecords = deniedAudit.records.filter(
-        (r) => r.outcome === 'denied' && r.action === 'workspace:files:read',
+      const allowedReads = allowedAudit.records.filter(
+        (r) =>
+          r.actorPrincipalId === 'agent:surface-mapper' &&
+          r.outcome === 'success' &&
+          r.action === 'workspace:files:read',
       );
-      expect(deniedRecords).toHaveLength(4);
+      expect(allowedReads).toHaveLength(4);
     });
   });
 });

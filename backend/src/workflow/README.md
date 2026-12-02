@@ -1,7 +1,7 @@
-# Workflow — when the 8 workers run
+# Workflow — when the agents run
 
 Start here to follow the response-team algorithm end to end. This directory owns **when** things
-happen; **who** the workers are and **how** they reason lives in [`../workforce/`](../workforce/README.md).
+happen; **who** the agents are and **how** they reason lives in [`../workforce/`](../workforce/README.md).
 
 ```text
 workflow/
@@ -55,36 +55,39 @@ and Flow C plus the threat watchdog start a *focused* campaign (`audits.service`
 judge; rules of engagement refuse out-of-scope probes from hunters and the judge alike. The pipeline
 never triggers a signal source.
 Outside this directory only `api/` and `container.ts` import `signals/` or `pipeline/`, with two
-exceptions: `incident/` is the shared aggregate every layer reads, and worker roles import the signal
+exceptions: `incident/` is the shared aggregate every layer reads, and agent code in `workforce/roles/` imports the signal
 data they analyze (`signals/intel/osv`, `signals/runtime/{anomalyHeuristics,hunt}`).
 Each step declares `appliesTo` statuses, so a re-run resumes from the right stage instead of replaying.
 
-## The 8 workers: where they live and who triggers them
+## The agent teams: who runs where
 
-| Worker (`roleTitle`) | Slug = folder in `workforce/roles/` | Triggered by |
+Agents are markdown files in [`../workforce/agents/<team>/`](../workforce/README.md); an org admin picks
+each team's (or agent's) model and can switch a team or agent off (`/security/agent-settings`). A disabled
+agent is skipped in a campaign, escalates the incident in the pipeline, and leaves reviews to the
+deterministic result.
+
+| Team | Agents | Triggered by |
 | :--- | :--- | :--- |
-| Threat Intel Analyst | `threat-intel-analyst` | `campaign/advisoryChain.ts` (advisory digest, step 2; owns `advisory-analyst`, step 3) |
-| Recon & Threat Modeler | `recon-threat-modeler` | owns `red-lead`, `threat-modeler`, `surface-mapper` in every campaign (`campaign/targetCampaign.ts`) |
-| Triage & Hunt Analyst | `triage-hunt-analyst` | `signals/runtime/anomaly.job.ts` (Flow C: decides whether a cluster is worth a focused campaign), `signals/runtime/hunt.ts` (after containment is approved) |
-| Red Team Operator | `red-team-verifier` | owns the campaign hunters (`authz-prober`, `state-race-hunter`, `path-verifier`, `exploit-author`, `open-hunter`), `identity-provisioner` and `skill-improver`; `patch-breaker` in `pipeline/05-engagement.step.ts` |
-| Arbiter | `arbiter` | owns `arbiter-judge`: one session per candidate inside every campaign and one `patch` session per Blue candidate in `pipeline/05`; `shield/rollouts/rolloutController.ts` (canary replay of the frozen confirmed claim) |
-| Containment Officer | `containment-officer` | `shield/containment` `onProposed` hook (wired in `container.ts`) |
-| Blue Team Engineer | `patch-engineer` | `pipeline/05-engagement.step.ts` (`root-cause-analyst` picks the fix repo, `patch-author`, `regression-writer`) |
-| Security Gatekeeper | `security-gatekeeper` | `pipeline/05-engagement.step.ts` (can only lower autonomy 2 -> 3) |
+| intel | `threat-intel-digest`, `advisory-analyst` | `campaign/advisoryChain.ts` (advisory digest, step 2; triggerability, step 3) |
+| intel | `anomaly-triage` | `signals/runtime/anomaly.job.ts` (Flow C: decides whether a cluster is worth a focused campaign) |
+| red | `red-lead`, `threat-modeler`, `surface-mapper`, hunters (`authz-prober`, `state-race-hunter`, `path-verifier`, `exploit-author`, `open-hunter`), `identity-provisioner`, `skill-improver` | every campaign (`campaign/targetCampaign.ts`); `skill-improver` from `campaign/skillImprovement.service.ts` |
+| red | `patch-breaker` | `pipeline/05-engagement.step.ts` |
+| arbiter | `arbiter-judge` | one session per candidate inside every campaign and one `patch` session per Blue candidate in `pipeline/05`; `shield/rollouts/rolloutController.ts` (canary replay) |
+| arbiter | `gatekeeper-reviewer` | `pipeline/05-engagement.step.ts` (can only lower autonomy 2 -> 3) |
+| blue | `root-cause-analyst`, `patch-author`, `regression-writer`, `patch-strategy-improver` | `pipeline/05-engagement.step.ts` (`root-cause-analyst` picks the fix repo) |
+| blue | `containment-reviewer` | `shield/containment` `onProposed` hook (wired in `container.ts`) |
 
-Each role folder holds `profile.ts` (identity, JD, capability templates) next to the agent code. The
-ordered list is [`../workforce/registry.ts`](../workforce/registry.ts); provisioning and the
-grant-escalation checks stay in [`../platform/workers/coreWorkers.ts`](../platform/workers/coreWorkers.ts).
+`signals/runtime/hunt.ts` (after containment is approved) is deterministic and audited as its caller.
 
 ## Invariants that cross this directory
 
 - Only the arbiter-judge confirms, and only with cited requests it recorded itself on a fresh system
-  instance (a PoC replay plus a control); every judge tool call goes through the runtime IAM gate.
+  instance (a PoC replay plus a control); every judge tool call goes through the runtime scope check (`enforceAgentScope`).
 - A campaign closes `closed_clean` only when every cell carries evidence in the cell's own context
   (method, principal, ownership), no cell is blocked and no candidate is unresolved.
 - Learned artifacts (suppression rules, skill versions, playbook versions) activate only through an
   activation request decided by a second engineer (never the proposer).
 - Containment is always `pending_approval` until a human approves; a canary rollback never lifts it.
-- LLM reviews (Containment Officer, Security Gatekeeper) are advisory: they never change a rule and
+- LLM reviews (`containment-reviewer`, `gatekeeper-reviewer`) are advisory: they never change a rule and
   can only lower autonomy.
 - No step merges a PR or deploys to production. `publish` opens a Draft PR or files an `ApprovalRequest`.

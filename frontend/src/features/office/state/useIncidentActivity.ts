@@ -49,7 +49,7 @@ export interface IncidentOfficeSyncResult {
 
 /**
  * Follows the org's live incidents, running code audits, Dual-Radar Watchdog ticks, and
- * container sandbox builds so all 8 Digital Workers move naturally across the 9 stage rooms.
+ * container sandbox builds so active AI agents move naturally across the 4 team rooms.
  */
 export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult {
   const [eventsByIncident, setEventsByIncident] = useState<Record<string, IncidentStreamEvent[]>>({});
@@ -213,28 +213,28 @@ export function useIncidentActivity(enabled: boolean): IncidentOfficeSyncResult 
     // Synthetic background signals for Audit runs, Watchdog ticks, and Docker sandbox image builds
     const extraActivity: Record<string, WorkerIncidentActivity> = {};
     for (const audit of runningAudits) {
-      extraActivity[roleActivityKey('Recon & Threat Modeler')] = {
+      extraActivity[roleActivityKey('surface-mapper')] = {
         status: 'working',
         label: `Mapping CPG & threat model (${audit.targetId})`,
-        stageRoom: 'knowledge_lab',
+        stageRoom: 'red',
         targetId: audit.targetId,
         updatedAt: audit.startedAt,
       };
     }
     if (runtimeStatus?.watchdog.inFlight) {
-      extraActivity[roleActivityKey('Threat Intel Analyst')] = {
+      extraActivity[roleActivityKey('threat-intel-digest')] = {
         status: 'working',
         label: 'Scanning Dual-Radar Watchdog feeds',
-        stageRoom: 'radar_tower',
+        stageRoom: 'intel',
       };
     }
     const preparingIds = Object.keys(preparingTargets).filter((id) => preparingTargets[id]);
     if (preparingIds.length > 0) {
       const targetId = preparingIds[0]!;
-      extraActivity[roleActivityKey('Blue Team Engineer')] = {
+      extraActivity[roleActivityKey('Blue Team')] = {
         status: 'working',
         label: `Building Docker sandbox image (${targetId})`,
-        stageRoom: 'docker_station',
+        stageRoom: 'blue',
         targetId,
       };
     }

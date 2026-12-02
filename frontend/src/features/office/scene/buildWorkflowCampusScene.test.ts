@@ -22,7 +22,7 @@ describe('buildWorkflowCampusScene performance batching', () => {
       if (node instanceof THREE.PointLight) pointLightCount++;
     });
 
-    expect(handle.stats.sourceMeshCount).toBeGreaterThan(700);
+    expect(handle.stats.sourceMeshCount).toBeGreaterThan(500);
     expect(handle.stats.mergedMeshCount).toBeLessThanOrEqual(95);
     expect(meshCount).toBeLessThanOrEqual(130);
     expect(pointLightCount).toBe(0);

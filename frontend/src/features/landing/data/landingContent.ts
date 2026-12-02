@@ -18,15 +18,18 @@ export const NAV_LINKS: readonly { href: string; label: string }[] = [
   { href: '#sign', label: 'Approve' },
 ];
 
+/** A sample of the shipped markdown agents, by team (red, blue, arbiter, intel). */
 export const CORE_ROLES: readonly string[] = [
-  'Threat Intel Analyst',
-  'Recon & Threat Modeler',
-  'Triage & Hunt Analyst',
-  'Red Team Operator',
-  'Blue Team Engineer',
-  'Arbiter',
-  'Containment Officer',
-  'Security Gatekeeper',
+  'red-lead',
+  'surface-mapper',
+  'authz-prober',
+  'exploit-author',
+  'arbiter-judge',
+  'root-cause-analyst',
+  'patch-author',
+  'regression-writer',
+  'threat-intel-digest',
+  'anomaly-triage',
 ];
 
 export interface HowItWorksCell {
@@ -59,19 +62,19 @@ export interface MascotBeat {
 }
 
 export const MASCOT_BEATS: readonly MascotBeat[] = [
-  { clip: 'Wave', color: '#a1a1aa', tag: 'On shift', who: 'Threat Intel Analyst · desk a-01', title: 'Hi. I’m one of eight.', body: 'Every AntFlow worker has a written job description, a desk and only the permissions its role needs. This one reads security advisories all night.', log: { before: 'status · ', bold: 'on shift', after: '' } },
+  { clip: 'Wave', color: '#a1a1aa', tag: 'On shift', who: 'threat-intel-digest · Intel team', title: 'Hi. I’m one of the team.', body: 'Every AntFlow agent is a markdown file: what it does, which tools it may use, and nothing more. This one reads security advisories all night.', log: { before: 'status · ', bold: 'on shift', after: '' } },
   { clip: 'Error', color: '#fb7185', tag: 'Signal', who: '02:14 · svc-payments', title: 'Something doesn’t add up.', body: 'A new OSV advisory matches a package in the svc-payments lockfile. An incident opens and the response team is paged.', log: { before: 'intake · ', bold: 'advisory matched', after: ' · package-lock.json' } },
-  { clip: 'Thinking', color: '#fb7185', tag: 'Proof', who: 'Red Team Operator · Arbiter', title: 'Is it real? Prove it.', body: 'Red writes an exploit. The Arbiter runs it in a Docker sandbox with no network. Only when the impact oracle flips is the finding confirmed.', log: { before: 'arbiter · oracle ', bold: 'false → true', after: ' · frozen' } },
-  { clip: 'Working', color: '#fbbf24', tag: 'Red vs Blue', who: 'Blue Team Engineer · own worktree', title: 'Patch, attack, repeat.', body: 'Blue upgrades the dependency first and patches if it must. Red attacks again with variants. The arbiter-judge re-attacks the patched system and must rule it fixed.', log: { before: 'patch verification · ', bold: 'judge: fixed', after: '' } },
-  { clip: 'NeedsApproval', color: '#fbbf24', tag: 'Your call', who: 'Containment Officer · waiting for you', title: 'I need a human here.', body: 'A blocking rule is ready, with its false-positive rate on 500 real requests. Nothing arms until you approve, and it expires within seven days.', log: { before: 'containment · ', bold: 'pending approval', after: '' } },
+  { clip: 'Thinking', color: '#fb7185', tag: 'Proof', who: 'Red team · arbiter-judge', title: 'Is it real? Prove it.', body: 'Red writes an exploit. The Arbiter runs it in a Docker sandbox with no network. Only when the impact oracle flips is the finding confirmed.', log: { before: 'arbiter · oracle ', bold: 'false → true', after: ' · frozen' } },
+  { clip: 'Working', color: '#fbbf24', tag: 'Red vs Blue', who: 'Blue team · own worktree', title: 'Patch, attack, repeat.', body: 'Blue upgrades the dependency first and patches if it must. Red attacks again with variants. The arbiter-judge re-attacks the patched system and must rule it fixed.', log: { before: 'patch verification · ', bold: 'judge: fixed', after: '' } },
+  { clip: 'NeedsApproval', color: '#fbbf24', tag: 'Your call', who: 'containment-reviewer · waiting for you', title: 'I need a human here.', body: 'A blocking rule is ready, with its false-positive rate on 500 real requests. Nothing arms until you approve, and it expires within seven days.', log: { before: 'containment · ', bold: 'pending approval', after: '' } },
   { clip: 'Celebrate', color: '#34d399', tag: 'Hand-off', who: '02:31 · seventeen minutes later', title: 'Contained. Your PR is waiting.', body: 'The staging canary reached 100% with no rollback. A draft pull request with the trust report is ready. Merge when you’re happy.', log: { before: 'scm · ', bold: 'draft PR opened', after: ' · merge stays with you' } },
 ];
 
 export const OFFICE_HOTSPOTS = [
-  { x: 33.4, y: 10.4, title: 'The response team', body: 'Eight workers, each with a role, a desk and a live status you can filter.' },
+  { x: 33.4, y: 10.4, title: 'The response team', body: 'Four teams of agents. Every running agent takes a desk in its team’s room, with a live status.' },
   { x: 27, y: 46, title: 'Live status', body: 'Idle, working, collaborating or waiting on you. Nothing hides in a log file.' },
   { x: 74, y: 31, title: 'One floor per repository', body: 'Departments map to the services you onboard: fleet command plus each repo.', side: 'left' },
-  { x: 57, y: 50.5, title: 'Live conduits', body: 'Lines light up when workers in different departments hand work to each other.', side: 'left' },
+  { x: 57, y: 50.5, title: 'Live conduits', body: 'Lines light up when agents in different teams hand work to each other.', side: 'left' },
 ] as const;
 
 export const GRAPH_HOTSPOTS = [

@@ -385,8 +385,6 @@ export const incidentSummarySchema = z.object({
   source: incidentSourceSchema,
   targetId: z.string().trim().min(1),
   advisoryId: z.string().trim().min(1).nullable(),
-  assignmentId: z.string().trim().min(1),
-  sessionId: z.string().trim().min(1),
   accountableHumanId: z.string().trim().min(1),
   status: incidentStatusSchema,
   severity: advisorySeveritySchema.nullable(),
@@ -423,8 +421,7 @@ export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
 export const advisoryReviewArtifactSchema = z.object({
-  workerId: z.string().trim().min(1),
-  workerDisplayName: z.string().trim().min(1),
+  agent: z.string().trim().min(1).default('gatekeeper-reviewer'),
   focusPolicyRef: z.string().trim().min(1),
   verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
   findings: z.array(
@@ -457,7 +454,7 @@ export const trustReportSchema = z.object({
   autonomyReason: z.string().nullable().default(null),
   /** E.g. Blue's declared changeKind disagrees with the deterministic classification. */
   warnings: z.array(z.string()).default([]),
-  /** Security Gatekeeper's advisory review of a verified patch; it can only lower autonomy. */
+  /** gatekeeper-reviewer's advisory review of a verified patch; it can only lower autonomy. */
   advisoryReview: advisoryReviewArtifactSchema.nullable().default(null),
   createdAt: z.string().datetime({ offset: true, message: ISO_DATETIME_MESSAGE }),
 });
@@ -497,6 +494,10 @@ export type IncidentFindingDetail = z.infer<typeof incidentFindingDetailSchema>;
 
 export const incidentDetailSchema = z.object({
   incident: incidentSummarySchema,
+  campaignCandidate: z.object({
+    campaignId: z.string().min(1),
+    candidateId: z.string().min(1),
+  }).nullable().optional(),
   cveBlock: z.object({
     digest: advisoryDigestSchema.nullable(),
     containment: z.object({
@@ -759,7 +760,7 @@ export const containmentHistoryEntrySchema = z.object({
   actorId: z.string().min(1),
   note: z.string().max(1500),
 });
-/** Containment Officer's advisory review: never changes the rule or the action's status. */
+/** containment-reviewer's advisory review: never changes the rule or the action's status. */
 export const containmentReviewSchema = z.object({
   falsePositiveRate: z.number().min(0).max(1),
   sampledLegitRequests: z.number().int().nonnegative(),

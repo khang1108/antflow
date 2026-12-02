@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { HeroWelcomeBanner } from './HeroWelcomeBanner';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { PriorityActionQueue } from './PriorityActionQueue';
@@ -196,15 +195,11 @@ function makeSampleDashboard(
         },
       ],
     },
-    workforceTelemetry: [
+    teamTelemetry: [
       {
-        workerId: 'w-red',
-        slug: 'red-team-operator',
-        displayName: 'Rex',
-        roleTitle: 'Red Team Operator',
-        department: 'Offensive Security',
-        lifecycleState: 'active',
-        effort: 'medium',
+        team: 'red',
+        label: 'Red Team',
+        openRuns: 1,
         activeIncidentId: 'inc-1',
         activeIncidentTitle: 'Prototype pollution in split service',
         inputTokens: 20_000,
@@ -236,7 +231,7 @@ function makeSampleDashboard(
         severity: 'high',
         status: 'contained_remediating',
         progressPct: 68,
-        workerSlugs: ['recon-threat-modeler', 'red-team-verifier', 'patch-engineer'],
+        teams: ['red', 'blue'],
         openedAt: '2026-11-24T10:00:00.000Z',
         updatedAt: '2026-11-25T14:55:00.000Z',
       },
@@ -426,11 +421,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
   it('validates recentOperations contracts including edge constraints', () => {
     const parsed = telemetryDashboardResponseSchema.parse(makeSampleDashboard());
     expect(parsed.recentOperations).toHaveLength(1);
-    expect(parsed.recentOperations[0]?.workerSlugs).toEqual([
-      'recon-threat-modeler',
-      'red-team-verifier',
-      'patch-engineer',
-    ]);
+    expect(parsed.recentOperations[0]?.teams).toEqual(['red', 'blue']);
 
     const badProgress = makeSampleDashboard({
       recentOperations: [
@@ -442,7 +433,7 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
           severity: 'critical',
           status: 'escalated',
           progressPct: 120,
-          workerSlugs: [],
+          teams: [],
           openedAt: '2026-11-25T10:00:00.000Z',
           updatedAt: '2026-11-25T10:00:00.000Z',
         },
@@ -544,20 +535,11 @@ describe('Telemetry Dashboard Wire Contract & Formatters', () => {
 });
 
 describe('Overview concise presentation (#34)', () => {
-  it('keeps the banner greeting without subsystem badges', () => {
-    const html = renderToStaticMarkup(createElement(HeroWelcomeBanner, { displayName: 'Huy Nguyen' }));
-    expect(html).toContain('Huy');
-    expect(html).toContain('Guard every release.');
-    expect(html).not.toContain('Live subsystem posture');
-    for (const label of ['Gateway', 'Watchdog', 'Anomaly', 'Sandbox']) {
-      expect(html).not.toContain(label);
-    }
-  });
 
   it('keeps KPI names and measured values without internal metric codes', () => {
     const sample = makeSampleDashboard();
     const html = renderToStaticMarkup(createElement(HeroKpiStrip, { kpis: sample.kpis }));
-    for (const label of ['Exposure Window', 'Gateway Defense', 'Trust Gate Rigor', 'Workforce Spend']) {
+    for (const label of ['Exposure Window', 'Gateway Defense', 'Patch Verification', 'Agent Spend']) {
       expect(html).toContain(label);
     }
     for (const value of ['12s', '98.3%', '80%', '$0.42']) {

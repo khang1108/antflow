@@ -8,6 +8,7 @@ import { reportMissedBugBodySchema } from '../../../workflow/campaign/missedBugs
 import { reviewVexBodySchema, vexListQuerySchema } from '../../../workflow/campaign/vex.service';
 import { campaignKindSchema, campaignStatusSchema } from '../../../contracts/campaign';
 import { agentCatalog, playbookCatalog } from '../../../workflow/campaign/catalog.service';
+import { effectiveAgentSetting } from '../../../platform/agents/agentSettings.service';
 import { campaignAgentParamsSchema, campaignHintBodySchema } from '../../../workflow/campaign/campaignSteering.service';
 import { ENGINEER_ROLES, incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
@@ -31,7 +32,7 @@ const declareInvariantBodySchema = z.object({ statement: z.string().trim().min(1
  * (declare → operationalize → review), and the read-only campaign blackboard.
  */
 export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { findingFeedback, businessInvariants, campaignViews, campaignSteering, rulesOfEngagement, skillImprovement, suppressions, playbookVersions, activationRequests, missedBugs, vex } = options;
+  const { agentSettings, findingFeedback, businessInvariants, campaignViews, campaignSteering, rulesOfEngagement, skillImprovement, suppressions, playbookVersions, activationRequests, missedBugs, vex } = options;
   const engineerOnly = { preHandler: options.requireRoles(...ENGINEER_ROLES) };
 
   // Design §10 row 2: rules of engagement per target, enforced on every campaign and judge probe.
@@ -46,8 +47,30 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
     });
   }
 
-  // Plan 6.12: what the engine ships. Prompts are not secret; tools are requests, not grants.
-  app.get('/agents', async () => ({ agents: agentCatalog() }));
+  // Plan 6.12: what the engine ships, with each agent's effective org setting. Prompts are not secret.
+  app.get('/agents', async (request) => {
+    const settings = agentSettings ? await agentSettings.list(toCtx(request)) : [];
+    return {
+      agents: agentCatalog().map((agent) => {
+        const effective = effectiveAgentSetting(settings, agent);
+        return {
+          ...agent,
+          setting: {
+            modelId: effective.model?.modelId ?? null,
+            providerConfigId: effective.model?.providerConfigId ?? null,
+            effortCeiling: effective.effortCeiling,
+            enabled: effective.enabled,
+            disabledBy: effective.disabledBy,
+          },
+        };
+      }),
+    };
+  });
+  // Agents-not-workers §3.4: team defaults and per-agent overrides. Writes are org_admin only (service).
+  if (agentSettings) {
+    app.get('/agent-settings', async (request) => ({ settings: await agentSettings.list(toCtx(request)) }));
+    app.put('/agent-settings', async (request) => agentSettings.update(toCtx(request), request.body));
+  }
   // Plan 6.9: each playbook with the org's versions; the active one (if any) is what campaigns use.
   app.get('/playbooks', async (request) => {
     const versions = playbookVersions ? await playbookVersions.list(toCtx(request)) : [];

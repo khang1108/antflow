@@ -6,16 +6,12 @@ import { ValidationError } from '../../core/errors';
 import type { FindingCandidate } from '../../contracts/campaign';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { createSecretRedactor } from '../../engine/guardrails/secretRedactor';
-import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
-import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
-import type { WorkerService } from '../../platform/workers/workers.service';
-import { assertAgentToolsGranted, runAgent } from '../../workforce/harness/agentRuntime';
+import { agentRefOf, type AgentModelResolver } from '../../platform/agents/agentSettings.service';
+import { runAgent } from '../../workforce/harness/agentRuntime';
 import type { TargetArchitectureProfileStore } from '../../platform/targets/architectureMemory';
-import { loadAllAgentDefinitions } from '../../workforce/harness/definitions/agents';
+import { shippedAgents } from '../../workforce/harness/definitions/agents';
 import { describeSkillPacks, loadSkillPack, skillPackIds } from '../../workforce/harness/definitions/skills';
 import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAgent';
-import { CORE_WORKER_PROFILES } from '../../workforce/registry';
 import {
   skillOverrideResolver,
   type SkillTriggerKind,
@@ -50,11 +46,8 @@ export interface SkillImprovementService {
 }
 
 export interface SkillImprovementDeps {
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
   clock: Clock;
-  resolveWorkerModel: WorkerModelResolver;
-  worktreesRoot: string;
+  resolveAgentModel: AgentModelResolver;
   repo: SkillVersionsRepository;
   architectureMemory: TargetArchitectureProfileStore;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
@@ -108,21 +101,9 @@ export function createSkillImprovementService(deps: SkillImprovementDeps): Skill
 
   async function run(ctx: RequestContext, targetId: string, accountableHumanId: string, trigger: SkillImprovementTrigger) {
     const agentName = AGENT_BY_TRIGGER[trigger.kind];
-    const agent = loadAllAgentDefinitions().get(agentName);
+    const agent = shippedAgents().get(agentName);
     if (!agent) throw new ValidationError(`Agent '${agentName}' is not defined`);
-    const profile = CORE_WORKER_PROFILES.find((p) => p.roleTitle === agent.frontmatter.owner_worker);
-    if (!profile) throw new ValidationError(`Agent owner '${agent.frontmatter.owner_worker}' is not a core worker role`);
-    const worker = await ensureCoreWorker(deps.workers, ctx, profile.slug, accountableHumanId, { workspaceRoot: deps.worktreesRoot });
-    const nowIso = deps.clock.now().toISOString();
-    const grants = await deps.capabilityGrantRepository.listEffectiveByWorker(ctx.orgId, worker.id, nowIso);
-    assertAgentToolsGranted({
-      agentName,
-      requestedTools: agent.frontmatter.tools,
-      grants,
-      resourceScope: `redteam:skill:${trigger.ref}`,
-      nowIso,
-    });
-    const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, agent.frontmatter.effort);
+    const resolved = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
     const redactor = createSecretRedactor(deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId) : []);
     const override = skillOverrideResolver(deps.repo, ctx.orgId);
     const team = agent.frontmatter.team;

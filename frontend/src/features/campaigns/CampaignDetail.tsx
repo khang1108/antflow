@@ -1,28 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Send, Square, StopCircle } from 'lucide-react';
 import {
   ACTIVE_CAMPAIGN_STATUSES,
+  AGENT_TEAM_LABELS,
   campaignsApi,
   type CampaignAgentRunDto,
   type CampaignDetailDto,
-  type FindingCandidateDto,
 } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { errorMessage, formatTokens, formatUsd, useEngineerRole } from './useEngineerRole';
+import { CandidateRow } from './components/CandidateJudgeList';
+import { CampaignWorkspace } from './components/CampaignWorkspace';
+import { useAgentCatalog } from './data/useAgentCatalog';
+import { adaptCampaignDetail } from './model/campaignRealAdapter';
+
+export type CampaignDetailView = 'details' | 'swarm';
 
 const POLL_MS = 4000;
 const RED_LEAD = 'red-lead';
-
-const CANDIDATE_STATUS: Record<string, string> = {
-  submitted: 'pending',
-  confirmed: 'confirmed',
-  rejected: 'rejected',
-  needs_more_evidence: 'review',
-};
 
 function Section({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -33,17 +31,18 @@ function Section({ title, children, testId }: { title: string; children: React.R
   );
 }
 
-function Json({ value }: { value: unknown }) {
-  return (
-    <pre className="max-h-48 overflow-auto rounded-xl bg-[#0f0f13] p-2 font-mono text-[0.625rem] leading-relaxed text-zinc-400">
-      {JSON.stringify(value, null, 2)}
-    </pre>
-  );
-}
-
-export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; onChanged: () => void }) {
+export function CampaignDetail({
+  campaignId,
+  onChanged,
+  initialView = 'details',
+}: {
+  campaignId: string;
+  onChanged: () => void;
+  initialView?: CampaignDetailView;
+}) {
   const isEngineer = useEngineerRole();
-  const workers = useWorkforceStore((s) => s.workers);
+  const catalog = useAgentCatalog();
+  const [view, setView] = useState<CampaignDetailView>(initialView);
   const [detail, setDetail] = useState<CampaignDetailDto | null>(null);
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,11 +84,15 @@ export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; 
     }
   };
 
-  if (!detail) {
+  const swarmRecord = useMemo(
+    () => (detail ? adaptCampaignDetail(detail, catalog.status === 'ready' ? { catalog: catalog.agents } : {}) : null),
+    [detail, catalog],
+  );
+
+  if (!detail || !swarmRecord) {
     return <div className="af-island p-6 text-[0.75rem] text-zinc-500">{error ?? 'Loading campaign…'}</div>;
   }
   const { campaign, agentRuns, candidates, entries, principals, judgeSessions } = detail;
-  const workerName = (id: string) => workers.find((w) => w.id === id)?.name ?? id;
   const totalUsd = agentRuns.some((r) => r.estimatedUsd !== null)
     ? agentRuns.reduce((sum, r) => sum + (r.estimatedUsd ?? 0), 0)
     : null;
@@ -98,8 +101,29 @@ export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; 
   const subRuns = agentRuns.filter((r) => r.agent !== RED_LEAD);
   const runningAgents = new Set(subRuns.map((r) => r.agent));
 
+  const viewSwitch = (
+    <div className="af-pill-tabs inline-flex" role="tablist" aria-label="Campaign view">
+      {(['details', 'swarm'] as const).map((id) => (
+        <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}>
+          {id === 'details' ? 'Details' : 'Swarm'}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (view === 'swarm') {
+    return (
+      <div className="space-y-3" data-testid="campaign-detail">
+        {viewSwitch}
+        {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+        <CampaignWorkspace key={campaign.id} record={swarmRecord} detail={detail} live={active} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3" data-testid="campaign-detail">
+      {viewSwitch}
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
       <Section title="Campaign">
@@ -183,11 +207,10 @@ export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; 
       </Section>
 
       <Section title="Agents" testId="campaign-agent-tree">
-        <AgentRows runs={leadRuns} workerName={workerName} />
+        <AgentRows runs={leadRuns} />
         <div className="ml-4 border-l border-dashed border-[#2b2b34] pl-3">
           <AgentRows
             runs={subRuns}
-            workerName={workerName}
             stopped={campaign.stoppedAgents}
             onStop={
               isEngineer && active
@@ -196,7 +219,7 @@ export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; 
             }
             busy={busy}
           />
-          {subRuns.length === 0 && <p className="text-[0.6875rem] text-zinc-600">No sub-agent has finished yet.</p>}
+          {subRuns.length === 0 && <p className="text-[0.6875rem] text-zinc-600">No sub-agent has started yet.</p>}
         </div>
         {campaign.stoppedAgents.filter((a) => !runningAgents.has(a)).length > 0 && (
           <p className="text-[0.6875rem] text-amber-300/80">Stopped by a human: {campaign.stoppedAgents.join(', ')}</p>
@@ -267,13 +290,11 @@ export function CampaignDetail({ campaignId, onChanged }: { campaignId: string; 
 
 function AgentRows({
   runs,
-  workerName,
   stopped = [],
   onStop,
   busy = false,
 }: {
   runs: CampaignAgentRunDto[];
-  workerName: (id: string) => string;
   stopped?: string[];
   onStop?: (agent: string) => void;
   busy?: boolean;
@@ -286,7 +307,7 @@ function AgentRows({
             <span>
               <span className="font-mono text-zinc-100">{r.agent}</span>
               {r.playbookId && <span className="text-zinc-500"> · {r.playbookId}</span>}
-              <span className="text-zinc-500"> · {workerName(r.workerId)}</span>
+              <span className="text-zinc-500"> · {AGENT_TEAM_LABELS[r.team] ?? r.team}</span>
             </span>
             <span className="flex items-center gap-2">
               <span className="font-mono">{r.modelId}</span>
@@ -308,6 +329,7 @@ function AgentRows({
               )}
             </span>
           </div>
+          {r.finishedAt === null && <p className="mt-0.5 text-sky-300/80">running</p>}
           {(r.stopReason || r.summary) && (
             <p className="mt-0.5 break-words text-zinc-500">
               {r.stopReason && <span className="text-zinc-400">{r.stopReason}</span>}
@@ -318,55 +340,5 @@ function AgentRows({
         </li>
       ))}
     </ul>
-  );
-}
-
-function CandidateRow({ candidate, judge }: { candidate: FindingCandidateDto; judge: CampaignDetailDto['judgeSessions'][string] }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li className="rounded-2xl border border-[#26262f] bg-[#14141a] p-3 text-[0.75rem]">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-zinc-100">{candidate.title}</p>
-          <p className="mt-0.5 text-[0.6875rem] text-zinc-500">
-            {candidate.vulnClass} · {candidate.severity} · {candidate.playbookId} · by {candidate.submittedByAgent}
-            {candidate.entryService && ` · entered via ${candidate.entryService}`}
-            {candidate.confidence === 'lower' && ' · lower confidence'}
-          </p>
-        </div>
-        <StatusPill status={CANDIDATE_STATUS[candidate.status] ?? candidate.status} />
-      </div>
-      {candidate.rejectionReason && <p className="mt-1 text-[0.6875rem] text-amber-300/80">{candidate.rejectionReason}</p>}
-      {candidate.incidentId && <p className="mt-1 text-[0.6875rem] text-emerald-300/80">Incident {candidate.incidentId}</p>}
-      {judge.length > 0 && (
-        <button type="button" className="mt-1.5 text-[0.6875rem] text-zinc-400 underline" onClick={() => setOpen((v) => !v)}>
-          {open ? 'Hide' : 'Show'} arbiter-judge sessions ({judge.length})
-        </button>
-      )}
-      {open &&
-        judge.map(({ session, citedRequests }) => (
-          <div key={session.id} className="mt-2 space-y-1.5 rounded-xl border border-dashed border-[#2b2b34] p-2">
-            <div className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-zinc-400">
-              <span className="font-mono">{session.purpose}</span>
-              {session.verdict && <StatusPill status={session.verdict === 'confirmed' || session.verdict === 'fixed' ? 'confirmed' : session.verdict === 'inconclusive' ? 'inconclusive' : 'rejected'} />}
-              <span>{session.verdict ?? 'no verdict'}</span>
-              {session.verdictDowngraded && <span className="text-amber-300/80">downgraded: citations did not support it</span>}
-              {session.modelId && <span className="font-mono text-zinc-600">{session.modelId}</span>}
-            </div>
-            {session.reasoning && <p className="whitespace-pre-wrap break-words text-[0.6875rem] text-zinc-300">{session.reasoning}</p>}
-            {citedRequests.map((r) => (
-              <details key={r.id} className="text-[0.6875rem] text-zinc-400">
-                <summary className="cursor-pointer">
-                  #{r.seq} · {r.serviceId} · {r.purpose}
-                </summary>
-                <div className="mt-1 grid gap-1 md:grid-cols-2">
-                  <Json value={r.request} />
-                  <Json value={r.response} />
-                </div>
-              </details>
-            ))}
-          </div>
-        ))}
-    </li>
   );
 }

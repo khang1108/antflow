@@ -10,9 +10,9 @@ const ROWS: readonly string[][] = [
 
 export function RoleMarquee() {
   return (
-    <section className="marquee" aria-label="The eight core workers">
+    <section className="marquee" aria-label="The response team agents">
       <h2>
-        On shift: <b>the eight core workers</b>
+        On shift: <b>four teams of agents</b>
       </h2>
       <div className="mask">
         {ROWS.map((row, r) => (

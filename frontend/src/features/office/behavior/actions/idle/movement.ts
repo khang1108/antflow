@@ -30,19 +30,6 @@ function pickHqIdleDestination(currentZone: ZoneId): IdleDestination {
   return candidates[candidates.length - 1] ?? HQ_IDLE_DESTINATIONS[0]!;
 }
 
-function actionForLoungeAnchor(anchorId: string): LogicalAction {
-  if (
-    anchorId.includes('sofa') ||
-    anchorId.includes('armchair') ||
-    anchorId.includes('beanbag')
-  ) {
-    return 'sit';
-  }
-  if (anchorId.includes('arcade')) return 'work';
-  if (anchorId.includes('pingpong')) return 'talk';
-  return 'idle';
-}
-
 function stepCampusIdleWandering(
   agent: MovableAgentState,
   deps: {
@@ -50,9 +37,7 @@ function stepCampusIdleWandering(
     occupancy: OccupancyManager;
   },
 ): void {
-  // Occasionally stroll to Threat Radar Tower on standby watch, or rotate within Central Lounge
-  const goPatrolRadar = agent.targetZone === 'lounge' && Math.random() < 0.14;
-  const targetZone: ZoneId = goPatrolRadar ? 'radar_tower' : 'lounge';
+  const targetZone: ZoneId = agent.targetZone;
 
   const candidates = CAMPUS_ANCHORS.filter(
     (a) =>
@@ -76,8 +61,7 @@ function stepCampusIdleWandering(
   agent.targetAnchorId = nextAnchor.id;
   agent.targetRotationY = nextAnchor.rotationY;
   agent.targetElevationY = nextAnchor.position.y;
-  agent.arrivalAction =
-    targetZone === 'lounge' ? actionForLoungeAnchor(nextAnchor.id) : 'work';
+  agent.arrivalAction = 'work';
   agent.waypoints = findGridPath(deps.grid, agent.pos, {
     x: nextAnchor.position.x,
     z: nextAnchor.position.z,

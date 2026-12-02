@@ -7,12 +7,11 @@ import {
   Search,
   Settings as SettingsIcon,
   ShieldAlert,
-  Users,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import logoUrl from '../assets/Logo.png';
-import { useWorkforceStore, type AppRoute } from '@/store/useWorkforceStore';
+import { useAppStore, type AppRoute } from '@/store/useAppStore';
 import { approvalsApi } from '@/shared/api/policiesApi';
 import { shieldApi } from '@/shared/api/shieldApi';
 import { useShortcut } from '@/shared/shortcuts';
@@ -49,7 +48,7 @@ function getRouteIcon(route: AppRoute): LucideIcon {
   const matched = NAV_ITEMS.find((item) => item.id === route);
   if (matched) return matched.icon;
   if (route === 'incident-command') return ShieldAlert;
-  if (route === 'profile') return Users;
+  if (route === 'repository-detail') return NAV_ITEMS.find((item) => item.id === 'repositories')?.icon ?? SettingsIcon;
   return SettingsIcon;
 }
 
@@ -69,19 +68,12 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const route = useWorkforceStore((s) => s.route);
-  const organization = useWorkforceStore((s) => s.organization);
-  const principal = useWorkforceStore((s) => s.principal);
-  const workers = useWorkforceStore((s) => s.workers);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const setCommandPaletteOpen = useWorkforceStore((s) => s.setCommandPaletteOpen);
-  const signOut = useWorkforceStore((s) => s.signOut);
-  const syncBackendWorkers = useWorkforceStore((s) => s.syncBackendWorkers);
-
-  useEffect(() => {
-    // Offline/preview mode keeps the local roster; the next mount retries.
-    void syncBackendWorkers().catch(() => undefined);
-  }, [organization.id, syncBackendWorkers]);
+  const route = useAppStore((s) => s.route);
+  const organization = useAppStore((s) => s.organization);
+  const principal = useAppStore((s) => s.principal);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const signOut = useAppStore((s) => s.signOut);
 
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const approvalsReqSeqRef = useRef(0);
@@ -200,7 +192,9 @@ export function AppShell({ children }: AppShellProps) {
     scheduleDockCollapse();
   };
 
-  const handleDockFocusCapture = () => {
+  const handleDockFocusCapture = (event: FocusEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target && !target.matches(':focus-visible')) return;
     dockFocusInsideRef.current = true;
     clearDockLeaveTimer();
     syncDockDomExpanded();
@@ -218,6 +212,10 @@ export function AppShell({ children }: AppShellProps) {
   const handleNavigate = (nextRoute: AppRoute) => {
     setRoute(nextRoute);
     setMobileMenuOpen(false);
+    dockFocusInsideRef.current = false;
+    if (dockRef.current?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   };
 
   return (
@@ -270,7 +268,7 @@ export function AppShell({ children }: AppShellProps) {
                   <strong className="block truncate text-[0.875rem] font-semibold tracking-tight text-zinc-100">
                     AntFlow
                   </strong>
-                  <small className="block truncate text-[0.6875rem] text-zinc-500">
+                  <small className="block truncate text-[0.6875rem] text-zinc-400">
                     {organization.name}
                   </small>
                 </span>
@@ -290,7 +288,7 @@ export function AppShell({ children }: AppShellProps) {
                   'af-rail-reveal grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
                   dockPinned
                     ? 'border-zinc-500/70 bg-[#23232c] text-zinc-100 hover:border-zinc-400'
-                    : 'border-[#282830] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:text-zinc-100',
+                    : 'border-[var(--border-input)] bg-[#18181f] text-zinc-400 hover:border-zinc-600 hover:text-zinc-100',
                 )}
               >
                 {dockPinned ? (
@@ -303,28 +301,31 @@ export function AppShell({ children }: AppShellProps) {
 
             {/* Middle Primary Nav Stack */}
             <nav className="my-2 flex w-full flex-1 flex-col justify-center gap-1.5 overflow-x-hidden overflow-y-auto">
-              {NAV_ITEMS.map((item) => {
+              {NAV_ITEMS.map((item, idx) => {
+                const prevGroup = idx > 0 ? (NAV_ITEMS[idx - 1]?.group ?? item.group) : item.group;
+                const showDivider = idx > 0 && item.group !== prevGroup;
                 const active =
                   route === item.id ||
-                  (item.id === 'response-team' && route === 'profile') ||
+                  (item.id === 'repositories' && route === 'repository-detail') ||
                   (item.id === 'incidents' && route === 'incident-command');
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount
-                    : item.id === 'response-team'
-                      ? workers.length
-                      : null;
+                    : null;
 
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigate(item.id)}
-                    aria-label={item.label}
-                    aria-current={active ? 'page' : undefined}
-                    title={item.label}
-                    className="af-rail-row group relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
-                  >
+                  <div key={item.id} className="w-full">
+                    {showDivider && (
+                      <div className="my-1.5 mx-2 h-px bg-[var(--border-subtle)]" aria-hidden="true" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate(item.id)}
+                      aria-label={item.label}
+                      aria-current={active ? 'page' : undefined}
+                      title={item.label}
+                      className="af-rail-row group relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-full text-left text-xs font-medium active:scale-[0.98]"
+                    >
                     <span
                       className={cn(
                         'af-rail-icon-hit relative grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors duration-150',
@@ -366,12 +367,13 @@ export function AppShell({ children }: AppShellProps) {
                       )}
                     </span>
                   </button>
+                  </div>
                 );
               })}
             </nav>
 
             {/* Bottom Utility Labels (aligned 1:1 with unclipped popover triggers outside clip-path) */}
-            <div className="flex w-full shrink-0 flex-col gap-2 border-t border-dashed border-[#26262f] pt-3">
+            <div className="flex w-full shrink-0 flex-col gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
               <div className="flex h-10 items-center gap-2.5">
                 <span className="h-10 w-10 shrink-0" aria-hidden="true" />
                 <span className="af-rail-reveal truncate text-xs font-medium text-zinc-300">
@@ -385,7 +387,7 @@ export function AppShell({ children }: AppShellProps) {
                   <div className="truncate text-xs font-medium text-zinc-100">
                     {principal.displayName}
                   </div>
-                  <div className="truncate text-[0.6875rem] text-zinc-500">
+                  <div className="truncate text-[0.6875rem] text-zinc-400">
                     {organization.name}
                   </div>
                 </div>
@@ -422,22 +424,22 @@ export function AppShell({ children }: AppShellProps) {
             if (e.target === e.currentTarget) setMobileMenuOpen(false);
           }}
         >
-          <div className="flex h-full w-72 max-w-[calc(100vw-1.5rem)] flex-col justify-between rounded-[26px] border border-[#282830] bg-[#121217] p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
+          <div className="flex h-full w-72 max-w-[calc(100vw-1.5rem)] flex-col justify-between rounded-[26px] border border-[var(--border-input)] bg-[#121217] p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#2b2b34] bg-[#191921]">
                   <img src={logoUrl} alt="AntFlow" className="h-5 w-5 object-contain" />
                 </span>
                 <div className="min-w-0">
                   <strong className="block truncate text-sm font-semibold text-zinc-100">AntFlow</strong>
-                  <small className="block truncate text-[0.7rem] text-zinc-500">{organization.name}</small>
+                  <small className="block truncate text-[0.7rem] text-zinc-400">{organization.name}</small>
                 </div>
               </div>
               <button
                 type="button"
                 aria-label="Close navigation menu"
                 onClick={() => setMobileMenuOpen(false)}
-                className="grid h-8 w-8 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400 hover:text-zinc-100"
+                className="grid h-8 w-8 place-items-center rounded-full border border-[var(--border-input)] bg-[#18181f] text-zinc-400 hover:text-zinc-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -447,14 +449,12 @@ export function AppShell({ children }: AppShellProps) {
               {NAV_ITEMS.map((item) => {
                 const active =
                   route === item.id ||
-                  (item.id === 'response-team' && route === 'profile') ||
+                  (item.id === 'repositories' && route === 'repository-detail') ||
                   (item.id === 'incidents' && route === 'incident-command');
                 const badge =
                   item.id === 'approvals' && pendingApprovalsCount > 0
                     ? pendingApprovalsCount
-                    : item.id === 'response-team'
-                      ? workers.length
-                      : null;
+                    : null;
 
                 return (
                   <button
@@ -480,13 +480,13 @@ export function AppShell({ children }: AppShellProps) {
                         {badge}
                       </span>
                     )}
-                  </button>
+                    </button>
                 );
               })}
 
             </nav>
 
-            <div className="border-t border-dashed border-[#26262f] pt-3">
+            <div className="border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
               <UserMenu
                 displayName={principal.displayName}
                 email={principal.email}
@@ -521,7 +521,7 @@ export function AppShell({ children }: AppShellProps) {
               <span className="truncate text-xs font-semibold text-zinc-100">
                 {ROUTE_TITLES[route]}
               </span>
-              <span className="hidden text-zinc-600 sm:inline">·</span>
+              <span className="hidden text-zinc-400 sm:inline">·</span>
               <span className="hidden truncate text-[0.72rem] text-zinc-400 sm:inline">
                 {organization.name}
               </span>

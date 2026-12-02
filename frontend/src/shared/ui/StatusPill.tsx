@@ -23,6 +23,7 @@ function getStatusTone(status: string): StatusTone {
     case 'present_not_reachable':
     case 'reachable_not_triggerable':
       return 'emerald';
+    case 'inconclusive':
     case 'awaiting_approval':
     case 'pending':
     case 'review':
@@ -37,7 +38,6 @@ function getStatusTone(status: string): StatusTone {
     case 'campaign_started':
     case 'campaign_running':
     case 'under_investigation':
-    case 'inconclusive':
     case 'suspicious':
     case 'concurrency_race_burst':
     case 'schema_payload_drift':

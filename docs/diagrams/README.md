@@ -5,6 +5,8 @@ Toàn bộ **38 sơ đồ SVG độc lập** dùng trong [`README.md`](../../REA
 
 > **Superseded by Red Team v2 (2026-12-01, PR #42).** Các sơ đồ dưới đây vẽ Arbiter như trọng tài **tất định** (differential oracle), Trust Gate `G1`–`G7`, biến thể held-out / `variant-adversary`, hoặc incident được mở trước campaign. Code hiện tại khác: chỉ `arbiter-judge` (LLM của Arbiter) xác nhận trên một instance hệ thống mới và phải trích dẫn request do chính phiên đó ghi; bản vá được chấm bằng 3 check §9 (`tests` → judge `patch` → `integrity`); mọi incident chỉ mở khi judge xác nhận (Flow C và threat watchdog khởi động campaign focused). Nguồn đúng: `backend/src/workflow/README.md` (sơ đồ mermaid), `docs/red-team-engine-design.md` §7, §9, §14 và `docs/red-team-v2-ui-handoff.md`. Các sơ đồ bị ảnh hưởng: `v63-paved-road`, `v63-defense-layers`, `exploration-vs-verification`, `v63-end-to-end-workflow`, `pipeline`, `p4-signal-convergence`, `p4-worker-swimlane`, `engagement`, `engagement-loop`, `finding-lifecycle`, `incident-states`, `v64-adversarial-ptt-loop`, `v70-end-to-end-security-workflow`, `v70-architecture-delta`, `architecture`. Chưa vẽ lại.
 
+> **Agents, not workers (2026-12-02).** Các sơ đồ nhắc tới "8 Digital Workers", JD, capability grant, `Assignment` / `WorkSession` (ví dụ `p4-worker-swimlane`, `p4-completion.md`, `v64-hybrid-fsm-harness`) đã cũ: đội phản ứng giờ là agent markdown chia theo 4 team (`red`, `blue`, `arbiter`, `intel`), quyền là allowlist tool + `HUMAN_GATED_SCOPES` + trần theo team, và approval/event gắn trực tiếp vào incident. Nguồn đúng: `docs/plans/2026-12-02-agents-not-workers.md`, `backend/src/workforce/README.md`. Chưa vẽ lại.
+
 ---
 
 ## 1. Bộ 4 sơ đồ Tổng quan & Điểm sáng Cốt lõi (`v6.3` — khuyên xem trước)

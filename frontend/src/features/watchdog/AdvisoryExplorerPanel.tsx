@@ -144,12 +144,12 @@ export function AdvisoryExplorerPanel({
       data-testid="advisory-explorer-panel"
       className="af-island space-y-4 p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <div>
           <h2 className="text-xs font-semibold text-zinc-100">
             Advisory Explorer ({visibleAdvisories.length} / {advisories.length})
           </h2>
-          <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+          <p className="mt-0.5 text-[0.75rem] text-zinc-400">
             Ranked by contextual system impact across production lockfiles &amp; CPG reachability.
           </p>
         </div>
@@ -171,7 +171,7 @@ export function AdvisoryExplorerPanel({
 
       <div className="space-y-3">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
           <input
             type="search"
             aria-label="Search advisories"
@@ -194,7 +194,7 @@ export function AdvisoryExplorerPanel({
                 className={`rounded-full border px-3 py-1 text-[0.72rem] font-medium transition-colors ${
                   selected
                     ? 'border-zinc-100 bg-zinc-100 font-semibold text-zinc-950'
-                    : 'border-[#282830] bg-[#16161c] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    : 'border-[var(--border-input)] bg-[#16161c] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
                 }`}
               >
                 {option.label} ({filterCounts[option.id]})
@@ -205,13 +205,13 @@ export function AdvisoryExplorerPanel({
       </div>
 
       {visibleAdvisories.length === 0 ? (
-        <p className="py-3 text-xs text-zinc-500">
+        <p className="py-3 text-xs text-zinc-400">
           {advisories.length === 0
             ? 'No advisories imported or matched yet.'
             : 'No advisories match the current filter criteria.'}
         </p>
       ) : (
-        <div className="divide-y divide-dashed divide-[#26262f] text-xs">
+        <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] text-xs">
           {visibleAdvisories.map((adv) => {
             const isExpanded = expandedAdvisoryId === adv.advisoryId;
             const effectiveImpact = getEffectiveSystemImpact(adv, selectedTargetId);
@@ -242,7 +242,7 @@ export function AdvisoryExplorerPanel({
                       {isExpanded ? (
                         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                       ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                       )}
                       <span className="font-mono font-semibold text-zinc-100">
                         {adv.advisoryId}
@@ -270,7 +270,7 @@ export function AdvisoryExplorerPanel({
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[0.6875rem] font-medium ${
                           effectiveImpact.level
                             ? LEVEL_BADGE_CLASS[effectiveImpact.level]
-                            : 'border-[#282830] bg-[#18181f] text-zinc-400'
+                            : 'border-[var(--border-input)] bg-[#18181f] text-zinc-400'
                         }`}
                       >
                         System Impact: {effectiveImpact.level ?? 'Pending'}
@@ -280,7 +280,7 @@ export function AdvisoryExplorerPanel({
                       </span>
 
                       {scopedAssessments.length > 0 && (
-                        <span className="font-mono text-[0.6875rem] text-zinc-500">
+                        <span className="font-mono text-[0.6875rem] text-zinc-400">
                           · {scopedAssessments.length} target(s)
                         </span>
                       )}
@@ -294,12 +294,12 @@ export function AdvisoryExplorerPanel({
                     className="mt-2 ml-4 space-y-2.5 border-l border-dashed border-[#2c2c35] pl-4"
                   >
                     {adv.aliases && adv.aliases.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.6875rem] text-zinc-500">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.6875rem] text-zinc-400">
                         <span>Aliases:</span>
                         {adv.aliases.map((alias) => (
                           <span
                             key={alias}
-                            className="rounded-full border border-[#282830] bg-[#16161c] px-2 py-0.5 text-zinc-300"
+                            className="rounded-full border border-[var(--border-input)] bg-[#16161c] px-2 py-0.5 text-zinc-300"
                           >
                             {alias}
                           </span>
@@ -392,7 +392,7 @@ export function AdvisoryExplorerPanel({
 
                             {assessment.matchedEntrypoints.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.68rem]">
-                                <span className="text-zinc-500">Entrypoints:</span>
+                                <span className="text-zinc-400">Entrypoints:</span>
                                 {assessment.matchedEntrypoints.map((ep) => (
                                   <span
                                     key={ep}
@@ -406,7 +406,7 @@ export function AdvisoryExplorerPanel({
 
                             {assessment.structuralSignals.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.68rem]">
-                                <span className="text-zinc-500">Signals:</span>
+                                <span className="text-zinc-400">Signals:</span>
                                 {assessment.structuralSignals.map((signal) => (
                                   <span
                                     key={signal}

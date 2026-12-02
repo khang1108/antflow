@@ -4,7 +4,7 @@ import { campaignsApi, type VexStatementDto } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 const POLL_MS = 10_000;
 
@@ -24,7 +24,7 @@ const QUESTION_LABEL: Record<VexStatementDto['evidence'][number]['question'], st
  * claims `not_affected` for reviewed statements.
  */
 export function VexStatementsPanel({ onOpenIncident }: { onOpenIncident: (incidentId: string) => void }) {
-  const isOrgAdmin = useWorkforceStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
+  const isOrgAdmin = useAppStore((s) => (s.authSession?.principal.roles ?? []).includes('org_admin'));
   const [statements, setStatements] = useState<VexStatementDto[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);

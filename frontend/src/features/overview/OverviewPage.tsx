@@ -6,10 +6,9 @@ import {
   type TelemetryWindow,
 } from '@/shared/api/telemetryApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { HeroWelcomeBanner } from './HeroWelcomeBanner';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { PriorityActionQueue } from './PriorityActionQueue';
@@ -24,16 +23,14 @@ type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 const TABS: ReadonlyArray<{ id: OverviewTab; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'gateway', label: 'Gateway & Canary' },
-  { id: 'workforce', label: 'Workforce & Trust' },
+  { id: 'workforce', label: 'Agent Teams & Trust' },
 ];
 
 const POLL_INTERVAL_MS = 5000;
 
 export function OverviewPage() {
-  const workers = useWorkforceStore((s) => s.workers);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const selectWorker = useWorkforceStore((s) => s.selectWorker);
+  const authSession = useAppStore((s) => s.authSession);
+  const setRoute = useAppStore((s) => s.setRoute);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
 
@@ -42,6 +39,8 @@ export function OverviewPage() {
   const [activeTab, setActiveTab] = useState<OverviewTab>('dashboard');
   const [dashboard, setDashboard] = useState<TelemetryDashboardResponse | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [pollingPaused, setPollingPaused] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const requestSeqRef = useRef(0);
@@ -59,6 +58,7 @@ export function OverviewPage() {
         );
         if (reqId !== requestSeqRef.current) return;
         setDashboard(res);
+        setLastUpdatedAt(new Date().toLocaleTimeString([], { hour12: false }));
         setError(null);
       } catch (err) {
         if (signal?.aborted || reqId !== requestSeqRef.current) return;
@@ -85,14 +85,16 @@ export function OverviewPage() {
     void (async () => {
       await fetchDashboard(controller.signal);
     })();
-    const timer = window.setInterval(() => {
-      void fetchDashboard(controller.signal);
-    }, POLL_INTERVAL_MS);
+    const timer = pollingPaused
+      ? null
+      : window.setInterval(() => {
+          void fetchDashboard(controller.signal);
+        }, POLL_INTERVAL_MS);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      if (timer !== null) window.clearInterval(timer);
     };
-  }, [authSession, fetchDashboard]);
+  }, [authSession, fetchDashboard, pollingPaused]);
 
   const handleOpenIncident = (incidentId: string) => {
     selectIncident(incidentId);
@@ -101,11 +103,6 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      {/* Row 1: Floating Island Hero Banner */}
-      <HeroWelcomeBanner
-        displayName={authSession?.principal.displayName}
-      />
-
       {/* Floating Capsule Control & View Switcher Strip */}
       <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div
@@ -156,6 +153,25 @@ export function OverviewPage() {
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPollingPaused((prev) => !prev)}
+            aria-pressed={pollingPaused}
+            aria-label={pollingPaused ? 'Resume live telemetry polling' : 'Pause live telemetry polling'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              pollingPaused
+                ? 'border-[var(--border-primary)] bg-[var(--bg-elevated)] text-zinc-400 hover:text-zinc-200'
+                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${pollingPaused ? 'bg-zinc-400' : 'bg-emerald-400'}`}
+              aria-hidden="true"
+            />
+            {pollingPaused ? 'Paused' : 'Live'}
+            {lastUpdatedAt ? ` · ${lastUpdatedAt}` : ''}
+          </button>
 
           <Button
             variant="secondary"
@@ -227,8 +243,6 @@ export function OverviewPage() {
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
-                workers={workers}
-                workforceTelemetry={dashboard?.workforceTelemetry ?? []}
                 onNavigate={setRoute}
                 onOpenIncident={handleOpenIncident}
               />
@@ -254,12 +268,10 @@ export function OverviewPage() {
         {activeTab === 'workforce' && (
           <div className="space-y-4">
             <WorkforceCostPanel
-              workforceTelemetry={dashboard?.workforceTelemetry ?? []}
-              workers={workers}
+              teamTelemetry={dashboard?.teamTelemetry ?? []}
               m7m8={dashboard?.kpis.m7m8Operations ?? null}
               m4m5={dashboard?.kpis.m4m5Trust ?? null}
               onOpenIncident={handleOpenIncident}
-              onSelectWorker={selectWorker}
             />
             <LiveTelemetryFeed
               items={dashboard?.liveFeed ?? []}

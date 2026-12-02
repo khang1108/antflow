@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { sql } from 'drizzle-orm';
@@ -121,18 +118,14 @@ function officerTextResult(text: string, inputTokens = 100, outputTokens = 28): 
   };
 }
 
-describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runWorkerLoop & records cost telemetry', () => {
-  const tempDirs: string[] = [];
+describe('REQ-017 — containment-reviewer agent loads markdown prompt, uses runWorkerLoop & records cost telemetry', () => {
   const containers: AppContainer[] = [];
 
   afterEach(async () => {
     while (containers.length > 0) await containers.pop()!.close();
-    while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
 
   it('REQ_017_containment_officer_compiles_JD_and_skills_prompt_runs_worker_loop_and_records_cost_telemetry', async () => {
-    const worktreesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-co-wt-'));
-    tempDirs.push(worktreesRoot);
     const container = createContainer({ dbPath: ':memory:' });
     containers.push(container);
     await container.jobs.outboxDispatcher.stop();
@@ -185,12 +178,8 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
     };
 
     const officer = createContainmentOfficerPort({
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
-      clock: container.security.clock,
-      worktreesRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -198,16 +187,16 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
         callSettings: {},
       }),
       costRecorder,
-      accountableHumanOf: async () => testCtx.actorId,
     });
 
-    const workerId = await officer.authorize(testCtx, action);
-    const text = await officer.explain(testCtx, workerId, '<containment_data>{}</containment_data>');
+    const reviewerName = await officer.authorize(testCtx, action);
+    expect(reviewerName).toBe('containment-reviewer');
+    const text = await officer.explain(testCtx, action, '<containment_data>{}</containment_data>');
 
     expect(text).toContain('PATCH /me/preferences');
     const promptSent = JSON.stringify(model.doGenerateCalls[0]?.prompt ?? []);
-    expect(promptSent).toContain('## Mission');
-    expect(promptSent).toContain('## Skill Pack: fintech-superapp-tt77');
+    expect(promptSent).toContain('containment-reviewer');
+    expect(promptSent).toContain('false-positive');
     expect(promptSent).toContain(AUTHORIZED_SECURITY_FRAMING);
 
     expect(emitThinkingSpy).toHaveBeenCalledWith(
@@ -215,8 +204,7 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
       expect.objectContaining({
         incidentId: incident.id,
         phase: 'started',
-        role: 'containment-officer',
-        workerId,
+        role: 'containment-reviewer',
       }),
     );
     expect(emitThinkingSpy).toHaveBeenCalledWith(
@@ -224,15 +212,14 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
       expect.objectContaining({
         incidentId: incident.id,
         phase: 'finished',
-        role: 'containment-officer',
-        workerId,
+        role: 'containment-reviewer',
       }),
     );
     expect(recordLlmUsageSpy).toHaveBeenCalledWith(
       testCtx,
       expect.objectContaining({
         incidentId: incident.id,
-        role: 'containment-officer',
+        role: 'containment-reviewer',
         inputTokens: 140,
         outputTokens: 22,
       }),
@@ -240,8 +227,6 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
   });
 
   it('REQ_017_containment_officer_throws_SilentModelRefusalError_on_empty_zero_token_response', async () => {
-    const worktreesRoot = mkdtempSync(path.join(tmpdir(), 'antflow-co-silent-'));
-    tempDirs.push(worktreesRoot);
     const container = createContainer({ dbPath: ':memory:' });
     containers.push(container);
     await container.jobs.outboxDispatcher.stop();
@@ -285,23 +270,18 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
     });
 
     const officer = createContainmentOfficerPort({
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
-      clock: container.security.clock,
-      worktreesRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: silentModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
         modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         callSettings: {},
       }),
-      accountableHumanOf: async () => testCtx.actorId,
     });
 
-    const workerId = await officer.authorize(testCtx, action);
-    await expect(officer.explain(testCtx, workerId, '<containment_data>{}</containment_data>')).rejects.toBeInstanceOf(
+    await officer.authorize(testCtx, action);
+    await expect(officer.explain(testCtx, action, '<containment_data>{}</containment_data>')).rejects.toBeInstanceOf(
       SilentModelRefusalError,
     );
   });
@@ -312,7 +292,7 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
     });
     const container = createContainer({
       dbPath: ':memory:',
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -355,7 +335,7 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
     }
 
     const cost = await container.services.costRecorder.getIncidentCost(testCtx, incident.id);
-    const coBucket = cost.byRole.find((b) => b.role === 'containment-officer');
+    const coBucket = cost.byRole.find((b) => b.role === 'containment-reviewer');
     expect(coBucket).toBeDefined();
     expect(coBucket?.inputTokens).toBe(110);
     expect(coBucket?.outputTokens).toBe(18);
@@ -363,44 +343,10 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
 
   it('REQ_017_containment_officer_port_isolates_concurrent_incident_authorizations', async () => {
     const { action } = await setup();
-    const workers = {
-      listWorkers: vi.fn(async () => [
-        { id: 'wrk_officer', roleTitle: 'Containment Officer', lifecycleState: 'active', runtimeBindingRef: null },
-      ]),
-      getWorkerDetail: vi.fn(async () => ({
-        grants: [
-          {
-            effect: 'allow',
-            actionScope: 'containment:action:propose',
-            resourceScope: 'containment:target:inc_*',
-            revokedAt: null,
-          },
-        ],
-      })),
-      grantCapabilities: vi.fn(async () => []),
-    } as never;
     const thinkingIncidents: string[] = [];
     const port = createContainmentOfficerPort({
-      workers,
-      worktreesRoot: '/tmp/antflow-wt',
-      capabilityGrantRepository: {
-        listEffectiveByWorker: vi.fn(async () => [
-          {
-            id: 'g1',
-            orgId: 'org1',
-            workerId: 'wrk_officer',
-            effect: 'allow',
-            actionScope: 'containment:action:propose',
-            resourceScope: 'containment:target:inc_*',
-            conditions: {},
-            expiresAt: null,
-            revokedAt: null,
-          },
-        ]),
-      } as never,
       auditRepository: { append: vi.fn(async () => undefined) } as never,
-      accountableHumanOf: vi.fn(async () => 'usr_1'),
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: new MockLanguageModelV3({
           doGenerate: async () => {
             await new Promise((resolve) => setTimeout(resolve, 15));
@@ -420,7 +366,6 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
         modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
         callSettings: {},
       }),
-      clock: { now: () => new Date('2026-11-26T10:00:00Z') },
       costRecorder: {
         recordLlmUsage: vi.fn(async (_c, evt) => {
           thinkingIncidents.push(`usage:${evt.incidentId}`);
@@ -434,9 +379,11 @@ describe('REQ-017 — Containment Officer compiles JD + Skills prompt, uses runW
 
     const ctxA: RequestContext = { orgId: 'org1', actorId: 'usr_1', correlationId: 'corr-A' };
     const ctxB: RequestContext = { orgId: 'org1', actorId: 'usr_1', correlationId: 'corr-B' };
-    const idA = await port.authorize(ctxA, { ...action, id: 'act_A', incidentId: 'inc_A' });
-    const idB = await port.authorize(ctxB, { ...action, id: 'act_B', incidentId: 'inc_B' });
-    await Promise.all([port.explain(ctxA, idA, 'data A'), port.explain(ctxB, idB, 'data B')]);
+    const actA = { ...action, id: 'act_A', incidentId: 'inc_A' };
+    const actB = { ...action, id: 'act_B', incidentId: 'inc_B' };
+    await port.authorize(ctxA, actA);
+    await port.authorize(ctxB, actB);
+    await Promise.all([port.explain(ctxA, actA, 'data A'), port.explain(ctxB, actB, 'data B')]);
 
     expect(thinkingIncidents.filter((e) => e.endsWith(':inc_A')).length).toBeGreaterThanOrEqual(3);
     expect(thinkingIncidents.filter((e) => e.endsWith(':inc_B')).length).toBeGreaterThanOrEqual(3);

@@ -26,7 +26,6 @@ export const openIncidentInputSchema = z.object({
   targetId: z.string().trim().min(1).max(120),
   advisoryId: z.string().trim().min(1).max(120).optional(),
   accountableHumanId: z.string().trim().min(1).max(120),
-  workerId: z.string().trim().min(1).max(120).optional(),
   title: z.string().trim().min(1).max(240).optional(),
   severity: advisorySeveritySchema.optional(),
 });

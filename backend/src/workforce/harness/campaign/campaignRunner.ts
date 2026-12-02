@@ -1,7 +1,6 @@
 import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import { awaitSteering, gateTools, SteeringStop } from './steering';
-import type { LanguageModelV3 } from '@ai-sdk/provider';
-import type { NewCampaignAgentRun } from './campaignAgentRuns.repository';
+import type { CampaignAgentRunResult, OpenCampaignAgentRun } from './campaignAgentRuns.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
 import type { ToolSet } from 'ai';
 import { ValidationError } from '../../../core/errors';
@@ -10,10 +9,9 @@ import type { Clock } from '../../../core/security/ports';
 import type { Campaign, CampaignCellResult, CampaignKind, CampaignPlaybookRun, FindingCandidate } from '../../../contracts/campaign';
 import { MAX_DYNAMIC_CELLS } from '../../../contracts/campaign';
 import type { AgentDefinition, PlaybookDefinition } from '../../../contracts/playbook';
-import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
 import type { RawCodeGraphNode, SecurityCodeGraph } from '../../../engine/code-graph/types';
-import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
-import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
+import { AgentDisabledError, agentRefOf, type AgentModelResolver } from '../../../platform/agents/agentSettings.service';
+import { actorOf, agentPrincipalId, type AgentActor } from '../agentPermissions';
 import type { JudgeVerdict } from '../../../contracts/judge';
 import {
   CROSS_SERVICE_PATH_KIND,
@@ -25,7 +23,7 @@ import {
   type SystemPathInput,
 } from '../../playbookRunner';
 import type { EntryExposure, SystemSnapshotMember } from '../../../contracts/system';
-import { assertAgentToolsGranted, runAgent } from '../agentRuntime';
+import { runAgent } from '../agentRuntime';
 import type { SkillOverrideResolver } from '../definitions/skills';
 import type { WorkerAttemptTrace, WorkerFsmConfig } from '../agentHarness';
 import type { CampaignBlackboardRepository } from './campaignBlackboard';
@@ -51,13 +49,6 @@ const MAX_CELLS_IN_PROMPT = 200;
 /** Hunter runs the orchestrator itself makes per playbook still missing cell results (§3.1). */
 const MAX_ORCHESTRATOR_HUNTER_RUNS = 2;
 
-export interface CampaignAgentOwner {
-  workerId: string;
-  grants: readonly CapabilityGrantRecord[];
-  model: LanguageModelV3;
-  modelId: string;
-  callSettings?: ModelCallSettings;
-}
 
 export interface RunRedCampaignDeps {
   campaigns: CampaignRepository;
@@ -65,10 +56,10 @@ export interface RunRedCampaignDeps {
   agents: ReadonlyMap<string, AgentDefinition>;
   playbooks: ReadonlyMap<string, PlaybookDefinition>;
   clock: Clock;
-  /** Resolves an agent's `owner_worker` (a core worker roleTitle) to that worker, its grants and its model at the agent's `effort`. */
-  resolveOwner: (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner>;
-  /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for a worker. */
-  securityToolsFor: (workerId: string) => ToolSet;
+  /** The agent's model (agent override -> team -> org default); throws `AgentDisabledError` when switched off. */
+  resolveAgentModel: AgentModelResolver;
+  /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for one agent. */
+  securityToolsFor: (agent: AgentActor) => ToolSet;
   /**
    * The Arbiter (design §7): one arbiter-judge session per candidate on a fresh system instance.
    * The returned verdict has already passed the citation rule.
@@ -81,14 +72,18 @@ export interface RunRedCampaignDeps {
   beforeJudging?: () => Promise<void>;
   /** Org-approved versions of the skill packs agents preload (design §10.2); shipped files otherwise. */
   resolveSkillOverride?: SkillOverrideResolver;
-  onAgentTrace?: (event: { agent: string; workerId: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
+  onAgentTrace?: (event: { agent: string; team: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
   /** Tokens a run spent before it failed or was stopped (no trace exists); goes to the same ledger. */
   onFailedRunUsage?: (event: { agent: string; modelId: string; inputTokens: number; outputTokens: number }) => Promise<void> | void;
   /**
-   * Persists one agent run as soon as it ends — successful or not — so cost and the agent tree
-   * survive a campaign that fails mid-way (plan phase 0.1).
+   * Agent-run ledger: a run is opened before its first model step (so the UI sees it live) and
+   * closed when it ends — successful or not — so cost and the agent tree survive a campaign that
+   * fails mid-way (plan phase 0.1; docs/plans/2026-12-02-pr38-followup.md §3.4).
    */
-  recordAgentRun?: (run: Omit<NewCampaignAgentRun, 'orgId'>) => Promise<void>;
+  agentRunLedger?: {
+    open: (run: Omit<OpenCampaignAgentRun, 'orgId'>) => Promise<string>;
+    close: (runId: string, result: CampaignAgentRunResult) => Promise<void>;
+  };
   /**
    * Test-probes and registers a principal recipe (register_principal_recipe). Absent = the
    * campaign cannot acquire identities and only declared principals exist.
@@ -420,7 +415,6 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     nowIso: deps.clock.now().toISOString(),
   });
   const campaignId = campaign.id;
-  const resourceScope = `redteam:campaign:${campaignId}`;
   if (input.onCreated) await input.onCreated(campaignId).catch(() => undefined);
 
   const note = (kind: 'note' | 'escalation', body: string, playbookId?: string) =>
@@ -709,25 +703,22 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     return { full, short };
   }
 
+  /** Run id of the red-lead run, once it has started; parent of every spawned sub-agent. */
+  let leadRunId: string | null = null;
+
   async function runCampaignAgent(
     agent: AgentDefinition,
     task: string,
-    options: { playbookId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
+    options: { playbookId?: string; parentRunId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
   ): Promise<{ summary: string; trace: WorkerAttemptTrace }> {
     assertBudgetNotExceeded(await refresh());
-    const owner = await deps.resolveOwner(agent.frontmatter.owner_worker, agent.frontmatter.effort);
-    assertAgentToolsGranted({
-      agentName: agent.frontmatter.name,
-      requestedTools: agent.frontmatter.tools,
-      grants: owner.grants,
-      resourceScope,
-      nowIso: deps.clock.now().toISOString(),
-    });
+    const owner = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
+    const actor = actorOf(agent);
 
     const available: ToolSet = {
-      ...observingProbes(agent.frontmatter.name, deps.securityToolsFor(owner.workerId)),
+      ...observingProbes(agent.frontmatter.name, deps.securityToolsFor(actor)),
       ...createCampaignTools({
-        ctx: { ...ctx, actorId: owner.workerId },
+        ctx: { ...ctx, actorId: agentPrincipalId(agent.frontmatter.name) },
         campaignId,
         agentName: agent.frontmatter.name,
         blackboard: deps.blackboard,
@@ -772,11 +763,19 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const runBase = {
       campaignId,
       agent: agent.frontmatter.name,
-      workerId: owner.workerId,
+      team: agent.frontmatter.team,
       modelId: owner.modelId,
       effort: agent.frontmatter.effort,
       playbookId: options.playbookId ?? null,
       startedAt,
+    };
+    const runId = deps.agentRunLedger
+      ? await deps.agentRunLedger.open({ ...runBase, parentRunId: options.parentRunId ?? null })
+      : null;
+    // Only red-lead is handed spawn_agent; its run is the parent of every agent it spawns.
+    if (options.spawnAgent && runId) leadRunId = runId;
+    const closeRun = async (result: CampaignAgentRunResult): Promise<void> => {
+      if (runId) await deps.agentRunLedger!.close(runId, result);
     };
     // Per-step usage, so a run that fails or is stopped midway still records what it spent.
     const used = { steps: 0, inputTokens: 0, outputTokens: 0 };
@@ -802,8 +801,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       // An abort the steering gate caused surfaces as the provider's AbortError; report the stop.
       const reason: unknown = steeringAbort.signal.reason;
       const error = reason instanceof SteeringStop ? reason : raw;
-      await deps.recordAgentRun?.({
-        ...runBase,
+      await closeRun({
         steps: used.steps,
         inputTokens: used.inputTokens,
         outputTokens: used.outputTokens,
@@ -822,8 +820,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const summary = outputMissing
       ? `Ended without its declared output (${agent.frontmatter.output}). ${finishSummary(result.trace, result.text, result.output)}`.slice(0, 2000)
       : finishSummary(result.trace, result.text, result.output);
-    await deps.recordAgentRun?.({
-      ...runBase,
+    await closeRun({
       steps: result.trace.steps.length,
       inputTokens: result.trace.totalInputTokens,
       outputTokens: result.trace.totalOutputTokens,
@@ -839,7 +836,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     );
     await deps.onAgentTrace?.({
       agent: agent.frontmatter.name,
-      workerId: owner.workerId,
+      team: agent.frontmatter.team,
       modelId: owner.modelId,
       ...(options.playbookId ? { playbookId: options.playbookId } : {}),
       trace: result.trace,
@@ -854,14 +851,17 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   async function spawnFromAgentStep(request: SpawnAgentInput): Promise<SpawnAgentResult> {
     inFlightSteps += 1;
     try {
-      return await spawn(request);
+      return await spawn(request, leadRunId);
     } finally {
       inFlightSteps -= 1;
     }
   }
 
-  /** Spawns one sub-agent; a hunter spawned with a playbookId is what marks that playbook as run. */
-  async function spawn(request: SpawnAgentInput): Promise<SpawnAgentResult> {
+  /**
+   * Spawns one sub-agent; a hunter spawned with a playbookId is what marks that playbook as run.
+   * `parentRunId` is the red-lead run when red-lead called spawn_agent; null for orchestrator fallback runs.
+   */
+  async function spawn(request: SpawnAgentInput, parentRunId: string | null = null): Promise<SpawnAgentResult> {
     const agent = deps.agents.get(request.agent);
     if (!agent || !isSpawnable(agent)) {
       throw new ValidationError(`Cannot spawn '${request.agent}': not a red-team sub-agent`);
@@ -874,7 +874,10 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       await updateRun(request.playbookId!, { status: 'running', startedAt: deps.clock.now().toISOString() });
     }
     try {
-      const run = await runCampaignAgent(agent, request.task, request.playbookId ? { playbookId: request.playbookId } : {});
+      const run = await runCampaignAgent(agent, request.task, {
+        ...(request.playbookId ? { playbookId: request.playbookId } : {}),
+        ...(parentRunId ? { parentRunId } : {}),
+      });
       if (hunterRun) {
         // Done only once every cell carries an evidenced result; otherwise the run stays open.
         const entry = applicableById.get(request.playbookId!)!;
@@ -892,7 +895,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         budgetRemaining: Math.max(0, current.budgetStepsMax - current.budgetStepsUsed),
       };
     } catch (error) {
-      if (error instanceof SteeringStop && error.scope === 'agent') {
+      if ((error instanceof SteeringStop && error.scope === 'agent') || error instanceof AgentDisabledError) {
         await note('note', `${error.message}; red-lead continues without it.`, request.playbookId);
         const current = await refresh();
         return {

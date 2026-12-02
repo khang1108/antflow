@@ -5,13 +5,13 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { createDatabaseClient, type DatabaseClient } from '../../../db/client';
 import type { SecurityCodeGraph } from '../../../engine/code-graph/types';
-import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
 import type { JudgeVerdict } from '../../../contracts/judge';
 import { loadAllAgentDefinitions } from '../definitions/agents';
 import { loadAllPlaybookDefinitions } from '../definitions/playbooks';
 import { createCampaignBlackboardRepository } from './campaignBlackboard';
 import { PrincipalRegistry, resolveTestPrincipals } from '../principals';
 import { createCampaignRepository } from './campaign.repository';
+import { createCampaignAgentRunRepository } from './campaignAgentRuns.repository';
 import { runRedCampaign, type RunRedCampaignDeps } from './campaignRunner';
 
 const NOW = new Date('2026-11-29T10:00:00.000Z');
@@ -67,28 +67,6 @@ const impactCheck = {
   responseProbes: [{ requestIndex: 0, jsonPath: '$.merchantId', op: 'eq', value: 'merchant-b' }],
 };
 
-function grantsFor(workerId: string): CapabilityGrantRecord[] {
-  return [
-    'redteam:blackboard:read',
-    'redteam:blackboard:write',
-    'redteam:agent:spawn',
-    'redteam:candidate:submit',
-  ].map((actionScope, index) => ({
-    id: `${workerId}-g${index}`,
-    orgId: ORG,
-    workerId,
-    effect: 'allow',
-    resourceScope: 'redteam:campaign:camp_*',
-    actionScope,
-    conditions: {},
-    issuerPrincipalId: 'system',
-    policyVersion: '1',
-    expiresAt: null,
-    revokedAt: null,
-    createdAt: NOW.toISOString(),
-  }));
-}
-
 /** Security tools whose sandbox answers every probed request with `probeStatus`. */
 const stubSecurityTools = (probeStatus: number) => ({
   query_code_graph: tool({ description: 'stub', inputSchema: z.object({}).passthrough(), execute: async () => ({ ok: true }) }),
@@ -103,6 +81,8 @@ const stubSecurityTools = (probeStatus: number) => ({
     }),
   }),
 });
+
+const RECON_AGENTS = new Set(['red-lead', 'surface-mapper', 'threat-modeler']);
 
 let client: DatabaseClient | undefined;
 afterEach(() => client?.close());
@@ -122,15 +102,14 @@ function setup(options: {
     agents: loadAllAgentDefinitions(),
     playbooks: loadAllPlaybookDefinitions(),
     clock: { now: () => NOW },
-    resolveOwner: async (ownerWorker) => {
-      const workerId = ownerWorker === 'Red Team Operator' ? 'w_red' : 'w_recon';
-      return {
-        workerId,
-        grants: grantsFor(workerId),
-        model: workerId === 'w_red' ? options.redModel : options.reconModel,
-        modelId: 'mock',
-      };
-    },
+    // The planning agents run on the "recon" model; every hunter runs on the "red" model.
+    resolveAgentModel: async (_orgId, agent) => ({
+      model: RECON_AGENTS.has(agent.name) ? options.reconModel : options.redModel,
+      providerConfigId: 'cfg_mock',
+      provider: 'bedrock',
+      modelId: 'mock',
+      callSettings: {},
+    }),
     securityToolsFor: () => stubSecurityTools(options.probeStatus ?? 200),
     judgeCandidate: async (candidate) => {
       judged.push(candidate.id);
@@ -401,5 +380,73 @@ describe('runRedCampaign — open hunt (LLM-formed hypotheses)', () => {
 
     const openHunt = result.campaign.playbookRuns.find((r) => r.playbookId === 'open-hunt');
     expect(openHunt?.dynamicCells?.map((c) => c.title)).toEqual(['Hypothesis 1', 'Hypothesis 2', 'Hypothesis 3']);
+  });
+});
+
+describe('runRedCampaign — agent-run lineage (plan 2026-12-02 §3.4)', () => {
+  /** Wires the real agent-run repository into the runner and returns it for assertions. */
+  function withLedger(deps: RunRedCampaignDeps) {
+    const runs = createCampaignAgentRunRepository(client!);
+    deps.agentRunLedger = {
+      open: async (run) => (await runs.open({ ...run, orgId: ORG })).id,
+      close: async (runId, result) => void (await runs.close(ORG, runId, result)),
+    };
+    return runs;
+  }
+
+  it('opens a spawned sub-agent under the red-lead run', async () => {
+    const { deps, input } = setup({
+      reconModel: byAgent(
+        {
+          'red-lead': [
+            call('spawn_agent', { agent: 'authz-prober', task: 'cover api1-bola', playbookId: 'api1-bola' }, 's1'),
+            call('finish_task', { summary: 'done' }, 's2'),
+          ],
+        },
+        [call('finish_task', { summary: 'nothing to do' }, 'l1')],
+      ),
+      redModel: recordingHunter('probed_negative'),
+      verdict: rejectAll,
+    });
+    const runs = withLedger(deps);
+
+    const result = await runRedCampaign(deps, input);
+
+    const recorded = await runs.listByCampaign(ORG, result.campaign.id);
+    const lead = recorded.find((r) => r.agent === 'red-lead');
+    const spawned = recorded.find((r) => r.agent === 'authz-prober');
+    expect(lead?.parentRunId).toBeNull();
+    expect(spawned?.parentRunId).toBe(lead?.id);
+    expect(recorded.every((r) => r.finishedAt !== null)).toBe(true);
+  });
+
+  it('gives an orchestrator fallback hunter no parent', async () => {
+    const { deps, input } = setup({ reconModel: skippingLead(), redModel: recordingHunter('probed_negative'), verdict: rejectAll });
+    const runs = withLedger(deps);
+
+    const result = await runRedCampaign(deps, input);
+
+    const hunter = (await runs.listByCampaign(ORG, result.campaign.id)).find((r) => r.agent === 'authz-prober');
+    expect(hunter).toBeDefined();
+    expect(hunter?.parentRunId).toBeNull();
+  });
+
+  it('closes the run of an agent that fails mid-way', async () => {
+    const { deps, input } = setup({
+      reconModel: skippingLead(),
+      redModel: new MockLanguageModelV3({
+        doGenerate: async () => {
+          throw new Error('provider unavailable');
+        },
+      }),
+      verdict: rejectAll,
+    });
+    const runs = withLedger(deps);
+
+    const result = await runRedCampaign(deps, input);
+
+    const hunters = (await runs.listByCampaign(ORG, result.campaign.id)).filter((r) => r.agent === 'authz-prober');
+    expect(hunters.length).toBeGreaterThan(0);
+    expect(hunters.every((r) => r.finishedAt !== null && r.stopReason === 'error')).toBe(true);
   });
 });

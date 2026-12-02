@@ -4,31 +4,24 @@ import { ValidationError } from '../../../core/errors';
 import type { AgentDefinition } from '../../../contracts/playbook';
 import type { VariantScenario } from '../../../contracts/incident';
 import { maskPrincipalValues, substitutePrincipalsInScenario } from '../principals';
-import type { CoreWorkerSlug } from '../../registry';
 import { runWorkerLoop, type WorkerFsmConfig } from '../agentHarness';
 import { renderAgentSkills } from '../definitions/skills';
 import { skillOverrideResolver } from '../../skills/skillVersions.repository';
 import type { ContextPack } from './contextPack';
-import { loadAllAgentDefinitions } from '../definitions/agents';
+import { requireAgent } from '../definitions/agents';
+import { agentRefOf } from '../../../platform/agents/agentSettings.service';
+import { actorOf, assertToolsAllowlisted } from '../agentPermissions';
 import {
   buildEngagementAgentTools,
   isBudgetError,
-  resolveEngagementWorkerPrompt,
   type EngagementAgentDeps,
   type EngagementAgentRuntime,
   type StepLike,
 } from './engagementRuntime';
 
-let cachedDefinitions: ReadonlyMap<string, AgentDefinition> | null = null;
-
 /** Engagement-stage agent markdown (design §9), validated once and reused. */
 export function engagementAgentDefinition(name: string): AgentDefinition {
-  cachedDefinitions ??= loadAllAgentDefinitions();
-  const definition = cachedDefinitions.get(name);
-  if (!definition || definition.frontmatter.stage !== 'engagement') {
-    throw new ValidationError(`'${name}' is not an engagement-stage agent definition`);
-  }
-  return definition;
+  return requireAgent(name, 'engagement');
 }
 
 /** One phase, every tool the agent requested, ends on its terminal tool(s). */
@@ -44,8 +37,6 @@ export function singlePhaseFsm(toolNames: readonly string[], terminalTools: read
 export interface RunEngagementAgentInput {
   deps: EngagementAgentDeps;
   runtime: EngagementAgentRuntime;
-  /** Core worker that owns the agent; must match the markdown's `owner_worker`. */
-  slug: Extract<CoreWorkerSlug, 'patch-engineer' | 'red-team-verifier'>;
   agentName: string;
   accountableHumanId: string;
   prompt: string;
@@ -58,33 +49,19 @@ export interface RunEngagementAgentInput {
   round: number;
   findingKey: string;
   timeoutMs: number;
-  /** Learns the owner worker's id (e.g. to attribute stored output). */
-  onWorker?: (workerId: string) => void;
 }
 
 /**
- * Runs one engagement-stage agent definition as a session of its owner worker: the worker's JD
- * prompt plus the agent body, only the tools the markdown asks for (each still IAM-gated at call
- * time), token usage recorded under the owner role. Returns null when the agent ran out of time.
+ * Runs one engagement-stage agent definition: its markdown body as the prompt, only the tools it
+ * lists (each scoped call still checked at call time), token usage recorded under the agent's
+ * name. Returns null when the agent ran out of time.
  */
 export async function runEngagementAgent(input: RunEngagementAgentInput): Promise<readonly StepLike[] | null> {
   const { deps, runtime } = input;
   const definition = engagementAgentDefinition(input.agentName);
-  const { worker, resolved, systemPrompt } = await resolveEngagementWorkerPrompt(
-    deps,
-    runtime,
-    input.slug,
-    input.accountableHumanId,
-    definition.frontmatter.effort,
-  );
-  input.onWorker?.(worker.id);
-  if (worker.roleTitle !== definition.frontmatter.owner_worker) {
-    throw new ValidationError(
-      `Agent '${input.agentName}' is owned by '${definition.frontmatter.owner_worker}', not '${worker.roleTitle}'`,
-    );
-  }
+  const resolved = await deps.resolveAgentModel(runtime.ctx.orgId, agentRefOf(definition));
   const available: ToolSet = {
-    ...(await buildEngagementAgentTools(deps, runtime, worker.id, input.slug, input.contextPack)),
+    ...(await buildEngagementAgentTools(deps, runtime, actorOf(definition), input.contextPack)),
     ...input.extraTools,
   };
   const tools: ToolSet = {};
@@ -94,14 +71,14 @@ export async function runEngagementAgent(input: RunEngagementAgentInput): Promis
     tools[name] = implementation;
   }
   const toolNames = Object.keys(tools);
+  assertToolsAllowlisted(definition, toolNames);
   const fsm = input.fsm ? input.fsm(toolNames) : singlePhaseFsm(toolNames, input.terminalTools);
 
   let inputTokens = 0;
   let outputTokens = 0;
   const thinking = {
     incidentId: runtime.incidentId,
-    role: input.slug,
-    workerId: worker.id,
+    role: input.agentName,
     modelId: resolved.modelId,
     round: input.round,
     findingId: runtime.findingId,
@@ -112,7 +89,7 @@ export async function runEngagementAgent(input: RunEngagementAgentInput): Promis
     const result = await runWorkerLoop({
       model: resolved.model,
       callSettings: resolved.callSettings,
-      instructions: `${systemPrompt}\n\n${definition.systemPrompt}${await renderAgentSkills(
+      instructions: `${definition.systemPrompt}${await renderAgentSkills(
         definition.frontmatter.skills,
         deps.skillVersions ? skillOverrideResolver(deps.skillVersions, runtime.ctx.orgId) : undefined,
       )}`,
@@ -139,7 +116,7 @@ export async function runEngagementAgent(input: RunEngagementAgentInput): Promis
     });
     await runtime.costRecorder?.recordLlmUsage(runtime.ctx, {
       incidentId: runtime.incidentId,
-      role: input.slug,
+      role: input.agentName,
       modelId: resolved.modelId,
       inputTokens,
       outputTokens,
