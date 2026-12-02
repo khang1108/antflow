@@ -1,5 +1,5 @@
 import { hideBrokenImage } from '../data/hideBrokenImage';
-import { BENCHMARK_REPORT_URL, MARK_SRC, REPO_URL, repoDoc } from '../data/landingContent';
+import { MARK_SRC, REPO_URL, repoDoc } from '../data/landingContent';
 
 const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; label: string }[] }[] = [
   {
@@ -14,9 +14,9 @@ const FOOTER_COLUMNS: readonly { title: string; links: readonly { href: string; 
   {
     title: 'Docs',
     links: [
-      { href: repoDoc('docs/SYSTEM_GUIDE.md'), label: 'System guide' },
+      { href: repoDoc('README.md'), label: 'Overview' },
       { href: repoDoc('docs/red-team-engine-design.md'), label: 'Red team design' },
-      { href: BENCHMARK_REPORT_URL, label: 'Benchmark report' },
+      { href: repoDoc('docs/evidence/2026-12-01-red-team-v2-e2e/README.md'), label: 'End-to-end evidence' },
       { href: repoDoc('docs/%5BSPEC%5D%20-%20General.md'), label: 'Product spec' },
     ],
   },

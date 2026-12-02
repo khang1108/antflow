@@ -71,9 +71,7 @@ export function SystemsPanel({ data, reload, isOrgAdmin }: { data: SystemsListDt
           </Button>
         )}
       </div>
-      <p className="text-[0.75rem] text-zinc-500">
-        A campaign attacks a whole system: its repositories run together in one sandbox network. Derived from the fleet graph; an org admin can override it.
-      </p>
+      <p className="text-[0.75rem] text-zinc-500">Repositories grouped in one sandbox network for campaigns. Derived from the fleet graph (org admin can override).</p>
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       {editing !== null ? (
         <div className="space-y-2">

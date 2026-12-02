@@ -2,6 +2,7 @@ import {
   BookOpen,
   Building2,
   FileCheck2,
+  FlaskConical,
   FolderGit2,
   LayoutDashboard,
   Network,
@@ -33,6 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'watchdog', label: 'Signal Sources', icon: Radar, group: 'intel' },
   { id: 'policies', label: 'Policies', icon: FileCheck2, group: 'operations' },
   { id: 'office', label: '3D Office', icon: Building2, group: 'operations' },
+  { id: 'target-brief', label: 'Target Brief', icon: FlaskConical, group: 'operations' },
 ];
 
 export const ROUTE_TITLES: Record<AppRoute, string> = {
@@ -48,5 +50,6 @@ export const ROUTE_TITLES: Record<AppRoute, string> = {
   watchdog: 'Signal Sources',
   approvals: 'Approvals',
   policies: 'Autonomy Policies',
+  'target-brief': 'PayMesh Target Brief',
   settings: 'Settings',
 };

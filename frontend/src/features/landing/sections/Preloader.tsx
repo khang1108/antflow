@@ -4,8 +4,8 @@ import { prefersReducedMotion } from '../motion/landingMotion';
 
 const SEEN_KEY = 'antflow.landing.booted';
 const BOOT_LINES = [
-  'loading job descriptions · 8/8',
-  'binding capability grants · deny-first',
+  'loading agents · 4 teams · 21/21',
+  'binding tool allowlists · deny-first',
   'arming approval gate · human signature required',
   'night shift online',
 ] as const;

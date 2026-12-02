@@ -863,7 +863,7 @@ export function AdvisoryImportPage({
         )}
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_1.35fr]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
         <div className="af-island space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <div>

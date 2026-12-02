@@ -28,8 +28,8 @@ export function HowItWorks() {
         <RevealHeading text="Full capability to explore. Zero trust to verify." />
         <div className="split">
           <p className="lede">
-            Workers get frontier models, scoped tools and a knowledge graph of your repositories.
-            Everything they claim is then checked by deterministic code and signed off by a person.
+            Agents get frontier models, scoped tools and a knowledge graph of your repositories.
+            Everything they claim is then replayed by an independent judge and signed off by a person.
           </p>
         </div>
         <div className="grid" onPointerMove={trackSpotlight}>

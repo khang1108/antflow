@@ -4,6 +4,16 @@ Completed work moved out of `AGENTS.md` Section 8 (Current Status Checkpoint) on
 
 *The plan files (`2026-11-21-PLAN.md` F01–F13/U01–U10, `2026-11-22-P{1,1.5,2,3}-PLAN.md`, and `2026-11-25-P4-PLAN.md`) were removed once P1–P4 shipped; they remain in git history (P1–P3 last present at `62b5f8f`; `2026-11-25-P4-PLAN.md` removed in `3ff15e0`, last present in tree at `5ea4b54` / on `develop` at `eb6e097`, last modified at `93d9b3d`). Items still open from them are listed under* Open backlog *below.*
 
+## v8.0 — 2026-12-02 (bản chốt nộp thi)
+
+- **Agents, not workers** (PR #38 → `develop` → `main`, PR #67): 21 markdown agents in four teams (`red`, `blue`, `arbiter`, `intel`) replace the 8 persistent workers, JD, capability grants, `Assignment` and `WorkSession`. Permissions are code (`agentPermissions.ts`: tool allowlist, `HUMAN_GATED_SCOPES`, team ceilings); per-team / per-agent model, effort ceiling and kill switch. Spec: `docs/plans/2026-12-02-agents-not-workers.md` (deviations in §9).
+- **Skill packs restored** on the engagement and containment-review agents through `skills:` frontmatter.
+- **Migrations squashed** into one `0001_schema.sql` baseline (52 tables); databases from the old chain are refused at startup. Next migration: `0002`.
+- **Final E2E on PayMesh**: one engineer report → reported bug confirmed by `arbiter-judge` + 3 more found, 13 agent runs, $3.93, verified patches waiting as Draft PR approvals.
+- **Docs consolidated**: spec bumped to `v8.0`; `SYSTEM_GUIDE.md`, the v6.3 pitch deck, benchmarks, PR evidence, finished plans and superseded diagrams removed (still in git history); `red-team-engine-design.md` §3.3–§4 rewritten for the agent model; new README with a dark-template architecture diagram.
+
+## Earlier history
+
 - **Last Updated:** `2026-11-28` (`v7.0` Zero-Leakage Architecture merged on `develop`: PRs #15–#28 incl. #19, #21, #26, #27 & #28 — Universal Structural CPG `L2` + Cross-Repo `APIGraph` `L1`, Hierarchical Sub-Loop Harness, Graph-Guided `2xx` Behavioral Runtime, Blind Schema `G3` Fuzzer, PayMesh 2026, CI/CD Onboarding, Dual-Radar Watchdog, and Floating Capsule Islands + Concept C 8-Agent 3D Campus)
 - **Completed:**
   - Spec `docs/momo_shieldops_spec.md` (`v4.2`), original plan `2026-11-21-PLAN.md` (now removed), `ai@^7.0.179`, IAM baseline (`listEffectiveByWorker()`, `sandbox:exec:run`, `governance:approval:request`, `governance:patch:apply`).

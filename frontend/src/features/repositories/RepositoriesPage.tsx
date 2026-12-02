@@ -23,6 +23,7 @@ import {
   type RegisteredTargetDto,
 } from '@/shared/api/securityApi';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -381,7 +382,7 @@ export function RepositoriesPage() {
                     data-testid={`repo-card-${target.targetId}`}
                     className="af-island af-island-hover p-5"
                   >
-                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                    <div className="flex flex-col gap-3">
                       <div className="min-w-0 flex-1 space-y-2.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
@@ -479,11 +480,11 @@ export function RepositoriesPage() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                         <label className="flex items-center gap-1.5 text-[0.75rem] text-zinc-400">
                           <span>Schedule</span>
-                          <select
-                            aria-label={`Audit schedule for ${target.targetId}`}
+                          <Select
+                            ariaLabel={`Audit schedule for ${target.targetId}`}
                             value={schedule}
                             disabled={!isOrgAdmin || savingScheduleId === target.targetId}
                             title={
@@ -491,18 +492,19 @@ export function RepositoriesPage() {
                                 ? 'Scheduled security audit cadence'
                                 : 'org_admin required'
                             }
-                            onChange={(e) =>
+                            onChange={(val) =>
                               void handleScheduleChange(
                                 target.targetId,
-                                e.target.value as AuditScheduleMode,
+                                val as AuditScheduleMode,
                               )
                             }
-                            className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
-                          >
-                            <option value="off">off</option>
-                            <option value="nightly_diff">nightly_diff</option>
-                            <option value="weekly_full">weekly_full</option>
-                          </select>
+                            className="h-7.5 font-mono text-[0.75rem]"
+                            options={[
+                              { value: 'off', label: 'off' },
+                              { value: 'nightly_diff', label: 'nightly_diff' },
+                              { value: 'weekly_full', label: 'weekly_full' },
+                            ]}
+                          />
                         </label>
 
                         <Button
