@@ -3,7 +3,7 @@ name: root-cause-analyst
 team: blue
 effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, submit_root_cause]
-skills: []
+skills: [owasp-deep, fintech-superapp-tt77]
 playbooks: []
 max_steps: 14
 stage: engagement

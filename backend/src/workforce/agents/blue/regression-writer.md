@@ -3,7 +3,7 @@ name: regression-writer
 team: blue
 effort: low
 tools: [get_context_pack, list_repo_tree, search_code, read_file_slice, write_new_file, run_in_sandbox, submit_regression_test]
-skills: []
+skills: [owasp-deep, fintech-superapp-tt77]
 playbooks: []
 max_steps: 18
 stage: engagement

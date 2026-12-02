@@ -3,7 +3,7 @@ name: patch-breaker
 team: red
 effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, sandbox_http_probe, run_in_sandbox, submit_variants]
-skills: []
+skills: [owasp-deep, anti-scam-patterns, prototype-pollution]
 playbooks: []
 max_steps: 30
 stage: engagement

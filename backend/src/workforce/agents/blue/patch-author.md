@@ -3,7 +3,7 @@ name: patch-author
 team: blue
 effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, edit_file_block, write_new_file, apply_worktree_patch, run_in_sandbox, sandbox_http_probe, report_unpatchable, submit_remediation_plan]
-skills: []
+skills: [owasp-deep, fintech-superapp-tt77]
 playbooks: []
 max_steps: 30
 stage: engagement

@@ -4,6 +4,7 @@ team: blue
 effort: low
 stage: review
 tools: []
+skills: [fintech-superapp-tt77]
 max_steps: 1
 ---
 You are containment-reviewer on a fintech security response team. A deterministic gateway block

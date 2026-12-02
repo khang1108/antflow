@@ -13,6 +13,7 @@ import { huntStoredEvents } from '../../../workflow/signals/runtime/hunt';
 import { agentRefOf, type AgentModelResolver } from '../../../platform/agents/agentSettings.service';
 import { actorOf, assertToolsAllowlisted, enforceAgentScope } from '../../harness/agentPermissions';
 import { requireAgent } from '../../harness/definitions/agents';
+import { renderAgentSkills } from '../../harness/definitions/skills';
 import type { ContainmentRepository } from '../../../shield/containment/containment.repository';
 
 /** Recent legitimate requests replayed per review. */
@@ -146,7 +147,7 @@ export function createContainmentOfficerPort(deps: ContainmentOfficerDeps): Cont
         const loopResult = await runWorkerLoop({
           model: resolved.model,
           callSettings: resolved.callSettings,
-          instructions: agent.systemPrompt,
+          instructions: `${agent.systemPrompt}${await renderAgentSkills(agent.frontmatter.skills)}`,
           prompt: `${data}\nWrite the rationale now.`,
           tools: {},
           fsm: {
