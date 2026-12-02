@@ -1,6 +1,6 @@
-# Red Team v2 — current frontend evidence
+# Red Team v2 — UI states evidence (synthetic fixtures)
 
-Start with [`PR.md`](PR.md). This bundle refreshes both FE deliveries: the primary Campaign workspace and the isolated engineer-review workflows. Earlier eight-image captures in this directory are superseded by the fresh 21-view capture.
+Start with [`PR.md`](PR.md). The 21-view capture in this directory (`01`–`21` PNGs) is a **synthetic fixture-based UI states set** captured at pre-merge commit `43d13bb`. Post-rebase verification on `feat/live-campaign-workspace` (`adfb7af`) passed `cd frontend && npm run typecheck && npm run lint && npm test && npm run build` (47/47 test files, 261/261 tests, 0 backend changes); live-backend screenshot refresh was not run in this environment.
 
 ## Evidence boundary
 
@@ -14,11 +14,8 @@ Start with [`PR.md`](PR.md). This bundle refreshes both FE deliveries: the prima
 - `capture.mjs`: MCP transport/tool discovery, eight Campaign captures, review-workflow delegation, diagnostics and status manifest.
 - `setup.js`: browser-only synthetic fixture; preview URL `http://127.0.0.1:4491`.
 - `review-workflows.mjs`: new review states plus lifecycle/negative-path assertions, executed through MCP, not a standalone Playwright browser launch.
-- `mcp-tools.json`: actual discovered tool schemas.
-- `mcp-transcript.json`: chronological MCP calls/results, including capture code and diagnostics.
 - `capture-status.json`: source commit, capture time, diagnostics, image index, geometry and image SHA-256 values. A failed capture writes `status: failed` rather than silently retaining success.
 - `01`–`21` PNGs: current views; nine panel views are coordinate-only crops of unmodified full-page MCP captures in `full-pages/`. No UI styling/content is altered for the pictures.
-- `console-2026-11-30T18-00-50-968Z.log`: final run's disclosed software-WebGL warnings.
 - `antflow-vex-SYNTHETIC-PREVIEW-{6,7}.json`: final run's unreviewed/reviewed sample downloads; no real security conclusion.
 - `attempts/`: retained metadata for preliminary capture-driver failures; superseded by the passed full capture `b012ade31`.
 
