@@ -779,7 +779,7 @@ Các route thay đổi trạng thái quan trọng (ký/thu hồi policy, gỡ ch
 SQLite + Drizzle (`db/schema.ts`). Migration được viết tay trong `db/migrations/` và áp dụng theo thứ tự tên file:
 
 - Hiện có `0001_baseline.sql` (bản gộp) … `0015_focused_campaigns.sql`.
-- Không sửa migration đã áp dụng. Thay đổi mới thêm file `0016_*.sql`.
+- Không sửa migration đã áp dụng. Thay đổi mới thêm file `0017_*.sql`.
 - DB được tạo bởi bộ migration cũ (trước baseline) sẽ bị **từ chối khi khởi động**, vì cầu nối `legacyUpgrade` đã bị gỡ. Cần tạo DB mới, hoặc dùng một bản AntFlow cũ hơn để nâng cấp trước.
 
 Repository nào cũng lọc theo `orgId`.
@@ -795,6 +795,7 @@ Repository nào cũng lọc theo `orgId`.
 | Watchdog (0003–0004) | `watchdog_configs`, `threat_bulletins`, `threat_hunt_runs` (0003); `watchdog_poll_runs`, `watchdog_advisory_assessments` (0004) |
 | Red Team v2 (0005–0010) | `campaigns`, `campaign_events`, `business_invariants` (0005); `adversary_variants` (0006, không còn được dùng); `finding_feedback` (0007); `skill_versions` (0008); `missed_bug_reports` (0009); `vex_statements` (0010) |
 | Red Team v2 hoàn thiện (0011–0015) | `system_overrides`, `campaign_agent_runs`, `judge_sessions`, `judge_requests` + cột system/entry/fix trên campaign và finding (0011); system trên `audit_runs` (0012); `trust_reports.judge_session_id` (0013); `target_rules_of_engagement`, `activation_requests`, `suppression_rules`, `playbook_versions`, `campaigns.control` / `stopped_agents_json`, `audit_runs.campaign_id` (0014); `anomaly_clusters.audit_run_id` (0015) |
+| Agent-run lineage (0016) | `campaign_agent_runs` dựng lại: thêm `parent_run_id` (run `red-lead` đã spawn sub-agent), `finished_at` cho phép NULL (run đang mở) |
 
 ---
 
@@ -833,7 +834,7 @@ Repository nào cũng lọc theo `orgId`.
 11. **Red Team v2 chưa chạy E2E với LLM thật** sau các phase 5–7: judge, ngân sách chung, steering, campaign focused, T2 mới có unit/invariant test.
 12. Regression cho phiên bản skill vẫn không có runner (`startRegression` luôn `error`), nên phiên bản skill không kích hoạt được; phiên bản playbook ghi regression `not_available` và chỉ cần four-eyes.
 13. Bằng chứng cell theo ngữ cảnh foreign chỉ là ngưỡng sàn (≥ 2 principal trong campaign), không chứng minh đúng object của người khác đã bị đụng tới; ghi chú của hunter và judge gánh phần còn lại.
-14. Cây agent trên UI chỉ hiện agent run đã kết thúc, nên dừng một agent áp cho các lần chạy sau của nó.
+14. Agent run được ghi lúc bắt đầu (`finished_at` NULL) và đóng khi kết thúc, nên cây agent trên UI thấy run đang chạy. Dừng một agent vẫn chỉ áp cho bước tiếp theo của nó qua steering gate. Run còn mở bị đóng là `interrupted` khi campaign kết thúc hoặc khi backend khởi động lại.
 
 ---
 

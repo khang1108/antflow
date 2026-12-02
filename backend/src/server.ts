@@ -55,6 +55,10 @@ const { app, container } = buildApp({
   loggerStream: createPrettyLogStream(),
 });
 containerRef = container;
+// Plan §3.5: campaign runners live in this process, so an agent run left open by a previous process
+// can never report its end. Close those rows before any new campaign starts.
+const interruptedRuns = await container.repositories.campaignAgentRuns.closeAllOpen(container.security.clock.now().toISOString());
+if (interruptedRuns > 0) app.log.warn(`Closed ${interruptedRuns} agent run(s) left open by a previous process as interrupted`);
 
 // Shield Gateway: separate Fastify instance, loopback only, closed before the container.
 const gateway = createGatewayServer({ control: container.gateway });

@@ -24,6 +24,14 @@ export const campaignStatusSchema = z.enum([
   'cancelled',
 ]);
 export type CampaignStatus = z.infer<typeof campaignStatusSchema>;
+/** Statuses a campaign never leaves; reaching one closes every agent run still open (migration 0016). */
+export const TERMINAL_CAMPAIGN_STATUSES: ReadonlySet<CampaignStatus> = new Set<CampaignStatus>([
+  'closed_confirmed',
+  'closed_clean',
+  'closed_inconclusive',
+  'failed',
+  'cancelled',
+]);
 
 /** Design §10 row 4: a human's steering of a running campaign, read by the runner between steps. */
 export const campaignControlSchema = z.enum(['run', 'paused', 'stop_requested']);

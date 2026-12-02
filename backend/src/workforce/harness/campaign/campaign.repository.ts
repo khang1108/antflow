@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
-import { campaigns } from '../../../db/schema';
+import { campaignAgentRuns, campaigns } from '../../../db/schema';
 import { NotFoundError } from '../../../core/context';
+import { INTERRUPTED_STOP_REASON } from './campaignAgentRuns.repository';
 import {
   campaignPlaybookRunSchema,
   campaignSchema,
+  TERMINAL_CAMPAIGN_STATUSES,
   type Campaign,
   type CampaignControl,
   type CampaignKind,
@@ -155,18 +157,27 @@ export function createCampaignRepository(client: DatabaseClient): CampaignReposi
 
     async update(orgId, campaignId, patch, nowIso) {
       await load(orgId, campaignId);
-      await client.db
-        .update(campaigns)
-        .set({
-          ...(patch.status !== undefined ? { status: patch.status } : {}),
-          ...(patch.playbookRuns !== undefined ? { playbookRunsJson: JSON.stringify(patch.playbookRuns) } : {}),
-          ...(patch.budgetStepsUsed !== undefined ? { budgetStepsUsed: patch.budgetStepsUsed } : {}),
-          ...(patch.closedAt !== undefined ? { closedAt: patch.closedAt } : {}),
-          ...(patch.control !== undefined ? { control: patch.control } : {}),
-          ...(patch.stoppedAgents !== undefined ? { stoppedAgentsJson: JSON.stringify([...patch.stoppedAgents]) } : {}),
-          updatedAt: nowIso,
-        })
-        .where(and(eq(campaigns.orgId, orgId), eq(campaigns.id, campaignId)));
+      await client.withTransaction(async () => {
+        await client.db
+          .update(campaigns)
+          .set({
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.playbookRuns !== undefined ? { playbookRunsJson: JSON.stringify(patch.playbookRuns) } : {}),
+            ...(patch.budgetStepsUsed !== undefined ? { budgetStepsUsed: patch.budgetStepsUsed } : {}),
+            ...(patch.closedAt !== undefined ? { closedAt: patch.closedAt } : {}),
+            ...(patch.control !== undefined ? { control: patch.control } : {}),
+            ...(patch.stoppedAgents !== undefined ? { stoppedAgentsJson: JSON.stringify([...patch.stoppedAgents]) } : {}),
+            updatedAt: nowIso,
+          })
+          .where(and(eq(campaigns.orgId, orgId), eq(campaigns.id, campaignId)));
+        // Plan §3.5: a closed campaign has no running agent; a run still open never reported its end.
+        if (patch.status !== undefined && TERMINAL_CAMPAIGN_STATUSES.has(patch.status)) {
+          await client.db
+            .update(campaignAgentRuns)
+            .set({ finishedAt: nowIso, stopReason: INTERRUPTED_STOP_REASON })
+            .where(and(eq(campaignAgentRuns.orgId, orgId), eq(campaignAgentRuns.campaignId, campaignId), isNull(campaignAgentRuns.finishedAt)));
+        }
+      });
       return load(orgId, campaignId);
     },
   };

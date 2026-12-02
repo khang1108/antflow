@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
@@ -866,6 +866,8 @@ export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
   campaignId: text('campaign_id').notNull(),
+  /** Run id of the red-lead that spawned this sub-agent; null for red-lead, orchestrator fallback and judge runs. */
+  parentRunId: text('parent_run_id').references((): AnySQLiteColumn => campaignAgentRuns.id),
   agent: text('agent').notNull(),
   workerId: text('worker_id').notNull(),
   modelId: text('model_id').notNull(),
@@ -878,7 +880,8 @@ export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
   stopReason: text('stop_reason'),
   summary: text('summary'),
   startedAt: text('started_at').notNull(),
-  finishedAt: text('finished_at').notNull(),
+  /** Null while the run is still open (migration 0016). */
+  finishedAt: text('finished_at'),
 });
 
 // §14.7 — one LLM judge session per candidate or patch verification.

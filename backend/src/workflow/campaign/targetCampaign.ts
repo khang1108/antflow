@@ -74,7 +74,7 @@ import { assertAgentToolsGranted, runAgent } from '../../workforce/harness/agent
 import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAgent';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
-import type { CampaignAgentRunRepository, NewCampaignAgentRun } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
+import type { CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
 import { enforceWorkerGate } from '../../platform/workers/iamGate';
 import { estimateLlmCostUsd } from '../../integrations/llm/costRecorder';
 import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
@@ -107,8 +107,8 @@ export interface TargetCampaignDeps {
   fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   campaigns: CampaignRepository;
   blackboard: CampaignBlackboardRepository;
-  /** Every agent run, persisted when it ends (cost + agent tree survive a failed campaign). */
-  agentRuns?: Pick<CampaignAgentRunRepository, 'record'>;
+  /** Every agent run: opened when it starts, closed when it ends (cost + agent tree survive a failed campaign). */
+  agentRuns?: Pick<CampaignAgentRunRepository, 'open' | 'close'>;
   /** `ANTFLOW_CAMPAIGN_STEP_BUDGET`; the repository default applies when absent. */
   campaignStepBudget?: number;
   /**
@@ -494,6 +494,27 @@ async function judgeWithArbiter(
   const resourceScope = `redteam:campaign:${candidate.campaignId}`;
   const gate = { orgId: ctx.orgId, workerId: owner.workerId, correlationId: ctx.correlationId, capabilityGrantRepository: deps.capabilityGrantRepository, auditRepository: deps.auditRepository, clock: deps.clock };
   const startedAt = deps.clock.now().toISOString();
+  // Judge runs are root-level in the agent tree (parentRunId null); opened now so the UI sees them live.
+  // Recording stays best-effort: a ledger failure never blocks a verdict.
+  const judgeRunId = deps.agentRuns
+    ? await deps.agentRuns
+        .open({
+          orgId: ctx.orgId,
+          campaignId: candidate.campaignId,
+          parentRunId: null,
+          agent: ARBITER_JUDGE_AGENT,
+          workerId: owner.workerId,
+          modelId: owner.modelId,
+          effort: agent.frontmatter.effort,
+          playbookId: candidate.playbookId,
+          startedAt,
+        })
+        .then((run) => run.id)
+        .catch(() => null)
+    : null;
+  const closeJudgeRun = async (result: Parameters<CampaignAgentRunRepository['close']>[2]): Promise<void> => {
+    if (judgeRunId) await deps.agentRuns!.close(ctx.orgId, judgeRunId, result).catch(() => undefined);
+  };
   const outcome = await runJudgeSession({
     authorizeTool: (tool) =>
       tool === 'sandbox_http_probe'
@@ -527,28 +548,29 @@ async function judgeWithArbiter(
     redactObject: (value) => rt.redactor.redactObject(value),
     mask: (value) => rt.principals.mask(value),
     clock: deps.clock,
+  }).catch(async (error: unknown) => {
+    await closeJudgeRun({
+      steps: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      estimatedUsd: null,
+      stopReason: 'error',
+      summary: rt.principals.mask(error instanceof Error ? error.message : String(error)).slice(0, 2000),
+      finishedAt: deps.clock.now().toISOString(),
+    });
+    throw error;
   });
   // Review F8: judge tokens go to the same ledger and agent-run table as every hunter's.
   rt.usage.addLlm(ARBITER_JUDGE_AGENT, owner.modelId, outcome.usage.inputTokens, outcome.usage.outputTokens);
-  await deps.agentRuns
-    ?.record({
-      orgId: ctx.orgId,
-      campaignId: candidate.campaignId,
-      agent: ARBITER_JUDGE_AGENT,
-      workerId: owner.workerId,
-      modelId: owner.modelId,
-      effort: agent.frontmatter.effort,
-      playbookId: candidate.playbookId,
-      steps: outcome.usage.steps,
-      inputTokens: outcome.usage.inputTokens,
-      outputTokens: outcome.usage.outputTokens,
-      estimatedUsd: estimateLlmCostUsd(owner.modelId, outcome.usage.inputTokens, outcome.usage.outputTokens),
-      stopReason: `${session.purpose}:${outcome.verdict}`,
-      summary: `${session.purpose === 'patch' ? 'Patch' : 'Candidate'} judge session ${outcome.sessionId} on ${candidate.title}: ${outcome.verdict}`.slice(0, 2000),
-      startedAt,
-      finishedAt: deps.clock.now().toISOString(),
-    })
-    .catch(() => undefined);
+  await closeJudgeRun({
+    steps: outcome.usage.steps,
+    inputTokens: outcome.usage.inputTokens,
+    outputTokens: outcome.usage.outputTokens,
+    estimatedUsd: estimateLlmCostUsd(owner.modelId, outcome.usage.inputTokens, outcome.usage.outputTokens),
+    stopReason: `${session.purpose}:${outcome.verdict}`,
+    summary: `${session.purpose === 'patch' ? 'Patch' : 'Candidate'} judge session ${outcome.sessionId} on ${candidate.title}: ${outcome.verdict}`.slice(0, 2000),
+    finishedAt: deps.clock.now().toISOString(),
+  });
   return outcome;
 }
 
@@ -1043,7 +1065,12 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
             : {}),
           ...(deps.skillVersions ? { resolveSkillOverride: skillOverrideResolver(deps.skillVersions, ctx.orgId) } : {}),
           ...(deps.agentRuns
-            ? { recordAgentRun: async (run: Omit<NewCampaignAgentRun, 'orgId'>) => void (await deps.agentRuns!.record({ ...run, orgId: ctx.orgId })) }
+            ? {
+                agentRunLedger: {
+                  open: async (run) => (await deps.agentRuns!.open({ ...run, orgId: ctx.orgId })).id,
+                  close: async (runId, result) => void (await deps.agentRuns!.close(ctx.orgId, runId, result)),
+                },
+              }
             : {}),
           onFailedRunUsage: (event) => rt.usage.addLlm(event.agent, event.modelId, event.inputTokens, event.outputTokens),
           onAgentTrace: async (event) => {

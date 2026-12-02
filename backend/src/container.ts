@@ -35,7 +35,7 @@ import {
 } from './integrations/github/githubIntegration.service';
 import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
 import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
-import { createCampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
+import { createCampaignAgentRunRepository, type CampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
 import { createMembersService, type MembersService } from './platform/auth/members.service';
 import { createActivationRequestService, type ActivationRequestService } from './platform/governance/activationRequests';
 import { createPlaybookVersionService, type PlaybookVersionService } from './workflow/campaign/playbookVersions.service';
@@ -261,6 +261,7 @@ export interface AppContainer {
     policies: PoliciesRepository;
     anomalyClusters: AnomalyClustersRepository;
     judgeEvidence: JudgeEvidenceRepository;
+    campaignAgentRuns: CampaignAgentRunRepository;
   };
   services: {
     auth: AuthService;
@@ -1021,6 +1022,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       policies: policyRepo,
       anomalyClusters,
       judgeEvidence,
+      campaignAgentRuns,
     },
     services: {
       auth: authService,

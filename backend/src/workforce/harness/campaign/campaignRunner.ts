@@ -1,7 +1,7 @@
 import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import { awaitSteering, gateTools, SteeringStop } from './steering';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import type { NewCampaignAgentRun } from './campaignAgentRuns.repository';
+import type { CampaignAgentRunResult, OpenCampaignAgentRun } from './campaignAgentRuns.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
 import type { ToolSet } from 'ai';
 import { ValidationError } from '../../../core/errors';
@@ -85,10 +85,14 @@ export interface RunRedCampaignDeps {
   /** Tokens a run spent before it failed or was stopped (no trace exists); goes to the same ledger. */
   onFailedRunUsage?: (event: { agent: string; modelId: string; inputTokens: number; outputTokens: number }) => Promise<void> | void;
   /**
-   * Persists one agent run as soon as it ends — successful or not — so cost and the agent tree
-   * survive a campaign that fails mid-way (plan phase 0.1).
+   * Agent-run ledger: a run is opened before its first model step (so the UI sees it live) and
+   * closed when it ends — successful or not — so cost and the agent tree survive a campaign that
+   * fails mid-way (plan phase 0.1; docs/plans/2026-12-02-pr38-followup.md §3.4).
    */
-  recordAgentRun?: (run: Omit<NewCampaignAgentRun, 'orgId'>) => Promise<void>;
+  agentRunLedger?: {
+    open: (run: Omit<OpenCampaignAgentRun, 'orgId'>) => Promise<string>;
+    close: (runId: string, result: CampaignAgentRunResult) => Promise<void>;
+  };
   /**
    * Test-probes and registers a principal recipe (register_principal_recipe). Absent = the
    * campaign cannot acquire identities and only declared principals exist.
@@ -709,10 +713,13 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     return { full, short };
   }
 
+  /** Run id of the red-lead run, once it has started; parent of every spawned sub-agent. */
+  let leadRunId: string | null = null;
+
   async function runCampaignAgent(
     agent: AgentDefinition,
     task: string,
-    options: { playbookId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
+    options: { playbookId?: string; parentRunId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
   ): Promise<{ summary: string; trace: WorkerAttemptTrace }> {
     assertBudgetNotExceeded(await refresh());
     const owner = await deps.resolveOwner(agent.frontmatter.owner_worker, agent.frontmatter.effort);
@@ -778,6 +785,14 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       playbookId: options.playbookId ?? null,
       startedAt,
     };
+    const runId = deps.agentRunLedger
+      ? await deps.agentRunLedger.open({ ...runBase, parentRunId: options.parentRunId ?? null })
+      : null;
+    // Only red-lead is handed spawn_agent; its run is the parent of every agent it spawns.
+    if (options.spawnAgent && runId) leadRunId = runId;
+    const closeRun = async (result: CampaignAgentRunResult): Promise<void> => {
+      if (runId) await deps.agentRunLedger!.close(runId, result);
+    };
     // Per-step usage, so a run that fails or is stopped midway still records what it spent.
     const used = { steps: 0, inputTokens: 0, outputTokens: 0 };
     const result = await runAgent({
@@ -802,8 +817,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       // An abort the steering gate caused surfaces as the provider's AbortError; report the stop.
       const reason: unknown = steeringAbort.signal.reason;
       const error = reason instanceof SteeringStop ? reason : raw;
-      await deps.recordAgentRun?.({
-        ...runBase,
+      await closeRun({
         steps: used.steps,
         inputTokens: used.inputTokens,
         outputTokens: used.outputTokens,
@@ -822,8 +836,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const summary = outputMissing
       ? `Ended without its declared output (${agent.frontmatter.output}). ${finishSummary(result.trace, result.text, result.output)}`.slice(0, 2000)
       : finishSummary(result.trace, result.text, result.output);
-    await deps.recordAgentRun?.({
-      ...runBase,
+    await closeRun({
       steps: result.trace.steps.length,
       inputTokens: result.trace.totalInputTokens,
       outputTokens: result.trace.totalOutputTokens,
@@ -854,14 +867,17 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
   async function spawnFromAgentStep(request: SpawnAgentInput): Promise<SpawnAgentResult> {
     inFlightSteps += 1;
     try {
-      return await spawn(request);
+      return await spawn(request, leadRunId);
     } finally {
       inFlightSteps -= 1;
     }
   }
 
-  /** Spawns one sub-agent; a hunter spawned with a playbookId is what marks that playbook as run. */
-  async function spawn(request: SpawnAgentInput): Promise<SpawnAgentResult> {
+  /**
+   * Spawns one sub-agent; a hunter spawned with a playbookId is what marks that playbook as run.
+   * `parentRunId` is the red-lead run when red-lead called spawn_agent; null for orchestrator fallback runs.
+   */
+  async function spawn(request: SpawnAgentInput, parentRunId: string | null = null): Promise<SpawnAgentResult> {
     const agent = deps.agents.get(request.agent);
     if (!agent || !isSpawnable(agent)) {
       throw new ValidationError(`Cannot spawn '${request.agent}': not a red-team sub-agent`);
@@ -874,7 +890,10 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       await updateRun(request.playbookId!, { status: 'running', startedAt: deps.clock.now().toISOString() });
     }
     try {
-      const run = await runCampaignAgent(agent, request.task, request.playbookId ? { playbookId: request.playbookId } : {});
+      const run = await runCampaignAgent(agent, request.task, {
+        ...(request.playbookId ? { playbookId: request.playbookId } : {}),
+        ...(parentRunId ? { parentRunId } : {}),
+      });
       if (hunterRun) {
         // Done only once every cell carries an evidenced result; otherwise the run stays open.
         const entry = applicableById.get(request.playbookId!)!;
