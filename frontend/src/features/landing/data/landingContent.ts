@@ -2,7 +2,6 @@
 
 export const REPO_URL = 'https://github.com/khang1108/digital-workers-studio';
 export const repoDoc = (path: string): string => `${REPO_URL}/blob/main/${path}`;
-export const BENCHMARK_REPORT_URL = repoDoc('docs/benchmarks/agent-harness-v2/BENCHMARK_REPORT.md');
 
 /** Resolves a file under public/landing/ against the app's base URL. */
 export const landingAsset = (path: string): string =>
@@ -40,11 +39,11 @@ export interface HowItWorksCell {
 
 export const HOW_IT_WORKS_CELLS: readonly HowItWorksCell[] = [
   { label: 'Signal', title: 'Three sources, one queue', body: 'OSV advisories against your lockfiles, scheduled code audits, and runtime anomalies from the Shield Gateway.' },
-  { label: 'Proof', title: 'Exploited, or it did not happen', body: 'Red writes an exploit; the Arbiter runs it in a Docker sandbox with no network until the oracle flips.' },
-  { label: 'Adversarial', title: 'Red against Blue', body: 'Blue patches in its own worktree, Red attacks with variants, and seven deterministic gates score the result.' },
+  { label: 'Proof', title: 'Exploited, or it did not happen', body: 'Red writes an exploit; an independent judge replays it on a fresh, isolated copy of the system, next to a control.' },
+  { label: 'Adversarial', title: 'Red against Blue', body: 'Blue patches in its own worktree, Red attacks the patch, and the judge must rule the patched system fixed.' },
   { label: 'Containment', title: 'Blocks you approve', body: 'A rule with its false-positive rate on 500 real requests. Armed by a person, gone after seven days.' },
   { label: 'Canary', title: 'Staged before it ships', body: '5% to 25% to 50% to 100% on staging replicas, with automatic rollback in under five seconds.' },
-  { label: 'Hand-off', title: 'Draft PR, full record', body: 'A GitHub draft PR with the trust report attached. Merge and deploy stay with your engineers.' },
+  { label: 'Hand-off', title: 'Draft PR, full record', body: 'A GitHub draft PR with the verification evidence attached. Merge and deploy stay with your engineers.' },
 ];
 
 /** Animation clip names baked into DWS_Ant_Tall_MultiJoint.glb. */
@@ -63,11 +62,11 @@ export interface MascotBeat {
 
 export const MASCOT_BEATS: readonly MascotBeat[] = [
   { clip: 'Wave', color: '#a1a1aa', tag: 'On shift', who: 'threat-intel-digest · Intel team', title: 'Hi. I’m one of the team.', body: 'Every AntFlow agent is a markdown file: what it does, which tools it may use, and nothing more. This one reads security advisories all night.', log: { before: 'status · ', bold: 'on shift', after: '' } },
-  { clip: 'Error', color: '#fb7185', tag: 'Signal', who: '02:14 · svc-payments', title: 'Something doesn’t add up.', body: 'A new OSV advisory matches a package in the svc-payments lockfile. An incident opens and the response team is paged.', log: { before: 'intake · ', bold: 'advisory matched', after: ' · package-lock.json' } },
-  { clip: 'Thinking', color: '#fb7185', tag: 'Proof', who: 'Red team · arbiter-judge', title: 'Is it real? Prove it.', body: 'Red writes an exploit. The Arbiter runs it in a Docker sandbox with no network. Only when the impact oracle flips is the finding confirmed.', log: { before: 'arbiter · oracle ', bold: 'false → true', after: ' · frozen' } },
-  { clip: 'Working', color: '#fbbf24', tag: 'Red vs Blue', who: 'Blue team · own worktree', title: 'Patch, attack, repeat.', body: 'Blue upgrades the dependency first and patches if it must. Red attacks again with variants. The arbiter-judge re-attacks the patched system and must rule it fixed.', log: { before: 'patch verification · ', bold: 'judge: fixed', after: '' } },
+  { clip: 'Error', color: '#fb7185', tag: 'Signal', who: '02:14 · svc-payments', title: 'Something doesn’t add up.', body: 'A new OSV advisory matches a package in the svc-payments lockfile. The team checks whether the vulnerable code is reachable and can be triggered.', log: { before: 'intake · ', bold: 'advisory matched', after: ' · package-lock.json' } },
+  { clip: 'Thinking', color: '#fb7185', tag: 'Proof', who: 'Red team · arbiter-judge', title: 'Is it real? Prove it.', body: 'Red writes an exploit. The arbiter-judge replays it on a fresh copy of the system, next to a control. Only then does an incident open.', log: { before: 'arbiter-judge · ', bold: 'confirmed', after: ' · PoC replayed' } },
+  { clip: 'Working', color: '#fbbf24', tag: 'Red vs Blue', who: 'Blue team · own worktree', title: 'Patch, attack, repeat.', body: 'Blue upgrades the dependency first and patches if it must. Red attacks the patch again. The arbiter-judge re-attacks the patched system and must rule it fixed.', log: { before: 'patch verification · ', bold: 'judge: fixed', after: '' } },
   { clip: 'NeedsApproval', color: '#fbbf24', tag: 'Your call', who: 'containment-reviewer · waiting for you', title: 'I need a human here.', body: 'A blocking rule is ready, with its false-positive rate on 500 real requests. Nothing arms until you approve, and it expires within seven days.', log: { before: 'containment · ', bold: 'pending approval', after: '' } },
-  { clip: 'Celebrate', color: '#34d399', tag: 'Hand-off', who: '02:31 · seventeen minutes later', title: 'Contained. Your PR is waiting.', body: 'The staging canary reached 100% with no rollback. A draft pull request with the trust report is ready. Merge when you’re happy.', log: { before: 'scm · ', bold: 'draft PR opened', after: ' · merge stays with you' } },
+  { clip: 'Celebrate', color: '#34d399', tag: 'Hand-off', who: '02:31 · seventeen minutes later', title: 'Contained. Your PR is waiting.', body: 'The staging canary reached 100% with no rollback. A draft pull request with the evidence is ready. Merge when you’re happy.', log: { before: 'scm · ', bold: 'draft PR opened', after: ' · merge stays with you' } },
 ];
 
 export const OFFICE_HOTSPOTS = [

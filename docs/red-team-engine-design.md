@@ -2,12 +2,11 @@
 
 Status: **design of record** (approved 2026-11-29; §14 multi-service systems + LLM judge approved
 2026-11-30). Owner: core team. What is actually built, and what is not yet, is tracked in
-`AGENTS.md` §8 and the plan `docs/plans/2026-11-30-red-team-v2-completion-plan.md`; this document
+`AGENTS.md` §8 (the completion plan is in git history); this document
 describes the target design only. History of earlier drafts lives in git.
 
-Where code still differs from this design (until §14.12 step 4 lands): the Arbiter is a
-deterministic differential oracle (`roles/arbiter/differentialOracle.ts`, `controlDerivation.ts`,
-`invariants.ts`) and patches are verified by Trust Gate G1–G7 (`trustGate.ts`, held-out variants).
+The code matches this design: the Arbiter is the `arbiter-judge` agent (§7), patches are verified
+by the three §9 checks, and the team model is agents grouped by team (§3.3).
 
 ---
 
@@ -30,8 +29,8 @@ and by measuring discovery on code the team did not write (§11).
    the LLM instantiates and goes beyond them.
 4. **Every claim is measured on code we did not write.**
 5. **The customer's security engineers tune the system**, and every tuning is itself measured.
-6. **Governance is unchanged**: worker-first identity, IAM per tool call, sandbox only, human gate
-   before any PR, no production access.
+6. **Governance lives in code**: every tool call is scope-checked against the agent's allowlist and
+   its team ceiling, sandbox only, human gate before any PR, no production access.
 7. **No rule is hard-coded where the LLM can reason instead.** Code fixes only *what counts as
    proof* (recorded evidence, a discriminating control); it never fixes what a check says about a
    specific app. Inputs are only the signal (OSV/audit/runtime) and the code graph; the LLM
@@ -88,52 +87,54 @@ A finding is never confirmed on the exploration instance. Readiness: every membe
 must answer before the first probe; a member that never becomes healthy fails the instance with its
 redacted log tail.
 
-### 3.3 Agents and the 8 workers
+### 3.3 Agents and teams
 
-The 8 workers remain the accountable, IAM-scoped identities. Agents are **runtime sessions owned by
-a worker**; every session records `RuntimeEvent`s against that `workerId`, which is never aliased to
-an agent session. Files: `backend/src/workforce/agents/{red,blue}/*.md`.
+The response team is markdown agents grouped into four teams: `red`, `blue`, `arbiter`, `intel`.
+There are no persistent workers. The **incident** is the unit of work, and every runtime event,
+approval and audit entry names the agent (`agent:<name>`). Files:
+`backend/src/workforce/agents/<team>/*.md`.
 
-| Agent | Team | Owner worker | Job |
-| :--- | :--- | :--- | :--- |
-| `red-lead` | red | Recon & Threat Modeler | Plan and drive the campaign; must cover every applicable playbook |
-| `threat-modeler` | red | Recon & Threat Modeler | Open-hunt hypotheses (any CWE) from the code graph |
-| `surface-mapper` | red | Recon & Threat Modeler | Graph + live route discovery; object inventory |
-| `identity-provisioner` | red | Red Team Operator | Acquire test principals via the app's real flows (signup, JWT mint, HMAC sign from env); falls back to engineer-declared accounts |
-| `authz-prober` | red | Red Team Operator | Authorization playbooks (BOLA, BFLA, broken auth) |
-| `state-race-hunter` | red | Red Team Operator | Race / business-flow abuse |
-| `open-hunter` | red | Red Team Operator | Verify `threat-modeler` hypotheses beyond the playbook floor |
-| `path-verifier` | red | Red Team Operator | Confirm an ambiguous graph path experimentally |
-| `advisory-analyst` | red | Threat Intel Analyst | Advisory + upstream fix diff → trigger conditions (§6) |
-| `exploit-author` | red | Red Team Operator | Minimal PoC for a candidate |
-| `patch-breaker` | red | Red Team Operator | Attack a Blue patch in the engagement loop |
-| `skill-improver` | red | Red Team Operator | Propose a new skill version (§10.2) |
-| `arbiter-judge` | judge | Arbiter | Independent judge of every candidate and every patch (§7, §9) |
-| `root-cause-analyst` | blue | Blue Team Engineer | Explain the flaw from the PoC + code; propose `fixTargetId` (§14.8) |
-| `patch-author` | blue | Blue Team Engineer | Minimal fix on the worktree |
-| `regression-writer` | blue | Blue Team Engineer | Test that encodes the PoC and the control |
-| `patch-strategy-improver` | blue | Blue Team Engineer | Propose a new skill version (§10.2) |
+| Agent | Team | Job |
+| :--- | :--- | :--- |
+| `red-lead` | red | Plan and drive the campaign; must cover every applicable playbook |
+| `threat-modeler` | red | Open-hunt hypotheses (any CWE) from the code graph |
+| `surface-mapper` | red | Graph + live route discovery; object inventory |
+| `identity-provisioner` | red | Acquire test principals via the app's real flows (signup, JWT mint, HMAC sign from env); falls back to engineer-declared accounts |
+| `authz-prober` | red | Authorization playbooks (BOLA, BFLA, BOPLA, broken auth, cross-service trust) |
+| `state-race-hunter` | red | Race / business-flow abuse |
+| `open-hunter` | red | Verify `threat-modeler` hypotheses beyond the playbook floor |
+| `path-verifier` | red | Confirm an ambiguous graph path experimentally |
+| `exploit-author` | red | Minimal PoC for a candidate |
+| `patch-breaker` | red | Attack a Blue patch in the engagement loop |
+| `skill-improver` | red | Propose a new skill version (§10.2) |
+| `arbiter-judge` | arbiter | Independent judge of every candidate and every patch (§7, §9) |
+| `gatekeeper-reviewer` | arbiter | Advisory review of the release; can only lower autonomy |
+| `root-cause-analyst` | blue | Explain the flaw from the PoC + code; propose `fixTargetId` (§14.8) |
+| `patch-author` | blue | Minimal fix on the worktree |
+| `regression-writer` | blue | Test that encodes the PoC and the control |
+| `containment-reviewer` | blue | Advisory false-positive review of a containment rule; never changes it |
+| `patch-strategy-improver` | blue | Propose a new skill version (§10.2) |
+| `advisory-analyst` | intel | Advisory + upstream fix diff → trigger conditions (§6) |
+| `anomaly-triage` | intel | Triage a runtime anomaly cluster |
+| `threat-intel-digest` | intel | Advisory digest for the watchdog |
 
-`variant-adversary` and `invariant-operationalizer` are removed by §14.12 step 4. Impact analysis
-(§8) is done by the judge from recorded evidence. Containment Officer and Security Gatekeeper keep
-their roles (advisory reviews only).
+Impact analysis (§8) is done by the judge from recorded evidence.
 
 ## 4. Agent and skill definitions (markdown)
 
 ```text
 backend/src/workforce/
-├── agents/{red,blue}/<name>.md
+├── agents/<team>/<name>.md
 ├── skills/<id>/SKILL.md
 ├── playbooks/<id>.playbook.md     # §5
-└── harness/                       # definitions/ loaders, campaign/, engagement/, IAM-gated tools
+└── harness/                       # definitions/ loaders, campaign/, engagement/, scope-checked tools
 ```
 
 ```markdown
 ---
 name: authz-prober
 team: red
-owner_worker: Red Team Operator
-effort: low                     # reasoning effort on the owner worker's model; no model names
+effort: low                     # effort ceiling; the model comes from agent settings, never the file
 tools: [query_code_graph, read_file_slice, sandbox_http_probe, blackboard_read, blackboard_write, submit_candidate]
 skills: [owasp-deep]
 playbooks: [api1-bola]
@@ -145,13 +146,14 @@ output: findingCandidateSchema  # Zod schema name; output validated
 
 Invariants:
 
-- An agent runs on its **owner worker's model** and declares a required `effort` (`low` … `max`);
-  an effort pinned on the worker's model binding caps it.
-- `tools:` is a **request**, not a grant. The loader rejects any tool outside the owner worker's
-  effective grants (`listEffectiveByWorker`), and every call is still IAM-gated at runtime. Editing
-  markdown cannot add power. Campaign capability strings (`blackboard_read`, `blackboard_write`,
-  `spawn_agent` for red-lead only, `submit_candidate`, `submit_verdict` for the judge only,
-  `propose_skill_edit`) live in `platform/workers/workers.capabilities.ts`.
+- Model resolution: per-agent override → team default → org default provider. `effort` is a ceiling.
+  A disabled team or agent raises `AgentDisabledError`.
+- `tools:` is an allowlist, checked in code (`workforce/harness/agentPermissions.ts`): an agent may
+  only call tools its markdown lists (`assertToolsAllowlisted`), `HUMAN_GATED_SCOPES` (push, PR,
+  patch apply, containment apply) are never callable by any agent, and each team has a hard ceiling
+  (red and arbiter never write a worktree; intel never writes one or runs a sandbox). Both are
+  checked at load (boot fails) and on every scoped call (`enforceAgentScope`, audited). Editing
+  markdown cannot add power: a tool without a `TOOL_ACTION_SCOPES` entry is rejected.
 - Agent/skill/playbook files are Zod-validated at startup; an invalid file fails boot. Loaders use
   `resolveBackendSrcPath`, so `dist/` builds read the same files.
 - Skill content is written from public standards (OWASP WSTG, API Top 10); bug-bounty-derived
@@ -235,7 +237,7 @@ Never "here is an OSV, find the bug". Four steps, each with evidence and an earl
 
 ## 7. Arbiter: independent LLM judge
 
-**Agent `arbiter-judge`** (owner worker Arbiter, `effort: medium`), run once per submitted
+**Agent `arbiter-judge`** (team arbiter, `effort: medium`), run once per submitted
 candidate on its own judge instance (§3.2):
 
 - **Sees**: the candidate's claim (vuln class, entry service, claimed effect, PoC requests), the
@@ -255,7 +257,7 @@ candidate on its own judge instance (§3.2):
 2. A `confirmed` verdict is accepted only if it cites **at least one recorded PoC replay and at least
    one recorded control request from this judge session**; anything else is stored as
    `needs_more_evidence`.
-3. The judge has no tool that writes or edits evidence. It runs on the Arbiter worker's model; the
+3. The judge has no tool that writes or edits evidence. It runs on the model resolved for the arbiter team; the
    UI advises (does not enforce) binding it to a different model family than Red Team Operator.
 
 Stored per finding: claim, verdict + reasoning, cited request/response pairs, judge transcript, so a
@@ -442,7 +444,7 @@ validate §10.2 skill versions.
 
 Each confirmed finding stores an evidence bundle: claim, PoC, the judge's recorded requests/responses
 (redacted), verdict + reasoning, impact facts. A replay re-runs a finding on a fresh instance so a
-reviewer can watch it. Reports go to `docs/benchmarks/red-team/<date>-<suite>.{md,json}`; pitch
+reviewer can watch it. Reports are written outside the repo (no in-repo benchmarks); pitch
 tables are generated from the JSON, never typed by hand.
 
 ### 11.5 Report shape

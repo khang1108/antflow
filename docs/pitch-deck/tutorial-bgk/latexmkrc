@@ -1,7 +1,0 @@
-# Run `latexmk` in this folder: XeLaTeX -> ../AntFlow-Tutorial-BGK.pdf, build files in ./build.
-# `latexmk -pvc` rebuilds on every save; `latexmk -C` cleans up.
-@default_files = ('tutorial-bgk.tex');
-$pdf_mode = 5;            # xelatex
-$jobname  = 'AntFlow-Tutorial-BGK';
-$out_dir  = '..';
-$aux_dir  = 'build';

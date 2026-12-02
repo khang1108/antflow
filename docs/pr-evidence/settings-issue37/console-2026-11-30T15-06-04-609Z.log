@@ -1,7 +1,0 @@
-[     309ms] [WARNING] THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported. @ http://127.0.0.1:4487/assets/index-Sx7f5vei.js:67
-[     604ms] [WARNING] [.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:4487/:1
-[     660ms] [WARNING] [.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:4487/:1
-[     729ms] [WARNING] [.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:4487/:1
-[     811ms] [WARNING] [.WebGL-0x230c02c0d400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat) @ http://127.0.0.1:4487/:1
-[    2072ms] [WARNING] THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported. @ http://127.0.0.1:4487/assets/index-Sx7f5vei.js:67
-[    3353ms] [WARNING] THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported. @ http://127.0.0.1:4487/assets/index-Sx7f5vei.js:67

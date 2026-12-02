@@ -1,4 +1,4 @@
-# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC (PRD / SRS v7.0 — MOMO TECHDAY)
+# ĐẶC TẢ SẢN PHẨM & KIẾN TRÚC (PRD / SRS v8.0 — MOMO TECHDAY)
 
 **Tên sản phẩm:** AntFlow — *Trustworthy Autonomous Security Response*
 **Định vị:** một đội phản ứng an ninh AI **trực 24/7**, thu hẹp **cửa sổ phơi nhiễm** (từ lúc lỗ hổng được biết tới lúc hệ thống thật sự an toàn) từ hàng tuần xuống vài phút. Đội này làm ba việc:
@@ -13,7 +13,7 @@
 
 **Người dùng:** trực tiếp là kỹ sư AppSec / DevSecOps / SRE trực ca, Tech Lead / Release Manager, CTO / CISO tổ chức Fintech; gián tiếp là người dùng ví điện tử và ngân hàng số.
 
-**Phiên bản:** `v7.0` · **Cập nhật:** 2026-11-30.
+**Phiên bản:** `v8.0` (bản chốt nộp thi) · **Cập nhật:** 2026-12-02.
 
 > **Ký hiệu:** **[Đã chốt]** người dùng đã quyết định · **[Đề xuất]** quyết định thiết kế, có thể điều chỉnh · **[Chưa build]** đã chốt nhưng code chưa có.
 
@@ -27,7 +27,7 @@
 | [`red-team-engine-design.md`](red-team-engine-design.md) | Campaign, playbook, agent, trọng tài (Arbiter), Blue, hệ nhiều service, benchmark | Cách tìm, chứng minh và kiểm chứng bản vá |
 | [`../CLAUDE.md`](../CLAUDE.md), [`../backend/README.md`](../backend/README.md), [`../backend/src/workflow/README.md`](../backend/src/workflow/README.md) | Cấu trúc code, lệnh, API | Đường dẫn file, route |
 | [`../AGENTS.md`](../AGENTS.md) Mục 8 | Hiện trạng build, việc chưa verify, backlog | Cái gì đã chạy thật |
-| [`CHANGELOG.md`](CHANGELOG.md), lịch sử git | Lịch sử phiên bản `v4.2 → v6.4`, PR #2–#28 | Lịch sử |
+| [`CHANGELOG.md`](CHANGELOG.md), lịch sử git | Lịch sử phiên bản `v4.2 → v8.0` | Lịch sử |
 
 Khi tài liệu này và `red-team-engine-design.md` khác nhau về Red/Blue/Arbiter, **tài liệu red-team thắng**.
 
@@ -67,8 +67,6 @@ Khi tài liệu này và `red-team-engine-design.md` khác nhau về Red/Blue/Ar
 **Human-centered:** con người ký chính sách tự chủ theo target và vùng code, duyệt từng biện pháp chặn tạm, merge PR và deploy production. Luôn có một người cụ thể chịu trách nhiệm.
 
 ### 1.4 Triết lý: "Tối đa năng lực khám phá · Zero Trust ở cổng kiểm chứng" [Đã chốt]
-
-![Khám phá mở và kiểm chứng zero-trust](diagrams/exploration-vs-verification.svg)
 
 1. **Miền khám phá mở:** agent có ACI tools đọc toàn repo, chạy thử trong sandbox, skill/playbook theo chuẩn công khai (OWASP API Top 10, WSTG). Code graph là **bản đồ dẫn đường**, không phải rào chắn: đường gọi mơ hồ không bị loại sớm mà giao cho agent kiểm chứng thực nghiệm.
 2. **Miền kiểm chứng & thực thi:**
@@ -157,8 +155,6 @@ Tín hiệu (A/B/C)
 Bước trong code: `03-campaign → 04-contain → 05-engagement → 06-rollout → publish`. Incident `cve` thiếu `campaignCandidate` thì `failed`.
 
 ### 3.2 Ba nguồn tín hiệu
-
-![Ba nguồn tín hiệu hội tụ](diagrams/p4-signal-convergence.svg)
 
 **A. Advisory (OSV Watchdog)**
 
@@ -360,7 +356,7 @@ Zod schema trong `backend/src/contracts/` (`incident.ts`, `types.ts`, `campaign.
 
 ### 6.6 SQLite
 
-Migration SQL viết tay trong `backend/src/db/migrations/`, áp theo tên, bắt đầu từ `0001_baseline.sql`; không sửa migration đã áp. DB tạo bởi chuỗi migration trước baseline bị từ chối lúc khởi động.
+Migration SQL viết tay trong `backend/src/db/migrations/`, áp theo tên. Bản chốt `v8.0` chỉ có một baseline `0001_schema.sql` (gộp từ chuỗi `0001_baseline` … `0018` ngày 2026-12-02); migration tiếp theo là `0002`, không sửa migration đã áp. DB tạo bởi chuỗi cũ bị từ chối lúc khởi động và phải tạo lại.
 
 ### 6.7 Sự kiện SSE
 
@@ -413,7 +409,7 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 | **Canary staging** | Rollout Controller | `assertRolloutAllowed` |
 | **Rollback canary** | Rollout Controller tự động; `org_admin` bằng nút | Vi phạm ngưỡng / thiếu traffic / người yêu cầu |
 | Push `antflow/fix-*` + mở Draft PR | Publisher (control plane) | Policy hợp lệ + đã kiểm chứng, hoặc `ApprovalRequest` được duyệt |
-| Kích hoạt skill version, business invariant | `org_admin` (sau: `security_engineer` + người thứ hai, `red-team-engine-design.md` §10.1) | Có audit |
+| Kích hoạt skill version, playbook version, suppression rule | Kỹ sư (`org_admin` / `security_engineer`) đề xuất, **một người khác** duyệt (bốn mắt, `activationRequests.ts`) | Có audit |
 | Merge PR | **Chỉ con người trên GitHub** | `hard_deny` với mọi agent và control plane |
 | Deploy production, sửa hạ tầng thật, đọc secret, sửa quyền agent/audit | — | **`hard_deny`** |
 
@@ -500,10 +496,10 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 
 **Ràng buộc [Đã chốt]:** hạn nộp **2026-12-03**; 2 người (backend + frontend), có coding agent hỗ trợ. Hiện trạng và backlog chi tiết: `AGENTS.md` Mục 8.
 
+**Đã build trong `v8.0`:** hệ nhiều service + trọng tài LLM `arbiter-judge` (`red-team-engine-design.md` §14); vai trò `security_engineer` + duyệt bốn mắt; điều khiển campaign trực tiếp (pause/resume/stop, gợi ý); quản lý phiên bản playbook (§10); đội agent chia 4 team với quyền là code (Mục 4).
+
 **Đã chốt nhưng chưa build:**
 
-- Hệ nhiều service + trọng tài LLM (`red-team-engine-design.md` §14, plan `plans/2026-11-30-red-team-v2-completion-plan.md`).
-- Vai trò `security_engineer` + duyệt bởi người thứ hai; điều khiển campaign trực tiếp; quản lý phiên bản playbook (`red-team-engine-design.md` §10).
 - Trải nghiệm vòng chung kết: host repo target công khai + triển khai Azure 2 mặt phẳng (app trên Azure Container Apps, AntFlow + Gateway + sandbox runner trên VM); tab **Product** (bấm thử giao dịch hợp lệ vs. kịch bản lừa đảo qua Gateway, bảng đáp án công khai đối chiếu Draft PR); nút **Walkthrough** 1 chạm dẫn qua các màn hình theo SSE thật.
 - Nguồn traffic tổng hợp cho canary staging (Mục 3.8).
 
@@ -526,6 +522,6 @@ L1 (topology fleet: HTTP/Kafka/MQ/gRPC, bán kính CVE) ↔ L2 (đồ thị nộ
 
 ### 11.3 Tài liệu khác
 
-- [`SYSTEM_GUIDE.md`](SYSTEM_GUIDE.md): cẩm nang đọc hiểu đầu-cuối (Tiếng Việt).
-- [`diagrams/README.md`](diagrams/README.md): danh mục sơ đồ SVG (một số vẽ theo pipeline v6.x, trước Red Team v2).
-- [`benchmarks/`](benchmarks/): báo cáo benchmark cũ (Agent Harness v2 A/B).
+- [`../backend/src/workflow/README.md`](../backend/src/workflow/README.md): sơ đồ mermaid toàn bộ pipeline và agent chạy ở từng bước.
+- [`diagrams/README.md`](diagrams/README.md): danh mục sơ đồ SVG còn hiệu lực.
+- [`evidence/2026-12-01-red-team-v2-e2e/`](evidence/2026-12-01-red-team-v2-e2e/README.md): bằng chứng E2E đầy đủ đầu tiên trên PayMesh.

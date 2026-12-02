@@ -69,8 +69,8 @@ export function Hero() {
             </span>
           </h1>
           <p className="lede">
-            Eight AI security workers watch your code and traffic around the clock. They find a
-            vulnerability, prove it and contain it. A person approves every block, rollout and pull
+            Four teams of AI agents watch your code and traffic around the clock. They find a
+            vulnerability, prove it and fix it. A person approves every block, rollout and pull
             request.
           </p>
           <div className="actions">
@@ -83,7 +83,7 @@ export function Hero() {
           </div>
           <div className="stats">
             <p>
-              <b>8</b>core workers
+              <b>21</b>agents in 4 teams
             </p>
           </div>
         </div>
