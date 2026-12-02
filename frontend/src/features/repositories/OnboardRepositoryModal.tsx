@@ -1,4 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { RulesOfEngagementPanel } from './RulesOfEngagementPanel';
+import { BusinessInvariantsPanel } from './BusinessInvariantsPanel';
+import { CampaignBlackboardPanel } from './CampaignBlackboardPanel';
+import { MissedBugsPanel } from './MissedBugsPanel';
 import {
   Building2,
   CheckCircle2,
@@ -22,7 +26,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { Modal } from '@/shared/ui/Modal';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import {
   buildOnboardPayload,
   buildStarterPipelineYaml,
@@ -30,6 +34,7 @@ import {
   deriveDisplayNameFromSlug,
   deriveGithubRepoFromUrl,
   deriveSlugFromGitUrl,
+  dispatchSandboxPreparing,
   dispatchTargetsUpdated,
   flyToOfficeDepartment,
   formatTargetStackSummary,
@@ -45,7 +50,7 @@ interface OnboardRepositoryModalProps {
 const INPUT_CLASS = 'af-capsule-input w-full';
 const SELECT_CLASS = 'af-capsule-select w-full';
 const CODE_TEXTAREA_CLASS =
-  'w-full rounded-2xl border border-[#282830] bg-[#14141a] p-3.5 font-mono text-[0.75rem] leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded-2xl border border-[var(--border-input)] bg-[var(--bg-input)] p-3.5 font-mono text-[0.75rem] leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/45 focus-visible:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-60';
 
 interface OnboardRepositoryContentProps {
   editTargetId: string | null;
@@ -60,10 +65,10 @@ function OnboardRepositoryContent({
   onOnboarded,
   onCompletedChange,
 }: OnboardRepositoryContentProps) {
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
-  const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openKnowledgeGraph = useAppStore((s) => s.openKnowledgeGraph);
+  const setSecurityTargets = useAppStore((s) => s.setSecurityTargets);
+  const showToast = useAppStore((s) => s.showToast);
 
   const isEditMode = Boolean(editTargetId);
 
@@ -86,6 +91,8 @@ function OnboardRepositoryContent({
   const [envText, setEnvText] = useState('');
   const [existingEnvKeys, setExistingEnvKeys] = useState<string[]>([]);
   const [clearEnv, setClearEnv] = useState(false);
+  const [systemEnvText, setSystemEnvText] = useState('');
+  const [clearSystemEnv, setClearSystemEnv] = useState(false);
 
   const [loadingConfig, setLoadingConfig] = useState(isEditMode);
   const [submitting, setSubmitting] = useState(false);
@@ -211,6 +218,7 @@ function OnboardRepositoryContent({
   async function handlePrepareSandboxImage(forTargetId: string) {
     setPreparingSandbox(true);
     setSubmitError(null);
+    dispatchSandboxPreparing(forTargetId, true);
     try {
       const res = await securityApi.prepareTargetSandbox(forTargetId);
       setSandboxPrepResult(res);
@@ -226,6 +234,7 @@ function OnboardRepositoryContent({
         err instanceof Error ? err.message : 'Failed to prepare sandbox image.',
       );
     } finally {
+      dispatchSandboxPreparing(forTargetId, false);
       setPreparingSandbox(false);
     }
   }
@@ -242,6 +251,8 @@ function OnboardRepositoryContent({
         pipelineYaml,
         envText,
         clearEnv,
+        systemEnvText,
+        clearSystemEnv,
       });
       if (!built.ok) {
         setSubmitError(built.error);
@@ -315,10 +326,10 @@ function OnboardRepositoryContent({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-zinc-100">{target.displayName}</h3>
-              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                 {target.targetId}
               </span>
-              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                 {formatTargetStackSummary(target.language, target.ecosystems)}
               </span>
             </div>
@@ -345,7 +356,7 @@ function OnboardRepositoryContent({
             { label: 'Attack Paths', value: String(stats.attackPaths) },
           ].map((item) => (
             <div key={item.label} className="af-subcard px-3.5 py-3">
-              <div className="text-[0.6875rem] tracking-wider text-zinc-500 uppercase">
+              <div className="text-[0.6875rem] tracking-wider text-zinc-400 uppercase">
                 {item.label}
               </div>
               <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
@@ -383,7 +394,7 @@ function OnboardRepositoryContent({
 
         {submitError && <InlineAlert tone="danger">{submitError}</InlineAlert>}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
@@ -403,7 +414,7 @@ function OnboardRepositoryContent({
               }}
             >
               <Building2 className="h-3.5 w-3.5" />
-              Fly to 3D Pod
+              View in 3D Campus
             </Button>
             <Button
               variant="secondary"
@@ -424,7 +435,7 @@ function OnboardRepositoryContent({
 
   if (loadingConfig) {
     return (
-      <div className="py-12 text-center text-xs text-zinc-500">
+      <div className="py-12 text-center text-xs text-zinc-400">
         Loading CI/CD pipeline &amp; vaulted environment metadata…
       </div>
     );
@@ -442,7 +453,7 @@ function OnboardRepositoryContent({
             <span>1. Git Repository &amp; Branch</span>
           </div>
           {isEditMode && (
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
               {targetId}
             </span>
           )}
@@ -494,7 +505,7 @@ function OnboardRepositoryContent({
               Base Branch
             </label>
             <div className="relative">
-              <GitBranch className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <GitBranch className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
                 id="cicd-branch"
                 value={baseBranch}
@@ -556,30 +567,16 @@ function OnboardRepositoryContent({
             <span>2. Build &amp; Run Pipeline (`pipeline.yaml`)</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {!isEditMode && yamlTouched && (
-              <button
-                type="button"
-                onClick={resetStarterTemplate}
-                className="font-mono text-[0.6875rem] text-zinc-400 underline hover:text-zinc-200"
-              >
-                Reset template
-              </button>
-            )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
-              <Container className="h-3 w-3 text-zinc-400" />
-              Auto-Detect Stack · Polyglot CI/CD
-            </span>
-          </div>
+          {!isEditMode && yamlTouched && (
+            <button
+              type="button"
+              onClick={resetStarterTemplate}
+              className="font-mono text-[0.6875rem] text-zinc-400 underline hover:text-zinc-200"
+            >
+              Reset template
+            </button>
+          )}
         </div>
-
-        <p className="text-[0.6875rem] text-zinc-500">
-          Stored in AntFlow Control Plane (zero config files required inside your Git repository).
-          Supports single-stack or polyglot repos (<code className="text-zinc-300">language: auto</code>,
-          multi-step <code className="text-zinc-300">build.install</code>, custom{' '}
-          <code className="text-zinc-300">build.image</code>, and{' '}
-          <code className="text-zinc-300">gateway.upstreamUrl</code>).
-        </p>
 
         <textarea
           aria-label="Pipeline YAML configuration"
@@ -601,14 +598,14 @@ function OnboardRepositoryContent({
             <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
             <span>3. Sandbox Environment Variables (`.env`)</span>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
             <ShieldCheck className="h-3 w-3 text-emerald-400" />
             AES-256-GCM Vaulted · Secret-Blind
           </span>
         </div>
 
         {isEditMode && existingEnvKeys.length > 0 && !clearEnv && (
-          <div className="space-y-2 rounded-xl border border-[#26262f] bg-[#121217] p-3">
+          <div className="space-y-2 rounded-xl border border-[var(--border-subtle-strong)] bg-[#121217] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-zinc-400">
               <span>
                 Currently vaulted keys ({existingEnvKeys.length}) — leave textarea blank to keep
@@ -629,7 +626,7 @@ function OnboardRepositoryContent({
               {existingEnvKeys.map((key) => (
                 <span
                   key={key}
-                  className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
+                  className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300"
                 >
                   {key}=••••••••
                 </span>
@@ -663,9 +660,31 @@ function OnboardRepositoryContent({
           }
           className={CODE_TEXTAREA_CLASS}
         />
+
+        {isEditMode && (
+          <div className="space-y-1.5 pt-2" data-testid="system-env-overlay">
+            <div className="flex items-center justify-between gap-2 text-[0.75rem]">
+              <span className="text-zinc-300">System .env overlay</span>
+              <label className="inline-flex items-center gap-1.5 text-zinc-500">
+                <input type="checkbox" checked={clearSystemEnv} onChange={(e) => setClearSystemEnv(e.target.checked)} /> Clear stored overlay
+              </label>
+            </div>
+            <p className="text-[0.6875rem] text-zinc-500">System-only .env overlay (e.g. peer URLs). Vaulted and write-only; leave empty to keep existing.</p>
+            <textarea
+              aria-label="System .env overlay"
+              rows={3}
+              spellCheck={false}
+              disabled={clearSystemEnv}
+              value={systemEnvText}
+              onChange={(e) => setSystemEnvText(e.target.value)}
+              placeholder={'LEDGER_SERVICE_URL=http://ledger:3002'}
+              className={CODE_TEXTAREA_CLASS}
+            />
+          </div>
+        )}
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#26262f] pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
         <div>
           {isEditMode && editTargetId && (
             <Button
@@ -726,13 +745,23 @@ export function OnboardRepositoryModal({
       maxWidthClassName="max-w-[52rem]"
     >
       {open && (
-        <OnboardRepositoryContent
-          key={editTargetId ?? '__new__'}
-          editTargetId={editTargetId}
-          onClose={handleClose}
-          onOnboarded={onOnboarded}
-          onCompletedChange={setCompletedTitle}
-        />
+        <>
+          <OnboardRepositoryContent
+            key={editTargetId ?? '__new__'}
+            editTargetId={editTargetId}
+            onClose={handleClose}
+            onOnboarded={onOnboarded}
+            onCompletedChange={setCompletedTitle}
+          />
+          {editTargetId && !completedTitle && (
+            <>
+              <RulesOfEngagementPanel targetId={editTargetId} />
+              <BusinessInvariantsPanel targetId={editTargetId} />
+              <CampaignBlackboardPanel targetId={editTargetId} />
+              <MissedBugsPanel targetId={editTargetId} />
+            </>
+          )}
+        </>
       )}
     </Modal>
   );

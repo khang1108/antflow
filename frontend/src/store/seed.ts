@@ -1,12 +1,7 @@
 import type {
-  DigitalWorker,
   HumanPrincipal,
   Organization,
 } from '@domain/index';
-
-export interface WorkspaceDataset {
-  workers: DigitalWorker[];
-}
 
 export const DEFAULT_ORGANIZATION: Organization = {
   id: 'org-local',
@@ -23,8 +18,4 @@ export const DEFAULT_PRINCIPAL: HumanPrincipal = {
   initials: 'WO',
   roles: ['org_admin', 'approver'],
   authSource: 'local_session',
-};
-
-export const EMPTY_DATASET: WorkspaceDataset = {
-  workers: [],
 };

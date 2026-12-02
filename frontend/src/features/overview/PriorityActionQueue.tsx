@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import type { TelemetryDashboardResponse } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
-import { InsightCard } from '@/shared/ui/IslandCard';
+import type { AppRoute } from '@/store/useAppStore';
 import { formatCountdown, formatRelativeTime } from './telemetryFormatters';
 
 interface PriorityActionQueueProps {
@@ -202,21 +201,17 @@ export function PriorityActionQueue({
     return list.slice(0, 6);
   }, [dashboard, nowMs]);
 
-  const criticalOrPendingCount = items.filter(
-    (item) => item.tone === 'critical' || item.tone === 'review' || item.tone === 'pending',
-  ).length;
-
   return (
-    <section className="af-island af-island-hover flex flex-col justify-between gap-4 p-5">
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
+    <section className="af-island af-island-hover flex flex-col gap-4 p-5">
+      <div className="flex flex-1 flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
             Priority Action Queue
           </h2>
           <button
             type="button"
             onClick={() => onNavigate('approvals')}
-            className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
           >
             View all <ArrowRight className="h-3 w-3" />
           </button>
@@ -224,14 +219,13 @@ export function PriorityActionQueue({
 
         {items.length === 0 ? (
           <div className="af-subcard flex flex-1 flex-col items-center justify-center border-dashed px-5 py-8 text-center">
-            <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-400/80" />
-            <p className="text-xs font-medium text-zinc-200">All clear</p>
-            <p className="mt-1 text-[0.72rem] text-zinc-400">
-              No pending approvals, expiring shields, or escalated incidents.
+            {dashboard && <CheckCircle2 className="mb-2 h-6 w-6 text-emerald-400/80" />}
+            <p className="text-xs font-medium text-zinc-200">
+              {dashboard ? 'No pending incidents, or approvals' : 'Awaiting telemetry.'}
             </p>
           </div>
         ) : (
-          <div className="flex-1 divide-y divide-dashed divide-[#26262f]">
+          <div className="flex-1 divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {items.map((item) => (
               <button
                 key={item.id}
@@ -266,16 +260,6 @@ export function PriorityActionQueue({
           </div>
         )}
       </div>
-
-      <InsightCard
-        tone={criticalOrPendingCount > 0 ? 'amber' : 'emerald'}
-        icon={<ShieldCheck className="h-3.5 w-3.5" />}
-        title="Defense Posture Insights"
-      >
-        {criticalOrPendingCount > 0
-          ? `${criticalOrPendingCount} action item(s) await human verification or review before remote changes proceed.`
-          : 'All human approval gates are clear and active containment rules remain within policy bounds.'}
-      </InsightCard>
     </section>
   );
 }

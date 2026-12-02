@@ -33,15 +33,15 @@ describe('buildWarRoomMessages (Spec §6.9 One-Way Projection)', () => {
     );
 
     expect(messages.map((m) => [m.roleTitle, m.eventType, m.deepLinkTab])).toEqual([
-      ['Triage & Hunt Analyst', 'INCIDENT_OPENED', 'summary'],
-      ['Triage & Hunt Analyst', 'RUNTIME_DETECTION', 'summary'],
-      ['Red Team Operator', 'EXPLOIT_CONFIRMED', 'evidence'],
-      ['Containment Officer', 'CONTAINMENT_ACTIVATED', 'shield'],
-      ['Triage & Hunt Analyst', 'HUNT_COMPLETED', 'summary'],
-      ['Red Team Operator', 'ROUND_BYPASSED', 'summary'],
-      ['Red Team Operator', 'ROUND_HELD', 'summary'],
+      ['anomaly-triage', 'INCIDENT_OPENED', 'summary'],
+      ['anomaly-triage', 'RUNTIME_DETECTION', 'summary'],
+      ['Red Team', 'EXPLOIT_CONFIRMED', 'evidence'],
+      ['containment-reviewer', 'CONTAINMENT_ACTIVATED', 'shield'],
+      ['anomaly-triage', 'HUNT_COMPLETED', 'summary'],
+      ['Red Team', 'ROUND_BYPASSED', 'summary'],
+      ['Red Team', 'ROUND_HELD', 'summary'],
       ['Arbiter', 'TRUST_GATE_RESULT', 'summary'],
-      ['Security Gatekeeper', 'CHANGE_CLASSIFIED', 'summary'],
+      ['gatekeeper-reviewer', 'CHANGE_CLASSIFIED', 'summary'],
     ]);
     expect(messages[4]?.text).toContain('320 match(es)');
     expect(messages[4]?.text).toContain('prior to disclosure');
@@ -57,7 +57,7 @@ describe('buildWarRoomMessages (Spec §6.9 One-Way Projection)', () => {
       'inc-2': { incidentId: 'inc-2', incidentTitle: 'Audit-2' },
     };
 
-    const redOnly = buildWarRoomMessages(events, meta, { roleTitle: 'Red Team Operator' });
+    const redOnly = buildWarRoomMessages(events, meta, { roleTitle: 'Red Team' });
     expect(redOnly.map((m) => m.incidentId)).toEqual(['inc-1', 'inc-2']);
 
     const inc2Only = buildWarRoomMessages(events, meta, { incidentId: 'inc-2' });

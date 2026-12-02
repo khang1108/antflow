@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { NotFoundError } from '../../../core/errors';
-import { targetManifestSchema } from '../../../engine/contracts/types';
+import { targetManifestSchema } from '../../../contracts/types';
 import {
   auditRunIdParamsSchema,
   listAuditRunsQuerySchema,
   startAuditBodySchema,
-} from '../../../audits/audits.schemas';
+} from '../../../workflow/signals/audit/audits.schemas';
 import { targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const updateAuditScheduleBodySchema = z
@@ -22,6 +22,12 @@ export const registerAuditsRoutes: SecurityRouteRegistrar = (app, options) => {
     const body = startAuditBodySchema.parse(request.body);
     const result = await auditRuns.start(toCtx(request), body);
     return reply.code(202).send(result);
+  });
+
+  // Re-runs only the judging step of an inconclusive run (fresh arbiter-judge sessions); poll GET /audits/:id.
+  app.post('/audits/:id/rejudge', { preHandler: options.requireRoles('org_admin') }, async (request, reply) => {
+    const { id } = auditRunIdParamsSchema.parse(request.params);
+    return reply.code(202).send(await auditRuns.rejudge(toCtx(request), id));
   });
 
   app.get('/audits', async (request) => {

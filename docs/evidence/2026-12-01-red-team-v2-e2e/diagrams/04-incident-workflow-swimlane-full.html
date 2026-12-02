@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incident workflow — who hands what to whom</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Tokens ─────────────────────────────────────────────────── */
+    :root {
+      --color-paper:       #f5f5f5;
+      --color-paper-2:     #ececec;
+      --color-ink:         #2d3142;
+      --color-muted:       #4f5d75;
+      --color-soft:        #5a6580;
+      --color-rule:        rgba(45,49,66,0.12);
+      --color-rule-solid:  rgba(79,93,117,0.25);
+      --color-accent:      #bf4520;
+      --color-accent-tint: rgba(191,69,32,0.08);
+      --color-link:        #2e5aa8;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Noto Serif', 'Noto Serif KR', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      min-height: 100vh;
+      padding: 3rem 2rem;
+      color: var(--color-ink);
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; }
+
+    /* ── Header ─────────────────────────────────────────────────── */
+    .header { margin-bottom: 2.5rem; }
+
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.75rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 1rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 52ch;
+    }
+
+    /* ── Diagram container ────────────────────────────────────────── */
+    /* Default: clean, borderless — diagram sits directly on the page paper.
+       For the framed/boxed variant, uncomment the background/border/padding below. */
+    .diagram-container {
+      background: transparent;
+      border: none;
+      padding: 0;
+      overflow-x: auto;
+      /* background: var(--color-paper-2); */
+      /* border: 1px solid var(--color-rule); */
+      /* border-radius: 8px; */
+      /* padding: 1.5rem; */
+    }
+
+    svg { width: 100%; min-width: 1000px; display: block; }  /* == viewBox width: never scale the type ramp down */
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    /* ── Info cards ───────────────────────────────────────────────── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.875rem;
+      padding-bottom: 0.875rem;
+      border-bottom: 1px solid rgba(45,49,66,0.08);
+    }
+
+    .card-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .card-dot.ink    { background: var(--color-ink); }
+    .card-dot.muted  { background: var(--color-muted); }
+    .card-dot.coral  { background: var(--color-accent); }
+    .card-dot.link   { background: var(--color-link); }
+    .card-dot.soft   { background: var(--color-soft); }
+
+    .card h3 {
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--color-ink);
+      letter-spacing: -0.005em;
+    }
+
+    .card ul {
+      list-style: none;
+      color: var(--color-muted);
+      font-size: 0.8125rem;
+      line-height: 1.55;
+    }
+
+    .card li {
+      margin-bottom: 0.3rem;
+      padding-left: 0.875rem;
+      position: relative;
+    }
+
+    .card li::before {
+      content: '—';
+      position: absolute;
+      left: 0;
+      color: rgba(45,49,66,0.25);
+      font-size: 0.75rem;
+    }
+
+    /* ── Footer ─────────────────────────────────────────────────── */
+    .footer {
+      margin-top: 2rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid rgba(45,49,66,0.10);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  
+    svg { min-width: 1280px; }
+    .cards { grid-template-columns: 1fr 1fr 1.1fr; }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-soft); margin-bottom: 0.5rem; }
+    .card li code { font-family: var(--font-mono); font-size: 0.74rem; }
+    @media print { svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Workflow · one incident end to end</p>
+      <h1>Incident workflow — who hands what to whom</h1>
+      <p class="subtitle">One confirmed finding from audit to Draft PR, across the workers that touch it. Numbered steps are the order; dashed lines loop back or wait.</p>
+    </div>
+    <div class="diagram-container">
+<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="incident-workflow-swimlane-full-title incident-workflow-swimlane-full-desc">
+<title id="incident-workflow-swimlane-full-title">Incident workflow across the response team</title>
+<desc id="incident-workflow-swimlane-full-desc">An audit hands candidates from the red team to the arbiter, a confirmed finding becomes an incident that is contained, patched by Blue, attacked again, verified and reviewed, and only a human approval turns it into a Draft PR.</desc>
+<defs>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.1)"/></pattern>
+  <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+  <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+  <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  <marker id="arrow-sm" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto"><polygon points="0 0, 6 2.5, 0 5" fill="#4f5d75"/></marker>
+  <marker id="arrow-dim" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="rgba(45,49,66,0.45)"/></marker>
+  
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+<line x1="16" y1="40" x2="1264" y2="40" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="28" y="89" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" font-weight="500" letter-spacing="0.14em">HUMAN</text>
+<text x="28" y="104" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif" text-anchor="start">engineer · approver</text>
+<rect x="16" y="144" width="1248" height="104" fill="rgba(45,49,66,0.025)"/>
+<line x1="16" y1="144" x2="1264" y2="144" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="28" y="193" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" font-weight="500" letter-spacing="0.14em">RED TEAM</text>
+<text x="28" y="208" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif" text-anchor="start">recon + red operator</text>
+<line x1="16" y1="248" x2="1264" y2="248" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="28" y="297" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" font-weight="500" letter-spacing="0.14em">ARBITER</text>
+<text x="28" y="312" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif" text-anchor="start">judge (Opus)</text>
+<rect x="16" y="352" width="1248" height="104" fill="rgba(45,49,66,0.025)"/>
+<line x1="16" y1="352" x2="1264" y2="352" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="28" y="401" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" font-weight="500" letter-spacing="0.14em">BLUE TEAM</text>
+<text x="28" y="416" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif" text-anchor="start">blue engineer</text>
+<line x1="16" y1="456" x2="1264" y2="456" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="28" y="505" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" font-weight="500" letter-spacing="0.14em">REVIEWERS</text>
+<text x="28" y="520" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif" text-anchor="start">containment · gatekeeper</text>
+<line x1="16" y1="560" x2="1264" y2="560" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<line x1="156" y1="40" x2="156" y2="560" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<path d="M 221,124 L 221,188 Q 221,196 229,196 L 291,196" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="231.5" y="176" width="57.0" height="12" rx="2" fill="#f5f5f5"/><text x="260.0" y="185" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">AUDIT RUN</text>
+<path d="M 343,228 L 343,292 Q 343,300 351,300 L 413,300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="353.5" y="280" width="57.0" height="12" rx="2" fill="#f5f5f5"/><text x="382.0" y="289" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CANDIDATE</text>
+<path d="M 465,332 L 465,500 Q 465,508 473,508 L 535,508" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="475.5" y="488" width="57.0" height="12" rx="2" fill="#f5f5f5"/><text x="504.0" y="497" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CONFIRMED</text>
+<path d="M 639,508 L 701,508 Q 709,508 709,500 L 709,436" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="644.2" y="488" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="670.0" y="497" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">INCIDENT</text>
+<path d="M 761,392 L 804,392 Q 812,392 812,384 L 812,228" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="764.9" y="372" width="35.2" height="12" rx="2" fill="#f5f5f5"/><text x="782.5" y="381" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PATCH</text>
+<path d="M 848,228 L 848,408 Q 848,416 840,416 L 761,416" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="774.8" y="424" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="800.5" y="433" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">BYPASSED</text>
+<path d="M 883,196 L 945,196 Q 953,196 953,204 L 953,268" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="899.1" y="176" width="29.8" height="12" rx="2" fill="#f5f5f5"/><text x="914.0" y="185" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HELD</text>
+<path d="M 953,332 L 953,500 Q 953,508 961,508 L 1023,508" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="966.2" y="488" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="992.0" y="497" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">VERIFIED</text>
+<path d="M 1127,508 L 1189,508 Q 1197,508 1197,500 L 1197,124" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<rect x="1132.2" y="488" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="1158.0" y="497" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PROPOSAL</text>
+<path d="M 587,476 L 587,100 Q 587,92 595,92 L 1145,92" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="838.8" y="72" width="62.4" height="12" rx="2" fill="#f5f5f5"/><text x="870.0" y="81" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">BLOCK RULE</text>
+<rect x="169" y="60" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="169" y="60" width="104" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="177" y="66" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="187.0" y="75" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">01</text>
+<text x="221.0" y="100.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Start audit</text>
+<text x="221.0" y="114.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">whole system</text>
+<rect x="291" y="164" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="291" y="164" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="299" y="170" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="309.0" y="179" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">02</text>
+<text x="343.0" y="204.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Campaign</text>
+<text x="343.0" y="218.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">red-lead+hunters</text>
+<rect x="413" y="268" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="413" y="268" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="421" y="274" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="431.0" y="283" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">03</text>
+<text x="465.0" y="308.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Judge</text>
+<text x="465.0" y="322.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">PoC + control</text>
+<rect x="535" y="476" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="535" y="476" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="543" y="482" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="553.0" y="491" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">04</text>
+<text x="587.0" y="516.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Contain</text>
+<text x="587.0" y="530.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">block rule</text>
+<rect x="657" y="372" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="657" y="372" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="665" y="378" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="675.0" y="387" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">05</text>
+<text x="709.0" y="412.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Patch</text>
+<text x="709.0" y="426.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">fix + tests</text>
+<rect x="779" y="164" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="779" y="164" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="787" y="170" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="797.0" y="179" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">06</text>
+<text x="831.0" y="204.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Break patch</text>
+<text x="831.0" y="218.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">8 variants</text>
+<rect x="901" y="268" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="901" y="268" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="909" y="274" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="919.0" y="283" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">07</text>
+<text x="953.0" y="308.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Verify patch</text>
+<text x="953.0" y="322.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">tests→judge→diff</text>
+<rect x="1023" y="476" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="1023" y="476" width="104" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="1031" y="482" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="1041.0" y="491" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">08</text>
+<text x="1075.0" y="516.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Gatekeeper</text>
+<text x="1075.0" y="530.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">lowers autonomy</text>
+<rect x="1145" y="60" width="104" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="1145" y="60" width="104" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="1153" y="66" width="20" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.5)" stroke-width="0.8"/>
+<text x="1163.0" y="75" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">09</text>
+<text x="1197.0" y="100.5" fill="#bf4520" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Approve</text>
+<text x="1197.0" y="114.5" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" opacity="0.85">→ Draft PR</text>
+<line x1="40" y1="584" x2="1240" y2="584" stroke="rgba(45,49,66,0.1)" stroke-width="0.8"/>
+<text x="40" y="600" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="612" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="68" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Worker step</text>
+<rect x="151.44" y="612" width="20" height="12" rx="3" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<text x="179.44" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Human step</text>
+<rect x="257.84000000000003" y="612" width="20" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="285.84000000000003" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Focal: human gate</text>
+<path d="M 399.52000000000004,618 L 419.52000000000004,618" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="427.52000000000004" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Handoff</text>
+<path d="M 490.80000000000007,618 L 510.80000000000007,618" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="518.8000000000001" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Loop back / proposal</text>
+<path d="M 647.6000000000001,618 L 667.6000000000001,618" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="675.6000000000001" y="622" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Handoff to the gate</text>
+</svg>
+    </div>
+    <div class="cards">
+      <div class="card"><p class="eyebrow">Steps 01–03</p><div class="card-header"><span class="card-dot ink"></span><h3>Red → Arbiter: only proof passes</h3></div><ul><li>02: red-lead spreads one shared step budget (1000) across its hunters</li><li>03: one fresh system per candidate; a verdict without a cited PoC replay and control is downgraded</li><li>E2E: 5 of 8 candidates confirmed; each opens its own incident</li></ul></div><div class="card"><p class="eyebrow">Steps 04–07</p><div class="card-header"><span class="card-dot muted"></span><h3>Blue ↔ Red until the patch holds</h3></div><ul><li>04: a <code>block_signature</code> rule, always waiting on a human (≤ 7 days)</li><li>05 → 06: patch-breaker tries variants; a bypass sends the patch back to Blue</li><li>07: fix-repo tests → judge rules <code>fixed</code> on a patched system → diff integrity</li></ul></div><div class="card"><p class="eyebrow">Steps 08–09 (focal)</p><div class="card-header"><span class="card-dot coral"></span><h3>Reviews advise, people decide</h3></div><ul><li>08: the Gatekeeper can only lower autonomy; E2E verdict: <code>BLOCK_RECOMMENDED</code></li><li>09: approval is four-eyes and single-use; the PR is a draft</li><li>Containment approvals reach the same human gate</li></ul></div>
+    </div>
+    <div class="footer">
+      <span>AntFlow ShieldOps · Swimlane (5 lanes · 9 steps)</span>
+      <span>E2E incident inc_d85fc4b4 · 2026-12-02</span>
+    </div>
+  </div>
+</body>
+</html>

@@ -33,8 +33,8 @@ const mockWorkforceState = vi.hoisted(() => ({
   showToast: () => undefined,
 }));
 
-vi.mock('@/store/useWorkforceStore', () => ({
-  useWorkforceStore: (selector?: (state: typeof mockWorkforceState) => unknown) =>
+vi.mock('@/store/useAppStore', () => ({
+  useAppStore: (selector?: (state: typeof mockWorkforceState) => unknown) =>
     selector ? selector(mockWorkforceState) : mockWorkforceState,
 }));
 
@@ -132,7 +132,6 @@ const SAMPLE_RUNTIME: RuntimeStatusDto = {
   gateway: { port: 4330, listening: true, servingTargetsCount: 2 },
   sandbox: { enabled: true },
   notifications: { inApp: true, slackConfigured: false },
-  demoEnabled: false,
 };
 
 const SAMPLE_CONFIG: WatchdogConfigDto = {
@@ -402,7 +401,7 @@ describe('Watchdog / Signal Sources UI Components', () => {
     expect(searchHtml).not.toContain('GHSA-crit-dev-only');
   });
 
-  it('renders 1-click CVE lookup, clickable target pills, collapsible raw JSON, and hides demo canary when disabled', () => {
+  it('renders 1-click CVE lookup, clickable target pills, collapsible raw JSON, ', () => {
     setAdminRole(true);
 
     const collapsedHtml = renderToStaticMarkup(
@@ -411,7 +410,7 @@ describe('Watchdog / Signal Sources UI Components', () => {
         initialHistory: SAMPLE_HISTORY,
         initialTargets: SAMPLE_TARGETS,
         initialAdvisories: SAMPLE_ADVISORIES,
-        initialRuntimeStatus: { ...SAMPLE_RUNTIME, demoEnabled: false },
+        initialRuntimeStatus: SAMPLE_RUNTIME,
         initialWatchdogConfig: SAMPLE_CONFIG,
         initialSelectedTargetIds: ['finledger-pay'],
         initialLookupAdvisoryId: 'GHSA-jf85-cpcp-j695',
@@ -427,20 +426,18 @@ describe('Watchdog / Signal Sources UI Components', () => {
     expect(collapsedHtml).toContain('finledger-pay');
     expect(collapsedHtml).toContain('Advanced: Paste Raw OSV JSON');
     expect(collapsedHtml).not.toContain('data-testid="raw-osv-disclosure-form"');
-    expect(collapsedHtml).not.toContain('Run slow-fix canary (demo)');
 
     const expandedRawHtml = renderToStaticMarkup(
       createElement(AdvisoryImportPage, {
         initialTargets: SAMPLE_TARGETS,
         initialRawDisclosureOpen: true,
-        initialRuntimeStatus: { ...SAMPLE_RUNTIME, demoEnabled: true },
+        initialRuntimeStatus: SAMPLE_RUNTIME,
       }),
     );
     expect(expandedRawHtml).toContain('data-testid="raw-osv-disclosure-form"');
-    expect(expandedRawHtml).toContain('Run slow-fix canary (demo)');
   });
 
-  it('hides demo canary unless demoEnabled===true, renders AI triage rationale, and gates Re-triage by org_admin', () => {
+  it('renders AI triage rationale and gates Re-triage by org_admin', () => {
     const clusters: AnomalyClusterDto[] = [
       {
         id: 'cl-1',
@@ -487,14 +484,12 @@ describe('Watchdog / Signal Sources UI Components', () => {
     const nonAdminHtml = renderToStaticMarkup(
       createElement(GatewayMonitorPanel, {
         onOpenIncident: NOOP,
-        demoEnabled: false,
         initialTargets: SAMPLE_TARGETS,
         initialTargetId: 'finledger-pay',
         initialAnomalies: clusters,
       }),
     );
 
-    expect(nonAdminHtml).not.toContain('Run slow-fix canary (demo)');
     expect(nonAdminHtml).toContain(
       'Eight concurrent POST /api/transfer requests raced an unprotected balance check.',
     );
@@ -504,17 +499,15 @@ describe('Watchdog / Signal Sources UI Components', () => {
     expect(nonAdminHtml).toContain('title="org_admin required"');
 
     setAdminRole(true);
-    const demoAdminHtml = renderToStaticMarkup(
+    const adminHtml = renderToStaticMarkup(
       createElement(GatewayMonitorPanel, {
         onOpenIncident: NOOP,
-        demoEnabled: true,
         initialTargets: SAMPLE_TARGETS,
         initialTargetId: 'finledger-pay',
         initialAnomalies: clusters,
       }),
     );
-    expect(demoAdminHtml).toContain('Run slow-fix canary (demo)');
-    expect(demoAdminHtml).toContain('title="Re-run AI triage on this anomaly cluster"');
+    expect(adminHtml).toContain('title="Re-run AI triage on this anomaly cluster"');
   });
 
   it('renders AuditRunPanel selector across multiple recent audit runs', () => {

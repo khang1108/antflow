@@ -1,6 +1,8 @@
 import type { LogicalAction } from '../../../model/types';
+import type { WalkableGrid } from '../../../simulation/floorPlan';
 import {
   clampToFloorBounds,
+  clampToGridBounds,
   computeSeparationForce,
 } from '../../../simulation/pathfinding';
 import { MOVEMENT_CONFIG, type MovableAgentState } from '../../types';
@@ -15,7 +17,21 @@ export function advanceAgentMovement(
   agent: MovableAgentState,
   delta: number,
   allPositions: readonly { id: string; x: number; z: number }[],
+  grid?: WalkableGrid,
 ): { action: LogicalAction; speed: number } {
+  const desiredY =
+    agent.waypoints.length === 0
+      ? (agent.targetElevationY ?? 0)
+      : agent.waypoints.length === 1 &&
+          Math.hypot(agent.waypoints[0]!.x - agent.pos.x, agent.waypoints[0]!.z - agent.pos.z) < 1.8
+        ? (agent.targetElevationY ?? 0)
+        : 0;
+  const currentY = agent.pos.y ?? 0;
+  agent.pos.y =
+    Math.abs(desiredY - currentY) < 0.004
+      ? desiredY
+      : currentY + (desiredY - currentY) * Math.min(1, delta * 8);
+
   if (agent.waypoints.length === 0) {
     agent.rotationY = lerpAngle(
       agent.rotationY,
@@ -50,16 +66,27 @@ export function advanceAgentMovement(
     allPositions,
     MOVEMENT_CONFIG.separationRadius,
   );
-  const moveX =
-    dirX * step + sep.x * MOVEMENT_CONFIG.separationWeight * delta;
-  const moveZ =
-    dirZ * step + sep.z * MOVEMENT_CONFIG.separationWeight * delta;
-  const clamped = clampToFloorBounds({
-    x: agent.pos.x + moveX,
-    z: agent.pos.z + moveZ,
-  });
-  agent.pos.x = clamped.x;
-  agent.pos.z = clamped.z;
+  const baseX = agent.pos.x + dirX * step;
+  const baseZ = agent.pos.z + dirZ * step;
+  const sepX = baseX + sep.x * MOVEMENT_CONFIG.separationWeight * delta;
+  const sepZ = baseZ + sep.z * MOVEMENT_CONFIG.separationWeight * delta;
+
+  let nextX = sepX;
+  let nextZ = sepZ;
+  if (grid) {
+    const sepCell = grid.worldToGrid(sepX, sepZ);
+    if (!grid.isWalkable(sepCell.col, sepCell.row)) {
+      nextX = baseX;
+      nextZ = baseZ;
+    }
+    const clamped = clampToGridBounds(grid, { x: nextX, z: nextZ });
+    agent.pos.x = clamped.x;
+    agent.pos.z = clamped.z;
+  } else {
+    const clamped = clampToFloorBounds({ x: nextX, z: nextZ });
+    agent.pos.x = clamped.x;
+    agent.pos.z = clamped.z;
+  }
 
   const moveYaw = Math.atan2(dirX, dirZ);
   agent.rotationY = lerpAngle(

@@ -19,7 +19,6 @@ export interface AuditEvent {
   id: string;
   orgId: string;
   actorId: string;
-  workerId?: string;
   action: string;
   target: string;
   outcome: 'allowed' | 'denied' | 'recorded';

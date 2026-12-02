@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Check, ShieldCheck, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Check, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import {
   approvalsApi,
   parseSecurityApprovalResource,
@@ -7,12 +7,15 @@ import {
 } from '@/shared/api/policiesApi';
 import { shieldApi } from '@/shared/api/shieldApi';
 import type { ContainmentAction } from '@contracts/index';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
+import { LearnedArtifactApprovals } from './LearnedArtifactApprovals';
+import { SkillVersionProposals } from './SkillVersionProposals';
 
 function describeApprovalResource(approval: SecurityApproval): string {
   const resource = parseSecurityApprovalResource(approval.resource);
@@ -20,32 +23,52 @@ function describeApprovalResource(approval: SecurityApproval): string {
 }
 
 export function ApprovalsPage() {
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const showToast = useAppStore((s) => s.showToast);
 
   const [securityApprovals, setSecurityApprovals] = useState<SecurityApproval[]>([]);
   const [securityBusyIds, setSecurityBusyIds] = useState<Record<string, boolean>>({});
   const [containmentRequests, setContainmentRequests] = useState<ContainmentAction[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadApprovals = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const errors: string[] = [];
+    const [approvalsRes, containmentRes] = await Promise.allSettled([
+      approvalsApi.list(),
+      shieldApi.listPendingContainment(),
+    ]);
+    if (approvalsRes.status === 'fulfilled') {
+      setSecurityApprovals(approvalsRes.value);
+    } else {
+      errors.push(
+        approvalsRes.reason instanceof Error
+          ? approvalsRes.reason.message
+          : 'Failed to load PR approvals',
+      );
+    }
+    if (containmentRes.status === 'fulfilled') {
+      setContainmentRequests(containmentRes.value);
+    } else {
+      errors.push(
+        containmentRes.reason instanceof Error
+          ? containmentRes.reason.message
+          : 'Failed to load containment requests',
+      );
+    }
+    if (errors.length > 0) {
+      setLoadError(errors.join(' · '));
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await approvalsApi.list();
-        if (!cancelled) setSecurityApprovals(list);
-      } catch {
-        // Ignore when backend session is not active
-      }
-      try {
-        const pending = await shieldApi.listPendingContainment();
-        if (!cancelled) setContainmentRequests(pending);
-      } catch {
-        // Ignore when backend session is not active
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    const timer = window.setTimeout(() => {
+      void loadApprovals();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadApprovals]);
 
   async function handleSecurityDecision(
     approval: SecurityApproval,
@@ -95,36 +118,50 @@ export function ApprovalsPage() {
       <PageHeader
         title="Approvals"
         subtitle="Action-bound human authorization gates. One confirmed finding maps to one isolated worktree and one Draft PR."
+        actions={
+          <Button variant="secondary" onClick={() => void loadApprovals()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> Refresh
+          </Button>
+        }
       />
+
+      {loadError && (
+        <InlineAlert tone="warning" title="Unable to load all approval queues">
+          {loadError}
+        </InlineAlert>
+      )}
 
       {/* Summary Strip Island */}
       <section className="af-island overflow-hidden">
-        <div className="grid grid-cols-1 divide-y divide-dashed divide-[#26262f] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="p-4">
             <div className="af-kpi-label">Pending Containment</div>
             <div className="mt-1.5 af-kpi-value text-amber-400">
-              {containmentRequests.length}
+              {loading ? '—' : containmentRequests.length}
             </div>
           </div>
           <div className="p-4">
             <div className="af-kpi-label">Pending Draft PRs</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
-              {pendingPrCount}
+              {loading ? '—' : pendingPrCount}
             </div>
           </div>
           <div className="p-4">
             <div className="af-kpi-label">Total Logged Requests</div>
             <div className="mt-1.5 af-kpi-value text-zinc-200">
-              {totalCount}
+              {loading ? '—' : totalCount}
             </div>
           </div>
         </div>
       </section>
 
+      <LearnedArtifactApprovals />
+      <SkillVersionProposals />
+
       {totalCount === 0 && (
         <EmptyState
           icon={<ShieldCheck className="h-5 w-5" />}
-          title="No pending approvals"
+          title="No pending operational approvals"
           description="Requests requiring human authorization before remote Git mutations or privileged actions will appear here."
         />
       )}
@@ -132,15 +169,15 @@ export function ApprovalsPage() {
       {/* Containment (level 1): gateway block rules wait for a human before they block anything */}
       {containmentRequests.length > 0 && (
         <section className="af-island p-5" data-testid="containment-requests">
-          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
+          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <h2 className="text-xs font-semibold text-zinc-100">
               Containment Requests ({containmentRequests.length})
             </h2>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
               Level 1 Gateway Arming
             </span>
           </div>
-          <div className="divide-y divide-dashed divide-[#26262f]">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {containmentRequests.map((action) => (
               <article key={action.id} className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-1 last:pb-1">
                 <div className="min-w-0 flex-1 space-y-2">
@@ -148,7 +185,7 @@ export function ApprovalsPage() {
                     <span className="text-xs font-semibold text-zinc-100">{action.rule.description}</span>
                     <StatusPill status={action.status} />
                   </div>
-                  <div className="font-mono text-[0.75rem] text-zinc-500">
+                  <div className="font-mono text-[0.75rem] text-zinc-400">
                     {action.targetId} · {action.rule.method ?? 'ANY'} {action.rule.path} · incident {action.incidentId} · expires {new Date(action.expiresAt).toLocaleString()}
                   </div>
                   {action.review && (
@@ -157,7 +194,7 @@ export function ApprovalsPage() {
                       className="af-subcard space-y-2 px-3.5 py-2.5 text-[0.75rem] text-zinc-300"
                     >
                       <div>
-                        <span className="font-medium text-zinc-200">Containment Officer:</span>{' '}
+                        <span className="font-medium text-zinc-200">Containment reviewer:</span>{' '}
                         Est. FP{' '}
                         <span className="font-mono tabular-nums text-emerald-400">
                           {(action.review.falsePositiveRate * 100).toFixed(1)}%
@@ -191,16 +228,16 @@ export function ApprovalsPage() {
       {/* Security PR Approval Requests */}
       {securityApprovals.length > 0 && (
         <section className="af-island p-5">
-          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
+          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <h2 className="text-xs font-semibold text-zinc-100">
               Security PR Requests ({securityApprovals.length})
             </h2>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.7rem] text-zinc-400">
               Single-Use Action Fingerprints
             </span>
           </div>
 
-          <div className="divide-y divide-dashed divide-[#26262f]">
+          <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
             {securityApprovals.map((apr) => {
               const isBusy = Boolean(securityBusyIds[apr.id]);
               const resource = parseSecurityApprovalResource(apr.resource);
@@ -219,7 +256,10 @@ export function ApprovalsPage() {
                       <StatusPill status={apr.status} />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-400">
+                      <span>
+                        Requested by: <span className="font-mono text-zinc-300">{apr.requestedBy}</span>
+                      </span>
                       <span
                         title={
                           resource?.policyId

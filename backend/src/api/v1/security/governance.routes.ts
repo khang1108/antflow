@@ -5,8 +5,8 @@ import {
   createRemediationPolicySchema,
   listPoliciesQuerySchema,
   revokeRemediationPolicySchema,
-} from '../../../policies/policies.schemas';
-import { notificationSchema, remediationPolicySchema } from '../../../engine/contracts/incident';
+} from '../../../platform/policies/policies.schemas';
+import { notificationSchema, remediationPolicySchema } from '../../../contracts/incident';
 import { incidentIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 export const registerGovernanceRoutes: SecurityRouteRegistrar = (app, options) => {

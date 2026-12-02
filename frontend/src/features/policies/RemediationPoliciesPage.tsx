@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FileCheck2, GitBranch, Lock, XCircle } from 'lucide-react';
 import { canaryConfigSchema, DEFAULT_CANARY_CONFIG, type RemediationPolicy } from '@contracts/index';
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { DateTimePicker } from '@/shared/ui/DateTimePicker';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -25,8 +26,8 @@ function formatDate(iso: string | null | undefined): string {
 const INPUT_CLASS = 'af-capsule-input w-full';
 
 export function RemediationPoliciesPage() {
-  const showToast = useWorkforceStore((s) => s.showToast);
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const showToast = useAppStore((s) => s.showToast);
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
 
@@ -162,12 +163,12 @@ export function RemediationPoliciesPage() {
         subtitle="Authorize Draft PR publishing and the pre-merge staging canary per repository. Merging and production deploys always stay with humans (hard_deny)."
       />
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.08fr_1.42fr]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1.42fr)]">
         {/* Left Island: Sign Policy Form */}
         <section className="af-island p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <h2 className="text-xs font-semibold text-zinc-100">Sign Autonomy Policy</h2>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-[0.72rem] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.72rem] text-zinc-400">
               <Lock className="h-3 w-3 text-emerald-400" />
               Allowed action: <span className="font-mono text-zinc-200">open_draft_pr</span>
             </span>
@@ -218,16 +219,15 @@ export function RemediationPoliciesPage() {
                 type="text"
                 value="antflow/fix-"
                 readOnly
-                className="af-capsule-input w-full cursor-not-allowed font-mono text-zinc-500 opacity-75"
+                className="af-capsule-input w-full cursor-not-allowed font-mono text-zinc-400 opacity-75"
               />
             </label>
 
             <label className="space-y-1">
               <span className="block text-[0.75rem] font-medium text-zinc-400">Expires At</span>
-              <input
-                type="datetime-local"
+              <DateTimePicker
                 value={expiresAtLocal}
-                onChange={(e) => setExpiresAtLocal(e.target.value)}
+                onChange={setExpiresAtLocal}
                 className={INPUT_CLASS}
               />
             </label>
@@ -237,39 +237,43 @@ export function RemediationPoliciesPage() {
                 <input type="checkbox" checked={level2Enabled} onChange={(e) => setLevel2Enabled(e.target.checked)} data-testid="policy-level2" />
                 Level 2: run a staging canary for verified stateless fixes before opening the Draft PR
               </label>
-              <p className="text-[0.75rem] text-zinc-500">
-                The canary runs on the staging replica with synthetic traffic only. Its result is attached to the Draft PR as evidence;
-                production changes only when a human merges. Containment (gateway blocks) always waits for human approval.
-              </p>
+              <p className="text-[0.75rem] text-zinc-400">Staging canary uses synthetic traffic only and attaches results to the Draft PR. Production merges and gateway blocks always require human approval.</p>
               <div className="grid grid-cols-2 gap-3">
                 <label className="col-span-2 space-y-1">
                   <span className="block text-[0.75rem] font-medium text-zinc-400">Protected paths (force level 3; comma or newline)</span>
                   <input type="text" value={protectedPathsText} onChange={(e) => setProtectedPathsText(e.target.value)} className={`${INPUT_CLASS} font-mono`} />
                 </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Canary steps (%)</span>
-                  <input type="text" value={stepsText} onChange={(e) => setStepsText(e.target.value)} disabled={!level2Enabled} className={`${INPUT_CLASS} font-mono`} />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Hold per step (s)</span>
-                  <input type="number" min={10} value={holdSeconds} onChange={(e) => setHoldSeconds(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Min requests per step</span>
-                  <input type="number" min={1} value={minRequests} onChange={(e) => setMinRequests(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Max 5xx increase (pp)</span>
-                  <input type="number" min={0} step="0.1" value={max5xxDelta} onChange={(e) => setMax5xxDelta(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Max p95 ratio (×)</span>
-                  <input type="number" min={1} step="0.1" value={maxP95Ratio} onChange={(e) => setMaxP95Ratio(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[0.75rem] font-medium text-zinc-400">Max business success drop (pp)</span>
-                  <input type="number" min={0} step="0.1" value={maxBizDrop} onChange={(e) => setMaxBizDrop(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
-                </label>
+                <details className="col-span-2 rounded-lg border border-[#24242d] bg-[var(--bg-input)] px-3 py-2">
+                  <summary className="cursor-pointer text-[0.75rem] font-medium text-zinc-300 select-none">
+                    Advanced canary thresholds
+                  </summary>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Canary steps (%)</span>
+                      <input type="text" value={stepsText} onChange={(e) => setStepsText(e.target.value)} disabled={!level2Enabled} className={`${INPUT_CLASS} font-mono`} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Hold per step (s)</span>
+                      <input type="number" min={10} value={holdSeconds} onChange={(e) => setHoldSeconds(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Min requests per step</span>
+                      <input type="number" min={1} value={minRequests} onChange={(e) => setMinRequests(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Max 5xx increase (pp)</span>
+                      <input type="number" min={0} step="0.1" value={max5xxDelta} onChange={(e) => setMax5xxDelta(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Max p95 ratio (×)</span>
+                      <input type="number" min={1} step="0.1" value={maxP95Ratio} onChange={(e) => setMaxP95Ratio(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[0.75rem] font-medium text-zinc-400">Max business success drop (pp)</span>
+                      <input type="number" min={0} step="0.1" value={maxBizDrop} onChange={(e) => setMaxBizDrop(e.target.value)} disabled={!level2Enabled} className={INPUT_CLASS} />
+                    </label>
+                  </div>
+                </details>
               </div>
             </fieldset>
 
@@ -284,7 +288,7 @@ export function RemediationPoliciesPage() {
               </InsightCard>
             </div>
 
-            <div className="flex justify-end border-t border-dashed border-[#26262f] pt-3 sm:col-span-2">
+            <div className="flex justify-end border-t border-dashed border-[var(--border-subtle-strong)] pt-3 sm:col-span-2">
               <Button
                 type="submit"
                 variant="primary"
@@ -299,17 +303,17 @@ export function RemediationPoliciesPage() {
 
         {/* Right Island: Signed Policies List */}
         <section className="af-island p-5">
-          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[#26262f] pb-3">
+          <div className="mb-3 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
             <h2 className="text-xs font-semibold text-zinc-100">
               Signed Policies ({policies.length})
             </h2>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.7rem] text-zinc-400 tabular-nums">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.7rem] text-zinc-400 tabular-nums">
               {policies.filter((p) => p.status === 'active').length} active
             </span>
           </div>
 
           {loading ? (
-            <div className="py-10 text-center text-xs text-zinc-500">
+            <div className="py-10 text-center text-xs text-zinc-400">
               Loading autonomy policies…
             </div>
           ) : policies.length === 0 ? (
@@ -319,7 +323,7 @@ export function RemediationPoliciesPage() {
               description="Sign a policy on the left to allow verified fixes to open Draft PRs automatically when branch protection is enabled."
             />
           ) : (
-            <div className="divide-y divide-dashed divide-[#26262f]">
+            <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">
               {policies.map((policy) => (
                 <article
                   key={policy.id}
@@ -331,13 +335,13 @@ export function RemediationPoliciesPage() {
                         {policy.githubRepo}
                       </span>
                       <StatusPill status={policy.status} />
-                      <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.7rem] text-zinc-400">
+                      <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.7rem] text-zinc-400">
                         {policy.targetId}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-500">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-zinc-400">
                       <span className="inline-flex items-center gap-1 font-mono text-zinc-400">
-                        <GitBranch className="h-3 w-3 text-zinc-500" />
+                        <GitBranch className="h-3 w-3 text-zinc-400" />
                         {policy.branchPrefix}*
                       </span>
                       <span>Signed by {policy.signedBy}</span>

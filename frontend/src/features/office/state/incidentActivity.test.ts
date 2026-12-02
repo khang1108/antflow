@@ -28,9 +28,26 @@ const run: IncidentStreamEvent[] = [
 const at = (second: number) => T0 + second * 1000;
 
 describe('deriveIncidentActivity', () => {
+  it('maps agent events to the team bucket of the agent named in the event', () => {
+    const start = event(1, 'AGENT_THINKING_STARTED', { role: 'authz-prober', team: 'red' });
+    const started = deriveIncidentActivity([start], at(2));
+    expect(started[roleActivityKey('Red Team')]).toMatchObject({ status: 'working', label: 'authz-prober' });
+    const trace = event(3, 'AGENT_ATTEMPT_TRACE', { role: 'authz-prober', team: 'red' });
+    const ended = deriveIncidentActivity([start, trace], at(4));
+    expect(ended[roleActivityKey('Red Team')]).toMatchObject({ status: 'completed', label: 'authz-prober: run recorded' });
+    expect(ended['authz-prober']).toBeUndefined();
+    expect(deriveRoleTimeline([trace], 'incident-1')[roleActivityKey('Red Team')]).toEqual([expect.objectContaining({ summary: 'authz-prober: run recorded' })]);
+    // An agent the office does not know is not attributed to anyone.
+    expect(deriveIncidentActivity([event(3, 'AGENT_ATTEMPT_TRACE', { role: 'unknown-agent' })], at(4))).toEqual({});
+  });
   it('shows the Arbiter replaying in the sandbox even though no LLM is thinking', () => {
     expect(deriveIncidentActivity(run, at(40))).toEqual({
-      [roleActivityKey('Arbiter')]: { status: 'working', label: 'Replaying the exploit in the sandbox' },
+      [roleActivityKey('Arbiter')]: {
+        status: 'working',
+        label: 'Replaying the exploit in the sandbox',
+        stageRoom: 'arbiter',
+        preferredAnchorId: 'arbiter-holo-01',
+      },
     });
   });
 
@@ -45,12 +62,14 @@ describe('deriveIncidentActivity', () => {
     ];
     const activity = deriveIncidentActivity(events, at(90));
 
-    expect(activity[roleActivityKey('Security Gatekeeper')]).toEqual({
+    expect(activity[roleActivityKey('gatekeeper-reviewer')]).toEqual({
       status: 'error',
       label: 'Draft PR blocked',
+      stageRoom: 'arbiter',
+      preferredAnchorId: 'arbiter-vault-01',
       message: 'Registered GitHub target is not connected',
     });
-    expect(activity[roleActivityKey('Red Team Operator')]?.status).toBe('completed');
+    expect(activity[roleActivityKey('Red Team')]?.status).toBe('completed');
     expect(Object.values(activity).some((entry) => entry.status === 'working')).toBe(false);
   });
 
@@ -64,13 +83,23 @@ describe('deriveIncidentActivity', () => {
     const events = [event(1, 'ENGAGEMENT_ROUND_STARTED', { round: 1 })];
     const activity = deriveIncidentActivity(events, at(10));
 
-    expect(activity[roleActivityKey('Blue Team Engineer')]).toEqual({
+    expect(activity[roleActivityKey('Blue Team')]).toEqual({
       status: 'collaborating',
       label: 'Patching (round 1)',
+      stageRoom: 'blue',
+      preferredAnchorId: 'blue-seat-01',
     });
-    expect(activity[roleActivityKey('Red Team Operator')]).toEqual({
+    expect(activity[roleActivityKey('Red Team')]).toEqual({
       status: 'collaborating',
       label: 'Testing bypasses (round 1)',
+      stageRoom: 'red',
+      preferredAnchorId: 'red-console-01',
+    });
+    expect(activity[roleActivityKey('Arbiter')]).toEqual({
+      status: 'meeting',
+      label: 'Adjudicating round (round 1)',
+      stageRoom: 'arbiter',
+      preferredAnchorId: 'arbiter-holo-01',
     });
   });
 
@@ -79,7 +108,9 @@ describe('deriveIncidentActivity', () => {
       [event(1, 'ADVISORY_RECEIVED'), event(2, 'EXPOSURE_ASSESSED', { affected: true })],
       at(5),
     );
-    expect(triageActivity[roleActivityKey('Triage & Hunt Analyst')]?.status).toBe('meeting');
+    expect(triageActivity[roleActivityKey('threat-intel-digest')]?.stageRoom).toBe('intel');
+    expect(triageActivity[roleActivityKey('anomaly-triage')]?.status).toBe('meeting');
+    expect(triageActivity[roleActivityKey('anomaly-triage')]?.stageRoom).toBe('intel');
 
     const reconActivity = deriveIncidentActivity(
       [
@@ -89,8 +120,9 @@ describe('deriveIncidentActivity', () => {
       ],
       at(6),
     );
-    expect(reconActivity[roleActivityKey('Recon & Threat Modeler')]?.status).toBe('completed');
-    expect(reconActivity[roleActivityKey('Triage & Hunt Analyst')]).toBeUndefined();
+    expect(reconActivity[roleActivityKey('surface-mapper')]?.status).toBe('completed');
+    expect(reconActivity[roleActivityKey('surface-mapper')]?.stageRoom).toBe('red');
+    expect(reconActivity[roleActivityKey('anomaly-triage')]).toBeUndefined();
   });
 
   it('puts Security Gatekeeper into waiting when incident is awaiting_approval', () => {
@@ -105,9 +137,11 @@ describe('deriveIncidentActivity', () => {
       },
     );
 
-    expect(activity[roleActivityKey('Security Gatekeeper')]).toEqual({
+    expect(activity[roleActivityKey('gatekeeper-reviewer')]).toEqual({
       status: 'waiting',
       label: 'Awaiting human approval for Draft PR',
+      stageRoom: 'arbiter',
+      preferredAnchorId: 'arbiter-vault-01',
       incidentId: 'inc-1',
       incidentTitle: 'Prototype Pollution in lodash',
     });
@@ -116,14 +150,14 @@ describe('deriveIncidentActivity', () => {
   it('preserves higher-priority active states when merging multiple incidents', () => {
     const merged = mergeIncidentActivities([
       {
-        [roleActivityKey('Red Team Operator')]: { status: 'working', label: 'Proving exploitability' },
+        [roleActivityKey('Red Team')]: { status: 'working', label: 'Proving exploitability' },
       },
       {
-        [roleActivityKey('Red Team Operator')]: { status: 'completed', label: 'Exploit confirmed' },
+        [roleActivityKey('Red Team')]: { status: 'completed', label: 'Exploit confirmed' },
       },
     ]);
 
-    expect(merged[roleActivityKey('Red Team Operator')]?.status).toBe('working');
+    expect(merged[roleActivityKey('Red Team')]?.status).toBe('working');
   });
 
   it('derives chronological per-role timeline entries for the office inspector', () => {
@@ -136,9 +170,9 @@ describe('deriveIncidentActivity', () => {
       'inc-42',
     );
 
-    expect(timeline[roleActivityKey('Threat Intel Analyst')]?.length).toBe(1);
-    expect(timeline[roleActivityKey('Blue Team Engineer')]?.[0]?.status).toBe('collaborating');
-    expect(timeline[roleActivityKey('Security Gatekeeper')]?.[0]?.status).toBe('completed');
+    expect(timeline[roleActivityKey('threat-intel-digest')]?.length).toBe(1);
+    expect(timeline[roleActivityKey('Blue Team')]?.[0]?.status).toBe('collaborating');
+    expect(timeline[roleActivityKey('gatekeeper-reviewer')]?.[0]?.status).toBe('completed');
   });
 
   it('propagates targetId through deriveIncidentActivity and mergeIncidentActivities', () => {
@@ -152,9 +186,11 @@ describe('deriveIncidentActivity', () => {
       },
     );
 
-    expect(derived[roleActivityKey('Red Team Operator')]).toEqual({
+    expect(derived[roleActivityKey('Red Team')]).toEqual({
       status: 'working',
       label: 'Preparing exploit proof',
+      stageRoom: 'red',
+      preferredAnchorId: 'red-console-01',
       incidentId: 'inc-fin',
       incidentTitle: 'Finledger Race',
       targetId: 't-finledger',
@@ -162,7 +198,7 @@ describe('deriveIncidentActivity', () => {
 
     const merged = mergeIncidentActivities([
       {
-        [roleActivityKey('Red Team Operator')]: {
+        [roleActivityKey('Red Team')]: {
           status: 'completed',
           label: 'Done on old target',
           targetId: 't-old',
@@ -171,8 +207,8 @@ describe('deriveIncidentActivity', () => {
       derived,
     ]);
 
-    expect(merged[roleActivityKey('Red Team Operator')]?.targetId).toBe('t-finledger');
-    expect(merged[roleActivityKey('Red Team Operator')]?.status).toBe('working');
+    expect(merged[roleActivityKey('Red Team')]?.targetId).toBe('t-finledger');
+    expect(merged[roleActivityKey('Red Team')]?.status).toBe('working');
   });
 
   it('groups activitiesByTarget cleanly per targetId without cross-target bleed', () => {
@@ -214,17 +250,34 @@ describe('deriveIncidentActivity', () => {
 
     expect(Object.keys(byTarget).sort()).toEqual(['t-finledger', 't-minibank']);
 
-    expect(byTarget['t-finledger']?.[roleActivityKey('Red Team Operator')]?.targetId).toBe('t-finledger');
-    expect(byTarget['t-finledger']?.[roleActivityKey('Red Team Operator')]?.status).toBe('working');
-    expect(byTarget['t-finledger']?.[roleActivityKey('Security Gatekeeper')]?.status).toBe('error');
-    expect(byTarget['t-finledger']?.[roleActivityKey('Blue Team Engineer')]).toBeUndefined();
+    expect(byTarget['t-finledger']?.[roleActivityKey('Red Team')]?.targetId).toBe('t-finledger');
+    expect(byTarget['t-finledger']?.[roleActivityKey('Red Team')]?.status).toBe('working');
+    expect(byTarget['t-finledger']?.[roleActivityKey('gatekeeper-reviewer')]?.status).toBe('error');
+    expect(byTarget['t-finledger']?.[roleActivityKey('Blue Team')]).toBeUndefined();
 
-    expect(byTarget['t-minibank']?.[roleActivityKey('Blue Team Engineer')]?.status).toBe('collaborating');
-    expect(byTarget['t-minibank']?.[roleActivityKey('Blue Team Engineer')]?.targetId).toBe('t-minibank');
-    expect(byTarget['t-minibank']?.[roleActivityKey('Red Team Operator')]?.status).toBe('collaborating');
-    expect(byTarget['t-minibank']?.[roleActivityKey('Red Team Operator')]?.updatedAt).toBe(
+    expect(byTarget['t-minibank']?.[roleActivityKey('Blue Team')]?.status).toBe('collaborating');
+    expect(byTarget['t-minibank']?.[roleActivityKey('Blue Team')]?.targetId).toBe('t-minibank');
+    expect(byTarget['t-minibank']?.[roleActivityKey('Red Team')]?.status).toBe('collaborating');
+    expect(byTarget['t-minibank']?.[roleActivityKey('Red Team')]?.updatedAt).toBe(
       new Date(at(28)).toISOString(),
     );
-    expect(byTarget['t-minibank']?.[roleActivityKey('Security Gatekeeper')]).toBeUndefined();
+    expect(byTarget['t-minibank']?.[roleActivityKey('gatekeeper-reviewer')]).toBeUndefined();
+  });
+
+  it('routes every stage of the response to the room of the team doing it', () => {
+    const cases: Array<[string, string, string]> = [
+      ['RUNTIME_DETECTION', 'anomaly-triage', 'intel'],
+      ['INCIDENT_OPENED', 'Arbiter', 'arbiter'],
+      ['THREAT_MODEL_READY', 'surface-mapper', 'red'],
+      ['CONTAINMENT_ACTIVATED', 'containment-reviewer', 'blue'],
+      ['REMEDIATION_PLAN_READY', 'Blue Team', 'blue'],
+      ['ROLLOUT_STARTED', 'gatekeeper-reviewer', 'arbiter'],
+      ['IMPACT_ORACLE_FROZEN', 'Arbiter', 'arbiter'],
+      ['DRAFT_PR_CREATED', 'gatekeeper-reviewer', 'arbiter'],
+    ];
+    for (const [eventType, bucket, room] of cases) {
+      const activity = deriveIncidentActivity([event(1, eventType)], at(5));
+      expect(activity[roleActivityKey(bucket)]?.stageRoom, eventType).toBe(room);
+    }
   });
 });

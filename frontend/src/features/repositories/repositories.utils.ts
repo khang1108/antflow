@@ -6,7 +6,7 @@ import type {
   TargetSource,
   UpdateTargetConfigInputDto,
 } from '@/shared/api/securityApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 
 export type TargetsUpdatedAction = 'onboarded' | 'updated' | 'deleted' | 'resynced';
 
@@ -23,6 +23,16 @@ export const TARGETS_UPDATED_EVENT = 'antflow:targets-updated';
 export const OPEN_REPO_ONBOARDING_EVENT = 'antflow:open-repo-onboarding';
 export const OFFICE_FOCUS_DEPT_STORAGE_KEY = 'antflow:office-focus-dept';
 export const OFFICE_FOCUS_DEPT_EVENT = 'antflow:office-focus-dept';
+export const SANDBOX_PREPARING_EVENT = 'antflow:sandbox-preparing';
+
+export function dispatchSandboxPreparing(targetId: string, active: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<{ targetId: string; active: boolean }>(SANDBOX_PREPARING_EVENT, {
+      detail: { targetId, active },
+    }),
+  );
+}
 
 export interface OfficeFocusDeptDetail {
   departmentId: string;
@@ -306,6 +316,8 @@ export function buildUpdateConfigPayload(draft: {
   pipelineYaml: string;
   envText?: string;
   clearEnv?: boolean;
+  systemEnvText?: string;
+  clearSystemEnv?: boolean;
 }): { ok: true; payload: UpdateTargetConfigInputDto } | { ok: false; error: string } {
   const yamlErr = validatePipelineYamlBasic(draft.pipelineYaml);
   if (yamlErr) {
@@ -325,6 +337,11 @@ export function buildUpdateConfigPayload(draft: {
       ...(draft.githubRepo !== undefined ? { githubRepo: githubRepo || null } : {}),
       pipelineYaml: draft.pipelineYaml,
       ...(draft.clearEnv ? { clearEnv: true } : envText ? { envText } : {}),
+      ...(draft.clearSystemEnv
+        ? { clearSystemEnv: true }
+        : draft.systemEnvText?.trim()
+          ? { systemEnvText: draft.systemEnvText.trim() }
+          : {}),
     },
   };
 }

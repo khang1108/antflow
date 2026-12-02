@@ -6,7 +6,7 @@ import { Button } from '@/shared/ui/Button';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 
 interface RolloutBlockProps {
   rollouts: Rollout[];
@@ -16,7 +16,7 @@ interface RolloutBlockProps {
 const ACTIVE = new Set(['pending', 'starting', 'canary']);
 
 function metricCell(m: VariantMetrics | null) {
-  if (!m) return <span className="text-zinc-600">—</span>;
+  if (!m) return <span className="text-zinc-400">—</span>;
   return (
     <span className="tabular-nums">
       {m.requests} req · {m.err5xxPct.toFixed(1)}% 5xx · p95 {Math.round(m.p95Ms)}ms · {m.businessSuccessPct.toFixed(1)}% ok
@@ -30,7 +30,7 @@ function metricCell(m: VariantMetrics | null) {
  * evidence and a human merge is still the only way the fix ships.
  */
 export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
-  const isOrgAdmin = useWorkforceStore((s) =>
+  const isOrgAdmin = useAppStore((s) =>
     (s.authSession?.principal.roles ?? []).includes('org_admin'),
   );
   const [busy, setBusy] = useState(false);
@@ -43,9 +43,7 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <FlaskConical className="h-3.5 w-3.5 text-sky-400" /> Staging canary
         </h2>
-        <p className="mt-2 text-xs text-zinc-500">
-          No staging canary for this incident. It runs only for a Trust-Gate-verified, stateless fix (level 2) under a signed Autonomy Policy.
-        </p>
+        <p className="mt-2 text-xs text-zinc-400">No staging canary yet — requires a Trust-Gate-verified level 2 fix under a signed Autonomy Policy.</p>
       </section>
     );
   }
@@ -67,7 +65,7 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
 
   return (
     <section className="af-island p-5" data-testid="rollout-block">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#26262f] pb-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <FlaskConical className="h-3.5 w-3.5 text-sky-400" />
           Staging canary · {latest.canary.steps.join(' → ')}%
@@ -98,7 +96,7 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
       </div>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <span className="font-mono text-[0.75rem] text-zinc-500">
+        <span className="font-mono text-[0.75rem] text-zinc-400">
           commit {latest.commitSha.slice(0, 12)} · diff {latest.diffSha256.slice(0, 12)} · hold {latest.canary.holdSeconds}s / ≥{latest.canary.minRequestsPerStep} req per step
         </span>
         <div className="w-44">
@@ -115,7 +113,7 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
 
       <div className="af-subcard overflow-x-auto p-3">
         <table className="w-full text-left text-[0.75rem]">
-          <thead className="text-zinc-500">
+          <thead className="text-zinc-400">
             <tr>
               <th className="py-1.5 pr-3 font-medium">Step</th>
               <th className="py-1.5 pr-3 font-medium">Stable</th>
@@ -127,13 +125,13 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
           </thead>
           <tbody className="font-mono text-zinc-300">
             {latest.steps.map((s) => (
-              <tr key={s.index} className="border-t border-dashed border-[#26262f] align-top">
+              <tr key={s.index} className="border-t border-dashed border-[var(--border-subtle-strong)] align-top">
                 <td className="py-2 pr-3">{s.weightPct}%</td>
                 <td className="py-2 pr-3">{metricCell(s.stable)}</td>
                 <td className="py-2 pr-3">{metricCell(s.candidate)}</td>
                 <td className="py-2 pr-3">{s.invariantsPassed === null ? '—' : s.invariantsPassed ? 'hold' : 'violated'}</td>
                 <td className="py-2 pr-3">{s.exploitReplayBlocked === null ? '—' : s.exploitReplayBlocked ? 'blocked' : 'NOT blocked'}</td>
-                <td className={cn('py-2', s.verdict === 'violation' ? 'text-rose-400' : s.verdict === 'pass' ? 'text-emerald-400' : 'text-zinc-500')}>
+                <td className={cn('py-2', s.verdict === 'violation' ? 'text-rose-400' : s.verdict === 'pass' ? 'text-emerald-400' : 'text-zinc-400')}>
                   {s.verdict}{s.violation ? ` · ${s.violation}` : ''}
                 </td>
               </tr>

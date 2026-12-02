@@ -1,5 +1,5 @@
 import type { TelemetryDashboardResponse, TelemetryWindow } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useWorkforceStore';
+import type { AppRoute } from '@/store/useAppStore';
 
 export function formatDurationMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
@@ -223,6 +223,15 @@ export function buildPipelineFunnelSummary(
       count: funnel.stages.resolved,
       sharePct: pctOfTotal(funnel.stages.resolved),
       barTone: 'emerald',
+      targetRoute: 'incidents',
+    },
+    {
+      key: 'inconclusive',
+      label: 'Inconclusive',
+      caption: 'Investigation ended with insufficient evidence',
+      count: funnel.stages.inconclusive,
+      sharePct: pctOfTotal(funnel.stages.inconclusive),
+      barTone: 'amber',
       targetRoute: 'incidents',
     },
     {

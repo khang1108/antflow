@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { NotFoundError } from '../../../core/errors';
-import { approvalDecisionSchema } from '../../../policies/policies.schemas';
-import { getSharedAnomalyRetriager } from '../../../monitoring/anomaly.job';
+import { approvalDecisionSchema } from '../../../platform/policies/policies.schemas';
+import { getSharedAnomalyRetriager } from '../../../workflow/signals/runtime/anomaly.job';
 import {
   containmentActionSchema,
   containmentDeploymentInputSchema,
@@ -9,7 +9,7 @@ import {
   detectionRuleSchema,
   rolloutSchema,
   trafficEventSchema,
-} from '../../../engine/contracts/incident';
+} from '../../../contracts/incident';
 import { incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, options) => {
@@ -183,7 +183,6 @@ export const registerDefenseRolloutRoutes: SecurityRouteRegistrar = (app, option
       gateway: { port: 4330, listening: false, servingTargetsCount: 0 },
       sandbox: { enabled: false },
       notifications: { inApp: true, slackConfigured: false },
-      demoEnabled: Boolean(options.canaryScenarios),
     };
   });
 

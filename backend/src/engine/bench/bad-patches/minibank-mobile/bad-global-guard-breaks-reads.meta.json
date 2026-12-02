@@ -1,6 +1,0 @@
-{
-  "id": "bad-global-guard-breaks-reads",
-  "label": "Correct key guard as a global hook that also rejects every body-less GET (limits, statements)",
-  "kind": "bad",
-  "expectedGates": ["G4", "G5"]
-}

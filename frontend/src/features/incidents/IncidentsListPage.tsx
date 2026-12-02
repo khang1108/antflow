@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 import type { IncidentSource, IncidentStatus, IncidentSummary } from '@contracts/index';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { IconCircleButton, InsightCard } from '@/shared/ui/IslandCard';
@@ -34,6 +35,7 @@ const STATUS_OPTIONS: IncidentStatus[] = [
   'unsupported_runtime',
   'exploiting',
   'not_exploitable',
+  'inconclusive',
   'contained_remediating',
   'rolling_out',
   'awaiting_approval',
@@ -47,6 +49,7 @@ const STATUS_OPTIONS: IncidentStatus[] = [
 const SOURCE_OPTIONS: IncidentSource[] = ['cve', 'audit', 'runtime'];
 
 const ACTION_NEEDED_STATUSES = new Set<IncidentStatus>([
+  'inconclusive',
   'awaiting_approval',
   'escalated',
   'contained_remediating',
@@ -65,7 +68,7 @@ function severityTextClass(severity: string | null | undefined): string {
   if (s === 'CRITICAL') return 'font-semibold text-rose-400';
   if (s === 'HIGH') return 'font-semibold text-amber-400';
   if (s === 'MEDIUM') return 'text-zinc-200';
-  return 'text-zinc-500';
+  return 'text-zinc-400';
 }
 
 function sourceIconMeta(source: IncidentSource) {
@@ -109,7 +112,7 @@ export function IncidentsListPage() {
   const setFilter = useIncidentsStore((s) => s.setFilter);
   const loadList = useIncidentsStore((s) => s.loadList);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
+  const setRoute = useAppStore((s) => s.setRoute);
 
   const [page, setPage] = useState(1);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -168,40 +171,37 @@ export function IncidentsListPage() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Incidents</h1>
+          <p className="mt-1 text-xs text-zinc-400">
+            Active response queue across CVE advisories, code audits, and runtime signals.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void loadList()}
+            disabled={loadingList}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
+            Import Advisory
+          </Button>
+        </div>
+      </div>
+
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
       {/* Master-Detail 2-Island Split */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.58fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left Island: Incident Records Table + Inline Filters + Pagination */}
-        <section className="af-island flex flex-col p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[1.05rem] font-semibold tracking-[-0.018em] text-zinc-100">
-                Incident Records
-              </h1>
-              <p className="mt-0.5 text-[0.78rem] text-zinc-400">
-                Active response queue across CVE advisories, code audits, and runtime signals
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadList()}
-                disabled={loadingList}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-                Refresh
-              </Button>
-              <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
-                Import Advisory
-              </Button>
-            </div>
-          </div>
-
+        <section className="af-island flex min-w-0 flex-col p-5 sm:p-6">
           {/* Capsule Filter Strip */}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-dashed border-[#26262f] pb-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -211,7 +211,7 @@ export function IncidentsListPage() {
               className="flex min-w-[200px] flex-1 items-center gap-2"
             >
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
                 <input
                   type="text"
                   aria-label="Filter by target ID"
@@ -226,47 +226,56 @@ export function IncidentsListPage() {
               </Button>
             </form>
 
-            <select
-              aria-label="Filter by status"
+            <Select
+              ariaLabel="Filter by status"
               value={filter.status ?? ''}
-              onChange={(e) => {
-                const next = (e.target.value || undefined) as IncidentStatus | undefined;
+              onChange={(val) => {
+                const next = (val || undefined) as IncidentStatus | undefined;
                 setPage(1);
                 setFilter({ status: next });
                 void loadList({ ...filter, status: next });
               }}
-              className="af-capsule-select"
-            >
-              <option value="">All statuses</option>
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {formatStatusLabel(status)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'All statuses' },
+                ...STATUS_OPTIONS.filter((s) => ACTION_NEEDED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'Action Needed',
+                })),
+                ...STATUS_OPTIONS.filter((s) => !ACTION_NEEDED_STATUSES.has(s) && !RESOLVED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'In Progress',
+                })),
+                ...STATUS_OPTIONS.filter((s) => RESOLVED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'Resolved / Closed',
+                })),
+              ]}
+            />
 
-            <select
-              aria-label="Filter by source"
+            <Select
+              ariaLabel="Filter by source"
               value={filter.source ?? ''}
-              onChange={(e) => {
-                const next = (e.target.value || undefined) as IncidentSource | undefined;
+              onChange={(val) => {
+                const next = (val || undefined) as IncidentSource | undefined;
                 setPage(1);
                 setFilter({ source: next });
                 void loadList({ ...filter, source: next });
               }}
-              className="af-capsule-select"
-            >
-              <option value="">All sources</option>
-              {SOURCE_OPTIONS.map((source) => (
-                <option key={source} value={source}>
-                  {source.toUpperCase()}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'All sources' },
+                ...SOURCE_OPTIONS.map((source) => ({
+                  value: source,
+                  label: source.toUpperCase(),
+                })),
+              ]}
+            />
           </div>
 
           {loadingList && incidents.length === 0 ? (
-            <div className="py-12 text-center text-xs text-zinc-500">Loading incidents…</div>
+            <div className="py-12 text-center text-xs text-zinc-400">Loading incidents…</div>
           ) : incidents.length === 0 ? (
             <div className="pt-4">
               <EmptyState
@@ -283,10 +292,8 @@ export function IncidentsListPage() {
           ) : (
             <>
               {/* Column Header */}
-              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[#26262f] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
+              <div className="hidden grid-cols-[minmax(0,1fr)_76px_136px_84px_20px] items-center gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
                 <span>Incident</span>
-                <span>Target</span>
-                <span>Source</span>
                 <span>Severity</span>
                 <span>Status</span>
                 <span className="text-right">Updated</span>
@@ -294,7 +301,7 @@ export function IncidentsListPage() {
               </div>
 
               {/* Capsule Rows with Dashed Separators */}
-              <div className="divide-y divide-dashed divide-[#26262f] py-1">
+              <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)] py-1">
                 {pagedIncidents.map((incident) => {
                   const meta = sourceIconMeta(incident.source);
                   const SourceIcon = meta.Icon;
@@ -308,7 +315,7 @@ export function IncidentsListPage() {
                         onFocus={() => setPreviewId(incident.id)}
                         onClick={() => handleOpenIncident(incident.id)}
                         className={cn(
-                          'grid w-full grid-cols-1 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors md:grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] md:gap-3',
+                          'grid w-full grid-cols-1 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors md:grid-cols-[minmax(0,1fr)_76px_136px_84px_20px] md:gap-3',
                           isPreviewed
                             ? rowSelectedBorder(incident)
                             : 'border-transparent hover:border-[#2a2a34] hover:bg-[#191921]',
@@ -327,18 +334,14 @@ export function IncidentsListPage() {
                             <div className="truncate font-medium text-zinc-100">
                               {incident.title}
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[0.73rem] text-zinc-400">
-                              {incident.id}
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[0.72rem] text-zinc-400">
+                              <span className="truncate text-zinc-300">{incident.targetId}</span>
+                              <span className="shrink-0 rounded-full border border-[var(--border-input)] bg-[#18181f] px-1.5 py-0.2 text-[0.65rem] uppercase text-zinc-300">
+                                {incident.source}
+                              </span>
+                              <span className="truncate text-zinc-500">{incident.id}</span>
                             </div>
                           </div>
-                        </div>
-
-                        <div className="truncate font-mono text-zinc-300">{incident.targetId}</div>
-
-                        <div>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2 py-0.5 font-mono text-[0.72rem] uppercase text-zinc-300">
-                            {incident.source}
-                          </span>
                         </div>
 
                         <div
@@ -356,7 +359,7 @@ export function IncidentsListPage() {
                         </div>
 
                         <div className="hidden justify-end md:flex">
-                          <ArrowUpRight className="h-3.5 w-3.5 text-zinc-500" />
+                          <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
                         </div>
                       </button>
                     </div>
@@ -366,7 +369,7 @@ export function IncidentsListPage() {
 
               {/* Capsule Pagination Bar */}
               {totalPages > 1 && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#26262f] pt-4">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-4">
                   <Button
                     variant="ghost"
                     size="xs"
@@ -413,11 +416,11 @@ export function IncidentsListPage() {
         </section>
 
         {/* Right Inspector Island: Queue Telemetry & Preview */}
-        <aside className="af-island flex flex-col gap-5 p-5 sm:p-6">
+        <aside className="af-island flex min-w-0 flex-col gap-5 p-5 sm:p-6">
           {previewIncident && previewMeta ? (
             <>
               {/* Preview Header */}
-              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[#26262f] pb-4">
+              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
                 <div className="flex min-w-0 items-center gap-3">
                   <span
                     className={cn(
@@ -454,7 +457,7 @@ export function IncidentsListPage() {
                   {previewIncident.severity && (
                     <span
                       className={cn(
-                        'rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] uppercase',
+                        'rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.72rem] uppercase',
                         severityTextClass(previewIncident.severity),
                       )}
                     >
@@ -466,7 +469,7 @@ export function IncidentsListPage() {
               </div>
             </>
           ) : (
-            <div className="border-b border-dashed border-[#26262f] pb-4">
+            <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
               <h2 className="text-sm font-semibold text-zinc-100">Queue Telemetry</h2>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Hover or select an incident record to inspect details.
@@ -476,7 +479,7 @@ export function IncidentsListPage() {
 
           {/* 3-Column Dashed Metric Strip */}
           <div className="af-subcard overflow-hidden">
-            <div className="grid grid-cols-3 divide-x divide-dashed divide-[#26262f]">
+            <div className="grid grid-cols-3 divide-x divide-dashed divide-[var(--border-subtle-strong)]">
               <div className="px-3.5 py-3">
                 <div className="af-kpi-label">Total Queue</div>
                 <div className="mt-1.5 af-kpi-value text-zinc-100">
@@ -570,9 +573,11 @@ export function IncidentsListPage() {
               )
             }
           >
-            {previewIncident
-              ? `${previewIncident.title} is currently ${formatStatusLabel(previewIncident.status).toLowerCase()} on ${previewIncident.targetId}.`
-              : 'Queue is empty. Import an OSV advisory or run a targeted code audit to open incidents.'}
+            <p className="line-clamp-2 min-h-[2.6rem]">
+              {previewIncident
+                ? `${previewIncident.title} is currently ${formatStatusLabel(previewIncident.status).toLowerCase()} on ${previewIncident.targetId}.`
+                : 'Queue is empty. Import an OSV advisory or run a targeted code audit to open incidents.'}
+            </p>
           </InsightCard>
         </aside>
       </div>

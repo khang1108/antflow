@@ -6,10 +6,10 @@ import {
   type TelemetryWindow,
 } from '@/shared/api/telemetryApi';
 import { useIncidentsStore } from '@/store/useIncidentsStore';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
-import { HeroWelcomeBanner } from './HeroWelcomeBanner';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
 import { PriorityActionQueue } from './PriorityActionQueue';
@@ -18,33 +18,30 @@ import { GatewayRuntimeTab } from './GatewayRuntimeTab';
 import { PipelineFunnelPanel } from './PipelineFunnelPanel';
 import { WorkforceCostPanel } from './WorkforceCostPanel';
 import { LiveTelemetryFeed } from './LiveTelemetryFeed';
-import { TrustBenchPanel } from './TrustBenchPanel';
 
 type OverviewTab = 'dashboard' | 'gateway' | 'workforce';
 
 const TABS: ReadonlyArray<{ id: OverviewTab; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'gateway', label: 'Gateway & Canary' },
-  { id: 'workforce', label: 'Workforce & Trust' },
+  { id: 'workforce', label: 'Agent Teams & Trust' },
 ];
 
 const POLL_INTERVAL_MS = 5000;
 
 export function OverviewPage() {
-  const workers = useWorkforceStore((s) => s.workers);
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const selectWorker = useWorkforceStore((s) => s.selectWorker);
+  const authSession = useAppStore((s) => s.authSession);
+  const setRoute = useAppStore((s) => s.setRoute);
   const selectIncident = useIncidentsStore((s) => s.selectIncident);
 
-  const isAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
 
   const [windowDuration, setWindowDuration] = useState<TelemetryWindow>('24h');
   const [selectedTargetId, setSelectedTargetId] = useState('');
   const [activeTab, setActiveTab] = useState<OverviewTab>('dashboard');
   const [dashboard, setDashboard] = useState<TelemetryDashboardResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pollingPaused, setPollingPaused] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const requestSeqRef = useRef(0);
@@ -62,6 +59,7 @@ export function OverviewPage() {
         );
         if (reqId !== requestSeqRef.current) return;
         setDashboard(res);
+        setLastUpdatedAt(new Date().toLocaleTimeString([], { hour12: false }));
         setError(null);
       } catch (err) {
         if (signal?.aborted || reqId !== requestSeqRef.current) return;
@@ -70,7 +68,6 @@ export function OverviewPage() {
         );
       } finally {
         if (reqId === requestSeqRef.current) {
-          setLoading(false);
           setRefreshing(false);
         }
       }
@@ -89,14 +86,16 @@ export function OverviewPage() {
     void (async () => {
       await fetchDashboard(controller.signal);
     })();
-    const timer = window.setInterval(() => {
-      void fetchDashboard(controller.signal);
-    }, POLL_INTERVAL_MS);
+    const timer = pollingPaused
+      ? null
+      : window.setInterval(() => {
+          void fetchDashboard(controller.signal);
+        }, POLL_INTERVAL_MS);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      if (timer !== null) window.clearInterval(timer);
     };
-  }, [authSession, fetchDashboard]);
+  }, [authSession, fetchDashboard, pollingPaused]);
 
   const handleOpenIncident = (incidentId: string) => {
     selectIncident(incidentId);
@@ -105,13 +104,6 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      {/* Row 1: Floating Island Hero Banner */}
-      <HeroWelcomeBanner
-        displayName={authSession?.principal.displayName}
-        subsystems={dashboard?.subsystems ?? null}
-        loading={loading}
-      />
-
       {/* Floating Capsule Control & View Switcher Strip */}
       <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div
@@ -147,31 +139,39 @@ export function OverviewPage() {
             <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-zinc-400">
               Target
             </label>
-            <select
-              id="telemetry-target-select"
-              aria-label="Filter telemetry by target"
+            <Select
+              ariaLabel="Filter telemetry by target"
               value={selectedTargetId}
-              onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="af-capsule-select max-w-[210px]"
-            >
-              <option value="">All targets</option>
-              {(dashboard?.targets ?? []).map((t) => (
-                <option key={t.id} value={t.targetId}>
-                  {t.displayName} ({t.targetId})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedTargetId}
+              className="max-w-[210px]"
+              options={[
+                { value: '', label: 'All targets' },
+                ...(dashboard?.targets ?? []).map((t) => ({
+                  value: t.targetId,
+                  label: `${t.displayName} (${t.targetId})`,
+                })),
+              ]}
+            />
           </div>
 
-          <div className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#282830] bg-[#17171d] px-3.5 text-[0.72rem] text-zinc-300">
+          <button
+            type="button"
+            onClick={() => setPollingPaused((prev) => !prev)}
+            aria-pressed={pollingPaused}
+            aria-label={pollingPaused ? 'Resume live telemetry polling' : 'Pause live telemetry polling'}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              pollingPaused
+                ? 'border-[var(--border-primary)] bg-[var(--bg-elevated)] text-zinc-400 hover:text-zinc-200'
+                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15'
+            }`}
+          >
             <span
+              className={`h-1.5 w-1.5 rounded-full ${pollingPaused ? 'bg-zinc-400' : 'bg-emerald-400'}`}
               aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                error ? 'bg-rose-400' : 'animate-pulse bg-emerald-400'
-              }`}
             />
-            <span className="tabular-nums">Live · 5s</span>
-          </div>
+            {pollingPaused ? 'Paused' : 'Live'}
+            {lastUpdatedAt ? ` · ${lastUpdatedAt}` : ''}
+          </button>
 
           <Button
             variant="secondary"
@@ -223,7 +223,7 @@ export function OverviewPage() {
         {activeTab === 'dashboard' && (
           <div className="space-y-4">
             {/* Row 3: Spline Area Chart Island + Priority Action Queue Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
               <GatewayTrafficChart
                 buckets={dashboard?.trafficSeries.buckets ?? []}
                 markers={dashboard?.trafficSeries.markers ?? []}
@@ -240,11 +240,9 @@ export function OverviewPage() {
             </div>
 
             {/* Row 4: Recent Security Operations Island + Security Intake & Triage Funnel Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
-                workers={workers}
-                workforceTelemetry={dashboard?.workforceTelemetry ?? []}
                 onNavigate={setRoute}
                 onOpenIncident={handleOpenIncident}
               />
@@ -270,17 +268,10 @@ export function OverviewPage() {
         {activeTab === 'workforce' && (
           <div className="space-y-4">
             <WorkforceCostPanel
-              workforceTelemetry={dashboard?.workforceTelemetry ?? []}
-              workers={workers}
+              teamTelemetry={dashboard?.teamTelemetry ?? []}
               m7m8={dashboard?.kpis.m7m8Operations ?? null}
               m4m5={dashboard?.kpis.m4m5Trust ?? null}
               onOpenIncident={handleOpenIncident}
-              onSelectWorker={selectWorker}
-            />
-            <TrustBenchPanel
-              authenticated={Boolean(authSession)}
-              isAdmin={isAdmin}
-              targets={dashboard?.targets ?? []}
             />
             <LiveTelemetryFeed
               items={dashboard?.liveFeed ?? []}

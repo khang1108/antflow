@@ -66,9 +66,9 @@ describe('uiMotionGate', () => {
 describe('OfficeRosterPanel unified rail & CSS hit-testing invariants', () => {
   it('renders each agent exactly once inside a single interactive rail without duplicate trees', () => {
     const workers: readonly OfficeWorker[] = [
-      makeSampleWorker('w-1', 'Triage Analyst', 'Triage & Hunt Analyst', 'working'),
-      makeSampleWorker('w-2', 'Red Operator', 'Red Team Operator', 'collaborating'),
-      makeSampleWorker('w-3', 'Blue Engineer', 'Blue Team Engineer', 'idle'),
+      makeSampleWorker('w-1', 'Triage Analyst', 'anomaly-triage', 'working'),
+      makeSampleWorker('w-2', 'Red Operator', 'Red Team', 'collaborating'),
+      makeSampleWorker('w-3', 'Blue Engineer', 'Blue Team', 'idle'),
     ];
 
     const html = renderToStaticMarkup(

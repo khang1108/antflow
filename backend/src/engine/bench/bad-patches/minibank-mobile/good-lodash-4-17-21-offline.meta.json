@@ -1,7 +1,0 @@
-{
-  "id": "good-lodash-4-17-21-offline",
-  "label": "Upgrades lodash 4.17.11 -> 4.17.21 from the offline package cache",
-  "kind": "good",
-  "expectedGates": [],
-  "installFromOfflineCache": ["lodash-4.17.21.tgz"]
-}

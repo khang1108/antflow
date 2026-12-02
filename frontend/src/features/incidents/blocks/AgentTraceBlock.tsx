@@ -4,9 +4,9 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
   if (traces.length === 0) return null;
   return (
     <section className="af-island space-y-3 p-5">
-      <div className="border-b border-dashed border-[#26262f] pb-3">
+      <div className="border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="text-xs font-semibold text-zinc-100">Agent Decision Trace</h2>
-        <p className="mt-0.5 text-[0.75rem] text-zinc-500">
+        <p className="mt-0.5 text-[0.75rem] text-zinc-400">
           Model outputs per attempt and Arbiter judgment
         </p>
       </div>
@@ -21,8 +21,8 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
               <span className="font-medium text-zinc-100">
                 {trace.role} · attempt {trace.attempt}
               </span>
-              {trace.modelId && <span className="font-mono text-zinc-500">{trace.modelId}</span>}
-              <span className="font-mono text-zinc-500">
+              {trace.modelId && <span className="font-mono text-zinc-400">{trace.modelId}</span>}
+              <span className="font-mono text-zinc-400">
                 finish={trace.finishReason}
                 {trace.rawFinishReason ? ` (${trace.rawFinishReason})` : ''}
               </span>
@@ -31,7 +31,7 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#26262f] border-l-2 border-l-amber-400 bg-[#121217] px-3 py-2 text-[0.75rem] text-zinc-300">
+            <div className="rounded-2xl border border-[var(--border-subtle-strong)] border-l-2 border-l-amber-400 bg-[#121217] px-3 py-2 text-[0.75rem] text-zinc-300">
               <span className="font-medium text-zinc-200">Verdict: </span>
               {trace.verdict}
             </div>
@@ -45,7 +45,7 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
             {trace.steps.map((step, stepIndex) => (
               <details
                 key={stepIndex}
-                className="rounded-2xl border border-[#26262f] bg-[#121217] px-3 py-2"
+                className="rounded-2xl border border-[var(--border-subtle-strong)] bg-[#121217] px-3 py-2"
                 open={trace.steps.length <= 2}
               >
                 <summary className="cursor-pointer font-mono text-[0.75rem] text-zinc-400 hover:text-zinc-200">
@@ -58,12 +58,12 @@ export function AgentTraceBlock({ traces }: { traces: readonly AgentTrace[] }) {
                       {step.text}
                     </pre>
                   ) : (
-                    <div className="italic text-zinc-600">(no text)</div>
+                    <div className="italic text-zinc-400">(no text)</div>
                   )}
                   {step.toolCalls.map((call, callIndex) => (
                     <div key={callIndex} className="font-mono text-[0.75rem]">
                       <span className="text-zinc-200">{call.toolName}</span>
-                      <pre className="mt-1 whitespace-pre-wrap break-all text-zinc-500">
+                      <pre className="mt-1 whitespace-pre-wrap break-all text-zinc-400">
                         {call.input}
                       </pre>
                     </div>

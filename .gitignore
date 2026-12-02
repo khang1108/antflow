@@ -45,5 +45,6 @@ Thumbs.db
 .playwright-mcp
 .superpowers
 # Local agent tooling (not part of the product)
-.agents/skills/taste-skill/
+.agents
 .claude/
+data

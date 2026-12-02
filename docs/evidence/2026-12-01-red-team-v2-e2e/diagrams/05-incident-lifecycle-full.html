@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incident lifecycle — from reconfirm to resolved</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Tokens ─────────────────────────────────────────────────── */
+    :root {
+      --color-paper:       #f5f5f5;
+      --color-paper-2:     #ececec;
+      --color-ink:         #2d3142;
+      --color-muted:       #4f5d75;
+      --color-soft:        #5a6580;
+      --color-rule:        rgba(45,49,66,0.12);
+      --color-rule-solid:  rgba(79,93,117,0.25);
+      --color-accent:      #bf4520;
+      --color-accent-tint: rgba(191,69,32,0.08);
+      --color-link:        #2e5aa8;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Noto Serif', 'Noto Serif KR', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      min-height: 100vh;
+      padding: 3rem 2rem;
+      color: var(--color-ink);
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; }
+
+    /* ── Header ─────────────────────────────────────────────────── */
+    .header { margin-bottom: 2.5rem; }
+
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.75rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 1rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 52ch;
+    }
+
+    /* ── Diagram container ────────────────────────────────────────── */
+    /* Default: clean, borderless — diagram sits directly on the page paper.
+       For the framed/boxed variant, uncomment the background/border/padding below. */
+    .diagram-container {
+      background: transparent;
+      border: none;
+      padding: 0;
+      overflow-x: auto;
+      /* background: var(--color-paper-2); */
+      /* border: 1px solid var(--color-rule); */
+      /* border-radius: 8px; */
+      /* padding: 1.5rem; */
+    }
+
+    svg { width: 100%; min-width: 1000px; display: block; }  /* == viewBox width: never scale the type ramp down */
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    /* ── Info cards ───────────────────────────────────────────────── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.875rem;
+      padding-bottom: 0.875rem;
+      border-bottom: 1px solid rgba(45,49,66,0.08);
+    }
+
+    .card-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .card-dot.ink    { background: var(--color-ink); }
+    .card-dot.muted  { background: var(--color-muted); }
+    .card-dot.coral  { background: var(--color-accent); }
+    .card-dot.link   { background: var(--color-link); }
+    .card-dot.soft   { background: var(--color-soft); }
+
+    .card h3 {
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--color-ink);
+      letter-spacing: -0.005em;
+    }
+
+    .card ul {
+      list-style: none;
+      color: var(--color-muted);
+      font-size: 0.8125rem;
+      line-height: 1.55;
+    }
+
+    .card li {
+      margin-bottom: 0.3rem;
+      padding-left: 0.875rem;
+      position: relative;
+    }
+
+    .card li::before {
+      content: '—';
+      position: absolute;
+      left: 0;
+      color: rgba(45,49,66,0.25);
+      font-size: 0.75rem;
+    }
+
+    /* ── Footer ─────────────────────────────────────────────────── */
+    .footer {
+      margin-top: 2rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid rgba(45,49,66,0.10);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  
+    svg { min-width: 1000px; }
+    .cards { grid-template-columns: 1.1fr 1fr 0.9fr; }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-soft); margin-bottom: 0.5rem; }
+    .card li code { font-family: var(--font-mono); font-size: 0.74rem; }
+    @media print { svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Workflow · incident lifecycle</p>
+      <h1>Incident lifecycle — from reconfirm to resolved</h1>
+      <p class="subtitle">The states one incident moves through (incidents.stateMachine.ts), with the loops that send it back and the two ways it can end.</p>
+    </div>
+    <div class="diagram-container">
+<svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="incident-lifecycle-full-title incident-lifecycle-full-desc">
+<title id="incident-lifecycle-full-title">Incident lifecycle</title>
+<desc id="incident-lifecycle-full-desc">An incident moves from reconfirm through remediation to a human approval, an open Draft PR and resolution, with a staging canary and escalation as recovery loops and failed or cancelled as terminal outcomes.</desc>
+<defs>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.1)"/></pattern>
+  <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+  <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+  <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  <marker id="arrow-sm" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto"><polygon points="0 0, 6 2.5, 0 5" fill="#4f5d75"/></marker>
+  <marker id="arrow-dim" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="rgba(45,49,66,0.45)"/></marker>
+  
+</defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+<rect x="24" y="36" width="952" height="140" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.1)" stroke-width="1"/><text x="40" y="54" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.14em">PROGRESS</text>
+<rect x="24" y="212" width="952" height="112" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.1)" stroke-width="1"/><text x="40" y="230" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.14em">WAIT · RECOVERY</text>
+<rect x="24" y="348" width="952" height="112" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.1)" stroke-width="1"/><text x="40" y="366" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.14em">TERMINAL</text>
+<circle cx="88" cy="124" r="6" fill="#2d3142"/>
+<path d="M 94,124 L 120,124" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 240,124 L 296,124" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="247.7" y="104" width="40.6" height="12" rx="2" fill="#f5f5f5"/><text x="268.0" y="113" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REPLAY</text>
+<path d="M 416,124 L 472,124" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="418.2" y="104" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="444.0" y="113" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">VERIFIED</text>
+<path d="M 592,124 L 648,124" fill="none" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<rect x="594.2" y="104" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="620.0" y="113" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">APPROVED</text>
+<path d="M 768,124 L 824,124" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="775.7" y="104" width="40.6" height="12" rx="2" fill="#f5f5f5"/><text x="796.0" y="113" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MERGED</text>
+<path d="M 356,96 L 356,76 Q 356,68 364,68 L 700,68 Q 708,68 708,76 L 708,96" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="500.8" y="48" width="62.4" height="12" rx="2" fill="#f5f5f5"/><text x="532.0" y="57" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">AUTONOMY 2</text>
+<path d="M 312,152 L 312,244" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="263.4" y="192.0" width="40.6" height="12" rx="2" fill="#f5f5f5"/><text x="283.7" y="201.0" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CANARY</text>
+<path d="M 336,244 L 336,152" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="344.0" y="220" width="57.0" height="12" rx="2" fill="#f5f5f5"/><text x="372.5" y="229" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PASS/FAIL</text>
+<path d="M 556,152 L 556,244" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="564.0" y="192.0" width="51.5" height="12" rx="2" fill="#f5f5f5"/><text x="589.75" y="201.0" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REJECTED</text>
+<path d="M 496,244 L 496,208 Q 496,200 488,200 L 400,200 Q 392,200 392,192 L 392,152" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="415.5" y="180" width="57.0" height="12" rx="2" fill="#f5f5f5"/><text x="444.0" y="189" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RE-ENGAGE</text>
+<rect x="120" y="96" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="120" y="96" width="120" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="128" y="102" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="138.0" y="111" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">P1</text>
+<text x="180.0" y="132.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Reconfirm</text>
+<text x="180.0" y="146.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">exploiting</text>
+<rect x="296" y="96" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="296" y="96" width="120" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="304" y="102" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="314.0" y="111" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">P2</text>
+<text x="356.0" y="132.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Remediate</text>
+<text x="356.0" y="146.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">contained_remediating</text>
+<rect x="472" y="96" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="472" y="96" width="120" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="480" y="102" width="20" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.5)" stroke-width="0.8"/>
+<text x="490.0" y="111" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">P3</text>
+<text x="532.0" y="132.5" fill="#bf4520" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Await human</text>
+<text x="532.0" y="146.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" opacity="0.85">awaiting_approval</text>
+<rect x="648" y="96" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="648" y="96" width="120" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="656" y="102" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="666.0" y="111" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">P4</text>
+<text x="708.0" y="132.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Draft PR open</text>
+<text x="708.0" y="146.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">pr_opened</text>
+<rect x="824" y="96" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="824" y="96" width="120" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="832" y="102" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="842.0" y="111" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">P5</text>
+<text x="884.0" y="132.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Resolved</text>
+<text x="884.0" y="146.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">resolved</text>
+<rect x="232" y="244" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="232" y="244" width="120" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="240" y="250" width="30" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="255.0" y="259" fill="rgba(45,49,66,0.7)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WAIT</text>
+<text x="292.0" y="280.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Staging canary</text>
+<text x="292.0" y="294.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">rolling_out</text>
+<rect x="472" y="244" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="472" y="244" width="120" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="480" y="250" width="30" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="495.0" y="259" fill="rgba(45,49,66,0.7)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WAIT</text>
+<text x="532.0" y="280.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Escalated</text>
+<text x="532.0" y="294.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">escalated</text>
+<rect x="296" y="380" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="296" y="380" width="120" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="304" y="386" width="25" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="316.5" y="395" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">END</text>
+<text x="356.0" y="416.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Failed</text>
+<text x="356.0" y="430.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">failed</text>
+<rect x="472" y="380" width="120" height="56" rx="6" fill="#f5f5f5"/>
+<rect x="472" y="380" width="120" height="56" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.2)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="480" y="386" width="25" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+<text x="492.5" y="395" fill="rgba(45,49,66,0.7)" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">END</text>
+<text x="532.0" y="416.5" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle" font-weight="600">Cancelled</text>
+<text x="532.0" y="430.5" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">cancelled</text>
+<text x="640" y="404" fill="#2d3142" font-size="14" font-family="'Instrument Serif', serif" text-anchor="start" font-style="italic">any active state</text>
+<path d="M 636 410 Q 616 410 594 408" fill="none" stroke="rgba(45,49,66,0.4)" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="594" cy="408" r="2" fill="#2d3142"/>
+<text x="640" y="422" fill="#2d3142" font-size="14" font-family="'Instrument Serif', serif" text-anchor="start" font-style="italic">can end in either box</text>
+<text x="40" y="268" fill="#4f5d75" font-size="14" font-family="'Instrument Serif', serif" text-anchor="start" font-style="italic">a reconfirm miss closes</text>
+<path d="M 96 256 Q 172 238 180 154" fill="none" stroke="rgba(45,49,66,0.3)" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="180" cy="154" r="2" fill="#4f5d75"/>
+<text x="40" y="286" fill="#4f5d75" font-size="14" font-family="'Instrument Serif', serif" text-anchor="start" font-style="italic">as not_exploitable</text>
+<line x1="40" y1="484" x2="960" y2="484" stroke="rgba(45,49,66,0.1)" stroke-width="0.8"/>
+<text x="40" y="500" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="512" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="68" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Phase</text>
+<rect x="121.2" y="512" width="20" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="149.2" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Focal: waits on a human</text>
+<rect x="293.12" y="512" width="20" height="12" rx="3" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="321.12" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Wait / recovery</text>
+<rect x="424.72" y="512" width="20" height="12" rx="3" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.2)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="452.72" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Cancelled</text>
+<path d="M 526.08,518 L 546.08,518" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="554.08" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Transition</text>
+<path d="M 632.48,518 L 652.48,518" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="660.48" y="522" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif" text-anchor="start">Re-entry</text>
+</svg>
+    </div>
+    <div class="cards">
+      <div class="card"><p class="eyebrow">P1 → P5</p><div class="card-header"><span class="card-dot ink"></span><h3>The happy path</h3></div><ul><li>P1: step 03 replays the confirmed exploit on the campaign's frozen system</li><li>P2: containment + Red↔Blue engagement + patch verification</li><li>P4 → P5: a person merges the Draft PR; AntFlow never does</li></ul></div><div class="card"><p class="eyebrow">P3 · focal</p><div class="card-header"><span class="card-dot coral"></span><h3>Where the E2E incident stopped</h3></div><ul><li><code>inc_d85fc4b4</code> reached P3 after verification 3/3</li><li>The change was classed <code>stateful</code> → autonomy 3, so a human approval is required</li><li><em>Autonomy 2</em> (signed policy, stateless change) may open the Draft PR without waiting</li></ul></div><div class="card"><p class="eyebrow">Recovery · terminal</p><div class="card-header"><span class="card-dot muted"></span><h3>Loops, not dead ends</h3></div><ul><li>A staging canary always returns to P2: a pass publishes, a fail escalates</li><li>Escalation (patch bypassed, approval rejected) re-engages Blue</li><li>Every active state can still end as <code>failed</code> or <code>cancelled</code></li></ul></div>
+    </div>
+    <div class="footer">
+      <span>AntFlow ShieldOps · State machine (lifecycle phase map)</span>
+      <span>backend/src/workflow/incident · 2026-12-02</span>
+    </div>
+  </div>
+</body>
+</html>

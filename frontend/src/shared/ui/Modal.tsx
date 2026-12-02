@@ -40,17 +40,17 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'modal-dialog-enter max-h-[90dvh] w-full overflow-y-auto rounded-[24px] border border-[#282830] bg-[#121217] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)]',
+          'modal-dialog-enter max-h-[90dvh] w-full overflow-y-auto rounded-[24px] border border-[var(--border-input)] bg-[#121217] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.05)]',
           maxWidthClassName,
         )}
       >
-        <div className="mb-4 flex items-center justify-between border-b border-dashed border-[#26262f] pb-3.5">
+        <div className="mb-4 flex items-center justify-between border-b border-dashed border-[var(--border-subtle-strong)] pb-3.5">
           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="grid h-8 w-8 place-items-center rounded-full border border-[#282830] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100"
+            className="grid h-8 w-8 place-items-center rounded-full border border-[var(--border-input)] bg-[#18181f] text-zinc-400 transition-colors hover:border-zinc-600 hover:bg-[#22222b] hover:text-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>

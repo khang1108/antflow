@@ -25,12 +25,12 @@ export function ChannelBridgeNode({ data }: NodeProps) {
       <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-[#fb923c] !bg-[#fb923c]" />
 
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-[#fb923c]">
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-[#fb923c]">
           <Network className="h-3 w-3" />
           {proto}
         </span>
         {peer && (
-          <span className="truncate font-mono text-[10px] text-zinc-400">
+          <span className="truncate font-mono text-[11px] text-zinc-400">
             → {peer}
           </span>
         )}
@@ -48,13 +48,13 @@ export function ChannelBridgeNode({ data }: NodeProps) {
             e.stopPropagation();
             onJumpToPeer(peer);
           }}
-          className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-[#0d0d11] px-2.5 py-0.5 font-mono text-[10px] text-[#fb923c] hover:border-[#fb923c]"
+          className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-[#0d0d11] px-2.5 py-0.5 font-mono text-[11px] text-[#fb923c] hover:border-[#fb923c]"
         >
           Jump to {peer}
           <ArrowRight className="h-2.5 w-2.5" />
         </button>
       ) : (
-        <div className="mt-1.5 truncate font-mono text-[10px] text-zinc-500">
+        <div className="mt-1.5 truncate font-mono text-[11px] text-zinc-400">
           {entity.sourceFile}:{entity.line}
         </div>
       )}

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { httpClient } from '@/shared/auth/authClient';
 import { API_ENDPOINTS } from '@/shared/config/endpoints';
 
+export const agentTeamSchema = z.enum(['red', 'blue', 'arbiter', 'intel']);
+export type AgentTeam = z.infer<typeof agentTeamSchema>;
+
 export const telemetryWindowSchema = z.enum(['15m', '1h', '24h', '7d', '30d']);
 export type TelemetryWindow = z.infer<typeof telemetryWindowSchema>;
 
@@ -77,26 +80,12 @@ export const telemetryDashboardResponseSchema = z.object({
       round1FindingsCount: z.number().int().nonnegative(),
       round1BypassedCount: z.number().int().nonnegative(),
       round1BypassRatePct: z.number().min(0).max(100).nullable(),
-      gateRejectionsByGate: z.object({
-        G1: z.number().int().nonnegative(),
-        G2: z.number().int().nonnegative(),
-        G3: z.number().int().nonnegative(),
-        G4: z.number().int().nonnegative(),
-        G5: z.number().int().nonnegative(),
-        G6: z.number().int().nonnegative(),
-        G7: z.number().int().nonnegative(),
+      /** Design §9: failed patch-verification checks in the window. */
+      checkRejections: z.object({
+        tests: z.number().int().nonnegative(),
+        judge_fixed: z.number().int().nonnegative(),
+        integrity: z.number().int().nonnegative(),
       }),
-      latestBench: z
-        .object({
-          targetId: z.string(),
-          badCaught: z.number().int().nonnegative(),
-          badTotal: z.number().int().nonnegative(),
-          falseRejects: z.number().int().nonnegative(),
-          goodTotal: z.number().int().nonnegative(),
-          baselineBadCaught: z.number().int().nonnegative(),
-          completedAt: z.string(),
-        })
-        .nullable(),
     }),
     m6Rollout: z.object({
       totalRollouts: z.number().int().nonnegative(),
@@ -168,6 +157,7 @@ export const telemetryDashboardResponseSchema = z.object({
       containedOrCanary: z.number().int().nonnegative(),
       awaitingHumanOrPrOpen: z.number().int().nonnegative(),
       resolved: z.number().int().nonnegative(),
+      inconclusive: z.number().int().nonnegative().default(0),
       escalatedOrFailed: z.number().int().nonnegative(),
     }),
   }),
@@ -225,15 +215,11 @@ export const telemetryDashboardResponseSchema = z.object({
       )
       .default([]),
   }),
-  workforceTelemetry: z.array(
+  teamTelemetry: z.array(
     z.object({
-      workerId: z.string(),
-      slug: z.string(),
-      displayName: z.string(),
-      roleTitle: z.string(),
-      department: z.string(),
-      lifecycleState: z.string(),
-      tier: z.enum(['fast', 'strong', 'deterministic']),
+      team: agentTeamSchema,
+      label: z.string(),
+      openRuns: z.number().int().nonnegative(),
       activeIncidentId: z.string().nullable(),
       activeIncidentTitle: z.string().nullable(),
       inputTokens: z.number().int().nonnegative(),
@@ -265,7 +251,7 @@ export const telemetryDashboardResponseSchema = z.object({
       severity: z.string().nullable(),
       status: z.string(),
       progressPct: z.number().int().min(0).max(100),
-      workerSlugs: z.array(z.string()),
+      teams: z.array(agentTeamSchema),
       openedAt: z.string(),
       updatedAt: z.string(),
     }),
@@ -275,7 +261,7 @@ export const telemetryDashboardResponseSchema = z.object({
 export type TelemetryDashboardResponse = z.infer<typeof telemetryDashboardResponseSchema>;
 export type TelemetryTrafficBucket = TelemetryDashboardResponse['trafficSeries']['buckets'][number];
 export type TelemetryTrafficMarker = TelemetryDashboardResponse['trafficSeries']['markers'][number];
-export type TelemetryWorkforceItem = TelemetryDashboardResponse['workforceTelemetry'][number];
+export type TelemetryTeamItem = TelemetryDashboardResponse['teamTelemetry'][number];
 export type TelemetryLiveFeedItem = TelemetryDashboardResponse['liveFeed'][number];
 export type TelemetryRecentOperation = TelemetryDashboardResponse['recentOperations'][number];
 export type TelemetryContainmentShield = TelemetryDashboardResponse['activeDefenses']['containmentShields'][number];

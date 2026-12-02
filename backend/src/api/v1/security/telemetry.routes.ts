@@ -2,7 +2,7 @@ import { NotFoundError } from '../../../core/errors';
 import {
   telemetryDashboardQuerySchema,
   telemetryDashboardResponseSchema,
-} from '../../../monitoring/telemetry.schemas';
+} from '../../../workflow/signals/runtime/telemetry.schemas';
 import { responseRedactor, toCtx, type SecurityRouteRegistrar } from './shared';
 
 export const registerTelemetryRoutes: SecurityRouteRegistrar = (app, options) => {

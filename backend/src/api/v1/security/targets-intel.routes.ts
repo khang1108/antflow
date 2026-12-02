@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../../../core/errors';
-import { targetManifestSchema } from '../../../engine/contracts/types';
-import { describeSkillPacks } from '../../../engine/runtime/skills';
-import { createOsvClient } from '../../../intel/osvClient';
-import { resolveTargetEcosystems } from '../../../targets/pipelineConfig';
+import { targetManifestSchema } from '../../../contracts/types';
+import { describeSkillPacks } from '../../../workforce/harness/definitions/skills';
+import { createOsvClient } from '../../../workflow/signals/intel/osvClient';
+import { resolveTargetEcosystems } from '../../../platform/targets/pipelineConfig';
 import {
   readManagedSource,
   TargetOnboardingService,
-} from '../../../targets/targetOnboarding.service';
-import type { SecurityTargetRecord } from '../../../targets/targets.repository';
+} from '../../../platform/targets/targetOnboarding.service';
+import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
 import {
   getSharedWatchdogRuntime,
   responseRedactor,
@@ -24,13 +24,13 @@ const targetIdSlugSchema = z
   .max(120)
   .regex(/^[a-z0-9-]+$/, 'targetId must be lowercase alphanumeric with hyphens');
 
-function serializeTargetRecord(record: SecurityTargetRecord, fixturesRoot: string) {
+function serializeTargetRecord(record: SecurityTargetRecord, targetsRoot: string) {
   return {
     ...record,
     language: record.manifest.runtime.language,
     ecosystems: resolveTargetEcosystems(record.manifest),
     defaultSkillPacks: [...record.manifest.defaultSkillPacks],
-    source: readManagedSource(fixturesRoot, record.targetId),
+    source: readManagedSource(targetsRoot, record.targetId),
     gatewayUpstreamUrl: record.manifest.production?.upstreamUrl ?? null,
   };
 }
@@ -44,6 +44,7 @@ const onboardTargetBodySchema = z.object({
   ownerPrincipalId: z.string().trim().min(1).max(120).optional(),
   pipelineYaml: z.string().max(32_768).optional(),
   envText: z.string().max(65_536).optional(),
+  systemEnvText: z.string().max(65_536).optional(),
 });
 
 const updateTargetConfigBodySchema = z.object({
@@ -53,6 +54,8 @@ const updateTargetConfigBodySchema = z.object({
   pipelineYaml: z.string().min(1).max(32_768),
   envText: z.string().max(65_536).optional(),
   clearEnv: z.boolean().optional(),
+  systemEnvText: z.string().max(65_536).optional(),
+  clearSystemEnv: z.boolean().optional(),
 });
 
 const resyncTargetBodySchema = z
@@ -91,7 +94,7 @@ function normalizeLookupAdvisoryId(raw: string): string {
 }
 
 export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options) => {
-  const { targetsRepo, orgRepo, intel, clock, fixturesRoot } = options;
+  const { targetsRepo, orgRepo, intel, clock, targetsRoot } = options;
 
   function scheduleTargetOsvScan(
     orgId: string,
@@ -120,7 +123,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
       orgRepo,
       audits: options.audits,
       clock,
-      fixturesRoot,
+      targetsRoot,
       worktreesRoot: options.worktreesRoot,
       vaultCrypto: options.vaultCrypto,
       gateway: options.gateway,
@@ -154,7 +157,7 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     const { id } = targetIdParamsSchema.parse(request.params);
     const target = await targetsRepo.getByTargetId(toCtx(request).orgId, id);
     if (!target) throw new NotFoundError(`Target '${id}' not found`);
-    return responseRedactor.redactObject(serializeTargetRecord(target, fixturesRoot));
+    return responseRedactor.redactObject(serializeTargetRecord(target, targetsRoot));
   });
 
   app.get('/targets/:id/config', { preHandler: options.requireRoles('org_admin') }, async (request) => {

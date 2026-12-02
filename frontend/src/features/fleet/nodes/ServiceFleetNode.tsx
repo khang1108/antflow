@@ -19,18 +19,22 @@ export function ServiceFleetNode({ data }: NodeProps) {
           ? 'border-[#fb923c] bg-[#1c1410]'
           : isSelected
             ? 'border-zinc-400 bg-[#1a1a22]'
-            : 'border-[#2b2b34] bg-[#14141a] hover:border-zinc-600'
+            : 'border-[#2b2b34] bg-[var(--bg-input)] hover:border-zinc-600'
       }`}
     >
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-zinc-700 !bg-zinc-500" />
       <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-zinc-700 !bg-zinc-500" />
+      <Handle id="top-target" type="target" position={Position.Top} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="top-source" type="source" position={Position.Top} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="bottom-target" type="target" position={Position.Bottom} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="bottom-source" type="source" position={Position.Bottom} className="!h-2 !w-2 !opacity-0" />
 
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-mono text-xs font-semibold text-zinc-100">
           {service.targetId}
         </span>
         {isAffectedByCve && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#fb923c]/40 bg-[#fb923c]/10 px-2 py-0.5 font-mono text-[10px] font-medium text-[#fb923c]">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#fb923c]/40 bg-[#fb923c]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#fb923c]">
             <ShieldAlert className="h-2.5 w-2.5" />
             CVE
           </span>
@@ -41,8 +45,8 @@ export function ServiceFleetNode({ data }: NodeProps) {
         {service.files} files · {service.entrypoints} entries · {service.sinks} sinks
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-[#26262f] pt-2">
-        <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+      <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-[var(--border-subtle-strong)] pt-2">
+        <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
           {service.externalCalls} ext calls
         </span>
         <button

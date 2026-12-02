@@ -3,10 +3,10 @@ import { registerAuditsRoutes } from './audits.routes';
 import {
   FleetGraphService,
   getSharedFleetGraphService,
-} from '../../../engine/code-graph/fleetGraph.service';
-import { FleetCoordinationService } from '../../../fleet/fleetCoordination.service';
-import { TargetOnboardingService } from '../../../targets/targetOnboarding.service';
-import { registerBenchDemoRoutes } from './bench-demo.routes';
+} from '../../../platform/fleet/fleetGraph.service';
+import { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
+import { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
+import { registerCampaignRoutes } from './campaigns.routes';
 import { registerDefenseRolloutRoutes } from './defense-rollouts.routes';
 import { registerFleetCoordinationRoutes } from './fleet-coordination.routes';
 import { registerFleetGraphRoutes } from './fleet-graph.routes';
@@ -15,6 +15,7 @@ import { registerIncidentsRoutes } from './incidents.routes';
 import { type SecurityRoutesOptions } from './shared';
 import { registerTargetsIntelRoutes } from './targets-intel.routes';
 import { registerTelemetryRoutes } from './telemetry.routes';
+import { registerSystemsRoutes } from './systems.routes';
 import { registerWatchdogRoutes } from './watchdog.routes';
 
 export type { SecurityRoutesOptions } from './shared';
@@ -29,7 +30,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
     options.fleetGraphService ??
     getSharedFleetGraphService(options.targetsRepo) ??
     new FleetGraphService({
-      fixturesRoot: options.fixturesRoot,
+      targetsRoot: options.targetsRoot,
       targetsRepo: options.targetsRepo,
       vaultCrypto: options.vaultCrypto,
     });
@@ -43,7 +44,7 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
       orgRepo: options.orgRepo,
       audits: options.audits,
       clock: options.clock,
-      fixturesRoot: options.fixturesRoot,
+      targetsRoot: options.targetsRoot,
       worktreesRoot: options.worktreesRoot,
       vaultCrypto: options.vaultCrypto,
       gateway: options.gateway,
@@ -61,13 +62,14 @@ export const securityRoutes: FastifyPluginAsync<SecurityRoutesOptions> = async (
 
   registerGovernanceRoutes(app, resolvedOptions);
   registerDefenseRolloutRoutes(app, resolvedOptions);
-  registerBenchDemoRoutes(app, resolvedOptions);
   registerTargetsIntelRoutes(app, resolvedOptions);
   registerWatchdogRoutes(app, resolvedOptions);
   registerIncidentsRoutes(app, resolvedOptions);
   registerAuditsRoutes(app, resolvedOptions);
+  registerCampaignRoutes(app, resolvedOptions);
   registerFleetGraphRoutes(app, resolvedOptions);
   registerFleetCoordinationRoutes(app, resolvedOptions);
+  registerSystemsRoutes(app, resolvedOptions);
   if (resolvedOptions.telemetry) {
     registerTelemetryRoutes(app, resolvedOptions);
   }

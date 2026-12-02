@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ScanSearch,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -22,13 +23,16 @@ import {
   type RegisteredTargetDto,
 } from '@/shared/api/securityApi';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { useWorkforceStore } from '@/store/useWorkforceStore';
+import { useAppStore } from '@/store/useAppStore';
 import { RemoveRepositoryModal } from './RemoveRepositoryModal';
+import { SystemBadge, SystemsPanel } from './SystemsPanel';
+import { systemOf, useSystems } from './useSystems';
 import {
   TARGETS_UPDATED_EVENT,
   dispatchTargetsUpdated,
@@ -41,13 +45,16 @@ import {
 } from './repositories.utils';
 
 export function RepositoriesPage() {
-  const authSession = useWorkforceStore((s) => s.authSession);
-  const setRoute = useWorkforceStore((s) => s.setRoute);
-  const openKnowledgeGraph = useWorkforceStore((s) => s.openKnowledgeGraph);
-  const setSecurityTargets = useWorkforceStore((s) => s.setSecurityTargets);
-  const showToast = useWorkforceStore((s) => s.showToast);
+  const authSession = useAppStore((s) => s.authSession);
+  const setRoute = useAppStore((s) => s.setRoute);
+  const openCampaign = useAppStore((s) => s.openCampaign);
+  const openRepository = useAppStore((s) => s.openRepository);
+  const openKnowledgeGraph = useAppStore((s) => s.openKnowledgeGraph);
+  const setSecurityTargets = useAppStore((s) => s.setSecurityTargets);
+  const showToast = useAppStore((s) => s.showToast);
 
   const isOrgAdmin = (authSession?.principal.roles ?? []).includes('org_admin');
+  const systems = useSystems();
 
   const [targets, setTargets] = useState<RegisteredTargetDto[]>([]);
   const [fleetCrossLinksCount, setFleetCrossLinksCount] = useState<number | null>(null);
@@ -267,34 +274,34 @@ export function RepositoriesPage() {
 
       {/* Unified Dashed-Divider KPI Island */}
       <section className="af-island overflow-hidden">
-        <div className="grid grid-cols-2 divide-y divide-dashed divide-[#26262f] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+        <div className="grid grid-cols-2 divide-y divide-dashed divide-[var(--border-subtle-strong)] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           <div className="p-5 transition-colors hover:bg-[#16161d]/60">
             <div className="af-kpi-label">Registered Repos</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
               {kpi.repoCount}
             </div>
-            <div className="mt-1 text-[0.75rem] text-zinc-500">
+            <div className="mt-1 text-[0.75rem] text-zinc-400">
               Active CI/CD pipeline targets
             </div>
           </div>
 
           <div className="p-5 transition-colors hover:bg-[#16161d]/60">
-            <div className="af-kpi-label">Service Pods &amp; Shared Team</div>
+            <div className="af-kpi-label">Service Pods &amp; Agent Teams</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
-              {kpi.repoCount} <span className="text-sm font-normal text-zinc-500">·</span> 8
+              {kpi.repoCount} <span className="text-sm font-normal text-zinc-400">·</span> 4
             </div>
-            <div className="mt-1 text-[0.75rem] text-zinc-500 tabular-nums">
-              8 shared HQ workers across service pods
+            <div className="mt-1 text-[0.75rem] text-zinc-400 tabular-nums">
+              4 agent teams across service pods
             </div>
           </div>
 
           <div className="p-5 transition-colors hover:bg-[#16161d]/60">
             <div className="af-kpi-label">Graphify Entrypoints &amp; Sinks</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
-              {kpi.entrypoints} <span className="text-sm font-normal text-zinc-500">/</span>{' '}
+              {kpi.entrypoints} <span className="text-sm font-normal text-zinc-400">/</span>{' '}
               {kpi.sinks}
             </div>
-            <div className="mt-1 text-[0.75rem] text-zinc-500">
+            <div className="mt-1 text-[0.75rem] text-zinc-400">
               AST routes &amp; sensitive sinks
             </div>
           </div>
@@ -304,7 +311,7 @@ export function RepositoriesPage() {
             <div className="mt-1.5 af-kpi-value text-zinc-100">
               {kpi.crossLinks}
             </div>
-            <div className="mt-1 text-[0.75rem] text-zinc-500">
+            <div className="mt-1 text-[0.75rem] text-zinc-400">
               HTTP, Kafka, MQ, gRPC links
             </div>
           </div>
@@ -312,7 +319,7 @@ export function RepositoriesPage() {
       </section>
 
       {loading ? (
-        <div className="af-island px-6 py-14 text-center text-xs text-zinc-500">
+        <div className="af-island px-6 py-14 text-center text-xs text-zinc-400">
           Loading repositories and 3D service pod topology…
         </div>
       ) : targets.length === 0 ? (
@@ -336,7 +343,7 @@ export function RepositoriesPage() {
         <div className="space-y-4">
           <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="relative min-w-[240px] max-w-md flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -344,13 +351,13 @@ export function RepositoriesPage() {
                 className="af-capsule-input w-full pl-9"
               />
             </div>
-            <span className="rounded-full border border-[#282830] bg-[#18181f] px-3 py-1 font-mono text-[0.72rem] text-zinc-400 tabular-nums">
+            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-1 font-mono text-[0.72rem] text-zinc-400 tabular-nums">
               {filteredTargets.length} of {targets.length} shown
             </span>
           </div>
 
           {filteredTargets.length === 0 ? (
-            <div className="af-subcard border-dashed px-6 py-10 text-center text-xs text-zinc-500">
+            <div className="af-subcard border-dashed px-6 py-10 text-center text-xs text-zinc-400">
               No repositories match &ldquo;{searchQuery}&rdquo;.
             </div>
           ) : (
@@ -375,35 +382,36 @@ export function RepositoriesPage() {
                     data-testid={`repo-card-${target.targetId}`}
                     className="af-island af-island-hover p-5"
                   >
-                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                    <div className="flex flex-col gap-3">
                       <div className="min-w-0 flex-1 space-y-2.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-sm font-semibold tracking-tight text-zinc-100">
-                            {target.displayName}
+                            <button type="button" className="text-left hover:underline underline-offset-4 cursor-pointer" onClick={() => openRepository({ targetId: target.targetId })}>{target.displayName}</button>
                           </h2>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                             {target.targetId}
                           </span>
-                          <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                             {formatTargetSourceLabel(target.source)}
                           </span>
+                          <SystemBadge system={systemOf(systems.data, target.targetId)} targetId={target.targetId} />
                           {(target.ecosystems && target.ecosystems.length > 0
                             ? target.ecosystems
                             : null
                           )?.map((eco) => (
                             <span
                               key={eco}
-                              className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+                              className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
                             >
                               {formatEcosystemLabel(eco)}
                             </span>
                           )) ?? (
-                            <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
+                            <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400">
                               {formatLanguageLabel(target.language)}
                             </span>
                           )}
                           {target.hasEnvVars && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-300">
                               <KeyRound className="h-3 w-3 text-zinc-400" />
                               {target.envKeys?.length ?? 0} env
                             </span>
@@ -420,7 +428,7 @@ export function RepositoriesPage() {
                           {dept && <StatusPill status={dept.status} />}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-500">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.75rem] text-zinc-400">
                           <span className="truncate">{target.repoRef}</span>
                           <span className="inline-flex items-center gap-1 text-zinc-400">
                             <GitBranch className="h-3 w-3" />
@@ -430,29 +438,29 @@ export function RepositoriesPage() {
                             <span className="text-zinc-400">GitHub: {target.githubRepo}</span>
                           )}
                           <span className="text-zinc-400">
-                            Pod: {target.targetId} · Shared 8-worker HQ team
+                            Pod: {target.targetId} · 4 agent teams
                           </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[0.75rem] tabular-nums">
                           {stats ? (
                             <>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.files} files
                               </span>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.symbols} symbols
                               </span>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.entrypoints} entrypoints
                               </span>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.sinks} sinks
                               </span>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.attackPaths} attack paths
                               </span>
-                              <span className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
+                              <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-zinc-300">
                                 {stats.crossServiceLinksCount} cross-links
                               </span>
                               <div className="ml-auto hidden w-36 sm:block">
@@ -465,18 +473,18 @@ export function RepositoriesPage() {
                               </div>
                             </>
                           ) : (
-                            <span className="text-zinc-500">
+                            <span className="text-zinc-400">
                               Graphify metrics populate after sync
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
                         <label className="flex items-center gap-1.5 text-[0.75rem] text-zinc-400">
                           <span>Schedule</span>
-                          <select
-                            aria-label={`Audit schedule for ${target.targetId}`}
+                          <Select
+                            ariaLabel={`Audit schedule for ${target.targetId}`}
                             value={schedule}
                             disabled={!isOrgAdmin || savingScheduleId === target.targetId}
                             title={
@@ -484,18 +492,19 @@ export function RepositoriesPage() {
                                 ? 'Scheduled security audit cadence'
                                 : 'org_admin required'
                             }
-                            onChange={(e) =>
+                            onChange={(val) =>
                               void handleScheduleChange(
                                 target.targetId,
-                                e.target.value as AuditScheduleMode,
+                                val as AuditScheduleMode,
                               )
                             }
-                            className="af-capsule-select h-7.5 font-mono text-[0.75rem]"
-                          >
-                            <option value="off">off</option>
-                            <option value="nightly_diff">nightly_diff</option>
-                            <option value="weekly_full">weekly_full</option>
-                          </select>
+                            className="h-7.5 font-mono text-[0.75rem]"
+                            options={[
+                              { value: 'off', label: 'off' },
+                              { value: 'nightly_diff', label: 'nightly_diff' },
+                              { value: 'weekly_full', label: 'weekly_full' },
+                            ]}
+                          />
                         </label>
 
                         <Button
@@ -512,13 +521,18 @@ export function RepositoriesPage() {
                           Knowledge Graph
                         </Button>
 
+                        <Button variant="secondary" size="xs" onClick={() => openCampaign({ targetId: target.targetId })}>
+                          <ScanSearch className="h-3 w-3" />
+                          Campaigns
+                        </Button>
+
                         <Button
                           variant="secondary"
                           size="xs"
                           onClick={() => flyToOfficeDepartment(target.targetId, setRoute)}
                         >
                           <Building2 className="h-3 w-3" />
-                          3D Pod
+                          3D Campus
                         </Button>
 
                         <Button
@@ -572,6 +586,8 @@ export function RepositoriesPage() {
           )}
         </div>
       )}
+
+      <SystemsPanel data={systems.data} reload={systems.reload} isOrgAdmin={isOrgAdmin} />
 
       <RemoveRepositoryModal
         open={removeTarget !== null}
