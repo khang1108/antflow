@@ -739,201 +739,25 @@ describe('Agents, not workers — spec §6 invariants', () => {
     expect(persistedFinding?.prNumber).toBeTruthy();
   });
 
-  it('I-7: migrates pre-0017 DB through 0017 and 0018 without cascade loss, preserving incidents, settings, approvals and FK integrity', () => {
-    const dir = makeTempDir('antflow-mig0017-');
-    const dbPath = path.join(dir, 'pre0017.db');
+  it('I-7: the squashed baseline is the only migration, a fresh DB gets it, and a DB from the old chain is refused', () => {
+    const dir = makeTempDir('antflow-baseline-');
     const migrationsDir = resolveBackendSrcPath('db', 'migrations');
-    const migrationFiles = readdirSync(migrationsDir)
-      .filter((f) => f.endsWith('.sql') && f < '0017_')
-      .sort();
-    expect(migrationFiles.at(-1)).toBe('0016_agent_run_lineage.sql');
+    expect(readdirSync(migrationsDir).filter((f) => f.endsWith('.sql'))).toEqual(['0001_schema.sql']);
 
-    const pre = new DatabaseSync(dbPath);
-    pre.exec('CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);');
-    const recordMigration = pre.prepare('INSERT INTO _migrations (id, applied_at) VALUES (?, ?)');
-    for (const file of migrationFiles) {
-      const sql = readFileSync(path.join(migrationsDir, file), 'utf-8');
-      pre.exec('PRAGMA foreign_keys = OFF');
-      pre.exec('BEGIN IMMEDIATE');
-      pre.exec(sql);
-      recordMigration.run(file, '2026-12-01T00:00:00.000Z');
-      pre.exec('COMMIT');
-      pre.exec('PRAGMA foreign_keys = ON');
-    }
-
-    // Seed pre-0017 worker-centered state with foreign keys enabled.
-    pre.exec(`
-      PRAGMA foreign_keys = ON;
-      INSERT INTO organizations (id, name, created_at, updated_at, slug)
-        VALUES ('org_pre', 'Pre Org', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'pre-org');
-      INSERT INTO human_principals (id, org_id, email, display_name, roles_json, auth_source, created_at, updated_at)
-        VALUES ('usr_pre', 'org_pre', 'pre@org.local', 'Pre Admin', '["org_admin"]', 'local_session', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO digital_workers (id, org_id, display_name, role_title, accountable_human_id, lifecycle_state, runtime_binding_ref, created_by, updated_by, created_at, updated_at)
-        VALUES
-          ('wrk_red', 'org_pre', 'Red Op', 'Red Team Operator', 'usr_pre', 'active', '{"model":{"providerConfigId":"cfg_red","modelId":"claude-sonnet","effort":"high"}}', 'usr_pre', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z'),
-          ('wrk_blue', 'org_pre', 'Blue Eng', 'Blue Team Engineer', 'usr_pre', 'suspended', NULL, 'usr_pre', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z'),
-          ('wrk_gk', 'org_pre', 'Gatekeeper', 'Security Gatekeeper', 'usr_pre', 'suspended', '{"model":{"providerConfigId":"cfg_gk","modelId":"claude-haiku","effort":"medium"}}', 'usr_pre', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z'),
-          ('wrk_retired', 'org_pre', 'Old Arbiter', 'Arbiter', 'usr_pre', 'retired', '{"model":{"providerConfigId":"cfg_old","modelId":"old-model","effort":"low"}}', 'usr_pre', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z');
-
-      INSERT INTO assignments (id, org_id, worker_id, requester_principal_id, title, goal, acceptance_criteria_json, priority, status, owner_principal_id, created_by, updated_by, created_at, updated_at)
-        VALUES ('asg_1', 'org_pre', 'wrk_red', 'usr_pre', 'Investigate', 'Fix', '[]', 'high', 'running', 'usr_pre', 'usr_pre', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-      INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, created_by, created_at, updated_at)
-        VALUES
-          ('sess_inc', 'org_pre', 'asg_1', 'wrk_red', 'bedrock', 'running', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
-          ('sess_orphan', 'org_pre', 'asg_1', 'wrk_red', 'bedrock', 'completed', 'usr_pre', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO security_incidents (id, org_id, source, target_id, assignment_id, session_id, accountable_human_id, status, title, opened_at, updated_at)
-        VALUES ('inc_pre', 'org_pre', 'audit', 'finledger-pay', 'asg_1', 'sess_inc', 'usr_pre', 'contained_remediating', 'Preserved Incident', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO runtime_events (id, org_id, session_id, correlation_id, sequence_number, idempotency_key, event_type, origin, sanitized_payload_json, occurred_at)
-        VALUES
-          ('evt_keep_1', 'org_pre', 'sess_inc', 'c1', 1, 'k1', 'AUDIT_STARTED', 'pipeline', '{}', '2026-12-01T00:01:00Z'),
-          ('evt_keep_2', 'org_pre', 'sess_inc', 'c1', 4, 'k4', 'EXPLOIT_CONFIRMED', 'pipeline', '{}', '2026-12-01T00:02:00Z'),
-          ('evt_drop_orphan', 'org_pre', 'sess_orphan', 'c2', 1, 'ko', 'AUDIT_STARTED', 'pipeline', '{}', '2026-12-01T00:03:00Z');
-
-      INSERT INTO approval_requests (id, org_id, session_id, worker_id, action_fingerprint, subject, resource, scope, policy_version, status, expires_at, created_at)
-        VALUES
-          ('apr_mapped', 'org_pre', 'sess_inc', 'wrk_gk', '${'a'.repeat(64)}', 'Open Draft PR', '{}', 'github_draft_pr', 'B10-v1', 'pending', '2026-12-10T00:00:00Z', '2026-12-01T00:00:00Z'),
-          ('apr_unmapped_pending', 'org_pre', 'sess_orphan', 'wrk_red', '${'b'.repeat(64)}', 'Orphan pending', '{}', 'github_draft_pr', 'B10-v1', 'pending', '2026-12-10T00:00:00Z', '2026-12-01T00:00:00Z'),
-          ('apr_unmapped_consumed', 'org_pre', 'sess_orphan', 'wrk_red', '${'c'.repeat(64)}', 'Orphan consumed', '{}', 'github_draft_pr', 'B10-v1', 'consumed', '2026-12-10T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO work_artifacts (id, org_id, assignment_id, session_id, artifact_type, uri_or_path, checksum, provenance_json, review_status, created_at, updated_at)
-        VALUES
-          ('art_mapped', 'org_pre', 'asg_1', 'sess_inc', 'patch', 'fix.patch', 'sum1', '{}', 'pending', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
-          ('art_unmapped', 'org_pre', 'asg_1', 'sess_orphan', 'patch', 'old.patch', 'sum2', '{}', 'approved', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO audit_events (id, org_id, actor_principal_id, worker_id, action, target_type, target_id, outcome, correlation_id, evidence_json, occurred_at)
-        VALUES ('aud_pre', 'org_pre', 'usr_pre', 'wrk_red', 'workspace:files:read', 'workspace', 'src/app.ts', 'success', 'c1', '{}', '2026-12-01T00:00:00Z');
-
-      INSERT INTO campaigns (id, org_id, target_id, kind, status, accountable_human_id, session_id, created_at, updated_at)
-        VALUES ('camp_pre', 'org_pre', 'finledger-pay', 'audit', 'completed', 'usr_pre', 'sess_inc', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-
-      INSERT INTO campaign_agent_runs (id, org_id, campaign_id, agent, worker_id, model_id, input_tokens, output_tokens, estimated_usd, started_at, finished_at)
-        VALUES
-          ('car_1', 'org_pre', 'camp_pre', 'authz-prober', 'wrk_red', 'm', 100, 20, 0.01, '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z'),
-          ('car_2', 'org_pre', 'camp_pre', 'patch-author', 'wrk_blue', 'm', 200, 40, 0.02, '2026-12-01T00:01:00Z', '2026-12-01T00:02:00Z'),
-          ('car_3', 'org_pre', 'camp_pre', 'arbiter-judge', 'wrk_red', 'm', 300, 60, 0.03, '2026-12-01T00:02:00Z', '2026-12-01T00:03:00Z'),
-          ('car_4', 'org_pre', 'camp_pre', 'anomaly-triage', 'wrk_red', 'm', 50, 10, 0.005, '2026-12-01T00:03:00Z', NULL);
-    `);
-    pre.close();
-
-    // Open with real database client -> applies 0017 & 0018 via FK-off runner.
-    const migrated = createDatabaseClient(dbPath);
-    cleanups.push(() => migrated.close());
-
-    // 1. Incidents survive (no cascade delete) and receive max event_sequence.
-    const incRow = migrated.raw
-      .prepare('SELECT id, event_sequence FROM security_incidents WHERE id = ?')
-      .get('inc_pre') as { id: string; event_sequence: number } | undefined;
-    expect(incRow).toEqual({ id: 'inc_pre', event_sequence: 4 });
-
-    // 2. agent_settings carries over active model picks and suspended workers, skipping retired workers.
-    const settingsRows = migrated.raw
-      .prepare('SELECT scope_kind, scope_id, provider_config_id, model_id, effort, enabled FROM agent_settings WHERE org_id = ?')
-      .all('org_pre') as Array<{
-        scope_kind: string;
-        scope_id: string;
-        provider_config_id: string | null;
-        model_id: string | null;
-        effort: string | null;
-        enabled: number;
-      }>;
-    const byKey = new Map(settingsRows.map((r) => [`${r.scope_kind}:${r.scope_id}`, r]));
-    expect(byKey.get('team:red')).toMatchObject({
-      provider_config_id: 'cfg_red',
-      model_id: 'claude-sonnet',
-      effort: 'high',
-      enabled: 1,
-    });
-    expect(byKey.get('team:blue')).toMatchObject({
-      provider_config_id: null,
-      model_id: null,
-      enabled: 0,
-    });
-    expect(byKey.get('agent:gatekeeper-reviewer')).toMatchObject({
-      provider_config_id: 'cfg_gk',
-      model_id: 'claude-haiku',
-      effort: 'medium',
-      enabled: 0,
-    });
-    expect(byKey.has('team:arbiter')).toBe(false); // wrk_retired must not migrate.
-
-    // 3. Approvals rekeyed to incident_id + requested_by; unmapped pending expired.
-    const approvalRows = migrated.raw
-      .prepare('SELECT id, incident_id, requested_by, status FROM approval_requests WHERE org_id = ?')
-      .all('org_pre') as Array<{ id: string; incident_id: string | null; requested_by: string; status: string }>;
-    const aprById = new Map(approvalRows.map((a) => [a.id, a]));
-    expect(aprById.get('apr_mapped')).toEqual({
-      id: 'apr_mapped',
-      incident_id: 'inc_pre',
-      requested_by: 'legacy:Security Gatekeeper',
-      status: 'pending',
-    });
-    expect(aprById.get('apr_unmapped_pending')).toEqual({
-      id: 'apr_unmapped_pending',
-      incident_id: null,
-      requested_by: 'legacy:Red Team Operator',
-      status: 'expired',
-    });
-    expect(aprById.get('apr_unmapped_consumed')).toEqual({
-      id: 'apr_unmapped_consumed',
-      incident_id: null,
-      requested_by: 'legacy:Red Team Operator',
-      status: 'consumed',
-    });
-
-    // 4. runtime_events and work_artifacts rekeyed to incident_id cleanly.
-    const evtRows = migrated.raw
-      .prepare('SELECT id, incident_id FROM runtime_events ORDER BY id')
-      .all() as Array<{ id: string; incident_id: string }>;
-    expect(evtRows).toEqual([
-      { id: 'evt_keep_1', incident_id: 'inc_pre' },
-      { id: 'evt_keep_2', incident_id: 'inc_pre' },
-    ]);
-    const artRows = migrated.raw
-      .prepare('SELECT id, incident_id FROM work_artifacts ORDER BY id')
-      .all() as Array<{ id: string; incident_id: string | null }>;
-    expect(artRows).toEqual([
-      { id: 'art_mapped', incident_id: 'inc_pre' },
-      { id: 'art_unmapped', incident_id: null },
-    ]);
-
-    // 5. audit_events dropped worker_id and kept rows.
-    const audCols = migrated.raw.prepare('PRAGMA table_info(audit_events)').all() as Array<{ name: string }>;
-    expect(audCols.some((c) => c.name === 'worker_id')).toBe(false);
-    expect(migrated.raw.prepare('SELECT COUNT(*) AS cnt FROM audit_events').get()).toEqual({ cnt: 1 });
-
-    // 6. campaign_agent_runs preserves rows & cost totals and maps team accurately.
-    const runRows = migrated.raw
-      .prepare('SELECT agent, team, input_tokens, output_tokens, estimated_usd FROM campaign_agent_runs ORDER BY id')
-      .all() as Array<{ agent: string; team: string; input_tokens: number; output_tokens: number; estimated_usd: number }>;
-    expect(runRows).toHaveLength(4);
-    expect(runRows.map((r) => [r.agent, r.team])).toEqual([
-      ['authz-prober', 'red'],
-      ['patch-author', 'blue'],
-      ['arbiter-judge', 'arbiter'],
-      ['anomaly-triage', 'intel'],
-    ]);
-    expect(runRows.reduce((s, r) => s + r.input_tokens, 0)).toBe(650);
-    expect(runRows.reduce((s, r) => s + r.output_tokens, 0)).toBe(130);
-    expect(runRows.reduce((s, r) => s + r.estimated_usd, 0)).toBeCloseTo(0.065, 6);
-
-    // 7. Dropped worker tables are gone and PRAGMA foreign_key_check is completely clean.
-    const tables = migrated.raw
+    const fresh = createDatabaseClient(path.join(dir, 'fresh.db'));
+    const tables = fresh.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-      .all() as Array<{ name: string }>;
-    const tableSet = new Set(tables.map((t) => t.name));
-    for (const dropped of [
-      'digital_workers',
-      'job_description_versions',
-      'worker_capability_grants',
-      'assignments',
-      'work_sessions',
-      'adversary_variants',
-    ]) {
-      expect(tableSet.has(dropped)).toBe(false);
-    }
-    expect(migrated.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      .all()
+      .map((row) => (row as { name: string }).name);
+    expect(tables).toEqual(expect.arrayContaining(['agent_settings', 'approval_requests', 'security_incidents', 'runtime_events']));
+    expect(tables.some((name) => /worker|assignment|work_session/.test(name))).toBe(false);
+    fresh.close();
+
+    const oldPath = path.join(dir, 'old-chain.db');
+    const old = new DatabaseSync(oldPath);
+    old.exec('CREATE TABLE _migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);');
+    old.prepare('INSERT INTO _migrations (id, applied_at) VALUES (?, ?)').run('0001_baseline.sql', new Date().toISOString());
+    old.close();
+    expect(() => createDatabaseClient(oldPath)).toThrow(/predates the 0001_schema\.sql baseline/);
   });
 });

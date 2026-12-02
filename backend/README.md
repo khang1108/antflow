@@ -680,7 +680,7 @@ src/
 └── db/
     ├── schema.ts          Toàn bộ bảng Drizzle
     ├── client.ts          Kết nối SQLite, chạy migration, withTransaction
-    └── migrations/        0001_baseline.sql … 0018_agents_not_workers.sql (migration tiếp theo: 0019); chạy với foreign key tắt + `foreign_key_check` trước COMMIT
+    └── migrations/        0001_schema.sql (bản gộp 2026-12-02; migration tiếp theo: 0002); chạy với foreign key tắt + `foreign_key_check` trước COMMIT
 ```
 
 ### Tool cho LLM (`workforce/harness/tools.ts`)
@@ -771,8 +771,8 @@ Các route thay đổi trạng thái quan trọng (ký/thu hồi policy, gỡ ch
 
 SQLite + Drizzle (`db/schema.ts`). Migration được viết tay trong `db/migrations/` và áp dụng theo thứ tự tên file:
 
-- Hiện có `0001_baseline.sql` (bản gộp) … `0015_focused_campaigns.sql`.
-- Không sửa migration đã áp dụng. Thay đổi mới thêm file `0017_*.sql`.
+- Hiện chỉ có `0001_schema.sql`: bản gộp ngày 2026-12-02 của chuỗi `0001_baseline` … `0018_agents_not_workers`. DB tạo từ chuỗi cũ bị từ chối khi khởi động, cần tạo lại.
+- Không sửa migration đã áp dụng. Thay đổi mới thêm file `0002_*.sql`.
 - DB được tạo bởi bộ migration cũ (trước baseline) sẽ bị **từ chối khi khởi động**, vì cầu nối `legacyUpgrade` đã bị gỡ. Cần tạo DB mới, hoặc dùng một bản AntFlow cũ hơn để nâng cấp trước.
 
 Repository nào cũng lọc theo `orgId`.

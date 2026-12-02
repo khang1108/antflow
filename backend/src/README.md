@@ -47,7 +47,7 @@ Khi chạy [`server.ts`](./server.ts), backend khởi động **hai Fastify HTTP
      - Thu thập latency, status code, hit rule vào cửa sổ trượt 10s ([`metricsWindow.ts`](./shield/gateway/metricsWindow.ts)) và ghi [`traffic_events`](./db/schema.ts).
 3. **DI Container & Persistence ([`container.ts`](./container.ts), [`db/client.ts`](./db/client.ts))**
 
-   - SQLite + Drizzle ORM (36 bảng, một migration baseline `0001_baseline.sql`), mọi repository đều lọc theo `orgId`.
+   - SQLite + Drizzle ORM (52 bảng, một migration baseline `0001_schema.sql`), mọi repository đều lọc theo `orgId`.
    - Graceful shutdown: khi nhận `SIGINT`/`SIGTERM`, `app.close()` tự động dừng toàn bộ background jobs (`outboxDispatcher`, `prStatusPoller`, `containmentJob`, `rolloutTicker`), dừng `gateway`, dừng các staging containers của `deployment`, và đóng DB.
 
 ![Hai server Fastify dùng chung một container.ts](../../docs/diagrams/backend-runtime.svg)

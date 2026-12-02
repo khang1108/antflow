@@ -25,10 +25,10 @@ function runMigrations(sqlite: DatabaseSync, migrationsDir: string): void {
     );
   `);
 
-  // Databases created by the pre-baseline 0001-0015 migrations are no longer upgraded in place.
+  // Databases created by the earlier migration chain (0001_baseline … 0018) are not upgraded in place.
   const applied = sqlite.prepare('SELECT id FROM _migrations').all() as { id: string }[];
-  if (applied.length > 0 && !applied.some((row) => row.id === '0001_baseline.sql')) {
-    throw new Error('Database predates the 0001_baseline.sql schema; recreate it or upgrade it with an older AntFlow release first');
+  if (applied.length > 0 && !applied.some((row) => row.id === '0001_schema.sql')) {
+    throw new Error('Database predates the 0001_schema.sql baseline; recreate it');
   }
 
   const files = readdirSync(migrationsDir)
