@@ -485,7 +485,7 @@ export function WarRoomChatPanel({
                 <p className="mt-2 max-w-[16rem] text-[0.6875rem] leading-relaxed text-zinc-400">
                   {searchQuery || roleFilter || incidentFilter !== 'all'
                     ? 'No War Room events match the current filter.'
-                    : 'Live agent handoffs, exploit checks, and Trust Gate verdicts stream here automatically.'}
+                    : 'Live agent handoffs, exploit checks, and judge verdicts stream here automatically.'}
                 </p>
               </div>
             ) : (

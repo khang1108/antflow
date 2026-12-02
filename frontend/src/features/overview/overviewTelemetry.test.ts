@@ -539,7 +539,7 @@ describe('Overview concise presentation (#34)', () => {
   it('keeps KPI names and measured values without internal metric codes', () => {
     const sample = makeSampleDashboard();
     const html = renderToStaticMarkup(createElement(HeroKpiStrip, { kpis: sample.kpis }));
-    for (const label of ['Exposure Window', 'Gateway Defense', 'Trust Gate Rigor', 'Workforce Spend']) {
+    for (const label of ['Exposure Window', 'Gateway Defense', 'Patch Verification', 'Agent Spend']) {
       expect(html).toContain(label);
     }
     for (const value of ['12s', '98.3%', '80%', '$0.42']) {

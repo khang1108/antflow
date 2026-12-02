@@ -59,7 +59,7 @@ export function WorkforceCostPanel({
 
   return (
     <div className="space-y-4">
-      {/* Deterministic 0-Token vs LLM summary + IAM Guard */}
+      {/* Deterministic 0-Token vs LLM summary + agent scope guard */}
       <div className="af-island overflow-hidden">
         <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
@@ -97,7 +97,7 @@ export function WorkforceCostPanel({
           </div>
 
           <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
-            <div className="text-xs font-medium text-zinc-400">IAM Capability Guard · M8</div>
+            <div className="text-xs font-medium text-zinc-400">Agent Scope Guard · M8</div>
             <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
               <span className="text-2xl font-bold text-emerald-400">
                 {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
@@ -105,7 +105,7 @@ export function WorkforceCostPanel({
               <span className="text-xs text-zinc-400">unauthorized tool executions</span>
             </div>
             <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
-              {m7m8 ? `${m7m8.iamDeniedCount} policy denial(s) enforced` : '—'}
+              {m7m8 ? `${m7m8.iamDeniedCount} scope denial(s) enforced` : '—'}
             </p>
           </div>
         </div>

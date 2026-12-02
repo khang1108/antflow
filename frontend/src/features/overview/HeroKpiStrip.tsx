@@ -135,10 +135,10 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
     },
     {
       id: 'm4m5-trust',
-      label: 'Trust Gate Rigor',
+      label: 'Patch Verification',
       value: formatPct(m4m5?.passRatePct),
       valueClass: trustPassTone,
-      subline: 'Trust Gate pass rate',
+      subline: 'Verified patch rate',
       sublineTone:
         m4m5?.passRatePct !== null && m4m5?.passRatePct !== undefined
           ? m4m5.passRatePct >= 80
@@ -153,14 +153,14 @@ export function HeroKpiStrip({ kpis, buckets = [], kpiSeries = null }: HeroKpiSt
     },
     {
       id: 'm7m8-spend',
-      label: 'Workforce Spend',
+      label: 'Agent Spend',
       value: formatUsd(m7m8?.estimatedUsd),
       valueClass: 'text-zinc-100',
       subline: m7m8
         ? `${m7m8.deterministicZeroTokenFixes}/${m7m8.totalVerifiedFixes} 0-token fixes`
         : '0-token fixes —',
       sublineTone: m7m8 && m7m8.deterministicZeroTokenFixes > 0 ? 'emerald' : 'neutral',
-      metaLine: m7m8 ? `${m7m8.iamDeniedCount} IAM denied` : 'IAM denied —',
+      metaLine: m7m8 ? `${m7m8.iamDeniedCount} scope denied` : 'scope denied —',
       Icon: DollarSign,
       iconBoxClass: 'border border-zinc-800 bg-[var(--bg-elevated)] text-zinc-200',
       strokeColor: '#34d399',

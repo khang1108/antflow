@@ -14,7 +14,7 @@ const FILTER_CHIPS: ReadonlyArray<{ id: FeedFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'adversarial', label: 'Red ↔ Blue' },
   { id: 'gateway_canary', label: 'Gateway & Canary' },
-  { id: 'iam_governance', label: 'IAM & Governance' },
+  { id: 'iam_governance', label: 'Scope & Governance' },
 ];
 
 const TONE_DOT: Record<TelemetryLiveFeedItem['tone'], string> = {
@@ -27,7 +27,7 @@ const TONE_DOT: Record<TelemetryLiveFeedItem['tone'], string> = {
 const CATEGORY_LABEL: Record<TelemetryLiveFeedItem['category'], string> = {
   adversarial: 'Red ↔ Blue',
   gateway_canary: 'Gateway & Canary',
-  iam_governance: 'IAM & Governance',
+  iam_governance: 'Scope & Governance',
   pipeline: 'Pipeline',
 };
 
@@ -54,7 +54,7 @@ export function LiveTelemetryFeed({ items, onOpenIncident }: LiveTelemetryFeedPr
             Live Security Telemetry Feed
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Chronological stream of Red ↔ Blue rounds, gateway events, and IAM governance actions
+            Chronological stream of Red ↔ Blue rounds, gateway events, and agent scope & governance actions
           </p>
         </div>
 

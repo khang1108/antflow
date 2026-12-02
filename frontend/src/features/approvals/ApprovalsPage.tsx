@@ -310,8 +310,6 @@ export function ApprovalsPage() {
           </div>
         </section>
       )}
-      <LearnedArtifactApprovals />
-      <SkillVersionProposals />
     </div>
   );
 }
