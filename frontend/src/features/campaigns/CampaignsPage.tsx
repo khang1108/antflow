@@ -8,6 +8,7 @@ import {
   type CampaignStatusDto,
 } from '@/shared/api/campaignsApi';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { StatusPill } from '@/shared/ui/StatusPill';
@@ -118,19 +119,18 @@ export function CampaignsPage() {
         <label className="ml-2 inline-flex items-center gap-1.5 text-zinc-400">
           <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Running only
         </label>
-        <select
-          aria-label="Outcome"
-          className="af-capsule-select"
+        <Select
+          ariaLabel="Outcome"
           value={outcome}
-          onChange={(e) => setOutcome(e.target.value as CampaignStatusDto | 'all')}
-        >
-          <option value="all">All outcomes</option>
-          {CAMPAIGN_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {status.replace(/_/g, ' ')}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setOutcome(val as CampaignStatusDto | 'all')}
+          options={[
+            { value: 'all', label: 'All outcomes' },
+            ...CAMPAIGN_STATUSES.map((status) => ({
+              value: status,
+              label: status.replace(/_/g, ' '),
+            })),
+          ]}
+        />
         <input
           aria-label="Search campaigns"
           className="af-capsule-input"

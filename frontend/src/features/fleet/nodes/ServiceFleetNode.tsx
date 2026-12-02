@@ -24,6 +24,10 @@ export function ServiceFleetNode({ data }: NodeProps) {
     >
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-zinc-700 !bg-zinc-500" />
       <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-zinc-700 !bg-zinc-500" />
+      <Handle id="top-target" type="target" position={Position.Top} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="top-source" type="source" position={Position.Top} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="bottom-target" type="target" position={Position.Bottom} className="!h-2 !w-2 !opacity-0" />
+      <Handle id="bottom-source" type="source" position={Position.Bottom} className="!h-2 !w-2 !opacity-0" />
 
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-mono text-xs font-semibold text-zinc-100">

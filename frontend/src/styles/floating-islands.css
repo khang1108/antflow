@@ -97,6 +97,77 @@
     cursor: pointer;
   }
 
+  select option,
+  select optgroup {
+    background-color: #14141a;
+    color: #e4e4e7;
+  }
+
+  @supports (appearance: base-select) {
+    .af-capsule-select,
+    .af-capsule-select::picker(select) {
+      appearance: base-select;
+    }
+
+    .af-capsule-select {
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .af-capsule-select::picker-icon {
+      color: #a1a1aa;
+      transition: transform 150ms var(--ease-out);
+    }
+
+    .af-capsule-select:open::picker-icon {
+      transform: rotate(180deg);
+    }
+
+    .af-capsule-select::picker(select) {
+      margin-top: 0.35rem;
+      border-radius: 0.875rem;
+      border: 1px solid #2b2b36;
+      background-color: #131319;
+      padding: 0.3rem;
+      color: #e4e4e7;
+      box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.03);
+    }
+
+    .af-capsule-select option {
+      border-radius: 0.55rem;
+      padding: 0.45rem 0.65rem;
+      font-size: 0.78rem;
+      color: #d4d4d8;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .af-capsule-select option:hover,
+    .af-capsule-select option:focus-visible {
+      background-color: #22222c;
+      color: #fafafa;
+    }
+
+    .af-capsule-select option:checked {
+      background-color: #272733;
+      font-weight: 500;
+      color: #fafafa;
+    }
+
+    .af-capsule-select option::checkmark {
+      color: #fb923c;
+      font-size: 0.75rem;
+    }
+
+    .af-capsule-select optgroup {
+      padding: 0.35rem 0.55rem 0.15rem;
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #71717a;
+    }
+  }
+
   .af-pill-tabs {
     display: inline-flex;
     flex-wrap: wrap;

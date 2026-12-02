@@ -16,6 +16,7 @@ import type { IncidentSource, IncidentStatus, IncidentSummary } from '@contracts
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { IconCircleButton, InsightCard } from '@/shared/ui/IslandCard';
@@ -196,9 +197,9 @@ export function IncidentsListPage() {
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
       {/* Master-Detail 2-Island Split */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.58fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left Island: Incident Records Table + Inline Filters + Pagination */}
-        <section className="af-island flex flex-col p-5 sm:p-6">
+        <section className="af-island flex min-w-0 flex-col p-5 sm:p-6">
           {/* Capsule Filter Strip */}
           <div className="flex flex-wrap items-center gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-4">
             <form
@@ -225,59 +226,52 @@ export function IncidentsListPage() {
               </Button>
             </form>
 
-            <select
-              aria-label="Filter by status"
+            <Select
+              ariaLabel="Filter by status"
               value={filter.status ?? ''}
-              onChange={(e) => {
-                const next = (e.target.value || undefined) as IncidentStatus | undefined;
+              onChange={(val) => {
+                const next = (val || undefined) as IncidentStatus | undefined;
                 setPage(1);
                 setFilter({ status: next });
                 void loadList({ ...filter, status: next });
               }}
-              className="af-capsule-select"
-            >
-              <option value="">All statuses</option>
-              <optgroup label="Action Needed">
-                {STATUS_OPTIONS.filter((s) => ACTION_NEEDED_STATUSES.has(s)).map((status) => (
-                  <option key={status} value={status}>
-                    {formatStatusLabel(status)}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="In Progress">
-                {STATUS_OPTIONS.filter((s) => !ACTION_NEEDED_STATUSES.has(s) && !RESOLVED_STATUSES.has(s)).map((status) => (
-                  <option key={status} value={status}>
-                    {formatStatusLabel(status)}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Resolved / Closed">
-                {STATUS_OPTIONS.filter((s) => RESOLVED_STATUSES.has(s)).map((status) => (
-                  <option key={status} value={status}>
-                    {formatStatusLabel(status)}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              options={[
+                { value: '', label: 'All statuses' },
+                ...STATUS_OPTIONS.filter((s) => ACTION_NEEDED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'Action Needed',
+                })),
+                ...STATUS_OPTIONS.filter((s) => !ACTION_NEEDED_STATUSES.has(s) && !RESOLVED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'In Progress',
+                })),
+                ...STATUS_OPTIONS.filter((s) => RESOLVED_STATUSES.has(s)).map((status) => ({
+                  value: status,
+                  label: formatStatusLabel(status),
+                  group: 'Resolved / Closed',
+                })),
+              ]}
+            />
 
-            <select
-              aria-label="Filter by source"
+            <Select
+              ariaLabel="Filter by source"
               value={filter.source ?? ''}
-              onChange={(e) => {
-                const next = (e.target.value || undefined) as IncidentSource | undefined;
+              onChange={(val) => {
+                const next = (val || undefined) as IncidentSource | undefined;
                 setPage(1);
                 setFilter({ source: next });
                 void loadList({ ...filter, source: next });
               }}
-              className="af-capsule-select"
-            >
-              <option value="">All sources</option>
-              {SOURCE_OPTIONS.map((source) => (
-                <option key={source} value={source}>
-                  {source.toUpperCase()}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'All sources' },
+                ...SOURCE_OPTIONS.map((source) => ({
+                  value: source,
+                  label: source.toUpperCase(),
+                })),
+              ]}
+            />
           </div>
 
           {loadingList && incidents.length === 0 ? (
@@ -298,10 +292,8 @@ export function IncidentsListPage() {
           ) : (
             <>
               {/* Column Header */}
-              <div className="hidden grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] items-center gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
+              <div className="hidden grid-cols-[minmax(0,1fr)_76px_136px_84px_20px] items-center gap-3 border-b border-dashed border-[var(--border-subtle-strong)] px-3 py-2.5 text-[0.75rem] font-medium text-zinc-400 md:grid">
                 <span>Incident</span>
-                <span>Target</span>
-                <span>Source</span>
                 <span>Severity</span>
                 <span>Status</span>
                 <span className="text-right">Updated</span>
@@ -323,7 +315,7 @@ export function IncidentsListPage() {
                         onFocus={() => setPreviewId(incident.id)}
                         onClick={() => handleOpenIncident(incident.id)}
                         className={cn(
-                          'grid w-full grid-cols-1 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors md:grid-cols-[minmax(0,2.1fr)_120px_70px_80px_130px_100px_28px] md:gap-3',
+                          'grid w-full grid-cols-1 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors md:grid-cols-[minmax(0,1fr)_76px_136px_84px_20px] md:gap-3',
                           isPreviewed
                             ? rowSelectedBorder(incident)
                             : 'border-transparent hover:border-[#2a2a34] hover:bg-[#191921]',
@@ -342,18 +334,14 @@ export function IncidentsListPage() {
                             <div className="truncate font-medium text-zinc-100">
                               {incident.title}
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[0.73rem] text-zinc-400">
-                              {incident.id}
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[0.72rem] text-zinc-400">
+                              <span className="truncate text-zinc-300">{incident.targetId}</span>
+                              <span className="shrink-0 rounded-full border border-[var(--border-input)] bg-[#18181f] px-1.5 py-0.2 text-[0.65rem] uppercase text-zinc-300">
+                                {incident.source}
+                              </span>
+                              <span className="truncate text-zinc-500">{incident.id}</span>
                             </div>
                           </div>
-                        </div>
-
-                        <div className="truncate font-mono text-zinc-300">{incident.targetId}</div>
-
-                        <div>
-                          <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2 py-0.5 font-mono text-[0.72rem] uppercase text-zinc-300">
-                            {incident.source}
-                          </span>
                         </div>
 
                         <div
@@ -428,7 +416,7 @@ export function IncidentsListPage() {
         </section>
 
         {/* Right Inspector Island: Queue Telemetry & Preview */}
-        <aside className="af-island flex flex-col gap-5 p-5 sm:p-6">
+        <aside className="af-island flex min-w-0 flex-col gap-5 p-5 sm:p-6">
           {previewIncident && previewMeta ? (
             <>
               {/* Preview Header */}
@@ -585,9 +573,11 @@ export function IncidentsListPage() {
               )
             }
           >
-            {previewIncident
-              ? `${previewIncident.title} is currently ${formatStatusLabel(previewIncident.status).toLowerCase()} on ${previewIncident.targetId}.`
-              : 'Queue is empty. Import an OSV advisory or run a targeted code audit to open incidents.'}
+            <p className="line-clamp-2 min-h-[2.6rem]">
+              {previewIncident
+                ? `${previewIncident.title} is currently ${formatStatusLabel(previewIncident.status).toLowerCase()} on ${previewIncident.targetId}.`
+                : 'Queue is empty. Import an OSV advisory or run a targeted code audit to open incidents.'}
+            </p>
           </InsightCard>
         </aside>
       </div>

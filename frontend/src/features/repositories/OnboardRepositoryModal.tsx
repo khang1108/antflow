@@ -669,10 +669,7 @@ function OnboardRepositoryContent({
                 <input type="checkbox" checked={clearSystemEnv} onChange={(e) => setClearSystemEnv(e.target.checked)} /> Clear stored overlay
               </label>
             </div>
-            <p className="text-[0.6875rem] text-zinc-500">
-              Applied on top of this repo's .env only when it runs inside its system (e.g. peer URLs like LEDGER_URL=http://ledger:3002). Vaulted;
-              never shown again. Leave empty to keep the stored overlay.
-            </p>
+            <p className="text-[0.6875rem] text-zinc-500">System-only .env overlay (e.g. peer URLs). Vaulted and write-only; leave empty to keep existing.</p>
             <textarea
               aria-label="System .env overlay"
               rows={3}

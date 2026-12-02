@@ -4,6 +4,7 @@ import { canaryConfigSchema, DEFAULT_CANARY_CONFIG, type RemediationPolicy } fro
 import { policiesApi, type SecurityTargetSummary } from '@/shared/api/policiesApi';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { DateTimePicker } from '@/shared/ui/DateTimePicker';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { InsightCard } from '@/shared/ui/IslandCard';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -162,7 +163,7 @@ export function RemediationPoliciesPage() {
         subtitle="Authorize Draft PR publishing and the pre-merge staging canary per repository. Merging and production deploys always stay with humans (hard_deny)."
       />
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.08fr_1.42fr]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1.42fr)]">
         {/* Left Island: Sign Policy Form */}
         <section className="af-island p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
@@ -224,10 +225,9 @@ export function RemediationPoliciesPage() {
 
             <label className="space-y-1">
               <span className="block text-[0.75rem] font-medium text-zinc-400">Expires At</span>
-              <input
-                type="datetime-local"
+              <DateTimePicker
                 value={expiresAtLocal}
-                onChange={(e) => setExpiresAtLocal(e.target.value)}
+                onChange={setExpiresAtLocal}
                 className={INPUT_CLASS}
               />
             </label>
@@ -237,10 +237,7 @@ export function RemediationPoliciesPage() {
                 <input type="checkbox" checked={level2Enabled} onChange={(e) => setLevel2Enabled(e.target.checked)} data-testid="policy-level2" />
                 Level 2: run a staging canary for verified stateless fixes before opening the Draft PR
               </label>
-              <p className="text-[0.75rem] text-zinc-400">
-                The canary runs on the staging replica with synthetic traffic only. Its result is attached to the Draft PR as evidence;
-                production changes only when a human merges. Containment (gateway blocks) always waits for human approval.
-              </p>
+              <p className="text-[0.75rem] text-zinc-400">Staging canary uses synthetic traffic only and attaches results to the Draft PR. Production merges and gateway blocks always require human approval.</p>
               <div className="grid grid-cols-2 gap-3">
                 <label className="col-span-2 space-y-1">
                   <span className="block text-[0.75rem] font-medium text-zinc-400">Protected paths (force level 3; comma or newline)</span>
