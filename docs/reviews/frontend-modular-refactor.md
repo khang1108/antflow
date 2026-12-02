@@ -7,8 +7,8 @@
 - Maximum **200 physical lines** per authored source, CSS and test file; files below 100 lines remain valid.
 - Excluded: dependency/build output, binary assets and generated lockfiles. No backend changes.
 - Preserve pre-existing unrelated untracked skills and `backend/fixtures/`.
-- User subsequently authorized committing/pushing this feature branch and opening a PR into `develop`; no merge or deployment is authorized.
-- Publication preflight fetched `origin/develop` at `6dd1b21`, which includes overlapping Overview/DateTimePicker and documentation changes after the verified baseline. The feature has not been rebased or merged onto that newer base; original parity evidence remains tied to `79accf6`.
+- User authorized publication: implementation committed/pushed as `aa86478`; [PR #71](https://github.com/khang1108/digital-workers-studio/pull/71) targets `develop` with immutable report links. No merge or deployment is authorized. The user's later instruction to avoid further tests was respected; preflight `bf9e11d74` had already passed.
+- Publication preflight fetched `origin/develop` at `6dd1b21`, which includes overlapping Overview/DateTimePicker and documentation changes after the verified baseline. The feature has not been rebased or merged onto that newer base; original parity evidence remains tied to `79accf6`. A read-only merge probe identifies conflicts in `features/overview/PriorityActionQueue.tsx` and `features/overview/overviewTelemetry.test.ts`; integration is deferred rather than silently changing the verified implementation.
 
 ## Organization
 
