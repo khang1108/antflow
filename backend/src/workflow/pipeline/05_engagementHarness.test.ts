@@ -542,13 +542,11 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
     await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
       ...judge.deps,
-      workers: container.services.workers,
       targets: container.repositories.securityTargets,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      resolveWorkerModel: async (_orgId, ref) => {
-        const isBlue = ref?.includes('fintech-superapp-tt77');
+      resolveAgentModel: async (_orgId, agent) => {
+        const isBlue = agent.team === 'blue';
         return {
           model: isBlue ? blueModel : redModel,
           providerConfigId: 'cfg_1',
@@ -687,13 +685,11 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
     await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
       ...judge.deps,
-      workers: container.services.workers,
       targets: container.repositories.securityTargets,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      resolveWorkerModel: async (_orgId, ref) => ({
-        model: ref?.includes('fintech-superapp-tt77') ? blueModel : redModel,
+      resolveAgentModel: async (_orgId, agent) => ({
+        model: agent.team === 'blue' ? blueModel : redModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
         modelId: 'us.anthropic.claude-sonnet-4-5-v1',
@@ -803,13 +799,11 @@ describe('REQ-015 — 05-engagement pipeline step on runWorkerLoop', () => {
     await container.services.incidents.patchDetail(ctx, incident.id, judge.ref);
     const step = createEngagementStep({
       ...judge.deps,
-      workers: container.services.workers,
       targets: container.repositories.securityTargets,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      resolveWorkerModel: async (_orgId, ref) => ({
-        model: ref?.includes('fintech-superapp-tt77') ? blueModel : redModel,
+      resolveAgentModel: async (_orgId, agent) => ({
+        model: agent.team === 'blue' ? blueModel : redModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
         modelId: 'us.anthropic.claude-sonnet-4-5-v1',

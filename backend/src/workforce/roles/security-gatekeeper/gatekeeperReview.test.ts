@@ -1,5 +1,4 @@
-import { execSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -7,11 +6,9 @@ import type { LanguageModelV3GenerateResult } from '@ai-sdk/provider';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createContainer, type AppContainer } from '../../../container';
 import type { CostTelemetry } from '../../../integrations/llm/costRecorder';
-import { createFindingWorktree } from '../../../platform/targets/targetRegistry';
-import { auditHypothesisSchema, type AutonomyLevel, type TrustReport } from '../../../contracts/incident';
-import { targetManifestSchema, type AdvisoryReviewArtifact } from '../../../contracts/types';
+import type { AutonomyLevel, TrustReport } from '../../../contracts/incident';
+import { type AdvisoryReviewArtifact } from '../../../contracts/types';
 import type { SandboxExecutor } from '../../../engine/sandbox/dockerSandbox';
-import { freezeImpactOracle } from '../arbiter/arbiter';
 import {
   applyGatekeeperReview,
   applyGatekeeperVerdict,
@@ -41,8 +38,7 @@ function report(verdict: TrustReport['verdict'], autonomyLevel: AutonomyLevel | 
 
 function review(verdict: GatekeeperVerdict): AdvisoryReviewArtifact {
   return {
-    workerId: 'wrk_gk',
-    workerDisplayName: 'Security Gatekeeper',
+    agent: 'gatekeeper-reviewer',
     focusPolicyRef: 'docs/momo_shieldops_spec.md#D4',
     verdict,
     findings: [],
@@ -219,12 +215,9 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     });
 
     const reviewer = createGatekeeperReviewer({
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      worktreesRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -260,22 +253,16 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     expect(step2Prompt).toContain('registerAccounts');
   });
 
-  it('REQ_016_gatekeeper_enforces_workspace_files_read_iam_and_audits_denial', async () => {
-    const { container, ctx, incident, worktreesRoot, worktreePath } = await setupGatekeeperEnv();
+  it('REQ_016_gatekeeper_returns_null_when_agent_disabled_and_audits_blocked_sensitive_reads', async () => {
+    const { container, ctx, incident, worktreePath } = await setupGatekeeperEnv();
 
-    // Ensure gatekeeper worker exists, then add explicit deny on workspace:files:read
-    const workersList = await container.services.workers.listWorkers(ctx);
-    const gkWorker = workersList.find((w) => w.roleTitle === 'Security Gatekeeper')!;
-    await container.repositories.capabilityGrants.createMany(ctx, gkWorker.id, [
-      {
-        effect: 'deny',
-        actionScope: 'workspace:files:read',
-        resourceScope: `workspace:${worktreesRoot}/*`,
-        conditions: {},
-        policyVersion: 'iam-policy.v1',
-        expiresAt: null,
-      },
-    ]);
+    await container.services.agentSettings.update(ctx, {
+      scopeKind: 'agent',
+      scopeId: 'gatekeeper-reviewer',
+      model: null,
+      effort: null,
+      enabled: false,
+    });
 
     const model = new MockLanguageModelV3({
       doGenerate: [
@@ -295,24 +282,24 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     });
 
     const reviewer = createGatekeeperReviewer({
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      worktreesRoot,
-      resolveWorkerModel: async () => ({
-        model,
-        providerConfigId: 'cfg_1',
-        provider: 'bedrock',
-        modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-        callSettings: {},
-      }),
+      resolveAgentModel: async (orgId, agent) => {
+        await container.services.agentSettings.resolveAgentModel(orgId, agent);
+        return {
+          model,
+          providerConfigId: 'cfg_1',
+          provider: 'bedrock',
+          modelId: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+          callSettings: {},
+        };
+      },
     });
 
     const result = await reviewer.review(ctx, {
       incidentId: incident.id,
       findingId: 'fnd_1',
-      findingTitle: 'Denied gatekeeper check',
+      findingTitle: 'Disabled gatekeeper check',
       vulnClass: 'auth_bypass',
       worktreePath,
       accountableHumanId: ctx.actorId,
@@ -322,10 +309,8 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
 
     expect(result).toBeNull();
     expect(model.doGenerateCalls).toHaveLength(0);
-    const audits = await container.repositories.audits.listByOrg(ctx.orgId);
-    expect(audits.some((a) => a.action === 'workspace:files:read' && a.outcome === 'denied')).toBe(true);
 
-    // Also verify in-loop read_file_slice enforces path containment + IAM auditing for sensitive paths (.env)
+    // Also verify in-loop read_file_slice enforces path containment + scope auditing for sensitive paths (.env)
     const allowedEnv = await setupGatekeeperEnv();
     writeFileSync(path.join(allowedEnv.worktreePath, '.env'), 'SECRET=top-secret\n', 'utf-8');
     const sensitiveAttemptModel = new MockLanguageModelV3({
@@ -352,12 +337,9 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
       ],
     });
     const allowedReviewer = createGatekeeperReviewer({
-      workers: allowedEnv.container.services.workers,
-      capabilityGrantRepository: allowedEnv.container.repositories.capabilityGrants,
       auditRepository: allowedEnv.container.repositories.audits,
       clock: allowedEnv.container.security.clock,
-      worktreesRoot: allowedEnv.worktreesRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: sensitiveAttemptModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -383,15 +365,16 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     expect(
       allowedAudits.some(
         (a) =>
+          a.actorPrincipalId === 'agent:gatekeeper-reviewer' &&
           a.action === 'workspace:files:read' &&
           a.outcome === 'denied' &&
-          a.evidence.reason === 'blocked_after_grant',
+          a.evidence.reason === 'blocked_after_scope_check',
       ),
     ).toBe(true);
   });
 
   it('REQ_016_gatekeeper_records_cost_telemetry_thinking_and_llm_usage_under_security_gatekeeper_role', async () => {
-    const { container, ctx, incident, worktreesRoot, worktreePath } = await setupGatekeeperEnv();
+    const { container, ctx, incident, worktreePath } = await setupGatekeeperEnv();
 
     const model = new MockLanguageModelV3({
       doGenerate: [
@@ -428,12 +411,9 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
     };
 
     const reviewer = createGatekeeperReviewer({
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
       clock: container.security.clock,
-      worktreesRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -460,7 +440,7 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
       expect.objectContaining({
         incidentId: incident.id,
         phase: 'started',
-        role: 'security-gatekeeper',
+        role: 'gatekeeper-reviewer',
         findingId: 'fnd_1',
       }),
     );
@@ -469,14 +449,14 @@ describe('REQ-016 — Security Gatekeeper runs multi-step runWorkerLoop with rea
       expect.objectContaining({
         incidentId: incident.id,
         phase: 'finished',
-        role: 'security-gatekeeper',
+        role: 'gatekeeper-reviewer',
         findingId: 'fnd_1',
       }),
     );
     expect(recordLlmUsageSpy).toHaveBeenCalled();
 
     const cost = await container.services.costRecorder.getIncidentCost(ctx, incident.id);
-    const gkBucket = cost.byRole.find((b) => b.role === 'security-gatekeeper');
+    const gkBucket = cost.byRole.find((b) => b.role === 'gatekeeper-reviewer');
     expect(gkBucket).toBeDefined();
     expect(gkBucket?.inputTokens).toBe(270);
     expect(gkBucket?.outputTokens).toBe(65);

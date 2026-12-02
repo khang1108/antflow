@@ -50,7 +50,7 @@ afterEach(() => {
   }
 });
 
-async function seedOrgUserAndWorker(
+async function seedOrgUser(
   container: AppContainer,
   input: { orgName: string; email: string; displayName: string },
 ) {
@@ -67,48 +67,14 @@ async function seedOrgUserAndWorker(
   const ctx = {
     orgId: signedUp.session.organization.id,
     actorId: signedUp.session.principal.id,
-    correlationId: 'corr-seed-worker',
+    correlationId: 'corr-seed',
   };
 
-  const created = await container.services.workers.createWorker(ctx, {
-    displayName: 'Incident Responder',
-    roleTitle: 'Threat Intel Analyst',
-    department: 'Security',
-    summary: 'Handles incident response assignments',
-    accentColor: 'teal',
-    initialJd: {
-      mission: 'Respond to security incidents deterministically.',
-      responsibilities: ['Triage', 'Coordinate'],
-      permittedOutcomes: ['Incident resolved'],
-      capabilities: ['intel:advisory:read'],
-      escalationPolicy: 'Escalate to accountable human.',
-      kpis: ['MTTR'],
-      policyRefs: ['docs/momo_shieldops_spec.md#5.2'],
-    },
-    initialGrants: [
-      {
-        effect: 'allow',
-        actionScope: 'intel:advisory:read',
-        resourceScope: 'intel:advisory:osv',
-        conditions: {},
-      },
-    ],
-  });
-
-  await container.services.workers.transitionLifecycle(ctx, created.worker.id, {
-    expectedVersion: created.worker.version,
-    nextState: 'qualifying',
-  });
-  await container.services.workers.transitionLifecycle(ctx, created.worker.id, {
-    expectedVersion: created.worker.version + 1,
-    nextState: 'active',
-  });
 
   return {
     ctx,
     org: signedUp.session.organization,
     principal: signedUp.session.principal,
-    worker: created.worker,
   };
 }
 
@@ -294,12 +260,12 @@ describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
     const container = createContainer({ dbPath: ':memory:', outboxWriter: recordingOutbox });
     containers.push(container);
 
-    const orgA = await seedOrgUserAndWorker(container, {
+    const orgA = await seedOrgUser(container, {
       orgName: 'MoMo Fintech',
       email: 'sec@momo.vn',
       displayName: 'Sec Lead',
     });
-    const orgB = await seedOrgUserAndWorker(container, {
+    const orgB = await seedOrgUser(container, {
       orgName: 'Other Org',
       email: 'other@example.com',
       displayName: 'Other Lead',
@@ -315,18 +281,11 @@ describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
 
     expect(opened.status).toBe('received');
     expect(opened.containmentMode).toBe('none');
-    expect(opened.assignmentId).toMatch(/^asg_/);
-    expect(opened.sessionId).toMatch(/^sess_/);
-
-    const assignment = await container.repositories.assignments.getById(
-      orgA.org.id,
-      opened.assignmentId,
-    );
-    expect(assignment?.workerId).toBe(orgA.worker.id);
+    expect(opened.id).toMatch(/^inc_/);
 
     const initialEvents = await container.repositories.incidents.listRuntimeEvents(
       orgA.org.id,
-      opened.sessionId,
+      opened.id,
     );
     expect(initialEvents).toHaveLength(1);
     expect(initialEvents[0]?.eventType).toBe('INCIDENT_OPENED');
@@ -347,7 +306,7 @@ describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
       auditsBeforeInvalid.length,
     );
     expect(
-      await container.repositories.incidents.listRuntimeEvents(orgA.org.id, opened.sessionId),
+      await container.repositories.incidents.listRuntimeEvents(orgA.org.id, opened.id),
     ).toHaveLength(1);
     expect(outboxCalls).toHaveLength(0);
 
@@ -383,7 +342,7 @@ describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
 
     const eventsAfterConfirm = await container.repositories.incidents.listRuntimeEvents(
       orgA.org.id,
-      opened.sessionId,
+      opened.id,
       1,
     );
     expect(eventsAfterConfirm.map((e) => e.eventType)).toContain('EXPLOIT_CONFIRMED');
@@ -554,48 +513,12 @@ describe('B2 — Baseline schema & IncidentService SQLite Persistence', () => {
     expect(transitionAudit?.evidence.from).toBe('contained_remediating');
     expect(JSON.stringify(transitionAudit?.evidence)).not.toContain('ghp_abcdefghij');
 
-    // Terminal incident closes its assignment
+    // Terminal transition; the event sequence stays gap-free per incident.
     await container.services.incidents.transition(orgA.ctx, opened.id, 'resolved', {
       reason: 'Human merged PR',
     });
-    const closedAssignment = await container.repositories.assignments.getById(
-      orgA.org.id,
-      opened.assignmentId,
-    );
-    expect(closedAssignment?.status).toBe('done');
-
-    // An org without an active worker cannot open incidents
-    const lonely = await container.services.auth.signUp(
-      {
-        orgName: 'No Workers',
-        email: 'none@example.com',
-        displayName: 'Nobody',
-        password: 'StrongPassword!123',
-      },
-      { userAgent: 'vitest', ipAddress: '127.0.0.1', correlationId: 'corr-lonely' },
-    );
-    // (sign-up now provisions the response team, so suspend every worker of this org first)
-    const lonelyCtx = {
-      orgId: lonely.session.organization.id,
-      actorId: lonely.session.principal.id,
-      correlationId: 'corr-lonely-suspend',
-    };
-    for (const worker of await container.services.workers.listWorkers(lonelyCtx)) {
-      await container.services.workers.transitionLifecycle(lonelyCtx, worker.id, {
-        expectedVersion: worker.version,
-        nextState: 'suspended',
-      });
-    }
-    await expect(
-      container.services.incidents.open(
-        {
-          orgId: lonely.session.organization.id,
-          actorId: lonely.session.principal.id,
-          correlationId: 'corr-lonely-open',
-        },
-        { source: 'cve', targetId: 'x', accountableHumanId: lonely.session.principal.id },
-      ),
-    ).rejects.toThrow(ValidationError);
+    const allEvents = await container.repositories.incidents.listRuntimeEvents(orgA.org.id, opened.id);
+    expect(allEvents.map((e) => e.sequenceNumber)).toEqual(allEvents.map((_, i) => i + 1));
 
     // Filter & cross-org isolation
     expect(await container.services.incidents.list(orgA.ctx, { targetId: 'minibank-mobile' })).toHaveLength(1);

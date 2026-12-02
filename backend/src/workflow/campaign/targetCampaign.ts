@@ -1,5 +1,4 @@
 import type { TargetManifest } from '../../contracts/types';
-import type { ReasoningEffort } from '../../contracts/reasoningEffort';
 import type { AsyncSemaphore } from '../../core/queue/asyncSemaphore';
 import { openSystemInstance, type SystemInstance } from '../../workforce/harness/campaign/systemInstance';
 import { dispatchByService } from '../../workforce/harness/campaign/systemTools';
@@ -34,7 +33,6 @@ import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
 import { bindSandboxToTargetBuilder, type TargetSandboxImageBuilder } from '../../engine/sandbox/targetImageBuilder';
 import type { CostTelemetry } from '../../integrations/llm/costRecorder';
 import { CampaignUsageLedger } from './campaignUsage';
-import type { WorkerModelResolver } from '../../integrations/llm/modelRegistry';
 import type { FleetGraphService } from '../../platform/fleet/fleetGraph.service';
 import {
   decryptTargetDotEnv,
@@ -43,10 +41,6 @@ import {
   withMaterializedTargetEnvFile,
 } from '../../platform/targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../platform/targets/targets.repository';
-import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../platform/workers/coreWorkers';
-import type { WorkerService } from '../../platform/workers/workers.service';
-import { CORE_WORKER_PROFILES } from '../../workforce/registry';
 import { createSecurityTools, type SandboxHttpProber } from '../../workforce/harness/tools';
 import type { CampaignBlackboardRepository } from '../../workforce/harness/campaign/campaignBlackboard';
 import { loadAllAgentDefinitions } from '../../workforce/harness/definitions/agents';
@@ -57,7 +51,6 @@ import type { BusinessInvariantsRepository } from './businessInvariants.reposito
 import { skillOverrideResolver, type SkillVersionsRepository } from '../../workforce/skills/skillVersions.repository';
 import {
   runRedCampaign,
-  type CampaignAgentOwner,
   type RedCampaignResult,
   type RunRedCampaignDeps,
   type RunRedCampaignInput,
@@ -70,12 +63,13 @@ import {
 } from '../../workforce/harness/principals';
 import type { PrincipalRecipe } from '../../contracts/principalRecipe';
 import type { RegisterPrincipalRecipeInput, RegisterPrincipalReport } from '../../workforce/harness/campaign/campaignTools';
-import { assertAgentToolsGranted, runAgent } from '../../workforce/harness/agentRuntime';
+import { runAgent } from '../../workforce/harness/agentRuntime';
+import { agentRefOf, type AgentModelResolver } from '../../platform/agents/agentSettings.service';
+import { actorOf, enforceAgentScope, type AgentActor } from '../../workforce/harness/agentPermissions';
 import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAgent';
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
-import { enforceWorkerGate } from '../../platform/workers/iamGate';
 import { estimateLlmCostUsd } from '../../integrations/llm/costRecorder';
 import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
@@ -89,18 +83,16 @@ export interface TargetCampaignDeps {
   suppressions?: Pick<SuppressionService, 'matchFor'>;
   /** Plan 6.9: org-activated playbook versions laid over the shipped files. */
   playbookVersions?: Pick<PlaybookVersionService, 'effectivePlaybooks'>;
-  workers: WorkerService;
   targets: SecurityTargetsRepository;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
-  resolveWorkerModel: WorkerModelResolver;
+  resolveAgentModel: AgentModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   sandbox: SandboxExecutor;
   targetImageBuilder?: TargetSandboxImageBuilder;
   vaultCrypto?: VaultCrypto;
   targetsRoot: string;
-  /** Root of per-finding worktrees; core workers' workspace grants are limited to it. */
+  /** Root of per-finding worktrees. */
   worktreesRoot: string;
   costRecorder?: CostTelemetry;
   fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
@@ -406,14 +398,8 @@ async function judgeWithArbiter(
   const definitions = await campaignDefinitionsFor(deps, ctx.orgId);
   const agent = definitions.agents.get(ARBITER_JUDGE_AGENT);
   if (!agent) throw new ValidationError(`Agent '${ARBITER_JUDGE_AGENT}' is not defined`);
-  const owner = await createOwnerResolver(deps, ctx, context.accountableHumanId)(agent.frontmatter.owner_worker, agent.frontmatter.effort);
-  assertAgentToolsGranted({
-    agentName: agent.frontmatter.name,
-    requestedTools: agent.frontmatter.tools,
-    grants: owner.grants,
-    resourceScope: `redteam:campaign:${candidate.campaignId}`,
-    nowIso: deps.clock.now().toISOString(),
-  });
+  const owner = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
+  const actor = actorOf(agent);
   const playbook = definitions.playbooks.get(candidate.playbookId);
   const criteria = playbook
     ? [
@@ -475,11 +461,10 @@ async function judgeWithArbiter(
         id,
         createSecurityTools({
           orgId: ctx.orgId,
-          workerId: owner.workerId,
+          agent: actor,
           sessionId: `judge-${candidate.id}`,
           workspaceRoot: member.scope.appRoot,
           codeGraph: memberGraphs.get(id)!,
-          capabilityGrantRepository: deps.capabilityGrantRepository,
           auditRepository: deps.auditRepository,
           clock: deps.clock,
           sandboxExecutor: member.arbiterSandbox,
@@ -491,8 +476,7 @@ async function judgeWithArbiter(
     entryId,
   );
 
-  const resourceScope = `redteam:campaign:${candidate.campaignId}`;
-  const gate = { orgId: ctx.orgId, workerId: owner.workerId, correlationId: ctx.correlationId, capabilityGrantRepository: deps.capabilityGrantRepository, auditRepository: deps.auditRepository, clock: deps.clock };
+  const gate = { orgId: ctx.orgId, correlationId: ctx.correlationId, auditRepository: deps.auditRepository };
   const startedAt = deps.clock.now().toISOString();
   // Judge runs are root-level in the agent tree (parentRunId null); opened now so the UI sees them live.
   // Recording stays best-effort: a ledger failure never blocks a verdict.
@@ -503,7 +487,7 @@ async function judgeWithArbiter(
           campaignId: candidate.campaignId,
           parentRunId: null,
           agent: ARBITER_JUDGE_AGENT,
-          workerId: owner.workerId,
+          team: agent.frontmatter.team,
           modelId: owner.modelId,
           effort: agent.frontmatter.effort,
           playbookId: candidate.playbookId,
@@ -518,8 +502,8 @@ async function judgeWithArbiter(
   const outcome = await runJudgeSession({
     authorizeTool: (tool) =>
       tool === 'sandbox_http_probe'
-        ? enforceWorkerGate(gate, { actionScope: 'sandbox:exec:run', resourceScope: `sandbox:session:${context.sessionId}`, targetType: 'sandbox', targetId: entryId })
-        : enforceWorkerGate(gate, { actionScope: 'redteam:verdict:submit', resourceScope, targetType: 'redteam', targetId: candidate.id }),
+        ? enforceAgentScope(gate, actor, { actionScope: 'sandbox:exec:run', targetType: 'sandbox', targetId: entryId })
+        : enforceAgentScope(gate, actor, { actionScope: 'redteam:verdict:submit', targetType: 'redteam', targetId: candidate.id }),
     orgId: ctx.orgId,
     purpose: session.purpose,
     ...(session.purpose === 'patch' ? { patch: session.patch, findingId: session.findingId } : {}),
@@ -874,37 +858,6 @@ export const GRAPHLESS_BRIEF =
   'Map the surface from the OpenAPI routes (if listed) or by crawling the live sandbox with sandbox_http_probe. ' +
   'Treat anything learned from read_file_slice as unverified until a live request confirms it.';
 
-/** Core worker behind an agent's `owner_worker`, with its effective grants and its model at the agent's `effort`; cached per role and effort. */
-export function createOwnerResolver(
-  deps: TargetCampaignDeps,
-  ctx: RequestContext,
-  accountableHumanId: string,
-): (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner> {
-  const owners = new Map<string, Promise<CampaignAgentOwner>>();
-  return (ownerWorker, effort) => {
-    const key = `${ownerWorker}:${effort}`;
-    const cached = owners.get(key);
-    if (cached) return cached;
-    const pending = (async () => {
-      const profile = CORE_WORKER_PROFILES.find((p) => p.roleTitle === ownerWorker);
-      if (!profile) throw new ValidationError(`Agent owner '${ownerWorker}' is not a core worker role`);
-      const worker = await ensureCoreWorker(deps.workers, ctx, profile.slug, accountableHumanId, {
-        workspaceRoot: deps.worktreesRoot,
-      });
-      const grants = await deps.capabilityGrantRepository.listEffectiveByWorker(ctx.orgId, worker.id, deps.clock.now().toISOString());
-      const resolved = await deps.resolveWorkerModel(ctx.orgId, worker.runtimeBindingRef, effort);
-      return {
-        workerId: worker.id,
-        grants,
-        model: resolved.model,
-        modelId: resolved.modelId,
-        callSettings: resolved.callSettings,
-      };
-    })();
-    owners.set(key, pending);
-    return pending;
-  };
-}
 
 export async function runTargetCampaign(deps: TargetCampaignDeps, input: RunTargetCampaignInput): Promise<TargetCampaignResult> {
   if (!deps.campaignSlots) return runTargetCampaignInSlot(deps, input);
@@ -1012,15 +965,13 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
       return rt.principals.mask(rt.redactor.redactObject(result));
     };
     try {
-      const resolveOwner = createOwnerResolver(deps, ctx, input.accountableHumanId);
-      const toolsFor = (workerId: string, member: MemberRuntime) =>
+      const toolsFor = (actor: AgentActor, member: MemberRuntime) =>
         createSecurityTools({
           orgId: ctx.orgId,
-          workerId,
+          agent: actor,
           sessionId: input.sessionId,
           workspaceRoot: member.scope.appRoot,
           codeGraph: memberGraphs.get(member.scope.target.targetId)!,
-          capabilityGrantRepository: deps.capabilityGrantRepository,
           auditRepository: deps.auditRepository,
           clock: deps.clock,
           sandboxExecutor: member.redSandbox,
@@ -1038,10 +989,10 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           blackboard: deps.blackboard,
           ...definitions,
           clock: deps.clock,
-          resolveOwner,
-          securityToolsFor: (workerId) =>
+          resolveAgentModel: deps.resolveAgentModel,
+          securityToolsFor: (actor) =>
             dispatchByService(
-              new Map([...rt.members].map(([id, member]) => [id, toolsFor(workerId, member)])),
+              new Map([...rt.members].map(([id, member]) => [id, toolsFor(actor, member)])),
               target.targetId,
             ),
           beforeJudging: closeExploration,

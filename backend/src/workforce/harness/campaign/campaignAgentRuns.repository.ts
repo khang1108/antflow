@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, inArray, isNotNull, isNull, sum } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, isNull, sum } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
 import { ConflictError } from '../../../core/context';
 import { campaignAgentRuns } from '../../../db/schema';
@@ -15,7 +15,7 @@ export interface CampaignAgentRun {
   /** The red-lead run that spawned this sub-agent; null for red-lead, orchestrator fallback and judge runs. */
   parentRunId: string | null;
   agent: string;
-  workerId: string;
+  team: string;
   modelId: string;
   effort: string | null;
   playbookId: string | null;
@@ -36,7 +36,7 @@ export const INTERRUPTED_STOP_REASON = 'interrupted';
 
 export type OpenCampaignAgentRun = Pick<
   CampaignAgentRun,
-  'orgId' | 'campaignId' | 'parentRunId' | 'agent' | 'workerId' | 'modelId' | 'effort' | 'playbookId' | 'startedAt'
+  'orgId' | 'campaignId' | 'parentRunId' | 'agent' | 'team' | 'modelId' | 'effort' | 'playbookId' | 'startedAt'
 >;
 
 export type CampaignAgentRunResult = Pick<
@@ -53,13 +53,12 @@ export interface CampaignAgentRunRepository {
   /** Startup sweep: campaign runners live in-process, so no open run survives a restart. */
   closeAllOpen(finishedAt: string): Promise<number>;
   listByCampaign(orgId: string, campaignId: string): Promise<CampaignAgentRun[]>;
-  listByWorkers(orgId: string, workerIds: readonly string[]): Promise<CampaignAgentRun[]>;
-  /** Plan 7.7: per (owner worker, agent, model) totals across every campaign of the org. */
+  /** Plan 7.7: per (team, agent, model) totals across every campaign of the org. */
   costsByAgent(orgId: string): Promise<AgentCostSummary[]>;
 }
 
 export interface AgentCostSummary {
-  workerId: string;
+  team: string;
   agent: string;
   modelId: string;
   runs: number;
@@ -81,7 +80,7 @@ function toRun(row: Row): CampaignAgentRun {
     campaignId: row.campaignId,
     parentRunId: row.parentRunId,
     agent: row.agent,
-    workerId: row.workerId,
+    team: row.team,
     modelId: row.modelId,
     effort: row.effort,
     playbookId: row.playbookId,
@@ -148,19 +147,10 @@ export function createCampaignAgentRunRepository(dbClient: DatabaseClient): Camp
         .all();
       return rows.map(toRun);
     },
-    async listByWorkers(orgId, workerIds) {
-      if (workerIds.length === 0) return [];
-      const rows = await dbClient.db
-        .select()
-        .from(campaignAgentRuns)
-        .where(and(eq(campaignAgentRuns.orgId, orgId), inArray(campaignAgentRuns.workerId, [...workerIds])))
-        .all();
-      return rows.map(toRun);
-    },
     async costsByAgent(orgId) {
       const rows = await dbClient.db
         .select({
-          workerId: campaignAgentRuns.workerId,
+          team: campaignAgentRuns.team,
           agent: campaignAgentRuns.agent,
           modelId: campaignAgentRuns.modelId,
           runs: count(),
@@ -172,10 +162,10 @@ export function createCampaignAgentRunRepository(dbClient: DatabaseClient): Camp
         .from(campaignAgentRuns)
         // An open run has spent nothing yet; counting it would inflate `runs` mid-campaign.
         .where(and(eq(campaignAgentRuns.orgId, orgId), isNotNull(campaignAgentRuns.finishedAt)))
-        .groupBy(campaignAgentRuns.workerId, campaignAgentRuns.agent, campaignAgentRuns.modelId)
+        .groupBy(campaignAgentRuns.team, campaignAgentRuns.agent, campaignAgentRuns.modelId)
         .all();
       return rows.map((row) => ({
-        workerId: row.workerId,
+        team: row.team,
         agent: row.agent,
         modelId: row.modelId,
         runs: Number(row.runs),

@@ -1,7 +1,6 @@
 ---
 name: arbiter-judge
-team: red
-owner_worker: Arbiter
+team: arbiter
 effort: medium
 tools: [query_code_graph, read_file_slice, search_code, sandbox_http_probe, submit_verdict]
 skills: []

@@ -28,7 +28,7 @@ export const listPoliciesQuerySchema = z.object({
 });
 export const approvalDecisionSchema = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().trim().max(1000).optional() });
 export const approvalSchema = z.object({
-  id: z.string(), orgId: z.string(), sessionId: z.string(), workerId: z.string(),
+  id: z.string(), orgId: z.string(), incidentId: z.string().nullable(), requestedBy: z.string(),
   actionFingerprint: z.string(), subject: z.string(), resource: z.string(), scope: z.string(),
   policyVersion: z.string(), status: z.enum(['pending', 'consumed', 'rejected', 'expired']),
   decisionByPrincipalId: z.string().nullable(), decisionReason: z.string().nullable(),

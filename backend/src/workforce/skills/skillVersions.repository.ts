@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ConflictError, NotFoundError } from '../../core/errors';
 import type { DatabaseClient } from '../../db/client';
 import { skillVersions } from '../../db/schema';
+import { agentTeamSchema, type AgentTeam } from '../../contracts/playbook';
 
 export const skillVersionStatusSchema = z.enum(['proposed', 'approved', 'rejected', 'superseded']);
 export type SkillVersionStatus = z.infer<typeof skillVersionStatusSchema>;
@@ -25,7 +26,7 @@ export type SkillRegressionMetrics = z.infer<typeof regressionMetricsSchema>;
 
 /** Design §10.2: currently-served version vs. the proposal, per answer-key target. */
 export const skillRegressionReportSchema = z.object({
-  team: z.enum(['red', 'blue']),
+  team: agentTeamSchema,
   passed: z.boolean(),
   reason: z.string(),
   targets: z.array(
@@ -54,7 +55,7 @@ export interface SkillVersionRecord {
   id: string;
   skillId: string;
   version: number;
-  team: 'red' | 'blue';
+  team: AgentTeam;
   body: string;
   rationale: string;
   proposedByAgent: string;
@@ -112,7 +113,7 @@ function toRecord(row: Row): SkillVersionRecord {
     id: row.id,
     skillId: row.skillId,
     version: row.version,
-    team: z.enum(['red', 'blue']).parse(row.team),
+    team: agentTeamSchema.parse(row.team),
     body: row.body,
     rationale: row.rationale,
     proposedByAgent: row.proposedByAgent,

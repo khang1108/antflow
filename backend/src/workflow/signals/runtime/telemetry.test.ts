@@ -7,9 +7,9 @@ import type { Clock } from '../../../core/security';
 import {
   anomalyClusters,
   approvalRequests,
-  assignments,
   auditEvents,
   auditRuns,
+  campaignAgentRuns,
   containmentActions,
   costRecords,
   engagementRounds,
@@ -20,10 +20,8 @@ import {
   securityIncidents,
   trafficEvents,
   trustReports,
-  workSessions,
 } from '../../../db/schema';
 import { targetManifestSchema } from '../../../contracts/types';
-import { provisionResponseTeam } from '../../../platform/workers/coreWorkers';
 import { telemetryDashboardResponseSchema } from './telemetry.schemas';
 
 describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
@@ -108,7 +106,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       id: string;
       orgId: string;
       actorId: string;
-      workerId: string;
       targetId: string;
       source: 'cve' | 'audit' | 'runtime';
       status: string;
@@ -119,47 +116,13 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
     },
   ) {
-    const assignmentId = `asg_${params.id}`;
-    const sessionId = `sess_${params.id}`;
     const updatedAt = params.updatedAt ?? params.openedAt;
-    await container.dbClient.db.insert(assignments).values({
-      id: assignmentId,
-      orgId: params.orgId,
-      workerId: params.workerId,
-      requesterPrincipalId: params.actorId,
-      title: params.title,
-      goal: 'Investigate and remediate',
-      acceptanceCriteriaJson: '[]',
-      priority: 'high',
-      status: 'running',
-      ownerPrincipalId: params.actorId,
-      version: 1,
-      createdBy: params.actorId,
-      updatedBy: params.actorId,
-      createdAt: params.openedAt,
-      updatedAt,
-    });
-    await container.dbClient.db.insert(workSessions).values({
-      id: sessionId,
-      orgId: params.orgId,
-      assignmentId,
-      workerId: params.workerId,
-      providerAdapter: 'bedrock',
-      status: 'running',
-      eventCursor: 0,
-      startedAt: params.openedAt,
-      createdBy: params.actorId,
-      createdAt: params.openedAt,
-      updatedAt,
-    });
     await container.dbClient.db.insert(securityIncidents).values({
       id: params.id,
       orgId: params.orgId,
       source: params.source,
       targetId: params.targetId,
       advisoryId: params.source === 'cve' ? 'GHSA-test-1' : null,
-      assignmentId,
-      sessionId,
       accountableHumanId: params.actorId,
       status: params.status,
       severity: params.severity ?? 'HIGH',
@@ -171,7 +134,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       updatedAt,
       closedAt: params.closedAt ?? null,
     });
-    return { assignmentId, sessionId };
+    return { id: params.id };
   }
 
   it('enforces 401 auth, strict query validation, and returns honest zeroes/nulls for empty org', async () => {
@@ -276,8 +239,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(parsed.kpiSeries.m7SpendUsd.every((v) => v === 0)).toBe(true);
     expect(parsed.activeDefenses.pendingApprovals).toEqual([]);
     expect(parsed.pipelineFunnel.stages.totalIntake).toBe(0);
-    expect(parsed.workforceTelemetry.length).toBe(8);
-    expect(parsed.workforceTelemetry.find((w) => w.slug === 'arbiter')?.effort).toBe('deterministic');
+    expect(parsed.teamTelemetry.map((t) => t.team)).toEqual(['red', 'blue', 'arbiter', 'intel']);
+    expect(parsed.teamTelemetry.every((t) => t.openRuns === 0 && t.estimatedUsd === 0)).toBe(true);
     expect(parsed.liveFeed).toEqual([]);
     expect(parsed.recentOperations).toEqual([]);
 
@@ -302,15 +265,16 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     const org1 = await registerUser(app, 'sec1@org1.local', 'Org One');
     const org2 = await registerUser(app, 'sec2@org2.local', 'Org Two');
 
-    await provisionResponseTeam(
-      container.services.workers,
-      { orgId: org1.orgId, actorId: org1.userId, correlationId: 'corr-prov' },
-      org1.userId,
-      { workspaceRoot: container.worktreesRoot },
-    );
-    const workers = await container.repositories.workers.listByOrg(org1.orgId);
-    const arbiterWorker = workers.find((w) => w.roleTitle === 'Arbiter')!;
-    const redWorker = workers.find((w) => w.roleTitle === 'Red Team Operator')!;
+    await container.dbClient.db.insert(campaignAgentRuns).values({
+      id: 'run_open_red',
+      orgId: org1.orgId,
+      campaignId: 'camp_telemetry',
+      agent: 'authz-prober',
+      team: 'red',
+      modelId: 'claude-sonnet',
+      startedAt: '2026-11-25T11:50:00.000Z',
+      finishedAt: null,
+    });
 
     await seedTarget(container, org1.orgId, org1.userId, 'finledger-pay', nowIso);
     await seedTarget(container, org1.orgId, org1.userId, 'docflow-vault-py', nowIso);
@@ -364,11 +328,10 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     });
 
     // Incidents across targets and funnel stages
-    const inc1 = await seedIncidentShell(container, {
+    await seedIncidentShell(container, {
       id: 'inc_1',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: redWorker.id,
       targetId: 'finledger-pay',
       source: 'cve',
       status: 'resolved',
@@ -376,22 +339,20 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       openedAt: '2026-11-25T10:00:00.000Z',
       closedAt: '2026-11-25T10:30:00.000Z', // 30m to protected
     });
-    const inc2 = await seedIncidentShell(container, {
+    await seedIncidentShell(container, {
       id: 'inc_2',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: arbiterWorker.id,
       targetId: 'finledger-pay',
       source: 'audit',
       status: 'escalated',
       title: 'Saga race condition',
       openedAt: '2026-11-25T11:00:00.000Z',
     });
-    const inc3 = await seedIncidentShell(container, {
+    await seedIncidentShell(container, {
       id: 'inc_3',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: redWorker.id,
       targetId: 'docflow-vault-py',
       source: 'runtime',
       status: 'not_reachable',
@@ -538,8 +499,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_pr_1',
         orgId: org1.orgId,
-        sessionId: inc2.sessionId,
-        workerId: arbiterWorker.id,
+        incidentId: 'inc_2',
+        requestedBy: 'system:publisher',
         actionFingerprint: 'c'.repeat(64),
         subject: 'Open GitHub Draft PR',
         resource: '{}',
@@ -552,8 +513,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_cta_1',
         orgId: org1.orgId,
-        sessionId: inc2.sessionId,
-        workerId: arbiterWorker.id,
+        incidentId: 'inc_2',
+        requestedBy: 'system:containment',
         actionFingerprint: 'd'.repeat(64),
         subject: 'Arm containment',
         resource: '{}',
@@ -787,8 +748,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     await container.dbClient.db.insert(auditEvents).values({
       id: 'aud_denied_1',
       orgId: org1.orgId,
-      actorPrincipalId: org1.userId,
-      workerId: redWorker.id,
+      actorPrincipalId: 'agent:exploit-author',
       action: 'workspace:worktree:write',
       targetType: 'worktree',
       targetId: 'finledger-pay',
@@ -804,14 +764,14 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     await container.dbClient.db.insert(runtimeEvents).values({
       id: 'evt_1',
       orgId: org1.orgId,
-      sessionId: inc2.sessionId,
+      incidentId: 'inc_2',
       correlationId: 'corr-2',
       sequenceNumber: 1,
       idempotencyKey: 'k-1',
       eventType: 'AGENT_THINKING_STARTED',
       origin: 'engagement',
       sanitizedPayloadJson: JSON.stringify({
-        role: 'patch-engineer',
+        role: 'patch-author',
         summary: 'Working with sk-ant-api03-verysecretvalue12345',
       }),
       occurredAt: '2026-11-25T11:58:00.000Z',
@@ -964,15 +924,16 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(d1.kpiSeries.m7SpendUsd[23]).toBe(0.015);
     expect(d1.kpiSeries.m7SpendUsd.slice(0, 23).every((v) => v === 0)).toBe(true);
 
-    // Workforce telemetry
-    const recon = d1.workforceTelemetry.find((w) => w.slug === 'recon-threat-modeler')!;
-    expect(recon.inputTokens).toBe(1500);
-    expect(recon.outputTokens).toBe(300);
-    expect(recon.estimatedUsd).toBe(0.015);
-    const gatekeeper = d1.workforceTelemetry.find((w) => w.slug === 'security-gatekeeper')!;
-    expect(gatekeeper.sandboxRuns).toBe(2);
-    expect(gatekeeper.sandboxMs).toBe(1500);
-    const blue = d1.workforceTelemetry.find((w) => w.slug === 'patch-engineer')!;
+    // Team telemetry
+    const red = d1.teamTelemetry.find((t) => t.team === 'red')!;
+    expect(red.openRuns).toBe(1);
+    expect(red.inputTokens).toBe(1500);
+    expect(red.outputTokens).toBe(300);
+    expect(red.estimatedUsd).toBe(0.015);
+    const arbiter = d1.teamTelemetry.find((t) => t.team === 'arbiter')!;
+    expect(arbiter.sandboxRuns).toBe(2);
+    expect(arbiter.sandboxMs).toBe(1500);
+    const blue = d1.teamTelemetry.find((t) => t.team === 'blue')!;
     expect(blue.activeIncidentId).toBe('inc_2');
 
     // Live feed
@@ -981,7 +942,7 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(deniedFeedItem).toBeDefined();
     expect(deniedFeedItem?.category).toBe('iam_governance');
     expect(deniedFeedItem?.tone).toBe('danger');
-    expect(deniedFeedItem?.actorLabel).toBe(redWorker.displayName);
+    expect(deniedFeedItem?.actorLabel).toBe('exploit-author');
 
     // 2. Target filter (?targetId=docflow-vault-py) excludes finledger-pay metrics
     const resTarget = await app.inject({
@@ -1020,8 +981,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     const nowIso = '2026-11-25T12:00:00.000Z';
     const { app, container } = await setupApp(nowIso);
     const user = await registerUser(app, 'win@org.local', 'Window Org');
-    const workers = await container.repositories.workers.listByOrg(user.orgId);
-    const arbiterWorker = workers.find((w) => w.roleTitle === 'Arbiter')!;
     await seedTarget(container, user.orgId, user.userId, 'svc-win', nowIso);
 
     // Old incident (2 hours ago) - outside 15m window, still open (escalated)
@@ -1029,7 +988,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       id: 'inc_old',
       orgId: user.orgId,
       actorId: user.userId,
-      workerId: arbiterWorker.id,
       targetId: 'svc-win',
       source: 'cve',
       status: 'escalated',
@@ -1041,7 +999,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       id: 'inc_new',
       orgId: user.orgId,
       actorId: user.userId,
-      workerId: arbiterWorker.id,
       targetId: 'svc-win',
       source: 'audit',
       status: 'triaging',
@@ -1097,17 +1054,10 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     expect(data.pipelineFunnel.stages.activeInvestigation).toBe(1);
   });
 
-  it('builds recentOperations with newest-8 ordering, progressPct mapping, workerSlugs derivation & fallback, and targetId filter', async () => {
+  it('builds recentOperations with newest-8 ordering, progressPct mapping, teams derivation & fallback, and targetId filter', async () => {
     const nowIso = '2026-11-25T12:00:00.000Z';
     const { app, container } = await setupApp(nowIso);
     const org1 = await registerUser(app, 'ops1@org.local', 'Ops Org 1');
-    const org2 = await registerUser(app, 'ops2@org.local', 'Ops Org 2');
-
-    const org1Workers = await container.repositories.workers.listByOrg(org1.orgId);
-    const org2Workers = await container.repositories.workers.listByOrg(org2.orgId);
-    const redWorker = org1Workers.find((w) => w.roleTitle === 'Red Team Operator')!;
-    const blueWorker = org1Workers.find((w) => w.roleTitle === 'Blue Team Engineer')!;
-    const foreignWorker = org2Workers[0]!; // Not in org1's digitalWorkers -> triggers source fallback
 
     await seedTarget(container, org1.orgId, org1.userId, 'svc-a', nowIso);
     await seedTarget(container, org1.orgId, org1.userId, 'svc-b', nowIso);
@@ -1119,19 +1069,18 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       source: 'cve' | 'audit' | 'runtime';
       status: string;
       openedAt: string;
-      workerId: string;
       expectedProgress: number;
     }> = [
-      { id: 'op_01', targetId: 'svc-a', source: 'cve', status: 'received', openedAt: '2026-11-25T01:00:00.000Z', workerId: redWorker.id, expectedProgress: 15 },
-      { id: 'op_02', targetId: 'svc-a', source: 'audit', status: 'triaging', openedAt: '2026-11-25T02:00:00.000Z', workerId: redWorker.id, expectedProgress: 25 },
-      { id: 'op_03', targetId: 'svc-a', source: 'audit', status: 'exploiting', openedAt: '2026-11-25T03:00:00.000Z', workerId: redWorker.id, expectedProgress: 40 },
-      { id: 'op_04', targetId: 'svc-a', source: 'runtime', status: 'failed', openedAt: '2026-11-25T04:00:00.000Z', workerId: redWorker.id, expectedProgress: 50 },
-      { id: 'op_05', targetId: 'svc-a', source: 'audit', status: 'contained_remediating', openedAt: '2026-11-25T05:00:00.000Z', workerId: blueWorker.id, expectedProgress: 60 },
-      { id: 'op_06', targetId: 'svc-a', source: 'cve', status: 'escalated', openedAt: '2026-11-25T06:00:00.000Z', workerId: foreignWorker.id, expectedProgress: 65 },
-      { id: 'op_07', targetId: 'svc-b', source: 'audit', status: 'rolling_out', openedAt: '2026-11-25T07:00:00.000Z', workerId: foreignWorker.id, expectedProgress: 75 },
-      { id: 'op_08', targetId: 'svc-b', source: 'runtime', status: 'awaiting_approval', openedAt: '2026-11-25T08:00:00.000Z', workerId: foreignWorker.id, expectedProgress: 85 },
-      { id: 'op_09', targetId: 'svc-a', source: 'audit', status: 'pr_opened', openedAt: '2026-11-25T09:00:00.000Z', workerId: blueWorker.id, expectedProgress: 90 },
-      { id: 'op_10', targetId: 'svc-a', source: 'cve', status: 'resolved', openedAt: '2026-11-25T10:00:00.000Z', workerId: redWorker.id, expectedProgress: 100 },
+      { id: 'op_01', targetId: 'svc-a', source: 'cve', status: 'received', openedAt: '2026-11-25T01:00:00.000Z', expectedProgress: 15 },
+      { id: 'op_02', targetId: 'svc-a', source: 'audit', status: 'triaging', openedAt: '2026-11-25T02:00:00.000Z', expectedProgress: 25 },
+      { id: 'op_03', targetId: 'svc-a', source: 'audit', status: 'exploiting', openedAt: '2026-11-25T03:00:00.000Z', expectedProgress: 40 },
+      { id: 'op_04', targetId: 'svc-a', source: 'runtime', status: 'failed', openedAt: '2026-11-25T04:00:00.000Z', expectedProgress: 50 },
+      { id: 'op_05', targetId: 'svc-a', source: 'audit', status: 'contained_remediating', openedAt: '2026-11-25T05:00:00.000Z', expectedProgress: 60 },
+      { id: 'op_06', targetId: 'svc-a', source: 'cve', status: 'escalated', openedAt: '2026-11-25T06:00:00.000Z', expectedProgress: 65 },
+      { id: 'op_07', targetId: 'svc-b', source: 'audit', status: 'rolling_out', openedAt: '2026-11-25T07:00:00.000Z', expectedProgress: 75 },
+      { id: 'op_08', targetId: 'svc-b', source: 'runtime', status: 'awaiting_approval', openedAt: '2026-11-25T08:00:00.000Z', expectedProgress: 85 },
+      { id: 'op_09', targetId: 'svc-a', source: 'audit', status: 'pr_opened', openedAt: '2026-11-25T09:00:00.000Z', expectedProgress: 90 },
+      { id: 'op_10', targetId: 'svc-a', source: 'cve', status: 'resolved', openedAt: '2026-11-25T10:00:00.000Z', expectedProgress: 100 },
     ];
 
     for (const s of specs) {
@@ -1139,7 +1088,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
         id: s.id,
         orgId: org1.orgId,
         actorId: org1.userId,
-        workerId: s.workerId,
         targetId: s.targetId,
         source: s.source,
         status: s.status,
@@ -1148,17 +1096,18 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       });
     }
 
-    // Add 5 distinct cost roles (plus duplicate) on op_10 outside 15m window -> capped at 4 distinct core slugs
+    // Add cost records across all 4 teams on op_10 outside 15m window, plus a blue record on op_09
     await container.dbClient.db.insert(costRecords).values([
       { id: 'cr_1', orgId: org1.orgId, incidentId: 'op_10', role: 'intel', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:01:00.000Z' },
       { id: 'cr_2', orgId: org1.orgId, incidentId: 'op_10', role: 'recon', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:02:00.000Z' },
-      { id: 'cr_3', orgId: org1.orgId, incidentId: 'op_10', role: 'recon-threat-modeler', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:03:00.000Z' },
-      { id: 'cr_4', orgId: org1.orgId, incidentId: 'op_10', role: 'blue', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:04:00.000Z' },
+      { id: 'cr_3', orgId: org1.orgId, incidentId: 'op_10', role: 'authz-prober', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:03:00.000Z' },
+      { id: 'cr_4', orgId: org1.orgId, incidentId: 'op_10', role: 'patch-author', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:04:00.000Z' },
       { id: 'cr_5', orgId: org1.orgId, incidentId: 'op_10', role: 'trust-gate', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:05:00.000Z' },
-      { id: 'cr_6', orgId: org1.orgId, incidentId: 'op_10', role: 'arbiter', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:06:00.000Z' },
+      { id: 'cr_6', orgId: org1.orgId, incidentId: 'op_10', role: 'arbiter-judge', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:06:00.000Z' },
+      { id: 'cr_7', orgId: org1.orgId, incidentId: 'op_09', role: 'patch-author', modelId: 'm', inputTokens: 10, outputTokens: 5, estimatedUsd: 0.001, sandboxRuns: 0, sandboxMs: 0, recordedAt: '2026-11-25T10:07:00.000Z' },
     ]);
 
-    // Query with window=15m: recentOperations & cost-record workerSlugs remain populated regardless of window
+    // Query with window=15m: recentOperations & cost-record teams remain populated regardless of window
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/security/telemetry/dashboard?window=15m',
@@ -1180,19 +1129,14 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     ]);
     expect(data.recentOperations.map((op) => op.progressPct)).toEqual([100, 90, 85, 75, 65, 60, 50, 40]);
 
-    // op_10: deduped and capped at 4 distinct core worker slugs
-    expect(data.recentOperations[0]?.workerSlugs).toEqual([
-      'threat-intel-analyst',
-      'recon-threat-modeler',
-      'patch-engineer',
-      'security-gatekeeper',
-    ]);
-    // op_09: assigned worker roleTitle ('Blue Team Engineer' -> 'patch-engineer')
-    expect(data.recentOperations[1]?.workerSlugs).toEqual(['patch-engineer']);
+    // op_10: deduped teams ordered [red, blue, arbiter, intel]
+    expect(data.recentOperations[0]?.teams).toEqual(['red', 'blue', 'arbiter', 'intel']);
+    // op_09: recorded cost team ('patch-author' -> 'blue')
+    expect(data.recentOperations[1]?.teams).toEqual(['blue']);
     // op_08, op_07, op_06: source fallbacks for runtime, audit, cve
-    expect(data.recentOperations[2]?.workerSlugs).toEqual(['triage-hunt-analyst']);
-    expect(data.recentOperations[3]?.workerSlugs).toEqual(['recon-threat-modeler']);
-    expect(data.recentOperations[4]?.workerSlugs).toEqual(['threat-intel-analyst']);
+    expect(data.recentOperations[2]?.teams).toEqual(['intel']);
+    expect(data.recentOperations[3]?.teams).toEqual(['red']);
+    expect(data.recentOperations[4]?.teams).toEqual(['intel']);
 
     // Filter by targetId=svc-b returns only svc-b operations
     const resSvcB = await app.inject({
@@ -1209,7 +1153,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       id: 'op_11',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: redWorker.id,
       targetId: 'svc-b',
       source: 'audit',
       status: 'custom_unknown_status',
@@ -1220,7 +1163,6 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       id: 'op_12',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: redWorker.id,
       targetId: 'svc-b',
       source: 'audit',
       status: 'cancelled',
@@ -1238,18 +1180,13 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
     const org1 = await registerUser(app, 'kpi1@org.local', 'KPI Org 1');
     const org2 = await registerUser(app, 'kpi2@org.local', 'KPI Org 2');
 
-    const org1Workers = await container.repositories.workers.listByOrg(org1.orgId);
-    const org2Workers = await container.repositories.workers.listByOrg(org2.orgId);
-    const worker1 = org1Workers[0]!;
-    const worker2 = org2Workers[0]!;
-
     await seedTarget(container, org1.orgId, org1.userId, 'svc-alpha', nowIso);
     await seedTarget(container, org1.orgId, org1.userId, 'svc-beta', nowIso);
     await seedTarget(container, org2.orgId, org2.userId, 'svc-alpha', nowIso);
 
     // Seed 14 incidents on svc-alpha with containment latencies (inserted out of chronological order)
     // to verify chronological ascending order + cap at last 12 points for m1ContainmentMs.
-    const alphaIncidents: Array<{ id: string; sessionId: string; openedAt: string; latencyMs: number }> = [];
+    const alphaIncidents: Array<{ id: string; openedAt: string; latencyMs: number }> = [];
     for (let i = 0; i < 14; i += 1) {
       // Insert in reverse order to ensure explicit sort by openedAt ascending
       const hourOffset = 13 - i;
@@ -1258,11 +1195,10 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       const openedAt = new Date(openedMs).toISOString();
       const activatedAt = new Date(openedMs + latencyMs).toISOString();
       const id = `inc_m1_${String(hourOffset).padStart(2, '0')}`;
-      const shell = await seedIncidentShell(container, {
+      await seedIncidentShell(container, {
         id,
         orgId: org1.orgId,
         actorId: org1.userId,
-        workerId: worker1.id,
         targetId: 'svc-alpha',
         source: 'audit',
         status: 'contained_remediating',
@@ -1282,25 +1218,23 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
         createdAt: openedAt,
         updatedAt: activatedAt,
       });
-      alphaIncidents.push({ id, sessionId: shell.sessionId, openedAt, latencyMs });
+      alphaIncidents.push({ id, openedAt, latencyMs });
     }
 
-    const betaShell = await seedIncidentShell(container, {
+    await seedIncidentShell(container, {
       id: 'inc_beta_1',
       orgId: org1.orgId,
       actorId: org1.userId,
-      workerId: worker1.id,
       targetId: 'svc-beta',
       source: 'cve',
       status: 'awaiting_approval',
       title: 'Beta incident',
       openedAt: '2026-11-25T10:00:00.000Z',
     });
-    const org2Shell = await seedIncidentShell(container, {
+    await seedIncidentShell(container, {
       id: 'inc_org2_1',
       orgId: org2.orgId,
       actorId: org2.userId,
-      workerId: worker2.id,
       targetId: 'svc-alpha',
       source: 'audit',
       status: 'awaiting_approval',
@@ -1316,8 +1250,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_alpha_older',
         orgId: org1.orgId,
-        sessionId: alpha0.sessionId,
-        workerId: worker1.id,
+        incidentId: alpha0.id,
+        requestedBy: 'system:publisher',
         actionFingerprint: '1'.repeat(64),
         subject: 'Open Draft PR (older)',
         resource: JSON.stringify({
@@ -1335,8 +1269,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_beta_newer',
         orgId: org1.orgId,
-        sessionId: betaShell.sessionId,
-        workerId: worker1.id,
+        incidentId: 'inc_beta_1',
+        requestedBy: 'system:publisher',
         actionFingerprint: '2'.repeat(64),
         subject: 'Open Draft PR (newer)',
         resource: JSON.stringify({
@@ -1354,8 +1288,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_expired',
         orgId: org1.orgId,
-        sessionId: alpha1.sessionId,
-        workerId: worker1.id,
+        incidentId: alpha1.id,
+        requestedBy: 'system:publisher',
         actionFingerprint: '3'.repeat(64),
         subject: 'Expired PR approval',
         resource: JSON.stringify({ incidentId: alpha1.id, findingId: 'fnd_exp' }),
@@ -1368,8 +1302,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_containment_ignored',
         orgId: org1.orgId,
-        sessionId: alpha1.sessionId,
-        workerId: worker1.id,
+        incidentId: alpha1.id,
+        requestedBy: 'system:containment',
         actionFingerprint: '4'.repeat(64),
         subject: 'Gateway containment approval',
         resource: JSON.stringify({ incidentId: alpha1.id }),
@@ -1382,8 +1316,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_consumed_ignored',
         orgId: org1.orgId,
-        sessionId: alpha1.sessionId,
-        workerId: worker1.id,
+        incidentId: alpha1.id,
+        requestedBy: 'system:publisher',
         actionFingerprint: '5'.repeat(64),
         subject: 'Already consumed PR approval',
         resource: JSON.stringify({ incidentId: alpha1.id }),
@@ -1396,8 +1330,8 @@ describe('Telemetry Dashboard (/api/v1/security/telemetry/dashboard)', () => {
       {
         id: 'apr_org2_isolated',
         orgId: org2.orgId,
-        sessionId: org2Shell.sessionId,
-        workerId: worker2.id,
+        incidentId: 'inc_org2_1',
+        requestedBy: 'system:publisher',
         actionFingerprint: '6'.repeat(64),
         subject: 'Org2 pending PR approval',
         resource: JSON.stringify({

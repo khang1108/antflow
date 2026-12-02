@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security';
 import type { DatabaseClient } from '../../db/client';
-import { approvalRequests, workSessions } from '../../db/schema';
+import { approvalRequests } from '../../db/schema';
 import type { AuditRepository } from '../../core/auditRepository';
 import type { OrganizationRepository } from '../../platform/auth/organization.repository';
 import type { RequestContext } from '../../core/context';
@@ -355,11 +355,9 @@ export function createGitHubPublisher(deps: {
       const fresh = await load(ctx, input.incidentId, input.findingId);
       if (fresh.finding.publishedIdempotencyKey || fresh.finding.approvalRequestId) return fresh.finding;
       assertUnchanged(fresh, data);
-      const session = await dbClient.db.select().from(workSessions).where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, fresh.detail.incident.sessionId))).get();
-      if (!session) throw new NotFoundError('Incident session not found');
       const now = clock.now();
       const id = `apr_${randomUUID()}`;
-      await dbClient.db.insert(approvalRequests).values({ id, orgId: ctx.orgId, sessionId: session.id, workerId: session.workerId,
+      await dbClient.db.insert(approvalRequests).values({ id, orgId: ctx.orgId, incidentId: input.incidentId, requestedBy: 'system:publisher',
         actionFingerprint: computeActionFingerprint(policy?.id, input.incidentId, input.findingId, fresh.finding.diffSha256!),
         subject: 'Open GitHub Draft PR', resource: JSON.stringify({ ...input, diffSha256: fresh.finding.diffSha256, policyId: policy?.id ?? null, githubRepo: fresh.githubRepo, branchName: fresh.branchName, baseBranch: fresh.target.baseBranch }), scope: 'github_draft_pr', policyVersion: 'B10-v1', status: 'pending',
         decisionReason: result.reason, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS).toISOString() });

@@ -1,7 +1,6 @@
 ---
 name: patch-breaker
 team: red
-owner_worker: Red Team Operator
 effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, sandbox_http_probe, run_in_sandbox, submit_variants]
 skills: []
@@ -28,3 +27,8 @@ How you work:
 
 The public variants and deterministic mutations of earlier exploits are replayed automatically —
 propose new ideas, not copies of them.
+
+Boundaries (formerly the Red Team Operator job description): never reuse or modify the target
+repository's own test files, and never write to the worktree. If the sandbox repeatedly fails to
+boot the patched target for reasons unrelated to the finding, say so in your final message instead
+of submitting variants.

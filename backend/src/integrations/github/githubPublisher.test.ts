@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../../app';
-import { approvalRequests, digitalWorkers, humanPrincipals, securityFindings } from '../../db/schema';
+import { approvalRequests, humanPrincipals, securityFindings } from '../../db/schema';
 import { targetManifestSchema } from '../../contracts/types';
 import { createFakeGitHubPublisherPort } from './fakeGitHubPublisherPort';
 import { computeActionFingerprint, evaluatePublishEligibility, publishIdempotencyKey } from './githubPublisher';
@@ -41,8 +41,6 @@ async function setup() {
   const signed = await c.services.auth.signUp({ orgName: 'Publisher', email: 'publisher@example.com', displayName: 'Publisher', password: 'StrongPassword!123' }, { correlationId: 'seed' });
   const ctx = { orgId: signed.session.organization.id, actorId: signed.session.principal.id, correlationId: 'publisher-test' };
   await c.dbClient.db.update(humanPrincipals).set({ rolesJson: JSON.stringify(['org_admin']) }).where(and(eq(humanPrincipals.orgId, ctx.orgId), eq(humanPrincipals.id, ctx.actorId)));
-  const worker = await c.services.workers.createWorker(ctx, { displayName: 'Responder', roleTitle: 'Security', department: 'Security', summary: 'Respond', accentColor: 'teal', initialJd: { mission: 'Respond', responsibilities: ['Triage'], permittedOutcomes: ['Resolved'], capabilities: ['intel:advisory:read'], escalationPolicy: 'Escalate', kpis: ['MTTR'], policyRefs: [] }, initialGrants: [] });
-  await c.dbClient.db.update(digitalWorkers).set({ lifecycleState: 'active' }).where(and(eq(digitalWorkers.orgId, ctx.orgId), eq(digitalWorkers.id, worker.worker.id)));
   await c.repositories.securityTargets.create(ctx, { ownerPrincipalId: ctx.actorId, nowIso: now.toISOString(), manifest: targetManifestSchema.parse({ targetId: 'test', displayName: 'Test', repoRef: 'https://github.com/example/test', githubRepo: 'example/test', runtime: { language: 'node_ts', startCommand: 'node index.js', testCommand: 'npm test' } }) });
   const incident = await c.services.incidents.open(ctx, { source: 'audit', targetId: 'test', accountableHumanId: ctx.actorId, severity: 'HIGH' });
   await c.services.incidents.transition(ctx, incident.id, 'triaging', { reason: 'Triage' });
@@ -107,7 +105,7 @@ it('I-8 automatically opens only a draft, is idempotent, and resolves after huma
   await c.jobs.prStatusPoller.pollOnce(); await c.jobs.prStatusPoller.pollOnce();
   const detail = await c.services.incidents.get(ctx, incident.id);
   expect(detail.incident.status).toBe('resolved'); expect(detail.findings[0]?.status).toBe('merged');
-  const events = await c.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.sessionId);
+  const events = await c.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.id);
   expect(events.filter(e => e.eventType === 'DRAFT_PR_AUTO_OPENED')).toHaveLength(1);
   expect(events.filter(e => e.eventType === 'PR_MERGED')).toHaveLength(1);
   expect((await c.repositories.audits.listByOrg(ctx.orgId)).some(a => a.action === 'publisher.pr.merged' && a.correlationId)).toBe(true);

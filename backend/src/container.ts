@@ -48,7 +48,6 @@ import { createCampaignBlackboardRepository } from './workforce/harness/campaign
 import { judgePatch, type TargetCampaignDeps } from './workflow/campaign/targetCampaign';
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './workforce/roles/security-gatekeeper/gatekeeperReview';
-import { provisionResponseTeam } from './platform/workers/coreWorkers';
 import type { SandboxExecutor } from './engine/sandbox/dockerSandbox';
 import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
 import { validateGatewayUpstreamUrl } from './platform/targets/pipelineConfig';
@@ -61,7 +60,9 @@ import {
   createIntelService,
   type IntelService,
 } from './workflow/signals/intel/intel.service';
-import type { WorkerModelResolver } from './integrations/llm/modelRegistry';
+import { createAgentSettingsRepository, type AgentSettingsRepository } from './platform/agents/agentSettings.repository';
+import { createAgentSettingsService, type AgentModelResolver, type AgentSettingsService } from './platform/agents/agentSettings.service';
+import { shippedAgents } from './workforce/harness/definitions/agents';
 import { createCostRecorder, type CostRecorder } from './integrations/llm/costRecorder';
 import {
   createIncidentPipeline,
@@ -111,21 +112,11 @@ import {
   createLlmProviderService,
   type LlmProviderService,
 } from './integrations/llm/llmProvider.service';
-import { createWorkerService, type WorkerService } from './platform/workers/workers.service';
-import {
-  createAssignmentRepository,
-  type AssignmentRepository,
-} from './platform/workers/assignment.repository';
 import { createAuditRepository, type AuditRepository } from './core/auditRepository';
-import {
-  createCapabilityGrantRepository,
-  type CapabilityGrantRepository,
-} from './platform/workers/capabilityGrant.repository';
 import {
   createOrganizationRepository,
   type OrganizationRepository,
 } from './platform/auth/organization.repository';
-import { createWorkerRepository, type WorkerRepository } from './platform/workers/worker.repository';
 import {
   readManagedSource,
   TargetOnboardingService,
@@ -143,8 +134,8 @@ export interface ContainerOptions {
   vaultMasterKey?: Buffer;
   outboxWriter?: NotificationOutboxWriter;
   targetsRoot?: string;
-  /** Test override; by default workers resolve their model from the admin-curated DB catalog. */
-  resolveWorkerModel?: WorkerModelResolver;
+  /** Test override; by default agents resolve their model from agent settings and the org catalog. */
+  resolveAgentModel?: AgentModelResolver;
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
   targetImageBuilder?: TargetSandboxImageBuilder;
@@ -248,9 +239,7 @@ export interface AppContainer {
   };
   repositories: {
     organizations: OrganizationRepository;
-    workers: WorkerRepository;
-    capabilityGrants: CapabilityGrantRepository;
-    assignments: AssignmentRepository;
+    agentSettings: AgentSettingsRepository;
     audits: AuditRepository;
     auth: AuthRepository;
     githubIntegration: GitHubIntegrationRepository;
@@ -267,7 +256,7 @@ export interface AppContainer {
     auth: AuthService;
     members: MembersService;
     oauthProviders: OAuthProviderRegistry;
-    workers: WorkerService;
+    agentSettings: AgentSettingsService;
     githubIntegration: GitHubIntegrationService;
     llmProvider: LlmProviderService;
     incidents: IncidentService;
@@ -331,9 +320,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   });
 
   const organizations = createOrganizationRepository(dbClient);
-  const workers = createWorkerRepository(dbClient);
-  const capabilityGrants = createCapabilityGrantRepository(dbClient);
-  const assignments = createAssignmentRepository(dbClient);
+  const agentSettingsRepo = createAgentSettingsRepository(dbClient);
   const audits = createAuditRepository(dbClient);
   const authRepo = createAuthRepository(dbClient);
   const githubIntegrationRepo = createGitHubIntegrationRepository(dbClient);
@@ -376,10 +363,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     }),
   ]);
 
-  // Late-bound: the worker service and worktrees root are created after the auth service.
-  let provisionTeamForOrg: (input: { orgId: string; ownerPrincipalId: string; correlationId: string }) => Promise<void> =
-    async () => undefined;
-
   const authService = createAuthService({
     dbClient,
     authRepo,
@@ -391,7 +374,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     oauthProviders,
     publicBaseUrl: options.oauth?.publicUrl,
     webAppUrl: options.oauth?.webAppUrl,
-    onOrganizationCreated: (input) => provisionTeamForOrg(input),
   });
 
   const githubIntegrationService = createGitHubIntegrationService({
@@ -414,15 +396,16 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     fetchImpl: options.llmFetchImpl ?? options.oauthFetchImpl,
   });
 
-  const workerService = createWorkerService({
-    dbClient,
-    workerRepo: workers,
-    grantRepo: capabilityGrants,
-    orgRepo: organizations,
-    auditRepo: audits,
+  const agentSettings = createAgentSettingsService({
+    repo: agentSettingsRepo,
+    organizations,
+    audits,
     clock,
-    llmProviderService,
+    resolveModel: (orgId, selection, effort, ceiling) => llmProviderService.resolveModel(orgId, selection, effort, ceiling),
+    assertSelectableModel: (orgId, selection) => llmProviderService.assertSelectableModel(orgId, selection),
+    agentNames: () => new Set(shippedAgents().keys()),
   });
+  const resolveAgentModel: AgentModelResolver = options.resolveAgentModel ?? agentSettings.resolveAgentModel;
 
   // Validated here, so a bad webhook URL fails startup instead of every delivery.
   const slackChannel = options.slackWebhookUrl
@@ -432,8 +415,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const incidentService = createIncidentService({
     dbClient,
     incidentsRepo,
-    assignmentRepo: assignments,
-    workerRepo: workers,
     orgRepo: organizations,
     auditRepo: audits,
     clock,
@@ -459,18 +440,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     audits,
     clock,
   });
-  provisionTeamForOrg = async ({ orgId, ownerPrincipalId, correlationId }) => {
-    const { failures } = await provisionResponseTeam(
-      workerService,
-      { orgId, actorId: ownerPrincipalId, correlationId },
-      ownerPrincipalId,
-      { workspaceRoot: worktreesRoot },
-    );
-    if (failures.length > 0) {
-      // GET /workers self-heals the remainder; surface which roles failed (no secrets involved).
-      throw new Error(`Response team provisioning incomplete for roles: ${failures.map((f) => f.slug).join(', ')}`);
-    }
-  };
   const policyRepo = createPoliciesRepository(dbClient);
   const policies = createPoliciesService({ dbClient, repo: policyRepo, targets: securityTargetsRepo, organizations, audits, clock });
   const appConfig = options.github?.app;
@@ -492,17 +461,13 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const containmentReviewer = createContainmentReviewer({
     dbClient, repo: containmentRepo, clock,
     officer: createContainmentOfficerPort({
-      workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock, worktreesRoot,
-      // Late-bound: the resolver is built further down, the review only runs after startup.
-      resolveWorkerModel: (orgId, ref, effort) => resolveWorkerModel(orgId, ref, effort),
-      costRecorder,
-      accountableHumanOf: async (ctx, incidentId) => (await incidentService.get(ctx, incidentId)).incident.accountableHumanId,
+      auditRepository: audits, resolveAgentModel, costRecorder,
     }),
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
   });
   const hunt = createHuntService({
-    dbClient, incidents: incidentService, workers: workerService, capabilityGrantRepository: capabilityGrants,
-    auditRepository: audits, clock, worktreesRoot, outbox: options.outboxWriter ?? notifications,
+    dbClient, incidents: incidentService,
+    auditRepository: audits, clock, outbox: options.outboxWriter ?? notifications,
   });
   const containment = createContainmentService({
     dbClient, repo: containmentRepo, policies: policyRepo, incidents: incidentService,
@@ -558,9 +523,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   });
   prStatusPoller.start();
 
-  const resolveWorkerModel: WorkerModelResolver =
-    options.resolveWorkerModel ??
-    ((orgId, ref, effort) => llmProviderService.resolveWorkerModel(orgId, ref, effort));
   const targetImageBuilder = options.targetImageBuilder;
   const collectOrgSecrets = async (orgId: string): Promise<string[]> => {
     const [llmSecrets, targetSecrets] = await Promise.all([
@@ -583,7 +545,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const businessInvariantsRepo = createBusinessInvariantsRepository(dbClient);
   const skillVersionsRepo = createSkillVersionsRepository(dbClient);
   const skillImprovement = createSkillImprovementService({
-    workers: workerService, capabilityGrantRepository: capabilityGrants, clock, resolveWorkerModel, worktreesRoot,
+    clock, resolveAgentModel,
     repo: skillVersionsRepo, architectureMemory: defaultArchitectureProfileStore, collectOrgSecrets,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
     // No answer-keyed regression target ships with the repo, so a skill version's regression fails
@@ -591,9 +553,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   });
   const campaignDeps: TargetCampaignDeps | null = options.sandbox
     ? {
-        workers: workerService,
         targets: securityTargetsRepo,
-        capabilityGrantRepository: capabilityGrants,
         auditRepository: audits,
         clock,
         sandbox: options.sandbox,
@@ -602,7 +562,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         targetsRoot,
         worktreesRoot,
         collectOrgSecrets,
-        resolveWorkerModel,
+        resolveAgentModel,
         costRecorder,
         fleetGraphService,
         campaigns,
@@ -638,10 +598,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
             createContainStep({ containment }),
             // B9: Red <-> Blue engagement between exploit and publish; escalation stops publish.
             createEngagementStep({
-              workers: workerService,
               targets: securityTargetsRepo,
               systems,
-              capabilityGrantRepository: capabilityGrants,
               auditRepository: audits,
               clock,
               sandbox: options.sandbox,
@@ -650,7 +608,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               targetsRoot,
               worktreesRoot,
               collectOrgSecrets,
-              resolveWorkerModel,
+              resolveAgentModel,
               costRecorder,
               fleetGraphService,
               skillVersions: skillVersionsRepo,
@@ -662,8 +620,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
               // P3: the signed AutonomyPolicy decides whether a verified stateless fix may canary.
               autonomyPolicies: createAutonomyPolicyReader(policyRepo),
               gatekeeper: createGatekeeperReviewer({
-                workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits, clock,
-                worktreesRoot, resolveWorkerModel, costRecorder, fleetGraphService, collectOrgSecrets,
+                auditRepository: audits, clock,
+                resolveAgentModel, costRecorder, fleetGraphService, collectOrgSecrets,
                 onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
               }),
             }),
@@ -682,12 +640,10 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     incidents: incidentService,
     systems,
     pipeline: incidentPipeline,
-    workers: workerService,
     targets: securityTargetsRepo,
-    capabilityGrantRepository: capabilityGrants,
     auditRepository: audits,
     clock,
-    resolveWorkerModel,
+    resolveAgentModel,
     collectOrgSecrets,
     sandbox: options.sandbox,
     targetImageBuilder,
@@ -720,8 +676,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const anomalyClusters = createAnomalyClustersRepository(dbClient);
   const anomalyJob = createAnomalyJob({
     dbClient, clock, gateway, targets: securityTargetsRepo, repo: anomalyClusters,
-    incidents: incidentService, pipeline: incidentPipeline, workers: workerService,
-    capabilityGrantRepository: capabilityGrants, auditRepository: audits, resolveWorkerModel,
+    incidents: incidentService, pipeline: incidentPipeline,
+    auditRepository: audits, resolveAgentModel,
     collectOrgSecrets, vaultCrypto, fleetGraphService,
     targetsRoot, worktreesRoot,
     // Plan 6.10: a likely attack starts a focused campaign; the audit service is built below and
@@ -738,8 +694,8 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const auditRunsRepo = createAuditRunsRepository(dbClient);
   const auditRunsService = createAuditService({
     repo: auditRunsRepo, targets: securityTargetsRepo, incidents: incidentService,
-    pipeline: incidentPipeline, workers: workerService, capabilityGrantRepository: capabilityGrants, auditRepository: audits,
-    clock, resolveWorkerModel, collectOrgSecrets, vaultCrypto,
+    pipeline: incidentPipeline, auditRepository: audits,
+    clock, resolveAgentModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
     sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
@@ -976,7 +932,6 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     targets: securityTargetsRepo,
     incidents: incidentService,
     pipeline: incidentPipeline,
-    workers: workerService,
     audits,
     clock,
     targetsRoot,
@@ -1009,9 +964,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     },
     repositories: {
       organizations,
-      workers,
-      capabilityGrants,
-      assignments,
+      agentSettings: agentSettingsRepo,
       audits,
       auth: authRepo,
       githubIntegration: githubIntegrationRepo,
@@ -1028,7 +981,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       auth: authService,
       members,
       oauthProviders,
-      workers: workerService,
+      agentSettings,
       githubIntegration: githubIntegrationService,
       llmProvider: llmProviderService,
       incidents: incidentService,

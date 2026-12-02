@@ -118,7 +118,6 @@ export function createPatchBreaker(
         steps = await runEngagementAgent({
           deps,
           runtime,
-          slug: 'red-team-verifier',
           agentName: 'patch-breaker',
           accountableHumanId,
           prompt: [

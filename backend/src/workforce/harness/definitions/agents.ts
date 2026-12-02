@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { resolveBackendSrcPath } from '../../../core/config/paths';
 import { ValidationError } from '../../../core/errors';
-import { AGENT_OUTPUT_CONTRACTS, agentDefinitionFrontmatterSchema, type AgentDefinition } from '../../../contracts/playbook';
+import { AGENT_OUTPUT_CONTRACTS, AGENT_TEAMS, agentDefinitionFrontmatterSchema, type AgentDefinition } from '../../../contracts/playbook';
+import { assertWithinTeamCeiling } from '../agentPermissions';
 import { parseFrontmatterDocument } from './frontmatter';
 import { skillPackIds } from './skills';
 
@@ -28,7 +29,9 @@ export function loadAgentFile(filePath: string): AgentDefinition {
       throw new ValidationError(`${filePath}: output '${output}' needs one of [${contractTools.join(', ')}] in tools`);
     }
   }
-  return { frontmatter: parsed.data, systemPrompt: body, sourcePath: filePath };
+  const definition = { frontmatter: parsed.data, systemPrompt: body, sourcePath: filePath };
+  assertWithinTeamCeiling(definition);
+  return definition;
 }
 
 function listMarkdownFiles(dir: string): string[] {
@@ -37,10 +40,10 @@ function listMarkdownFiles(dir: string): string[] {
     .map((entry) => join(dir, entry.name));
 }
 
-/** Loads and validates every `agents/{red,blue}/*.md` file; a single invalid file fails boot (§4). */
+/** Loads and validates every `agents/<team>/*.md` file; a single invalid file fails boot (§4). */
 export function loadAllAgentDefinitions(): Map<string, AgentDefinition> {
   const byName = new Map<string, AgentDefinition>();
-  for (const team of ['red', 'blue'] as const) {
+  for (const team of AGENT_TEAMS) {
     const teamDir = join(AGENTS_DIR, team);
     let files: string[];
     try {
@@ -74,4 +77,21 @@ export function getAgentDefinition(definitions: ReadonlyMap<string, AgentDefinit
     throw new ValidationError(`Unknown agent '${name}'`);
   }
   return def;
+}
+
+let cached: ReadonlyMap<string, AgentDefinition> | null = null;
+
+/** The shipped agent catalog, validated once per process and reused. */
+export function shippedAgents(): ReadonlyMap<string, AgentDefinition> {
+  cached ??= loadAllAgentDefinitions();
+  return cached;
+}
+
+/** One shipped agent; with `stage`, it must also run at that stage. */
+export function requireAgent(name: string, stage?: AgentDefinition['frontmatter']['stage']): AgentDefinition {
+  const definition = getAgentDefinition(shippedAgents(), name);
+  if (stage && definition.frontmatter.stage !== stage) {
+    throw new ValidationError(`'${name}' is a ${definition.frontmatter.stage}-stage agent, not ${stage}`);
+  }
+  return definition;
 }

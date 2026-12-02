@@ -288,7 +288,7 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
     const container = createContainer({
       dbPath: ':memory:',
       targetsRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',
@@ -366,10 +366,8 @@ describe('REQ-017 — Triage & Hunt Analyst runWorkerLoop, redacted tools, frami
       repo,
       incidents: container.services.incidents,
       pipeline: container.jobs.incidentPipeline,
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_1',
         provider: 'bedrock',

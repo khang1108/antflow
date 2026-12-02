@@ -1,6 +1,5 @@
 import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import { awaitSteering, gateTools, SteeringStop } from './steering';
-import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { CampaignAgentRunResult, OpenCampaignAgentRun } from './campaignAgentRuns.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
 import type { ToolSet } from 'ai';
@@ -10,10 +9,9 @@ import type { Clock } from '../../../core/security/ports';
 import type { Campaign, CampaignCellResult, CampaignKind, CampaignPlaybookRun, FindingCandidate } from '../../../contracts/campaign';
 import { MAX_DYNAMIC_CELLS } from '../../../contracts/campaign';
 import type { AgentDefinition, PlaybookDefinition } from '../../../contracts/playbook';
-import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
 import type { RawCodeGraphNode, SecurityCodeGraph } from '../../../engine/code-graph/types';
-import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
-import type { CapabilityGrantRecord } from '../../../platform/workers/capabilityGrant.repository';
+import { AgentDisabledError, agentRefOf, type AgentModelResolver } from '../../../platform/agents/agentSettings.service';
+import { actorOf, agentPrincipalId, type AgentActor } from '../agentPermissions';
 import type { JudgeVerdict } from '../../../contracts/judge';
 import {
   CROSS_SERVICE_PATH_KIND,
@@ -25,7 +23,7 @@ import {
   type SystemPathInput,
 } from '../../playbookRunner';
 import type { EntryExposure, SystemSnapshotMember } from '../../../contracts/system';
-import { assertAgentToolsGranted, runAgent } from '../agentRuntime';
+import { runAgent } from '../agentRuntime';
 import type { SkillOverrideResolver } from '../definitions/skills';
 import type { WorkerAttemptTrace, WorkerFsmConfig } from '../agentHarness';
 import type { CampaignBlackboardRepository } from './campaignBlackboard';
@@ -51,13 +49,6 @@ const MAX_CELLS_IN_PROMPT = 200;
 /** Hunter runs the orchestrator itself makes per playbook still missing cell results (§3.1). */
 const MAX_ORCHESTRATOR_HUNTER_RUNS = 2;
 
-export interface CampaignAgentOwner {
-  workerId: string;
-  grants: readonly CapabilityGrantRecord[];
-  model: LanguageModelV3;
-  modelId: string;
-  callSettings?: ModelCallSettings;
-}
 
 export interface RunRedCampaignDeps {
   campaigns: CampaignRepository;
@@ -65,10 +56,10 @@ export interface RunRedCampaignDeps {
   agents: ReadonlyMap<string, AgentDefinition>;
   playbooks: ReadonlyMap<string, PlaybookDefinition>;
   clock: Clock;
-  /** Resolves an agent's `owner_worker` (a core worker roleTitle) to that worker, its grants and its model at the agent's `effort`. */
-  resolveOwner: (ownerWorker: string, effort: ReasoningEffort) => Promise<CampaignAgentOwner>;
-  /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for a worker. */
-  securityToolsFor: (workerId: string) => ToolSet;
+  /** The agent's model (agent override -> team -> org default); throws `AgentDisabledError` when switched off. */
+  resolveAgentModel: AgentModelResolver;
+  /** Target-bound security tools (query_code_graph, read_file_slice, sandbox_http_probe, ...) for one agent. */
+  securityToolsFor: (agent: AgentActor) => ToolSet;
   /**
    * The Arbiter (design §7): one arbiter-judge session per candidate on a fresh system instance.
    * The returned verdict has already passed the citation rule.
@@ -81,7 +72,7 @@ export interface RunRedCampaignDeps {
   beforeJudging?: () => Promise<void>;
   /** Org-approved versions of the skill packs agents preload (design §10.2); shipped files otherwise. */
   resolveSkillOverride?: SkillOverrideResolver;
-  onAgentTrace?: (event: { agent: string; workerId: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
+  onAgentTrace?: (event: { agent: string; team: string; modelId: string; playbookId?: string; trace: WorkerAttemptTrace }) => Promise<void>;
   /** Tokens a run spent before it failed or was stopped (no trace exists); goes to the same ledger. */
   onFailedRunUsage?: (event: { agent: string; modelId: string; inputTokens: number; outputTokens: number }) => Promise<void> | void;
   /**
@@ -424,7 +415,6 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     nowIso: deps.clock.now().toISOString(),
   });
   const campaignId = campaign.id;
-  const resourceScope = `redteam:campaign:${campaignId}`;
   if (input.onCreated) await input.onCreated(campaignId).catch(() => undefined);
 
   const note = (kind: 'note' | 'escalation', body: string, playbookId?: string) =>
@@ -722,19 +712,13 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     options: { playbookId?: string; parentRunId?: string; spawnAgent?: (spawn: SpawnAgentInput) => Promise<SpawnAgentResult> },
   ): Promise<{ summary: string; trace: WorkerAttemptTrace }> {
     assertBudgetNotExceeded(await refresh());
-    const owner = await deps.resolveOwner(agent.frontmatter.owner_worker, agent.frontmatter.effort);
-    assertAgentToolsGranted({
-      agentName: agent.frontmatter.name,
-      requestedTools: agent.frontmatter.tools,
-      grants: owner.grants,
-      resourceScope,
-      nowIso: deps.clock.now().toISOString(),
-    });
+    const owner = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
+    const actor = actorOf(agent);
 
     const available: ToolSet = {
-      ...observingProbes(agent.frontmatter.name, deps.securityToolsFor(owner.workerId)),
+      ...observingProbes(agent.frontmatter.name, deps.securityToolsFor(actor)),
       ...createCampaignTools({
-        ctx: { ...ctx, actorId: owner.workerId },
+        ctx: { ...ctx, actorId: agentPrincipalId(agent.frontmatter.name) },
         campaignId,
         agentName: agent.frontmatter.name,
         blackboard: deps.blackboard,
@@ -779,7 +763,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     const runBase = {
       campaignId,
       agent: agent.frontmatter.name,
-      workerId: owner.workerId,
+      team: agent.frontmatter.team,
       modelId: owner.modelId,
       effort: agent.frontmatter.effort,
       playbookId: options.playbookId ?? null,
@@ -852,7 +836,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
     );
     await deps.onAgentTrace?.({
       agent: agent.frontmatter.name,
-      workerId: owner.workerId,
+      team: agent.frontmatter.team,
       modelId: owner.modelId,
       ...(options.playbookId ? { playbookId: options.playbookId } : {}),
       trace: result.trace,
@@ -911,7 +895,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
         budgetRemaining: Math.max(0, current.budgetStepsMax - current.budgetStepsUsed),
       };
     } catch (error) {
-      if (error instanceof SteeringStop && error.scope === 'agent') {
+      if ((error instanceof SteeringStop && error.scope === 'agent') || error instanceof AgentDisabledError) {
         await note('note', `${error.message}; red-lead continues without it.`, request.playbookId);
         const current = await refresh();
         return {

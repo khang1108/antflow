@@ -17,13 +17,10 @@ import {
   type DynamicLanguageModel,
   type LlmProviderType,
   type LlmReasoningEffort,
-  type ResolvedWorkerModel,
+  type ModelResolver,
+  type ModelSelection,
 } from './modelRegistry';
 import { effectiveEffort } from '../../contracts/reasoningEffort';
-import {
-  decodeRuntimeBindingRef,
-  type WorkerModelSelection,
-} from '../../platform/workers/workerProfiles';
 import type { LlmProviderRepository, StoredLlmProviderConfig } from './llmProvider.repository';
 import {
   CURATED_MODELS_BY_PROVIDER,
@@ -50,7 +47,7 @@ export interface PublicLlmProviderConfig {
   updatedAt: string;
 }
 
-/** Secret-blind catalog entry members pick a worker model from. */
+/** Secret-blind catalog entry an org admin picks a team or agent model from. */
 export interface AvailableLlmModelProvider {
   id: string;
   displayName: string;
@@ -59,8 +56,6 @@ export interface AvailableLlmModelProvider {
   isDefault: boolean;
   models: string[];
 }
-
-export type { ResolvedWorkerModel };
 
 export interface LlmProviderServiceDeps {
   dbClient: DatabaseClient;
@@ -103,13 +98,13 @@ export interface LlmProviderService {
     modelId?: string,
   ): Promise<{ ok: boolean; latencyMs: number; message: string }>;
   /** Throws unless the config is in this org and still allows the model. */
-  assertSelectableModel(orgId: string, selection: WorkerModelSelection): Promise<void>;
+  assertSelectableModel(orgId: string, selection: ModelSelection): Promise<void>;
   /**
-   * Resolves a worker's model: its own selection, else the org default provider's default
-   * model. Fails closed if the config is gone or the model is no longer allowed. `effort` is the
-   * requested reasoning effort, capped by the effort pinned on the worker's binding.
+   * Resolves a model: the selection, else the org default provider's default model. Fails closed
+   * if the config is gone or the model is no longer allowed. `effort` is the requested reasoning
+   * effort, capped by `effortCeiling`.
    */
-  resolveWorkerModel(orgId: string, runtimeBindingRef?: string | null, effort?: LlmReasoningEffort): Promise<ResolvedWorkerModel>;
+  resolveModel: ModelResolver;
   collectOrgSecrets(orgId: string): Promise<string[]>;
 }
 
@@ -259,7 +254,7 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
 
   async function requireSelectable(
     orgId: string,
-    selection: WorkerModelSelection,
+    selection: ModelSelection,
   ): Promise<StoredLlmProviderConfig> {
     const cfg = await deps.repo.findById(orgId, selection.providerConfigId);
     if (!cfg) {
@@ -515,20 +510,17 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
       await requireSelectable(orgId, selection);
     },
 
-    async resolveWorkerModel(orgId, runtimeBindingRef, requestedEffort) {
-      const binding = decodeRuntimeBindingRef(runtimeBindingRef);
+    async resolveModel(orgId, selection, requestedEffort, effortCeiling) {
       let cfg: StoredLlmProviderConfig;
       let modelId: string;
-      let pinnedEffort: LlmReasoningEffort | undefined;
-      if (binding?.model) {
-        cfg = await requireSelectable(orgId, binding.model);
-        modelId = binding.model.modelId;
-        pinnedEffort = binding.model.effort;
+      if (selection) {
+        cfg = await requireSelectable(orgId, selection);
+        modelId = selection.modelId;
       } else {
         const fallback = await deps.repo.findDefault(orgId);
         if (!fallback) {
           throw new ValidationError(
-            'This worker has no model selected and the organization has no default LLM provider. Ask an org admin to set one.',
+            'No model is selected for this team or agent and the organization has no default LLM provider. Ask an org admin to set one.',
           );
         }
         const fallbackModel = fallback.defaultModel ?? fallback.allowedModels[0];
@@ -541,8 +533,8 @@ export function createLlmProviderService(deps: LlmProviderServiceDeps): LlmProvi
         modelId = fallbackModel;
       }
 
-      // An agent never changes model, only effort; an admin-pinned effort is a ceiling it cannot exceed.
-      const effort = effectiveEffort(requestedEffort, pinnedEffort);
+      // An admin-set effort is a ceiling the agent's own request cannot exceed.
+      const effort = effectiveEffort(requestedEffort, effortCeiling);
 
       const model = createDynamicLanguageModel({
         provider: cfg.provider,

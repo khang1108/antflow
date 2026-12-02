@@ -1,21 +1,19 @@
 import { readFileSync } from 'node:fs';
 import type { AgentDefinition, PlaybookDefinition } from '../../contracts/playbook';
-import { loadAllAgentDefinitions } from '../../workforce/harness/definitions/agents';
+import { shippedAgents } from '../../workforce/harness/definitions/agents';
 import { loadAllPlaybookDefinitions } from '../../workforce/harness/definitions/playbooks';
 
 /**
  * Plan 6.12: read-only catalogs of the agents and playbooks the engine ships (design §3.3, §5).
- * Agent `tools:` are requests, shown as such; what an agent may actually call is its owner
- * worker's effective IAM grants, checked at run time.
+ * An agent's `tools` is its allowlist, bounded by its team's ceiling (agentPermissions.ts).
  */
 
 export interface AgentCatalogEntry {
   name: string;
   team: AgentDefinition['frontmatter']['team'];
-  ownerWorker: string;
   effort: AgentDefinition['frontmatter']['effort'];
   stage: AgentDefinition['frontmatter']['stage'];
-  requestedTools: string[];
+  tools: string[];
   skills: string[];
   playbooks: string[];
   maxSteps: number;
@@ -32,19 +30,16 @@ export interface PlaybookCatalogEntry {
   markdown: string;
 }
 
-let agentsCache: Map<string, AgentDefinition> | undefined;
 let playbooksCache: Map<string, PlaybookDefinition> | undefined;
 
 export function agentCatalog(): AgentCatalogEntry[] {
-  agentsCache ??= loadAllAgentDefinitions();
-  return [...agentsCache.values()]
+  return [...shippedAgents().values()]
     .map(({ frontmatter: f, systemPrompt }) => ({
       name: f.name,
       team: f.team,
-      ownerWorker: f.owner_worker,
       effort: f.effort,
       stage: f.stage,
-      requestedTools: [...f.tools],
+      tools: [...f.tools],
       skills: [...f.skills],
       playbooks: [...f.playbooks],
       maxSteps: f.max_steps,

@@ -8,10 +8,9 @@ import { z } from 'zod';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security/ports';
 import type { AuditRepository } from '../../core/auditRepository';
-import type { CapabilityGrantRepository } from '../../platform/workers/capabilityGrant.repository';
 import type { RequestContext } from '../../core/context';
 import { GIT_SAFE_ARGS } from '../../platform/targets/targetRegistry';
-import { enforceWorkerGate } from '../../platform/workers/iamGate';
+import { agentPrincipalId, enforceAgentScope, type AgentActor } from './agentPermissions';
 import { isBlockedSensitivePath, resolveContainedPath } from '../../engine/guardrails/pathContainment';
 import { buildSafeChildEnv, type SecretRedactor } from '../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor } from '../../engine/sandbox/dockerSandbox';
@@ -91,12 +90,13 @@ export type ContainmentProposer = (
 
 export interface SecurityToolsContext {
   orgId: string;
-  workerId: string;
+  /** The agent whose run receives these tools; every scoped call is checked and audited under it. */
+  agent: AgentActor;
+  /** Correlation id of the run (incident, campaign or audit session). */
   sessionId: string;
   /** Real, already-git-managed repo or finding worktree root the read-only tools operate on. */
   workspaceRoot: string;
   codeGraph: SecurityCodeGraph;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
   sandboxExecutor: SandboxExecutor;
@@ -121,72 +121,42 @@ export interface SecurityToolsContext {
 }
 
 function toRequestContext(context: SecurityToolsContext): RequestContext {
-  return { orgId: context.orgId, actorId: context.workerId, correlationId: context.sessionId };
+  return { orgId: context.orgId, actorId: agentPrincipalId(context.agent.name), correlationId: context.sessionId };
 }
 
 interface GateParams {
   actionScope: string;
-  resourceScope: string;
   targetType: string;
   targetId: string;
 }
 
-/**
- * Derives the resourceScope from the tool's action domain rather than letting a
- * tool call pick its own — keeps every IAM decision anchored to one of the 3
- * concrete scopes the Dev Companion capability catalog already grants against
- * (workspace / sandbox:session / governance:session).
- */
-function gateParams(context: SecurityToolsContext, actionScope: string, targetId: string): GateParams {
+function gateParams(_context: SecurityToolsContext, actionScope: string, targetId: string): GateParams {
   const [domain] = actionScope.split(':');
-  const resourceScope =
-    domain === 'sandbox'
-      ? `sandbox:session:${context.sessionId}`
-      : domain === 'governance'
-        ? `governance:session:${context.sessionId}`
-        : domain === 'monitoring' || domain === 'containment'
-          ? `${domain}:target:${targetId}`
-          : `workspace:${context.workspaceRoot}`;
-  return { actionScope, resourceScope, targetType: domain ?? 'unknown', targetId };
+  return { actionScope, targetType: domain ?? 'unknown', targetId };
 }
 
 /**
- * Checks listEffectiveByWorker() + evaluateWorkerGrantDecision() (preserving deny
- * precedence) and always appends an audit_events row — success as well as denied,
- * so the trail is complete, not just a record of refusals.
- */
-async function enforceIamGate(context: SecurityToolsContext, params: GateParams): Promise<void> {
-  await enforceWorkerGate(
-    {
-      orgId: context.orgId,
-      workerId: context.workerId,
-      correlationId: context.sessionId,
-      capabilityGrantRepository: context.capabilityGrantRepository,
-      auditRepository: context.auditRepository,
-      clock: context.clock,
-    },
-    params,
-  );
-}
-
-/**
- * Runs the IAM gate, then the tool body. A ForbiddenError raised by the body itself
- * (e.g. pathContainment blocking .env even though the IAM grant said allow) is also
- * logged as a denial — the gate passing never implies the operation was safe.
+ * Checks the scope against the agent's team ceiling and the human-gated scopes, audits the
+ * decision, then runs the tool body. Path containment is enforced inside the body; a
+ * ForbiddenError raised there is logged as a denial too — passing the scope check never implies
+ * the operation was safe.
  */
 async function runGated<T>(context: SecurityToolsContext, params: GateParams, fn: () => Promise<T> | T): Promise<T> {
-  await enforceIamGate(context, params);
+  await enforceAgentScope(
+    { orgId: context.orgId, correlationId: context.sessionId, auditRepository: context.auditRepository },
+    context.agent,
+    params,
+  );
   try {
     return await fn();
   } catch (error) {
     if (error instanceof ForbiddenError) {
       await context.auditRepository.append(toRequestContext(context), {
-        workerId: context.workerId,
         action: params.actionScope,
         targetType: params.targetType,
         targetId: params.targetId,
         outcome: 'denied',
-        evidence: { reason: 'blocked_after_grant', message: error.message },
+        evidence: { reason: 'blocked_after_scope_check', message: error.message },
       });
     }
     throw error;

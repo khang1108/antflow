@@ -351,7 +351,7 @@ import { advisoryReviewArtifactSchema } from './incident';
 
 export const approvalGateArtifactSchema = z.object({
   approvalRequestId: z.string().trim().min(1),
-  sessionId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
   findingId: z.string().trim().min(1),
   actionFingerprint: z
     .string()
@@ -437,11 +437,10 @@ export type SecurityEventType = z.infer<typeof securityEventTypeSchema>;
 
 export const runtimeEventEnvelopeSchema = z.object({
   id: z.string().trim().min(1),
-  sessionId: z.string().trim().min(1),
+  incidentId: z.string().trim().min(1),
   correlationId: z.string().trim().min(1),
   sequenceNumber: z.number().int().nonnegative(),
   eventType: securityEventTypeSchema,
-  workerId: z.string().trim().min(1).nullable().optional(),
   origin: z.string().trim().min(1),
   payload: z.record(z.string(), z.unknown()),
   occurredAt: z.string().trim().min(1),

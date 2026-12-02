@@ -412,8 +412,6 @@ export const incidentSummarySchema = z.object({
   source: incidentSourceSchema,
   targetId: z.string().trim().min(1),
   advisoryId: z.string().trim().min(1).nullable(),
-  assignmentId: z.string().trim().min(1),
-  sessionId: z.string().trim().min(1),
   accountableHumanId: z.string().trim().min(1),
   status: incidentStatusSchema,
   severity: advisorySeveritySchema.nullable(),
@@ -450,8 +448,8 @@ export const trustVerdictSchema = z.enum(['verified', 'failed']);
 export type TrustVerdict = z.infer<typeof trustVerdictSchema>;
 
 export const advisoryReviewArtifactSchema = z.object({
-  workerId: z.string().trim().min(1),
-  workerDisplayName: z.string().trim().min(1),
+  /** The reviewing agent. Reports stored before agents replaced workers default to gatekeeper-reviewer. */
+  agent: z.string().trim().min(1).default('gatekeeper-reviewer'),
   focusPolicyRef: z.string().trim().min(1),
   verdict: z.enum(['PASS_ADVISORY', 'WARN_NEEDS_ATTENTION', 'BLOCK_RECOMMENDED']),
   findings: z.array(

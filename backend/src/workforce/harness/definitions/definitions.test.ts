@@ -23,7 +23,6 @@ function writeTempFile(content: string): string {
 const VALID_AGENT = `---
 name: authz-prober
 team: red
-owner_worker: red-team-verifier
 effort: medium
 tools: [query_code_graph, sandbox_http_probe, submit_candidate]
 skills: [authz-patterns]
@@ -73,9 +72,11 @@ describe('agent/playbook/skill definition loaders', () => {
     expect(def.systemPrompt).toContain('authz-prober agent');
   });
 
-  it('fails fast when a required agent frontmatter field is missing', () => {
-    const missingOwnerWorker = VALID_AGENT.replace('owner_worker: red-team-verifier\n', '');
-    expect(() => loadAgentFile(writeTempFile(missingOwnerWorker))).toThrow(ValidationError);
+  it('fails fast when a required agent frontmatter field is missing or legacy owner_worker is present', () => {
+    const missingTeam = VALID_AGENT.replace('team: red\n', '');
+    expect(() => loadAgentFile(writeTempFile(missingTeam))).toThrow(ValidationError);
+    const withLegacyOwnerWorker = VALID_AGENT.replace('team: red\n', 'team: red\nowner_worker: red-team-verifier\n');
+    expect(() => loadAgentFile(writeTempFile(withLegacyOwnerWorker))).toThrow(ValidationError);
   });
 
   it('fails fast when an agent omits effort, so it can never fall back to the provider default', () => {

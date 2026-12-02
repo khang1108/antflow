@@ -417,7 +417,7 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
     const container = createContainer({
       dbPath: ':memory:',
       targetsRoot,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_behavioral',
         provider: 'bedrock',
@@ -486,10 +486,8 @@ describe('Flow C v7.0 — 2xx behavioral clusters open source=runtime incidents 
         },
         isQueued: () => false,
       },
-      workers: container.services.workers,
-      capabilityGrantRepository: container.repositories.capabilityGrants,
       auditRepository: container.repositories.audits,
-      resolveWorkerModel: async () => ({
+      resolveAgentModel: async () => ({
         model: triageModel,
         providerConfigId: 'cfg_behavioral',
         provider: 'bedrock',

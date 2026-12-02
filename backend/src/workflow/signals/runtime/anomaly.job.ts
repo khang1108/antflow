@@ -19,7 +19,8 @@ import {
   type FleetGraphService,
 } from '../../../platform/fleet/fleetGraph.service';
 import { gatewayRuleSchema, type ImpactCheckProbe } from '../../../contracts/incident';
-import { enforceWorkerGate } from '../../../platform/workers/iamGate';
+import { actorOf, enforceAgentScope } from '../../../workforce/harness/agentPermissions';
+import { requireAgent } from '../../../workforce/harness/definitions/agents';
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
 import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { SecurityToolSet } from '../../../workforce/harness/tools';
@@ -28,13 +29,10 @@ import type { IncidentService } from '../../incident/incidents.service';
 import { isTerminalIncidentStatus } from '../../incident/incidents.stateMachine';
 import type { AuditFocus } from '../audit/audits.service';
 import type { IncidentPipeline } from '../../pipeline/incidentPipeline';
-import type { WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
 import { evaluateOp, readJsonPath } from '../../../shield/rollouts/rolloutProbes';
 import { decryptTargetDotEnv } from '../../../platform/targets/targetEnvVault';
 import type { SecurityTargetRecord, SecurityTargetsRepository } from '../../../platform/targets/targets.repository';
-import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
-import type { WorkerService } from '../../../platform/workers/workers.service';
+import { agentRefOf, type AgentModelResolver } from '../../../platform/agents/agentSettings.service';
 import {
   decideClusterAction,
   deriveRouteBehavioralHints,
@@ -57,7 +55,7 @@ import type {
   AnomalyClusterStatus,
   AnomalyClusterView,
 } from './anomalyClusters.repository';
-import { resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from '../../../workforce/roles/triage-hunt-analyst/triage';
+import { ANOMALY_TRIAGE_AGENT, resolveRouteFiles, runTriage, verdictToHypothesis, type TriageVerdict } from '../../../workforce/roles/triage-hunt-analyst/triage';
 
 export const TRANSIENT_TRIAGE_BACKOFF_MS = 120_000;
 
@@ -69,7 +67,7 @@ export interface AnomalyServiceDeps {
   /** Null when the incident does not exist. */
   incidentStatus(ctx: RequestContext, incidentId: string): Promise<Parameters<typeof isTerminalIncidentStatus>[0] | null>;
   attach(ctx: RequestContext, incidentId: string, cluster: AnomalyCluster): Promise<void>;
-  /** Null when the analyst may not or could not answer (no grant, LLM failure). */
+  /** Null when anomaly-triage may not or could not answer (switched off, refused, LLM failure). */
   triage(ctx: RequestContext, record: AnomalyClusterRecord, cluster: AnomalyCluster, samples: readonly WindowEvent[]): Promise<TriageVerdict | null>;
   routeFiles(target: SecurityTargetRecord, cluster: AnomalyCluster): Promise<string[]>;
   /**
@@ -407,10 +405,8 @@ export interface AnomalyJobDeps {
   repo: AnomalyClustersRepository;
   incidents: IncidentService;
   pipeline: IncidentPipeline;
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
-  resolveWorkerModel: WorkerModelResolver;
+  resolveAgentModel: AgentModelResolver;
   collectOrgSecrets?: (orgId: string) => Promise<string[]>;
   vaultCrypto?: VaultCrypto;
   fleetGraphService?: FleetGraphService;
@@ -585,29 +581,16 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
       const target = await deps.targets.getByTargetId(ctx.orgId, cluster.targetId);
       if (!target) return null;
       try {
-        const analyst = await ensureCoreWorker(deps.workers, ctx, 'triage-hunt-analyst', target.ownerPrincipalId, {
-          workspaceRoot: deps.worktreesRoot,
-        });
-        const gateBaseCtx = {
-          orgId: ctx.orgId,
-          workerId: analyst.id,
-          correlationId: ctx.correlationId,
-          capabilityGrantRepository: deps.capabilityGrantRepository,
-          auditRepository: deps.auditRepository,
-          clock: deps.clock,
-        };
+        const agent = requireAgent(ANOMALY_TRIAGE_AGENT, 'signal');
+        const actor = actorOf(agent);
+        const gateBaseCtx = { orgId: ctx.orgId, correlationId: ctx.correlationId, auditRepository: deps.auditRepository };
         const trafficGateReq = {
           actionScope: 'monitoring:traffic:read',
-          resourceScope: `monitoring:cluster:${record.id}`,
           targetType: 'anomaly_cluster',
           targetId: record.id,
         } as const;
-        await enforceWorkerGate(gateBaseCtx, trafficGateReq);
-        const resolved = await deps.resolveWorkerModel(
-          ctx.orgId,
-          analyst.runtimeBindingRef,
-          requireCoreProfile('triage-hunt-analyst').defaultEffort,
-        );
+        await enforceAgentScope(gateBaseCtx, actor, trafficGateReq);
+        const resolved = await deps.resolveAgentModel(ctx.orgId, agentRefOf(agent));
         const orgSecrets = deps.collectOrgSecrets ? await deps.collectOrgSecrets(ctx.orgId).catch(() => []) : [];
         const redactor = createSecretRedactor(orgSecrets);
         const triageTools: Partial<SecurityToolSet> = {
@@ -623,7 +606,7 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
               limit: z.number().int().min(1).max(200).optional(),
             }),
             execute: async (input) => {
-              await enforceWorkerGate(gateBaseCtx, trafficGateReq);
+              await enforceAgentScope(gateBaseCtx, actor, trafficGateReq);
               const conditions = [
                 eq(trafficEvents.orgId, ctx.orgId),
                 eq(trafficEvents.targetId, target.targetId),
@@ -659,9 +642,8 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
               'Query the target security code graph (overview, attack_paths, middleware_chain, shared_state, god_nodes, blast_radius, search_symbol, symbol_skeleton, sibling_handlers, trace_call_chain, inspect_route_contract, find_shared_io, dependency_reachability) or org Fleet Knowledge Graph (fleet_overview, fleet_related_services, fleet_cve_impact, fleet_attack_paths, fleet_trust_gaps).',
             inputSchema: triageQueryCodeGraphInputSchema,
             execute: async (input) => {
-              await enforceWorkerGate(gateBaseCtx, {
+              await enforceAgentScope(gateBaseCtx, actor, {
                 actionScope: 'workspace:files:read',
-                resourceScope: `workspace:${deps.worktreesRoot.replace(/\/+$/, '')}/${target.targetId}`,
                 targetType: 'security_target',
                 targetId: target.targetId,
               });
@@ -871,12 +853,13 @@ export function createAnomalyPorts(deps: AnomalyJobDeps): AnomalyServiceDeps {
         };
         // Cost rows are incident-scoped (cost_records.incident_id), so pre-incident triage is not costed.
         return await runTriage(resolved.model, cluster, samples, {
+          agent,
           callSettings: resolved.callSettings,
           tools: triageTools,
           redactor,
         });
       } catch (error) {
-        // Denied / suspended analyst (audited by the gate), no model, or an invalid verdict:
+        // Refused (audited) or switched-off agent, no model, or an invalid verdict:
         // no label, never a guess.
         deps.onError?.('anomaly.triage', summarizeError(error));
         return null;

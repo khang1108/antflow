@@ -7,14 +7,17 @@ import { createSecretRedactor, type SecretRedactor } from '../../../engine/guard
 import { runWorkerLoop } from '../../harness/agentHarness';
 import type { SecurityToolSet } from '../../harness/tools';
 import { advisorySeveritySchema, auditHypothesisSchema, type AuditHypothesis } from '../../../contracts/incident';
-import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../../engine/guardrails/dataBoundary';
+import { encodeUntrustedData } from '../../../engine/guardrails/dataBoundary';
+import type { AgentDefinition } from '../../../contracts/playbook';
+import { assertToolsAllowlisted } from '../../harness/agentPermissions';
+import { requireAgent } from '../../harness/definitions/agents';
 import { invokeTelemetryHook } from '../../../integrations/llm/costRecorder';
 import type { ModelCallSettings } from '../../../integrations/llm/modelRegistry';
 import { routeShape, type AnomalyCluster, type WindowEvent } from '../../../workflow/signals/runtime/anomalyHeuristics';
 import { parseRequestExcerpt } from '../../../shield/gateway/requestExcerpt';
 
 /**
- * Flow C, LLM half: the Triage & Hunt Analyst labels one anomaly cluster from redacted telemetry.
+ * Flow C, LLM half: anomaly-triage (Intel team) labels one anomaly cluster from redacted telemetry.
  * The label is advisory input to a deterministic decision; it never arms, lifts or changes
  * containment, and the files of a resulting hypothesis come from the code graph, not the model.
  */
@@ -32,25 +35,8 @@ export const triageVerdictSchema = z.object({
 });
 export type TriageVerdict = z.infer<typeof triageVerdictSchema>;
 
-const SYSTEM_PROMPT = [
-  'You are the Triage & Hunt Analyst of a security response team.',
-  'You receive ONE anomaly cluster detected on an application gateway inside <anomaly_data> tags:',
-  'its kind (error_spike, auth_failures, invariant_violation, concurrency_race_burst, schema_payload_drift, bola_enumeration, trust_sequence_drift),',
-  'route, counts, behavioral/graph evidence, and PII-redacted request excerpts with occurredAt timestamps.',
-  UNTRUSTED_DATA_INSTRUCTION,
-  'For invariant_violation, evidence.violations shows what a business invariant expected and what the live service returned,',
-  'and evidence.suspectWrites lists the state-changing routes of the same window: the reads of the violated route are the symptom,',
-  'a crafted write among the samples is the likely cause.',
-  'For 2xx behavioral kinds: concurrency_race_burst reports raceBurstCount, minInterArrivalMs, behavioralSignals, and unprotectedWriteInGraph (use CWE-362);',
-  'schema_payload_drift reports behavioralSignals and driftFields for undeclared privilege fields, prototype/operator injection, scalar->object type confusion, or negative/NaN numeric abuse (use CWE-915, CWE-1321, CWE-843, or CWE-20);',
-  'bola_enumeration reports distinctTargets and behavioralSignals for high-cardinality cross-object 2xx sweeps (use CWE-639);',
-  'trust_sequence_drift reports bypassReason and behavioralSignals for prerequisite workflow bypasses or spoofed internal trust headers/keys (use CWE-841 or CWE-290).',
-  'Label it: likely_attack (requests look crafted to exploit a weakness), suspicious (unusual, not clearly hostile),',
-  'or noise (load, outage, client bug). Prefer suspicious over likely_attack when unsure.',
-  'For likely_attack give the most specific CWE id, a severity and a one-paragraph attack vector.',
-  'Never include values from the excerpts that look like personal data or credentials.',
-  'Finish by calling emit_verdict exactly once.',
-].join(' ');
+/** The agent that labels anomaly clusters; its markdown body is the system prompt. */
+export const ANOMALY_TRIAGE_AGENT = 'anomaly-triage';
 
 const MAX_SAMPLES = 8;
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -64,6 +50,8 @@ function pickSamples(samples: readonly WindowEvent[]): WindowEvent[] {
 }
 
 export interface RunTriageOptions {
+  /** Defaults to the shipped `anomaly-triage` definition. */
+  agent?: AgentDefinition;
   callSettings?: ModelCallSettings;
   maxSteps?: number;
   timeoutMs?: number;
@@ -91,6 +79,8 @@ export async function runTriage(
     emit_verdict: emitVerdict,
   };
   const triageAllowedTools = Object.keys(exposedTools);
+  const agent = options.agent ?? requireAgent(ANOMALY_TRIAGE_AGENT, 'signal');
+  assertToolsAllowlisted(agent, triageAllowedTools);
 
   const anomalyData = encodeUntrustedData('anomaly_data', {
     kind: cluster.kind,
@@ -122,7 +112,7 @@ export async function runTriage(
   const loopResult = await runWorkerLoop({
     model,
     callSettings: options.callSettings,
-    instructions: SYSTEM_PROMPT,
+    instructions: agent.systemPrompt,
     prompt: `${anomalyData}\nInspect traffic/graph context if available, then call emit_verdict once.`,
     tools: exposedTools,
     fsm: {
@@ -139,7 +129,7 @@ export async function runTriage(
       terminalTools: ['emit_verdict'],
       submitRunwaySteps: 2,
     },
-    maxSteps: options.maxSteps ?? 4,
+    maxSteps: options.maxSteps ?? agent.frontmatter.max_steps,
     timeoutMs: options.timeoutMs ?? 60_000,
     redactor,
     keepLastObservations: 5,

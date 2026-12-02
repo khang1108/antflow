@@ -1,7 +1,6 @@
 ---
 name: advisory-analyst
-team: red
-owner_worker: Threat Intel Analyst
+team: intel
 effort: low
 tools: [submit_trigger_assessment]
 skills: [prototype-pollution]

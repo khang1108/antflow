@@ -9,7 +9,6 @@ import {
   buildModelCallSettings,
   createDynamicLanguageModel,
 } from './modelRegistry';
-import { encodeRuntimeBindingRef } from '../../platform/workers/workerProfiles';
 import { ValidationError } from '../../core/errors';
 import { bedrockProfilesForRegion } from './bedrockInferenceProfiles';
 
@@ -224,13 +223,11 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
     expect(testRes.json()).toMatchObject({ ok: true });
     expect(JSON.stringify(testRes.json())).not.toContain(rawGatewayKey);
 
-    // 5. A worker's allowed selection resolves to that model with its effort
-    const resolvedGateway = await container.services.llmProvider.resolveWorkerModel(
+    // 5. An agent's allowed selection resolves to that model with its effort
+    const resolvedGateway = await container.services.llmProvider.resolveModel(
       orgId,
-      encodeRuntimeBindingRef({
-        model: { providerConfigId: cfgId, modelId: 'deepseek-r1', effort: 'high' },
-        skillPacks: [],
-      }),
+      { providerConfigId: cfgId, modelId: 'deepseek-r1' },
+      'high',
     );
     expect(resolvedGateway.model.modelId).toBe('deepseek-r1');
     expect(resolvedGateway.callSettings).toEqual({ reasoning: 'high' });
@@ -410,9 +407,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
     const ctxA = { orgId: orgAId, actorId: orgA.session.principal.id, correlationId: 'c1' };
 
     // No selection and no org default -> no silent env fallback.
-    await expect(
-      llm.resolveWorkerModel(orgAId, encodeRuntimeBindingRef({ skillPacks: [] })),
-    ).rejects.toThrow(ValidationError);
+    await expect(llm.resolveModel(orgAId, null)).rejects.toThrow(ValidationError);
 
     const gateway = await llm.createConfig(ctxA, {
       displayName: 'Worker Gateway',
@@ -423,28 +418,24 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       allowedModels: ['qwen2.5-coder:32b', 'deepseek-chat'],
       isDefault: false,
     });
-    const pick = (modelId: string) =>
-      encodeRuntimeBindingRef({
-        model: { providerConfigId: gateway.provider.id, modelId, effort: 'low' },
-        skillPacks: ['owasp-deep'],
-      });
+    const pick = (modelId: string) => ({ providerConfigId: gateway.provider.id, modelId });
 
-    const resolved = await llm.resolveWorkerModel(orgAId, pick('deepseek-chat'));
+    const resolved = await llm.resolveModel(orgAId, pick('deepseek-chat'), 'low');
     expect(resolved.model.modelId).toBe('deepseek-chat');
     expect(resolved.effort).toBe('low');
 
     // A model the admin never allowed is rejected, even if the provider serves it.
-    await expect(llm.resolveWorkerModel(orgAId, pick('gpt-4o'))).rejects.toThrow(ValidationError);
+    await expect(llm.resolveModel(orgAId, pick('gpt-4o'), 'low')).rejects.toThrow(ValidationError);
     await expect(
       llm.assertSelectableModel(orgAId, { providerConfigId: gateway.provider.id, modelId: 'gpt-4o' }),
     ).rejects.toThrow(ValidationError);
 
     // Another org can never use Org A's config.
-    await expect(llm.resolveWorkerModel(orgBId, pick('deepseek-chat'))).rejects.toThrow(ValidationError);
+    await expect(llm.resolveModel(orgBId, pick('deepseek-chat'), 'low')).rejects.toThrow(ValidationError);
 
     // Removing a model from the allowed list makes existing selections fail closed.
     await llm.updateConfig(ctxA, gateway.provider.id, { allowedModels: ['qwen2.5-coder:32b'] });
-    await expect(llm.resolveWorkerModel(orgAId, pick('deepseek-chat'))).rejects.toThrow(ValidationError);
+    await expect(llm.resolveModel(orgAId, pick('deepseek-chat'), 'low')).rejects.toThrow(ValidationError);
 
     // A default outside the allowed list is rejected.
     await expect(
@@ -461,7 +452,7 @@ describe('VaultCrypto & org-level LLM provider catalog', () => {
       allowedModels: [],
       isDefault: true,
     });
-    const unselected = await llm.resolveWorkerModel(orgAId, JSON.stringify({ skillPacks: [] }));
+    const unselected = await llm.resolveModel(orgAId, null);
     expect(unselected.model.modelId).toBe('us.anthropic.claude-sonnet-4-5-20250929-v1:0');
     expect(unselected.callSettings).toEqual({});
 

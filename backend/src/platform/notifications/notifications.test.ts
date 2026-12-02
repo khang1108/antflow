@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createContainer, type AppContainer } from '../../container';
 import Fastify from 'fastify';
 import { securityRoutes } from '../../api/v1/security';
-import { notificationOutbox, digitalWorkers } from '../../db/schema';
+import { notificationOutbox } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { createNotificationDispatcher } from './notifications.dispatcher';
 import { createInAppChannel } from './channels/inAppChannel';
@@ -20,12 +20,6 @@ async function setup() {
   await container.jobs.outboxDispatcher.stop();
   const signed = await container.services.auth.signUp({ orgName: 'Test', email: 'notify@example.com', displayName: 'Tester', password: 'StrongPassword!123' }, { correlationId: 'seed' });
   const ctx = { orgId: signed.session.organization.id, actorId: signed.session.principal.id, correlationId: 'test' };
-  const created = await container.services.workers.createWorker(ctx, {
-    displayName: 'Responder', roleTitle: 'Security', department: 'Security', summary: 'Responds', accentColor: 'teal',
-    initialJd: { mission: 'Respond', responsibilities: ['Triage'], permittedOutcomes: ['Resolved'], capabilities: ['intel:advisory:read'], escalationPolicy: 'Escalate', kpis: ['MTTR'], policyRefs: [] },
-    initialGrants: [],
-  });
-  await container.dbClient.db.update(digitalWorkers).set({ lifecycleState: 'active' }).where(eq(digitalWorkers.id, created.worker.id));
   const incident = await container.services.incidents.open(ctx, { source: 'audit', targetId: 'test', accountableHumanId: ctx.actorId, severity: 'HIGH', title: 'Incident' });
   return { ctx, incident };
 }
@@ -103,7 +97,7 @@ it('retries delivery three times with backoff and fails unknown adapters immedia
   await container.jobs.outboxDispatcher.tick();
   expect((await get())?.status).toBe('failed');
   expect((await get())?.attempts).toBe(1);
-  const events = await container.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.sessionId, 0);
+  const events = await container.repositories.incidents.listRuntimeEvents(ctx.orgId, incident.id, 0);
   expect(events.filter(e => e.eventType === 'NOTIFICATION_SENT_FAILED')).toHaveLength(4);
 });
 

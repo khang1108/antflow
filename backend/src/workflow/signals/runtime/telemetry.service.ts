@@ -1,19 +1,16 @@
-import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
-import type { ReasoningEffort } from '../../../contracts/reasoningEffort';
+import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../../core/security';
 import type { DatabaseClient } from '../../../db/client';
 import {
   anomalyClusters,
   approvalRequests,
-  assignments,
   auditEvents,
   auditRuns,
   campaignAgentRuns,
   campaigns,
   containmentActions,
   costRecords,
-  digitalWorkers,
   engagementRounds,
   rollouts,
   runtimeEvents,
@@ -24,7 +21,6 @@ import {
   trafficEvents,
   trustReports,
   watchdogConfigs,
-  workSessions,
 } from '../../../db/schema';
 import {
   canaryConfigSchema,
@@ -37,8 +33,8 @@ import { createSecretRedactor } from '../../../engine/guardrails/secretRedactor'
 import type { GatewayControl } from '../../../shield/gateway/gatewayControl';
 import { TERMINAL_INCIDENT_STATUSES } from '../../incident/incidents.stateMachine';
 import { ACTIVE_ROLLOUT_STATUSES } from '../../../shield/rollouts/rollouts.stateMachine';
-import { CORE_WORKER_PROFILES, type CoreWorkerSlug } from '../../../workforce/registry';
-import { loadAllAgentDefinitions } from '../../../workforce/harness/definitions/agents';
+import { AGENT_TEAMS, type AgentTeam } from '../../../contracts/playbook';
+import { shippedAgents } from '../../../workforce/harness/definitions/agents';
 import {
   telemetryDashboardQuerySchema,
   telemetryDashboardResponseSchema,
@@ -79,7 +75,6 @@ const MAX_PENDING_APPROVALS = 20;
 const MAX_M1_SERIES_POINTS = 12;
 const MAX_LIVE_FEED = 50;
 const MAX_RECENT_OPERATIONS = 8;
-const MAX_OPERATION_WORKERS = 4;
 
 const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
   resolved: 100,
@@ -101,10 +96,11 @@ const INCIDENT_PROGRESS_PCT: Readonly<Record<string, number>> = {
 };
 const DEFAULT_INCIDENT_PROGRESS_PCT = 20;
 
-const FALLBACK_WORKER_BY_SOURCE: Readonly<Record<'cve' | 'audit' | 'runtime', readonly string[]>> = {
-  cve: ['threat-intel-analyst'],
-  audit: ['recon-threat-modeler'],
-  runtime: ['triage-hunt-analyst'],
+/** The team that opens an incident of each source, shown when no agent has recorded cost yet. */
+const FALLBACK_TEAM_BY_SOURCE: Readonly<Record<'cve' | 'audit' | 'runtime', AgentTeam>> = {
+  cve: 'intel',
+  audit: 'red',
+  runtime: 'intel',
 };
 
 const FUNNEL_FILTERED_NOISE = new Set([
@@ -120,76 +116,51 @@ const FUNNEL_ESCALATED_OR_FAILED = new Set(['escalated', 'failed', 'cancelled'])
 
 const OPEN_CLUSTER_STATUSES = new Set(['open', 'needs_human', 'triage_unavailable']);
 
-const PROFILE_BY_ROLE_TITLE = new Map(
-  CORE_WORKER_PROFILES.map((profile, index) => [profile.roleTitle, { profile, order: index }]),
-);
-
-const ROLE_TO_SLUG: Readonly<Record<string, CoreWorkerSlug>> = {
-  'threat-intel-analyst': 'threat-intel-analyst',
-  intel: 'threat-intel-analyst',
-  'triage-hunt-analyst': 'triage-hunt-analyst',
-  triage: 'triage-hunt-analyst',
-  'recon-threat-modeler': 'recon-threat-modeler',
-  recon: 'recon-threat-modeler',
+/**
+ * Cost records and runtime events name the agent (`idor-hunter`, `patch-author`, ...). Rows written
+ * before agents replaced workers carry a legacy worker role; both resolve to the agent's team.
+ */
+const LEGACY_ROLE_TEAM: Readonly<Record<string, AgentTeam>> = {
+  'threat-intel-analyst': 'intel',
+  intel: 'intel',
+  'triage-hunt-analyst': 'intel',
+  triage: 'intel',
+  'recon-threat-modeler': 'red',
+  recon: 'red',
+  'red-team-verifier': 'red',
+  red: 'red',
   arbiter: 'arbiter',
   'patch-verification': 'arbiter',
-  // Legacy cost records written before design §9 replaced the Trust Gate.
-  'trust-gate': 'security-gatekeeper',
-  'security-gatekeeper': 'security-gatekeeper',
-  gatekeeper: 'security-gatekeeper',
-  'red-team-verifier': 'red-team-verifier',
-  red: 'red-team-verifier',
-  'patch-engineer': 'patch-engineer',
-  'blue-team-engineer': 'patch-engineer',
-  blue: 'patch-engineer',
-  'containment-officer': 'containment-officer',
-  containment: 'containment-officer',
+  'trust-gate': 'arbiter',
+  'security-gatekeeper': 'arbiter',
+  gatekeeper: 'arbiter',
+  'patch-engineer': 'blue',
+  'blue-team-engineer': 'blue',
+  blue: 'blue',
+  'containment-officer': 'blue',
+  containment: 'blue',
 };
 
-/**
- * Campaign usage is recorded under the agent name (`idor-hunter`, `red-lead`, ...). Each agent
- * belongs to one owner worker (`owner_worker` = role title), so cost rolls up to that worker.
- */
-let agentOwnerSlugCache: ReadonlyMap<string, string> | null = null;
-function agentOwnerSlugs(): ReadonlyMap<string, string> {
-  if (agentOwnerSlugCache) return agentOwnerSlugCache;
-  const map = new Map<string, string>();
+const TEAM_LABEL: Readonly<Record<AgentTeam, string>> = {
+  red: 'Red team',
+  blue: 'Blue team',
+  arbiter: 'Arbiter',
+  intel: 'Intel',
+};
+
+function teamForRole(role: string): AgentTeam | null {
   try {
-    for (const [name, def] of loadAllAgentDefinitions()) {
-      const match = PROFILE_BY_ROLE_TITLE.get(def.frontmatter.owner_worker);
-      if (match) map.set(name, match.profile.slug);
-    }
+    const agent = shippedAgents().get(role);
+    if (agent) return agent.frontmatter.team;
   } catch {
     // Definitions are validated at boot; telemetry never fails because of them.
   }
-  agentOwnerSlugCache = map;
-  return map;
+  return LEGACY_ROLE_TEAM[role] ?? null;
 }
 
-function slugForRole(role: string): string {
-  return ROLE_TO_SLUG[role] ?? agentOwnerSlugs().get(role) ?? role;
+function isAgentTeam(value: string): value is AgentTeam {
+  return (AGENT_TEAMS as readonly string[]).includes(value);
 }
-
-const DISPLAY_ACTOR_BY_ROLE: Readonly<Record<string, string>> = {
-  'threat-intel-analyst': 'Threat Intel Analyst',
-  intel: 'Threat Intel Analyst',
-  'triage-hunt-analyst': 'Triage & Hunt Analyst',
-  triage: 'Triage & Hunt Analyst',
-  'recon-threat-modeler': 'Recon & Threat Modeler',
-  recon: 'Recon & Threat Modeler',
-  arbiter: 'Arbiter',
-  'patch-verification': 'Patch verification',
-  'trust-gate': 'Trust Gate (legacy)',
-  'security-gatekeeper': 'Security Gatekeeper',
-  gatekeeper: 'Security Gatekeeper',
-  'red-team-verifier': 'Red Team Operator',
-  red: 'Red Team Operator',
-  'patch-engineer': 'Blue Team Engineer',
-  'blue-team-engineer': 'Blue Team Engineer',
-  blue: 'Blue Team Engineer',
-  'containment-officer': 'Containment Officer',
-  containment: 'Containment Officer',
-};
 
 const IGNORED_FEED_EVENTS = new Set(['COST_RECORDED', 'AGENT_ATTEMPT_TRACE']);
 
@@ -253,23 +224,6 @@ function toBucketIndex(
   return Math.min(bucketCount - 1, Math.max(0, Math.floor((ts - windowStartMs) / bucketMs)));
 }
 
-function workerSlugAndEffort(roleTitle: string): {
-  slug: string;
-  effort: ReasoningEffort | 'deterministic';
-  order: number;
-} {
-  const match = PROFILE_BY_ROLE_TITLE.get(roleTitle);
-  if (match) {
-    const effort = match.profile.slug === 'arbiter' ? 'deterministic' : match.profile.defaultEffort;
-    return { slug: match.profile.slug, effort, order: match.order };
-  }
-  const fallbackSlug = roleTitle
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return { slug: fallbackSlug || 'worker', effort: 'low', order: Number.MAX_SAFE_INTEGER };
-}
-
 function summarizeRule(ruleJson: string, fallbackKind: string): string {
   try {
     const parsed = gatewayRuleSchema.safeParse(JSON.parse(ruleJson) as unknown);
@@ -300,14 +254,24 @@ function payloadStr(payload: Record<string, unknown>, key: string): string | nul
 type FeedCategory = TelemetryDashboardResponse['liveFeed'][number]['category'];
 type FeedTone = TelemetryDashboardResponse['liveFeed'][number]['tone'];
 
+function shippedAgentName(name: string): boolean {
+  try {
+    return shippedAgents().has(name);
+  } catch {
+    return false;
+  }
+}
+
 function classifyRuntimeEvent(
   eventType: string,
   origin: string,
   payload: Record<string, unknown>,
 ): { category: FeedCategory; tone: FeedTone; actorLabel: string; headline: string; detail: string | null } {
   const roleKey = payloadStr(payload, 'role');
+  // An agent name is its own label; a legacy worker role shows as its team.
+  const legacyTeam = roleKey ? LEGACY_ROLE_TEAM[roleKey] : undefined;
   const actorLabel =
-    (roleKey ? DISPLAY_ACTOR_BY_ROLE[roleKey] ?? roleKey : null) ??
+    (roleKey ? (legacyTeam && !shippedAgentName(roleKey) ? TEAM_LABEL[legacyTeam] : roleKey) : null) ??
     (origin.trim() || 'AntFlow');
 
   let category: FeedCategory = 'pipeline';
@@ -385,13 +349,11 @@ function classifyRuntimeEvent(
 function classifyAuditEvent(
   row: typeof auditEvents.$inferSelect,
   evidence: Record<string, unknown>,
-  workerNameById: ReadonlyMap<string, string>,
 ): { tone: FeedTone; actorLabel: string; headline: string; detail: string | null } {
   const isDenied = row.outcome === 'denied';
   const tone: FeedTone = isDenied ? 'danger' : row.outcome === 'error' ? 'warning' : 'neutral';
-  const actorLabel = row.workerId
-    ? (workerNameById.get(row.workerId) ?? `Worker ${row.workerId}`)
-    : row.actorPrincipalId;
+  // `agent:<name>` and `system:<job>` actors read better without their prefix.
+  const actorLabel = row.actorPrincipalId.replace(/^(agent|system):/, '');
   const headline = isDenied
     ? `IAM denied ${row.action} (${row.targetType})`
     : `${row.action} (${row.outcome})`;
@@ -425,7 +387,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const [
         orgTargets,
         orgIncidents,
-        orgWorkers,
+        orgOpenAgentRuns,
         orgAdvisories,
         orgClusters,
         orgContainment,
@@ -453,9 +415,9 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
               : eq(securityIncidents.orgId, orgId),
           ),
         deps.dbClient.db
-          .select()
-          .from(digitalWorkers)
-          .where(eq(digitalWorkers.orgId, orgId)),
+          .select({ team: campaignAgentRuns.team })
+          .from(campaignAgentRuns)
+          .where(and(eq(campaignAgentRuns.orgId, orgId), isNull(campaignAgentRuns.finishedAt))),
         deps.dbClient.db
           .select({ id: securityAdvisories.id })
           .from(securityAdvisories)
@@ -545,7 +507,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
 
       const orgCampaignAgentRuns = await deps.dbClient.db
         .select({
-          workerId: campaignAgentRuns.workerId,
+          team: campaignAgentRuns.team,
           targetId: campaigns.targetId,
           inputTokens: campaignAgentRuns.inputTokens,
           outputTokens: campaignAgentRuns.outputTokens,
@@ -557,7 +519,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         .where(and(eq(campaignAgentRuns.orgId, orgId), gte(campaignAgentRuns.startedAt, windowStartIso)));
 
       const incidentMap = new Map(orgIncidents.map((inc) => [inc.id, inc]));
-      const sessionToIncident = new Map(orgIncidents.map((inc) => [inc.sessionId, inc]));
 
       // Load engagement rounds for this org (needed for M4/M5 round-1 stats and 0-token checks).
       const orgRounds = await deps.dbClient.db
@@ -565,24 +526,12 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         .from(engagementRounds)
         .where(eq(engagementRounds.orgId, orgId));
 
-      // Load runtime events in window + work sessions for active incident attribution and liveFeed.
+      // Load runtime events in window for active incident attribution and liveFeed.
       const orgRuntimeEvents = await deps.dbClient.db
         .select()
         .from(runtimeEvents)
         .where(and(eq(runtimeEvents.orgId, orgId), gte(runtimeEvents.occurredAt, windowStartIso)))
         .orderBy(desc(runtimeEvents.occurredAt), desc(runtimeEvents.sequenceNumber));
-
-      const nonTerminalSessionIds = orgIncidents
-        .filter((inc) => !TERMINAL_INCIDENT_STATUSES.has(inc.status as Parameters<typeof TERMINAL_INCIDENT_STATUSES.has>[0]))
-        .map((inc) => inc.sessionId);
-
-      const activeWorkSessions =
-        nonTerminalSessionIds.length > 0
-          ? await deps.dbClient.db
-              .select()
-              .from(workSessions)
-              .where(and(eq(workSessions.orgId, orgId), inArray(workSessions.id, nonTerminalSessionIds)))
-          : [];
 
       // 1. Subsystems: Gateway
       const gatewayRoutes = deps.gateway.listRoutes().filter(
@@ -762,8 +711,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           const parsedResource = parseJsonWith(a.resource, recordSchema, {});
           const resourceIncidentId = payloadStr(parsedResource, 'incidentId');
           const matchedIncident =
-            (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined) ??
-            sessionToIncident.get(a.sessionId);
+            (a.incidentId ? incidentMap.get(a.incidentId) : undefined) ??
+            (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined);
           if (!matchedIncident) return false;
         }
         return true;
@@ -924,8 +873,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       const costIncidentIds = new Set<string>();
       const spendBucketsRaw = new Array<number>(spec.bucketCount).fill(0);
 
-      const workerStatsBySlug = new Map<
-        string,
+      const teamStats = new Map<
+        AgentTeam,
         {
           inputTokens: number;
           outputTokens: number;
@@ -934,8 +883,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           sandboxMs: number;
         }
       >();
-      const addWorkerCost = (
-        slug: string,
+      const addTeamCost = (
+        team: AgentTeam,
         delta: {
           inputTokens: number;
           outputTokens: number;
@@ -944,7 +893,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           sandboxMs: number;
         },
       ) => {
-        const cur = workerStatsBySlug.get(slug) ?? {
+        const cur = teamStats.get(team) ?? {
           inputTokens: 0,
           outputTokens: 0,
           estimatedUsd: 0,
@@ -956,7 +905,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         cur.estimatedUsd += delta.estimatedUsd;
         cur.sandboxRuns += delta.sandboxRuns;
         cur.sandboxMs += delta.sandboxMs;
-        workerStatsBySlug.set(slug, cur);
+        teamStats.set(team, cur);
       };
 
       for (const cost of filteredCostRecords) {
@@ -978,8 +927,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             spendBucketsRaw[costBucketIdx]! + Math.max(0, cost.estimatedUsd);
         }
 
-        const mappedSlug = slugForRole(cost.role);
-        addWorkerCost(mappedSlug, {
+        const costTeam = teamForRole(cost.role);
+        if (costTeam) addTeamCost(costTeam, {
           inputTokens: cost.inputTokens,
           outputTokens: cost.outputTokens,
           estimatedUsd: cost.estimatedUsd,
@@ -987,8 +936,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           sandboxMs: cost.sandboxMs,
         });
       }
-
-      const workerSlugById = new Map(orgWorkers.map((w) => [w.id, workerSlugAndEffort(w.roleTitle).slug]));
 
       // Only sum audit_runs when incidentIdsJson is empty (non-empty already wrote cost_records).
       for (const run of orgAuditRuns) {
@@ -1005,9 +952,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           spendBucketsRaw[runBucketIdx] = spendBucketsRaw[runBucketIdx]! + Math.max(0, usd);
         }
 
-        // No incident → no cost_records. Attribute to the owner workers of the campaign agent runs
-        // recorded for this target during the audit; whatever is left (red-lead, advisory chain
-        // agents outside the campaign runner) stays with Recon, which leads the audit.
+        // No incident → no cost_records. Attribute to the teams of the campaign agent runs recorded
+        // for this target during the audit; whatever is left stays with red, whose red-lead leads it.
         const runEndIso = run.completedAt ?? nowIso;
         let leftIn = run.inputTokens;
         let leftOut = run.outputTokens;
@@ -1015,7 +961,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         for (const agentRun of orgCampaignAgentRuns) {
           if (agentRun.targetId !== run.targetId) continue;
           if (agentRun.startedAt < run.startedAt || agentRun.startedAt > runEndIso) continue;
-          const owner = workerSlugById.get(agentRun.workerId);
+          const owner = isAgentTeam(agentRun.team) ? agentRun.team : null;
           if (!owner) continue;
           const inTok = Math.min(leftIn, agentRun.inputTokens);
           const outTok = Math.min(leftOut, agentRun.outputTokens);
@@ -1023,10 +969,10 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           leftIn -= inTok;
           leftOut -= outTok;
           leftUsd -= agentUsd;
-          addWorkerCost(owner, { inputTokens: inTok, outputTokens: outTok, estimatedUsd: agentUsd, sandboxRuns: 0, sandboxMs: 0 });
+          addTeamCost(owner, { inputTokens: inTok, outputTokens: outTok, estimatedUsd: agentUsd, sandboxRuns: 0, sandboxMs: 0 });
         }
         if (leftIn > 0 || leftOut > 0 || leftUsd > 0) {
-          addWorkerCost('recon-threat-modeler', {
+          addTeamCost('red', {
             inputTokens: leftIn,
             outputTokens: leftOut,
             estimatedUsd: leftUsd,
@@ -1072,89 +1018,53 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
       // 8. Anomaly Clusters (open)
       const openClusters = orgClusters.filter((c) => OPEN_CLUSTER_STATUSES.has(c.status));
 
-      // 9. Active Incident Attribution per worker
-      const activeIncidentBySlug = new Map<string, { id: string; title: string }>();
-      const activeIncidentByWorkerId = new Map<string, { id: string; title: string }>();
-
-      // Track open thinking sessions from newest to oldest runtime events on non-terminal incidents
-      const finishedRolesBySession = new Set<string>();
+      // 9. Per-team view: which incident each team is thinking about now, and what it spent.
+      const activeIncidentByTeam = new Map<AgentTeam, { id: string; title: string }>();
+      // Newest first: a FINISHED seen before its STARTED means that agent is no longer thinking.
+      const finishedAgentsByIncident = new Set<string>();
       for (const ev of orgRuntimeEvents) {
-        const inc = sessionToIncident.get(ev.sessionId);
+        const inc = incidentMap.get(ev.incidentId);
         if (!inc || TERMINAL_INCIDENT_STATUSES.has(inc.status as Parameters<typeof TERMINAL_INCIDENT_STATUSES.has>[0])) {
           continue;
         }
         const payload = parseJsonWith(ev.sanitizedPayloadJson, recordSchema, {});
         const role = payloadStr(payload, 'role');
-        const workerId = payloadStr(payload, 'workerId');
-        const slug = role ? slugForRole(role) : null;
-
-        if (ev.eventType === 'AGENT_THINKING_FINISHED' && slug) {
-          finishedRolesBySession.add(`${ev.sessionId}:${slug}`);
-        } else if (ev.eventType === 'AGENT_THINKING_STARTED') {
-          if (slug && !finishedRolesBySession.has(`${ev.sessionId}:${slug}`) && !activeIncidentBySlug.has(slug)) {
-            activeIncidentBySlug.set(slug, { id: inc.id, title: inc.title });
-          }
-          if (workerId && !activeIncidentByWorkerId.has(workerId)) {
-            activeIncidentByWorkerId.set(workerId, { id: inc.id, title: inc.title });
-          }
+        if (!role) continue;
+        const key = `${ev.incidentId}:${role}`;
+        if (ev.eventType === 'AGENT_THINKING_FINISHED') {
+          finishedAgentsByIncident.add(key);
+        } else if (ev.eventType === 'AGENT_THINKING_STARTED' && !finishedAgentsByIncident.has(key)) {
+          const team = teamForRole(role);
+          if (team && !activeIncidentByTeam.has(team)) activeIncidentByTeam.set(team, { id: inc.id, title: inc.title });
         }
       }
 
-      if (activeWorkSessions.length > 0) {
-        const sessionToWorkerId = new Map(activeWorkSessions.map((ws) => [ws.id, ws.workerId]));
-        const sortedActiveIncidents = [...orgIncidents]
-          .filter((inc) => !TERMINAL_INCIDENT_STATUSES.has(inc.status as Parameters<typeof TERMINAL_INCIDENT_STATUSES.has>[0]))
-          .sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : a.updatedAt < b.updatedAt ? 1 : 0));
-        for (const inc of sortedActiveIncidents) {
-          const workerId = sessionToWorkerId.get(inc.sessionId);
-          if (workerId && !activeIncidentByWorkerId.has(workerId)) {
-            activeIncidentByWorkerId.set(workerId, { id: inc.id, title: inc.title });
-          }
-        }
-      }
+      const openRunsByTeam = new Map<string, number>();
+      for (const run of orgOpenAgentRuns) openRunsByTeam.set(run.team, (openRunsByTeam.get(run.team) ?? 0) + 1);
 
-      const workforceTelemetry = orgWorkers
-        .filter((w) => w.lifecycleState !== 'retired')
-        .map((worker) => {
-          const meta = workerSlugAndEffort(worker.roleTitle);
-          const stats = workerStatsBySlug.get(meta.slug) ?? {
-            inputTokens: 0,
-            outputTokens: 0,
-            estimatedUsd: 0,
-            sandboxRuns: 0,
-            sandboxMs: 0,
-          };
-          const activeInc =
-            activeIncidentBySlug.get(meta.slug) ?? activeIncidentByWorkerId.get(worker.id) ?? null;
-          return {
-            order: meta.order,
-            row: {
-              workerId: worker.id,
-              slug: meta.slug,
-              displayName: worker.displayName,
-              roleTitle: worker.roleTitle,
-              department: worker.department,
-              lifecycleState: worker.lifecycleState,
-              effort: meta.effort,
-              activeIncidentId: activeInc?.id ?? null,
-              activeIncidentTitle: activeInc?.title ?? null,
-              inputTokens: stats.inputTokens,
-              outputTokens: stats.outputTokens,
-              estimatedUsd: round6(stats.estimatedUsd),
-              sandboxRuns: stats.sandboxRuns,
-              sandboxMs: stats.sandboxMs,
-            },
-          };
-        })
-        .sort((a, b) => a.order - b.order || a.row.displayName.localeCompare(b.row.displayName))
-        .map((entry) => entry.row);
+      const teamTelemetry = AGENT_TEAMS.map((team) => {
+        const stats = teamStats.get(team) ?? { inputTokens: 0, outputTokens: 0, estimatedUsd: 0, sandboxRuns: 0, sandboxMs: 0 };
+        const activeInc = activeIncidentByTeam.get(team) ?? null;
+        return {
+          team,
+          label: TEAM_LABEL[team],
+          openRuns: openRunsByTeam.get(team) ?? 0,
+          activeIncidentId: activeInc?.id ?? null,
+          activeIncidentTitle: activeInc?.title ?? null,
+          inputTokens: stats.inputTokens,
+          outputTokens: stats.outputTokens,
+          estimatedUsd: round6(stats.estimatedUsd),
+          sandboxRuns: stats.sandboxRuns,
+          sandboxMs: stats.sandboxMs,
+        };
+      });
 
       // 10. Live Feed (runtimeEvents + auditEvents)
       const feedItems: TelemetryDashboardResponse['liveFeed'] = [];
       for (const ev of orgRuntimeEvents) {
         if (!inWindow(ev.occurredAt, windowStartMs, nowMs)) continue;
         if (IGNORED_FEED_EVENTS.has(ev.eventType)) continue;
-        const inc = sessionToIncident.get(ev.sessionId);
+        const inc = incidentMap.get(ev.incidentId);
         if (targetFilter !== null && !inc) continue;
         const payload = parseJsonWith(ev.sanitizedPayloadJson, recordSchema, {});
         const classified = classifyRuntimeEvent(ev.eventType, ev.origin, payload);
@@ -1171,8 +1081,6 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         });
       }
 
-      const workerNameById = new Map(orgWorkers.map((w) => [w.id, w.displayName]));
-
       for (const aud of filteredAuditEvents) {
         const evidence = parseJsonWith(aud.evidenceJson, recordSchema, {});
         const isGovernanceOrDenied =
@@ -1183,7 +1091,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           aud.action.startsWith('rollout.') ||
           aud.action.startsWith('security:watchdog:');
         if (!isGovernanceOrDenied) continue;
-        const classified = classifyAuditEvent(aud, evidence, workerNameById);
+        const classified = classifyAuditEvent(aud, evidence);
         const evIncidentId =
           payloadStr(evidence, 'incidentId') ??
           (incidentMap.has(aud.targetId) ? aud.targetId : null);
@@ -1260,8 +1168,8 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
             const resource = parseJsonWith(a.resource, recordSchema, {});
             const resourceIncidentId = payloadStr(resource, 'incidentId');
             const matchedIncident =
-              (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined) ??
-              sessionToIncident.get(a.sessionId);
+              (a.incidentId ? incidentMap.get(a.incidentId) : undefined) ??
+              (resourceIncidentId ? incidentMap.get(resourceIncidentId) : undefined);
             return {
               id: a.id,
               incidentId: matchedIncident?.id ?? resourceIncidentId,
@@ -1282,48 +1190,29 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
         .slice(0, MAX_RECENT_OPERATIONS);
 
       const recentIncidentIds = recentIncidents.map((inc) => inc.id);
-      const recentAssignmentIds = Array.from(new Set(recentIncidents.map((inc) => inc.assignmentId)));
-
-      const [recentCostRecords, recentAssignments] = await Promise.all([
+      const recentCostRecords =
         recentIncidentIds.length > 0
-          ? deps.dbClient.db
+          ? await deps.dbClient.db
               .select({ incidentId: costRecords.incidentId, role: costRecords.role })
               .from(costRecords)
               .where(and(eq(costRecords.orgId, orgId), inArray(costRecords.incidentId, recentIncidentIds)))
               .orderBy(asc(costRecords.recordedAt), asc(costRecords.id))
-          : Promise.resolve([]),
-        recentAssignmentIds.length > 0
-          ? deps.dbClient.db
-              .select({ id: assignments.id, workerId: assignments.workerId })
-              .from(assignments)
-              .where(and(eq(assignments.orgId, orgId), inArray(assignments.id, recentAssignmentIds)))
-          : Promise.resolve([]),
-      ]);
+          : [];
 
-      const workerMap = new Map(orgWorkers.map((w) => [w.id, w]));
-      const assignmentMap = new Map(recentAssignments.map((a) => [a.id, a]));
-      const costSlugsByIncident = new Map<string, string[]>();
+      const costTeamsByIncident = new Map<string, Set<AgentTeam>>();
       for (const row of recentCostRecords) {
-        const slug = ROLE_TO_SLUG[row.role] ?? PROFILE_BY_ROLE_TITLE.get(row.role)?.profile.slug;
-        if (!slug) continue;
-        const list = costSlugsByIncident.get(row.incidentId);
-        if (list) list.push(slug);
-        else costSlugsByIncident.set(row.incidentId, [slug]);
+        const team = teamForRole(row.role);
+        if (!team) continue;
+        const set = costTeamsByIncident.get(row.incidentId) ?? new Set<AgentTeam>();
+        set.add(team);
+        costTeamsByIncident.set(row.incidentId, set);
       }
 
       const recentOperations: TelemetryDashboardResponse['recentOperations'] = recentIncidents.map((inc) => {
-        const slugs = new Set<string>(costSlugsByIncident.get(inc.id) ?? []);
-        const assignment = assignmentMap.get(inc.assignmentId);
-        const assignedWorker = assignment ? workerMap.get(assignment.workerId) : undefined;
-        if (assignedWorker) {
-          slugs.add(workerSlugAndEffort(assignedWorker.roleTitle).slug);
-        }
-        let workerSlugs = [...slugs].slice(0, MAX_OPERATION_WORKERS);
-        if (workerSlugs.length === 0) {
-          const sourceFallback =
-            FALLBACK_WORKER_BY_SOURCE[inc.source as 'cve' | 'audit' | 'runtime'] ?? ['recon-threat-modeler'];
-          workerSlugs = [...sourceFallback];
-        }
+        const recorded = costTeamsByIncident.get(inc.id);
+        const teams: AgentTeam[] = recorded && recorded.size > 0
+          ? AGENT_TEAMS.filter((team) => recorded.has(team))
+          : [FALLBACK_TEAM_BY_SOURCE[inc.source as 'cve' | 'audit' | 'runtime'] ?? 'red'];
         return {
           id: inc.id,
           title: inc.title,
@@ -1332,7 +1221,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           severity: inc.severity,
           status: inc.status,
           progressPct: INCIDENT_PROGRESS_PCT[inc.status] ?? DEFAULT_INCIDENT_PROGRESS_PCT,
-          workerSlugs,
+          teams,
           openedAt: inc.openedAt,
           updatedAt: inc.updatedAt,
         };
@@ -1457,7 +1346,7 @@ export function createTelemetryService(deps: TelemetryServiceDeps) {
           openAnomalyClusters,
           pendingApprovals,
         },
-        workforceTelemetry,
+        teamTelemetry,
         liveFeed: feedItems.slice(0, MAX_LIVE_FEED),
         recentOperations,
       };

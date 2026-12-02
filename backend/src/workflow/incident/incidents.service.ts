@@ -7,11 +7,9 @@ import {
 import { createSecretRedactor } from "../../engine/guardrails/secretRedactor";
 import type { Clock } from "../../core/security";
 import type { DatabaseClient } from "../../db/client";
-import type { AssignmentRepository } from "../../platform/workers/assignment.repository";
 import type { AuditRepository } from "../../core/auditRepository";
 import type { OrganizationRepository } from "../../platform/auth/organization.repository";
 import type { RequestContext } from "../../core/context";
-import type { WorkerRepository } from "../../platform/workers/worker.repository";
 import type {
   AdvisorySeverity,
   FindingStatus,
@@ -147,8 +145,6 @@ export interface IncidentService {
 export interface IncidentServiceDependencies {
   dbClient: DatabaseClient;
   incidentsRepo: IncidentsRepository;
-  assignmentRepo: AssignmentRepository;
-  workerRepo: WorkerRepository;
   orgRepo: OrganizationRepository;
   auditRepo: AuditRepository;
   clock: Clock;
@@ -219,57 +215,18 @@ function mapIncidentStatusToNotificationEvent(
   }
 }
 
-function mapIncidentStatusToSessionStatus(status: IncidentStatus): string {
-  if (status === "awaiting_approval") return "awaiting_approval";
-  if (status === "failed") return "failed";
-  if (status === "cancelled") return "cancelled";
-  if (isTerminalIncidentStatus(status)) return "completed";
-  return "running";
-}
-
 export function createIncidentService(
   deps: IncidentServiceDependencies,
 ): IncidentService {
   const {
     dbClient,
     incidentsRepo,
-    assignmentRepo,
-    workerRepo,
     orgRepo,
     auditRepo,
     clock,
   } = deps;
   const outboxWriter = deps.outboxWriter ?? noopNotificationOutboxWriter;
   const redactor = createSecretRedactor();
-
-  async function resolveWorkerId(
-    orgId: string,
-    requestedWorkerId?: string,
-  ): Promise<string> {
-    if (requestedWorkerId) {
-      const worker = await workerRepo.getById(orgId, requestedWorkerId);
-      if (!worker) {
-        throw new ValidationError(
-          `Worker '${requestedWorkerId}' not found in organization '${orgId}'`,
-        );
-      }
-      if (worker.lifecycleState !== "active") {
-        throw new ValidationError(
-          `Worker '${requestedWorkerId}' must be active to own an incident (state: ${worker.lifecycleState})`,
-        );
-      }
-      return worker.id;
-    }
-
-    const orgWorkers = await workerRepo.listByOrg(orgId);
-    const activeWorker = orgWorkers.find((w) => w.lifecycleState === "active");
-    if (!activeWorker) {
-      throw new ValidationError(
-        `Organization '${orgId}' has no active DigitalWorker to own an incident assignment`,
-      );
-    }
-    return activeWorker.id;
-  }
 
   const service: IncidentService = {
     async open(ctx, rawInput) {
@@ -286,7 +243,6 @@ export function createIncidentService(
         );
       }
 
-      const workerId = await resolveWorkerId(ctx.orgId, input.workerId);
       const title =
         input.title ??
         (input.advisoryId
@@ -294,38 +250,10 @@ export function createIncidentService(
           : `[${input.source.toUpperCase()}] Security incident on ${input.targetId}`);
 
       return dbClient.withTransaction(async () => {
-        const assignment = await assignmentRepo.create(ctx, {
-          workerId,
-          title,
-          goal: `Respond to ${input.source} security incident on target ${input.targetId}`,
-          acceptanceCriteria: [
-            "Assess exposure and reachability deterministically",
-            "Prove exploitability in isolated sandbox before remediation",
-            "Never merge pull requests without human review",
-          ],
-          priority:
-            input.severity === "CRITICAL" || input.severity === "HIGH"
-              ? "high"
-              : "medium",
-          status: "running",
-          ownerPrincipalId: input.accountableHumanId,
-        });
-
-        const session = await incidentsRepo.createSession(ctx, {
-          assignmentId: assignment.id,
-          workerId,
-          providerAdapter: "antflow_incident_pipeline",
-          environmentRef: input.targetId,
-          status: "running",
-          nowIso,
-        });
-
         const incident = await incidentsRepo.createIncident(ctx, {
           source: input.source,
           targetId: input.targetId,
           advisoryId: input.advisoryId ?? null,
-          assignmentId: assignment.id,
-          sessionId: session.id,
           accountableHumanId: input.accountableHumanId,
           status: "received",
           severity: input.severity ?? null,
@@ -334,7 +262,6 @@ export function createIncidentService(
         });
 
         await auditRepo.append(ctx, {
-          workerId,
           action: "incident.opened",
           targetType: "security_incident",
           targetId: incident.id,
@@ -343,13 +270,11 @@ export function createIncidentService(
             source: incident.source,
             targetId: incident.targetId,
             advisoryId: incident.advisoryId,
-            assignmentId: assignment.id,
-            sessionId: session.id,
           },
         });
 
         await incidentsRepo.appendRuntimeEvent(ctx, {
-          sessionId: session.id,
+          incidentId: incident.id,
           eventType: "INCIDENT_OPENED",
           origin: "incident-service",
           payload: {
@@ -401,32 +326,6 @@ export function createIncidentService(
           nowIso,
         });
 
-        await incidentsRepo.updateSessionStatus(ctx, {
-          sessionId: existing.sessionId,
-          status: mapIncidentStatusToSessionStatus(options.to),
-          endedAt: terminal ? nowIso : null,
-          nowIso,
-        });
-
-        if (terminal) {
-          const assignment = await assignmentRepo.getById(
-            ctx.orgId,
-            existing.assignmentId,
-          );
-          if (assignment && assignment.status === "running") {
-            await assignmentRepo.updateStatus(ctx, {
-              assignmentId: assignment.id,
-              nextStatus:
-                options.to === "cancelled"
-                  ? "cancelled"
-                  : options.to === "failed"
-                    ? "blocked"
-                    : "done",
-              expectedVersion: assignment.version,
-            });
-          }
-        }
-
         await auditRepo.append(ctx, {
           action: "incident.transitioned",
           targetType: "security_incident",
@@ -457,7 +356,7 @@ export function createIncidentService(
         }
 
         await incidentsRepo.appendRuntimeEvent(ctx, {
-          sessionId: existing.sessionId,
+          incidentId,
           eventType: mapIncidentStatusToEventType(
             options.to,
             options.eventType,
@@ -490,7 +389,7 @@ export function createIncidentService(
 
       const [findings, artifacts] = await Promise.all([
         incidentsRepo.listFindingsByIncident(ctx.orgId, incidentId),
-        incidentsRepo.listWorkArtifactsBySession(ctx.orgId, incident.sessionId),
+        incidentsRepo.listWorkArtifactsByIncident(ctx.orgId, incidentId),
       ]);
 
       const findingsWithRounds: IncidentFindingWithRounds[] = await Promise.all(
@@ -748,7 +647,7 @@ export function createIncidentService(
         throw new NotFoundError(`Incident ${incidentId} not found in organization`);
       }
       await incidentsRepo.appendRuntimeEvent(ctx, {
-        sessionId: incident.sessionId,
+        incidentId,
         eventType,
         origin: 'incident-service',
         payload: { incidentId, ...redactor.redactObject(payload) },
@@ -839,8 +738,7 @@ export function createIncidentService(
           nextDetail.digest = partial.digest;
           persistedTypes.push("advisory_digest");
           await incidentsRepo.createWorkArtifact(ctx, {
-            assignmentId: existing.assignmentId,
-            sessionId: existing.sessionId,
+            incidentId,
             artifactType: "advisory_digest",
             uriOrPath: `incident://${incidentId}/advisory_digest`,
             checksum: sha256Json(partial.digest),
@@ -857,8 +755,7 @@ export function createIncidentService(
           nextDetail.exposure = partial.exposure;
           persistedTypes.push("exposure_report");
           await incidentsRepo.createWorkArtifact(ctx, {
-            assignmentId: existing.assignmentId,
-            sessionId: existing.sessionId,
+            incidentId,
             artifactType: "exposure_report",
             uriOrPath: `incident://${incidentId}/exposure_report`,
             checksum: sha256Json(partial.exposure),
@@ -875,8 +772,7 @@ export function createIncidentService(
           nextDetail.reachability = partial.reachability;
           persistedTypes.push("reachability_report");
           await incidentsRepo.createWorkArtifact(ctx, {
-            assignmentId: existing.assignmentId,
-            sessionId: existing.sessionId,
+            incidentId,
             artifactType: "reachability_report",
             uriOrPath: `incident://${incidentId}/reachability_report`,
             checksum: sha256Json(partial.reachability),
@@ -908,8 +804,7 @@ export function createIncidentService(
           nextDetail.oracles = [...priorOracles, oracle];
           persistedTypes.push("frozen_impact_oracle");
           await incidentsRepo.createWorkArtifact(ctx, {
-            assignmentId: existing.assignmentId,
-            sessionId: existing.sessionId,
+            incidentId,
             artifactType: "frozen_impact_oracle",
             uriOrPath: `incident://${incidentId}/oracles/${partial.oracle.findingId}`,
             checksum: partial.oracle.scriptSha256,
@@ -941,8 +836,7 @@ export function createIncidentService(
           persistedTypes.push("winning_exploit");
           const displayCopy = redactor.redactObject(winning);
           await incidentsRepo.createWorkArtifact(ctx, {
-            assignmentId: existing.assignmentId,
-            sessionId: existing.sessionId,
+            incidentId,
             artifactType: "winning_exploit",
             uriOrPath: `incident://${incidentId}/winning_exploits/${winning.findingId}/${winning.exploit.id}`,
             checksum: sha256Json(winning),

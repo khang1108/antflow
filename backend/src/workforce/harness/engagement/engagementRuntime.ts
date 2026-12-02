@@ -10,13 +10,9 @@ import { buildSafeChildEnv, type SecretRedactor } from '../../../engine/guardrai
 import type { SandboxExecutor } from '../../../engine/sandbox/dockerSandbox';
 import type { IncidentBlackboard } from './incidentBlackboard';
 import type { BestEffortCostTelemetry } from '../../../integrations/llm/costRecorder';
-import type { LlmReasoningEffort, WorkerModelResolver } from '../../../integrations/llm/modelRegistry';
 import { GIT_SAFE_ARGS } from '../../../platform/targets/targetRegistry';
-import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker, requireCoreProfile } from '../../../platform/workers/coreWorkers';
-import { compileSystemPrompt, encodeRuntimeBindingRef } from '../../../platform/workers/workerProfiles';
-import type { CoreWorkerSlug } from '../../registry';
-import type { WorkerService } from '../../../platform/workers/workers.service';
+import type { AgentModelResolver } from '../../../platform/agents/agentSettings.service';
+import type { AgentActor } from '../agentPermissions';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../roles/arbiter/arbiter';
 import type { ContextPack, ContextPackRoundInput } from './contextPack';
 import type { ExploitSubject } from '../exploitSubject';
@@ -73,12 +69,9 @@ export function isBudgetError(error: unknown): boolean {
 }
 
 export interface EngagementAgentDeps {
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
-  resolveWorkerModel: WorkerModelResolver;
-  worktreesRoot: string;
+  resolveAgentModel: AgentModelResolver;
   fleetGraphService?: Pick<FleetGraphService, 'getFleetGraph'>;
   fleetGraphProvider?: (orgId: string) => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   /** Org-approved skill versions served by `load_skill` (design §10.2). */
@@ -102,8 +95,8 @@ export interface EngagementAgentRuntime {
   scenarioRuntime: ScenarioRuntime;
   blackboard: IncidentBlackboard;
   getRounds: () => readonly ContextPackRoundInput[];
-  /** Sandbox for the agent's own tool runs, cost-recorded under the agent's role. */
-  sandboxFor: (role: 'patch-engineer' | 'red-team-verifier') => SandboxExecutor;
+  /** Sandbox for the agent's own tool runs, cost-recorded under the agent's name. */
+  sandboxFor: (agentName: string) => SandboxExecutor;
   costRecorder?: BestEffortCostTelemetry;
   envFilePath?: string;
   /** The target's own `runtime.testCommand`; the Blue team runs it to keep or drop a regression test. */
@@ -120,11 +113,10 @@ export interface EngagementAgentRuntime {
 export async function buildEngagementAgentTools(
   deps: EngagementAgentDeps,
   runtime: EngagementAgentRuntime,
-  workerId: string,
-  role: 'patch-engineer' | 'red-team-verifier',
+  agent: AgentActor,
   contextPack?: ContextPack,
 ) {
-  const sandbox = runtime.sandboxFor(role);
+  const sandbox = runtime.sandboxFor(agent.name);
   const fleetGraphProvider = deps.fleetGraphProvider
     ? () => deps.fleetGraphProvider!(runtime.ctx.orgId)
     : deps.fleetGraphService
@@ -132,11 +124,10 @@ export async function buildEngagementAgentTools(
       : undefined;
   return createSecurityTools({
     orgId: runtime.ctx.orgId,
-    workerId,
+    agent,
     sessionId: runtime.sessionId,
     workspaceRoot: runtime.appRoot,
     codeGraph: runtime.codeGraph,
-    capabilityGrantRepository: deps.capabilityGrantRepository,
     auditRepository: deps.auditRepository,
     clock: deps.clock,
     sandboxExecutor: sandbox,
@@ -157,25 +148,4 @@ export async function buildEngagementAgentTools(
         { redactor: runtime.redactor },
       ),
   });
-}
-
-export async function resolveEngagementWorkerPrompt(
-  deps: EngagementAgentDeps,
-  runtime: EngagementAgentRuntime,
-  slug: CoreWorkerSlug,
-  accountableHumanId: string,
-  effort?: LlmReasoningEffort,
-) {
-  const profile = requireCoreProfile(slug);
-  const worker = await ensureCoreWorker(deps.workers, runtime.ctx, slug, accountableHumanId, {
-    workspaceRoot: deps.worktreesRoot,
-  });
-  const resolved = await deps.resolveWorkerModel(runtime.ctx.orgId, worker.runtimeBindingRef, effort ?? profile.defaultEffort);
-  const systemPrompt = compileSystemPrompt({
-    displayName: profile.displayName,
-    roleTitle: profile.roleTitle,
-    jd: profile.jd,
-    runtimeBindingRef: worker.runtimeBindingRef ?? encodeRuntimeBindingRef({ skillPacks: profile.skillPacks }),
-  });
-  return { worker, resolved, systemPrompt };
 }

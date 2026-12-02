@@ -3,7 +3,6 @@ import type { AppContainer } from '../../container';
 import { authRoutes } from './auth.routes';
 import { integrationsRoutes } from './integrations.routes';
 import { securityRoutes } from './security';
-import { workersRoutes } from './workers.routes';
 
 export interface V1RouterOptions {
   services: AppContainer['services'];
@@ -22,13 +21,6 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     authService: services.auth,
     authenticate: guards.authenticate,
     members: services.members,
-  });
-
-  await app.register(workersRoutes, {
-    prefix: '/workers',
-    workerService: services.workers,
-    authenticate: guards.authenticate,
-    worktreesRoot: container.worktreesRoot,
   });
 
   await app.register(integrationsRoutes, {
@@ -75,6 +67,7 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     missedBugs: services.missedBugs,
     vex: services.vex,
     systems: services.systems,
+    agentSettings: services.agentSettings,
     pipeline: container.jobs.incidentPipeline,
     clock: container.security.clock,
     vaultCrypto: container.security.vaultCrypto,

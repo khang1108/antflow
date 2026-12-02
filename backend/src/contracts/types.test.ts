@@ -103,7 +103,7 @@ describe('security-engine Zod contracts', () => {
   it('validates ApprovalGateArtifact', () => {
     const gate = approvalGateArtifactSchema.parse({
       approvalRequestId: 'appr_1',
-      sessionId: 'sess_1',
+      incidentId: 'inc_1',
       findingId: 'V1-FL',
       actionFingerprint: VALID_SHA256,
       prMode: 'github_sandbox_draft_pr',
@@ -129,11 +129,10 @@ describe('security-engine Zod contracts', () => {
   it('validates SSE RuntimeEventEnvelope including v5 events and rejects unknown events', () => {
     const evt = runtimeEventEnvelopeSchema.parse({
       id: 'evt_1',
-      sessionId: 'sess_1',
+      incidentId: 'inc_1',
       correlationId: 'corr_1',
       sequenceNumber: 0,
       eventType: 'CODE_GRAPH_BUILT',
-      workerId: null,
       origin: 'code-graph',
       payload: { attackPaths: 4 },
       occurredAt: '2026-11-21T20:00:00.000Z',

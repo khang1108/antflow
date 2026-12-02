@@ -87,11 +87,11 @@ export function createDynamicLanguageModel(input: DynamicModelInput): DynamicLan
   }
 }
 
-/** Reasoning effort a worker runs its model at; absent means the provider's own default. */
+/** Reasoning effort an agent runs its model at; absent means the provider's own default. */
 export const LLM_REASONING_EFFORTS = REASONING_EFFORTS;
 export type LlmReasoningEffort = ReasoningEffort;
 
-/** Extra generateText settings carrying a worker's effort to its provider. */
+/** Extra generateText settings carrying an agent's effort to its provider. */
 export interface ModelCallSettings {
   reasoning?: LlmReasoningEffort;
   providerOptions?: { bedrock: { reasoningConfig: { maxReasoningEffort: LlmReasoningEffort } } };
@@ -112,27 +112,36 @@ export function buildModelCallSettings(
   return { reasoning: effort };
 }
 
-/** A worker's model, resolved from the admin-curated DB catalog. */
-export interface ResolvedWorkerModel {
+/**
+ * A pick from the admin-curated model catalog (one provider config and one of its allowed
+ * models). Only the backend writes it, after checking the pick against the config.
+ */
+export interface ModelSelection {
+  providerConfigId: string;
+  modelId: string;
+}
+
+/** A model resolved from the admin-curated DB catalog. */
+export interface ResolvedModel {
   model: LanguageModelV3;
   providerConfigId: string;
   provider: LlmProviderType;
   modelId: string;
   effort?: LlmReasoningEffort;
-  /** Spread into generateText so the worker's effort reaches the provider. */
+  /** Spread into generateText so the agent's effort reaches the provider. */
   callSettings: ModelCallSettings;
 }
 
 /**
- * Resolves a worker's model. An agent always runs on its owner worker's model; `effort` is the
- * reasoning effort the agent (or the worker profile, for a worker's own calls) asks for, capped by
- * any effort an org admin pinned on the worker's binding (`effectiveEffort`).
+ * Resolves a model: the selection, else the org default provider's default model. `effort` is
+ * what the agent asks for, capped by `effortCeiling` (an admin setting on its team or itself).
  */
-export type WorkerModelResolver = (
+export type ModelResolver = (
   orgId: string,
-  runtimeBindingRef: string | null | undefined,
+  selection: ModelSelection | null,
   effort?: LlmReasoningEffort,
-) => Promise<ResolvedWorkerModel>;
+  effortCeiling?: LlmReasoningEffort,
+) => Promise<ResolvedModel>;
 
 /** USD per 1M tokens for one model family (Anthropic first-party list prices; partner rates differ). */
 export interface ModelTokenPrice {

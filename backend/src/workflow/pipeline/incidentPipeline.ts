@@ -1,7 +1,8 @@
 import type { RequestContext } from '../../core/context';
 import type { IncidentStatus } from '../../contracts/incident';
 import type { IncidentRecord } from '../incident/incidents.repository';
-import { isTerminalIncidentStatus } from '../incident/incidents.stateMachine';
+import { INCIDENT_TRANSITIONS, isTerminalIncidentStatus } from '../incident/incidents.stateMachine';
+import { AgentDisabledError } from '../../platform/agents/agentSettings.service';
 import type { IncidentService } from '../incident/incidents.service';
 import type { JobQueue } from '../../core/queue/jobQueue';
 import { AppError } from '../../core/errors';
@@ -120,6 +121,15 @@ export function createIncidentPipeline(deps: IncidentPipelineDeps): IncidentPipe
     } catch (error) {
       deps.onError?.(incidentId, error);
       const current = (await incidents.get(ctx, incidentId)).incident;
+      // A switched-off agent is a human decision, not a failure: hand the incident back to a human
+      // (who can re-enable the agent and re-run) wherever the state machine allows it.
+      if (error instanceof AgentDisabledError && INCIDENT_TRANSITIONS[current.status].includes('escalated')) {
+        await incidents.transition(ctx, incidentId, 'escalated', {
+          reason: `Needs a human: ${error.message}`.slice(0, 1000),
+          evidence: { agent: error.agentName, team: error.team, disabledBy: error.scope },
+        });
+        return;
+      }
       if (!isTerminalIncidentStatus(current.status)) {
         await incidents.transition(ctx, incidentId, 'failed', {
           reason: `Pipeline step failed: ${errorMessage(error)}`.slice(0, 1000),

@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, real, sqliteTable, text, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
@@ -87,120 +87,14 @@ export const oauthTickets = sqliteTable('oauth_tickets', {
   createdAt: text('created_at').notNull(),
 });
 
-export const digitalWorkers = sqliteTable('digital_workers', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  displayName: text('display_name').notNull(),
-  roleTitle: text('role_title').notNull(),
-  department: text('department').notNull().default(''),
-  summary: text('summary').notNull().default(''),
-  accentColor: text('accent_color').notNull().default('purple'),
-  accountableHumanId: text('accountable_human_id').notNull(),
-  lifecycleState: text('lifecycle_state').notNull(),
-  activeJdVersionId: text('active_jd_version_id'),
-  runtimeBindingRef: text('runtime_binding_ref'),
-  version: integer('version').notNull().default(1),
-  createdBy: text('created_by').notNull(),
-  updatedBy: text('updated_by').notNull(),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const jobDescriptionVersions = sqliteTable('job_description_versions', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  versionNumber: integer('version_number').notNull(),
-  mission: text('mission').notNull(),
-  responsibilitiesJson: text('responsibilities_json').notNull(),
-  permittedOutcomesJson: text('permitted_outcomes_json').notNull(),
-  capabilitiesJson: text('capabilities_json').notNull(),
-  escalationPolicy: text('escalation_policy').notNull(),
-  kpisJson: text('kpis_json').notNull(),
-  policyRefsJson: text('policy_refs_json').notNull(),
-  createdBy: text('created_by').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
-export const workerCapabilityGrants = sqliteTable('worker_capability_grants', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  effect: text('effect').notNull().default('allow'),
-  resourceScope: text('resource_scope').notNull(),
-  actionScope: text('action_scope').notNull(),
-  conditionsJson: text('conditions_json').notNull().default('{}'),
-  issuerPrincipalId: text('issuer_principal_id').notNull(),
-  policyVersion: text('policy_version').notNull(),
-  expiresAt: text('expires_at'),
-  revokedAt: text('revoked_at'),
-  createdAt: text('created_at').notNull(),
-});
-
-export const assignments = sqliteTable('assignments', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  requesterPrincipalId: text('requester_principal_id').notNull(),
-  title: text('title').notNull(),
-  goal: text('goal').notNull(),
-  acceptanceCriteriaJson: text('acceptance_criteria_json').notNull(),
-  priority: text('priority').notNull(),
-  status: text('status').notNull(),
-  ownerPrincipalId: text('owner_principal_id').notNull(),
-  deadlineAt: text('deadline_at'),
-  version: integer('version').notNull().default(1),
-  createdBy: text('created_by').notNull(),
-  updatedBy: text('updated_by').notNull(),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const workSessions = sqliteTable('work_sessions', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  assignmentId: text('assignment_id')
-    .notNull()
-    .references(() => assignments.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
-  providerAdapter: text('provider_adapter').notNull(),
-  runtimeSessionId: text('runtime_session_id'),
-  environmentRef: text('environment_ref'),
-  status: text('status').notNull(),
-  eventCursor: integer('event_cursor').notNull().default(0),
-  startedAt: text('started_at'),
-  endedAt: text('ended_at'),
-  createdBy: text('created_by').notNull(),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
-
 export const runtimeEvents = sqliteTable('runtime_events', {
   id: text('id').primaryKey(),
   orgId: text('org_id')
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
-  sessionId: text('session_id')
+  incidentId: text('incident_id')
     .notNull()
-    .references(() => workSessions.id, { onDelete: 'cascade' }),
+    .references(() => securityIncidents.id, { onDelete: 'cascade' }),
   correlationId: text('correlation_id').notNull(),
   sequenceNumber: integer('sequence_number').notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
@@ -215,12 +109,9 @@ export const approvalRequests = sqliteTable('approval_requests', {
   orgId: text('org_id')
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
-  sessionId: text('session_id')
-    .notNull()
-    .references(() => workSessions.id, { onDelete: 'cascade' }),
-  workerId: text('worker_id')
-    .notNull()
-    .references(() => digitalWorkers.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id').references((): AnySQLiteColumn => securityIncidents.id, { onDelete: 'cascade' }),
+  /** `system:publisher`, `system:containment`, ... or `legacy:<former worker role>`. */
+  requestedBy: text('requested_by').notNull(),
   actionFingerprint: text('action_fingerprint').notNull(),
   subject: text('subject').notNull(),
   resource: text('resource').notNull(),
@@ -240,12 +131,7 @@ export const workArtifacts = sqliteTable('work_artifacts', {
   orgId: text('org_id')
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
-  assignmentId: text('assignment_id')
-    .notNull()
-    .references(() => assignments.id, { onDelete: 'cascade' }),
-  sessionId: text('session_id')
-    .notNull()
-    .references(() => workSessions.id, { onDelete: 'cascade' }),
+  incidentId: text('incident_id').references((): AnySQLiteColumn => securityIncidents.id, { onDelete: 'cascade' }),
   artifactType: text('artifact_type').notNull(),
   uriOrPath: text('uri_or_path').notNull(),
   checksum: text('checksum').notNull(),
@@ -260,8 +146,8 @@ export const auditEvents = sqliteTable('audit_events', {
   orgId: text('org_id')
     .notNull()
     .references(() => organizations.id, { onDelete: 'cascade' }),
+  /** A human principal id, `agent:<name>` or `system:<job>`. */
   actorPrincipalId: text('actor_principal_id').notNull(),
-  workerId: text('worker_id'),
   action: text('action').notNull(),
   targetType: text('target_type').notNull(),
   targetId: text('target_id').notNull(),
@@ -383,12 +269,6 @@ export const securityIncidents = sqliteTable('security_incidents', {
   source: text('source').notNull(),
   targetId: text('target_id').notNull(),
   advisoryId: text('advisory_id'),
-  assignmentId: text('assignment_id')
-    .notNull()
-    .references(() => assignments.id, { onDelete: 'cascade' }),
-  sessionId: text('session_id')
-    .notNull()
-    .references(() => workSessions.id, { onDelete: 'cascade' }),
   accountableHumanId: text('accountable_human_id').notNull(),
   status: text('status').notNull(),
   severity: text('severity'),
@@ -398,6 +278,8 @@ export const securityIncidents = sqliteTable('security_incidents', {
   statusReason: text('status_reason'),
   detailJson: text('detail_json').notNull().default('{}'),
   version: integer('version').notNull().default(1),
+  /** Last runtime event sequence number of this incident. */
+  eventSequence: integer('event_sequence').notNull().default(0),
   openedAt: text('opened_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   closedAt: text('closed_at'),
@@ -859,6 +741,25 @@ export const systemOverrides = sqliteTable('system_overrides', {
   updatedAt: text('updated_at').notNull(),
 });
 
+// Agents, not workers (§3.4): model, effort ceiling and kill switch per team, overridable per agent.
+export const agentSettings = sqliteTable(
+  'agent_settings',
+  {
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    scopeKind: text('scope_kind').notNull(),
+    scopeId: text('scope_id').notNull(),
+    providerConfigId: text('provider_config_id'),
+    modelId: text('model_id'),
+    effort: text('effort'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.orgId, table.scopeKind, table.scopeId] })],
+);
+
 // Plan phase 0.1 — every agent run of a campaign, written when the run ends.
 export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
   id: text('id').primaryKey(),
@@ -869,7 +770,8 @@ export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
   /** Run id of the red-lead that spawned this sub-agent; null for red-lead, orchestrator fallback and judge runs. */
   parentRunId: text('parent_run_id').references((): AnySQLiteColumn => campaignAgentRuns.id),
   agent: text('agent').notNull(),
-  workerId: text('worker_id').notNull(),
+  /** Team the agent belonged to when it ran (red | blue | arbiter | intel). */
+  team: text('team').notNull(),
   modelId: text('model_id').notNull(),
   effort: text('effort'),
   playbookId: text('playbook_id'),
@@ -956,18 +858,6 @@ export const businessInvariants = sqliteTable('business_invariants', {
 });
 
 /** Held-out variants from `variant-adversary` (design §9); read only by the Trust Gate (G3). */
-export const adversaryVariants = sqliteTable('adversary_variants', {
-  id: text('id').primaryKey(),
-  orgId: text('org_id')
-    .notNull()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  incidentId: text('incident_id').notNull(),
-  findingKey: text('finding_key').notNull(),
-  scenarioJson: text('scenario_json').notNull(),
-  createdByWorkerId: text('created_by_worker_id').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
 /** Engineer verdicts on a confirmed finding (design §10.1); see 0007_finding_feedback.sql. */
 export const findingFeedback = sqliteTable('finding_feedback', {
   id: text('id').primaryKey(),

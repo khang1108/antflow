@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
 import {
   engagementRounds,
@@ -8,7 +8,6 @@ import {
   securityIncidents,
   trustReports,
   workArtifacts,
-  workSessions,
 } from '../../db/schema';
 import { ConflictError, NotFoundError, type RequestContext } from '../../core/context';
 import type {
@@ -59,8 +58,6 @@ export interface IncidentRecord {
   source: IncidentSource;
   targetId: string;
   advisoryId: string | null;
-  assignmentId: string;
-  sessionId: string;
   accountableHumanId: string;
   status: IncidentStatus;
   severity: AdvisorySeverity | null;
@@ -130,8 +127,7 @@ export interface EngagementRoundRecord {
 export interface WorkArtifactRecord {
   id: string;
   orgId: string;
-  assignmentId: string;
-  sessionId: string;
+  incidentId: string | null;
   artifactType: string;
   uriOrPath: string;
   checksum: string;
@@ -144,7 +140,7 @@ export interface WorkArtifactRecord {
 export interface RuntimeEventRecord {
   id: string;
   orgId: string;
-  sessionId: string;
+  incidentId: string;
   correlationId: string;
   sequenceNumber: number;
   idempotencyKey: string;
@@ -155,25 +151,11 @@ export interface RuntimeEventRecord {
 }
 
 export interface IncidentsRepository {
-  createSession(
-    ctx: RequestContext,
-    input: {
-      assignmentId: string;
-      workerId: string;
-      providerAdapter: string;
-      environmentRef: string;
-      status: string;
-      nowIso: string;
-    },
-  ): Promise<{ id: string }>;
-  updateSessionStatus(
-    ctx: RequestContext,
-    input: { sessionId: string; status: string; endedAt: string | null; nowIso: string },
-  ): Promise<void>;
+  /** Appends the next event of the incident (sequence numbers are per incident, gap-free). */
   appendRuntimeEvent(
     ctx: RequestContext,
     input: {
-      sessionId: string;
+      incidentId: string;
       eventType: SecurityEventType;
       origin: string;
       payload: Record<string, unknown>;
@@ -182,7 +164,7 @@ export interface IncidentsRepository {
   ): Promise<RuntimeEventRecord>;
   listRuntimeEvents(
     orgId: string,
-    sessionId: string,
+    incidentId: string,
     afterCursor?: number,
   ): Promise<RuntimeEventRecord[]>;
   createIncident(
@@ -191,8 +173,6 @@ export interface IncidentsRepository {
       source: IncidentSource;
       targetId: string;
       advisoryId: string | null;
-      assignmentId: string;
-      sessionId: string;
       accountableHumanId: string;
       status: IncidentStatus;
       severity: AdvisorySeverity | null;
@@ -317,8 +297,7 @@ export interface IncidentsRepository {
   createWorkArtifact(
     ctx: RequestContext,
     input: {
-      assignmentId: string;
-      sessionId: string;
+      incidentId: string | null;
       artifactType: string;
       uriOrPath: string;
       checksum: string;
@@ -327,7 +306,7 @@ export interface IncidentsRepository {
       nowIso: string;
     },
   ): Promise<WorkArtifactRecord>;
-  listWorkArtifactsBySession(orgId: string, sessionId: string): Promise<WorkArtifactRecord[]>;
+  listWorkArtifactsByIncident(orgId: string, incidentId: string): Promise<WorkArtifactRecord[]>;
   createTrustReport(ctx: RequestContext, report: TrustReport): Promise<TrustReport & { id: string }>;
   /** Newest first. */
   listTrustReportsByIncident(orgId: string, incidentId: string): Promise<Array<TrustReport & { id: string }>>;
@@ -341,8 +320,6 @@ function mapIncidentRow(row: typeof securityIncidents.$inferSelect): IncidentRec
     source: row.source as IncidentSource,
     targetId: row.targetId,
     advisoryId: row.advisoryId,
-    assignmentId: row.assignmentId,
-    sessionId: row.sessionId,
     accountableHumanId: row.accountableHumanId,
     status: row.status as IncidentStatus,
     severity: (row.severity as AdvisorySeverity | null) ?? null,
@@ -434,96 +411,57 @@ function mapTrustReportRow(row: typeof trustReports.$inferSelect): TrustReport &
 
 export function createIncidentsRepository(client: DatabaseClient): IncidentsRepository {
   return {
-    async createSession(ctx, input) {
-      const id = `sess_${randomUUID()}`;
-      await client.db.insert(workSessions).values({
-        id,
-        orgId: ctx.orgId,
-        assignmentId: input.assignmentId,
-        workerId: input.workerId,
-        providerAdapter: input.providerAdapter,
-        runtimeSessionId: null,
-        environmentRef: input.environmentRef,
-        status: input.status,
-        eventCursor: 0,
-        startedAt: input.nowIso,
-        endedAt: null,
-        createdBy: ctx.actorId,
-        createdAt: input.nowIso,
-        updatedAt: input.nowIso,
-      });
-      return { id };
-    },
-
-    async updateSessionStatus(ctx, input) {
-      await client.db
-        .update(workSessions)
-        .set({
-          status: input.status,
-          endedAt: input.endedAt,
-          updatedAt: input.nowIso,
-        })
-        .where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, input.sessionId)));
-    },
-
     async appendRuntimeEvent(ctx, input) {
-      const session = await client.db
-        .select()
-        .from(workSessions)
-        .where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, input.sessionId)))
-        .get();
+      return client.withTransaction(async () => {
+        // Atomic sequence increment + event insert avoids interleaving rollbacks across concurrent callers.
+        const claimed = await client.db
+          .update(securityIncidents)
+          .set({ eventSequence: sql`${securityIncidents.eventSequence} + 1` })
+          .where(and(eq(securityIncidents.orgId, ctx.orgId), eq(securityIncidents.id, input.incidentId)))
+          .returning({ sequence: securityIncidents.eventSequence });
+        const nextSequence = claimed[0]?.sequence;
+        if (nextSequence === undefined) {
+          throw new NotFoundError(`Incident ${input.incidentId} not found in org ${ctx.orgId}`);
+        }
+        const id = `evt_${randomUUID()}`;
+        const idempotencyKey = `${input.incidentId}:${nextSequence}:${id}`;
 
-      if (!session) {
-        throw new NotFoundError(`WorkSession ${input.sessionId} not found in org ${ctx.orgId}`);
-      }
+        await client.db.insert(runtimeEvents).values({
+          id,
+          orgId: ctx.orgId,
+          incidentId: input.incidentId,
+          correlationId: ctx.correlationId,
+          sequenceNumber: nextSequence,
+          idempotencyKey,
+          eventType: input.eventType,
+          origin: input.origin,
+          sanitizedPayloadJson: JSON.stringify(input.payload),
+          occurredAt: input.nowIso,
+        });
 
-      const nextSequence = session.eventCursor + 1;
-      const id = `evt_${randomUUID()}`;
-      const idempotencyKey = `${input.sessionId}:${nextSequence}:${id}`;
-
-      await client.db
-        .update(workSessions)
-        .set({
-          eventCursor: nextSequence,
-          updatedAt: input.nowIso,
-        })
-        .where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, input.sessionId)));
-
-      await client.db.insert(runtimeEvents).values({
-        id,
-        orgId: ctx.orgId,
-        sessionId: input.sessionId,
-        correlationId: ctx.correlationId,
-        sequenceNumber: nextSequence,
-        idempotencyKey,
-        eventType: input.eventType,
-        origin: input.origin,
-        sanitizedPayloadJson: JSON.stringify(input.payload),
-        occurredAt: input.nowIso,
+        return {
+          id,
+          orgId: ctx.orgId,
+          incidentId: input.incidentId,
+          correlationId: ctx.correlationId,
+          sequenceNumber: nextSequence,
+          idempotencyKey,
+          eventType: input.eventType,
+          origin: input.origin,
+          payload: input.payload,
+          occurredAt: input.nowIso,
+        };
       });
-
-      return {
-        id,
-        orgId: ctx.orgId,
-        sessionId: input.sessionId,
-        correlationId: ctx.correlationId,
-        sequenceNumber: nextSequence,
-        idempotencyKey,
-        eventType: input.eventType,
-        origin: input.origin,
-        payload: input.payload,
-        occurredAt: input.nowIso,
-      };
     },
 
-    async listRuntimeEvents(orgId, sessionId, afterCursor = 0) {
+    async listRuntimeEvents(orgId, incidentId, afterCursor = 0) {
       const rows = await client.db
         .select()
         .from(runtimeEvents)
         .where(
           and(
             eq(runtimeEvents.orgId, orgId),
-            eq(runtimeEvents.sessionId, sessionId),
+            eq(runtimeEvents.incidentId, incidentId),
             gt(runtimeEvents.sequenceNumber, afterCursor),
           ),
         )
@@ -533,7 +471,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
       return rows.map((row) => ({
         id: row.id,
         orgId: row.orgId,
-        sessionId: row.sessionId,
+        incidentId: row.incidentId,
         correlationId: row.correlationId,
         sequenceNumber: row.sequenceNumber,
         idempotencyKey: row.idempotencyKey,
@@ -552,8 +490,6 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         source: input.source,
         targetId: input.targetId,
         advisoryId: input.advisoryId,
-        assignmentId: input.assignmentId,
-        sessionId: input.sessionId,
         accountableHumanId: input.accountableHumanId,
         status: input.status,
         severity: input.severity,
@@ -563,6 +499,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         statusReason: null,
         detailJson: '{}',
         version: 1,
+        eventSequence: 0,
         openedAt: input.nowIso,
         updatedAt: input.nowIso,
         closedAt: null,
@@ -574,8 +511,6 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
         source: input.source,
         targetId: input.targetId,
         advisoryId: input.advisoryId,
-        assignmentId: input.assignmentId,
-        sessionId: input.sessionId,
         accountableHumanId: input.accountableHumanId,
         status: input.status,
         severity: input.severity,
@@ -989,8 +924,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
       await client.db.insert(workArtifacts).values({
         id,
         orgId: ctx.orgId,
-        assignmentId: input.assignmentId,
-        sessionId: input.sessionId,
+        incidentId: input.incidentId,
         artifactType: input.artifactType,
         uriOrPath: input.uriOrPath,
         checksum: input.checksum,
@@ -1003,8 +937,7 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
       return {
         id,
         orgId: ctx.orgId,
-        assignmentId: input.assignmentId,
-        sessionId: input.sessionId,
+        incidentId: input.incidentId,
         artifactType: input.artifactType,
         uriOrPath: input.uriOrPath,
         checksum: input.checksum,
@@ -1015,19 +948,18 @@ export function createIncidentsRepository(client: DatabaseClient): IncidentsRepo
       };
     },
 
-    async listWorkArtifactsBySession(orgId, sessionId) {
+    async listWorkArtifactsByIncident(orgId, incidentId) {
       const rows = await client.db
         .select()
         .from(workArtifacts)
-        .where(and(eq(workArtifacts.orgId, orgId), eq(workArtifacts.sessionId, sessionId)))
+        .where(and(eq(workArtifacts.orgId, orgId), eq(workArtifacts.incidentId, incidentId)))
         .orderBy(asc(workArtifacts.createdAt))
         .all();
 
       return rows.map((row) => ({
         id: row.id,
         orgId: row.orgId,
-        assignmentId: row.assignmentId,
-        sessionId: row.sessionId,
+        incidentId: row.incidentId,
         artifactType: row.artifactType,
         uriOrPath: row.uriOrPath,
         checksum: row.checksum,

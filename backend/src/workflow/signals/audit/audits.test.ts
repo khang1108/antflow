@@ -108,7 +108,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
       ...(baseImage ? { sandboxBuild: { baseImage } } : {}),
     });
     const target = { targetId: 'finledger-pay', ownerPrincipalId: 'usr_1', manifest } as unknown as SecurityTargetRecord;
-    const resolveWorkerModel = vi.fn(async () => {
+    const resolveAgentModel = vi.fn(async () => {
       throw new Error('model resolution must not happen in this test');
     });
     const runCampaign = vi.fn(async () => {
@@ -117,23 +117,23 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     // Keeps the first run in flight until the test releases it.
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const workers = { listWorkers: vi.fn(async () => { await gate; return []; }) };
+    const collectOrgSecrets = vi.fn(async () => { await gate; return []; });
     const service = createAuditService({
       repo: repo as unknown as AuditRunsRepository,
       targets: { getByTargetId: vi.fn(async () => target) },
-      workers,
-      resolveWorkerModel,
+      resolveAgentModel,
+      collectOrgSecrets,
       runCampaign,
       sandbox: {},
       clock: { now: () => new Date('2026-11-25T00:00:00Z') },
       targetsRoot: '/nonexistent',
       worktreesRoot: '/nonexistent',
     } as unknown as AuditServiceDeps);
-    return { service, rows, resolveWorkerModel, runCampaign, release };
+    return { service, rows, resolveAgentModel, runCampaign, release };
   }
 
   it('an unsupported runtime finishes at once with zero tokens and never calls a model', async () => {
-    const { service, rows, resolveWorkerModel, runCampaign } = setup('other');
+    const { service, rows, resolveAgentModel, runCampaign } = setup('other');
     const result = await service.start(ctx, { targetId: 'finledger-pay', auditScope: 'full_service' });
     await service.idle();
     expect(result.status).toBe('unsupported_runtime');
@@ -141,7 +141,7 @@ describe('I-11 — audit runs: one per target, honest unsupported runtime', () =
     expect(run.status).toBe('unsupported_runtime');
     expect(run.inputTokens + run.outputTokens).toBe(0);
     expect(run.incidentIds).toEqual([]);
-    expect(resolveWorkerModel).not.toHaveBeenCalled();
+    expect(resolveAgentModel).not.toHaveBeenCalled();
     expect(runCampaign).not.toHaveBeenCalled();
   });
 

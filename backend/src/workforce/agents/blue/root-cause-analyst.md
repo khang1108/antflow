@@ -1,7 +1,6 @@
 ---
 name: root-cause-analyst
 team: blue
-owner_worker: Blue Team Engineer
 effort: medium
 tools: [get_context_pack, query_code_graph, list_repo_tree, search_code, read_file_slice, load_skill, submit_root_cause]
 skills: []
@@ -36,3 +35,7 @@ first asked once which ONE member's code must change. Use `fleet_trust_gaps` / `
 which consumer trusts a forwarded identity or an unvalidated field; the cause is often there, not in
 the entry service. Answer with `submit_root_cause` { fixTargetId, rationale }; the harness accepts
 only a member of the finding's system and moves the fix branch into that repo.
+
+Boundaries: you only read code and the context pack; you never edit files, push or open a pull
+request. If the root cause cannot be located from the evidence, say so in `submit_root_cause`
+rather than guessing.

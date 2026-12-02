@@ -16,10 +16,8 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../core/errors'
 import { CryptoTokenGenerator, createVaultCrypto, SystemClock } from '../../core/security';
 import { createDatabaseClient } from '../../db/client';
 import {
-  assignments,
   auditRuns,
   containmentActions,
-  digitalWorkers,
   remediationPolicies,
   rollouts,
   securityFindings,
@@ -383,48 +381,11 @@ gateway:
 
     // Seed an active policy and an active containment blocker
     const nowIso = new Date().toISOString();
-    await dbClient.db.insert(digitalWorkers).values({
-      id: 'wrk-1',
-      orgId: 'org-1',
-      displayName: 'Red',
-      roleTitle: 'Red',
-      accountableHumanId: 'admin-1',
-      lifecycleState: 'active',
-      createdBy: 'admin-1',
-      updatedBy: 'admin-1',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    await dbClient.db.insert(assignments).values({
-      id: 'asgn-1',
-      orgId: 'org-1',
-      workerId: 'wrk-1',
-      requesterPrincipalId: 'admin-1',
-      title: 'Audit',
-      goal: 'Audit',
-      acceptanceCriteriaJson: '[]',
-      priority: 'high',
-      status: 'done',
-      ownerPrincipalId: 'admin-1',
-      createdBy: 'admin-1',
-      updatedBy: 'admin-1',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    dbClient.raw
-      .prepare(
-        `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, event_cursor, created_by, created_at, updated_at)
-         VALUES ('sess-1', 'org-1', 'asgn-1', 'wrk-1', 'bedrock', 'completed', 0, 'admin-1', ?, ?)`,
-      )
-      .run(nowIso, nowIso);
-
     await dbClient.db.insert(securityIncidents).values({
       id: 'inc-1',
       orgId: 'org-1',
       source: 'audit',
       targetId: 'payments-svc',
-      assignmentId: 'asgn-1',
-      sessionId: 'sess-1',
       accountableHumanId: 'admin-1',
       status: 'resolved',
       severity: 'HIGH',
@@ -653,47 +614,11 @@ test:
 
     // Seed an in-flight incident and verify resync(pullRemote: true) + branch switch reject with ConflictError!
     const nowIso = new Date().toISOString();
-    await harness.dbClient.db.insert(digitalWorkers).values({
-      id: 'wrk-br',
-      orgId: 'org-1',
-      displayName: 'Red',
-      roleTitle: 'Red',
-      accountableHumanId: 'admin-1',
-      lifecycleState: 'active',
-      createdBy: 'admin-1',
-      updatedBy: 'admin-1',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    await harness.dbClient.db.insert(assignments).values({
-      id: 'asgn-br',
-      orgId: 'org-1',
-      workerId: 'wrk-br',
-      requesterPrincipalId: 'admin-1',
-      title: 'Audit',
-      goal: 'Audit',
-      acceptanceCriteriaJson: '[]',
-      priority: 'high',
-      status: 'running',
-      ownerPrincipalId: 'admin-1',
-      createdBy: 'admin-1',
-      updatedBy: 'admin-1',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    harness.dbClient.raw
-      .prepare(
-        `INSERT INTO work_sessions (id, org_id, assignment_id, worker_id, provider_adapter, status, event_cursor, created_by, created_at, updated_at)
-         VALUES ('sess-br', 'org-1', 'asgn-br', 'wrk-br', 'bedrock', 'running', 0, 'admin-1', ?, ?)`,
-      )
-      .run(nowIso, nowIso);
     await harness.dbClient.db.insert(securityIncidents).values({
       id: 'inc-inflight',
       orgId: 'org-1',
       source: 'audit',
       targetId: 'branch-svc',
-      assignmentId: 'asgn-br',
-      sessionId: 'sess-br',
       accountableHumanId: 'admin-1',
       status: 'contained_remediating',
       severity: 'HIGH',

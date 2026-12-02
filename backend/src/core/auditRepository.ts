@@ -8,7 +8,6 @@ export interface AuditEventRecord {
   id: string;
   orgId: string;
   actorPrincipalId: string;
-  workerId: string | null;
   action: string;
   targetType: string;
   targetId: string;
@@ -19,7 +18,6 @@ export interface AuditEventRecord {
 }
 
 export interface AppendAuditInput {
-  workerId?: string | null;
   action: string;
   targetType: string;
   targetId: string;
@@ -39,7 +37,6 @@ export function createAuditRepository(client: DatabaseClient): AuditRepository {
         id: `aud_${randomUUID()}`,
         orgId: ctx.orgId,
         actorPrincipalId: ctx.actorId,
-        workerId: input.workerId ?? null,
         action: input.action,
         targetType: input.targetType,
         targetId: input.targetId,
@@ -53,7 +50,6 @@ export function createAuditRepository(client: DatabaseClient): AuditRepository {
         id: record.id,
         orgId: record.orgId,
         actorPrincipalId: record.actorPrincipalId,
-        workerId: record.workerId,
         action: record.action,
         targetType: record.targetType,
         targetId: record.targetId,
@@ -79,7 +75,6 @@ export function createAuditRepository(client: DatabaseClient): AuditRepository {
         id: row.id,
         orgId: row.orgId,
         actorPrincipalId: row.actorPrincipalId,
-        workerId: row.workerId,
         action: row.action,
         targetType: row.targetType,
         targetId: row.targetId,

@@ -23,7 +23,7 @@ const base = (overrides: Partial<OpenCampaignAgentRun> = {}): OpenCampaignAgentR
   campaignId: 'camp_1',
   parentRunId: null,
   agent: 'red-lead',
-  workerId: 'w_1',
+  team: 'red',
   modelId: 'mock',
   effort: null,
   playbookId: null,

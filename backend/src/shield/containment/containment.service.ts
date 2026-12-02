@@ -3,7 +3,7 @@ import { containmentDeploymentInputSchema, containmentRenewalInputSchema } from 
 import { randomUUID, createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../../db/client';
-import { approvalRequests, workSessions } from '../../db/schema';
+import { approvalRequests } from '../../db/schema';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock } from '../../core/security';
 import type { RequestContext } from '../../core/context';
@@ -126,13 +126,10 @@ export function createContainmentService(deps: ContainmentServiceDeps) {
         const nowIso = now.toISOString();
         // Informational only: no policy can arm containment on its own (human approval always).
         const policy = await policies.findActiveForTarget(ctx.orgId, incident.targetId, nowIso);
-        const session = await dbClient.db.select().from(workSessions)
-          .where(and(eq(workSessions.orgId, ctx.orgId), eq(workSessions.id, incident.sessionId))).get();
-        if (!session) throw new NotFoundError('Incident session not found');
         const approvalId = `apr_${randomUUID()}`;
         const expiresAt = new Date(now.getTime() + CONTAINMENT_APPROVAL_TTL_MS).toISOString();
         await dbClient.db.insert(approvalRequests).values({
-          id: approvalId, orgId: ctx.orgId, sessionId: session.id, workerId: session.workerId,
+          id: approvalId, orgId: ctx.orgId, incidentId: incident.id, requestedBy: 'system:containment',
           actionFingerprint: containmentFingerprint(incident.id, input.rule),
           subject: 'Activate gateway containment',
           resource: JSON.stringify({ incidentId: incident.id, targetId: incident.targetId, ruleId: input.rule.id, path: input.rule.path }),

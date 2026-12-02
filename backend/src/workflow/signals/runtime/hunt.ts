@@ -5,12 +5,8 @@ import type { Clock } from '../../../core/security/ports';
 import type { DatabaseClient } from '../../../db/client';
 import { trafficEvents } from '../../../db/schema';
 import type { GatewayRule } from '../../../contracts/incident';
-import { enforceWorkerGate } from '../../../platform/workers/iamGate';
 import { compileRules, matchRules } from '../../../shield/gateway/ruleEngine';
 import type { IncidentService, NotificationOutboxWriter } from '../../incident/incidents.service';
-import type { CapabilityGrantRepository } from '../../../platform/workers/capabilityGrant.repository';
-import { ensureCoreWorker } from '../../../platform/workers/coreWorkers';
-import type { WorkerService } from '../../../platform/workers/workers.service';
 import { parseRequestExcerpt } from '../../../shield/gateway/requestExcerpt';
 
 /** Upper bound on stored events one hunt replays (traffic_events are short-lived anyway). */
@@ -89,11 +85,8 @@ export function huntStoredEvents(
 export interface HuntServiceDeps {
   dbClient: DatabaseClient;
   incidents: IncidentService;
-  workers: WorkerService;
-  capabilityGrantRepository: CapabilityGrantRepository;
   auditRepository: AuditRepository;
   clock: Clock;
-  worktreesRoot: string;
   outbox?: NotificationOutboxWriter;
 }
 
@@ -104,33 +97,22 @@ export interface RunHuntInput {
 }
 
 /**
- * Triage & Hunt Analyst: replays an approved containment rule over the target's stored traffic,
- * under its own identity (monitoring:traffic:read), and records the hunt summary on the incident.
- * Events the rule itself already blocked are not "prior exploitation" and are skipped.
+ * Replays an approved containment rule over the target's stored traffic (deterministic, no model)
+ * and records the hunt summary on the incident. The read is audited under whoever started the
+ * hunt (the approving human or the system). Events the rule itself already blocked are not
+ * "prior exploitation" and are skipped.
  */
 export function createHuntService(deps: HuntServiceDeps) {
   return {
     async runHunt(ctx: RequestContext, input: RunHuntInput): Promise<HuntResult> {
       const { incident } = await deps.incidents.get(ctx, input.incidentId);
-      const analyst = await ensureCoreWorker(deps.workers, ctx, 'triage-hunt-analyst', incident.accountableHumanId, {
-        workspaceRoot: deps.worktreesRoot,
+      await deps.auditRepository.append(ctx, {
+        action: 'monitoring:traffic:read',
+        targetType: 'incident',
+        targetId: incident.id,
+        outcome: 'success',
+        evidence: { purpose: 'hunt', ruleId: input.rule.id },
       });
-      await enforceWorkerGate(
-        {
-          orgId: ctx.orgId,
-          workerId: analyst.id,
-          correlationId: ctx.correlationId,
-          capabilityGrantRepository: deps.capabilityGrantRepository,
-          auditRepository: deps.auditRepository,
-          clock: deps.clock,
-        },
-        {
-          actionScope: 'monitoring:traffic:read',
-          resourceScope: `monitoring:target:${incident.id}`,
-          targetType: 'incident',
-          targetId: incident.id,
-        },
-      );
 
       const sinceIso = input.sinceIso ?? new Date(deps.clock.now().getTime() - HUNT_DEFAULT_LOOKBACK_MS).toISOString();
       const events = await deps.dbClient.db
@@ -164,7 +146,6 @@ export function createHuntService(deps: HuntServiceDeps) {
         },
       });
       await deps.incidents.emitEvent(ctx, incident.id, 'HUNT_COMPLETED', {
-        workerId: analyst.id,
         ruleId: input.rule.id,
         sinceIso,
         ...result,

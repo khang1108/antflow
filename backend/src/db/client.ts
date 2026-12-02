@@ -45,14 +45,24 @@ function runMigrations(sqlite: DatabaseSync, migrationsDir: string): void {
     if (existing) continue;
 
     const sql = readFileSync(join(migrationsDir, file), 'utf8');
+    // SQLite's table-rebuild procedure: with foreign keys enforced, dropping a parent table would
+    // cascade-delete its children. Enforcement is switched off for the migration (the pragma is a
+    // no-op inside a transaction, so it is set first) and every constraint is checked before COMMIT.
+    sqlite.exec('PRAGMA foreign_keys = OFF');
     sqlite.exec('BEGIN IMMEDIATE');
     try {
       sqlite.exec(sql);
+      const violations = sqlite.prepare('PRAGMA foreign_key_check').all();
+      if (violations.length > 0) {
+        throw new Error(`Migration ${file} leaves ${violations.length} foreign key violation(s), e.g. ${JSON.stringify(violations[0])}`);
+      }
       recordStmt.run(file, new Date().toISOString());
       sqlite.exec('COMMIT');
     } catch (error) {
       sqlite.exec('ROLLBACK');
       throw error;
+    } finally {
+      sqlite.exec('PRAGMA foreign_keys = ON');
     }
   }
 }
