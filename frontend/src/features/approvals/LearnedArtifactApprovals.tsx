@@ -140,9 +140,7 @@ export function LearnedArtifactApprovals() {
         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
           <Filter className="h-4 w-4 text-zinc-400" /> Suppression rules
         </div>
-        <p className="text-[0.75rem] text-zinc-500">
-          Proposed when an engineer marks a finding a false positive. An active rule rejects a matching candidate before the judge runs.
-        </p>
+        <p className="text-[0.75rem] text-zinc-500">Created from false-positive marks; active rules filter matching candidates before judging.</p>
         <ul className="space-y-1.5 text-[0.75rem]">
           {rules.map((rule) => (
             <li key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#26262f] px-3 py-2">

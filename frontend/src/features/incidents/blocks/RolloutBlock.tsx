@@ -43,9 +43,7 @@ export function RolloutBlock({ rollouts, onChanged }: RolloutBlockProps) {
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
           <FlaskConical className="h-3.5 w-3.5 text-sky-400" /> Staging canary
         </h2>
-        <p className="mt-2 text-xs text-zinc-400">
-          No staging canary for this incident. It runs only for a Trust-Gate-verified, stateless fix (level 2) under a signed Autonomy Policy.
-        </p>
+        <p className="mt-2 text-xs text-zinc-400">No staging canary yet — requires a Trust-Gate-verified level 2 fix under a signed Autonomy Policy.</p>
       </section>
     );
   }

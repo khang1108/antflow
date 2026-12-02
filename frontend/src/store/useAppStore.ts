@@ -31,6 +31,7 @@ export type AppRoute =
   | 'watchdog'
   | 'approvals'
   | 'policies'
+  | 'target-brief'
   | 'settings';
 
 export interface KnowledgeGraphNavIntent {

@@ -144,7 +144,7 @@ export function WorkforceCostPanel({
               return (
                 <div
                   key={teamRow.team}
-                  className="grid grid-cols-1 items-center gap-3 px-5 py-3.5 md:grid-cols-[1.4fr_1fr_1fr]"
+                  className="grid grid-cols-1 items-center gap-3 px-5 py-3.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar

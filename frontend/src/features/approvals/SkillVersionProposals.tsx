@@ -40,7 +40,7 @@ function RegressionSummary({ regression }: { regression: SkillRegressionDto | nu
         Regression {regression.status}: {report?.reason ?? ''}
       </div>
       {report?.targets.map((t) => (
-        <div key={t.targetId} className="mt-1.5 grid grid-cols-[auto_1fr_1fr] gap-3">
+        <div key={t.targetId} className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-3">
           <div className="font-mono text-zinc-300">{t.targetId}</div>
           <Metrics label="current" m={t.baseline} />
           <Metrics label="proposed" m={t.candidate} />

@@ -203,7 +203,7 @@ export function RecentOperationsTable({
                           {op.teams.map((team) => (
                             <span
                               key={team}
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[0.68rem] font-medium ${TEAM_PILL_CLASS[team]}`}
+                              className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[0.68rem] font-medium ${TEAM_PILL_CLASS[team]}`}
                             >
                               {AGENT_TEAM_LABELS[team]}
                             </span>

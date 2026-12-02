@@ -60,10 +60,7 @@ export function BusinessInvariantsPanel({ targetId }: { targetId: string }) {
         <Scale className="h-3.5 w-3.5 text-zinc-400" />
         <span>Business invariants</span>
       </div>
-      <p className="text-[0.75rem] text-zinc-500">
-        Rules that must always hold (e.g. “a wallet balance never goes negative”). Every campaign on this repository's system
-        hands them to the arbiter-judge, which confirms a violation only by citing the recorded requests that show it.
-      </p>
+      <p className="text-[0.75rem] text-zinc-500">Rules that must always hold (e.g. “wallet balance never goes negative”). Checked by arbiter-judge against recorded campaign requests.</p>
 
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 

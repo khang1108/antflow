@@ -8,6 +8,7 @@ import {
 import { useIncidentsStore } from '@/store/useIncidentsStore';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { HeroKpiStrip } from './HeroKpiStrip';
 import { GatewayTrafficChart } from './GatewayTrafficChart';
@@ -138,20 +139,19 @@ export function OverviewPage() {
             <label htmlFor="telemetry-target-select" className="text-[0.72rem] text-zinc-400">
               Target
             </label>
-            <select
-              id="telemetry-target-select"
-              aria-label="Filter telemetry by target"
+            <Select
+              ariaLabel="Filter telemetry by target"
               value={selectedTargetId}
-              onChange={(e) => setSelectedTargetId(e.target.value)}
-              className="af-capsule-select max-w-[210px]"
-            >
-              <option value="">All targets</option>
-              {(dashboard?.targets ?? []).map((t) => (
-                <option key={t.id} value={t.targetId}>
-                  {t.displayName} ({t.targetId})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedTargetId}
+              className="max-w-[210px]"
+              options={[
+                { value: '', label: 'All targets' },
+                ...(dashboard?.targets ?? []).map((t) => ({
+                  value: t.targetId,
+                  label: `${t.displayName} (${t.targetId})`,
+                })),
+              ]}
+            />
           </div>
 
           <button
@@ -223,7 +223,7 @@ export function OverviewPage() {
         {activeTab === 'dashboard' && (
           <div className="space-y-4">
             {/* Row 3: Spline Area Chart Island + Priority Action Queue Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
               <GatewayTrafficChart
                 buckets={dashboard?.trafficSeries.buckets ?? []}
                 markers={dashboard?.trafficSeries.markers ?? []}
@@ -240,7 +240,7 @@ export function OverviewPage() {
             </div>
 
             {/* Row 4: Recent Security Operations Island + Security Intake & Triage Funnel Island */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.68fr_1fr]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.68fr)_minmax(0,1fr)]">
               <RecentOperationsTable
                 operations={dashboard?.recentOperations ?? []}
                 onNavigate={setRoute}
