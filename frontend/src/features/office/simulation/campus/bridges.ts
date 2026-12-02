@@ -1,0 +1,48 @@
+import type { CampusBridgeSpec } from './rooms';
+
+export const CAMPUS_BRIDGES: readonly CampusBridgeSpec[] = [
+  {
+    id: 'bridge-red-blue',
+    fromRoom: 'red',
+    toRoom: 'blue',
+    orientation: 'horizontal',
+    x1: -5,
+    z1: -12,
+    x2: 5,
+    z2: -12,
+    width: 3.4,
+  },
+  {
+    id: 'bridge-arbiter-intel',
+    fromRoom: 'arbiter',
+    toRoom: 'intel',
+    orientation: 'horizontal',
+    x1: -5,
+    z1: 12,
+    x2: 5,
+    z2: 12,
+    width: 3.4,
+  },
+  {
+    id: 'bridge-red-arbiter',
+    fromRoom: 'red',
+    toRoom: 'arbiter',
+    orientation: 'vertical',
+    x1: -15,
+    z1: -4.5,
+    x2: -15,
+    z2: 4.5,
+    width: 3.4,
+  },
+  {
+    id: 'bridge-blue-intel',
+    fromRoom: 'blue',
+    toRoom: 'intel',
+    orientation: 'vertical',
+    x1: 15,
+    z1: -4.5,
+    x2: 15,
+    z2: 4.5,
+    width: 3.4,
+  },
+];

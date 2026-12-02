@@ -1,103 +1,16 @@
-import { Activity, ArrowRight, FileSearch, MoreVertical, Radar, ShieldCheck } from 'lucide-react';
-import { AGENT_TEAM_LABELS, type AgentTeamDto } from '@/shared/api/campaignsApi';
+import { AGENT_TEAM_LABELS } from '@/shared/api/campaignsApi';
 import type { TelemetryRecentOperation } from '@/shared/api/telemetryApi';
-import type { AppRoute } from '@/store/useAppStore';
-import { SegmentedMeter, type SegmentedMeterTone } from '@/shared/ui/SegmentedMeter';
+import { SegmentedMeter } from '@/shared/ui/SegmentedMeter';
 import { formatStatusLabel } from '@/shared/ui/statusLabels';
+import type { AppRoute } from '@/store/useAppStore';
+import { ArrowRight, MoreVertical, ShieldCheck } from 'lucide-react';
+import { TEAM_PILL_CLASS, progressMeterTone, sourceBadgeMeta, statusPillClass } from './model/recentOperationPresentation';
 import { formatShortDate } from './telemetryFormatters';
 
 interface RecentOperationsTableProps {
   operations: TelemetryRecentOperation[];
   onNavigate: (route: AppRoute) => void;
   onOpenIncident: (incidentId: string) => void;
-}
-
-const TEAM_PILL_CLASS: Record<AgentTeamDto, string> = {
-  red: 'border-rose-400/25 bg-rose-400/10 text-rose-300',
-  blue: 'border-sky-400/25 bg-sky-400/10 text-sky-300',
-  arbiter: 'border-violet-400/25 bg-violet-400/10 text-violet-300',
-  intel: 'border-teal-400/25 bg-teal-400/10 text-teal-300',
-};
-
-function sourceBadgeMeta(source: TelemetryRecentOperation['source']) {
-  switch (source) {
-    case 'cve':
-      return {
-        label: 'CVE Watchdog',
-        boxClass: 'border border-amber-400/25 bg-amber-400/10 text-amber-300',
-        Icon: Radar,
-      };
-    case 'audit':
-      return {
-        label: 'Code Audit',
-        boxClass: 'border border-[#2b2b34] bg-[#181820] text-zinc-200',
-        Icon: FileSearch,
-      };
-    case 'runtime':
-      return {
-        label: 'Runtime Signal',
-        boxClass: 'border border-emerald-400/25 bg-emerald-400/10 text-emerald-300',
-        Icon: Activity,
-      };
-  }
-}
-
-function statusPillClass(status: string): string {
-  switch (status) {
-    case 'resolved':
-    case 'verified':
-    case 'passed':
-    case 'completed':
-      return 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300';
-    case 'escalated':
-    case 'failed':
-    case 'rolled_back':
-    case 'reverted':
-    case 'aborted':
-      return 'border-rose-400/25 bg-rose-400/10 text-rose-300';
-    case 'contained_remediating':
-    case 'pr_opened':
-    case 'awaiting_approval':
-    case 'review':
-      return 'border-amber-400/25 bg-amber-400/10 text-amber-300';
-    case 'rolling_out':
-    case 'exploiting':
-    case 'triaging':
-    case 'running':
-      return 'border-sky-400/25 bg-sky-400/10 text-sky-300';
-    default:
-      return 'border-zinc-700/70 bg-zinc-800/70 text-zinc-300';
-  }
-}
-
-function progressMeterTone(status: string, progressPct: number): SegmentedMeterTone {
-  if (
-    progressPct >= 100 ||
-    status === 'resolved' ||
-    status === 'verified' ||
-    status === 'passed' ||
-    status === 'completed'
-  ) {
-    return 'emerald';
-  }
-  if (
-    status === 'escalated' ||
-    status === 'failed' ||
-    status === 'rolled_back' ||
-    status === 'reverted' ||
-    status === 'aborted'
-  ) {
-    return 'rose';
-  }
-  if (
-    status === 'contained_remediating' ||
-    status === 'pr_opened' ||
-    status === 'awaiting_approval' ||
-    status === 'review'
-  ) {
-    return 'amber';
-  }
-  return 'zinc';
 }
 
 export function RecentOperationsTable({

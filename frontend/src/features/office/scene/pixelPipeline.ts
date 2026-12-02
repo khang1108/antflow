@@ -1,15 +1,19 @@
+import {
+  updatePixelCamera,
+  clampPixelCameraTarget,
+  type PixelFocusTween,
+} from './pipeline/updateCamera';
+import { applyPixelCameraFrustum } from './pipeline/applyPixelCameraFrustum';
+import { createPixelPostprocessing } from './pipeline/createPixelPostprocessing';
+import { createPixelControls } from './pipeline/createPixelControls';
+import { createPixelRenderer } from './pipeline/createPixelRenderer';
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-
-const OVERVIEW_POS = new THREE.Vector3(28, 23, 28);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0);
-const BASE_FRUSTUM_HEIGHT = 19.5;
-const MIN_ZOOM = 0.65;
-const MAX_ZOOM = 2.4;
+import { OVERVIEW_POS, OVERVIEW_TARGET, MIN_ZOOM, MAX_ZOOM } from './pipeline/cameraConstants';
 
 export interface PixelPipelineOptions {
   container: HTMLElement;
@@ -31,10 +35,7 @@ export class PixelRenderPipeline {
 
   private readonly renderTarget: THREE.WebGLRenderTarget;
   private aspect = 16 / 9;
-  private focusTween: {
-    targetPos: THREE.Vector3;
-    targetZoom: number;
-  } | null = null;
+  private focusTween: PixelFocusTween | null = null;
   private reducedMotion: boolean;
   private readonly scrollPassthrough: boolean;
   private readonly horizontalBiasRatio: number;
@@ -60,76 +61,24 @@ export class PixelRenderPipeline {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.aspect = width / height;
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      powerPreference: 'high-performance',
-      alpha: false,
-    });
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(width, height, false);
-    this.renderer.setClearColor(resolvedBackgroundColor, 1);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    const canvas = this.renderer.domElement;
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    canvas.style.display = 'block';
-    container.appendChild(canvas);
+    const { renderer, canvas } = createPixelRenderer(container, width, height, dpr, resolvedBackgroundColor);
+    this.renderer = renderer;
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 4, 96);
     this.applyCameraFrustum(width);
     this.camera.position.copy(OVERVIEW_POS);
     this.camera.lookAt(OVERVIEW_TARGET);
 
-    this.controls = new MapControls(this.camera, canvas);
-    this.controls.target.copy(OVERVIEW_TARGET);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.screenSpacePanning = false;
-    this.controls.minZoom = MIN_ZOOM;
-    this.controls.maxZoom = MAX_ZOOM;
-    this.controls.zoomSpeed = 0.9;
-    this.controls.minPolarAngle = Math.PI / 5.5;
-    this.controls.maxPolarAngle = Math.PI / 2.6;
-    this.controls.minAzimuthAngle = -Math.PI / 6;
-    this.controls.maxAzimuthAngle = Math.PI / 2 + Math.PI / 6;
+    this.controls = createPixelControls(this.camera, canvas, this.scrollPassthrough);
 
-    if (this.scrollPassthrough) {
-      // Allow vertical wheel & mobile swipe scrolling to pass through to the host page.
-      this.controls.enableZoom = false;
-      canvas.style.touchAction = 'pan-y';
-    }
-
-    this.renderTarget = new THREE.WebGLRenderTarget(
-      Math.max(64, Math.floor(width * dpr)),
-      Math.max(64, Math.floor(height * dpr)),
-      {
-        samples: 4,
-        type: THREE.HalfFloatType,
-      },
+    const { renderTarget, composer, renderPass, bloomPass, outputPass } = createPixelPostprocessing(
+      width, height, dpr, this.renderer, scene, this.camera,
     );
-
-    this.composer = new EffectComposer(this.renderer, this.renderTarget);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(width, height);
-
-    this.renderPass = new RenderPass(scene, this.camera);
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.12,
-      0.32,
-      0.98,
-    );
-    this.outputPass = new OutputPass();
-
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.bloomPass);
-    this.bloomPass.setSize(width, height);
-    this.composer.addPass(this.outputPass);
+    this.renderTarget = renderTarget;
+    this.composer = composer;
+    this.renderPass = renderPass;
+    this.bloomPass = bloomPass;
+    this.outputPass = outputPass;
 
     this.handleUserInterrupt = () => {
       this.focusTween = null;
@@ -141,18 +90,7 @@ export class PixelRenderPipeline {
   }
 
   private applyCameraFrustum(viewportWidth: number): void {
-    const halfH = BASE_FRUSTUM_HEIGHT / 2;
-    const halfW = halfH * this.aspect;
-    const biasOffset =
-      viewportWidth >= 1024 && this.horizontalBiasRatio !== 0
-        ? -halfW * this.horizontalBiasRatio
-        : 0;
-
-    this.camera.left = -halfW + biasOffset;
-    this.camera.right = halfW + biasOffset;
-    this.camera.top = halfH;
-    this.camera.bottom = -halfH;
-    this.camera.updateProjectionMatrix();
+    applyPixelCameraFrustum(this.camera, viewportWidth, this.aspect, this.horizontalBiasRatio);
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -228,41 +166,9 @@ export class PixelRenderPipeline {
   }
 
   update(delta: number): void {
-    if (this.focusTween) {
-      const alpha = 1 - Math.exp(-delta * 5.2);
-      const offset = this.camera.position.clone().sub(this.controls.target);
-      this.controls.target.lerp(this.focusTween.targetPos, alpha);
-      this.camera.position.copy(this.controls.target).add(offset);
-      this.camera.zoom = THREE.MathUtils.lerp(
-        this.camera.zoom,
-        this.focusTween.targetZoom,
-        alpha,
-      );
-      this.camera.updateProjectionMatrix();
-
-      if (
-        this.controls.target.distanceTo(this.focusTween.targetPos) < 0.03 &&
-        Math.abs(this.camera.zoom - this.focusTween.targetZoom) < 0.015
-      ) {
-        this.controls.target.copy(this.focusTween.targetPos);
-        this.camera.zoom = this.focusTween.targetZoom;
-        this.camera.updateProjectionMatrix();
-        this.focusTween = null;
-      }
-    }
-
+    this.focusTween = updatePixelCamera(this.focusTween, this.camera, this.controls, delta);
     this.controls.update(delta);
-
-    // Clamp target within floor bounds while preserving camera offset
-    const beforeX = this.controls.target.x;
-    const beforeZ = this.controls.target.z;
-    const clampedX = THREE.MathUtils.clamp(beforeX, -12, 12);
-    const clampedZ = THREE.MathUtils.clamp(beforeZ, -8, 8);
-    if (clampedX !== beforeX || clampedZ !== beforeZ || this.controls.target.y !== 0) {
-      this.camera.position.x += clampedX - beforeX;
-      this.camera.position.z += clampedZ - beforeZ;
-      this.controls.target.set(clampedX, 0, clampedZ);
-    }
+    clampPixelCameraTarget(this.camera, this.controls);
   }
 
   render(): void {
