@@ -1,6 +1,3 @@
-import type { VerifierRecord } from './campaignModels';
-import { projectAssessments } from './campaignAssessment';
-import { confirmationDisplayIssue } from './campaignVerification';
 import type { CampaignRecord } from './campaignWorkspace';
 
 // A reference known to exist later is omitted. A genuinely dangling reference remains inspectable
@@ -15,40 +12,23 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
   const allObservations = campaign.observations ?? [];
   const allEvidence = campaign.evidence ?? [];
   const allAttempts = campaign.attempts ?? [];
-  const allVerifiers = campaign.verifiers ?? [];
   const evidence = allEvidence.filter((item) => item.availableAt <= sequence);
   const visibleCandidates = allCandidates.filter((item) => item.discoveredAt <= sequence);
   const visibleTasks = allTasks.filter((item) => item.createdAt <= sequence);
   const visibleObservations = allObservations.filter((item) => item.publishedAt <= sequence);
   const visibleAttempts = allAttempts.filter((item) => item.startedAt <= sequence);
-  const visibleVerifiers = allVerifiers.filter((item) => item.startedAt <= sequence);
   const visibleSessions = campaign.sessions.filter((session) => session.startedAt <= sequence);
   const evidenceRefs = (ids: readonly string[]) => visibleRefs(ids, allEvidence, evidence);
 
-  const verifiers = visibleVerifiers.map((run): VerifierRecord => {
-    const { reset, oracle, verdict, ...base } = run;
-    return {
-      ...base,
-      ...(reset && reset.recordedAt <= sequence ? { reset } : {}),
-      ...(oracle && oracle.recordedAt <= sequence ? { oracle } : {}),
-      ...(verdict && verdict.recordedAt <= sequence ? { verdict } : {}),
-      checks: run.checks.filter((check) => check.recordedAt <= sequence)
-        .map((check) => ({ ...check, evidenceIds: evidenceRefs(check.evidenceIds) })),
-    };
-  });
   const candidates = visibleCandidates.map((candidate) => ({
     ...candidate,
     updates: candidate.updates.filter((update) => update.recordedAt <= sequence),
     taskIds: visibleRefs(candidate.taskIds, allTasks, visibleTasks),
     sessionIds: visibleRefs(candidate.sessionIds, campaign.sessions, visibleSessions),
     attemptIds: visibleRefs(candidate.attemptIds, allAttempts, visibleAttempts),
-    verifierRunIds: visibleRefs(candidate.verifierRunIds, allVerifiers, visibleVerifiers),
   }));
-  const confirmedCandidates = candidates.filter((candidate) => verifiers.some((run) =>
-    run.candidateId === candidate.id && run.verdict?.outcome === 'confirmed' &&
-    confirmationDisplayIssue(run, campaign.tier) === null));
-  const knownFindingIds = allVerifiers.flatMap((run) => run.verdict?.findingId ? [{ id: run.verdict.findingId }] : []);
-  const visibleFindingIds = verifiers.flatMap((run) => run.verdict?.findingId ? [{ id: run.verdict.findingId }] : []);
+  // Confirmed = the latest recorded judge outcome at this cursor is `confirmed`.
+  const confirmedCandidates = candidates.filter((candidate) => candidate.updates.at(-1)?.state === 'confirmed');
   const observations = visibleObservations.map((observation) => ({
     ...observation,
     evidenceIds: evidenceRefs(observation.evidenceIds),
@@ -93,13 +73,11 @@ export function projectInvestigation(campaign: CampaignRecord, sequence: number)
       ...(event.taskIds ? { taskIds: visibleRefs(event.taskIds, allTasks, visibleTasks) } : {}),
       ...(event.observationIds ? { observationIds: visibleRefs(event.observationIds, allObservations, visibleObservations) } : {}),
       ...(event.candidateIds ? { candidateIds: visibleRefs(event.candidateIds, allCandidates, visibleCandidates) } : {}),
-      ...(event.findingIds ? { findingIds: visibleRefs(event.findingIds, knownFindingIds, visibleFindingIds) } : {}),
       ...(event.incidentIds ? { incidentIds: visibleRefs(event.incidentIds, knownIncidents, visibleIncidents) } : {}),
     };
   });
   return {
-    sessions, events, coverage, tasks, observations, candidates, attempts, verifiers, evidence, confirmedCandidates,
-    ...projectAssessments(campaign, sequence),
+    sessions, events, coverage, tasks, observations, candidates, attempts, evidence, confirmedCandidates,
     coverageSummary: {
       inventoryKnown: campaign.coverage !== undefined && campaign.coverage.length === coverage.length,
       applicable: applicable.length,

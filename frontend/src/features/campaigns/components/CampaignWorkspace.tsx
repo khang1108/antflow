@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useReducer, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent } from 'react';
 import {
   Background,
   Controls,
@@ -12,7 +12,6 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   Check,
   GitBranch,
   MessageSquare,
@@ -24,26 +23,19 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
-import type { CampaignSourceSnapshot } from '../data/campaignSource';
-import { CampaignSourceState } from './CampaignSourceState';
-import { CandidateEvidence } from './CandidateEvidence';
+import type { CampaignDetailDto } from '@/shared/api/campaignsApi';
+import { CandidateRow } from './CandidateJudgeList';
 import { CampaignBlackboard, ObservationInspector } from './CampaignBlackboard';
 import { CoverageInspector } from './CampaignCoverage';
 import { CompletedAgents } from './CampaignAttempts';
 import { CampaignGraphFit } from './CampaignGraphFit';
 import { deriveCampaignFocus, eventMatchesFocus, type CampaignFocusKind } from '../model/campaignFocus';
 import { CampaignFocusContext } from './CampaignFocusContext';
-import { AdvisoryChain } from './AdvisoryChain';
-import { AdvisoryResultSummary } from './AdvisoryResultSummary';
-import { ImpactPanel } from './ImpactPanel';
-import { CampaignLinks } from './CampaignLinks';
-import { type CampaignNavigationContext, type CampaignNavigationPort } from '../model/campaignNavigation';
 import { latestRecordedActivityFocus } from '../model/campaignActivityFocus';
-import { CampaignThreadViewer } from './CampaignThreadViewer';
-import { recordedThread } from '../model/campaignThreads';
 import { createCampaignReplayClock } from '../model/campaignReplayClock';
-import { describeAdvisory } from '../model/campaignAssessment';
 import {
+  campaignWorkspaceReducer,
+  INITIAL_CAMPAIGN_WORKSPACE,
   projectCampaign,
   type CampaignSession,
   type CampaignView,
@@ -84,7 +76,7 @@ function CampaignSessionNode({ data }: NodeProps<SessionNode>) {
         </span>
         <strong>{data.session.role}</strong>
         <span className={cn('campaign-node-badge', data.completed ? 'is-done' : 'is-active')}>
-          {data.completed ? 'Done' : 'Active'}
+          {data.completed ? (data.session.outcome ?? 'Done') : 'Active'}
         </span>
       </div>
       <span className="campaign-node-owner">{data.session.owner}</span>
@@ -226,42 +218,30 @@ function SessionGraph({
 interface WorkspaceProps {
   state: CampaignWorkspaceState;
   dispatch: Dispatch<CampaignWorkspaceAction>;
-  source: CampaignSourceSnapshot;
-  navigationContext?: CampaignNavigationContext;
-  onNavigate?: CampaignNavigationPort;
-  embeddedInOfficeNav?: boolean;
 }
 
-export function CampaignWorkspace({ state, dispatch, source, navigationContext, onNavigate, embeddedInOfficeNav = false }: WorkspaceProps) {
-  const campaign = source.campaigns.find((item) => item.id === state.campaignId);
-  if (!campaign) {
-    return (
-      <section className="campaign-ui campaign-history" aria-label="Campaign detail">
-        {source.status !== 'ready' ? <CampaignSourceState snapshot={source} /> : (
-          <div className="campaign-empty" role="status">
-            <h2>Selected campaign unavailable</h2>
-            <p>The source does not contain this campaign. Choose another record from the selector above.</p>
-          </div>
-        )}
-      </section>
-    );
-  }
-  return <CampaignDetail key={campaign.id} campaign={campaign} state={state} dispatch={dispatch} source={source} navigationContext={navigationContext} onNavigate={onNavigate} embeddedInOfficeNav={embeddedInOfficeNav} />;
+/**
+ * Swarm view of one real campaign: the delegation tree of its agent runs, a read-only replay over
+ * its recorded events, the blackboard, playbook coverage, and the judge sessions per candidate.
+ * Replay only moves a cursor over records already loaded; it never calls the backend.
+ */
+export function CampaignWorkspace({ record, detail, live }: { record: CampaignRecord; detail: CampaignDetailDto; live: boolean }) {
+  const [state, dispatch] = useReducer(campaignWorkspaceReducer, { ...INITIAL_CAMPAIGN_WORKSPACE, campaignId: record.id, followLive: live });
+  return <SwarmDetail campaign={record} detail={detail} live={live} state={state} dispatch={dispatch} />;
 }
 
-function CampaignDetail({ campaign, state, dispatch, source, navigationContext, onNavigate, embeddedInOfficeNav = false }: WorkspaceProps & { campaign: CampaignRecord }) {
-  const [threadEventId, setThreadEventId] = useState<string | null>(null);
+function SwarmDetail({ campaign, detail, live, state, dispatch }: WorkspaceProps & { campaign: CampaignRecord; detail: CampaignDetailDto; live: boolean }) {
   const [replayClock] = useState(createCampaignReplayClock);
   const playing = useSyncExternalStore(replayClock.subscribe, replayClock.getSnapshot, replayClock.getSnapshot);
   const snapshot = useMemo(() => projectCampaign(campaign, state.cursor), [campaign, state.cursor]);
   const latestRecord = campaign.events.at(-1);
   useEffect(() => {
-    if (source.status !== 'ready' || !latestRecord) return;
+    if (!latestRecord) return;
     dispatch({ type: 'observe-record', campaignId: campaign.id, recordId: latestRecord.id, focus: state.followLive ? latestRecordedActivityFocus(snapshot) : null });
-  }, [campaign.id, latestRecord, source.status, state.followLive, snapshot, dispatch]);
+  }, [campaign.id, latestRecord, state.followLive, snapshot, dispatch]);
 
   const count = campaign.events.length;
-  const sourceReady = source.status === 'ready' && threadEventId === null && count > 1;
+  const sourceReady = count > 1;
   useEffect(() => {
     replayClock.configure({
       cursor: state.cursor,
@@ -282,8 +262,6 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
   }, [replayClock]);
 
   const focus = deriveCampaignFocus(snapshot, state);
-  const advisoryResult = describeAdvisory(snapshot, campaign.tier);
-  const hasAdvisory = Boolean(snapshot.advisory || campaign.source === 'Advisory');
   const communication = snapshot.events.filter((event) => eventMatchesFocus(event, focus));
   const focusEntity = (kind: CampaignFocusKind, id: string) => {
     switch (kind) {
@@ -329,11 +307,9 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
       aria-label="Live campaign workspace"
     >
       <span className="sr-only">
-        synthetic data, no live requests or backend actions.{' '}
         <strong>{snapshot.candidates.length}</strong> candidates,{' '}
-        <strong>{snapshot.confirmedCandidates.length}</strong> recorded confirmations.
+        <strong>{snapshot.confirmedCandidates.length}</strong> confirmed by the judge.
       </span>
-      {source.status !== 'ready' && <CampaignSourceState snapshot={source} />}
       {state.focusLockRecordId && state.latestRecordId !== state.focusLockRecordId && !state.followLive && (
         <p className="campaign-focus-activity" role="status">
           New activity available; your view/focus stays locked.
@@ -378,9 +354,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
             </div>
             <div className="campaign-canvas-title" title={`${campaign.source} · ${campaign.target} — ${campaign.outcome}`}>
               <h1>{campaign.title}</h1>
-              {!embeddedInOfficeNav && (
-                <span className="campaign-canvas-sub">{campaign.source} · {campaign.target}</span>
-              )}
+              <span className="campaign-canvas-sub">{campaign.source} · {campaign.target}</span>
             </div>
             <div className="campaign-canvas-actions">
               {state.view === 'swarm' && (
@@ -398,29 +372,14 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
             )}
             {state.view === 'evidence' && (
               <div className="campaign-detail-view campaign-evidence-view">
-                <CampaignLinks campaign={campaign} sequence={snapshot.sequence} context={navigationContext} onNavigate={onNavigate} />
-                {hasAdvisory && (
-                  <div className="campaign-assessment-grid">
-                    <div>
-                      <AdvisoryChain assessment={snapshot.advisory} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />
-                      <AdvisoryResultSummary result={advisoryResult} onFocusCandidate={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })} />
-                    </div>
-                    <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />
-                  </div>
-                )}
-                <CandidateEvidence
-                  snapshot={snapshot}
-                  selectedId={state.focusedCandidateId}
-                  onSelect={(candidateId) => dispatch({ type: 'focus-candidate', candidateId })}
-                  relatedCandidateIds={focus?.candidateIds ?? []}
-                  onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })}
-                  tier={campaign.tier}
-                  expandedGroups={state.expandedGroups}
-                  onToggleGroup={(groupId) => dispatch({ type: 'toggle-group', groupId })}
-                />
-                {!hasAdvisory && snapshot.impact && (
-                  <ImpactPanel assessment={snapshot.impact} evidence={snapshot.evidence} onFocusEvidence={(evidenceId) => dispatch({ type: 'focus-evidence', evidenceId })} />
-                )}
+                <ul className="space-y-2" aria-label="Candidates and judge sessions">
+                  {detail.candidates
+                    .filter((candidate) => snapshot.candidates.some((visible) => visible.id === candidate.id))
+                    .map((candidate) => (
+                      <CandidateRow key={candidate.id} candidate={candidate} judge={detail.judgeSessions[candidate.id] ?? []} />
+                    ))}
+                  {snapshot.candidates.length === 0 && <li className="campaign-muted">No candidate submitted at this point of the campaign.</li>}
+                </ul>
               </div>
             )}
           </div>
@@ -492,13 +451,13 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
                         size="xs"
                         onClick={() => { replayClock.pause(); dispatch({ type: 'back-to-live' }); }}
                       >
-                        {source.status === 'ready' ? 'Back to Live' : 'Back to latest cached'} <ArrowRight size={12} />
+                        {live ? 'Back to Live' : 'Back to latest'} <ArrowRight size={12} />
                       </Button>
                     </>
                   ) : (
                     <span className="campaign-timeline-live">
                       <Radio size={11} />
-                      Live
+                      {live ? 'Live' : 'Latest'}
                     </span>
                   )}
                 </div>
@@ -573,17 +532,6 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
                         </div>
                         <div className="campaign-feed-title-row">
                           <strong>{event.title}</strong>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            className="campaign-thread-icon-btn"
-                            aria-label="Open recorded handoff thread"
-                            title="Open recorded handoff thread"
-                            disabled={!recordedThread(snapshot, event.id)}
-                            onClick={() => { dispatch({ type: 'follow-live', enabled: false }); setThreadEventId(event.id); }}
-                          >
-                            <ArrowUpRight size={13} />
-                          </Button>
                         </div>
                         <p>{event.detail}</p>
                       </article>
@@ -597,7 +545,7 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
                     size="xs"
                     variant={state.followLive ? 'primary' : 'secondary'}
                     aria-pressed={state.followLive}
-                    disabled={!state.followLive && source.status !== 'ready'}
+                    disabled={!live && !state.followLive}
                     onClick={() => { replayClock.pause(); dispatch({ type: 'follow-live', enabled: !state.followLive }); }}
                   >
                     {state.followLive ? 'Following Live' : 'Follow Live focus'}
@@ -608,7 +556,6 @@ function CampaignDetail({ campaign, state, dispatch, source, navigationContext, 
           )}
         </aside>
       </div>
-      <CampaignThreadViewer key={threadEventId ?? 'closed-thread'} eventId={threadEventId} snapshot={snapshot} onClose={() => setThreadEventId(null)} />
     </section>
   );
 }

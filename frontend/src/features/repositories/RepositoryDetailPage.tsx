@@ -2,11 +2,11 @@ import { useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { openRepoConfigModal } from '@/features/repositories/repositories.utils';
-import { BusinessInvariantsPanel } from '@/features/repositories/BusinessInvariantsPanel';
-import { MissedBugsPanel } from '@/features/repositories/MissedBugsPanel';
+import { openRepoConfigModal } from './repositories.utils';
+import { BusinessInvariantsPanel } from './BusinessInvariantsPanel';
+import { MissedBugsPanel } from './MissedBugsPanel';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
-import '../styles/review-workspace.css';
+import './repository-detail.css';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -60,7 +60,7 @@ function RepositoryDetailView() {
 
   if (!title || !targetId) {
     return (
-      <div className="review-ui space-y-4">
+      <div className="repo-detail space-y-4">
         <Button size="sm" variant="secondary" onClick={() => setRoute('repositories')}>
           <ArrowLeft size={14} /> Repositories
         </Button>
@@ -75,7 +75,7 @@ function RepositoryDetailView() {
   }
 
   return (
-    <div className="review-ui">
+    <div className="repo-detail">
       <Button variant="ghost" size="sm" onClick={() => setRoute('repositories')}>
         <ArrowLeft size={14} /> Repositories
       </Button>
@@ -83,8 +83,8 @@ function RepositoryDetailView() {
         title={title}
         subtitle={`${targetId} · ${real.repoRef ?? 'Registered repository'}`}
       />
-      <section className="af-island review-target-detail">
-        <div className="af-pill-tabs review-tabs" role="tablist" aria-label="Repository detail">
+      <section className="af-island repo-detail-card">
+        <div className="af-pill-tabs repo-detail-tabs" role="tablist" aria-label="Repository detail">
           {TABS.map((item, index) => (
             <button
               key={item.id}
@@ -104,12 +104,12 @@ function RepositoryDetailView() {
           id="repo-detail-panel"
           role="tabpanel"
           aria-labelledby={`repo-detail-tab-${tab}`}
-          className="review-panel"
+          className="repo-detail-panel"
         >
           {tab === 'overview' && (
             <>
               <h2>Repository overview</h2>
-              <dl className="review-metadata">
+              <dl className="repo-detail-metadata">
                 <div>
                   <dt>Stack</dt>
                   <dd>{real.language}</dd>
@@ -127,7 +127,7 @@ function RepositoryDetailView() {
                 Configuration stays in Pipeline &amp; .env. Campaigns investigate; confirmed Incidents
                 track remediation.
               </p>
-              <div className="review-actions">
+              <div className="repo-detail-actions">
                 <Button size="sm" variant="secondary" onClick={() => setTab('invariants')}>
                   Business invariants
                 </Button>

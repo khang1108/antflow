@@ -25,9 +25,7 @@ import { ShortcutProvider } from '@/shared/shortcuts';
 import { useWorkforceStore } from '@/store/useWorkforceStore';
 import { AppShell } from './AppShell';
 import { ROUTE_TITLES } from './navigation';
-import { ReviewWorkspaceProvider } from '@/features/security-review/components/ReviewWorkspaceProvider';
-import { ReviewWorkspaceBar } from '@/features/security-review/components/ReviewWorkspaceBar';
-import { RepositoryDetailPage } from '@/features/security-review/components/RepositoryDetailPage';
+import { RepositoryDetailPage } from '@/features/repositories/RepositoryDetailPage';
 
 function getCurrentPathname(): string {
   if (typeof window === 'undefined') return '/';
@@ -121,13 +119,8 @@ export function App() {
       ) : isAdminRoute ? (
         <AdminPage onExitAdmin={exitAdminRoute} />
       ) : (
-        <ReviewWorkspaceProvider
-          key={`${authSession.organization.id}:${authSession.principal.id}:${authSession.sessionId}`}
-          actorId={authSession.principal.id}
-          canWrite={authSession.principal.roles.includes('org_admin')}
-        >
+        <>
           <AppShell>
-            {route !== 'office' && <ReviewWorkspaceBar />}
             {route === 'office' && <VirtualOfficePage />}
             {route === 'overview' && <OverviewPage />}
             {route === 'fleet-graph' && <FleetGraphPage />}
@@ -152,7 +145,7 @@ export function App() {
               setEditRepoTargetId(null);
             }}
           />
-        </ReviewWorkspaceProvider>
+        </>
       )}
     </ShortcutProvider>
   );

@@ -108,11 +108,18 @@ const INITIAL_SECURITY_STATE: SecuritySliceState = {
   skillPacks: [],
 };
 
+/** Where the Campaigns page should open: a campaign (optionally its Swarm view) or a target filter. */
+export interface CampaignNavIntent {
+  campaignId?: string;
+  targetId?: string;
+  view?: 'details' | 'swarm';
+}
+
 interface WorkforceState extends StoredWorkspace {
   route: AppRoute;
   graphNavIntent: KnowledgeGraphNavIntent | null;
-  campaignNavIntent: { campaignId?: string; targetId?: string; preview?: boolean } | null;
-  repositoryNavIntent: { targetId: string; synthetic?: boolean } | null;
+  campaignNavIntent: CampaignNavIntent | null;
+  repositoryNavIntent: { targetId: string } | null;
   selectedWorkerId: string;
   workerFilter: string;
   workerSearch: string;
@@ -129,8 +136,8 @@ interface WorkforceState extends StoredWorkspace {
   signOut: () => Promise<void>;
 
   setRoute: (route: AppRoute) => void;
-  openCampaign: (intent: { campaignId?: string; targetId?: string; preview?: boolean }) => void;
-  openRepository: (intent: { targetId: string; synthetic?: boolean }) => void;
+  openCampaign: (intent: CampaignNavIntent) => void;
+  openRepository: (intent: { targetId: string }) => void;
   openKnowledgeGraph: (intent: KnowledgeGraphNavIntent) => void;
   clearGraphNavIntent: () => void;
   selectWorker: (workerId: string) => void;
@@ -286,7 +293,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     get().showToast('Signed out');
   },
 
-  setRoute: (route) => set({ route }),
+  // A plain navigation drops any pending campaign selection so the page opens on its list.
+  setRoute: (route) => set({ route, campaignNavIntent: null }),
   openCampaign: (intent) => set({ campaignNavIntent: intent, route: 'campaigns' }),
   openRepository: (intent) => set({ repositoryNavIntent: intent, route: 'repository-detail' }),
   openKnowledgeGraph: (intent) => set({ graphNavIntent: intent, route: 'fleet-graph' }),

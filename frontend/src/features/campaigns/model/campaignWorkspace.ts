@@ -1,10 +1,9 @@
-import type { AdvisoryAssessment, ImpactAssessment, AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, InvestigationTask, ObservationRecord, VerifierRecord } from './campaignModels';
+import type { AttemptRecord, CandidateRecord, CoverageRecord, EvidenceRef, InvestigationTask, ObservationRecord } from './campaignModels';
 import { projectInvestigation } from './campaignProjection';
 import type { RecordedActivityFocus } from './campaignActivityFocus';
 
-// Source-neutral presentation models. These are not backend API contracts.
+// Presentation models for the Swarm view; `campaignRealAdapter.ts` builds them from the campaign detail.
 export type CampaignView = 'swarm' | 'evidence';
-export type OfficeView = 'campus' | 'campaign';
 export type CampaignGroup = 'completed-agents' | `attempts:${string}`;
 
 export interface CampaignSession {
@@ -17,6 +16,8 @@ export interface CampaignSession {
   task: string;
   startedAt: number;
   finishedAt?: number;
+  /** How the run ended (`stopReason`), shown once the run is finished. */
+  outcome?: string;
 }
 
 export interface CampaignEvent {
@@ -29,7 +30,6 @@ export interface CampaignEvent {
   taskIds?: readonly string[];
   observationIds?: readonly string[];
   candidateIds?: readonly string[];
-  findingIds?: readonly string[];
   incidentIds?: readonly string[];
   phase?: 'discovery' | 'remediation';
   threadId?: string;
@@ -39,31 +39,22 @@ export interface CampaignRecord {
   id: string;
   title: string;
   target: string;
-  demoTargetId?: string;
   source: 'Audit' | 'Advisory' | 'Runtime';
   status: 'Running' | 'Completed' | 'Failed' | 'Cancelled';
   outcome: string;
   sessions: readonly CampaignSession[];
   events: readonly CampaignEvent[];
-  tier?: 'T1' | 'T2' | 'T3';
   coverage?: readonly CoverageRecord[];
   tasks?: readonly InvestigationTask[];
   observations?: readonly ObservationRecord[];
   candidates?: readonly CandidateRecord[];
   attempts?: readonly AttemptRecord[];
-  verifiers?: readonly VerifierRecord[];
   evidence?: readonly EvidenceRef[];
-  advisory?: AdvisoryAssessment;
-  impact?: ImpactAssessment;
-  findingIds?: readonly string[];
   incidentIds?: readonly string[];
-  scope?: { orgId: string; targetId: string };
   links?: { recordedAt: number; incidentIds: readonly string[] };
 }
 
 export interface CampaignWorkspaceState {
-  officeView: OfficeView;
-  demoEnabled: boolean;
   campaignId: string;
   view: CampaignView;
   cursor: number | null;
@@ -78,21 +69,6 @@ export interface CampaignWorkspaceState {
   focusedEvidenceId: string | null;
   inspector: 'communication' | 'blackboard' | 'coverage';
   expandedGroups: readonly CampaignGroup[];
-  selections: Readonly<Record<string, {
-    view: CampaignView;
-    cursor: number | null;
-    followLive: boolean;
-    latestRecordId: string | null;
-    followedRecordId: string | null;
-    focusLockRecordId: string | null;
-    focusedSessionId: string | null;
-    focusedCandidateId: string | null;
-    focusedObservationId: string | null;
-    focusedTaskId: string | null;
-    focusedEvidenceId: string | null;
-    inspector: 'communication' | 'blackboard' | 'coverage';
-    expandedGroups: readonly CampaignGroup[];
-  }>>;
 }
 
 const EMPTY_ENTITY_FOCUS = {
@@ -104,8 +80,6 @@ const EMPTY_ENTITY_FOCUS = {
 };
 
 export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
-  officeView: 'campus',
-  demoEnabled: false,
   campaignId: '',
   view: 'swarm',
   cursor: null,
@@ -116,14 +90,9 @@ export const INITIAL_CAMPAIGN_WORKSPACE: CampaignWorkspaceState = {
   ...EMPTY_ENTITY_FOCUS,
   inspector: 'communication',
   expandedGroups: [],
-  selections: {},
 };
 
 export type CampaignWorkspaceAction =
-  | { type: 'open-demo'; campaignId: string }
-  | { type: 'leave-demo' }
-  | { type: 'navigate'; view: OfficeView }
-  | { type: 'select-campaign'; campaignId: string }
   | { type: 'select-view'; view: CampaignView }
   | { type: 'seek'; cursor: number; eventCount: number }
   | { type: 'back-to-live' }
@@ -147,65 +116,6 @@ export function campaignWorkspaceReducer(
   action: CampaignWorkspaceAction,
 ): CampaignWorkspaceState {
   switch (action.type) {
-    case 'open-demo':
-      return {
-        ...INITIAL_CAMPAIGN_WORKSPACE,
-        demoEnabled: true,
-        officeView: 'campaign',
-        campaignId: action.campaignId,
-      };
-    case 'leave-demo':
-      return { ...INITIAL_CAMPAIGN_WORKSPACE };
-    case 'navigate':
-      // A completed selection stays available while viewing; History can reopen it.
-      return {
-        ...state,
-        officeView:
-          action.view === 'campaign' && !state.demoEnabled
-            ? 'campus'
-            : action.view,
-      };
-    case 'select-campaign': {
-      if (!state.demoEnabled) return state;
-      if (action.campaignId === state.campaignId) return { ...state, officeView: 'campaign' };
-      const saved = state.selections[action.campaignId];
-      return {
-        ...state,
-        campaignId: action.campaignId,
-        officeView: 'campaign',
-        view: saved?.view ?? 'swarm',
-        cursor: saved?.cursor ?? null,
-        followLive: saved?.followLive ?? false,
-        latestRecordId: saved?.latestRecordId ?? null,
-        followedRecordId: saved?.followedRecordId ?? null,
-        focusLockRecordId: saved?.focusLockRecordId ?? null,
-        focusedSessionId: saved?.focusedSessionId ?? null,
-        focusedCandidateId: saved?.focusedCandidateId ?? null,
-        focusedObservationId: saved?.focusedObservationId ?? null,
-        focusedTaskId: saved?.focusedTaskId ?? null,
-        focusedEvidenceId: saved?.focusedEvidenceId ?? null,
-        inspector: saved?.inspector ?? 'communication',
-        expandedGroups: saved?.expandedGroups ?? [],
-        selections: {
-          ...state.selections,
-          [state.campaignId]: {
-            view: state.view,
-            cursor: state.cursor,
-            followLive: state.followLive,
-            latestRecordId: state.latestRecordId,
-            followedRecordId: state.followedRecordId,
-            focusLockRecordId: state.focusLockRecordId,
-            focusedSessionId: state.focusedSessionId,
-            focusedCandidateId: state.focusedCandidateId,
-            focusedObservationId: state.focusedObservationId,
-            focusedTaskId: state.focusedTaskId,
-            focusedEvidenceId: state.focusedEvidenceId,
-            inspector: state.inspector,
-            expandedGroups: state.expandedGroups,
-          },
-        },
-      };
-    }
     case 'select-view':
       return { ...state, ...manualFocus(state), view: action.view };
     case 'seek':
@@ -267,14 +177,4 @@ export function projectCampaign(campaign: CampaignRecord, cursor: number | null)
     sequence,
     activeSessions: investigation.sessions.filter((session) => session.finishedAt === undefined),
   };
-}
-
-export function shouldShowCampaignTab(
-  state: CampaignWorkspaceState,
-  campaigns: readonly CampaignRecord[],
-) {
-  return (
-    state.demoEnabled &&
-    (state.officeView === 'campaign' || campaigns.length > 0)
-  );
 }

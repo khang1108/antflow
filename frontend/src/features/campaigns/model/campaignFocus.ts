@@ -51,7 +51,6 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
     if (ref) {
       evidence.add(id);
       snapshot.observations.filter((item) => item.evidenceIds.includes(id)).forEach((item) => observations.add(item.id));
-      snapshot.verifiers.filter((run) => run.checks.some((check) => check.evidenceIds.includes(id))).forEach((run) => candidates.add(run.candidateId));
       snapshot.attempts.filter((attempt) => attempt.result?.evidenceIds.includes(id)).forEach((attempt) => candidates.add(attempt.candidateId));
     }
   }
@@ -74,7 +73,6 @@ export function deriveCampaignFocus(snapshot: Snapshot, state: CampaignWorkspace
         observation.consumers.forEach((consumer) => { sessions.add(consumer.sessionId); tasks.add(consumer.taskId); });
       }
     });
-    snapshot.verifiers.filter((run) => candidates.has(run.candidateId)).forEach((run) => run.checks.forEach((check) => check.evidenceIds.forEach((ref) => evidence.add(ref))));
     snapshot.attempts.filter((attempt) => candidates.has(attempt.candidateId)).forEach((attempt) => attempt.result?.evidenceIds.forEach((ref) => evidence.add(ref)));
   }
 
