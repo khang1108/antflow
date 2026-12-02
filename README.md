@@ -4,6 +4,7 @@
 
 **A 24/7 AI security response team that finds, proves, and patches vulnerabilities in isolated sandboxes — while leaving every release decision to a human.**
 
+[![Release](https://img.shields.io/github/v/release/khang1108/digital-workers-studio?label=release&color=brightgreen)](https://github.com/khang1108/digital-workers-studio/releases/tag/v0.1.0)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=node.js&logoColor=white)](./backend/package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](./backend/tsconfig.json)
