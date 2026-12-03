@@ -236,7 +236,7 @@ describe('sidecars', () => {
       if (args[0] === 'run') {
         const envFilePath = args[args.indexOf('--env-file') + 1]!;
         const contents = readFileSync(envFilePath, 'utf-8');
-        const match = /POSTGRES_PASSWORD=([a-f0-9]+)/.exec(contents);
+        const match = /POSTGRES_PASSWORD=([a-f0-9]+)/.exec(contents); // ggignore: test regex, not a secret
         if (match) leakedSecret = match[1]!;
         return 'pg-cid-123456\n';
       }
