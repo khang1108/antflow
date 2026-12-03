@@ -1,0 +1,17 @@
+version: 1
+service:
+  name: PayMesh Edge
+  language: node_ts
+
+run:
+  command: npm run start
+  port: 4111
+  healthcheck: /health
+
+test:
+  command: npm test
+
+skills:
+  - owasp-deep
+  - fintech-superapp-tt77
+  - anti-scam-patterns

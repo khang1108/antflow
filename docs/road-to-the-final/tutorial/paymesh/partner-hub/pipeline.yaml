@@ -1,0 +1,17 @@
+version: 1
+service:
+  name: PayMesh Partner Hub
+  language: python
+
+run:
+  command: python3 -m src.server
+  port: 4113
+  healthcheck: /health
+
+test:
+  command: "python3 -m unittest discover -s tests -p 'test_*.py'"
+
+skills:
+  - owasp-deep
+  - fintech-superapp-tt77
+  - anti-scam-patterns
