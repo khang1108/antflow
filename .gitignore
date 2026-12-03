@@ -47,4 +47,4 @@ Thumbs.db
 # Local agent tooling (not part of the product)
 .agents
 .claude/
-data
+/data/
