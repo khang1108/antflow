@@ -51,3 +51,6 @@ Thumbs.db
 
 # LibreOffice lock files
 .~lock.*#
+
+# Demo video for the finals: too large for git (>100 MB), shipped in the submission package
+/docs/road-to-the-final/video/
