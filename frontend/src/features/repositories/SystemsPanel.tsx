@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Boxes } from 'lucide-react';
 import { MAX_SYSTEM_MEMBERS, systemsApi, type SystemDto, type SystemsListDto } from '@/shared/api/systemsApi';
 import { Button } from '@/shared/ui/Button';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
@@ -7,10 +6,10 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 export function SystemBadge({ system, targetId }: { system: SystemDto | null; targetId: string }) {
   if (!system) return null;
   const member = system.members.find((m) => m.targetId === targetId);
-  const label = system.members.length > 1 ? `system of ${system.members.length}` : 'system of one';
+  const label = system.members.length > 1 ? `${system.members.length} repos` : '1 repo';
   return (
     <span
-      className="rounded-full border border-[#282830] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.6875rem] text-zinc-400"
+      className="rounded-full border border-sky-400/20 bg-sky-400/5 px-2.5 py-0.5 font-mono text-[0.6875rem] text-sky-200"
       title={`${system.systemId} (${system.origin})${system.error ? ` — ${system.error}` : ''}`}
       data-testid={`system-badge-${targetId}`}
     >
@@ -63,15 +62,15 @@ export function SystemsPanel({ data, reload, isOrgAdmin }: { data: SystemsListDt
     <section className="af-island space-y-3 p-5" data-testid="systems-panel">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Boxes className="h-4 w-4 text-zinc-400" /> Systems
+          Systems
         </div>
         {isOrgAdmin && editing === null && (
           <Button size="xs" variant="secondary" onClick={startEdit}>
-            Split / merge
+            Edit Groups
           </Button>
         )}
       </div>
-      <p className="text-[0.75rem] text-zinc-500">Repositories grouped in one sandbox network for campaigns. Derived from the fleet graph (org admin can override).</p>
+      <p className="text-[0.75rem] text-zinc-500">Group connected repositories to test them together.</p>
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       {editing !== null ? (
         <div className="space-y-2">
@@ -88,7 +87,7 @@ export function SystemsPanel({ data, reload, isOrgAdmin }: { data: SystemsListDt
               Cancel
             </Button>
             <Button size="sm" variant="primary" onClick={() => void save()} disabled={busy}>
-              Save override
+              Save Groups
             </Button>
           </div>
         </div>
@@ -97,10 +96,8 @@ export function SystemsPanel({ data, reload, isOrgAdmin }: { data: SystemsListDt
           {data.systems.map((s) => (
             <li key={s.systemId} className="rounded-xl border border-[#26262f] px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-zinc-200">{s.members.map((m) => `${m.displayName} (${m.exposure})`).join(' · ')}</span>
-                <span className="font-mono text-[0.6875rem] text-zinc-500">
-                  {s.systemId} · {s.origin}
-                </span>
+                <span className="text-sky-100" title={`${s.systemId} · ${s.origin}`}>{s.members.map((m) => `${m.displayName} (${m.exposure})`).join(' · ')}</span>
+
               </div>
               {s.links.length > 0 && (
                 <p className="mt-0.5 text-[0.6875rem] text-zinc-500">

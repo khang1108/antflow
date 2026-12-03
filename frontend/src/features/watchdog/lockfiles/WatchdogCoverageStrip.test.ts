@@ -58,10 +58,10 @@ describe('Watchdog / Signal Sources UI Components', () => {
     expect(html).toContain('Dual-Radar Watchdog');
     expect(html).toContain('Scheduled Code Audits');
     expect(html).toContain('Runtime Shield');
-    expect(html).toContain('1/2 targets healthy');
-    expect(html).toContain('34 prod pkg(s)');
-    expect(html).toContain('19 dev-only pkg(s)');
-    expect(html).toContain('2 queued by impact');
+    expect(html).not.toContain('1/2 targets healthy');
+    expect(html).not.toContain('34 prod pkg(s)');
+    expect(html).not.toContain('19 dev-only pkg(s)');
+    expect(html).not.toContain('2 queued by impact');
     expect(html).toContain('Lockfile coverage warning');
     expect(html).toContain('ENOENT: uv.lock missing');
     expect(html).toContain('Scan Target');

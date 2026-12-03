@@ -21,11 +21,17 @@ async function digest(elements: ReactElement[]): Promise<string> {
 
 // Markup hashes were checked directly against the original components at 79accf6.
 // Fixed date labels make the pre-refactor markup baselines independent of host locale/timezone.
+// The clock is pinned too: day grouping ("Today") would otherwise change with the run date.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-02T12:00:00.000Z'));
   vi.spyOn(Date.prototype, 'toLocaleTimeString').mockReturnValue('12:00');
   vi.spyOn(Date.prototype, 'toLocaleDateString').mockReturnValue('Dec 2, 2026');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('Office rendering preserves pre-refactor DOM, classes and copy', () => {
   it('retains roster empty states, deployment badges, statuses and selected agents', async () => {

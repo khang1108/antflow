@@ -15,7 +15,7 @@ export function OperationsCostSummary({
     <div className="af-island overflow-hidden">
       <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
-          <div className="text-xs font-medium text-zinc-400">Deterministic 0-token fixes</div>
+          <div className="text-xs font-medium text-zinc-400">Fixes Without AI</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-bold text-emerald-400">
               {m7m8 ? `${m7m8.deterministicZeroTokenFixes}` : '—'}
@@ -25,12 +25,12 @@ export function OperationsCostSummary({
             </span>
           </div>
           <p className="mt-1 text-[0.72rem] text-zinc-400">
-            Resolved via rules &amp; AST codemods without LLM inference
+            See how many fixes needed no AI.
           </p>
         </div>
 
         <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
-          <div className="text-xs font-medium text-zinc-400">Token &amp; Sandbox Footprint</div>
+          <div className="text-xs font-medium text-zinc-400">Resource Usage</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-bold text-zinc-100">
               {m7m8 ? formatCompactNumber(m7m8.inputTokens + m7m8.outputTokens) : '—'}
@@ -44,20 +44,20 @@ export function OperationsCostSummary({
               ? `In ${formatCompactNumber(m7m8.inputTokens)} / Out ${formatCompactNumber(
                 m7m8.outputTokens,
               )} · ${formatDurationMs(m7m8.sandboxMs)}`
-              : 'Loading compute metrics…'}
+              : 'Loading usage…'}
           </p>
         </div>
 
         <div className="px-5 py-4 transition-colors hover:bg-[#16161d]/60">
-          <div className="text-xs font-medium text-zinc-400">Agent Scope Guard · M8</div>
+          <div className="text-xs font-medium text-zinc-400">Permission Checks</div>
           <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
             <span className="text-2xl font-bold text-emerald-400">
               {m7m8 ? m7m8.iamUnauthorizedSuccessCount : '—'}
             </span>
-            <span className="text-xs text-zinc-400">unauthorized tool executions</span>
+            <span className="text-xs text-zinc-400">unauthorized actions</span>
           </div>
           <p className="mt-1 text-[0.72rem] text-zinc-400 tabular-nums">
-            {m7m8 ? `${m7m8.iamDeniedCount} scope denial(s) enforced` : '—'}
+            {m7m8 ? `${m7m8.iamDeniedCount} actions blocked` : '—'}
           </p>
         </div>
       </div>

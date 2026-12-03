@@ -3,7 +3,7 @@ import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import type { HttpClient } from '../httpClient';
 import type { AgentSettingDto, UpdateAgentSettingInputDto, AgentCatalogEntryDto, AgentCostDto } from './agentTypes';
 import type { FindingFeedbackDto, RecordFindingFeedbackInputDto, BusinessInvariantDto, MissedBugReportDto, ReportMissedBugInputDto } from './feedbackTypes';
-import type { CampaignDto, CampaignDetailDto, CampaignListFilterDto } from './campaignTypes';
+import type { CampaignDto, CampaignDetailDto, CampaignListFilterDto, CampaignToolCallDto } from './campaignTypes';
 import type { PlaybookVersionDto, PlaybookCatalogEntryDto, ActivationSubjectKindDto, ActivationStatusDto, ActivationRequestDto, SuppressionStatusDto, SuppressionRuleDto, RulesOfEngagementDto } from './governanceTypes';
 import type { SkillVersionStatus, SkillVersionDto } from './skillTypes';
 import type { VexStatementDto } from './vexTypes';
@@ -48,6 +48,8 @@ export function createCampaignsApi(client: HttpClient) {
       client.post<CampaignDto>(`/security/campaigns/${enc(campaignId)}/${action}`, {}),
     stopAgent: (campaignId: string, agent: string) =>
       client.post<CampaignDto>(`/security/campaigns/${enc(campaignId)}/agents/${enc(agent)}/stop`, {}),
+    listToolCalls: (campaignId: string, runId: string) =>
+      client.get<{ toolCalls: CampaignToolCallDto[] }>(`/security/campaigns/${enc(campaignId)}/runs/${enc(runId)}/tool-calls`),
     agentCosts: () => client.get<{ agentCosts: AgentCostDto[] }>('/security/agent-costs'),
 
     listAgents: () => client.get<{ agents: AgentCatalogEntryDto[] }>(API_ENDPOINTS.security.agents),

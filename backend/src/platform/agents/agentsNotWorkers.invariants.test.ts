@@ -739,10 +739,13 @@ describe('Agents, not workers — spec §6 invariants', () => {
     expect(persistedFinding?.prNumber).toBeTruthy();
   });
 
-  it('I-7: the squashed baseline is the only migration, a fresh DB gets it, and a DB from the old chain is refused', () => {
+  it('I-7: the squashed baseline starts the migration chain, a fresh DB gets it, and a DB from the old chain is refused', () => {
     const dir = makeTempDir('antflow-baseline-');
     const migrationsDir = resolveBackendSrcPath('db', 'migrations');
-    expect(readdirSync(migrationsDir).filter((f) => f.endsWith('.sql'))).toEqual(['0001_schema.sql']);
+    // Migrations added after the squash (0002…) build on the baseline; the old chain never comes back.
+    const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    expect(files[0]).toBe('0001_schema.sql');
+    expect(files.filter((f) => f.startsWith('0001_'))).toEqual(['0001_schema.sql']);
 
     const fresh = createDatabaseClient(path.join(dir, 'fresh.db'));
     const tables = fresh.raw

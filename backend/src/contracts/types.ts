@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { npmPackageNameSchema, sidecarServiceSpecSchema } from './environmentPlan';
 import { impactCheckProbeSchema, publishModeSchema } from './incident';
 
 export const auditScopeSchema = z.enum(['full_service', 'diff_scoped']);
@@ -70,6 +71,7 @@ export const targetManifestSchema = z.object({
       installCommand: z.string().trim().min(1).max(300).optional(),
       buildCommand: z.string().trim().min(1).max(300).optional(),
       ecosystems: z.array(targetEcosystemSchema).max(10).optional(),
+      allowScripts: z.array(npmPackageNameSchema).max(20).optional(),
     })
     .optional(),
   defaultSkillPacks: z.array(z.string().trim().min(1).max(80)).default(['owasp-deep']),
@@ -172,6 +174,14 @@ export const targetManifestSchema = z.object({
       produces: z.array(topologyChannelSchema).default([]),
       consumes: z.array(topologyChannelSchema).default([]),
     })
+    .optional(),
+  services: z
+    .array(sidecarServiceSpecSchema)
+    .max(5)
+    .refine(
+      (svcs) => new Set(svcs.map((s) => s.kind)).size === svcs.length,
+      'Duplicate sidecar service kind',
+    )
     .optional(),
 });
 export type TargetManifest = z.infer<typeof targetManifestSchema>;

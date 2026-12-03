@@ -43,9 +43,6 @@ export function SignedPoliciesList({ policies, loading, formatDate, isOrgAdmin, 
         <h2 className="text-xs font-semibold text-zinc-100">
           Signed Policies ({policies.length})
         </h2>
-        <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-[0.7rem] text-zinc-400 tabular-nums">
-          {policies.filter((p) => p.status === 'active').length} active
-        </span>
       </div>
 
       {loading ? (
@@ -56,7 +53,6 @@ export function SignedPoliciesList({ policies, loading, formatDate, isOrgAdmin, 
         <EmptyState
           icon={<FileCheck2 className="h-5 w-5" />}
           title="No autonomy policies signed"
-          description="Sign a policy on the left to allow verified fixes to open Draft PRs automatically when branch protection is enabled."
         />
       ) : (
         <div className="divide-y divide-dashed divide-[var(--border-subtle-strong)]">

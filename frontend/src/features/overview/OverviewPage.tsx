@@ -100,7 +100,6 @@ export function OverviewPage() {
         lastUpdatedAt={lastUpdatedAt}
         handleManualRefresh={handleManualRefresh}
         refreshing={refreshing}
-        setRoute={setRoute}
       />
 
       {error && (

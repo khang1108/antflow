@@ -179,7 +179,6 @@ export function IncidentsListPage() {
           handleOpenIncident={handleOpenIncident}
           severityTextClass={severityTextClass}
           summary={summary}
-          ACTION_NEEDED_STATUSES={ACTION_NEEDED_STATUSES}
         />
       </div>
     </div>

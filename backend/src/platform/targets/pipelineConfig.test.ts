@@ -431,4 +431,126 @@ test:
     expect(fallbackRes.exitCode).toBe(0);
     expect(seenImages[1]).toBeUndefined();
   });
+
+  it('parses and round-trips services list-of-maps and build.allowScripts in pipeline YAML and TargetManifest', () => {
+    const yaml = `
+version: 1
+service:
+  name: Lunary API
+  language: node_ts
+
+build:
+  install: npm ci
+  allowScripts:
+    - bcrypt
+    - "@mapbox/node-pre-gyp"
+  command: npm run build
+
+run:
+  command: npm run start
+  port: 3333
+  healthcheck: /healthz
+
+test:
+  command: npm test
+
+services:
+  - kind: postgres
+    initSql: packages/db/init.sql
+  - kind: redis
+  - kind: mysql
+    initSql: db/mysql-seed.sql
+
+skills:
+  - owasp-deep
+`;
+
+    const { config, canonicalYaml, manifest } = compilePipelineYamlToManifest({
+      targetId: 'lunary-api',
+      repoUrl: 'https://github.com/acme/lunary.git',
+      baseBranch: 'main',
+      pipelineYaml: yaml,
+    });
+
+    expect(config.build?.allowScripts).toEqual(['bcrypt', '@mapbox/node-pre-gyp']);
+    expect(config.services).toEqual([
+      { kind: 'postgres', initSql: 'packages/db/init.sql' },
+      { kind: 'redis' },
+      { kind: 'mysql', initSql: 'db/mysql-seed.sql' },
+    ]);
+    expect(manifest.sandboxBuild?.allowScripts).toEqual(['bcrypt', '@mapbox/node-pre-gyp']);
+    expect(manifest.services).toEqual([
+      { kind: 'postgres', initSql: 'packages/db/init.sql' },
+      { kind: 'redis' },
+      { kind: 'mysql', initSql: 'db/mysql-seed.sql' },
+    ]);
+
+    const reparsed = parsePipelineYaml(canonicalYaml);
+    expect(reparsed.build?.allowScripts).toEqual(['bcrypt', '@mapbox/node-pre-gyp']);
+    expect(reparsed.services).toEqual(config.services);
+
+    const exportedYaml = manifestToPipelineYaml(manifest);
+    const reparsedExported = parsePipelineYaml(exportedYaml);
+    expect(reparsedExported.build?.allowScripts).toEqual(['bcrypt', '@mapbox/node-pre-gyp']);
+    expect(reparsedExported.services).toEqual(config.services);
+
+    // Inline allowScripts and only allowScripts inside build still populate manifest.sandboxBuild
+    const { manifest: onlyScriptsManifest } = compilePipelineYamlToManifest({
+      targetId: 'scripts-only',
+      repoUrl: 'https://github.com/acme/scripts-only.git',
+      baseBranch: 'main',
+      pipelineYaml: `
+version: 1
+service:
+  name: Scripts Only
+  language: other
+build:
+  allowScripts: [argon2]
+run:
+  command: node server.js
+test:
+  command: npm test
+`,
+    });
+    expect(onlyScriptsManifest.sandboxBuild?.allowScripts).toEqual(['argon2']);
+  });
+
+  it('rejects invalid services blocks, duplicate kinds, extra fields, and prototype pollution in services items', () => {
+    const baseTail = 'run:\n  command: npm start\ntest:\n  command: npm test\n';
+    const baseHead = 'version: 1\nservice:\n  name: Svc\n  language: node\n';
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - kind: postgres\n    image: postgres:15\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - kind: postgres\n  - kind: postgres\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - kind: redis\n    initSql: init.sql\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - kind: postgres\n    initSql: ../escape.sql\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - __proto__: polluted\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}${baseTail}services:\n  - kind: postgres\n    __proto__: polluted\n`),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(
+        `${baseHead}${baseTail}services:\n  - kind: postgres\n    initSql: a.sql\n   extra: bad\n`,
+      ),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      parsePipelineYaml(`${baseHead}build:\n  allowScripts:\n    - ../evil\n${baseTail}`),
+    ).toThrow(ValidationError);
+  });
 });

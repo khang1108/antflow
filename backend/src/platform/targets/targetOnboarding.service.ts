@@ -22,6 +22,7 @@ import type { RequestContext } from '../../core/context';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../core/errors';
 import type { Clock, VaultCrypto } from '../../core/security';
 import type { FleetGraphService } from '../fleet/fleetGraph.service';
+import type { EnvironmentProposalState } from '../../contracts/environmentPlan';
 import {
   targetManifestSchema,
   type TargetEcosystem,
@@ -183,6 +184,10 @@ export type GitExecFn = (
   options: { cwd: string; env: Record<string, string>; timeoutMs: number },
 ) => Promise<string> | string;
 
+export interface TargetEnvironmentSetupScheduler {
+  enqueueAuto(ctx: RequestContext, targetId: string): Promise<EnvironmentProposalState | null>;
+}
+
 export interface TargetOnboardingServiceDeps {
   targetsRepo: SecurityTargetsRepository;
   orgRepo: OrganizationRepository;
@@ -197,6 +202,7 @@ export interface TargetOnboardingServiceDeps {
   fleetCoordinationService?: FleetCoordinationService;
   githubIntegration?: Pick<GitHubIntegrationService, 'resolveRepoAccessToken'>;
   architectureMemory?: TargetArchitectureProfileStore;
+  environmentSetup?: TargetEnvironmentSetupScheduler;
   gitExecImpl?: GitExecFn;
   redactor?: SecretRedactor;
 }
@@ -763,8 +769,13 @@ export class TargetOnboardingService {
       }),
     });
 
+    const pendingProposal = await this.deps.environmentSetup?.enqueueAuto(ctx, created.targetId);
+    const returnedRecord = pendingProposal
+      ? { ...created, environmentProposal: pendingProposal }
+      : created;
+
     return {
-      target: this.toRegisteredDto(created, 'git_clone', {
+      target: this.toRegisteredDto(returnedRecord, 'git_clone', {
         ...onboarding.graphStats,
         crossServiceLinksCount: onboarding.crossServiceLinksCount,
       }),
@@ -884,8 +895,22 @@ export class TargetOnboardingService {
       throw new NotFoundError(`Target '${targetId}' not found`);
     }
 
-    this.syncTargetGatewayRoute(ctx.orgId, updated);
-    const onboarding = await this.rebuildFleetAndSummarize(ctx.orgId, updated);
+    // Only a save of the proposed pipeline applies the proposal; saving the old one (or just the
+    // .env) leaves the proposal open for review.
+    const applied =
+      existing.environmentProposal?.status === 'ready' &&
+      existing.environmentProposal.proposedPipelineYaml?.trim() === input.pipelineYaml.trim()
+        ? await this.deps.targetsRepo.updateEnvironmentProposal(
+            ctx.orgId,
+            targetId,
+            { ...existing.environmentProposal, status: 'applied', appliedAt: nowIso },
+            nowIso,
+          )
+        : null;
+    const finalRecord = applied ?? updated;
+
+    this.syncTargetGatewayRoute(ctx.orgId, finalRecord);
+    const onboarding = await this.rebuildFleetAndSummarize(ctx.orgId, finalRecord);
 
     await this.deps.audits.append(ctx, {
       action: 'security:target:config_updated',
@@ -893,18 +918,18 @@ export class TargetOnboardingService {
       targetId,
       outcome: 'success',
       evidence: this.redactor.redactObject({
-        baseBranch: updated.baseBranch,
-        language: updated.manifest.runtime.language,
+        baseBranch: finalRecord.baseBranch,
+        language: finalRecord.manifest.runtime.language,
         updatedEnv: updateEnv,
-        envKeysCount: updated.envKeys.length,
+        envKeysCount: finalRecord.envKeys.length,
         updatedSystemEnv: updateSystemEnv,
-        systemEnvKeysCount: updated.systemEnvKeys.length,
-        gatewayUpstreamUrl: updated.manifest.production?.upstreamUrl ?? null,
+        systemEnvKeysCount: finalRecord.systemEnvKeys.length,
+        gatewayUpstreamUrl: finalRecord.manifest.production?.upstreamUrl ?? null,
       }),
     });
 
     return {
-      target: this.toRegisteredDto(updated, source, {
+      target: this.toRegisteredDto(finalRecord, source, {
         ...onboarding.graphStats,
         crossServiceLinksCount: onboarding.crossServiceLinksCount,
       }),

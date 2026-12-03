@@ -50,6 +50,17 @@ export type {
   AuditHypothesisDto,
   AuditRunDto,
 } from './security/auditTypes';
+export type {
+  SidecarKindDto,
+  SidecarServiceSpecDto,
+  EnvironmentEnvVarDto,
+  EnvironmentPlanDto,
+  EnvironmentSetupStatusDto,
+  EnvironmentTryStageDto,
+  EnvironmentProposalStateDto,
+  EnvironmentProposalResponseDto,
+  RerunEnvironmentAgentResponseDto,
+} from './security/environmentTypes';
 export {
   createSecurityApi,
   securityApi,

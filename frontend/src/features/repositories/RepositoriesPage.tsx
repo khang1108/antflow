@@ -1,5 +1,6 @@
 import { RepositoryCards } from '@/features/repositories/components/RepositoryCards';
 import { RepositoryKpis } from '@/features/repositories/components/RepositoryKpis';
+import { useEnvironmentSetupPolling } from '@/features/repositories/hooks/useEnvironmentSetupPolling';
 import { useRepositoryActions } from '@/features/repositories/hooks/useRepositoryActions';
 import { useRepositoryProjection } from '@/features/repositories/hooks/useRepositoryProjection';
 import { useRepositorySnapshot } from '@/features/repositories/hooks/useRepositorySnapshot';
@@ -64,6 +65,7 @@ export function RepositoriesPage() {
     setSchedules,
     setLoading,
   });
+  useEnvironmentSetupPolling({ targets, refreshData });
 
   const { departmentByTargetId, filteredTargets, kpi } = useRepositoryProjection({
     departments,
@@ -166,7 +168,6 @@ export function RepositoriesPage() {
                 schedules={schedules}
                 resyncingId={resyncingId}
                 openRepository={openRepository}
-                systems={systems}
                 isOrgAdmin={isOrgAdmin}
                 savingScheduleId={savingScheduleId}
                 handleScheduleChange={handleScheduleChange}

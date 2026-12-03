@@ -33,6 +33,7 @@ export const AGENT_OUTPUT_CONTRACTS = {
   triggerAssessmentSchema: ['submit_trigger_assessment'],
   findingCandidateSchema: ['submit_candidate'],
   taskSummarySchema: ['finish_task'],
+  environmentPlanSchema: ['finish_task'],
 } as const satisfies Record<string, readonly string[]>;
 export type AgentOutputContract = keyof typeof AGENT_OUTPUT_CONTRACTS;
 const agentOutputNames = Object.keys(AGENT_OUTPUT_CONTRACTS) as [AgentOutputContract, ...AgentOutputContract[]];

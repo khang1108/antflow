@@ -97,6 +97,20 @@ export interface CampaignAgentRunDto {
   finishedAt: string | null;
 }
 
+/** One tool call of an agent run; excerpts are redacted, masked and truncated server-side. */
+export interface CampaignToolCallDto {
+  id: string;
+  runId: string;
+  /** 1-based model step that issued the call; `seq` orders calls inside one step. */
+  step: number;
+  seq: number;
+  toolName: string;
+  inputExcerpt: string;
+  outputExcerpt: string;
+  isError: boolean;
+  recordedAt: string;
+}
+
 export type JudgeVerdictDto = 'confirmed' | 'not_confirmed' | 'inconclusive' | 'fixed' | 'not_fixed';
 
 export interface JudgeSessionDto {

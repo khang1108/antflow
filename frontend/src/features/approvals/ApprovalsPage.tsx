@@ -117,7 +117,7 @@ export function ApprovalsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Approvals"
-        subtitle="Action-bound human authorization gates. One confirmed finding maps to one isolated worktree and one Draft PR."
+        subtitle="Review requests and approve the next steps."
         actions={
           <Button variant="secondary" onClick={() => void loadApprovals()} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> Refresh
@@ -126,7 +126,7 @@ export function ApprovalsPage() {
       />
 
       {loadError && (
-        <InlineAlert tone="warning" title="Unable to load all approval queues">
+        <InlineAlert tone="warning" title="Some requests could not be loaded">
           {loadError}
         </InlineAlert>
       )}
@@ -135,19 +135,19 @@ export function ApprovalsPage() {
       <section className="af-island overflow-hidden">
         <div className="grid grid-cols-1 divide-y divide-dashed divide-[var(--border-subtle-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="p-4">
-            <div className="af-kpi-label">Pending Containment</div>
+            <div className="af-kpi-label">Containment Requests</div>
             <div className="mt-1.5 af-kpi-value text-amber-400">
               {loading ? '—' : containmentRequests.length}
             </div>
           </div>
           <div className="p-4">
-            <div className="af-kpi-label">Pending Draft PRs</div>
+            <div className="af-kpi-label">Draft PR Requests</div>
             <div className="mt-1.5 af-kpi-value text-zinc-100">
               {loading ? '—' : pendingPrCount}
             </div>
           </div>
           <div className="p-4">
-            <div className="af-kpi-label">Total Logged Requests</div>
+            <div className="af-kpi-label">Total Requests</div>
             <div className="mt-1.5 af-kpi-value text-zinc-200">
               {loading ? '—' : totalCount}
             </div>
@@ -161,8 +161,8 @@ export function ApprovalsPage() {
       {totalCount === 0 && (
         <EmptyState
           icon={<ShieldCheck className="h-5 w-5" />}
-          title="No pending operational approvals"
-          description="Requests requiring human authorization before remote Git mutations or privileged actions will appear here."
+          title="No requests to review"
+          description="Requests that need your approval will appear here."
         />
       )}
 

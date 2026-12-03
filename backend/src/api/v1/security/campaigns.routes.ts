@@ -10,6 +10,11 @@ import { campaignKindSchema, campaignStatusSchema } from '../../../contracts/cam
 import { agentCatalog, playbookCatalog } from '../../../workflow/campaign/catalog.service';
 import { effectiveAgentSetting } from '../../../platform/agents/agentSettings.service';
 import { campaignAgentParamsSchema, campaignHintBodySchema } from '../../../workflow/campaign/campaignSteering.service';
+
+const campaignRunParamsSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  runId: z.string().trim().regex(/^car_[0-9a-f-]{36}$/),
+});
 import { ENGINEER_ROLES, incidentIdParamsSchema, responseRedactor, targetIdParamsSchema, toCtx, type SecurityRouteRegistrar } from './shared';
 
 const campaignListQuerySchema = z.object({
@@ -146,6 +151,11 @@ export const registerCampaignRoutes: SecurityRouteRegistrar = (app, options) => 
     app.get('/campaigns/:id', async (request) => {
       const { id } = idParamsSchema.parse(request.params);
       return responseRedactor.redactObject(await campaignViews.get(toCtx(request), id));
+    });
+
+    app.get('/campaigns/:id/runs/:runId/tool-calls', async (request) => {
+      const { id, runId } = campaignRunParamsSchema.parse(request.params);
+      return responseRedactor.redactObject({ toolCalls: await campaignViews.toolCalls(toCtx(request), id, runId) });
     });
   }
 

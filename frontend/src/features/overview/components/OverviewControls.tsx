@@ -24,7 +24,6 @@ export function OverviewControls({
   lastUpdatedAt,
   handleManualRefresh,
   refreshing,
-  setRoute,
 }: {
   activeTab: OverviewTab;
   setActiveTab: (tab: OverviewTab) => void;
@@ -36,7 +35,6 @@ export function OverviewControls({
   lastUpdatedAt: string | null;
   handleManualRefresh: () => void;
   refreshing: boolean;
-  setRoute: (route: import('@/store/useAppStore').AppRoute) => void;
 }) {
   return (
     <div className="af-island flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
@@ -116,12 +114,6 @@ export function OverviewControls({
           Refresh
         </Button>
 
-        <Button variant="secondary" size="sm" onClick={() => setRoute('incidents')}>
-          Incidents
-        </Button>
-        <Button variant="primary" size="sm" onClick={() => setRoute('watchdog')}>
-          Signal Sources
-        </Button>
       </div>
     </div>
   );

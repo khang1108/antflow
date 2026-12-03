@@ -3,9 +3,8 @@ import type {
   CampaignAgentRunDto,
   CampaignDetailDto,
 } from '@/shared/api/campaignsApi';
-import type { CampaignEvent } from './campaignWorkspace';
 
-/** Blackboard kinds shown on the Board; `note` entries are agent run digests and stay in the activity feed. */
+/** Blackboard kinds shown on the Board; `note` entries are agent run digests and stay with their run. */
 export const BOARD_KINDS: ReadonlySet<BlackboardEntryDto['kind']> = new Set(['hypothesis', 'probe_result', 'hint', 'human_hint', 'escalation']);
 
 export const ENTRY_TITLES: Record<BlackboardEntryDto['kind'], string> = {
@@ -17,101 +16,42 @@ export const ENTRY_TITLES: Record<BlackboardEntryDto['kind'], string> = {
   human_hint: 'Engineer hint',
 };
 
-interface PendingEvent extends CampaignEvent {
+/** One recorded moment of the campaign the replay can stop at. */
+export interface ReplayEvent {
+  id: string;
   /** ISO timestamp the event is ordered by. */
   at: string;
-  /** Tie-break inside one timestamp: starts before what happens during a run, ends last. */
-  rank: number;
+  /** Display time. */
+  time: string;
+  title: string;
 }
 
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString();
 
-/** The run of `agent` that was open at `at`, so an entry or candidate can be attributed to its session. */
+/** The run of `agent` that was open at `at`, so an entry or candidate can be attributed to its run. */
 export function runAt(runs: readonly CampaignAgentRunDto[], agent: string, at: string): CampaignAgentRunDto | undefined {
   const candidates = runs.filter((run) => run.agent === agent && run.startedAt <= at && (run.finishedAt === null || run.finishedAt >= at));
   return candidates.at(-1) ?? runs.filter((run) => run.agent === agent && run.startedAt <= at).at(-1);
 }
 
-export function buildCampaignRecordedEvents(detail: CampaignDetailDto) {
+/** Every recorded run start/end, board entry, candidate and judge verdict, in recorded order. */
+export function buildReplayEvents(detail: CampaignDetailDto): ReplayEvent[] {
   const { agentRuns, entries, candidates, judgeSessions } = detail;
-  const pending: PendingEvent[] = [];
+  // rank breaks ties inside one timestamp: starts first, what happens during a run, then ends.
+  const pending: (ReplayEvent & { rank: number })[] = [];
+  const push = (id: string, at: string, rank: number, title: string) => pending.push({ id, at, rank, time: timeLabel(at), title });
   for (const run of agentRuns) {
-    pending.push({
-      id: `run-start:${run.id}`,
-      at: run.startedAt,
-      rank: 0,
-      time: timeLabel(run.startedAt),
-      actor: run.agent,
-      title: `${run.agent} started`,
-      detail: [run.playbookId && `playbook ${run.playbookId}`, run.modelId, run.effort && `effort ${run.effort}`].filter(Boolean).join(' · '),
-      sessionId: run.id,
-    });
-    if (run.finishedAt !== null) {
-      pending.push({
-        id: `run-end:${run.id}`,
-        at: run.finishedAt,
-        rank: 2,
-        time: timeLabel(run.finishedAt),
-        actor: run.agent,
-        title: `${run.agent} ${run.stopReason ?? 'finished'}`,
-        detail: run.summary ?? `${run.steps} steps`,
-        sessionId: run.id,
-      });
-    }
+    push(`run-start:${run.id}`, run.startedAt, 0, `${run.agent} started`);
+    if (run.finishedAt !== null) push(`run-end:${run.id}`, run.finishedAt, 2, `${run.agent} ${(run.stopReason ?? 'finished').replace(/_/g, ' ')}`);
   }
-  for (const entry of entries) {
-    const session = runAt(agentRuns, entry.authorAgent, entry.createdAt);
-    pending.push({
-      id: `entry:${entry.id}`,
-      at: entry.createdAt,
-      rank: 1,
-      time: timeLabel(entry.createdAt),
-      actor: entry.authorAgent,
-      title: ENTRY_TITLES[entry.kind],
-      detail: entry.body,
-      ...(session ? { sessionId: session.id } : {}),
-      ...(BOARD_KINDS.has(entry.kind) ? { observationIds: [entry.id] } : {}),
-    });
-  }
-  for (const candidate of candidates) {
-    const session = runAt(agentRuns, candidate.submittedByAgent, candidate.submittedAt);
-    pending.push({
-      id: `candidate:${candidate.id}`,
-      at: candidate.submittedAt,
-      rank: 1,
-      time: timeLabel(candidate.submittedAt),
-      actor: candidate.submittedByAgent,
-      title: `Candidate submitted: ${candidate.title}`,
-      detail: `${candidate.vulnClass} · ${candidate.severity} · ${candidate.playbookId}`,
-      candidateIds: [candidate.id],
-      ...(session ? { sessionId: session.id } : {}),
-    });
-  }
-  for (const [candidateId, sessions] of Object.entries(judgeSessions)) {
+  for (const entry of entries) push(`entry:${entry.id}`, entry.createdAt, 1, `${entry.authorAgent}: ${ENTRY_TITLES[entry.kind].toLowerCase()}`);
+  for (const candidate of candidates) push(`candidate:${candidate.id}`, candidate.submittedAt, 1, `Candidate: ${candidate.title}`);
+  for (const sessions of Object.values(judgeSessions)) {
     for (const { session } of sessions) {
       if (session.finishedAt === null || session.verdict === null) continue;
-      pending.push({
-        id: `judge:${session.id}`,
-        at: session.finishedAt,
-        rank: 1,
-        time: timeLabel(session.finishedAt),
-        actor: 'arbiter-judge',
-        title: `Judge ${session.purpose} verdict: ${session.verdict}${session.verdictDowngraded ? ' (downgraded)' : ''}`,
-        detail: session.reasoning ?? '',
-        candidateIds: [candidateId],
-      });
+      push(`judge:${session.id}`, session.finishedAt, 1, `Judge ${session.purpose}: ${session.verdict.replace(/_/g, ' ')}`);
     }
   }
   pending.sort((a, b) => a.at.localeCompare(b.at) || a.rank - b.rank || a.id.localeCompare(b.id));
-  const events: CampaignEvent[] = pending.map((item) => ({
-    id: item.id,
-    time: item.time,
-    actor: item.actor,
-    title: item.title,
-    detail: item.detail,
-    ...(item.sessionId ? { sessionId: item.sessionId } : {}),
-    ...(item.observationIds ? { observationIds: item.observationIds } : {}),
-    ...(item.candidateIds ? { candidateIds: item.candidateIds } : {}),
-  }));
-  return { pending, events };
+  return pending.map(({ id, at, time, title }) => ({ id, at, time, title }));
 }

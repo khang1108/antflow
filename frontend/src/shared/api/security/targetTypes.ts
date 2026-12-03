@@ -1,4 +1,6 @@
 
+import type { EnvironmentProposalStateDto } from './environmentTypes';
+
 // ---------------------------------------------------------------------------
 // Domain DTOs (Contract Section 1)
 // ---------------------------------------------------------------------------
@@ -39,6 +41,7 @@ export interface RegisteredTargetDto {
   decoyCount?: number;
   source?: TargetSource;
   graphStats?: TargetGraphStatsDto;
+  environmentProposal?: EnvironmentProposalStateDto | null;
 }
 
 export interface TargetConfigDto {

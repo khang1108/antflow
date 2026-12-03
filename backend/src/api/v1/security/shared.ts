@@ -37,7 +37,11 @@ import type {
 } from '../../../workflow/signals/intel/watchdogConfig.repository';
 import type { FleetCoordinationService } from '../../../platform/fleet/fleetCoordination.service';
 import type { GitHubIntegrationService } from '../../../integrations/github/githubIntegration.service';
-import type { TargetOnboardingService } from '../../../platform/targets/targetOnboarding.service';
+import type {
+  GitExecFn,
+  TargetOnboardingService,
+} from '../../../platform/targets/targetOnboarding.service';
+import type { EnvironmentBuilderService } from '../../../workforce/roles/environment/environmentBuilder';
 import type { FindingFeedbackService } from '../../../workflow/incident/findingFeedback.service';
 import type { BusinessInvariantsService } from '../../../workflow/campaign/businessInvariants.service';
 import type { CampaignViewService } from '../../../workflow/campaign/campaignView.service';
@@ -70,6 +74,8 @@ export interface SecurityRoutesOptions {
   fleetGraphService?: FleetGraphService;
   fleetCoordinationService?: FleetCoordinationService;
   targetOnboardingService?: TargetOnboardingService;
+  environmentBuilder?: EnvironmentBuilderService;
+  gitExecImpl?: GitExecFn;
   requireRoles: (...roles: string[]) => preHandlerHookHandler;
   notifications: NotificationOutbox;
   incidents: IncidentService;

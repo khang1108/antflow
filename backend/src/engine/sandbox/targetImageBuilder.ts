@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -14,6 +15,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { ValidationError } from '../../core/errors';
+import {
+  npmPackageNameSchema,
+  SAFE_DOCKER_IMAGE_RE,
+  validateInstallCommand,
+} from '../../contracts/environmentPlan';
 import type { TargetLanguage, TargetManifest } from '../../contracts/types';
 import { buildSafeChildEnv } from '../guardrails/secretRedactor';
 import type { SandboxExecutor, SandboxRunOptions, SandboxServiceOptions } from './dockerSandbox';
@@ -21,9 +27,8 @@ import type { SandboxExecutor, SandboxRunOptions, SandboxServiceOptions } from '
 const execFileAsync = promisify(execFile);
 
 const DEFAULT_BASE_IMAGE = 'antflow-sandbox:latest';
-const BUILD_TIMEOUT_MS = 120_000;
-const SHELL_METACHAR_REGEX = /[;&|`$<>\\\r\n\0]/;
-const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,160}(?::[A-Za-z0-9._-]{1,80})?$/;
+/** A monorepo installs every workspace's dependencies at once; the image is cached afterwards. */
+const BUILD_TIMEOUT_MS = 600_000;
 
 const ALL_DEPENDENCY_CANDIDATE_FILES = [
   'package.json',
@@ -42,6 +47,66 @@ const ALL_DEPENDENCY_CANDIDATE_FILES = [
   'composer.json',
   'composer.lock',
 ] as const;
+
+const DEPENDENCY_FILE_NAMES = new Set<string>(ALL_DEPENDENCY_CANDIDATE_FILES);
+/** Where nested manifests are looked for: deep enough for `apps/web` or `services/api/v2`, never into installed trees. */
+const MAX_MANIFEST_DEPTH = 4;
+const MAX_DEPENDENCY_FILES = 64;
+const SKIPPED_DIRS = new Set(['node_modules', 'vendor', 'target', 'dist', 'build', 'out', 'coverage', '__pycache__']);
+/** A relative path safe on a Dockerfile COPY line and inside a generated shell step. */
+const SAFE_REL_PATH_RE = /^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(?:\/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*$/;
+const DEPS_APP_DIR = '/opt/antflow-deps/app';
+const CONTAINER_WORKSPACE = '/workspace';
+
+export interface DependencyFile {
+  /** POSIX path relative to the repository root, e.g. `package.json` or `packages/backend/package.json`. */
+  name: string;
+  fullPath: string;
+  content: Buffer;
+}
+
+/**
+ * Every dependency manifest in the repository, the root first: monorepo workspaces
+ * (`packages/backend/package.json`) declare dependencies the root install must see. Symlinks,
+ * hidden folders, installed trees and names unsafe on a Dockerfile line are skipped.
+ */
+export function discoverDependencyFiles(workspaceDir: string): DependencyFile[] {
+  const found: DependencyFile[] = [];
+  const walk = (relDir: string, depth: number) => {
+    let entries: string[];
+    try {
+      entries = readdirSync(path.join(workspaceDir, relDir)).sort();
+    } catch {
+      return;
+    }
+    const dirs: string[] = [];
+    for (const entry of entries) {
+      if (found.length >= MAX_DEPENDENCY_FILES) return;
+      const rel = relDir ? `${relDir}/${entry}` : entry;
+      let stat;
+      try {
+        stat = lstatSync(path.join(workspaceDir, rel));
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isFile() && DEPENDENCY_FILE_NAMES.has(entry) && SAFE_REL_PATH_RE.test(rel)) {
+        found.push({ name: rel, fullPath: path.join(workspaceDir, rel), content: readFileSync(path.join(workspaceDir, rel)) });
+      } else if (stat.isDirectory() && !entry.startsWith('.') && !SKIPPED_DIRS.has(entry)) {
+        dirs.push(rel);
+      }
+    }
+    if (depth >= MAX_MANIFEST_DEPTH) return;
+    for (const dir of dirs) walk(dir, depth + 1);
+  };
+  walk('', 0);
+  return found;
+}
+
+/** Folders below the root that hold a manifest: the workspaces of a monorepo. */
+function nestedPackageDirs(copiedFiles: readonly string[]): string[] {
+  return [...new Set(copiedFiles.filter((name) => name.includes('/')).map((name) => path.posix.dirname(name)))].sort();
+}
 
 export interface TargetImageBuildResult {
   imageTag: string;
@@ -71,84 +136,27 @@ async function defaultDockerExec(
 }
 
 export function sanitizeSingleInstallCommand(rawCommand: string): string {
-  const raw = rawCommand.trim();
-  if (!raw) {
-    throw new ValidationError('build.install command must not be empty');
+  const result = validateInstallCommand(rawCommand);
+  if (!result.ok) {
+    throw new ValidationError(result.reason);
   }
-  if (SHELL_METACHAR_REGEX.test(raw)) {
-    throw new ValidationError(
-      'build.install must be a package-manager command without shell metacharacters',
-    );
-  }
-  const tokens = raw.split(/\s+/).filter(Boolean);
-  const bin = tokens[0];
+  return result.sanitized;
+}
 
-  if (bin === 'npm') {
-    const sub = tokens[1];
-    if (sub !== 'ci' && sub !== 'install') {
-      throw new ValidationError("npm install step must be 'npm ci' or 'npm install'");
+function normalizeAllowScripts(raw?: readonly string[]): string[] {
+  if (!raw || raw.length === 0) {
+    return [];
+  }
+  const validated = new Set<string>();
+  for (const entry of raw) {
+    const parsed = npmPackageNameSchema.safeParse(entry);
+    if (!parsed.success) {
+      const reason = parsed.error.issues[0]?.message ?? 'invalid npm package name';
+      throw new ValidationError(`Invalid allowScripts package '${entry}': ${reason}`);
     }
-    const flags = new Set(tokens.slice(2));
-    flags.add('--ignore-scripts');
-    flags.add('--no-audit');
-    flags.add('--no-fund');
-    return ['npm', sub, ...flags].join(' ');
+    validated.add(parsed.data);
   }
-
-  if (bin === 'pip' || bin === 'pip3') {
-    if (tokens[1] !== 'install') {
-      throw new ValidationError("pip install step must start with 'pip install'");
-    }
-    return [
-      'python3',
-      '-m',
-      'pip',
-      'install',
-      '--no-cache-dir',
-      '--no-compile',
-      '--target',
-      '/opt/antflow-deps/site-packages',
-      ...tokens.slice(2),
-    ].join(' ');
-  }
-
-  if (bin === 'go') {
-    if (tokens[1] !== 'mod' || tokens[2] !== 'download') {
-      throw new ValidationError("Go install step must be 'go mod download'");
-    }
-    return ['go', 'mod', 'download', ...tokens.slice(3)].join(' ');
-  }
-
-  if (bin === 'cargo') {
-    if (tokens[1] !== 'fetch') {
-      throw new ValidationError("Rust install step must be 'cargo fetch'");
-    }
-    return ['cargo', 'fetch', ...tokens.slice(2)].join(' ');
-  }
-
-  if (bin === 'mvn') {
-    if (tokens[1] !== 'dependency:go-offline') {
-      throw new ValidationError("Maven install step must start with 'mvn dependency:go-offline'");
-    }
-    const flags = new Set(tokens.slice(2));
-    flags.add('-B');
-    return ['mvn', 'dependency:go-offline', ...flags].join(' ');
-  }
-
-  if (bin === 'composer') {
-    if (tokens[1] !== 'install') {
-      throw new ValidationError("Composer install step must start with 'composer install'");
-    }
-    const flags = new Set(tokens.slice(2));
-    flags.add('--no-scripts');
-    flags.add('--no-interaction');
-    flags.add('--no-ansi');
-    return ['composer', 'install', ...flags].join(' ');
-  }
-
-  throw new ValidationError(
-    `Unsupported package manager '${bin ?? ''}' in build.install (allowed: npm, pip/pip3, go, cargo, mvn, composer)`,
-  );
+  return [...validated].sort();
 }
 
 export function resolvePolyglotInstallCommands(input: {
@@ -203,18 +211,23 @@ export function computeTargetSandboxImageTag(input: {
   language: TargetLanguage;
   installCommand?: string;
   installCommands?: readonly string[];
+  allowScripts?: readonly string[];
   dependencyFiles: ReadonlyArray<{ name: string; content: Buffer }>;
 }): string {
   const steps =
     input.installCommands && input.installCommands.length > 0
       ? input.installCommands.join('\n')
       : (input.installCommand ?? '');
+  const validatedAllowScripts = normalizeAllowScripts(input.allowScripts);
   const hash = createHash('sha256');
-  hash.update(`v1\0${input.baseImage}\0${input.language}\0${steps}\0`);
+  hash.update(`v2\0${input.baseImage}\0${input.language}\0${steps}\0`);
   for (const file of input.dependencyFiles) {
     hash.update(`${file.name}\0`);
     hash.update(file.content);
     hash.update('\0');
+  }
+  if (validatedAllowScripts.length > 0) {
+    hash.update(`allowScripts\0${validatedAllowScripts.join(',')}\0`);
   }
   const digest12 = hash.digest('hex').slice(0, 12);
   const safeTarget = input.targetId.replace(/[^a-z0-9_.-]/gi, '-').toLowerCase().slice(0, 60);
@@ -226,6 +239,7 @@ export function renderTargetDepsDockerfile(input: {
   language: TargetLanguage;
   installCommand?: string;
   installCommands?: readonly string[];
+  allowScripts?: readonly string[];
   copiedFiles: readonly string[];
 }): string {
   const steps =
@@ -234,6 +248,7 @@ export function renderTargetDepsDockerfile(input: {
       : input.installCommand
         ? [input.installCommand]
         : [];
+  const validatedAllowScripts = normalizeAllowScripts(input.allowScripts);
 
   const lines: string[] = [
     `FROM ${input.baseImage}`,
@@ -246,6 +261,9 @@ export function renderTargetDepsDockerfile(input: {
   ];
 
   for (const fileName of input.copiedFiles) {
+    if (!SAFE_REL_PATH_RE.test(fileName)) {
+      throw new ValidationError(`Unsafe dependency manifest path '${fileName}'`);
+    }
     lines.push(`COPY ${fileName} ./${fileName}`);
   }
 
@@ -253,8 +271,27 @@ export function renderTargetDepsDockerfile(input: {
     lines.push(`RUN ${cmd}`);
   }
 
+  if (
+    validatedAllowScripts.length > 0 &&
+    (steps.some((s) => s.startsWith('npm ')) ||
+      input.copiedFiles.some((f) => path.posix.basename(f) === 'package.json'))
+  ) {
+    lines.push(`RUN npm rebuild -- ${validatedAllowScripts.join(' ')}`);
+  }
+
+  const workspaces = nestedPackageDirs(input.copiedFiles);
+  if (workspaces.length > 0) {
+    // A workspace install links `node_modules/<pkg>` to `packages/<pkg>`, which holds only its
+    // manifest here. Point those links at the source mounted at /workspace when the target runs.
+    lines.push(
+      `RUN [ ! -d node_modules ] || find node_modules -maxdepth 2 -type l | while read -r link; do target="$(readlink -f "$link")"; case "$target" in ${DEPS_APP_DIR}/node_modules/*) ;; ${DEPS_APP_DIR}/*) ln -sfn "${CONTAINER_WORKSPACE}/\${target#${DEPS_APP_DIR}/}" "$link" ;; esac; done`,
+    );
+  }
+  // Dependencies a workspace could not hoist stay in its own node_modules.
+  const nodePath = [`${DEPS_APP_DIR}/node_modules`, ...workspaces.map((dir) => `${DEPS_APP_DIR}/${dir}/node_modules`)].join(':');
+
   lines.push(
-    'ENV NODE_PATH=/opt/antflow-deps/app/node_modules',
+    `ENV NODE_PATH=${nodePath}`,
     'ENV PYTHONPATH=/opt/antflow-deps/site-packages',
     'ENV PATH=/opt/antflow-deps/app/node_modules/.bin:/opt/antflow-deps/site-packages/bin:/opt/antflow-deps/go/bin:/opt/antflow-deps/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     'ENV HOME=/tmp',
@@ -305,6 +342,7 @@ export class TargetSandboxImageBuilder {
     }
     const effectiveBaseImage = customBaseImage || this.baseImage;
     const hasCustomBaseImage = Boolean(customBaseImage);
+    const allowScripts = normalizeAllowScripts(manifest.sandboxBuild?.allowScripts);
 
     if (language === 'other' && !hasCustomBaseImage) {
       return {
@@ -316,22 +354,7 @@ export class TargetSandboxImageBuilder {
       };
     }
 
-    const depFiles: Array<{ name: string; fullPath: string; content: Buffer }> = [];
-    for (const candidate of ALL_DEPENDENCY_CANDIDATE_FILES) {
-      const fullPath = path.join(workspaceDir, candidate);
-      try {
-        const stat = lstatSync(fullPath);
-        if (stat.isFile() && !stat.isSymbolicLink()) {
-          depFiles.push({
-            name: candidate,
-            fullPath,
-            content: readFileSync(fullPath),
-          });
-        }
-      } catch {
-        // File absent; skip
-      }
-    }
+    const depFiles = discoverDependencyFiles(workspaceDir);
 
     if (depFiles.length === 0) {
       return {
@@ -350,7 +373,8 @@ export class TargetSandboxImageBuilder {
           ? [manifest.sandboxBuild.installCommand]
           : [];
 
-    const depFileNames = new Set<string>(depFiles.map((f) => f.name));
+    // Default installs run at the root, so only root manifests choose them.
+    const depFileNames = new Set<string>(depFiles.filter((f) => !f.name.includes('/')).map((f) => f.name));
     const installCommands = resolvePolyglotInstallCommands({
       language,
       hasCustomBaseImage,
@@ -373,6 +397,7 @@ export class TargetSandboxImageBuilder {
       baseImage: effectiveBaseImage,
       language,
       installCommands,
+      allowScripts,
       dependencyFiles: depFiles.map((f) => ({ name: f.name, content: f.content })),
     });
 
@@ -395,6 +420,7 @@ export class TargetSandboxImageBuilder {
       effectiveBaseImage,
       language,
       installCommands,
+      allowScripts,
       depFiles,
       startedAt,
     );
@@ -411,6 +437,7 @@ export class TargetSandboxImageBuilder {
     effectiveBaseImage: string,
     language: TargetLanguage,
     installCommands: readonly string[],
+    allowScripts: readonly string[],
     depFiles: ReadonlyArray<{ name: string; fullPath: string }>,
     startedAt: number,
   ): Promise<TargetImageBuildResult> {
@@ -454,7 +481,9 @@ export class TargetSandboxImageBuilder {
       mkdirSync(buildContextDir, { recursive: true });
       for (const file of depFiles) {
         if (existsSync(file.fullPath)) {
-          copyFileSync(file.fullPath, path.join(buildContextDir, file.name));
+          const destination = path.join(buildContextDir, file.name);
+          mkdirSync(path.dirname(destination), { recursive: true });
+          copyFileSync(file.fullPath, destination);
         }
       }
 
@@ -462,6 +491,7 @@ export class TargetSandboxImageBuilder {
         baseImage: effectiveBaseImage,
         language,
         installCommands,
+        allowScripts,
         copiedFiles: depFiles.map((f) => f.name),
       });
       writeFileSync(path.join(buildContextDir, 'Dockerfile'), dockerfileContent, 'utf-8');

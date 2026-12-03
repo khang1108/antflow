@@ -38,11 +38,10 @@ export const INITIAL_SECURITY_STATE: SecuritySliceState = {
   skillPacks: [],
 };
 
-/** Where the Campaigns page should open: a campaign (optionally its Swarm view) or a target filter. */
+/** Where the Campaigns page should open: a campaign or a target filter. */
 export interface CampaignNavIntent {
   campaignId?: string;
   targetId?: string;
-  view?: 'details' | 'swarm';
 }
 
 export interface AppState extends StoredWorkspace {

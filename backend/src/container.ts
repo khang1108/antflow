@@ -36,6 +36,7 @@ import {
 import { createCampaignStep } from './workflow/pipeline/03-campaign.step';
 import { createCampaignRepository } from './workforce/harness/campaign/campaign.repository';
 import { createCampaignAgentRunRepository, type CampaignAgentRunRepository } from './workforce/harness/campaign/campaignAgentRuns.repository';
+import { createCampaignToolCallRepository } from './workforce/harness/campaign/campaignToolCalls.repository';
 import { createMembersService, type MembersService } from './platform/auth/members.service';
 import { createActivationRequestService, type ActivationRequestService } from './platform/governance/activationRequests';
 import { createPlaybookVersionService, type PlaybookVersionService } from './workflow/campaign/playbookVersions.service';
@@ -49,7 +50,12 @@ import { judgePatch, type TargetCampaignDeps } from './workflow/campaign/targetC
 import { createEngagementStep } from './workflow/pipeline/05-engagement.step';
 import { createGatekeeperReviewer } from './workforce/roles/security-gatekeeper/gatekeeperReview';
 import type { SandboxExecutor } from './engine/sandbox/dockerSandbox';
+import type { StartSidecarsFn } from './engine/sandbox/sidecars';
 import { TargetSandboxImageBuilder } from './engine/sandbox/targetImageBuilder';
+import {
+  createEnvironmentBuilderService,
+  type EnvironmentBuilderService,
+} from './workforce/roles/environment/environmentBuilder';
 import { validateGatewayUpstreamUrl } from './platform/targets/pipelineConfig';
 import { collectTargetSecretsForOrg, decryptTargetDotEnv } from './platform/targets/targetEnvVault';
 import { buildSecurityCodeGraph } from './engine/code-graph';
@@ -120,6 +126,7 @@ import {
 import {
   readManagedSource,
   TargetOnboardingService,
+  type GitExecFn,
 } from './platform/targets/targetOnboarding.service';
 
 export interface ContainerOptions {
@@ -139,6 +146,8 @@ export interface ContainerOptions {
   /** Needed for the exploit step; without it the pipeline ends after reachability. */
   sandbox?: SandboxExecutor;
   targetImageBuilder?: TargetSandboxImageBuilder;
+  gitExecImpl?: GitExecFn;
+  startSidecars?: StartSidecarsFn;
   pipelineSteps?: readonly IncidentPipelineStep[];
   githubPublisherPort?: GitHubPublisherPort;
   worktreeResolver?: WorktreeResolver;
@@ -285,6 +294,7 @@ export interface AppContainer {
     trafficMonitor: TrafficMonitor;
     telemetry: TelemetryService;
     fleetGraph: FleetGraphService;
+    environmentBuilder: EnvironmentBuilderService;
     runtimeStatus: (orgId?: string) => RuntimeStatusSnapshot;
     triggerWatchdogPoll: (
       ctx: RequestContext,
@@ -298,6 +308,7 @@ export interface AppContainer {
   /** Marks whether the loopback Shield Gateway HTTP server is currently listening. */
   setGatewayListening: (listening: boolean) => void;
   targetImageBuilder: TargetSandboxImageBuilder | undefined;
+  gitExecImpl?: GitExecFn;
   /** What a red-team campaign / Arbiter re-confirmation runs with; null without a sandbox. */
   campaignDeps: TargetCampaignDeps | null;
   deployment: DeploymentPort | null;
@@ -534,6 +545,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
   const jobQueue = createJobQueue({ concurrency: 2 });
   const campaigns = createCampaignRepository(dbClient);
   const campaignAgentRuns = createCampaignAgentRunRepository(dbClient);
+  const campaignToolCalls = createCampaignToolCallRepository(dbClient);
   const rulesOfEngagementRepo = createRulesOfEngagementRepository(dbClient);
   const rulesOfEngagement = createRulesOfEngagementService({ repo: rulesOfEngagementRepo, targets: securityTargetsRepo, audits, clock });
   const suppressions = createSuppressionService({ dbClient, clock });
@@ -551,6 +563,22 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     // No answer-keyed regression target ships with the repo, so a skill version's regression fails
     // honestly and an agent-proposed skill is never activated without one.
   });
+  const environmentBuilder = createEnvironmentBuilderService({
+    targets: securityTargetsRepo,
+    auditRepository: audits,
+    clock,
+    jobQueue,
+    resolveAgentModel,
+    collectOrgSecrets,
+    sandbox: options.sandbox,
+    targetImageBuilder,
+    vaultCrypto,
+    targetsRoot,
+    worktreesRoot,
+    systemSlots,
+    ...(options.startSidecars ? { startSidecars: options.startSidecars } : {}),
+    onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
+  });
   const campaignDeps: TargetCampaignDeps | null = options.sandbox
     ? {
         targets: securityTargetsRepo,
@@ -566,7 +594,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
         costRecorder,
         fleetGraphService,
         campaigns,
-        agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+        agentRuns: campaignAgentRuns, toolCalls: campaignToolCalls, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
         blackboard: campaignBlackboard,
         judgeEvidence,
         businessInvariants: businessInvariantsRepo,
@@ -653,7 +681,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     costRecorder,
     fleetGraphService,
     campaigns,
-    agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
+    agentRuns: campaignAgentRuns, toolCalls: campaignToolCalls, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}),
     blackboard: campaignBlackboard,
     judgeEvidence,
     businessInvariants: businessInvariantsRepo,
@@ -697,7 +725,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     pipeline: incidentPipeline, auditRepository: audits,
     clock, resolveAgentModel, collectOrgSecrets, vaultCrypto,
     targetsRoot, worktreesRoot, costRecorder, fleetGraphService,
-    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
+    sandbox: options.sandbox, targetImageBuilder, campaigns, agentRuns: campaignAgentRuns, toolCalls: campaignToolCalls, campaignSlots, systemSlots, rulesOfEngagement: rulesOfEngagementRepo, suppressions, playbookVersions, ...(options.campaign ? { campaignStepBudget: options.campaign.stepBudget } : {}), blackboard: campaignBlackboard,
     judgeEvidence, businessInvariants: businessInvariantsRepo, skillVersions: skillVersionsRepo,
     systems,
     onError: (scope, summary) => process.emitWarning(summary, { type: 'AntflowBackgroundJob', code: scope }),
@@ -741,6 +769,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     blackboard: campaignBlackboard,
     agentRuns: campaignAgentRuns,
     judgeEvidence,
+    toolCalls: campaignToolCalls,
     collectOrgSecrets,
   });
   const campaignSteering = createCampaignSteeringService({
@@ -1010,6 +1039,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
       trafficMonitor,
       telemetry,
       fleetGraph: fleetGraphService,
+      environmentBuilder,
       runtimeStatus,
       triggerWatchdogPoll,
       threatWatchdog,
@@ -1018,6 +1048,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     gateway,
     setGatewayListening,
     targetImageBuilder,
+    ...(options.gitExecImpl ? { gitExecImpl: options.gitExecImpl } : {}),
     campaignDeps,
     deployment: options.deployment ?? null,
     targetsRoot,
@@ -1026,7 +1057,7 @@ export function createContainer(options: ContainerOptions = {}): AppContainer {
     close: async () => {
       gatewayListening = false;
       await Promise.all([outboxDispatcher.stop(), prStatusPoller.stop(), containmentJob.stop(), rolloutTicker.stop(), anomalyJob?.stop(), osvWatchdogJob.stop(), auditScheduler.stop(), threatWatchdog.stop()]);
-      await skillImprovement.idle();
+      await Promise.all([skillImprovement.idle(), environmentBuilder.idle()]);
       await gateway.stop();
       await options.deployment?.stopAll().catch(() => undefined);
       dbClient.close();

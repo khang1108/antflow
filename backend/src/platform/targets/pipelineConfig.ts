@@ -3,6 +3,11 @@ import path from 'node:path';
 import { z } from 'zod';
 import { ForbiddenError, ValidationError } from '../../core/errors';
 import {
+  npmPackageNameSchema,
+  SAFE_DOCKER_IMAGE_RE,
+  sidecarServiceSpecSchema,
+} from '../../contracts/environmentPlan';
+import {
   targetManifestSchema,
   type TargetEcosystem,
   type TargetLanguage,
@@ -12,7 +17,7 @@ import { assertRepoRefIsNotInternal } from './targetRegistry';
 
 const MAX_PIPELINE_YAML_BYTES = 32 * 1024;
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-export const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,160}(?::[A-Za-z0-9._-]{1,80})?$/;
+export { SAFE_DOCKER_IMAGE_RE };
 
 export const pipelineLanguageInputSchema = z
   .enum([
@@ -71,6 +76,7 @@ export const pipelineConfigSchema = z.object({
           z.array(z.string().trim().min(1).max(300)).min(1).max(10),
         ])
         .optional(),
+      allowScripts: z.array(npmPackageNameSchema).max(20).optional(),
       command: z.string().trim().min(1).max(300).optional(),
     })
     .optional(),
@@ -91,6 +97,14 @@ export const pipelineConfigSchema = z.object({
         .max(500)
         .optional(),
     })
+    .optional(),
+  services: z
+    .array(sidecarServiceSpecSchema)
+    .max(5)
+    .refine(
+      (svcs) => new Set(svcs.map((s) => s.kind)).size === svcs.length,
+      'Duplicate sidecar service kind',
+    )
     .optional(),
   skills: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
 });
@@ -188,6 +202,8 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
   let currentSectionIndent: number | null = null;
   let pendingChildListKey: string | null = null;
   let pendingChildListIndent: number | null = null;
+  let currentListItemObj: Record<string, unknown> | null = null;
+  let currentListItemChildIndent: number | null = null;
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const lineNumber = idx + 1;
@@ -211,6 +227,8 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
       currentSectionIndent = null;
       pendingChildListKey = null;
       pendingChildListIndent = null;
+      currentListItemObj = null;
+      currentListItemChildIndent = null;
 
       const colonIdx = content.indexOf(':');
       if (colonIdx <= 0) {
@@ -269,8 +287,50 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
       continue;
     }
 
+    if (
+      currentListItemObj !== null &&
+      currentSectionMode === 'list' &&
+      currentSectionIndent !== null &&
+      indent > currentSectionIndent
+    ) {
+      if (currentListItemChildIndent === null) {
+        currentListItemChildIndent = indent;
+      } else if (indent !== currentListItemChildIndent) {
+        throw new ValidationError(
+          `Line ${lineNumber}: inconsistent indentation under '${currentSectionKey}' list item (expected ${currentListItemChildIndent} spaces)`,
+        );
+      }
+      if (content.startsWith('- ') || content === '-') {
+        throw new ValidationError(
+          `Line ${lineNumber}: expected 'key: value' inside list item under '${currentSectionKey}'`,
+        );
+      }
+      const colonIdx = content.indexOf(':');
+      if (colonIdx <= 0) {
+        throw new ValidationError(
+          `Line ${lineNumber}: expected 'key: value' inside list item under '${currentSectionKey}'`,
+        );
+      }
+      const itemKey = content.slice(0, colonIdx).trim();
+      assertSafeKey(itemKey, lineNumber);
+      const itemRest = stripInlineYamlComment(content.slice(colonIdx + 1));
+      if (itemRest === '') {
+        throw new ValidationError(
+          `Line ${lineNumber}: empty or nested value for '${itemKey}' inside list item under '${currentSectionKey}' is not supported`,
+        );
+      }
+      if (itemRest.startsWith('[') && itemRest.endsWith(']')) {
+        currentListItemObj[itemKey] = parseInlineYamlList(itemRest, lineNumber);
+      } else {
+        currentListItemObj[itemKey] = parseYamlScalar(itemRest, lineNumber);
+      }
+      continue;
+    }
+
     pendingChildListKey = null;
     pendingChildListIndent = null;
+    currentListItemObj = null;
+    currentListItemChildIndent = null;
 
     if (currentSectionIndent === null) {
       currentSectionIndent = indent;
@@ -296,7 +356,25 @@ export function parseSafePipelineYamlObject(yamlText: string): Record<string, un
           `Line ${lineNumber}: empty list item under '${currentSectionKey}'`,
         );
       }
-      (root[currentSectionKey] as unknown[]).push(parseYamlScalar(itemRaw, lineNumber));
+      if (/^[A-Za-z0-9_-]+\s*:(?:\s|$)/.test(itemRaw)) {
+        const colonIdx = itemRaw.indexOf(':');
+        const itemKey = itemRaw.slice(0, colonIdx).trim();
+        assertSafeKey(itemKey, lineNumber);
+        const itemRest = stripInlineYamlComment(itemRaw.slice(colonIdx + 1));
+        const itemObj: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+        if (itemRest !== '') {
+          if (itemRest.startsWith('[') && itemRest.endsWith(']')) {
+            itemObj[itemKey] = parseInlineYamlList(itemRest, lineNumber);
+          } else {
+            itemObj[itemKey] = parseYamlScalar(itemRest, lineNumber);
+          }
+        }
+        (root[currentSectionKey] as unknown[]).push(itemObj);
+        currentListItemObj = itemObj;
+        currentListItemChildIndent = null;
+      } else {
+        (root[currentSectionKey] as unknown[]).push(parseYamlScalar(itemRaw, lineNumber));
+      }
       continue;
     }
 
@@ -382,7 +460,13 @@ export function stringifyPipelineYaml(config: PipelineConfig): string {
   ];
 
   const installSteps = normalizeInstallList(config.build?.install);
-  if (config.build?.image || installSteps.length > 0 || config.build?.command) {
+  const allowScripts = config.build?.allowScripts ?? [];
+  if (
+    config.build?.image ||
+    installSteps.length > 0 ||
+    allowScripts.length > 0 ||
+    config.build?.command
+  ) {
     lines.push('', 'build:');
     if (config.build?.image) {
       lines.push(`  image: ${formatYamlScalar(config.build.image)}`);
@@ -393,6 +477,12 @@ export function stringifyPipelineYaml(config: PipelineConfig): string {
       lines.push('  install:');
       for (const step of installSteps) {
         lines.push(`    - ${formatYamlScalar(step)}`);
+      }
+    }
+    if (allowScripts.length > 0) {
+      lines.push('  allowScripts:');
+      for (const pkg of allowScripts) {
+        lines.push(`    - ${formatYamlScalar(pkg)}`);
       }
     }
     if (config.build?.command) {
@@ -412,6 +502,16 @@ export function stringifyPipelineYaml(config: PipelineConfig): string {
 
   if (config.gateway?.upstreamUrl) {
     lines.push('', 'gateway:', `  upstreamUrl: ${formatYamlScalar(config.gateway.upstreamUrl)}`);
+  }
+
+  if (config.services && config.services.length > 0) {
+    lines.push('', 'services:');
+    for (const svc of config.services) {
+      lines.push(`  - kind: ${svc.kind}`);
+      if (svc.initSql) {
+        lines.push(`    initSql: ${formatYamlScalar(svc.initSql)}`);
+      }
+    }
   }
 
   const skills = config.skills && config.skills.length > 0 ? config.skills : ['owasp-deep'];
@@ -706,7 +806,9 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
       : ['owasp-deep', 'fintech-superapp-tt77', 'anti-scam-patterns'];
 
   const installCommands = normalizeInstallList(config.build?.install);
+  const allowScripts = config.build?.allowScripts ?? [];
   const baseImage = config.build?.image;
+  const services = config.services ?? [];
 
   const normalizedConfig: PipelineConfig = {
     ...config,
@@ -721,6 +823,7 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
   const hasSandboxBuildFields =
     Boolean(baseImage) ||
     installCommands.length > 0 ||
+    allowScripts.length > 0 ||
     Boolean(config.build?.command) ||
     ecosystems.length > 0;
 
@@ -747,11 +850,13 @@ export function compilePipelineYamlToManifest(options: CompilePipelineToManifest
                   installCommand: installCommands[0],
                 }
               : {}),
+            ...(allowScripts.length > 0 ? { allowScripts } : {}),
             ...(config.build?.command ? { buildCommand: config.build.command } : {}),
             ...(ecosystems.length > 0 ? { ecosystems } : {}),
           },
         }
       : {}),
+    ...(services.length > 0 ? { services } : {}),
     defaultSkillPacks,
     dependencyManifests: detectedLockfiles,
     ...(effectivePort && healthPath
@@ -837,19 +942,25 @@ export function manifestToPipelineYaml(manifest: TargetManifest): string {
         ? explicitInstalls[0]
         : undefined;
 
+  const allowScripts = manifest.sandboxBuild?.allowScripts ?? [];
+
   return stringifyPipelineYaml({
     version: 1,
     service: {
       name: manifest.displayName,
       language: serializedLanguage,
     },
-    ...(manifest.sandboxBuild?.baseImage || installField || manifest.sandboxBuild?.buildCommand
+    ...(manifest.sandboxBuild?.baseImage ||
+    installField ||
+    allowScripts.length > 0 ||
+    manifest.sandboxBuild?.buildCommand
       ? {
           build: {
             ...(manifest.sandboxBuild?.baseImage
               ? { image: manifest.sandboxBuild.baseImage }
               : {}),
             ...(installField ? { install: installField } : {}),
+            ...(allowScripts.length > 0 ? { allowScripts } : {}),
             ...(manifest.sandboxBuild?.buildCommand
               ? { command: manifest.sandboxBuild.buildCommand }
               : {}),
@@ -866,6 +977,9 @@ export function manifestToPipelineYaml(manifest: TargetManifest): string {
     },
     ...(manifest.production?.upstreamUrl
       ? { gateway: { upstreamUrl: manifest.production.upstreamUrl } }
+      : {}),
+    ...(manifest.services && manifest.services.length > 0
+      ? { services: manifest.services }
       : {}),
     skills: [...manifest.defaultSkillPacks],
   });

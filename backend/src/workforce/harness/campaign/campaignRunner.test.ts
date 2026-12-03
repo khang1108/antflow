@@ -420,6 +420,37 @@ describe('runRedCampaign — agent-run lineage (plan 2026-12-02 §3.4)', () => {
     expect(recorded.every((r) => r.finishedAt !== null)).toBe(true);
   });
 
+  it('hands every tool call to the tool-call ledger under its run, principal values masked', async () => {
+    const { deps, input } = setup({
+      reconModel: byAgent(
+        {
+          'red-lead': [
+            call('spawn_agent', { agent: 'authz-prober', task: 'replay with Bearer a', playbookId: 'api1-bola' }, 's1'),
+            call('finish_task', { summary: 'done' }, 's2'),
+          ],
+        },
+        [call('finish_task', { summary: 'nothing to do' }, 'l1')],
+      ),
+      redModel: recordingHunter('probed_negative'),
+      verdict: rejectAll,
+    });
+    const runs = withLedger(deps);
+    const recordedCalls: Array<{ runId: string; step: number; toolName: string; input: unknown }> = [];
+    deps.toolCallLedger = {
+      record: async (event) => {
+        for (const c of event.calls) recordedCalls.push({ runId: event.runId, step: event.step, toolName: c.toolName, input: c.input });
+      },
+    };
+
+    const result = await runRedCampaign(deps, input);
+
+    const lead = (await runs.listByCampaign(ORG, result.campaign.id)).find((r) => r.agent === 'red-lead');
+    const leadCalls = recordedCalls.filter((c) => c.runId === lead?.id);
+    expect(leadCalls.map((c) => [c.step, c.toolName])).toEqual([[1, 'spawn_agent'], [2, 'finish_task']]);
+    expect(JSON.stringify(leadCalls[0]!.input)).toContain('{{principal:merchant_a}}');
+    expect(JSON.stringify(recordedCalls)).not.toContain('with Bearer a');
+  });
+
   it('gives an orchestrator fallback hunter no parent', async () => {
     const { deps, input } = setup({ reconModel: skippingLead(), redModel: recordingHunter('probed_negative'), verdict: rejectAll });
     const runs = withLedger(deps);

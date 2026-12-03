@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { AppContainer } from '../../container';
+import { FleetCoordinationService } from '../../platform/fleet/fleetCoordination.service';
+import { TargetOnboardingService } from '../../platform/targets/targetOnboarding.service';
 import { authRoutes } from './auth.routes';
 import { integrationsRoutes } from './integrations.routes';
 import { securityRoutes } from './security';
@@ -31,6 +33,27 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     requireRoles: guards.requireRoles,
   });
 
+  const fleetCoordinationService = new FleetCoordinationService(
+    services.fleetGraph,
+    container.repositories.securityTargets,
+  );
+  const targetOnboardingService = new TargetOnboardingService({
+    targetsRepo: container.repositories.securityTargets,
+    orgRepo: container.repositories.organizations,
+    audits: container.repositories.audits,
+    clock: container.security.clock,
+    targetsRoot: container.targetsRoot,
+    worktreesRoot: container.worktreesRoot,
+    vaultCrypto: container.security.vaultCrypto,
+    gateway: container.gateway,
+    targetImageBuilder: container.targetImageBuilder,
+    fleetGraphService: services.fleetGraph,
+    fleetCoordinationService,
+    githubIntegration: services.githubIntegration,
+    environmentSetup: services.environmentBuilder,
+    ...(container.gitExecImpl ? { gitExecImpl: container.gitExecImpl } : {}),
+  });
+
   await app.register(securityRoutes, {
     prefix: '/security',
     incidents: services.incidents,
@@ -48,6 +71,11 @@ export const v1Router: FastifyPluginAsync<V1RouterOptions> = async (
     triggerWatchdogPoll: services.triggerWatchdogPoll,
     threatWatchdog: services.threatWatchdog,
     costRecorder: services.costRecorder,
+    fleetGraphService: services.fleetGraph,
+    fleetCoordinationService,
+    targetOnboardingService,
+    environmentBuilder: services.environmentBuilder,
+    ...(container.gitExecImpl ? { gitExecImpl: container.gitExecImpl } : {}),
     requireRoles: guards.requireRoles,
     incidentsRepo: container.repositories.incidents,
     targetsRepo: container.repositories.securityTargets,

@@ -34,10 +34,10 @@ const TEAM_AVATAR: Record<
   TelemetryTeamItem['team'],
   { initials: string; color: AvatarAccentColor; subtitle: string }
 > = {
-  red: { initials: 'RD', color: 'pink', subtitle: 'Offensive exploit & recon agents' },
-  blue: { initials: 'BL', color: 'blue', subtitle: 'Root-cause, patching & regression agents' },
-  arbiter: { initials: 'AR', color: 'purple', subtitle: 'Independent judge & gatekeeper verification' },
-  intel: { initials: 'IN', color: 'teal', subtitle: 'Advisory triage, threat intel & anomaly hunts' },
+  red: { initials: 'RD', color: 'pink', subtitle: 'Find security weaknesses' },
+  blue: { initials: 'BL', color: 'blue', subtitle: 'Fix issues and test changes' },
+  arbiter: { initials: 'AR', color: 'purple', subtitle: 'Verify findings and fixes' },
+  intel: { initials: 'IN', color: 'teal', subtitle: 'Monitor threats and alerts' },
 };
 
 export function WorkforceCostPanel({
@@ -69,10 +69,10 @@ export function WorkforceCostPanel({
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
               <Cpu className="h-4 w-4 text-zinc-300" />
-              Agent Teams Cost &amp; Compute
+              Team Activity
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Per-team token spend, sandbox runtime, open agent runs, and active incident
+              Compare team usage and ongoing work.
             </p>
           </div>
           <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-3 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">

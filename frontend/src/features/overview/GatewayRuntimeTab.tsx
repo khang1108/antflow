@@ -81,7 +81,7 @@ export function GatewayRuntimeTab({
       {/* Staging Canary Rollouts & M6 Rollback Latency */}
       <CanaryRollouts m6={m6} rollouts={rollouts} onOpenIncident={onOpenIncident} nowMs={nowMs} />
 
-      {/* Bottom 2-col: Open Anomaly Clusters + Recent Blocked Detections */}
+      {/* Bottom 2-col: Open Anomaly Clusters + Blocked Requests */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <AnomalyClusters clusters={clusters} evidenceByClusterId={evidenceByClusterId} onOpenIncident={onOpenIncident} nowMs={nowMs} />
 
@@ -90,10 +90,10 @@ export function GatewayRuntimeTab({
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
                 <ShieldAlert className="h-4 w-4 text-rose-400" />
-                Recent Blocked Detections
+                Blocked Requests
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                PII-masked paths intercepted by active Shield Gateway block rules
+                See which requests were blocked.
               </p>
             </div>
             <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
@@ -106,7 +106,7 @@ export function GatewayRuntimeTab({
               <div className="px-5 py-6 text-xs text-rose-400">{detectionsError}</div>
             ) : detections.length === 0 ? (
               <div className="px-5 py-8 text-center text-xs text-zinc-400">
-                No blocked requests recorded yet.
+                No blocked requests yet.
               </div>
             ) : (
               detections.map((d) => (

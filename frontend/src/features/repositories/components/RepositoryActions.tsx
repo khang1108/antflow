@@ -9,14 +9,6 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { Select } from '@/shared/ui/Select';
 import type { AppRoute, CampaignNavIntent, KnowledgeGraphNavIntent } from '@/store/useAppStore';
-import {
-  Building2,
-  Network,
-  RefreshCw,
-  ScanSearch,
-  SlidersHorizontal,
-  Trash2
-} from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 
 interface RepositoryActionsProps {
@@ -67,9 +59,9 @@ export function RepositoryActions({
           }
           className="h-7.5 font-mono text-[0.75rem]"
           options={[
-            { value: 'off', label: 'off' },
-            { value: 'nightly_diff', label: 'nightly_diff' },
-            { value: 'weekly_full', label: 'weekly_full' },
+            { value: 'off', label: 'Off' },
+            { value: 'nightly_diff', label: 'Nightly' },
+            { value: 'weekly_full', label: 'Weekly' },
           ]}
         />
       </label>
@@ -77,6 +69,7 @@ export function RepositoryActions({
       <Button
         variant="secondary"
         size="xs"
+        className="border-sky-400/25 bg-sky-400/10 text-sky-200 hover:border-sky-400/40 hover:bg-sky-400/15 hover:text-sky-100"
         onClick={() =>
           openKnowledgeGraph({
             level: 'service',
@@ -84,12 +77,10 @@ export function RepositoryActions({
           })
         }
       >
-        <Network className="h-3 w-3" />
-        Knowledge Graph
+        View Graph
       </Button>
 
-      <Button variant="secondary" size="xs" onClick={() => openCampaign({ targetId: target.targetId })}>
-        <ScanSearch className="h-3 w-3" />
+      <Button variant="secondary" size="xs" className="border-emerald-400/25 bg-emerald-400/10 text-emerald-200 hover:border-emerald-400/40 hover:bg-emerald-400/15 hover:text-emerald-100" onClick={() => openCampaign({ targetId: target.targetId })}>
         Campaigns
       </Button>
 
@@ -98,7 +89,6 @@ export function RepositoryActions({
         size="xs"
         onClick={() => flyToOfficeDepartment(target.targetId, setRoute)}
       >
-        <Building2 className="h-3 w-3" />
         3D Campus
       </Button>
 
@@ -113,8 +103,7 @@ export function RepositoryActions({
         }
         onClick={() => openRepoConfigModal(target.targetId)}
       >
-        <SlidersHorizontal className="h-3 w-3" />
-        Pipeline &amp; .env
+        Configure
       </Button>
 
       <Button
@@ -128,10 +117,7 @@ export function RepositoryActions({
         }
         onClick={() => void handleResync(target)}
       >
-        <RefreshCw
-          className={`h-3 w-3 ${resyncing ? 'animate-spin' : ''}`}
-        />
-        {resyncing ? 'Syncing…' : 'Sync & Re-Graphify'}
+        {resyncing ? 'Syncing…' : 'Sync'}
       </Button>
 
       <Button
@@ -141,7 +127,6 @@ export function RepositoryActions({
         title={isOrgAdmin ? 'Deboard and remove repository' : 'org_admin required'}
         onClick={() => setRemoveTarget(target)}
       >
-        <Trash2 className="h-3 w-3" />
         Remove
       </Button>
     </div>

@@ -23,6 +23,7 @@ import {
   type SecurityCodeGraph,
 } from '../../engine/code-graph';
 import { approvalGateArtifactSchema, type ApprovalGateArtifact } from '../../contracts/types';
+import { environmentPlanSchema, type EnvironmentPlan } from '../../contracts/environmentPlan';
 import {
   impactCheckSpecSchema,
   MAX_ENGAGEMENT_ROUNDS_PER_FINDING,
@@ -88,6 +89,17 @@ export type ContainmentProposer = (
   input: ContainmentProposalInput,
 ) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
+export interface TryEnvironmentResult {
+  stage: 'validate' | 'build' | 'boot' | 'health';
+  ok: boolean;
+  log: string;
+  note?: string;
+}
+
+export type EnvironmentPlanTester = (
+  plan: EnvironmentPlan,
+) => Promise<TryEnvironmentResult> | TryEnvironmentResult;
+
 export interface SecurityToolsContext {
   orgId: string;
   /** The agent whose run receives these tools; every scoped call is checked and audited under it. */
@@ -113,6 +125,7 @@ export interface SecurityToolsContext {
   /** Optional org-scoped multi-repo FleetKnowledgeGraph provider for cross-service exploration. */
   fleetGraphProvider?: () => Promise<FleetKnowledgeGraph> | FleetKnowledgeGraph;
   httpProber?: SandboxHttpProber;
+  environmentTester?: EnvironmentPlanTester;
   trafficReader?: TrafficReader;
   containmentProposer?: ContainmentProposer;
   execFileSyncFn?: typeof execFileSync;
@@ -851,10 +864,38 @@ const proposeContainmentInputSchema = z.object({
 });
 
 const NOT_AVAILABLE_IN_PHASE = 'not_available_in_phase' as const;
+const MAX_ENVIRONMENT_TRIES = 3;
+const ENV_TRY_LOG_MAX_BYTES = 4096;
+const ENV_TRY_TRUNCATION_PREFIX = '[...truncated to 4KB]\n';
+
+/** Bounds a string to at most `maxBytes` UTF-8 bytes, keeping the tail at a valid codepoint boundary. */
+export function capUtf8Tail(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return '';
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.byteLength <= maxBytes) {
+    return text;
+  }
+  const prefixBuf = Buffer.from(ENV_TRY_TRUNCATION_PREFIX, 'utf8');
+  if (maxBytes <= prefixBuf.byteLength) {
+    let start = buf.byteLength - maxBytes;
+    while (start < buf.byteLength && (buf[start]! & 0b1100_0000) === 0b1000_0000) {
+      start += 1;
+    }
+    return buf.subarray(start).toString('utf8');
+  }
+  const tailMax = maxBytes - prefixBuf.byteLength;
+  let start = buf.byteLength - tailMax;
+  while (start < buf.byteLength && (buf[start]! & 0b1100_0000) === 0b1000_0000) {
+    start += 1;
+  }
+  return `${ENV_TRY_TRUNCATION_PREFIX}${buf.subarray(start).toString('utf8')}`;
+}
+
 const getContextPackInputSchema = z.object({});
 
 export function createSecurityTools(context: SecurityToolsContext) {
   let httpProbeCount = 0;
+  let environmentTryCount = 0;
 
   return {
     get_context_pack: tool({
@@ -1464,6 +1505,47 @@ export function createSecurityTools(context: SecurityToolsContext) {
               requests: input.requests,
             });
             return context.secretRedactor.redactObject(result);
+          },
+        ),
+    }),
+
+    try_environment: tool({
+      description:
+        'Validate an EnvironmentPlan, build its dependency image, boot an isolated sandbox with any requested sidecars, and probe the healthcheck. Returns { stage, ok, log } capped to 4KB and redacted (max 3 tries per run).',
+      inputSchema: environmentPlanSchema,
+      execute: async (
+        input,
+      ): Promise<TryEnvironmentResult | { status: 'not_available_in_phase' }> =>
+        runGated(
+          context,
+          gateParams(context, 'sandbox:environment:try', context.sessionId),
+          async () => {
+            if (!context.environmentTester) {
+              return { status: NOT_AVAILABLE_IN_PHASE };
+            }
+            if (environmentTryCount >= MAX_ENVIRONMENT_TRIES) {
+              return {
+                stage: 'validate' as const,
+                ok: false,
+                log: 'Maximum of 3 try_environment attempts reached for this run.',
+              };
+            }
+            environmentTryCount += 1;
+            const raw = await context.environmentTester(input);
+            const redacted = context.secretRedactor.redact(raw.log);
+            const capped = capUtf8Tail(redacted, ENV_TRY_LOG_MAX_BYTES);
+            const reRedacted = context.secretRedactor.redact(capped);
+            const log =
+              Buffer.byteLength(reRedacted, 'utf8') > ENV_TRY_LOG_MAX_BYTES
+                ? context.secretRedactor.redact(capUtf8Tail(reRedacted, ENV_TRY_LOG_MAX_BYTES))
+                : reRedacted;
+            const note = raw.note !== undefined ? context.secretRedactor.redact(raw.note) : undefined;
+            return {
+              stage: raw.stage,
+              ok: raw.ok,
+              log,
+              ...(note ? { note } : {}),
+            };
           },
         ),
     }),
