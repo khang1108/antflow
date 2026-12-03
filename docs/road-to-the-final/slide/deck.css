@@ -528,12 +528,61 @@ body.notes-open .deck-viewport {
 
 .s01-brand {
   font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
+  font-size: 50px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
   color: #F08A59;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+.s01-team {
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline-blueprint);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  text-transform: none;
+}
+
+.s01-team-head {
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  color: var(--ink-secondary);
+}
+
+.s01-team-head strong {
+  color: #F08A59;
+  font-weight: 700;
+}
+
+.s01-team-sep {
+  margin: 0 14px;
+  opacity: 0.5;
+}
+
+.s01-team-members {
+  display: flex;
+  gap: 56px;
+}
+
+.s01-team-members p {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+.s01-team-members strong {
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-pure);
 }
 
 .s01-hero {
