@@ -4,6 +4,12 @@ Completed work moved out of `AGENTS.md` Section 8 (Current Status Checkpoint) on
 
 *The plan files (`2026-11-21-PLAN.md` F01–F13/U01–U10, `2026-11-22-P{1,1.5,2,3}-PLAN.md`, and `2026-11-25-P4-PLAN.md`) were removed once P1–P4 shipped; they remain in git history (P1–P3 last present at `62b5f8f`; `2026-11-25-P4-PLAN.md` removed in `3ff15e0`, last present in tree at `5ea4b54` / on `develop` at `eb6e097`, last modified at `93d9b3d`). Items still open from them are listed under* Open backlog *below.*
 
+## 2026-12-03 — CVE input linked to its campaign and incident
+
+- **Two input kinds, kept apart:** an *audit* is started by hand (New Code Audit) or on a schedule; a *CVE/OSV import* is the other input. A CVE imported in Signal Sources → Advisories & VEX → Threat Pattern Hunting (a curated CVE card, or a bulletin keyed `CVE-…`/`GHSA-…`) now starts a focused campaign of kind `advisory`, and a judge-confirmed finding opens a `cve` incident (title prefix `[CVE]`). An engineer's own report stays `audit`.
+- **Deviation from design §6, decided 2026-12-03:** `cve` used to mean only the OSV advisory chain (installed package: digest + exposure + VEX). It now also covers a CVE pattern hunted in the code: such an incident carries a hypothesis, no digest and no VEX statement. `resolveExploitSubject` takes the advisory path when a digest exists, the hypothesis path otherwise.
+- **Input → campaign → incident is visible:** migration `0004_cve_signal_links.sql` (`threat_hunt_runs.audit_run_id`, `campaigns.origin_ref`). The bulletin list links each hunt to its campaign and incidents; Campaigns shows "advisory · from CVE-2025-29927"; the hunt toast counts campaigns started (it counted `incident_opened`, which focused hunts never produce).
+
 ## v8.0 — 2026-12-02 (bản chốt nộp thi)
 
 - **Agents, not workers** (PR #38 → `develop` → `main`, PR #67): 21 markdown agents in four teams (`red`, `blue`, `arbiter`, `intel`) replace the 8 persistent workers, JD, capability grants, `Assignment` and `WorkSession`. Permissions are code (`agentPermissions.ts`: tool allowlist, `HUMAN_GATED_SCOPES`, team ceilings); per-team / per-agent model, effort ceiling and kill switch. Spec: `docs/plans/2026-12-02-agents-not-workers.md` (deviations in §9).

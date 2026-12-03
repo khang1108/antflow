@@ -121,8 +121,9 @@ export function createCampaignStep(deps: CampaignStepDeps): IncidentPipelineStep
     async run({ ctx, incident: received, incidents }) {
       let incident = received;
       if (incident.status === 'received') {
-        // Design §6: an advisory incident exists only once the advisory chain's campaign confirmed
-        // an exploit, so it always carries that candidate. One without it predates the chain.
+        // Design §6: a CVE incident exists only once a campaign confirmed an exploit (the advisory
+        // chain's, or the focused campaign of a CVE imported as a threat bulletin), so it always
+        // carries that candidate. One without it predates the chain.
         if (incident.source === 'cve' && !incident.detail.campaignCandidate) {
           return { kind: 'terminal', status: 'failed', reason: 'Advisory incident was not opened by the advisory chain (no confirmed campaign candidate)' };
         }

@@ -14,7 +14,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { cn } from '@/shared/lib/cn';
 import { useAppStore } from '@/store/useAppStore';
 import { CampaignDetail } from './CampaignDetail';
-import { campaignScopeLabel, campaignStatusText } from './components/trace/campaignStatusText';
+import { campaignOriginLabel, campaignScopeLabel, campaignStatusText } from './components/trace/campaignStatusText';
 import { errorMessage } from './useEngineerRole';
 
 const POLL_MS = 4000;
@@ -156,7 +156,7 @@ export function CampaignsPage() {
                     <span className={cn('shrink-0 text-[0.6875rem]', status.className)}>{status.label}</span>
                   </span>
                   <span className="mt-0.5 block truncate text-[0.6875rem] tabular-nums text-zinc-500">
-                    {c.kind} · {new Date(c.createdAt).toLocaleString()}
+                    {campaignOriginLabel(c)} · {new Date(c.createdAt).toLocaleString()}
                   </span>
                 </button>
               </li>

@@ -45,6 +45,8 @@ export interface CampaignDto {
   /** Design §10 row 4: live steering state, read by the runner before every agent step. */
   control: CampaignControlDto;
   stoppedAgents: string[];
+  /** The signal that started this campaign (e.g. 'CVE-2025-29927'); null for a plain audit. */
+  originRef?: string | null;
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;

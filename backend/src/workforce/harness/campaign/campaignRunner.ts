@@ -129,6 +129,8 @@ export interface RunRedCampaignInput {
   onCreated?: (campaignId: string) => Promise<void>;
   /** Plan 6.10 / 6.11: a focused run (runtime anomaly, threat bulletin, graph-less target). */
   focus?: CampaignFocus;
+  /** The signal that started this campaign (e.g. 'CVE-2025-29927'), shown on the campaign. */
+  originRef?: string;
 }
 
 /**
@@ -420,6 +422,7 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
       cellsGenerated: entry.cells.length,
     })),
     budgetStepsMax: input.budgetStepsMax,
+    ...(input.originRef ? { originRef: input.originRef } : {}),
     nowIso: deps.clock.now().toISOString(),
   });
   const campaignId = campaign.id;

@@ -405,6 +405,7 @@ export function createAdvisoryChainService(deps: AdvisoryChainDeps): AdvisoryCha
             system: { descriptor: { ...descriptor, members: descriptor.members.filter((m) => prepared.members.some((p) => p.target.targetId === m.targetId)) }, members: prepared.members },
             usage,
             kind: 'advisory',
+            originRef: digest.advisoryId,
             findingKey: 'campaign',
             accountableHumanId: target.ownerPrincipalId,
             sessionId: chainId,

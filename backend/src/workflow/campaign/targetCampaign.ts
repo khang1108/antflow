@@ -679,6 +679,8 @@ export interface RunTargetCampaignInput extends CampaignRuntimeScope {
   incidentPaths?: RunRedCampaignInput['incidentPaths'];
   /** Plan 6.10 / 6.11: a focused run (see CampaignFocus). */
   focus?: RunRedCampaignInput['focus'];
+  /** The signal that started this campaign (e.g. 'CVE-2025-29927'). */
+  originRef?: string;
   onAgentTrace?: RunRedCampaignDeps['onAgentTrace'];
 }
 
@@ -1055,6 +1057,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
           targetId: target.targetId,
           kind: input.kind,
           ...(input.focus ? { focus: input.focus } : {}),
+          ...(input.originRef ? { originRef: input.originRef } : {}),
           ...(deps.campaignStepBudget ? { budgetStepsMax: deps.campaignStepBudget } : {}),
           accountableHumanId: input.accountableHumanId,
           sessionId: input.sessionId,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../../../db/client';
 import {
+  auditRuns,
   threatBulletins,
   threatHuntRuns,
   watchdogAdvisoryAssessments,
@@ -11,9 +12,11 @@ import {
 import type { AdvisorySeverity } from '../../../contracts/incident';
 import type { AttackPatternCard } from './curatedBulletins';
 import type {
+  NewThreatHuntRun,
   ThreatBulletinRecord,
   ThreatHuntOutcome,
   ThreatHuntRunRecord,
+  ThreatHuntRunView,
   UpdateWatchdogConfigInput,
   WatchdogConfig,
 } from './threatPatternEngine';
@@ -165,9 +168,20 @@ function toHuntRun(row: typeof threatHuntRuns.$inferSelect): ThreatHuntRunRecord
     prefilterReason: row.prefilterReason,
     outcome: row.outcome as ThreatHuntOutcome,
     incidentId: row.incidentId ?? null,
+    auditRunId: row.auditRunId ?? null,
     matchedFiles: JSON.parse(row.matchedFilesJson) as string[],
     createdAt: row.createdAt,
   };
+}
+
+function parseIncidentIds(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export function createWatchdogRepository(dbClient: DatabaseClient) {
@@ -416,7 +430,8 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
       return row ? toHuntRun(row) : null;
     },
 
-    async recordHuntRun(input: Omit<ThreatHuntRunRecord, 'id'>): Promise<ThreatHuntRunRecord> {
+    async recordHuntRun(newRun: NewThreatHuntRun): Promise<ThreatHuntRunRecord> {
+      const input: Omit<ThreatHuntRunRecord, 'id'> = { ...newRun, auditRunId: newRun.auditRunId ?? null };
       const id = `thr_${randomUUID().slice(0, 12)}`;
       await dbClient.db.insert(threatHuntRuns).values({
         id,
@@ -429,6 +444,7 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
         prefilterReason: input.prefilterReason,
         outcome: input.outcome,
         incidentId: input.incidentId,
+        auditRunId: input.auditRunId,
         matchedFilesJson: JSON.stringify(input.matchedFiles),
         createdAt: input.createdAt,
       });
@@ -438,13 +454,33 @@ export function createWatchdogRepository(dbClient: DatabaseClient) {
     async listHuntRunsForBulletin(
       orgId: string,
       bulletinId: string,
-    ): Promise<ThreatHuntRunRecord[]> {
+    ): Promise<ThreatHuntRunView[]> {
       const rows = await dbClient.db
         .select()
         .from(threatHuntRuns)
         .where(and(eq(threatHuntRuns.orgId, orgId), eq(threatHuntRuns.bulletinId, bulletinId)))
         .orderBy(desc(threatHuntRuns.createdAt));
-      return rows.map(toHuntRun);
+      const runs = rows.map(toHuntRun);
+      // Two queries, not a join: the client maps rows by column name, so same-named columns of two
+      // tables would collide. The audit runs are read within the same org only.
+      const auditRunIds = [...new Set(runs.map((r) => r.auditRunId).filter((id): id is string => id !== null))];
+      const auditRows =
+        auditRunIds.length === 0
+          ? []
+          : await dbClient.db
+              .select({ id: auditRuns.id, campaignId: auditRuns.campaignId, status: auditRuns.status, incidentIdsJson: auditRuns.incidentIdsJson })
+              .from(auditRuns)
+              .where(and(eq(auditRuns.orgId, orgId), inArray(auditRuns.id, auditRunIds)));
+      const byId = new Map(auditRows.map((row) => [row.id, row]));
+      return runs.map((run) => {
+        const audit = run.auditRunId ? byId.get(run.auditRunId) : undefined;
+        return {
+          ...run,
+          campaign: audit
+            ? { auditRunId: audit.id, campaignId: audit.campaignId ?? null, status: audit.status, incidentIds: parseIncidentIds(audit.incidentIdsJson) }
+            : null,
+        };
+      });
     },
 
     async recordPollRun(input: Omit<WatchdogPollRunRecord, 'id'>): Promise<WatchdogPollRunRecord> {

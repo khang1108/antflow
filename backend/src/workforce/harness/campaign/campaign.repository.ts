@@ -28,6 +28,8 @@ export interface CreateCampaignInput {
   sessionId: string;
   applicablePlaybooks: ReadonlyArray<{ playbookId: string; playbookVersion: number; cellsGenerated: number }>;
   budgetStepsMax?: number;
+  /** The signal that started this campaign (e.g. 'CVE-2025-29927'). */
+  originRef?: string | null;
   nowIso: string;
 }
 
@@ -75,6 +77,7 @@ function toCampaign(row: CampaignRow): Campaign {
     budgetStepsMax: row.budgetStepsMax,
     control: row.control,
     stoppedAgents: z.array(z.string()).catch([]).parse(JSON.parse(row.stoppedAgentsJson)),
+    originRef: row.originRef,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
@@ -119,6 +122,7 @@ export function createCampaignRepository(client: DatabaseClient): CampaignReposi
         playbookRunsJson: JSON.stringify(playbookRuns),
         budgetStepsUsed: 0,
         budgetStepsMax: input.budgetStepsMax ?? 400,
+        originRef: input.originRef ?? null,
         createdAt: input.nowIso,
         updatedAt: input.nowIso,
         closedAt: null,

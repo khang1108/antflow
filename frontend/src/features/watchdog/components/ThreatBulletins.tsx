@@ -1,6 +1,7 @@
 import {
   type ThreatBulletinDto
 } from '@/shared/api/securityApi';
+import { useAppStore } from '@/store/useAppStore';
 import { StatusPill } from '@/shared/ui/StatusPill';
 
 interface ThreatBulletinsProps {
@@ -12,6 +13,7 @@ export function ThreatBulletins({
   bulletins,
   openIncident,
 }: ThreatBulletinsProps) {
+  const openCampaign = useAppStore((state) => state.openCampaign);
   return (
     <section
       data-testid="threat-bulletins-panel"
@@ -57,15 +59,28 @@ export function ThreatBulletins({
                     >
                       <span className="font-mono text-zinc-300">{run.targetId}</span>
                       <StatusPill status={run.outcome} subtle />
-                      {run.incidentId && (
+                      {run.campaign &&
+                        (run.campaign.campaignId ? (
+                          <button
+                            type="button"
+                            onClick={() => openCampaign({ campaignId: run.campaign!.campaignId! })}
+                            className="font-medium text-sky-400 hover:underline"
+                          >
+                            Campaign →
+                          </button>
+                        ) : (
+                          <span className="text-zinc-500">campaign starting…</span>
+                        ))}
+                      {[...new Set([...(run.incidentId ? [run.incidentId] : []), ...(run.campaign?.incidentIds ?? [])])].map((incidentId) => (
                         <button
+                          key={incidentId}
                           type="button"
-                          onClick={() => openIncident(run.incidentId!)}
+                          onClick={() => openIncident(incidentId)}
                           className="font-medium text-sky-400 hover:underline"
                         >
-                          Open →
+                          Incident →
                         </button>
-                      )}
+                      ))}
                     </div>
                   ))}
                 </div>

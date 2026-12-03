@@ -3,6 +3,7 @@ import {
   type ThreatBulletinDto
 } from '@/shared/api/securityApi';
 import type { Dispatch, SetStateAction } from 'react';
+import { huntSummary } from '@/features/watchdog/model/huntSummary';
 
 interface UseThreatIntakeActionsProps {
   setBulletinError: Dispatch<SetStateAction<string | null>>;
@@ -47,9 +48,8 @@ export function useThreatIntakeActions({
       });
       const bulRes = await securityApi.listWatchdogBulletins();
       setBulletins(bulRes.bulletins);
-      const opened = res.huntRuns.filter((r) => r.outcome === 'incident_opened').length;
       const label = res.bulletin?.bulletinKey ?? (bulletinKey.trim() || 'bulletin');
-      showToast(`Hunted ${label}: ${opened} incident(s) opened.`);
+      showToast(huntSummary(label, res.huntRuns));
       setBulletinKey('');
       setBulletinTitle('');
       setBulletinSummary('');
@@ -67,9 +67,8 @@ export function useThreatIntakeActions({
       const res = await securityApi.submitWatchdogBulletin({ presetKey });
       const bulRes = await securityApi.listWatchdogBulletins();
       setBulletins(bulRes.bulletins);
-      const opened = res.huntRuns.filter((r) => r.outcome === 'incident_opened').length;
       const label = res.bulletin?.bulletinKey ?? presetKey;
-      showToast(`Hunted ${label}: ${opened} incident(s) opened.`);
+      showToast(huntSummary(label, res.huntRuns));
     } catch(err) {
       setBulletinError(err instanceof Error ? err.message : 'Failed to run preset');
     } finally {

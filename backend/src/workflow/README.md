@@ -50,8 +50,12 @@ flowchart TD
 No signal opens an incident by itself. Every incident (`cve`, `audit`, `runtime`) exists only because an
 arbiter-judge session confirmed a campaign candidate (design §7, §14.7): the advisory chain in
 `campaign/advisoryChain.ts` answers installed / called / triggerable first (one VEX statement per exit),
-and Flow C plus the threat watchdog start a *focused* campaign (`audits.service` `startFocusedRun`, kind
-`runtime`) on the observed routes. An active suppression rule rejects a matching candidate before the
+and Flow C plus the threat watchdog start a *focused* campaign (`audits.service` `startFocusedRun`) on
+the observed routes. The campaign kind and the incident source follow the signal (`campaignKindFor`,
+`bulletinIncidentSource`): a runtime anomaly is `runtime`; a CVE/GHSA imported as a threat bulletin is
+`cve` (campaign kind `advisory`, `originRef` = the CVE id, the hunt run linked to its audit run); an
+engineer's own report is `audit`. A `cve` incident from a bulletin carries a hypothesis, not an advisory
+digest (`resolveExploitSubject`). An active suppression rule rejects a matching candidate before the
 judge; rules of engagement refuse out-of-scope probes from hunters and the judge alike. The pipeline
 never triggers a signal source.
 Outside this directory only `api/` and `container.ts` import `signals/` or `pipeline/`, with two
