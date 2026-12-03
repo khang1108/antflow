@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How the agents find and fix bugs</title>
+  <!-- Skin: AntFlow pitch deck (deck.css) — dark slate paper, coral accent, Mona Sans. -->
+  <link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #1a1f2b;
+      --color-ink:    #f8fafc;
+      --color-muted:  #94a3b8;
+      --color-accent: #f08a59;
+      --font-sans: 'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1440px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-sans);
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1400px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">High-level · AntFlow</p>
+    <h1>How the agents find and fix bugs</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1400 444" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="agent-workflow-dark-title agent-workflow-dark-desc" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+        <title id="agent-workflow-dark-title">How the agents find and fix bugs</title>
+        <desc id="agent-workflow-dark-desc">A security signal starts the Red Team, whose hunters try real attacks in a private sandbox; a judge agent keeps only bugs it can reproduce, the Blue Team fixes them until the fix holds, and an engineer approves the draft pull request.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#94a3b8"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+        </defs>
+
+        <rect width="1400" height="444" fill="#1a1f2b"/>
+
+        <!-- ===== Phase banner ===== -->
+        <polygon points="0,6 208,6 224,24 208,42 0,42" fill="#2a3142"/>
+        <polygon points="224,6 656,6 672,24 656,42 224,42 240,24" fill="#394257"/>
+        <polygon points="672,6 880,6 896,24 880,42 672,42 688,24" fill="#2a3142"/>
+        <polygon points="896,6 1104,6 1120,24 1104,42 896,42 912,24" fill="#394257"/>
+        <polygon points="1120,6 1352,6 1352,42 1120,42 1136,24" fill="#2a3142"/>
+        <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.6" fill="#f8fafc" text-anchor="middle">
+          <text x="112" y="28">1 · SIGNAL</text>
+          <text x="448" y="28">2 · RED TEAM ATTACKS</text>
+          <text x="784" y="28">3 · JUDGE CHECKS</text>
+          <text x="1008" y="28">4 · BLUE TEAM FIXES</text>
+          <text x="1236" y="28">5 · HUMAN DECIDES</text>
+        </g>
+
+        <!-- ===== Zones ===== -->
+        <rect x="6" y="56" width="212" height="288" rx="6" fill="rgba(248,250,252,0.02)" stroke="rgba(248,250,252,0.22)" stroke-width="1" stroke-dasharray="6,3"/>
+        <rect x="232" y="56" width="880" height="288" rx="8" fill="rgba(248,250,252,0.03)" stroke="rgba(248,250,252,0.24)" stroke-width="1.2"/>
+        <rect x="1128" y="56" width="220" height="288" rx="6" fill="rgba(248,250,252,0.02)" stroke="rgba(248,250,252,0.22)" stroke-width="1" stroke-dasharray="6,3"/>
+        <text x="248" y="332" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" letter-spacing="1.4" fill="#94a3b8">SANDBOX · A PRIVATE COPY OF YOUR SERVICES, OFFLINE</text>
+        <text x="1144" y="80" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" letter-spacing="1.4" fill="#94a3b8">ON GITHUB</text>
+
+        <!-- ===== Connectors (drawn before nodes) ===== -->
+        <g fill="none" stroke-width="1.4">
+          <path d="M204,112 H216 Q224,112 224,120 V127 Q224,135 232,135 H258" stroke="#94a3b8" marker-end="url(#arrow)"/>
+          <path d="M204,200 Q212,200 212,192 V164 Q212,156 220,156 H258" stroke="#94a3b8" marker-end="url(#arrow)"/>
+          <path d="M204,288 H216 Q224,288 224,280 V185 Q224,177 232,177 H258" stroke="#94a3b8" marker-end="url(#arrow)"/>
+          <path d="M412,156 H482" stroke="#94a3b8" marker-end="url(#arrow)"/>
+          <path d="M636,156 H706" stroke="#f08a59" marker-end="url(#arrow-accent)"/>
+          <path d="M860,156 H930" stroke="#f08a59" marker-end="url(#arrow-accent)"/>
+          <path d="M992,198 V236" stroke="#94a3b8" marker-end="url(#arrow)"/>
+          <path d="M1024,238 V200" stroke="#94a3b8" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+          <path d="M1084,280 H1160" stroke="#94a3b8" marker-end="url(#arrow)"/>
+        </g>
+
+        <!-- arrow labels (opaque masks, gap from stroke) -->
+        <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1">
+          <rect x="426" y="134" width="44" height="14" fill="#1a1f2b"/>
+          <text x="448" y="144" text-anchor="middle" fill="#94a3b8">TASKS</text>
+          <rect x="652" y="134" width="40" height="14" fill="#1a1f2b"/>
+          <text x="672" y="144" text-anchor="middle" fill="#f08a59">BUG?</text>
+          <rect x="868" y="134" width="56" height="14" fill="#1a1f2b"/>
+          <text x="896" y="144" text-anchor="middle" fill="#f08a59">REAL BUG</text>
+          <rect x="956" y="210" width="28" height="14" fill="#1a1f2b"/>
+          <text x="982" y="220" text-anchor="end" fill="#94a3b8">FIX</text>
+          <rect x="1032" y="210" width="44" height="14" fill="#1a1f2b"/>
+          <text x="1034" y="220" text-anchor="start" fill="#94a3b8">RETRY</text>
+          <rect x="1100" y="258" width="44" height="14" fill="#1a1f2b"/>
+          <text x="1122" y="268" text-anchor="middle" fill="#94a3b8">PASSED</text>
+        </g>
+
+        <!-- ===== Signal sources ===== -->
+        <g>
+          <rect x="20" y="76" width="184" height="72" rx="6" fill="#1a1f2b"/>
+          <rect x="20" y="76" width="184" height="72" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <text x="112" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#f8fafc">New CVE</text>
+          <text x="112" y="128" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#94a3b8">public security alert</text>
+          <rect x="20" y="164" width="184" height="72" rx="6" fill="#1a1f2b"/>
+          <rect x="20" y="164" width="184" height="72" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <text x="112" y="196" text-anchor="middle" font-size="16" font-weight="600" fill="#f8fafc">Code audit</text>
+          <text x="112" y="216" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#94a3b8">on demand or nightly</text>
+          <rect x="20" y="252" width="184" height="72" rx="6" fill="#1a1f2b"/>
+          <rect x="20" y="252" width="184" height="72" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <text x="112" y="284" text-anchor="middle" font-size="16" font-weight="600" fill="#f8fafc">Odd live traffic</text>
+          <text x="112" y="304" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#94a3b8">suspicious requests</text>
+        </g>
+
+        <!-- ===== Agents inside the sandbox ===== -->
+        <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace">
+          <rect x="260" y="114" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="260" y="114" width="152" height="84" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <rect x="268" y="122" width="34" height="16" rx="2" fill="none" stroke="rgba(248,250,252,0.30)"/>
+          <text x="285" y="134" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#cbd5e1">RED</text>
+          <text x="336" y="162" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Red Team lead</text>
+          <text x="336" y="178" text-anchor="middle" font-size="11" fill="#94a3b8">maps the app,</text>
+          <text x="336" y="191" text-anchor="middle" font-size="11" fill="#94a3b8">plans the attacks</text>
+          <rect x="484" y="114" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="484" y="114" width="152" height="84" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <rect x="492" y="122" width="34" height="16" rx="2" fill="none" stroke="rgba(248,250,252,0.30)"/>
+          <text x="509" y="134" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#cbd5e1">RED</text>
+          <text x="560" y="162" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Hunter agents</text>
+          <text x="560" y="178" text-anchor="middle" font-size="11" fill="#94a3b8">each tries one</text>
+          <text x="560" y="191" text-anchor="middle" font-size="11" fill="#94a3b8">real attack</text>
+          <rect x="708" y="114" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="708" y="114" width="152" height="84" rx="6" fill="rgba(240,138,89,0.12)" stroke="#f08a59" stroke-width="1.4"/>
+          <rect x="716" y="122" width="50" height="16" rx="2" fill="none" stroke="rgba(240,138,89,0.60)"/>
+          <text x="741" y="134" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#f08a59">JUDGE</text>
+          <text x="784" y="162" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f08a59">Judge agent</text>
+          <text x="784" y="178" text-anchor="middle" font-size="11" fill="#cbd5e1">replays the attack,</text>
+          <text x="784" y="191" text-anchor="middle" font-size="11" fill="#cbd5e1">keeps only real bugs</text>
+          <rect x="932" y="114" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="932" y="114" width="152" height="84" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <rect x="940" y="122" width="40" height="16" rx="2" fill="none" stroke="rgba(248,250,252,0.30)"/>
+          <text x="960" y="134" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#cbd5e1">BLUE</text>
+          <text x="1008" y="162" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Blue Team</text>
+          <text x="1008" y="178" text-anchor="middle" font-size="11" fill="#94a3b8">finds the cause,</text>
+          <text x="1008" y="191" text-anchor="middle" font-size="11" fill="#94a3b8">writes the fix</text>
+          <rect x="932" y="238" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="932" y="238" width="152" height="84" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <rect x="940" y="246" width="46" height="16" rx="2" fill="none" stroke="rgba(248,250,252,0.30)"/>
+          <text x="963" y="258" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#cbd5e1">CHECK</text>
+          <text x="1008" y="286" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Fix check</text>
+          <text x="1008" y="302" text-anchor="middle" font-size="11" fill="#94a3b8">tests pass and</text>
+          <text x="1008" y="315" text-anchor="middle" font-size="11" fill="#94a3b8">attack now fails</text>
+          <rect x="1162" y="238" width="152" height="84" rx="6" fill="#1a1f2b"/>
+          <rect x="1162" y="238" width="152" height="84" rx="6" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <rect x="1170" y="246" width="46" height="16" rx="2" fill="none" stroke="rgba(248,250,252,0.30)"/>
+          <text x="1193" y="258" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.8" fill="#cbd5e1">DRAFT</text>
+          <text x="1238" y="286" text-anchor="middle" font-family="'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600" fill="#f8fafc">Pull request</text>
+          <text x="1238" y="302" text-anchor="middle" font-size="11" fill="#94a3b8">an engineer reviews</text>
+          <text x="1238" y="315" text-anchor="middle" font-size="11" fill="#94a3b8">and merges</text>
+        </g>
+
+        <!-- ===== Cross-cutting: safety rules ===== -->
+        <rect x="6" y="356" width="1342" height="48" rx="6" fill="rgba(248,250,252,0.05)" stroke="rgba(248,250,252,0.22)"/>
+        <text x="677" y="376" text-anchor="middle" font-size="15" font-weight="600" fill="#f8fafc">Safety rules for every agent</text>
+        <text x="677" y="394" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#94a3b8">only allowed tools · no internet in the sandbox · AI never merges code · every step recorded</text>
+
+        <!-- ===== Right strip: vertical chevron paired with the safety bar ===== -->
+        <rect x="1364" y="56" width="36" height="348" fill="#394257"/>
+        <text transform="translate(1386,230) rotate(-90)" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.6" fill="#f8fafc">GUARDRAILS</text>
+
+        <!-- ===== Legend ===== -->
+        <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10" letter-spacing="0.8" fill="#94a3b8">
+          <rect x="6" y="422" width="16" height="12" rx="2" fill="rgba(240,138,89,0.12)" stroke="#f08a59"/>
+          <text x="30" y="432">DECIDES WHAT IS REAL</text>
+          <rect x="196" y="422" width="16" height="12" rx="2" fill="rgba(248,250,252,0.06)" stroke="rgba(248,250,252,0.20)"/>
+          <text x="220" y="432">AGENT OR STEP</text>
+          <rect x="340" y="422" width="16" height="12" rx="2" fill="none" stroke="rgba(248,250,252,0.22)" stroke-dasharray="4,2"/>
+          <text x="364" y="432">OUTSIDE THE SANDBOX</text>
+          <line x1="528" y1="428" x2="556" y2="428" stroke="#f08a59" stroke-width="1.4"/>
+          <text x="564" y="432">BUG PATH</text>
+          <line x1="652" y1="428" x2="680" y2="428" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,4"/>
+          <text x="688" y="432">RETRY UNTIL THE FIX HOLDS</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
