@@ -1,15 +1,9 @@
 import { cn } from '@/shared/lib/cn';
-import { Button } from '@/shared/ui/Button';
-import { IconCircleButton, InsightCard } from '@/shared/ui/IslandCard';
+import { IconCircleButton } from '@/shared/ui/IslandCard';
 import { StatusPill } from '@/shared/ui/StatusPill';
-import { formatStatusLabel } from '@/shared/ui/statusLabels';
-import type { IncidentStatus, IncidentSummary } from "@contracts/index";
+import type { IncidentSummary } from "@contracts/index";
 import type { LucideIcon } from 'lucide-react';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ShieldAlert
-} from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { IncidentQueueMeters } from "./IncidentQueueMeters";
 
 interface IncidentQueueInspectorProps {
@@ -31,7 +25,6 @@ interface IncidentQueueInspectorProps {
     resolvedCount: number;
     resolvedPct: number;
   };
-  ACTION_NEEDED_STATUSES: Set<IncidentStatus>;
 }
 
 export function IncidentQueueInspector({
@@ -41,7 +34,6 @@ export function IncidentQueueInspector({
   handleOpenIncident,
   severityTextClass,
   summary,
-  ACTION_NEEDED_STATUSES,
 }: IncidentQueueInspectorProps) {
   return (
     <aside className="af-island flex min-w-0 flex-col gap-5 p-5 sm:p-6">
@@ -134,33 +126,6 @@ export function IncidentQueueInspector({
         summary={summary}
       />
 
-      {/* Bottom Advisory Callout */}
-      <InsightCard
-        tone={
-          previewIncident && ACTION_NEEDED_STATUSES.has(previewIncident.status)
-            ? 'amber'
-            : 'emerald'
-        }
-        icon={<ShieldAlert className="h-3.5 w-3.5" />}
-        title="Operator Guidance"
-        actions={
-          previewIncident && (
-            <Button
-              variant="secondary"
-              size="xs"
-              onClick={() => handleOpenIncident(previewIncident.id)}
-            >
-              Inspect <ArrowRight className="h-3 w-3" />
-            </Button>
-          )
-        }
-      >
-        <p className="line-clamp-2 min-h-[2.6rem]">
-          {previewIncident
-            ? `${previewIncident.title} is currently ${formatStatusLabel(previewIncident.status).toLowerCase()} on ${previewIncident.targetId}.`
-            : 'Queue is empty. Import an OSV advisory or run a targeted code audit to open incidents.'}
-        </p>
-      </InsightCard>
     </aside>
   );
 }

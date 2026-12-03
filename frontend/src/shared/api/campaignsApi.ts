@@ -31,6 +31,7 @@ export type {
   BlackboardEntryDto,
   FindingCandidateDto,
   CampaignAgentRunDto,
+  CampaignToolCallDto,
   JudgeVerdictDto,
   JudgeSessionDto,
   JudgeRequestDto,

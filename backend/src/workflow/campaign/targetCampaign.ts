@@ -70,6 +70,7 @@ import { singlePhaseFsm } from '../../workforce/harness/engagement/engagementAge
 import { encodeUntrustedData, UNTRUSTED_DATA_INSTRUCTION } from '../../engine/guardrails/dataBoundary';
 import { probeSandboxHttp, type ScenarioRuntime } from '../../workforce/roles/arbiter/arbiter';
 import type { CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
+import type { CampaignToolCallRepository } from '../../workforce/harness/campaign/campaignToolCalls.repository';
 import { estimateLlmCostUsd } from '../../integrations/llm/costRecorder';
 import { ARBITER_JUDGE_AGENT, runJudgeSession, type JudgeInstance, type JudgeSessionOutcome, type PatchContext } from '../../workforce/roles/arbiter/judge';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
@@ -101,6 +102,8 @@ export interface TargetCampaignDeps {
   blackboard: CampaignBlackboardRepository;
   /** Every agent run: opened when it starts, closed when it ends (cost + agent tree survive a failed campaign). */
   agentRuns?: Pick<CampaignAgentRunRepository, 'open' | 'close'>;
+  /** Per-step tool calls of each agent run, stored redacted and masked (UI trace). */
+  toolCalls?: Pick<CampaignToolCallRepository, 'append'>;
   /** `ANTFLOW_CAMPAIGN_STEP_BUDGET`; the repository default applies when absent. */
   campaignStepBudget?: number;
   /**
@@ -423,6 +426,7 @@ async function judgeWithArbiter(
           appRoot: m.scope.appRoot,
           runtime: m.runtime,
           sandbox: m.arbiterSandbox,
+          ...(m.scope.target.manifest.services?.length ? { services: m.scope.target.manifest.services } : {}),
         })),
         aliases,
         redactor: rt.redactor,
@@ -916,6 +920,7 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
               appRoot: m.scope.appRoot,
               runtime: m.runtime,
               sandbox: m.redSandbox,
+              ...(m.scope.target.manifest.services?.length ? { services: m.scope.target.manifest.services } : {}),
             })),
             aliases,
             redactor: rt.redactor,
@@ -1020,6 +1025,22 @@ async function runTargetCampaignInSlot(deps: TargetCampaignDeps, input: RunTarge
                 agentRunLedger: {
                   open: async (run) => (await deps.agentRuns!.open({ ...run, orgId: ctx.orgId })).id,
                   close: async (runId, result) => void (await deps.agentRuns!.close(ctx.orgId, runId, result)),
+                },
+              }
+            : {}),
+          ...(deps.toolCalls
+            ? {
+                toolCallLedger: {
+                  record: (event) =>
+                    deps.toolCalls!.append({
+                      orgId: ctx.orgId,
+                      campaignId: event.campaignId,
+                      runId: event.runId,
+                      step: event.step,
+                      calls: event.calls,
+                      recordedAt: event.recordedAt,
+                      sanitize: (value) => rt.principals.mask(rt.redactor.redactObject(value)),
+                    }),
                 },
               }
             : {}),

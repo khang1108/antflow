@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxExecutor, SandboxServiceOptions } from '../../../engine/sandbox/dockerSandbox';
+import { resolveSidecarEnvAssignments, type StartSidecarsFn } from '../../../engine/sandbox/sidecars';
+import { parseDotEnvText } from '../../../platform/targets/targetEnvVault';
 import { AsyncSemaphore } from '../../../core/queue/asyncSemaphore';
 import { openSystemInstance } from './systemInstance';
 
@@ -124,5 +126,230 @@ describe('openSystemInstance (design §14.4, §14.11 invariant 3)', () => {
     ).rejects.toThrow(/ledger.*did not become ready[\s\S]*\[REDACTED\]/);
     expect(f.stops).toHaveBeenCalledTimes(2);
     expect(f.removeNet).toHaveBeenCalledTimes(1);
+  });
+
+  it('boots sidecars before members on the same internal network, injects merged env, and tears down in order', async () => {
+    const events: string[] = [];
+    const started: SandboxServiceOptions[] = [];
+    const sidecarSecret = 'supersecretpgpw123456';
+    const sidecarUrl = `postgresql://antflow:${sidecarSecret}@postgres:5432/app`;
+
+    const sandbox: SandboxExecutor = {
+      run: vi.fn(),
+      checkHealth: vi.fn(),
+      createSystemNetwork: vi.fn(async () => {
+        events.push('network_create');
+        return {
+          name: 'antflow-sys-0123456789abcdef',
+          remove: vi.fn(async () => {
+            events.push('network_remove');
+          }),
+        };
+      }),
+      startService: vi.fn(async (o: SandboxServiceOptions) => {
+        started.push(o);
+        events.push(`member_start:${o.aliases?.[0] ?? ''}`);
+        return {
+          containerId: 'c'.repeat(12),
+          stop: vi.fn(async () => {
+            events.push(`member_stop:${o.aliases?.[0] ?? ''}`);
+          }),
+          logsTail: async () => `app failed with ${sidecarUrl} and ORG_TOKEN_ABCDEF`,
+        };
+      }),
+    } as unknown as SandboxExecutor;
+
+    const startSidecarsMock = vi.fn<StartSidecarsFn>(async (input) => {
+      events.push(`sidecars_start:${input.internalNetwork}:${input.specs.map((s) => s.kind).join(',')}`);
+      return {
+        urls: { postgres: sidecarUrl },
+        secrets: [sidecarSecret, sidecarUrl],
+        envFor: (keys) => resolveSidecarEnvAssignments({ postgres: sidecarUrl }, keys),
+        logsTail: async () => '',
+        stop: vi.fn(async () => {
+          events.push('sidecars_stop');
+        }),
+      };
+    });
+
+    const m = members();
+    writeFileSync(
+      m.list[0]!.runtime.envFilePath!,
+      'DATABASE_URL=postgres://stale:stale@localhost/old\nOVERRIDE_ME=from_file\n',
+    );
+    writeFileSync(m.list[1]!.runtime.envFilePath!, 'TOKEN_LEDGER=x\nDATABASE_URL=sqlite:///tmp/ledger.db\n');
+
+    const probe = vi.fn(async () => ({ ok: true as const, responses: [], healthAliveAfter: true }));
+    const inst = await openSystemInstance({
+      sandbox,
+      clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+      members: [
+        {
+          ...m.list[0]!,
+          services: [{ kind: 'postgres', initSql: 'db/init.sql' }],
+          sidecarEnvKeys: ['PRIMARY_DB_URL'],
+          extraEnv: { OVERRIDE_ME: 'from_extra', EXTRA_ONLY: 'yes' },
+        },
+        // Declares no sidecar: it keeps its own DATABASE_URL on a shared system.
+        m.list[1]!,
+      ],
+      aliases: { aliasesByMember: { edge: ['edge'], ledger: ['ledger'] }, unresolved: [] },
+      scratchRoot: m.scratch,
+      probe: probe as never,
+      startSidecars: startSidecarsMock,
+    });
+
+    expect(events.slice(0, 4)).toEqual([
+      'network_create',
+      'sidecars_start:antflow-sys-0123456789abcdef:postgres',
+      'member_start:edge',
+      'member_start:ledger',
+    ]);
+    expect(startSidecarsMock).toHaveBeenCalledTimes(1);
+    expect(startSidecarsMock.mock.calls[0]![0].specs).toEqual([
+      { kind: 'postgres', initSql: 'db/init.sql', repoRoot: m.list[0]!.appRoot },
+    ]);
+
+    const edgeEnvPath = started[0]!.envFilePath!;
+    const ledgerEnvPath = started[1]!.envFilePath!;
+    expect(edgeEnvPath).not.toBe(m.list[0]!.runtime.envFilePath);
+    expect(statSync(edgeEnvPath).mode & 0o777).toBe(0o600);
+    expect(parseDotEnvText(readFileSync(edgeEnvPath, 'utf-8')).envMap).toEqual({
+      EXTRA_ONLY: 'yes',
+      OVERRIDE_ME: 'from_file',
+      DATABASE_URL: sidecarUrl,
+      PRIMARY_DB_URL: sidecarUrl,
+    });
+    expect(parseDotEnvText(readFileSync(ledgerEnvPath, 'utf-8')).envMap).toEqual({
+      TOKEN_LEDGER: 'x',
+      DATABASE_URL: 'sqlite:///tmp/ledger.db',
+    });
+
+    await inst.close();
+    expect(events.slice(4)).toEqual([
+      'member_stop:edge',
+      'member_stop:ledger',
+      'sidecars_stop',
+      'network_remove',
+    ]);
+    expect(existsSync(edgeEnvPath)).toBe(false);
+    expect(existsSync(ledgerEnvPath)).toBe(false);
+  });
+
+  it('redacts sidecar credentials on member readiness failure and frees slot on sidecar or boot failure', async () => {
+    const slots = new AsyncSemaphore(1);
+    const sidecarSecret = 'sidecarpw99887766';
+    const sidecarUrl = `postgresql://antflow:${sidecarSecret}@postgres:5432/app`;
+    const events: string[] = [];
+
+    const m = members();
+    const failStartSidecars: StartSidecarsFn = async () => {
+      throw new Error('sidecar failed');
+    };
+    await expect(
+      openSystemInstance({
+        sandbox: fakeSandbox().sandbox,
+        clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+        members: [{ ...m.list[0]!, services: [{ kind: 'postgres' }] }],
+        aliases: { aliasesByMember: {}, unresolved: [] },
+        scratchRoot: m.scratch,
+        slots,
+        startSidecars: failStartSidecars,
+      }),
+    ).rejects.toThrow('sidecar failed');
+
+    const sandbox: SandboxExecutor = {
+      run: vi.fn(),
+      checkHealth: vi.fn(),
+      createSystemNetwork: vi.fn(async () => ({
+        name: 'antflow-sys-0123456789abcdef',
+        remove: vi.fn(async () => {
+          events.push('network_remove');
+        }),
+      })),
+      startService: vi.fn(async () => ({
+        containerId: 'c'.repeat(12),
+        stop: vi.fn(async () => {
+          events.push('member_stop');
+        }),
+        logsTail: async () => `cannot connect to ${sidecarUrl} with ORG_SECRET_XYZ`,
+      })),
+    } as unknown as SandboxExecutor;
+
+    let errorMessage = '';
+    try {
+      await openSystemInstance({
+        sandbox,
+        clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+        members: [{ ...m.list[0]!, services: [{ kind: 'postgres' }] }],
+        aliases: { aliasesByMember: {}, unresolved: [] },
+        scratchRoot: m.scratch,
+        slots,
+        redactor: { redact: (t: string) => t.replace('ORG_SECRET_XYZ', '[REDACTED]'), redactObject: <T>(o: T) => o },
+        probe: (async () => {
+          throw new Error(`timeout hitting ${sidecarSecret}`);
+        }) as never,
+        startSidecars: async () => ({
+          urls: { postgres: sidecarUrl },
+          secrets: [sidecarSecret, sidecarUrl],
+          envFor: (keys) => resolveSidecarEnvAssignments({ postgres: sidecarUrl }, keys),
+          logsTail: async () => '',
+          stop: vi.fn(async () => {
+            events.push('sidecars_stop');
+          }),
+        }),
+      });
+    } catch (error) {
+      errorMessage = (error as Error).message;
+    }
+
+    expect(errorMessage).toContain('did not become ready');
+    expect(errorMessage).not.toContain(sidecarSecret);
+    expect(errorMessage).not.toContain(sidecarUrl);
+    expect(errorMessage).not.toContain('ORG_SECRET_XYZ');
+    expect(errorMessage).toContain('[REDACTED]');
+    expect(events).toEqual(['member_stop', 'sidecars_stop', 'network_remove']);
+
+    // Slot was freed on both failures: a new instance can acquire immediately.
+    const fAfter = fakeSandbox();
+    const okInst = await openSystemInstance({
+      sandbox: fAfter.sandbox,
+      clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+      members: members().list,
+      aliases: { aliasesByMember: {}, unresolved: [] },
+      scratchRoot: m.scratch,
+      probe: fAfter.probe as never,
+      slots,
+    });
+    await okInst.close();
+  });
+
+  it('rejects conflicting initSql for the same sidecar kind across members and blocked extraEnv keys', async () => {
+    const f = fakeSandbox();
+    const m = members();
+    await expect(
+      openSystemInstance({
+        sandbox: f.sandbox,
+        clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+        members: [
+          { ...m.list[0]!, services: [{ kind: 'postgres', initSql: 'db/a.sql' }] },
+          { ...m.list[1]!, services: [{ kind: 'postgres', initSql: 'db/b.sql' }] },
+        ],
+        aliases: { aliasesByMember: {}, unresolved: [] },
+        scratchRoot: m.scratch,
+        probe: f.probe as never,
+      }),
+    ).rejects.toThrow(/Conflicting initSql/);
+
+    await expect(
+      openSystemInstance({
+        sandbox: f.sandbox,
+        clock: { now: () => new Date('2026-12-01T00:00:00.000Z') },
+        members: [{ ...m.list[0]!, extraEnv: { LD_PRELOAD: '/tmp/evil.so' } }],
+        aliases: { aliasesByMember: {}, unresolved: [] },
+        scratchRoot: m.scratch,
+        probe: f.probe as never,
+      }),
+    ).rejects.toThrow(/LD_PRELOAD.*not allowed/);
   });
 });

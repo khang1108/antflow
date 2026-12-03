@@ -1,4 +1,5 @@
 import { EnvironmentFields } from '@/features/repositories/onboarding/EnvironmentFields';
+import { EnvironmentProposalPanel } from '@/features/repositories/onboarding/EnvironmentProposalPanel';
 import { PipelineFields } from '@/features/repositories/onboarding/PipelineFields';
 import { RepositoryFields } from '@/features/repositories/onboarding/RepositoryFields';
 import {
@@ -107,6 +108,18 @@ export function RepositoryForm({
         setNameTouched={setNameTouched}
         setDisplayName={setDisplayName}
       />
+
+      {isEditMode && editTargetId && (
+        <EnvironmentProposalPanel
+          editTargetId={editTargetId}
+          pipelineYaml={pipelineYaml}
+          setPipelineYaml={setPipelineYaml}
+          setYamlTouched={setYamlTouched}
+          existingEnvKeys={existingEnvKeys}
+          envText={envText}
+          setEnvText={setEnvText}
+        />
+      )}
 
       {/* Step 2: Build & Run Pipeline YAML */}
       <PipelineFields

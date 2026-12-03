@@ -2,6 +2,10 @@ import { API_ENDPOINTS } from '@/shared/config/endpoints';
 import { httpClient } from '@/shared/auth/authClient';
 import type { HttpClient } from '../httpClient';
 import type { WatchdogTickDto, WatchdogPollRunDto, WatchdogCoverageDto, WatchdogConfigDto, UpdateWatchdogConfigInputDto, CuratedThreatPresetDto, ThreatHuntRunDto, ThreatBulletinDto, SubmitThreatBulletinInputDto } from './watchdogTypes';
+import type {
+  EnvironmentProposalResponseDto,
+  RerunEnvironmentAgentResponseDto,
+} from './environmentTypes';
 import type { AuditScheduleMode, TargetConfigDto, OnboardTargetInputDto, UpdateTargetConfigInputDto, PrepareTargetSandboxResponseDto, OnboardTargetResponseDto, ResyncTargetResponseDto, TargetDeboardCheckDto, DeleteTargetResponseDto, ListTargetsResponseDto } from './targetTypes';
 import type { RuntimeStatusDto, TargetAuditScheduleDto, CreateAuditInputDto, CreateAuditResponseDto, AuditRunDto } from './auditTypes';
 
@@ -31,6 +35,17 @@ export function createSecurityApi(client: HttpClient) {
     prepareTargetSandbox: (targetId: string) =>
       client.post<PrepareTargetSandboxResponseDto>(
         `/security/targets/${encodeURIComponent(targetId)}/prepare-sandbox`,
+        {},
+      ),
+
+    getEnvironmentProposal: (targetId: string) =>
+      client.get<EnvironmentProposalResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/environment-proposal`,
+      ),
+
+    rerunEnvironmentAgent: (targetId: string) =>
+      client.post<RerunEnvironmentAgentResponseDto>(
+        `/security/targets/${encodeURIComponent(targetId)}/environment-agent`,
         {},
       ),
 

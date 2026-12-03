@@ -1,12 +1,26 @@
 import type { Clock } from '../../../core/security';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NotFoundError, ValidationError } from '../../../core/errors';
+import {
+  BLOCKED_ENV_KEY_PATTERN,
+  type SidecarKind,
+  type SidecarServiceSpec,
+} from '../../../contracts/environmentPlan';
 import type { VariantRequest } from '../../../contracts/incident';
-import type { SecretRedactor } from '../../../engine/guardrails/secretRedactor';
+import { createSecretRedactor, type SecretRedactor } from '../../../engine/guardrails/secretRedactor';
 import type { SandboxExecutor, SandboxServiceHandle, SystemNetworkHandle } from '../../../engine/sandbox/dockerSandbox';
+import {
+  resolveSidecarEnvAssignments,
+  startSidecars,
+  type RunningSidecarsHandle,
+  type SidecarBootSpec,
+  type StartSidecarsFn,
+} from '../../../engine/sandbox/sidecars';
 import type { SystemAliasPlan, UnresolvedHost } from '../../../engine/sandbox/systemNetwork';
+import { parseDotEnvText } from '../../../platform/targets/targetEnvVault';
 import {
   probeRunningService,
   resolveRuntimeTarget,
@@ -37,6 +51,9 @@ export interface SystemMemberRuntime {
   image?: string;
   /** The member's own executor (bound to its target image builder); `input.sandbox` otherwise. */
   sandbox?: SandboxExecutor;
+  services?: readonly SidecarServiceSpec[];
+  sidecarEnvKeys?: readonly string[];
+  extraEnv?: Readonly<Record<string, string>>;
 }
 
 export interface OpenSystemInstanceInput {
@@ -58,6 +75,104 @@ export interface OpenSystemInstanceInput {
    * boot), whatever the member count; shared by exploration and judge instances process-wide.
    */
   slots?: SystemInstanceSlots;
+  startSidecars?: StartSidecarsFn;
+}
+
+const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function composeRedactor(
+  base: SecretRedactor | undefined,
+  extraSecrets: readonly string[],
+): SecretRedactor | undefined {
+  const filtered = extraSecrets.filter((s) => s.trim().length > 0);
+  if (filtered.length === 0) return base;
+  const extra = createSecretRedactor(filtered);
+  if (!base) return extra;
+  return {
+    redact: (text: string) => base.redact(extra.redact(text)),
+    redactObject: <T>(value: T) => base.redactObject(extra.redactObject(value)),
+  };
+}
+
+function collectSidecarSpecs(members: readonly SystemMemberRuntime[]): SidecarBootSpec[] {
+  const byKind = new Map<SidecarKind, SidecarBootSpec>();
+  for (const member of members) {
+    for (const svc of member.services ?? []) {
+      const existing = byKind.get(svc.kind);
+      if (!existing) {
+        byKind.set(svc.kind, { ...svc, repoRoot: member.appRoot });
+      } else if (svc.initSql && existing.initSql && svc.initSql !== existing.initSql) {
+        throw new ValidationError(
+          `Conflicting initSql for sidecar '${svc.kind}': '${existing.initSql}' vs '${svc.initSql}'`,
+        );
+      } else if (svc.initSql && !existing.initSql) {
+        byKind.set(svc.kind, { ...svc, repoRoot: member.appRoot });
+      }
+    }
+  }
+  return [...byKind.values()];
+}
+
+function buildMemberEnvFile(
+  member: SystemMemberRuntime,
+  sidecars: RunningSidecarsHandle | undefined,
+  envDir: string,
+  tempEnvFiles: string[],
+): string | undefined {
+  const hasExtraEnv = member.extraEnv !== undefined && Object.keys(member.extraEnv).length > 0;
+  const hasSidecarEnvKeys = member.sidecarEnvKeys !== undefined && member.sidecarEnvKeys.length > 0;
+  if (!sidecars && !hasExtraEnv && !hasSidecarEnvKeys) {
+    return member.runtime.envFilePath;
+  }
+
+  const merged: Record<string, string> = {};
+  if (member.extraEnv) {
+    for (const [key, value] of Object.entries(member.extraEnv)) {
+      if (!ENV_KEY_PATTERN.test(key) || BLOCKED_ENV_KEY_PATTERN.test(key) || key === '__proto__') {
+        throw new ValidationError(`Member '${member.targetId}' extraEnv key '${key}' is not allowed`);
+      }
+      if (/[\r\n\0]/.test(value)) {
+        throw new ValidationError(
+          `Member '${member.targetId}' extraEnv value for '${key}' contains invalid control characters`,
+        );
+      }
+      merged[key] = value;
+    }
+  }
+
+  if (member.runtime.envFilePath && existsSync(member.runtime.envFilePath)) {
+    const parsed = parseDotEnvText(readFileSync(member.runtime.envFilePath, 'utf-8'));
+    for (const { key, value } of parsed.entries) {
+      merged[key] = value;
+    }
+  }
+
+  // A member that declared no sidecar keeps its own DATABASE_URL: sidecars are shared by the
+  // system, but only the members that asked for one are pointed at it.
+  const usesSidecars = (member.services?.length ?? 0) > 0 || hasSidecarEnvKeys;
+  const sidecarVars = sidecars && usesSidecars
+    ? sidecars.envFor(member.sidecarEnvKeys)
+    : resolveSidecarEnvAssignments({}, member.sidecarEnvKeys);
+  for (const [key, value] of Object.entries(sidecarVars)) {
+    merged[key] = value;
+  }
+
+  const keys = Object.keys(merged);
+  if (keys.length === 0) {
+    return member.runtime.envFilePath;
+  }
+
+  mkdirSync(envDir, { recursive: true });
+  const tempEnvPath = path.join(envDir, `antflow-sysenv-${randomUUID()}.env`);
+  const content = `${keys.map((k) => `${k}=${merged[k]}`).join('\n')}\n`;
+  writeFileSync(tempEnvPath, content, { encoding: 'utf-8', mode: 0o600 });
+  try {
+    chmodSync(tempEnvPath, 0o600);
+  } catch {
+    // Best-effort on filesystems without POSIX chmod.
+  }
+  tempEnvFiles.push(tempEnvPath);
+  return tempEnvPath;
 }
 
 /** A process-wide slot pool (an `AsyncSemaphore`). */
@@ -107,19 +222,25 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
   const ids = input.members.map((m) => m.targetId);
   if (new Set(ids).size !== ids.length) throw new ValidationError('Duplicate system member');
 
+  const sidecarSpecs = collectSidecarSpecs(input.members);
   const probe = input.probe ?? probeRunningService;
   const scratch = input.scratchRoot ? { scratchRoot: input.scratchRoot } : {};
-  const redact = (text: string) => (input.redactor ? input.redactor.redact(text) : text);
+  let effectiveRedactor = input.redactor;
+  const redact = (text: string) => (effectiveRedactor ? effectiveRedactor.redact(text) : text);
   if (input.scratchRoot) mkdirSync(input.scratchRoot, { recursive: true });
 
   const release = input.slots ? await input.slots.acquire() : () => undefined;
   let network: SystemNetworkHandle | undefined;
+  let sidecars: RunningSidecarsHandle | undefined;
   const running: RunningMember[] = [];
+  const tempEnvFiles: string[] = [];
   const teardown = async () => {
     try {
-      for (const r of running) await r.service?.stop();
-      await network?.remove();
+      for (const r of running) await r.service?.stop().catch(() => undefined);
+      await sidecars?.stop().catch(() => undefined);
+      await network?.remove().catch(() => undefined);
       for (const r of running) rmSync(r.workdir, { recursive: true, force: true });
+      for (const envPath of tempEnvFiles) rmSync(envPath, { force: true });
     } finally {
       release();
     }
@@ -127,17 +248,33 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
 
   try {
     network = await createNetwork();
+    if (sidecarSpecs.length > 0) {
+      const startSidecarsFn = input.startSidecars ?? startSidecars;
+      sidecars = await startSidecarsFn({
+        internalNetwork: network.name,
+        specs: sidecarSpecs,
+        ...(input.redactor ? { redactor: input.redactor } : {}),
+      });
+      effectiveRedactor = composeRedactor(input.redactor, sidecars.secrets);
+    }
+
     for (const member of input.members) {
       const target = resolveRuntimeTarget(member.runtime);
       const workdir = mkdtempSync(path.join(input.scratchRoot ?? os.tmpdir(), 'antflow-sysmember-'));
       const entry: RunningMember = { member, workdir };
       running.push(entry);
       copyWorktreeInto(member.appRoot, workdir);
+      const envFilePath = buildMemberEnvFile(
+        member,
+        sidecars,
+        input.scratchRoot ?? os.tmpdir(),
+        tempEnvFiles,
+      );
       const start = member.sandbox?.startService?.bind(member.sandbox) ?? startService;
       entry.service = await start({
         command: target.command,
         hostWorkdir: workdir,
-        envFilePath: member.runtime.envFilePath,
+        envFilePath,
         env: { PORT: String(target.port) },
         internalNetwork: network.name,
         aliases: input.aliases.aliasesByMember[member.targetId] ?? [member.targetId],
@@ -158,7 +295,7 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
             bootTimeoutMs: input.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS,
             ...scratch,
           },
-          input.redactor ? { redactor: input.redactor } : {},
+          effectiveRedactor ? { redactor: effectiveRedactor } : {},
         );
       } catch (error) {
         const tail = (await r.service?.logsTail?.()) ?? '';
@@ -195,7 +332,7 @@ export async function openSystemInstance(input: OpenSystemInstanceInput): Promis
           runtime: member.runtime,
           ...scratch,
         },
-        input.redactor ? { redactor: input.redactor } : {},
+        effectiveRedactor ? { redactor: effectiveRedactor } : {},
       );
       if (running.length < 2) return result;
       // Observations: what every other member logged during this probe (the harness reads their

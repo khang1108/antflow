@@ -1,9 +1,6 @@
 import { type InspectorSelection } from '@/features/fleet/components/GraphInspectorRail';
 import type { AppRoute } from '@/store/useAppStore';
-import {
-  ChevronRight,
-  Layers
-} from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 
 interface GraphHierarchyProps {
@@ -27,27 +24,29 @@ export function GraphHierarchy({
 }: GraphHierarchyProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-      <nav aria-label="Knowledge graph hierarchy" className="af-pill-tabs font-mono text-zinc-400">
-        <button
-          type="button"
-          onClick={() => {
-            setLevel('fleet');
-            setSelection(null);
-          }}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-colors ${level === 'fleet'
-            ? 'bg-zinc-100 font-semibold text-zinc-950 shadow-sm'
-            : 'text-zinc-400 hover:bg-[#1e1e26] hover:text-zinc-100'
-            }`}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          Fleet Topology
-        </button>
-        {level === 'service' && selectedTargetId && (
+      <nav aria-label="Knowledge graph hierarchy" className="flex items-center gap-2 text-zinc-400">
+        {level === 'fleet' ? (
+          <span aria-current="page" className="font-medium text-zinc-100">All Services</span>
+        ) : (
           <>
-            <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="rounded-full bg-[#22222c] px-3 py-1 font-semibold text-zinc-100">
-              L2 · {selectedTargetId}
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setLevel('fleet');
+                setSelection(null);
+              }}
+              className="rounded-sm underline-offset-4 hover:text-zinc-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-zinc-400"
+            >
+              All Services
+            </button>
+            {selectedTargetId && (
+              <>
+                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                <span aria-current="page" className="font-medium text-zinc-100">
+                  {selectedTargetId}
+                </span>
+              </>
+            )}
           </>
         )}
       </nav>

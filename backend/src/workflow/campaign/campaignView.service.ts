@@ -5,6 +5,7 @@ import type { JudgeRequestRecord, JudgeSessionRecord } from '../../contracts/jud
 import type { CampaignListFilter, CampaignRepository } from '../../workforce/harness/campaign/campaign.repository';
 import type { AgentCostSummary, CampaignAgentRun, CampaignAgentRunRepository } from '../../workforce/harness/campaign/campaignAgentRuns.repository';
 import type { CampaignBlackboardRepository } from '../../workforce/harness/campaign/campaignBlackboard';
+import type { CampaignToolCall, CampaignToolCallRepository } from '../../workforce/harness/campaign/campaignToolCalls.repository';
 import type { JudgeEvidenceRepository } from '../../workforce/roles/arbiter/judgeEvidence.repository';
 
 /** A principal the campaign acquired: name, owner member and owned objects; never a credential. */
@@ -39,6 +40,8 @@ export interface CampaignViewService {
   get(ctx: RequestContext, campaignId: string): Promise<CampaignDetailView>;
   /** Plan 7.7: per-agent cost under each owner worker, across the org's campaigns. */
   agentCosts(ctx: RequestContext): Promise<AgentCostSummary[]>;
+  /** Every tool call one agent run of the campaign made, in step order (stored redacted and masked). */
+  toolCalls(ctx: RequestContext, campaignId: string, runId: string): Promise<CampaignToolCall[]>;
 }
 
 const PLACEHOLDER = /^\s*(Bearer\s+)?\{\{principal:[a-z0-9_]+\}\}\s*$/i;
@@ -69,6 +72,7 @@ export function createCampaignViewService(deps: {
   blackboard: CampaignBlackboardRepository;
   agentRuns?: Pick<CampaignAgentRunRepository, 'listByCampaign' | 'costsByAgent'>;
   judgeEvidence?: Pick<JudgeEvidenceRepository, 'listSessionsByCandidate' | 'listRequests'>;
+  toolCalls?: Pick<CampaignToolCallRepository, 'listByRun'>;
   collectOrgSecrets: (orgId: string) => Promise<string[]>;
 }): CampaignViewService {
   async function judgeViews(orgId: string, candidates: readonly FindingCandidate[]): Promise<Record<string, CandidateJudgeView[]>> {
@@ -95,6 +99,14 @@ export function createCampaignViewService(deps: {
     },
     list(ctx, filter) {
       return deps.campaigns.list(ctx.orgId, filter);
+    },
+    async toolCalls(ctx, campaignId, runId) {
+      // Resolves the campaign inside the org first: an unknown or foreign campaign is a 404, never an empty list.
+      await deps.campaigns.get(ctx.orgId, campaignId);
+      if (!deps.toolCalls) return [];
+      const [calls, secrets] = await Promise.all([deps.toolCalls.listByRun(ctx.orgId, campaignId, runId), deps.collectOrgSecrets(ctx.orgId)]);
+      // Stored redacted already; redact again with today's secrets (a key added after the run).
+      return createSecretRedactor(secrets).redactObject(calls);
     },
     async get(ctx, campaignId) {
       const campaign = await deps.campaigns.get(ctx.orgId, campaignId);

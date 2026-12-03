@@ -3,13 +3,17 @@ import { NotFoundError, ValidationError } from '../../../core/errors';
 import { targetManifestSchema } from '../../../contracts/types';
 import { describeSkillPacks } from '../../../workforce/harness/definitions/skills';
 import { createOsvClient } from '../../../workflow/signals/intel/osvClient';
-import { resolveTargetEcosystems } from '../../../platform/targets/pipelineConfig';
+import {
+  manifestToPipelineYaml,
+  resolveTargetEcosystems,
+} from '../../../platform/targets/pipelineConfig';
 import {
   readManagedSource,
   TargetOnboardingService,
 } from '../../../platform/targets/targetOnboarding.service';
 import type { SecurityTargetRecord } from '../../../platform/targets/targets.repository';
 import {
+  ENGINEER_ROLES,
   getSharedWatchdogRuntime,
   responseRedactor,
   targetIdParamsSchema,
@@ -131,6 +135,8 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
       fleetGraphService: options.fleetGraphService,
       fleetCoordinationService: options.fleetCoordinationService,
       githubIntegration: options.githubIntegration,
+      environmentSetup: options.environmentBuilder,
+      ...(options.gitExecImpl ? { gitExecImpl: options.gitExecImpl } : {}),
     });
 
   // Registered BEFORE /targets/:id so 'onboard' is never matched as :id.
@@ -174,6 +180,49 @@ export const registerTargetsIntelRoutes: SecurityRouteRegistrar = (app, options)
     const result = await onboardingService.updateConfig(ctx, id, body);
     return responseRedactor.redactObject(result);
   });
+
+  app.get('/targets/:id/environment-proposal', async (request) => {
+    const ctx = toCtx(request);
+    const { id } = targetIdParamsSchema.parse(request.params);
+    if (options.environmentBuilder) {
+      const result = await options.environmentBuilder.getProposal(ctx, id);
+      return responseRedactor.redactObject(result);
+    }
+    const target = await targetsRepo.getByTargetId(ctx.orgId, id);
+    if (!target) {
+      throw new NotFoundError(`Target '${id}' not found`);
+    }
+    return responseRedactor.redactObject({
+      targetId: id,
+      proposal: target.environmentProposal,
+      savedPipelineYaml: target.pipelineYaml ?? manifestToPipelineYaml(target.manifest),
+      savedEnvKeys: [...target.envKeys],
+    });
+  });
+
+  app.post(
+    '/targets/:id/environment-agent',
+    { preHandler: options.requireRoles(...ENGINEER_ROLES) },
+    async (request, reply) => {
+      const ctx = toCtx(request);
+      const { id } = targetIdParamsSchema.parse(request.params);
+      if (!options.environmentBuilder) {
+        throw new ValidationError('Environment builder service is not configured');
+      }
+      const result = await options.environmentBuilder.triggerManual(ctx, id);
+      await options.audits.append(ctx, {
+        action: 'security:target:environment_agent_run',
+        targetType: 'security_target',
+        targetId: id,
+        outcome: 'success',
+        evidence: {
+          queued: result.queued,
+          status: result.proposal.status,
+        },
+      });
+      return reply.status(202).send(responseRedactor.redactObject({ targetId: id, ...result }));
+    },
+  );
 
   app.post(
     '/targets/:id/prepare-sandbox',

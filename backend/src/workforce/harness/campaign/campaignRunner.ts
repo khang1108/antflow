@@ -1,6 +1,7 @@
 import { declaredOutputSatisfied } from '../../../contracts/playbook';
 import { awaitSteering, gateTools, SteeringStop } from './steering';
 import type { CampaignAgentRunResult, OpenCampaignAgentRun } from './campaignAgentRuns.repository';
+import type { RawToolCall } from './campaignToolCalls.repository';
 import { estimateLlmCostUsd } from '../../../integrations/llm/costRecorder';
 import type { ToolSet } from 'ai';
 import { ValidationError } from '../../../core/errors';
@@ -25,7 +26,7 @@ import {
 import type { EntryExposure, SystemSnapshotMember } from '../../../contracts/system';
 import { runAgent } from '../agentRuntime';
 import type { SkillOverrideResolver } from '../definitions/skills';
-import type { WorkerAttemptTrace, WorkerFsmConfig } from '../agentHarness';
+import type { StepToolCallsEvent, WorkerAttemptTrace, WorkerFsmConfig } from '../agentHarness';
 import type { CampaignBlackboardRepository } from './campaignBlackboard';
 import type { PrincipalRegistry } from '../principals';
 import type { CampaignRepository } from './campaign.repository';
@@ -83,6 +84,13 @@ export interface RunRedCampaignDeps {
   agentRunLedger?: {
     open: (run: Omit<OpenCampaignAgentRun, 'orgId'>) => Promise<string>;
     close: (runId: string, result: CampaignAgentRunResult) => Promise<void>;
+  };
+  /**
+   * Stores each step's tool calls under the run (display excerpts). The implementation redacts
+   * secrets; the runner masks test-principal values before handing the calls over.
+   */
+  toolCallLedger?: {
+    record: (event: { campaignId: string; runId: string; step: number; calls: RawToolCall[]; recordedAt: string }) => Promise<void>;
   };
   /**
    * Test-probes and registers a principal recipe (register_principal_recipe). Absent = the
@@ -794,6 +802,16 @@ export async function runRedCampaign(deps: RunRedCampaignDeps, input: RunRedCamp
           used.outputTokens += step.outputTokens;
           await chargeSteps(1);
         },
+        ...(runId && deps.toolCallLedger
+          ? {
+              onStepToolCalls: async (step: StepToolCallsEvent) => {
+                // A trace that cannot be stored must never stop the agent; the run digest still records the counts.
+                await deps.toolCallLedger!
+                  .record({ campaignId, runId, step: step.stepNumber + 1, calls: input.principals.mask(step.calls), recordedAt: deps.clock.now().toISOString() })
+                  .catch(() => undefined);
+              },
+            }
+          : {}),
         shouldStop: () => budgetLeft() <= 0,
         ...(deps.resolveSkillOverride ? { resolveSkillOverride: deps.resolveSkillOverride } : {}),
         extractOutput: ({ toolResults }) => toolResults,

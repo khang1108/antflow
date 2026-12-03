@@ -13,6 +13,10 @@ import {
 } from '../../db/schema';
 import type { RequestContext } from '../../core/context';
 import { ConflictError, NotFoundError } from '../../core/errors';
+import {
+  environmentProposalStateSchema,
+  type EnvironmentProposalState,
+} from '../../contracts/environmentPlan';
 import { targetManifestSchema, type TargetManifest } from '../../contracts/types';
 
 export interface TargetDeboardBlockers {
@@ -57,6 +61,7 @@ export interface SecurityTargetRecord {
   baseBranch: string;
   ownerPrincipalId: string;
   auditSchedule: TargetManifest['auditSchedule'];
+  environmentProposal: EnvironmentProposalState | null;
   manifest: TargetManifest;
   pipelineYaml: string | null;
   envKeys: string[];
@@ -121,6 +126,13 @@ export interface SecurityTargetsRepository {
     schedule: TargetManifest['auditSchedule'],
     nowIso: string,
   ): Promise<SecurityTargetRecord | null>;
+  /** Updates only `environmentProposalJson` and `updatedAt`, leaving pipeline/manifest/env untouched. */
+  updateEnvironmentProposal(
+    orgId: string,
+    targetId: string,
+    proposal: EnvironmentProposalState | null,
+    nowIso: string,
+  ): Promise<SecurityTargetRecord | null>;
   /** Inspects active blockers and impact before deboarding an org-scoped target. */
   inspectDeboardSafety(orgId: string, targetId: string): Promise<TargetDeboardSafety | null>;
   /** Transactionally revokes active policies and deletes the security_targets row, preserving history. */
@@ -135,6 +147,16 @@ function parseEnvKeysJson(raw: string | null | undefined): string[] {
     return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
   } catch {
     return [];
+  }
+}
+
+function parseEnvironmentProposalJson(raw: string | null | undefined): EnvironmentProposalState | null {
+  if (!raw) return null;
+  try {
+    const parsed = environmentProposalStateSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }
 
@@ -153,6 +175,7 @@ function mapRow(row: typeof securityTargets.$inferSelect): SecurityTargetRecord 
     baseBranch: row.baseBranch,
     ownerPrincipalId: row.ownerPrincipalId,
     auditSchedule,
+    environmentProposal: parseEnvironmentProposalJson(row.environmentProposalJson),
     manifest,
     pipelineYaml: row.pipelineYaml ?? null,
     envKeys,
@@ -308,6 +331,20 @@ export function createSecurityTargetsRepository(client: DatabaseClient): Securit
         .set({
           auditSchedule: schedule,
           manifestJson: JSON.stringify(nextManifest),
+          updatedAt: nowIso,
+        })
+        .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));
+      return this.getByTargetId(orgId, targetId);
+    },
+
+    async updateEnvironmentProposal(orgId, targetId, proposal, nowIso) {
+      const encoded = proposal
+        ? JSON.stringify(environmentProposalStateSchema.parse(proposal))
+        : null;
+      await client.db
+        .update(securityTargets)
+        .set({
+          environmentProposalJson: encoded,
           updatedAt: nowIso,
         })
         .where(and(eq(securityTargets.orgId, orgId), eq(securityTargets.targetId, targetId)));

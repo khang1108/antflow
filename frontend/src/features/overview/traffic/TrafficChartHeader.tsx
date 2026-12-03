@@ -30,21 +30,6 @@ export function TrafficChartHeader({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[0.72rem] text-zinc-300">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#34d399]" />
-            Legit Traffic
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#fbbf24]" />
-            Blocked Attacks
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#fb7185]" />
-            Passed Attacks
-          </span>
-        </div>
-
         {onWindowChange && (
           <Select
             ariaLabel="Chart time window"

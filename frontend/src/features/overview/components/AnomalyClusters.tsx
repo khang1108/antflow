@@ -41,10 +41,10 @@ export function AnomalyClusters({
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
             <AlertTriangle className="h-4 w-4 text-amber-400" />
-            Open Anomaly Clusters
+            Unusual Activity
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Grouped 5xx spikes, latency shifts, 2xx behavioral drift, and suspicious probe patterns
+            Review unusual activity and inspect linked incidents.
           </p>
         </div>
         <span className="rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 font-mono text-xs text-zinc-300 tabular-nums">
@@ -55,7 +55,7 @@ export function AnomalyClusters({
       <div className="flex-1 divide-y divide-dashed divide-[var(--border-subtle-strong)]">
         {clusters.length === 0 ? (
           <div className="px-5 py-8 text-center text-xs text-zinc-400">
-            No open anomaly clusters detected.
+            No unusual activity to review.
           </div>
         ) : (
           clusters.map((cluster) => {

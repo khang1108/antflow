@@ -162,9 +162,19 @@ export interface WorkerLoopOptions<TOOLS extends ToolSet = ToolSet, OUT = unknow
     scratchpad?: InvestigationScratchpad;
   }) => OUT;
   onStepUsage?: (usage: StepUsageEvent) => Promise<void> | void;
+  /**
+   * Every tool call a step made, with its raw input and output, once the step finished. Raw means
+   * unredacted: a consumer that stores or shows them must redact and mask first.
+   */
+  onStepToolCalls?: (event: StepToolCallsEvent) => Promise<void> | void;
   /** Checked after every step (once onStepUsage ran): true ends the loop, e.g. a shared budget ran out. */
   shouldStop?: () => boolean;
   abortSignal?: AbortSignal;
+}
+
+export interface StepToolCallsEvent {
+  stepNumber: number;
+  calls: Array<{ toolName: string; input: unknown; output: unknown; isError: boolean }>;
 }
 
 export interface WorkerLoopResult<OUT> {
@@ -1090,6 +1100,13 @@ export async function runWorkerLoop<TOOLS extends ToolSet = ToolSet, OUT = unkno
             isError: true,
           });
         }
+      }
+
+      if (stepOutcomes.length > 0) {
+        await options.onStepToolCalls?.({
+          stepNumber: step.stepNumber,
+          calls: stepOutcomes.map(({ toolName, input, output, isError }) => ({ toolName, input, output, isError })),
+        });
       }
 
       for (const outcome of stepOutcomes) {

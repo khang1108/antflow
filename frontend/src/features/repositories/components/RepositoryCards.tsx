@@ -1,6 +1,5 @@
 import { RepositoryActions } from '@/features/repositories/components/RepositoryActions';
 import { RepositorySummary } from '@/features/repositories/components/RepositorySummary';
-import type { useSystems } from '@/features/repositories/useSystems';
 import {
   type FleetDepartment
 } from '@/shared/api/fleetCoordinationApi';
@@ -17,7 +16,6 @@ interface RepositoryCardsProps {
   schedules: Record<string, AuditScheduleMode>;
   resyncingId: string | null;
   openRepository: (intent: { targetId: string; }) => void;
-  systems: ReturnType<typeof useSystems>;
   isOrgAdmin: boolean;
   savingScheduleId: string | null;
   handleScheduleChange: (targetId: string, nextMode: AuditScheduleMode) => Promise<void>;
@@ -34,7 +32,6 @@ export function RepositoryCards({
   schedules,
   resyncingId,
   openRepository,
-  systems,
   isOrgAdmin,
   savingScheduleId,
   handleScheduleChange,
@@ -51,14 +48,6 @@ export function RepositoryCards({
         const schedule = schedules[target.targetId] ?? 'off';
         const stats = target.graphStats;
         const resyncing = resyncingId === target.targetId;
-        const surfaceRatio = stats
-          ? Math.min(
-            100,
-            Math.round(
-              ((stats.entrypoints + stats.sinks) / Math.max(1, stats.symbols)) * 180,
-            ),
-          )
-          : 0;
 
         return (
           <article
@@ -70,10 +59,8 @@ export function RepositoryCards({
               <RepositorySummary
                 openRepository={openRepository}
                 target={target}
-                systems={systems}
                 dept={dept}
                 stats={stats}
-                surfaceRatio={surfaceRatio}
               />
 
               <RepositoryActions

@@ -1299,4 +1299,154 @@ describe('security-engine tools', () => {
       expect(allowedReads).toHaveLength(4);
     });
   });
+
+  describe('try_environment', () => {
+    const samplePlan = {
+      baseImage: 'antflow-sandbox:latest',
+      install: ['npm ci'],
+      run: { command: 'node server.js', port: 3000, healthcheck: '/healthz' },
+      env: [{ name: 'PORT', value: '3000' }],
+      services: [],
+      allowScripts: [],
+    };
+
+    it('audits under agent:environment-builder with scope sandbox:environment:try and exposes an object JSON schema', async () => {
+      const { context, audit } = buildContext({
+        team: 'red',
+        agentName: 'environment-builder',
+        environmentTester: async () => ({
+          stage: 'health',
+          ok: true,
+          log: 'GET /healthz returned HTTP 200',
+        }),
+      });
+      const tools = createSecurityTools(context);
+      const jsonSchema = await asSchema(tools.try_environment.inputSchema).jsonSchema;
+      expect(jsonSchema.type).toBe('object');
+
+      const result = await tools.try_environment.execute!(samplePlan, {
+        toolCallId: 'env-1',
+        messages: [],
+        context: {},
+      });
+      expect(result).toEqual({
+        stage: 'health',
+        ok: true,
+        log: 'GET /healthz returned HTTP 200',
+      });
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:environment-builder' &&
+            r.outcome === 'success' &&
+            r.action === 'sandbox:environment:try',
+        ),
+      ).toBe(true);
+    });
+
+    it('returns not_available_in_phase when environmentTester is not wired', async () => {
+      const { context } = buildContext({ team: 'red', agentName: 'environment-builder' });
+      const tools = createSecurityTools(context);
+      const result = await tools.try_environment.execute!(samplePlan, {
+        toolCallId: 'env-na',
+        messages: [],
+        context: {},
+      });
+      expect(result).toEqual({ status: 'not_available_in_phase' });
+    });
+
+    it('denies intel team and records a denied audit entry', async () => {
+      let called = false;
+      const { context, audit } = buildContext({
+        team: 'intel',
+        agentName: 'anomaly-triage',
+        environmentTester: async () => {
+          called = true;
+          return { stage: 'health', ok: true, log: 'ok' };
+        },
+      });
+      const tools = createSecurityTools(context);
+      await expect(
+        tools.try_environment.execute!(samplePlan, {
+          toolCallId: 'env-deny',
+          messages: [],
+          context: {},
+        }),
+      ).rejects.toThrow(ForbiddenError);
+      expect(called).toBe(false);
+      expect(
+        audit.records.some(
+          (r) =>
+            r.actorPrincipalId === 'agent:anomaly-triage' &&
+            r.outcome === 'denied' &&
+            r.action === 'sandbox:environment:try',
+        ),
+      ).toBe(true);
+    });
+
+    it('caps attempts at 3 tries per run', async () => {
+      let invocations = 0;
+      const { context } = buildContext({
+        team: 'red',
+        agentName: 'environment-builder',
+        environmentTester: async () => {
+          invocations += 1;
+          return { stage: 'boot', ok: false, log: `attempt ${invocations} failed` };
+        },
+      });
+      const tools = createSecurityTools(context);
+
+      for (let i = 1; i <= 3; i += 1) {
+        const res = (await tools.try_environment.execute!(samplePlan, {
+          toolCallId: `env-try-${i}`,
+          messages: [],
+          context: {},
+        })) as { stage: string; ok: boolean; log: string };
+        expect(res.stage).toBe('boot');
+        expect(res.ok).toBe(false);
+      }
+
+      const fourth = (await tools.try_environment.execute!(samplePlan, {
+        toolCallId: 'env-try-4',
+        messages: [],
+        context: {},
+      })) as { stage: string; ok: boolean; log: string };
+      expect(invocations).toBe(3);
+      expect(fourth).toEqual({
+        stage: 'validate',
+        ok: false,
+        log: 'Maximum of 3 try_environment attempts reached for this run.',
+      });
+    });
+
+    it('redacts secrets in log and note and caps log output at 4096 UTF-8 bytes', async () => {
+      const secretVal = 'super_secret_vault_value_9988';
+      const noisyPrefix = '🔒'.repeat(1500);
+      const tailMarker = `TAIL_END_${secretVal}`;
+      const { context } = buildContext({
+        team: 'red',
+        agentName: 'environment-builder',
+        secretRedactor: createSecretRedactor([secretVal]),
+        environmentTester: async () => ({
+          stage: 'health',
+          ok: false,
+          log: `${noisyPrefix}\n${tailMarker}`,
+          note: `Skipped script note mentioning ${secretVal}`,
+        }),
+      });
+      const tools = createSecurityTools(context);
+      const res = (await tools.try_environment.execute!(samplePlan, {
+        toolCallId: 'env-redact',
+        messages: [],
+        context: {},
+      })) as { stage: string; ok: boolean; log: string; note?: string };
+
+      expect(Buffer.byteLength(res.log, 'utf8')).toBeLessThanOrEqual(4096);
+      expect(res.log.startsWith('[...truncated to 4KB]\n')).toBe(true);
+      expect(res.log).toContain('TAIL_END_[REDACTED]');
+      expect(res.log).not.toContain(secretVal);
+      expect(res.log).not.toContain('\uFFFD');
+      expect(res.note).toBe('Skipped script note mentioning [REDACTED]');
+    });
+  });
 });

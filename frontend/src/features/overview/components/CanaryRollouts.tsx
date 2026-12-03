@@ -20,10 +20,10 @@ export function CanaryRollouts({
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-100">
             <FlaskConical className="h-4 w-4 text-zinc-300" />
-            Staging Canary Rollouts &amp; M6 Rollback Latency
+            Staging Checks
           </h2>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Pre-merge canary runs comparing candidate patches against stable traffic on 127.0.0.1
+            Review fix results before merging.
           </p>
         </div>
         {m6 && (
@@ -45,7 +45,7 @@ export function CanaryRollouts({
 
       {rollouts.length === 0 ? (
         <div className="px-5 py-8 text-center text-xs text-zinc-400">
-          No staging canary rollouts recorded in this window.
+          No staging checks in this period.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -55,7 +55,7 @@ export function CanaryRollouts({
                 <th className="px-5 py-3 font-medium">Target / Finding</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Weight</th>
-                <th className="px-4 py-3 font-medium">M6 Rollback</th>
+                <th className="px-4 py-3 font-medium">Rollback Time</th>
                 <th className="px-4 py-3 font-medium">Notes</th>
                 <th className="px-5 py-3 text-right font-medium">Started</th>
               </tr>

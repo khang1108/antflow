@@ -12,8 +12,7 @@ import { InlineAlert } from '@/shared/ui/InlineAlert';
 import {
   ChevronDown,
   ChevronRight,
-  History,
-  Package
+  History
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -95,28 +94,6 @@ export function WatchdogCoverageStrip({
       ) : coverage ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[var(--border-subtle-strong)] pt-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2b2b34] bg-[#18181f] px-3 py-1 font-mono text-[0.72rem] text-zinc-200 tabular-nums">
-                <Package className="h-3 w-3 text-zinc-400" />
-                {coverage.totals.healthyTargetsCount}/{coverage.totals.targetsCount} targets healthy
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1 font-mono text-[0.72rem] text-emerald-300 tabular-nums">
-                {coverage.totals.prodPackagesCount} prod pkg(s)
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/70 bg-zinc-800/70 px-3 py-1 font-mono text-[0.72rem] text-zinc-300 tabular-nums">
-                {coverage.totals.devPackagesCount} dev-only pkg(s)
-              </span>
-              <span
-                data-testid="queued-assessments-badge"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[0.72rem] tabular-nums ${coverage.totals.queuedAssessmentsCount > 0
-                  ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
-                  : 'border-[#2b2b34] bg-[#18181f] text-zinc-400'
-                  }`}
-              >
-                {coverage.totals.queuedAssessmentsCount} queued by impact
-              </span>
-            </div>
-
             <Button
               variant="secondary"
               size="xs"

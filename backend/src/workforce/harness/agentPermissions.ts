@@ -23,7 +23,7 @@ export const HUMAN_GATED_SCOPES: ReadonlySet<string> = new Set([
 const TEAM_FORBIDDEN_SCOPES: Readonly<Record<AgentTeam, ReadonlySet<string>>> = {
   red: new Set(['workspace:worktree:write']),
   arbiter: new Set(['workspace:worktree:write']),
-  intel: new Set(['workspace:worktree:write', 'sandbox:exec:run']),
+  intel: new Set(['workspace:worktree:write', 'sandbox:exec:run', 'sandbox:environment:try']),
   blue: new Set(),
 };
 
@@ -40,6 +40,7 @@ export const TOOL_ACTION_SCOPES: Readonly<Record<string, string>> = {
   load_skill: 'workspace:files:read',
   run_in_sandbox: 'sandbox:exec:run',
   sandbox_http_probe: 'sandbox:exec:run',
+  try_environment: 'sandbox:environment:try',
   submit_variants: 'sandbox:exec:run',
   apply_worktree_patch: 'workspace:worktree:write',
   edit_file_block: 'workspace:worktree:write',

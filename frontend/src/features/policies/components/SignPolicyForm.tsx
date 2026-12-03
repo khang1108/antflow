@@ -72,10 +72,6 @@ export function SignPolicyForm({
     <section className="af-island p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[var(--border-subtle-strong)] pb-3">
         <h2 className="text-xs font-semibold text-zinc-100">Sign Autonomy Policy</h2>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-input)] bg-[#18181f] px-2.5 py-0.5 text-[0.72rem] text-zinc-400">
-          <Lock className="h-3 w-3 text-emerald-400" />
-          Allowed action: <span className="font-mono text-zinc-200">open_draft_pr</span>
-        </span>
       </div>
 
       <form onSubmit={handleSign} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -106,7 +102,7 @@ export function SignPolicyForm({
 
         <label className="space-y-1">
           <span className="block text-[0.75rem] font-medium text-zinc-400">
-            GitHub Repository (owner/repo)
+            GitHub Repository
           </span>
           <input
             type="text"
@@ -162,8 +158,7 @@ export function SignPolicyForm({
             icon={<Lock className="h-3.5 w-3.5" />}
             title="Branch Protection Guardrail"
           >
-            Requires active branch protection with review enforcement on the base branch;
-            otherwise verified findings fall back to human approval.
+            Requires active branch protection
           </InsightCard>
         </div>
 

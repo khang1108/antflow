@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 interface EmptyStateProps {
   icon?: ReactNode;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }
 
@@ -16,9 +16,11 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
         </div>
       )}
       <strong className="block text-sm font-medium text-zinc-200">{title}</strong>
-      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-400">
-        {description}
-      </p>
+      {description && (
+        <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-400">
+          {description}
+        </p>
+      )}
       {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );

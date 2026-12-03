@@ -107,9 +107,8 @@ export function GatewayTrafficChart({
             <Activity className="h-5 w-5" />
           </div>
           <p className="text-xs font-medium text-zinc-200">
-            Calm baseline — no Shield Gateway traffic in this window
+            Shield Gateway
           </p>
-          <p className="mt-1 max-w-md text-[0.75rem] text-zinc-400">Route traffic through Shield Gateway or run a canary scenario from Signal Sources to view live metrics.</p>
           <Button
             variant="secondary"
             size="sm"

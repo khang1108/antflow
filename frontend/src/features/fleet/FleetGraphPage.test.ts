@@ -14,9 +14,9 @@ describe('Fleet Knowledge Graph concise copy (#35)', () => {
     expect(text).not.toContain('HTTP, Kafka, MQ, gRPC');
   });
 
-  it('keeps fleet navigation without the L1 prefix', () => {
+  it('shows the all-services breadcrumb without technical level labels', () => {
     const text = renderPageText();
-    expect(text).toContain('Fleet Topology');
+    expect(text).toContain('All Services');
     expect(text).not.toContain('L1 Fleet Topology');
   });
 

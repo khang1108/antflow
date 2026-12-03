@@ -3,7 +3,7 @@ import { Button } from '@/shared/ui/Button';
 import { useAppStore } from '@/store/useAppStore';
 import { useActiveCampaigns } from '../data/useActiveCampaigns';
 
-/** Office strip: how many campaigns are running, and a jump into the latest one's Swarm view. */
+/** Office strip: how many campaigns are running, and a jump into the latest one's trace. */
 export function CampaignOfficeLink() {
   const openCampaign = useAppStore((state) => state.openCampaign);
   const active = useActiveCampaigns();
@@ -21,7 +21,7 @@ export function CampaignOfficeLink() {
             : `${active.campaigns.length} running campaign${active.campaigns.length === 1 ? '' : 's'}`}
       </span>
       {latest && (
-        <Button variant="ghost" size="xs" onClick={() => openCampaign({ campaignId: latest.id, view: 'swarm' })}>
+        <Button variant="ghost" size="xs" onClick={() => openCampaign({ campaignId: latest.id })}>
           Inspect latest →
         </Button>
       )}

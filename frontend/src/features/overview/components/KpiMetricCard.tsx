@@ -8,21 +8,11 @@ export interface KpiCardSpec {
   label: string;
   value: string;
   valueClass: string;
-  subline: string;
-  sublineTone: 'emerald' | 'amber' | 'rose' | 'neutral';
-  metaLine: string;
   Icon: LucideIcon;
   iconBoxClass: string;
   strokeColor: string;
   values: number[];
 }
-
-const SUBLINE_TONE_CLASS: Record<KpiCardSpec['sublineTone'], string> = {
-  emerald: 'text-emerald-400',
-  amber: 'text-amber-400',
-  rose: 'text-rose-400',
-  neutral: 'text-zinc-400',
-};
 
 export function KpiMetricCard({ card }: { card: KpiCardSpec }) {
   const spark = buildSparklineGeometry(card.values, 76, 34, 4);
@@ -46,7 +36,7 @@ export function KpiMetricCard({ card }: { card: KpiCardSpec }) {
         </div>
       </div>
 
-      {/* Bottom row: KPI value + trend on left, mini-sparkline on right */}
+      {/* Bottom row: KPI value on left, mini-sparkline on right */}
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
           <div
@@ -54,13 +44,7 @@ export function KpiMetricCard({ card }: { card: KpiCardSpec }) {
           >
             {card.value}
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[0.75rem] tabular-nums">
-            <span className={`font-medium ${SUBLINE_TONE_CLASS[card.sublineTone]}`}>
-              {card.subline}
-            </span>
-            <span className="text-zinc-400">·</span>
-            <span className="text-zinc-400">{card.metaLine}</span>
-          </div>
+
         </div>
 
         <svg

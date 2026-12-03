@@ -43,9 +43,8 @@ export function PolicyCanaryFields({
     <fieldset className="af-subcard space-y-3 p-4 sm:col-span-2">
       <label className="flex items-center gap-2 text-xs text-zinc-200">
         <input type="checkbox" checked={level2Enabled} onChange={(e) => setLevel2Enabled(e.target.checked)} data-testid="policy-level2" />
-        Level 2: run a staging canary for verified stateless fixes before opening the Draft PR
+        Running canary
       </label>
-      <p className="text-[0.75rem] text-zinc-400">Staging canary uses synthetic traffic only and attaches results to the Draft PR. Production merges and gateway blocks always require human approval.</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2 space-y-1">
           <span className="block text-[0.75rem] font-medium text-zinc-400">Protected paths (force level 3; comma or newline)</span>

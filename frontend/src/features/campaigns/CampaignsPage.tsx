@@ -11,10 +11,10 @@ import { Button } from '@/shared/ui/Button';
 import { Select } from '@/shared/ui/Select';
 import { InlineAlert } from '@/shared/ui/InlineAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { StatusPill } from '@/shared/ui/StatusPill';
 import { cn } from '@/shared/lib/cn';
 import { useAppStore } from '@/store/useAppStore';
 import { CampaignDetail } from './CampaignDetail';
+import { campaignScopeLabel, campaignStatusText } from './components/trace/campaignStatusText';
 import { errorMessage } from './useEngineerRole';
 
 const POLL_MS = 4000;
@@ -29,15 +29,10 @@ const CAMPAIGN_STATUSES: readonly CampaignStatusDto[] = [
   'cancelled',
 ];
 
-function scopeLabel(c: CampaignDto): string {
-  if (c.members.length > 1) return `${c.members.map((m) => m.targetId).join(' + ')}`;
-  return c.targetId;
-}
-
 /**
  * Plan 7.1 / design §3, §10: every red-team campaign of the org (audit, advisory chain, focused
- * runtime runs). The detail shows the agent tree under red-lead, the blackboard, each candidate
- * with the arbiter-judge's verdict and cited requests, and live steering for engineers.
+ * runtime runs). The detail is one trace: the agent tree under red-lead with each candidate and
+ * its arbiter-judge sessions, the board, a read-only replay, and live steering for engineers.
  */
 export function CampaignsPage() {
   // Read once: the page remounts on every navigation, and openCampaign() always navigates here.
@@ -141,33 +136,32 @@ export function CampaignsPage() {
         {targetFilter && <span className="text-zinc-500">target {targetFilter}</span>}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <ul className="af-island max-h-[75vh] space-y-1 overflow-y-auto p-2" aria-label="Campaigns">
-          {visible.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => setSelectedId(c.id)}
-                className={cn(
-                  'w-full rounded-2xl border px-3 py-2 text-left',
-                  selectedId === c.id ? 'border-zinc-600 bg-[#18181f]' : 'border-transparent hover:bg-[#16161d]',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium text-zinc-100">{scopeLabel(c)}</span>
-                  <StatusPill status={c.control === 'paused' ? 'paused' : c.status} />
-                </div>
-                <div className="mt-1 flex flex-wrap gap-x-2 text-[0.6875rem] text-zinc-500">
-                  <span>{c.kind}</span>
-                  {c.systemId && c.members.length > 1 && <span className="font-mono">{c.systemId}</span>}
-                  <span>
-                    steps {c.budgetStepsUsed}/{c.budgetStepsMax}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
+        <ul className="af-island max-h-[calc(100vh-12rem)] space-y-0.5 overflow-y-auto p-1.5" aria-label="Campaigns">
+          {visible.map((c) => {
+            const status = campaignStatusText(c);
+            return (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(c.id)}
+                  aria-current={selectedId === c.id}
+                  className={cn(
+                    'w-full rounded-lg px-3 py-2 text-left transition-colors duration-100',
+                    selectedId === c.id ? 'bg-[#1b1b23]' : 'hover:bg-[#15151b]',
+                  )}
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate text-[0.75rem] text-zinc-100">{campaignScopeLabel(c)}</span>
+                    <span className={cn('shrink-0 text-[0.6875rem]', status.className)}>{status.label}</span>
                   </span>
-                  <span>{new Date(c.createdAt).toLocaleString()}</span>
-                </div>
-              </button>
-            </li>
-          ))}
+                  <span className="mt-0.5 block truncate text-[0.6875rem] tabular-nums text-zinc-500">
+                    {c.kind} · {new Date(c.createdAt).toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
           {visible.length === 0 && (
             <li className="flex items-center gap-2 p-3 text-[0.75rem] text-zinc-500">
               <Crosshair className="h-3.5 w-3.5" /> No campaigns yet. Start an audit from Signal Sources.
@@ -176,12 +170,7 @@ export function CampaignsPage() {
         </ul>
 
         {selectedId ? (
-          <CampaignDetail
-            key={selectedId}
-            campaignId={selectedId}
-            onChanged={() => void load()}
-            {...(intent?.campaignId === selectedId && intent.view ? { initialView: intent.view } : {})}
-          />
+          <CampaignDetail key={selectedId} campaignId={selectedId} onChanged={() => void load()} />
         ) : (
           <div className="af-island p-6 text-[0.75rem] text-zinc-500">Select a campaign.</div>
         )}

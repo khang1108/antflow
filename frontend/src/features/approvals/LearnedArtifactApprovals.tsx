@@ -68,7 +68,7 @@ export function LearnedArtifactApprovals() {
     <div className="space-y-4">
       <section className="af-island space-y-3 p-5" data-testid="activation-requests">
         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <BookCheck className="h-4 w-4 text-zinc-400" /> Learned artifacts awaiting a second engineer
+          <BookCheck className="h-4 w-4 text-zinc-400" /> Updates for Review
         </div>
         {error && <InlineAlert tone="danger">{error}</InlineAlert>}
         <ul className="space-y-2">
@@ -102,7 +102,7 @@ export function LearnedArtifactApprovals() {
                   {isEngineer && (
                     <div className="flex gap-1.5">
                       {own ? (
-                        <span className="text-[0.6875rem] text-zinc-500">You proposed this; another engineer must decide.</span>
+                        <span className="text-[0.6875rem] text-zinc-500">Another engineer must review your request.</span>
                       ) : (
                         <>
                           <Button size="xs" variant="primary" disabled={busy} onClick={() => void act(() => campaignsApi.decideActivation(r.id, 'approved'))}>
@@ -119,7 +119,7 @@ export function LearnedArtifactApprovals() {
               </li>
             );
           })}
-          {pending.length === 0 && <li className="text-[0.75rem] text-zinc-600">Nothing awaiting activation.</li>}
+          {pending.length === 0 && <li className="text-[0.75rem] text-zinc-600">No updates to review.</li>}
         </ul>
         {history.length > 0 && (
           <details className="text-[0.6875rem] text-zinc-500">
@@ -138,9 +138,9 @@ export function LearnedArtifactApprovals() {
 
       <section className="af-island space-y-3 p-5" data-testid="suppression-rules">
         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Filter className="h-4 w-4 text-zinc-400" /> Suppression rules
+          <Filter className="h-4 w-4 text-zinc-400" /> Alert Filters
         </div>
-        <p className="text-[0.75rem] text-zinc-500">Created from false-positive marks; active rules filter matching candidates before judging.</p>
+        <p className="text-[0.75rem] text-zinc-500">Review filters that skip alerts marked as false positives.</p>
         <ul className="space-y-1.5 text-[0.75rem]">
           {rules.map((rule) => (
             <li key={rule.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#26262f] px-3 py-2">
@@ -159,7 +159,7 @@ export function LearnedArtifactApprovals() {
               </span>
             </li>
           ))}
-          {rules.length === 0 && <li className="text-zinc-600">No suppression rules.</li>}
+          {rules.length === 0 && <li className="text-zinc-600">No alert filters yet.</li>}
         </ul>
       </section>
     </div>

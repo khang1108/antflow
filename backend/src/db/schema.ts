@@ -239,6 +239,7 @@ export const securityTargets = sqliteTable('security_targets', {
   encryptedSystemEnvText: text('encrypted_system_env_text'),
   systemEnvKeysJson: text('system_env_keys_json').notNull().default('[]'),
   auditSchedule: text('audit_schedule').notNull().default('off'),
+  environmentProposalJson: text('environment_proposal_json'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -784,6 +785,25 @@ export const campaignAgentRuns = sqliteTable('campaign_agent_runs', {
   startedAt: text('started_at').notNull(),
   /** Null while the run is still open (migration 0016). */
   finishedAt: text('finished_at'),
+});
+
+// Migration 0002 — every tool call of a campaign agent run, as redacted and masked display excerpts.
+export const campaignToolCalls = sqliteTable('campaign_tool_calls', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  campaignId: text('campaign_id').notNull(),
+  runId: text('run_id')
+    .notNull()
+    .references(() => campaignAgentRuns.id, { onDelete: 'cascade' }),
+  step: integer('step').notNull(),
+  seq: integer('seq').notNull(),
+  toolName: text('tool_name').notNull(),
+  inputExcerpt: text('input_excerpt').notNull(),
+  outputExcerpt: text('output_excerpt').notNull(),
+  isError: integer('is_error', { mode: 'boolean' }).notNull().default(false),
+  recordedAt: text('recorded_at').notNull(),
 });
 
 // §14.7 — one LLM judge session per candidate or patch verification.
