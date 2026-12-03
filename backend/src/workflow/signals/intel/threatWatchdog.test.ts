@@ -8,7 +8,11 @@ import { buildSecurityCodeGraph } from '../../../engine/code-graph';
 import { targetManifestSchema } from '../../../contracts/types';
 import { createThreatWatchdogService } from './threatWatchdog.service';
 import { createWatchdogRepository } from './watchdogConfig.repository';
+import { createAuditRunsRepository } from '../audit/audits.repository';
 import type { CuratedThreatPreset } from './curatedBulletins';
+import type { AuditFocus } from '../audit/audits.service';
+import { campaignKindFor } from '../audit/audits.service';
+import { bulletinIncidentSource } from './threatPatternEngine';
 
 describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
   const containers: AppContainer[] = [];
@@ -290,6 +294,7 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
 
     const watchdogRepo = createWatchdogRepository(container.dbClient);
     const focused: string[] = [];
+    const focuses: AuditFocus[] = [];
     const svc = createThreatWatchdogService({
       repo: watchdogRepo,
       targets: container.repositories.securityTargets,
@@ -317,9 +322,19 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
         }),
       }),
       presets,
-      startFocusedRun: async (_ctx, input) => {
+      startFocusedRun: async (runCtx, input) => {
         focused.push(input.targetId);
-        return { auditRunId: `run_${focused.length}` };
+        focuses.push(input.focus);
+        const run = await createAuditRunsRepository(container.dbClient).create({
+          orgId: runCtx.orgId,
+          targetId: input.targetId,
+          auditScope: 'full_service',
+          baseRef: null,
+          requestedBy: runCtx.actorId,
+          startedAt: new Date().toISOString(),
+          trigger: 'watchdog',
+        });
+        return { auditRunId: run.id };
       },
     });
 
@@ -340,7 +355,13 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const { bulletins } = await svc.listBulletins(ctx.orgId);
     const elevated = bulletins.find((b) => b.bulletinKey === 'LOW-ELEVATED-01');
     expect(elevated).toBeDefined();
-    expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.outcome).toBe('campaign_started');
+    const started = elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc');
+    expect(started?.outcome).toBe('campaign_started');
+    // Input -> campaign: an imported CVE starts a `cve` campaign tagged with its key, and the hunt
+    // run is linked to the audit run it started.
+    expect(focuses[0]).toMatchObject({ incidentSource: 'cve', originRef: 'LOW-ELEVATED-01' });
+    expect(started?.auditRunId).toEqual(expect.stringMatching(/^audit_/));
+    expect(started?.campaign).toMatchObject({ auditRunId: started?.auditRunId, status: 'running', incidentIds: [] });
     expect(elevated!.huntRuns.find((r) => r.targetId === 'unauth-svc')?.prefilterReason).toContain(
       'Contextual elevation',
     );
@@ -350,5 +371,25 @@ describe('Dual-Radar Autonomous Watchdog (Zero-Leakage)', () => {
     const after2 = (await svc.listBulletins(ctx.orgId)).bulletins;
     expect(after2.find((b) => b.bulletinKey === 'CRIT-GUARDED-01')).toBeDefined();
     expect(after2.find((b) => b.bulletinKey === 'LOW-SUPPRESSED-01')).toBeUndefined();
+  });
+});
+
+describe('CVE signal source', () => {
+  it('labels an imported CVE/GHSA as the cve signal and an engineer report as a manual audit', () => {
+    expect(bulletinIncidentSource({ sourceKind: 'cve_advisory', bulletinKey: 'MCP-POISON-01' })).toBe('cve');
+    expect(bulletinIncidentSource({ sourceKind: 'manual_bulletin', bulletinKey: 'CVE-2025-29927' })).toBe('cve');
+    expect(bulletinIncidentSource({ sourceKind: 'manual_bulletin', bulletinKey: ' ghsa-f82v-jwr5-mffw ' })).toBe('cve');
+    expect(bulletinIncidentSource({ sourceKind: 'manual_bulletin', bulletinKey: 'ENG-REPORT-2026-12-02-MCP' })).toBe('audit');
+    expect(bulletinIncidentSource({ sourceKind: 'manual_bulletin', bulletinKey: 'CVE-2025-29927-and-more' })).toBe('audit');
+    expect(bulletinIncidentSource({ sourceKind: 'security_research', bulletinKey: 'MANUAL-XYZ' })).toBe('audit');
+  });
+
+  it('gives a focused run the campaign kind of its signal and a plain run the kind of its trigger', () => {
+    expect(campaignKindFor('watchdog', { incidentSource: 'cve' })).toBe('advisory');
+    expect(campaignKindFor('watchdog', { incidentSource: 'audit' })).toBe('audit');
+    expect(campaignKindFor('runtime', { incidentSource: 'runtime' })).toBe('runtime');
+    expect(campaignKindFor('manual', undefined)).toBe('audit');
+    expect(campaignKindFor('scheduled', undefined)).toBe('audit');
+    expect(campaignKindFor('runtime', undefined)).toBe('runtime');
   });
 });

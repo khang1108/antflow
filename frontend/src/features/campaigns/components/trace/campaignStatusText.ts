@@ -22,6 +22,11 @@ export function campaignStatusText(campaign: Pick<CampaignDto, 'status' | 'contr
   return { label, className: 'text-zinc-500' };
 }
 
+/** The campaign kind, plus the signal that started it when there is one ("advisory · from CVE-…"). */
+export function campaignOriginLabel(campaign: Pick<CampaignDto, 'kind' | 'originRef'>): string {
+  return campaign.originRef ? `${campaign.kind} · from ${campaign.originRef}` : campaign.kind;
+}
+
 export function campaignScopeLabel(campaign: Pick<CampaignDto, 'members' | 'targetId'>): string {
   return campaign.members.length > 0 ? campaign.members.map((member) => member.displayName).join(' + ') : campaign.targetId;
 }

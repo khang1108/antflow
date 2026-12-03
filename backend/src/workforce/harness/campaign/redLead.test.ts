@@ -21,6 +21,7 @@ function baseCampaign(overrides: Partial<Campaign> = {}): Campaign {
     budgetStepsMax: 400,
     control: 'run',
     stoppedAgents: [],
+    originRef: null,
     createdAt: NOW,
     updatedAt: NOW,
     closedAt: null,

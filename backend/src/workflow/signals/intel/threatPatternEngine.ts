@@ -106,8 +106,28 @@ export interface ThreatHuntRunRecord {
   prefilterReason: string;
   outcome: ThreatHuntOutcome;
   incidentId: string | null;
+  /** The focused campaign's audit run this hunt started (`campaign_started` only). */
+  auditRunId: string | null;
   matchedFiles: string[];
   createdAt: string;
+}
+
+/** What `recordHuntRun` takes: `auditRunId` is only set by a hunt that started a campaign. */
+export type NewThreatHuntRun = Omit<ThreatHuntRunRecord, 'id' | 'auditRunId'> & { auditRunId?: string | null };
+
+/** A hunt run with the campaign it started, read through its audit run (input -> campaign -> incident). */
+export interface ThreatHuntRunView extends ThreatHuntRunRecord {
+  campaign: { auditRunId: string; campaignId: string | null; status: string; incidentIds: string[] } | null;
+}
+
+/**
+ * The incident source a bulletin's confirmed findings carry. An imported CVE/GHSA (a curated CVE
+ * preset, or a bulletin keyed by a CVE/GHSA id) is the `cve` signal; an engineer's own report is
+ * an `audit` (manual) signal.
+ */
+export function bulletinIncidentSource(bulletin: Pick<ThreatBulletinRecord, 'sourceKind' | 'bulletinKey'>): 'cve' | 'audit' {
+  if (bulletin.sourceKind === 'cve_advisory') return 'cve';
+  return /^(CVE-\d{4}-\d{4,}|GHSA(-[0-9a-z]{4}){3})$/i.test(bulletin.bulletinKey.trim()) ? 'cve' : 'audit';
 }
 
 const SEVERITY_ORDER: Record<AdvisorySeverity, number> = {

@@ -663,6 +663,8 @@ export const threatHuntRuns = sqliteTable('threat_hunt_runs', {
   prefilterReason: text('prefilter_reason').notNull(),
   outcome: text('outcome').notNull(),
   incidentId: text('incident_id').references(() => securityIncidents.id, { onDelete: 'set null' }),
+  /** The focused campaign's audit run this hunt started (0004_cve_signal_links.sql). */
+  auditRunId: text('audit_run_id').references(() => auditRuns.id, { onDelete: 'set null' }),
   matchedFilesJson: text('matched_files_json').notNull().default('[]'),
   createdAt: text('created_at').notNull(),
 });
@@ -727,6 +729,8 @@ export const campaigns = sqliteTable('campaigns', {
   /** Plan 6.6 live steering: `run` | `paused` | `stop_requested`. */
   control: text('control').notNull().default('run'),
   stoppedAgentsJson: text('stopped_agents_json').notNull().default('[]'),
+  /** The signal that started this campaign, e.g. 'CVE-2025-29927' (0004_cve_signal_links.sql). */
+  originRef: text('origin_ref'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   closedAt: text('closed_at'),

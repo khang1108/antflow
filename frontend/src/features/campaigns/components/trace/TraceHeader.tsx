@@ -4,7 +4,7 @@ import { Button } from '@/shared/ui/Button';
 import { cn } from '@/shared/lib/cn';
 import { formatDuration } from '../../model/campaignTrace';
 import { formatTokens, formatUsd } from '../../useEngineerRole';
-import { campaignScopeLabel, campaignStatusText } from './campaignStatusText';
+import { campaignOriginLabel, campaignScopeLabel, campaignStatusText } from './campaignStatusText';
 
 /** Two quiet lines: what is attacked and how far along, then cost and live steering. */
 export function TraceHeader({
@@ -43,7 +43,7 @@ export function TraceHeader({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-[0.75rem] tabular-nums text-zinc-500">
-          {campaign.kind} · {formatDuration(elapsed)} · {formatTokens(totalTokens)} tokens · {formatUsd(totalUsd)}
+          {campaignOriginLabel(campaign)} · {formatDuration(elapsed)} · {formatTokens(totalTokens)} tokens · {formatUsd(totalUsd)}
           <span className="ml-2 font-mono text-[0.6875rem] text-zinc-600">{campaign.id}</span>
         </p>
         {steering && (

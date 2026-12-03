@@ -30,6 +30,7 @@ import type { AuditFocus } from '../audit/audits.service';
 import { cweToVulnClass } from '../../../workforce/harness/exploitSubject';
 import {
   buildHypothesisFromBulletin,
+  bulletinIncidentSource,
   distillPatternCardDeterministic,
   listCuratedPresetsForApi,
   meetsMinSeverity,
@@ -363,6 +364,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
       // system instead of opening an incident; an incident opens only for a judge-confirmed exploit.
       let outcome: ThreatHuntOutcome = 'failed';
       let reason = reasonWithContext;
+      let startedAuditRunId: string | null = null;
       if (!deps.startFocusedRun) {
         reason = `${reasonWithContext} — no campaign runner is configured, nothing was started`;
       } else {
@@ -384,11 +386,13 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
             targetId: target.targetId,
             focus: {
               brief: brief.slice(0, 2000),
-              incidentSource: 'audit',
+              incidentSource: bulletinIncidentSource(bulletin),
+              originRef: bulletin.bulletinKey,
               playbookIds: playbooksForCwe(bulletin.cweId),
               routes: routesFromEntrypoints(prefilter.entrypoints),
             },
           });
+          startedAuditRunId = auditRunId;
           outcome = 'campaign_started';
           reason = `${reasonWithContext} — focused campaign ${auditRunId} started`;
           newlyOpenedCount += 1;
@@ -407,6 +411,7 @@ export function createThreatWatchdogService(deps: ThreatWatchdogDeps) {
           prefilterReason: reason.slice(0, 1000),
           outcome,
           incidentId: null,
+          auditRunId: startedAuditRunId,
           matchedFiles: prefilter.candidateFiles,
           createdAt: nowIso,
         }),

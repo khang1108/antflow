@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { RequestContext } from '../../../core/context';
 import { ConflictError, NotFoundError, ValidationError } from '../../../core/errors';
 import type { AdvisorySeverity, AuditHypothesis } from '../../../contracts/incident';
-import type { CampaignStatus, FindingCandidate } from '../../../contracts/campaign';
+import type { CampaignKind, CampaignStatus, FindingCandidate } from '../../../contracts/campaign';
 import type { SecurityCodeGraph } from '../../../engine/code-graph';
 import { resolveContainedPath } from '../../../engine/guardrails/pathContainment';
 import { CampaignUsageLedger } from '../../campaign/campaignUsage';
@@ -160,15 +160,28 @@ export type AuditTrigger = 'manual' | 'scheduled' | 'runtime' | 'watchdog';
 /**
  * Plan 6.10 (design §13): a runtime anomaly or a contextual threat bulletin starts a FOCUSED
  * campaign instead of opening an incident. The brief says what was seen and which playbook to start
- * with; an incident (source `runtime` for anomalies) opens only for a judge-confirmed candidate.
+ * with; an incident opens only for a judge-confirmed candidate, labelled with the signal that
+ * started the run: `runtime` for anomalies, `cve` for an imported CVE/GHSA bulletin, `audit` for
+ * an engineer's own report.
  */
 export interface AuditFocus {
   brief: string;
-  incidentSource: 'audit' | 'runtime';
+  incidentSource: 'audit' | 'runtime' | 'cve';
+  /** The signal that started the run (e.g. 'CVE-2025-29927'), recorded on the campaign. */
+  originRef?: string;
   /** Playbooks to run (by anomaly kind or vulnerability class) and the observed routes. */
   playbookIds: readonly string[];
   routes?: ReadonlyArray<{ method: string; path: string }>;
   onIncidentsOpened?: (incidentIds: string[]) => Promise<void>;
+}
+
+/**
+ * The campaign kind follows the signal that started the run: a focused run takes it from its
+ * incident source (an imported CVE is an `advisory` campaign); a plain run from its trigger.
+ */
+export function campaignKindFor(trigger: string, focus: Pick<AuditFocus, 'incidentSource'> | undefined): CampaignKind {
+  if (focus) return focus.incidentSource === 'cve' ? 'advisory' : focus.incidentSource;
+  return trigger === 'runtime' || trigger === 'watchdog' ? 'runtime' : 'audit';
 }
 
 export interface StartAuditOptions {
@@ -272,7 +285,7 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
         targetId: entryTargetId,
         accountableHumanId: owner,
         severity: hypothesis.severity,
-        title: `[${source === 'runtime' ? 'RUNTIME' : 'AUDIT'}] ${hypothesis.title}`.slice(0, 240),
+        title: `[${source.toUpperCase()}] ${hypothesis.title}`.slice(0, 240),
       });
       await deps.incidents.patchDetail(ctx, incident.id, {
         hypothesis,
@@ -361,8 +374,9 @@ export function createAuditService(deps: AuditServiceDeps): AuditService {
             appRoot: entry.appRoot,
             system: { descriptor: system.descriptor, members },
             usage,
-            kind: run.trigger === 'runtime' || run.trigger === 'watchdog' ? 'runtime' : 'audit',
+            kind: campaignKindFor(run.trigger, focus),
             ...(effectiveFocus ? { focus: { playbookIds: effectiveFocus.playbookIds, ...(effectiveFocus.routes ? { routes: effectiveFocus.routes } : {}) } } : {}),
+            ...(focus?.originRef ? { originRef: focus.originRef } : {}),
             findingKey: 'campaign',
             accountableHumanId: owner,
             sessionId: run.id,

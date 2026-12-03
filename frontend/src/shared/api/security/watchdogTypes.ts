@@ -106,6 +106,10 @@ export interface ThreatHuntRunDto {
   prefilterReason: string;
   outcome: 'not_applicable' | 'immune' | 'incident_opened' | 'campaign_started' | 'already_open' | 'failed';
   incidentId: string | null;
+  /** The focused campaign's audit run this hunt started (`campaign_started` only). */
+  auditRunId?: string | null;
+  /** That run's campaign and the incidents the Arbiter confirmed (input -> campaign -> incident). */
+  campaign?: { auditRunId: string; campaignId: string | null; status: string; incidentIds: string[] } | null;
   matchedFiles: string[];
   createdAt: string;
 }

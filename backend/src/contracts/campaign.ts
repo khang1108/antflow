@@ -95,6 +95,8 @@ export const campaignSchema = z.object({
   control: campaignControlSchema.default('run'),
   /** Agents a human stopped individually; the runner never spawns or continues them. */
   stoppedAgents: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
+  /** The signal that started this campaign (e.g. 'CVE-2025-29927'); null for a plain audit. */
+  originRef: z.string().trim().min(1).max(120).nullable().default(null),
   createdAt: isoDatetime(),
   updatedAt: isoDatetime(),
   closedAt: isoDatetime().nullable().default(null),
